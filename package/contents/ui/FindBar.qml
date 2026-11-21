@@ -144,11 +144,24 @@ Rectangle {
         interval: 30
         onTriggered: bar.goTo()
     }
+    // (back at the newest, pane.toEnd: a step's tries don't take the list back up)
+    function stopGoing() {
+        go.stop()
+        goTries = 0
+    }
     // To the one gone to, once it's drawn (unfolded, its details made): a third down the list if
     // it isn't in view
     function goTo() {
         const place = placeOf(hit)
         if (!place && --goTries > 0) {
+            // (its row not made yet, the list making many a few at a time: there first, those near it made)
+            const i = hit && order.has(hit.key) ? order.get(hit.key) : -1
+            if (i >= 0 && !list.itemAtIndex(i)) {
+                settle.stop()
+                holdTop.stop()
+                pane.fillNear()
+                list.positionViewAtIndex(i, ListView.Center)
+            }
             go.restart()
             return
         }
