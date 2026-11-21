@@ -47,6 +47,30 @@ Kept current after every task (the owner's rule: "always save and update the pla
 - Judgment: Tasks 3–9, 11 and 12.
 - Task 7 and Task 9 carry the most risk; give them the strongest model.
 
+Pre-flight (applied): the scan's 22 findings (`.superpowers/sdd/2026-11-21-talpy-den-app-release-2-core-process/preflight.md`), all accepted (Ruling P1) and written into the tasks:
+- F1 Task 7's new test file is `core/test/hostConnection.test.ts`; release 1's `remoteHost.test.ts` stays.
+- F2 Tasks 3 and 4 repoint the Python and Node tests that grep `view.ts`/`extension.ts` (`test_games`, `test_week`, `test_rows`, `keepGoing.test.ts`).
+- F3 Task 1: `extensionFolder()` for `backend.test.ts`, no `vscode/vendor` needed; Task 4 switches to `codeDir`.
+- F4 Task 9: both builds copy `code/*.py` beside the bundle; Task 10 installs `dist/code`; Task 11 copies it into `vscode/out/test`.
+- F5 Task 6: `MAX_FRAME` is 40 MiB, with 27 MB and 41 MB tests.
+- F6 Tasks 11 and 12: the build is defined for the whole tests build; parity asserts the connected leg connected.
+- F7 Global Constraints: tests that activate or connect set `TALPY_DEN_CORE=off` or a temp socket folder; kills go by pid.
+- F8 Global Constraints: the test environment (temp HOME and XDG, no `CLAUDE_CONFIG_DIR`, a failing `claude` on `PATH`), said again in Tasks 4, 5, 9, 11 and 12.
+- F9 Task 9: `LockWatch` runs only while a session exists; service and client tests stub `gdbus`.
+- F10 Task 6: `core/build/buildId.d.mts`.
+- F11 Task 7: the `other()` key scan matches the generic call forms and `CHAT_FONT_KEYS`, and asserts a non-empty set.
+- F12 Task 5: `SystemExit` with a non-int code goes to stderr and gives 1.
+- F13 Task 5: worker stderr piped and drained, journal lines without Python text, 3.7 compatible, `environ.clear()` then `update()`.
+- F14 Task 1: the `release.yml` pre-release checks gain the core step; Task 12 checks it.
+- F15 Task 4: the seam allow-list names `worker (WorkerPool only)`.
+- F16 Task 4: `dashboard.ts` gets `hostCheckedAt`, `accounts.ts` is dropped, `Terminals(host, codeDir)`.
+- F17 Task 2: the stale-lead test is renamed and the probe prints `$TALPY_PROBE|$VSCODE_X`.
+- F18 Task 10: `--core` before the desktop checks, `--help` range widened, `TALPY_DEN_CORE_DIST` for the tests.
+- F19 Task 9: `main.ts` runs `main` when it is the entry.
+- F20 Task 6: `subscribe: ["session"]` is in the hello.
+- F21 Tasks 2 and 4: `sshPort` gets the host's environment; the dispose test checks active resources.
+- F22 Task 1: both esbuild scripts start with `process.chdir` to their own folder.
+
 Decisions taken during execution: none yet.
 
 **Release 1's LATER list:**
@@ -74,7 +98,7 @@ Decisions taken during execution: none yet.
   - Nothing the user must install. VS Code users never need the service.
 - **Python:**
   - The backend (`package/contents/code`) changes only where the worker needs it: a new `worker.py`, and `talpy_den.py` only if a module-level cache must be reset between requests.
-  - The SSH-host scripts still run on Python 3.7.
+  - The SSH-host scripts still run on Python 3.7, and so do `worker.py` and `tests/test_worker.py` (`tests.yml`'s `old-python` job runs the whole suite on 3.7 and 3.9).
 - **Node and TypeScript** as in release 1:
   - core runs on Node 18 or newer (esbuild `target: "node18"`), TypeScript strict, ES2022, CommonJS output;
   - CI on Node 22;
@@ -89,6 +113,8 @@ Decisions taken during execution: none yet.
   - no `systemctl --user` against the real manager;
   - no real `$XDG_RUNTIME_DIR/talpy-den`, `~/.claude*` or `~/.cache/talpy-den`;
   - use a temp `HOME`, a temp `XDG_RUNTIME_DIR` (mode 0700) and stubs on `PATH`.
+  - **Environment of any test that runs the real backend, a worker, a service or `activate`:** a temp `HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR` unset, set in both `process.env` and the host's `environment.variables`; and a `PATH` that starts with a stub folder holding a `claude` that fails (as `tests/claude_guard.py` does for Python). `talpy_den.main()` writes hooks into `~/.claude*/settings.json` and `poll.py` writes `~/.local/share/talpy-den/pycache`, so a real HOME is never safe. Tasks 4, 5, 9, 11 and 12 say it again where they run Python.
+  - **A test that activates the extension or calls `connectCore`** first sets `TALPY_DEN_CORE=off` or a temp 0700 `XDG_RUNTIME_DIR`, so it never reaches the owner's real `core.sock` once `install.sh --core` has run. That covers `activate.test.ts`'s `activated()`, the in-process leg of the parity test and every other test that activates. A test that kills the core kills the `activate.py` child by pid, never through `systemctl` or `pkill`.
 - **Test counts:** every existing test keeps passing. A test moves rather than disappears. Task 1 records each suite's count.
 - **Performance budgets** (spec): the core under 1% of a core on average while chats work, near 0 when none does and while the screen is locked; memory under ~150 MB.
 - **Repository rules:**
@@ -174,10 +200,11 @@ install.sh                          --core; upgrades an installed core; --uninst
 - Modify:
   - `core/tsconfig.json`: `files: ["node_modules/@types/node/index.d.ts"]`; the guard is otherwise unchanged.
   - `core/src/shared/pane.ts`: import `../../../package/contents/ui/{bookmarks,sides,find,quote}.mjs`, the sources, never `vscode/vendor`.
-  - The core tests that read files: `oldChats`, `openRequests`, `noVscode`, `backend`, and any other using `process.cwd()`.
-  - `vscode/esbuild.mjs`: the tests build takes `test/` only, and every path resolves from the script's own folder (`new URL(".", import.meta.url)`), not the cwd.
+  - The core tests that read files: `oldChats`, `openRequests`, `noVscode`, `backend`, and any other using `process.cwd()`. `backend.test.ts` builds `new Backend(path.resolve("."), …)` at six places, and `Backend` appends `vendor/code` to that path; from `core/` it would need `vscode/vendor`, which is git-ignored and absent in the new CI job. They use `extensionFolder()` (below) instead.
+  - `vscode/esbuild.mjs`: the tests build takes `test/` only. The script's first line is `process.chdir(fileURLToPath(new URL(".", import.meta.url)))`, so `out/test`, `vendor/`, `dev/` and the `alias: { vscode: "./test/vscode-stub.ts" }` hold from any cwd without per-path edits; `core/esbuild.mjs` starts the same way.
   - `vscode/package.json`: `check` without `tsc -p ../core`, which core's own check now does.
   - `.github/workflows/tests.yml`: a `core` job on Node 22: `npm ci --ignore-scripts`, `npm run check`, `npm test`.
+  - `.github/workflows/release.yml`: the checks before the vsix gain a `core` step (`cd core && npm ci --ignore-scripts && npm run check && npm test`) ahead of the existing `cd vscode` one, since `vscode`'s `check` and `test` no longer cover core (`tsc -p core`, the no-vscode guard, core's tests).
   - `.gitignore`: `core/node_modules`, `core/out`, `core/dist`.
   - `docs/development.md`: core's commands.
 
@@ -185,13 +212,14 @@ install.sh                          --core; upgrades an installed core; --uninst
 - Produces:
   - `core/package.json`, private, with scripts `"check": "tsc -p ."`, `"test": "node esbuild.mjs --tests && node --test \"out/test/**/*.test.js\""` and `"build": "node esbuild.mjs --service"` (the service build arrives in Task 9).
   - `core/test/support/repo.ts`: `export function repoPath(...parts: string[]): string`, the repository root from the test bundle's own location (`path.resolve(__dirname, "../../..")`, bundles at `core/out/test/*.test.js`), joined with `parts`.
+  - `core/test/support/repo.ts`: `export function extensionFolder(): string`, a temp folder (removed at process exit) whose `vendor/code` is a copy of `repoPath("package", "contents", "code")`, the shape `Backend(extensionPath, …)` expects until Task 4 gives it `codeDir`. `backend.test.ts` uses it; Task 4 switches those calls to `codeDir: repoPath("package", "contents", "code")` and drops the helper.
   - From here on, core tests run with `cd core && npm test`; VS Code's `npm test` runs the extension's tests only.
 
 - [ ] **Step 1: Record the baselines.** Run `cd vscode && npm test 2>&1 | grep -E "^ℹ (tests|pass|fail)"` and `python3 -m unittest discover -s tests 2>&1 | tail -3`. Note N (VS Code's total, core's included) and the Python count. Get core's share K from `node --test "out/test/core/**/*.test.js" 2>&1 | grep "^ℹ tests"` in `vscode/`.
 - [ ] **Step 2: Make the package.** Write `core/package.json` (dev dependencies: `typescript`, `esbuild` and `@types/node` at `vscode/package.json`'s ranges), run `npm install` in `core/`, and write `core/esbuild.mjs` with `--tests`. The `--tests` build clears `out/test` first, bundles `test/*.test.ts` to `out/test/<name>.test.js` (platform node, cjs, target node18), and resolves paths from its own folder.
 - [ ] **Step 3: Cut the ties.** In `pane.ts`, the `vendor` imports become the `package/contents/ui` sources (their `.d.mts` sit beside them). Tests that read repository files use `repoPath(...)`, e.g. `repoPath("vscode", "package.json")` in `oldChats.test.ts`. `noVscode.test.ts` walks `repoPath("core", "src")` and still asserts it found at least one file.
 - [ ] **Step 4: Run everything.**
-  - `cd core && npm run check && npm test 2>&1 | grep -E "^ℹ (tests|pass|fail)"`. Expected: no type errors, `ℹ tests K`, `ℹ fail 0`.
+  - `cd core && npm run check && npm test 2>&1 | grep -E "^ℹ (tests|pass|fail)"`. Expected: no type errors, `ℹ tests K`, `ℹ fail 0`, with no `vscode/vendor` present (`rm -rf vscode/vendor` first, to prove it).
   - `cd vscode && npm run check && npm test 2>&1 | grep -E "^ℹ (tests|pass|fail)"`. Expected: `ℹ tests N−K`, `ℹ fail 0`.
   - `npm run build && node esbuild.mjs --harness` (the webview and the demo pages still build).
   - Python `OK`.
@@ -211,7 +239,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `core/src/host.ts` (`environment.variables`);
   - `vscode/src/vscodeHost.ts`, `core/test/fakeHost.ts`;
   - `core/src/agents/claudeCode/backend.ts`;
-  - every `process.env` default in core: `openRequests.ts openDir`, `accountSwitch.ts` (CLAUDE_CONFIG_DIR), `sshControl.ts controlDir`, `claudePanel.ts panelConfigDir`, `platform/linux/desktop.ts`, `settings.ts extraConfigDirs`/`cacheDir`;
+  - every `process.env` default in core: `openRequests.ts openDir`, `accountSwitch.ts` (CLAUDE_CONFIG_DIR), `sshControl.ts controlDir`, `claudePanel.ts panelConfigDir`, `platform/linux/desktop.ts`, `settings.ts extraConfigDirs`/`cacheDir`, and `agents/claudeCode/remoteHost.ts sshPort`, whose `spawnSync("ssh", ["-G", host])` gets the host's `variables` as `env` (under systemd `SSH_AUTH_SOCK` and `PATH` differ);
   - `core/src/notify.ts` (the lead);
   - `vscode/test/useHost.ts` and the tests that set a settings host.
 - Test: `core/test/settings.test.ts`, `core/test/backend.test.ts`, `core/test/notify.core.test.ts`
@@ -250,7 +278,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `backend.test.ts`: `helpers run with the host's environment`.
     - Backend's `python` is a temp script that prints `{"ok": true, "message": "<$TALPY_PROBE>"}`.
     - With `env = { …, TALPY_PROBE: "window" }` and `process.env.TALPY_PROBE = "process"`, `backend.action("jump.py", [])` answers with message `window`.
-    - A `VSCODE_X` variable in `env` doesn't reach it.
+    - The probe prints `{"ok": true, "message": "$TALPY_PROBE|$VSCODE_X"}`, and with `VSCODE_X=leak` in `env` the answer is `window|` (a leak of `VSCODE_X` would show).
 - [ ] **Step 2: Run** `cd core && npm test`. Expected: failures (`settingsOf` not exported; the probe says `process`).
 - [ ] **Step 3: Rewrite `settings.ts`** as above.
 - [ ] **Step 4: Move every call site** by the rule: 156 reads in `core/src`, plus `vscode/src/{chatPane,doc,statusBar,statusline,view,extension}.ts`. `useHost.ts` stops setting a global host. `activate` builds `settingsOf(host)` where it read `settings`.
@@ -259,7 +287,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - Write the failing tests in `notify.core.test.ts`:
     - `two sessions in one process: only the one focused last leads`. Two `FakeHost`s with sessionIds `s1` and `s2` share one cache dir. `s1` focused → `n1.isLeader()` and not `n2.isLeader()`. Then `s2` focused → the reverse.
     - `a leader that closed hands over`: `n2.dispose()` → `n1.isLeader()`.
-    - `a lead file of release 1 ({pid} only) of another live process still leads`: write `{pid: process.ppid}` → `isLeader()` is false.
+    - `a lead file of release 1 ({pid} only) of another live process keeps its lead`: write `{pid: process.ppid}` → `isLeader()` is false.
   - Implement in `notify.ts`:
     - `claim()` writes `{pid, session: host.environment.sessionId, at}`.
     - A module-level set of the sessions alive in this process: each `Notifier` adds its own and removes it on `dispose`.
@@ -290,6 +318,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `vscode/src/extension.ts`: builds `DashboardPages` and `VsCodeWindow`, and calls `window.show(windowView(…))` on `dash.onState`, `dash.onUnseen`, setting changes and folder changes;
   - `vscode/test/view.test.ts`: the behaviour tests move to `dashboardPages.core.test.ts`; the badge and HTML tests stay;
   - `vscode/test/statusBar.test.ts`: the text tests move to `windowView.core.test.ts`; the rendering stays.
+  - The tests that read `view.ts` as text, repointed with the same strings (moved, not deleted, so the counts hold; Step 3b): `tests/test_games.py` (`RUN_BEST_KEY`, `DIG_BEST_KEY`, `nextBest(this.memento?.get(...))`, `{ type: "gameBest", ... this.gameBest("run") }` → `core/src/dashboardPages.ts`; the `playWithTalpy`/`digWithTalpy` tuples in `extension.ts` wait for Task 4), `tests/test_week.py` (`refresh()`'s `this.broadcast({ type: "readAgain" });` body and `dash.onUsageCameIn(() => this.broadcast({ type: "readAgain", recap: true }))` → `dashboardPages.ts`), `tests/test_rows.py` (`this.dash.answeringHosts().map((h) => this.dash.readHostProjects(h))` and `m.host ? null : findProject` → `dashboardPages.ts`), `vscode/test/keepGoing.test.ts` (`if (chat) void this.actions.keepGoing(chat, m.on === true);`, read from `view.ts` at its lines 77 and 106 → the repository's `core/src/dashboardPages.ts`).
 
 **Interfaces:**
 - Consumes: `Settings`/`settingsOf` (Task 2), `Dashboard`, `Actions`, `ChatPanes`, `AccountShown`, `model.ts` helpers (`allGroups`, `countStates`, `overallState` → `Overall`, `hiddenCount`, `badgeOf`, `panelWindow`, `claudeCodeGroup`, `tooltipLines`, `machineStatus`, `defaultGroup`), `windowFolders` (actions.ts).
@@ -354,7 +383,8 @@ install.sh                          --core; upgrades an installed core; --uninst
     - `the empty chat view offers the window's folders on its machine's default account`.
 - [ ] **Step 2: Run** `cd core && npm test`. Expected: fail (no `dashboardPages`).
 - [ ] **Step 3: Implement** `ports.ts`, `dashboardPages.ts` and `windowView.ts`. Then thin `view.ts`, `statusBar.ts` and `chatPane.ts` down to VS Code's parts and write `VsCodeWindow`. In `extension.ts`, wire it so that a window view equal to the last one shown (by `JSON.stringify`) isn't shown again.
-- [ ] **Step 4: Run** both suites, Python, and `npm run package` in `vscode/`. Expected: `ℹ fail 0`; the totals across core and VS Code are at least the Task 1 counts; the vsix builds.
+- [ ] **Step 3b: Repoint the text-reading tests** listed under Modify (`grep -n 'view.ts' tests/test_games.py tests/test_week.py tests/test_rows.py vscode/test/keepGoing.test.ts` finds them): same strings, read from `core/src/dashboardPages.ts` (repository-relative in Python, `path.resolve(__dirname, "..", "..", "core", "src", …)` in VS Code's tests). The `extension.ts` assertions (`talpyDen.refresh`, the game tuples) stay until Task 4.
+- [ ] **Step 4: Run** both suites, Python, and `npm run package` in `vscode/`. Expected: `ℹ fail 0` in both and `OK` for Python; the totals across core and VS Code are at least the Task 1 counts; the vsix builds.
 - [ ] **Step 5: Commit:** "Core: the dashboard's pages and the window's status bar, badge and keys go through ports".
 
 ### Task 4: The session
@@ -367,9 +397,11 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `vscode/src/extension.ts`: VS Code's ports, `startSession`, and each command → `session.run`;
   - `vscode/src/terminals.ts`: the constructor takes no core callbacks;
   - `core/src/ports.ts`: `TerminalPort.run` opts gain `chatOnCheckedAt`;
-  - `core/src/actions.ts`, `core/src/accounts.ts`: pass it where they pass `chatOn`;
+  - `core/src/actions.ts`: pass it where it passes `chatOn` (four sites, around lines 225, 268, 623, 645; `accounts.ts` passes no `chatOn`, so it is untouched);
+  - `core/src/dashboard.ts`: `hostCheckedAt(host: string): number | undefined`, the data `hostCheckedSince` compares (`hostAnswered`);
   - `core/src/agents/claudeCode/backend.ts`: `codeDir`, `attachCommandLine`;
-  - `vscode/test/activate.test.ts`, and the tests that build the graph by hand.
+  - `vscode/test/activate.test.ts` (its `activated()` sets `TALPY_DEN_CORE=off`), and the tests that build the graph by hand.
+  - `tests/test_week.py:1137` (`registerCommand("talpyDen.refresh", () => view.refresh())`) and `tests/test_games.py:1453, 1479` (the game command tuples) read `extension.ts`: repoint them at the new text, `talpyDen.refresh` → `session.run({ call: "refresh" })` and the four game commands → `{ call: "play", game }`, with the same intent (the command is registered and reaches the right call).
 
 **Interfaces:**
 - Consumes: Tasks 2–3; `Dashboard`, `Notifier`, `Actions`, `Accounts`, `AccountSwitch`, `ChatPanes`, `OpenWatch`, `relay`, `dictation`.
@@ -425,25 +457,25 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `showRemoved` and `showHidden{Plans,Memories,Projects}` → `showHidden`;
   - the four game commands → `play`;
   - the rest by name (`talpyDen.findChat` → `{ call: "findChat" }`, and so on).
-- `Terminals` takes no callbacks:
+- `Terminals` takes no callbacks: `new Terminals(host, codeDir)`, with the window host (for `settingsOf(host).python()`) and `codeDir`:
   - `unlisted` uses `opts.chatOnCheckedAt`, as `checkedSince` did: `(chatOnCheckedAt ?? -1) >= started + JUST_STARTED_MS`;
   - container lines come from `attachCommandLine(settingsOf(vscodeHost).python(), <extension>/vendor/code, …)`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `session.core.test.ts`, with `FakeHost` and `fakePorts()`. `HOME` is made by `python3 tools/bench/fake_chats.py` (made-up chats, a fixed seed) and the cache is temp. The backend is the repository's (`codeDir: repoPath("package", "contents", "code")`). Demo mode isn't used for actions: in it, clicks do nothing. Tests:
+  - `session.core.test.ts`, with `FakeHost` and `fakePorts()`. `HOME` is made by `python3 tools/bench/fake_chats.py` (made-up chats, a fixed seed) and the cache is temp; `process.env.HOME`, `XDG_*` and `PATH` follow the Global Constraints' test environment (with `FakeHost.environment.variables` carrying the same), since core code still calls `os.homedir()` in places. The backend is the repository's (`codeDir: repoPath("package", "contents", "code")`). Demo mode isn't used for actions: in it, clicks do nothing. Tests:
     - `a click on a chat the state lists opens its pane and posts its first state` (page message `open` with `clickOpensPane`);
     - `chatKey goes to the pane in front`;
     - `nextChat with nothing waiting shows the view`;
     - `toggleDemo says so in an info message, and the window view shows the demo's waiting count and badge`;
     - `answerOldest with nothing waiting says why in an info message` (no status bar message);
     - `the Monday recap is asked only by the leader`;
-    - `dispose stops its timers and watchers` (no timer keeps the test process alive).
+    - `dispose stops its timers and watchers` (compares `process.getActiveResourcesInfo()` before the session starts and after `dispose()`: no `Timeout` or `FSEvent` left over).
   - `vscode/test/seam.test.ts`: `the extension reaches the core only through the session and ports`.
-    - Every import of `core/src/…` in `vscode/src/*.ts` is one of: `events`, `host`, `ports`, `session`, `settings`, `comparisons`, `terminal`, `shared/*`, `agents/claudeCode/{remoteHost,claudePanel,profiles,sshControl,backend}` (`backend`: `runProcess` and `attachCommandLine` only), `notify` (`noLinks` only), `chatPanes` (`picturesDir` only), `agentRun` (`markdownLinkFile`), `platform/linux/*`, `remote/*` (after Task 8), `protocol/*`.
+    - Every import of `core/src/…` in `vscode/src/*.ts` is one of: `events`, `host`, `ports`, `session`, `settings`, `comparisons`, `terminal`, `shared/*`, `agents/claudeCode/{remoteHost,claudePanel,profiles,sshControl,backend,worker}` (`backend`: `runProcess` and `attachCommandLine` only; `worker`: `WorkerPool` only, from Task 5), `notify` (`noLinks` only), `chatPanes` (`picturesDir` only), `agentRun` (`markdownLinkFile`), `platform/linux/*`, `remote/*` (after Task 8), `protocol/*`.
     - In particular, it never imports `dashboard`, `actions`, `accounts`, `accountSwitch`, `relay` or `dictation`.
 - [ ] **Step 2: Run.** Expected: fail.
-- [ ] **Step 3: Implement** `session.ts`. Move the logic and slim `extension.ts` to ports + `startSession(host, ports, { codeDir, settingsQuery })` + registrations. Change `Terminals` and `Backend` as above.
-- [ ] **Step 4: Run** both suites, Python, and `npm run package`. Expected: `ℹ fail 0`; `activate.test.ts` passes (it activates over the stub).
+- [ ] **Step 3: Implement** `session.ts`. `backend.test.ts` and the other core tests that used `extensionFolder()` (Task 1) switch to `codeDir: repoPath("package", "contents", "code")`; drop the helper. Move the logic and slim `extension.ts` to ports + `startSession(host, ports, { codeDir, settingsQuery })` + registrations. Change `Terminals` and `Backend` as above.
+- [ ] **Step 4: Run** both suites, Python, and `npm run package`. Expected: `ℹ fail 0`; `activate.test.ts` passes (it activates over the stub); the repointed Python text tests pass.
 - [ ] **Step 5: Commit:** "Core: a window's session starts in one call; the extension keeps VS Code's parts".
 
 ### Task 5: The Python worker
@@ -481,29 +513,31 @@ install.sh                          --core; upgrades an installed core; --uninst
   - It adds its own folder to `sys.path` and `import poll`, which gives the compiled-cache setup and `poll.talpy_den`.
   - It keeps private duplicates of fds 0 and 1 for the wire, then points fds 0 and 1 at `/dev/null`, so a child process can neither read requests nor write into answers.
   - Per request:
-    - `os.environ` is replaced by `env`, and restored after;
+    - `os.environ.clear()` then `update(env)` (the same mapping object, so children such as `start_cleanup`'s `Popen` see it), and restored the same way after;
     - `stdout` and `stderr` are captured with `contextlib.redirect_stdout`/`redirect_stderr` into `StringIO`;
     - it runs `talpy_den.main(argv)`;
-    - `SystemExit` gives `code` (0 when `None`); any other exception gives code 1, with the traceback's last line in `stderr`.
+    - `SystemExit`: an int `code` is the code; `None` gives 0; anything else (talpy_den.py calls `sys.exit(USAGE)` with `USAGE` a string) is written to `stderr` and gives 1, as Python's own exit does. Any other exception gives code 1, with the traceback's last line in `stderr`.
   - One request at a time. It exits 0 at end of input.
+  - It stays Python 3.7 compatible (no walrus, no `list[str]` hints), like its test.
   - Its docstring lists talpy_den's module-level caches and why each is safe across requests: `_COMPACT_SETTINGS` is keyed by file stat, `_WAKES` balanced, `_STATE` keyed by env.
 - **The pool:**
   - One worker per `(python, codeDir)`, started at its first run. Runs queue FIFO, one in flight per worker.
   - Identical runs in flight share one answer, keyed by `JSON.stringify([python, codeDir, argv, env])`.
   - A timeout sends SIGTERM to the worker, then SIGKILL after 3 s (`KILL_GRACE_MS`). That run gets `timedOut: true`, and queued runs go to a new worker.
+  - The worker is spawned with stderr piped and drained (never left unread, never inherited into the journal); `log` gets only "started", "restarted" and "fell back", never Python's text, since a traceback line could carry chat content.
   - A worker that exits mid-run gives that run `{code: null, stderr: "the Python worker stopped"}`.
   - Three exits within 60 s: that pair falls back to `runProcess(python, ["-I", poll.py, …argv])` for 10 minutes, said once in the log.
   - After `maxRequests` runs, a worker is replaced.
   - `Backend.status`/`find` parse the result exactly as today.
 
-- [ ] **Step 1: Write the failing Python tests** (`tests/test_worker.py`, temp HOME, `python3 -I worker.py`):
+- [ ] **Step 1: Write the failing Python tests** (`tests/test_worker.py`, temp HOME and XDG folders, `python3 -I worker.py`):
   - `test_a_check_answers_as_talpy_den_does` (the `--remote --local --done-hours 24` JSON after the marker has `ok` true and the same groups as `talpy_den.py` run directly);
   - `test_two_checks_one_process` (the same pid answers both; the second sees a profile folder made between them);
   - `test_env_applies_per_request` (two requests with different `HOME` see their own);
-  - `test_bad_options_exit_code` (`["--nope"]` gives the `USAGE` exit code and no answer is lost);
+  - `test_bad_options_exit_code` (`["--nope"]` gives code 1, `stderr` is the `USAGE` text, and no answer is lost);
   - `test_a_child_cannot_write_into_answers` (in a subprocess: import worker, isolate stdio, run `sh -c 'echo junk'`, write an answer: the reader gets only the answer);
   - `test_end_of_input_ends_it` (exit 0 within 1 s).
-- [ ] **Step 2: Write the failing core tests** (`core/test/worker.test.ts`, real `python3`, skip when missing). The code dir is a temp copy of `worker.py` and `poll.py` with a stub `talpy_den.py` whose `main` sleeps, exits, crashes (`os._exit(3)`) or prints by argv. Tests:
+- [ ] **Step 2: Write the failing core tests** (`core/test/worker.test.ts`, real `python3`, skip when missing; the Global Constraints' test environment: temp `HOME` and `XDG_*`, a failing `claude` first on `PATH`, in both `process.env` and the run's `env`). The code dir is a temp copy of `worker.py` and `poll.py` with a stub `talpy_den.py` whose `main` sleeps, exits, crashes (`os._exit(3)`) or prints by argv. Tests:
   - `a check through the worker answers as a spawned one does` (real code dir, `Backend.status`);
   - `the worker starts once for many checks`;
   - `identical checks in flight share one answer`;
@@ -523,7 +557,7 @@ install.sh                          --core; upgrades an installed core; --uninst
 **Model:** judgment.
 
 **Files:**
-- Create: `core/src/protocol/frames.ts`, `core/src/protocol/connection.ts`, `core/src/protocol/hello.ts`, `core/src/protocol/version.ts`, `core/build/buildId.mjs`, `core/test/support/pair.ts`, `core/test/connection.test.ts`, `core/test/buildId.test.ts`
+- Create: `core/src/protocol/frames.ts`, `core/src/protocol/connection.ts`, `core/src/protocol/hello.ts`, `core/src/protocol/version.ts`, `core/build/buildId.mjs`, `core/build/buildId.d.mts` (`export function buildId(root: string): string;`, as the repo does beside each `.mjs`, so strict `tsc` accepts the test's import), `core/test/support/pair.ts`, `core/test/connection.test.ts`, `core/test/buildId.test.ts`
 
 **Interfaces:**
 - Consumes: `Emitter`, `Event`, `Disposable`; `WindowFolder` (host.ts).
@@ -533,7 +567,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   export const PROTOCOL = 1;        // bumped on any change of frames or methods a peer of another build couldn't read
   export const BUILD: string;       // esbuild's TALPY_DEN_BUILD, else "dev"
   // frames.ts: one JSON object per line, UTF-8, "\n" after it
-  export const MAX_FRAME = 16 * 1024 * 1024;  // (a Recap card's picture is under 8 MB)
+  export const MAX_FRAME = 40 * 1024 * 1024;  // (pictures up to jump.py's IMAGE_MAX of 20 MiB are legal, about 27 MB as base64 or a data: URL)
   export type Frame = Hello | Welcome | Refused
     | { t: "req"; id: number; m: string; p?: unknown }
     | { t: "res"; id: number; ok: true; v?: unknown } | { t: "res"; id: number; ok: false; e: string }
@@ -566,13 +600,14 @@ install.sh                          --core; upgrades an installed core; --uninst
     chats: { openLater: boolean };
     pages: { id: string; editorTab: boolean; visible: boolean; ready: boolean }[];
   }
-  export interface Hello { t: "hello"; protocol: number; build: string; client: "vscode"; settingsQuery: string; window: WindowHello }
+  export interface Hello { t: "hello"; protocol: number; build: string; client: "vscode"; subscribe: ["session"]; settingsQuery: string; window: WindowHello }
   export interface Welcome { t: "welcome"; protocol: number; build: string; session: string }
   export interface Refused { t: "refused"; reason: string }
-  export function clientHello(conn: Connection, hello: Omit<Hello, "t" | "protocol" | "build">, build: string, timeoutMs: number): Promise<Welcome>;
+  export function clientHello(conn: Connection, hello: Omit<Hello, "t" | "protocol" | "build" | "subscribe">, build: string, timeoutMs: number): Promise<Welcome>;
     // rejects Error("refused: <reason>"), Error("no answer in <n> ms") or Error("closed: <reason>")
   export function coreHello(conn: Connection, build: string, timeoutMs: number): Promise<Hello>;
     // protocol ≠ PROTOCOL or build ≠ this core's (release 2: equal builds only): answers refused, closes, rejects.
+    // an unknown `client` or `subscribe` value is refused too (the spec's hello names what it subscribes to).
     // A match resolves without answering: the caller puts its handlers in place, then sends the welcome
   export function welcome(conn: Connection, build: string, session: string): void;
   // core/build/buildId.mjs
@@ -590,7 +625,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - On close, every pending request rejects with `Error("closed: <reason>")`.
   - Events keep their order. An event nobody listens to is dropped.
   - `coreHello` closes a connection whose first frame isn't a hello within `timeoutMs`.
-  - **What a client subscribes to.** Release 2 has one client kind, `vscode`, and it gets a session: the whole state through its pages, then the changes. The hello's `client` field is where the app (release 3) and the summary-only desktop parts (release 4) come in.
+  - **What a client subscribes to.** Release 2 has one client kind, `vscode`, and it gets a session: the whole state through its pages, then the changes. The hello says so with `subscribe: ["session"]` now, so release 3's other subscriptions are not a `PROTOCOL` bump. The hello's `client` field is where the app (release 3) and the summary-only desktop parts (release 4) come in.
 
 - [ ] **Step 1: Write the failing tests** (`connection.test.ts` over `connectionPair`, plus one real Unix socket in a temp folder):
   - `frames split at any byte arrive whole`;
@@ -605,7 +640,8 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `hello: same protocol and build → resolved, and the window hears welcome only once welcome() is sent`;
   - `hello: another build → refused, naming both builds`;
   - `no hello in time: the core closes`;
-  - `an 8 MB frame crosses a real Unix socket`.
+  - `a 27 MB frame crosses a real Unix socket`;
+  - `a frame of 41 MB closes the connection` (also over the real socket).
   - `buildId.test.ts`: `the build id changes when a core source or a Python file changes, and not otherwise` (temp tree).
 - [ ] **Step 2: Run** `cd core && npm test`. Expected: fail.
 - [ ] **Step 3: Implement** the four modules, `buildId.mjs` and `pair.ts`. `core/esbuild.mjs` defines `TALPY_DEN_BUILD` from `buildId(repo)` for `--service` (Task 9) and `"test"` for `--tests`.
@@ -617,7 +653,7 @@ install.sh                          --core; upgrades an installed core; --uninst
 **Model:** judgment (strongest).
 
 **Files:**
-- Create: `core/src/remote/methods.ts`, `core/src/remote/remoteHost.ts`, `core/src/remote/serveHost.ts`, `core/test/hostContract.ts`, `core/test/remoteHost.test.ts`
+- Create: `core/src/remote/methods.ts`, `core/src/remote/remoteHost.ts`, `core/src/remote/serveHost.ts`, `core/test/hostContract.ts`, `core/test/hostConnection.test.ts`
 - Modify:
   - `core/src/host.ts`: `export const OTHER_SETTINGS = ["editor.fontFamily", "terminal.integrated.fontFamily", "dev.containers.dockerPath", "claudeCode.environmentVariables"] as const`, and `state.keys(): readonly string[]`;
   - `vscode/src/vscodeHost.ts`: `state.keys()` from `Memento.keys()`;
@@ -696,7 +732,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - **When the connection closes,** pending `message`/`pick`/`pickMany`/`input`/`choose` resolve `undefined` (as Escape), `clipboard.read` resolves `""`, and other requests reject. `progress` tasks keep running core-side.
   - **serveHost** sends `window.focus` on every `onDidChange`/`onDidChangeUse` pair, coalesced into one event per window-state change. It sends `window.settings` with values and inspect for the keys `onDidChange` names, `window.other` through one `watchOther(OTHER_SETTINGS)`, and `window.folders` on folder changes. `variables` is `helperEnv` of the host's.
 
-- [ ] **Step 1: Write the failing contract suite.** `hostContract.ts` exports `hostContract(label: string, make: () => { host: HostServices; fake: FakeHost; settle(): Promise<void> }): void`, which registers each test below under `label`. `remoteHost.test.ts` calls it twice: `"in-process"` (the `FakeHost` itself) and `"connected"` (`RemoteHost` ↔ `serveHost(FakeHost)` over `connectionPair`; `settle` is one round trip). The tests:
+- [ ] **Step 1: Write the failing contract suite.** `hostContract.ts` exports `hostContract(label: string, make: () => { host: HostServices; fake: FakeHost; settle(): Promise<void> }): void`, which registers each test below under `label`. `hostConnection.test.ts` calls it twice: `"in-process"` (the `FakeHost` itself) and `"connected"` (`RemoteHost` ↔ `serveHost(FakeHost)` over `connectionPair`; `settle` is one round trip). The tests:
   - `message returns the caller's own action, undefined when dismissed`;
   - `two actions with one title stay apart`;
   - `pick returns the caller's item; separators and icons pass`;
@@ -715,11 +751,11 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `openExternal, openFile, revealFile, openSettings, showView, reloadWindow reach the host`;
   - `statusMessage and log lines reach the host`;
   - `quickPick: items, buttons, the active and selected items, accept and hide, as the caller's own`.
-- [ ] **Step 2: Add the connected-only tests** in `remoteHost.test.ts`:
+- [ ] **Step 2: Add the connected-only tests** in `hostConnection.test.ts`:
   - `a dialog open when the connection drops resolves as cancelled`;
   - `a selection made just before the items changed comes back as the item clicked`;
   - `a value one window keeps is read by another` (two `RemoteHost`s, one `SharedState`);
-  - `every key core reads through other() is in OTHER_SETTINGS` (scans `core/src` for `.other(`, `updateOther(` and `watchOther(` string literals).
+  - `every key core reads through other() is in OTHER_SETTINGS` (scans `core/src` without matching bare `.other(`, since the real calls are generic: `/\.other(?:<[^>]*>)?\(\s*"([^"]+)"\s*,\s*"([^"]+)"/` and `/updateOther\(\s*"([^"]+)"\s*,\s*"([^"]+)"/`, each pair joined as `section.key`; the `watchOther` side imports `CHAT_FONT_KEYS`, which `chatPanes.ts` passes instead of a literal. It asserts the found set is non-empty and every member is in `OTHER_SETTINGS`).
 - [ ] **Step 3: Run** `cd core && npm test`. Expected: the in-process half passes; the connected half fails.
 - [ ] **Step 4: Implement** `methods.ts`, `RemoteHost`, `SharedState` and `serveHost`. Add one more connected test, `a setting changed between the snapshot and the welcome still arrives`.
 - [ ] **Step 5: Run** core and VS Code. Expected: `ℹ fail 0`, and the suite counted twice.
@@ -824,12 +860,12 @@ install.sh                          --core; upgrades an installed core; --uninst
 
 **Files:**
 - Create:
-  - `core/src/service/core.ts`, `core/src/service/main.ts`;
+  - `core/src/service/core.ts`, `core/src/service/main.ts` (ends with `if (require.main === module) void main(process.env).then((c) => process.exit(c))`, so the bundle run as `node talpy-den-core.js` really runs it; without that it would exit 0 silently);
   - `core/src/platform/linux/runtime.ts`, `core/src/platform/linux/lock.ts`;
   - `core/test/support/activate.py`;
   - `core/test/service.test.ts`, `core/test/lock.test.ts`.
 - Modify:
-  - `core/esbuild.mjs`: `--service` builds `dist/talpy-den-core.js`; `--tests` also bundles it to `out/test/talpy-den-core.js`;
+  - `core/esbuild.mjs`: `--service` builds `dist/talpy-den-core.js`; `--tests` also bundles it to `out/test/talpy-den-core.js`. Both builds copy `package/contents/code/*.py` (no `__pycache__`) to `<outdir>/code/` (`dist/code`, `out/test/code`), since `codeDir` is `__dirname/code` and the bundles tests run have no `code/` otherwise;
   - `core/src/openRequests.ts`: `privateDir` from `runtime.ts`;
   - `core/src/session.ts`: `SessionOptions.lock?: LockState`;
   - `core/src/dashboardPages.ts`: what the pages are told about visibility;
@@ -869,9 +905,9 @@ install.sh                          --core; upgrades an installed core; --uninst
   - Then `welcome(conn, build, <a new session id>)`.
   - Then `startSession(host, ports, { codeDir, settingsQuery: hello.settingsQuery, workers: pool, lock })` and `serveSession`.
   - On close, it disposes all of them.
-  - Shared by sessions: one `WorkerPool` (started lazily: no window, no Python), one `SharedState`, one `LockWatch`.
+  - Shared by sessions: one `WorkerPool` (started lazily: no window, no Python), one `SharedState`, one `LockWatch`. `LockWatch` starts with the first session and stops with the last (like the pool), so a core with no window has no `gdbus` child.
   - `codeDir` is `path.join(__dirname, "code")`.
-- **LockWatch:**
+- **LockWatch** (started as above; `service.test.ts` and `coreClient.test.ts` run the core with a stub `gdbus` first on `PATH`, so they never reach the real session bus):
   - It reads the state once with `gdbus call --session --dest org.freedesktop.ScreenSaver --object-path /ScreenSaver --method org.freedesktop.ScreenSaver.GetActive`.
   - It follows `gdbus monitor --session --dest org.freedesktop.ScreenSaver --object-path /ScreenSaver` lines with `ActiveChanged (true,)` or `(false,)`, the interface the Plasma widget's `LockWatch.qml` uses.
   - No `gdbus`, or the name missing: never locked, said once.
@@ -884,7 +920,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - SIGTERM ends the child and itself.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `service.test.ts` (the built `out/test/talpy-den-core.js` under `activate.py`; temp `XDG_RUNTIME_DIR` 0700, temp `HOME`; the window is `serveHost(FakeHost)` and `servePorts(fakePorts())` over a real socket, and a raw `Connection` for the hello cases):
+  - `service.test.ts` (the built `out/test/talpy-den-core.js` under `activate.py`; temp `XDG_RUNTIME_DIR` 0700, and the Global Constraints' test environment: temp `HOME`, `XDG_*`, failing `claude` and stub `gdbus` on `PATH`; the window is `serveHost(FakeHost)` and `servePorts(fakePorts())` over a real socket, and a raw `Connection` for the hello cases):
     - `under socket activation a window gets a welcome and a session`;
     - `another build is refused, naming both builds`;
     - `without socket activation the core exits 64 and says how to start it`;
@@ -904,7 +940,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `dashboardPages.core.test.ts`: `while locked, pages are told they're hidden and checks go on` (a fake `LockState`; `visible:false` posted; `dash.setVisible` unchanged; unlocking posts the page's real visibility).
 - [ ] **Step 2: Run** `cd core && npm test`. Expected: fail.
 - [ ] **Step 3: Implement** the modules above and `activate.py`; the `--service` build with `define: { TALPY_DEN_BUILD: JSON.stringify(buildId(repo)) }`.
-- [ ] **Step 4: Run** core, VS Code and Python, and `cd core && npm run build && ls -l dist/talpy-den-core.js`. Expected: `ℹ fail 0`, and the bundle exists.
+- [ ] **Step 4: Run** core, VS Code and Python, and `cd core && npm run build && ls -l dist/talpy-den-core.js dist/code/talpy_den.py`. Expected: `ℹ fail 0`, and the bundle and its `code/` exist.
 - [ ] **Step 5: Commit:** "Core: a background process under socket activation, a session per window".
 
 ### Task 10: systemd user units and install.sh
@@ -917,7 +953,7 @@ install.sh                          --core; upgrades an installed core; --uninst
 
 **Interfaces:**
 - Consumes: `core/esbuild.mjs --service` (Task 9).
-- Produces: the installed core in `${XDG_DATA_HOME:-$HOME/.local/share}/talpy-den/core/`: `talpy-den-core.js`, plus `code/*.py` copied from `package/contents/code` without `__pycache__`. The units go in `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/`.
+- Produces: the installed core in `${XDG_DATA_HOME:-$HOME/.local/share}/talpy-den/core/`: `talpy-den-core.js`, plus `code/`, a copy of the `dist/code` the build made (Task 9), so the installer has no file list of its own. The units go in `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/`.
 - The units, exactly:
   ```ini
   # talpy-den-core.socket
@@ -945,16 +981,16 @@ install.sh                          --core; upgrades an installed core; --uninst
   ```
   No `[Install]` in the service: the socket starts it.
 - **install.sh:**
-  - `./install.sh --core` installs or upgrades the core only.
+  - `./install.sh --core` installs or upgrades the core only. It is parsed first, and its block runs and exits before the desktop-target checks (`kpackagetool6` or GNOME), which would otherwise exit 1 on a VS Code-only machine.
   - A plain install or upgrade also upgrades the core when it is installed (so the core and the extension of one checkout match), and leaves it alone otherwise.
   - `--uninstall` also removes it; `--uninstall --core` removes only it.
   - Node: `command -v node`, major version ≥ 18 (`node -p 'process.versions.node.split(".")[0]'`). Its absolute path replaces `@NODE@`, and the install folder replaces `@CORE@`. Without it: "Talpy Den's core needs Node 18 or newer; VS Code keeps running the core itself", and nothing is installed.
   - Build: `npm ci --ignore-scripts` in `core/` when `core/node_modules` is missing, then `node core/esbuild.mjs --service`. A failed build leaves an installed core as it was and says so.
   - Then `systemctl --user daemon-reload` and `systemctl --user enable --now talpy-den-core.socket`. On an upgrade, also `systemctl --user try-restart talpy-den-core.service` (connected windows reconnect).
   - Uninstall: `systemctl --user disable --now talpy-den-core.socket talpy-den-core.service`, remove the units and the folder, then `daemon-reload`.
-  - The `--help` text gains the two forms.
+  - The `--help` text gains the two forms; it is `sed -n '2,12p'` of the header, so that range widens to cover the added lines.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_install.py`. They use the existing stub style plus stubs `systemctl`, `node` and `npm`, logging to `STUB_LOG`. The `node` stub answers the version probe from `$STUB_NODE_MAJOR` and writes `core/dist/talpy-den-core.js` when given `esbuild.mjs`. Tests:
+- [ ] **Step 1: Write the failing tests** in `tests/test_install.py`. They use the existing stub style plus stubs `systemctl`, `node` and `npm`, logging to `STUB_LOG`. The `node` stub answers the version probe from `$STUB_NODE_MAJOR` and writes `talpy-den-core.js` and `code/` under the dist folder named by `TALPY_DEN_CORE_DIST` when given `esbuild.mjs` (an environment variable `install.sh` honours, default `core/dist`; the tests set a temp folder, so the real checkout's `core/dist` is never overwritten). Tests:
   - `test_core_installs_bundle_code_and_units_and_starts_the_socket`;
   - `test_the_units_name_the_node_found_and_the_install_folder` (no `@` left);
   - `test_core_without_node_18_installs_nothing_and_says_why`;
@@ -977,8 +1013,8 @@ install.sh                          --core; upgrades an installed core; --uninst
 - Modify:
   - `vscode/src/extension.ts`: `activate` registers VS Code's parts at once, then makes the session (connected or in-process) without blocking activation;
   - `vscode/src/view.ts`, `vscode/src/chatPane.ts`: adoption by a new session; the chat surfaces of a lost one close;
-  - `vscode/esbuild.mjs`: `define TALPY_DEN_BUILD` from `../core/build/buildId.mjs` for the extension; the tests build also bundles `../core/src/service/main.ts` to `out/test/talpy-den-core.js` with the same build id;
-  - `vscode/test/activate.test.ts`, `vscode/test/vscode-stub.ts` (`window.onDidChangeVisibleTextEditors`, `Memento.keys`, as tests need).
+  - `vscode/esbuild.mjs`: `define TALPY_DEN_BUILD` from `../core/build/buildId.mjs` for the extension and for the whole tests build, so `BUILD` is never `"dev"` there; the tests build also bundles `../core/src/service/main.ts` to `out/test/talpy-den-core.js` with the same build id, and copies `package/contents/code/*.py` to `out/test/code/` (no `__pycache__`);
+  - `vscode/test/activate.test.ts` (`activated()` sets `TALPY_DEN_CORE=off`; so does every other test that activates), `vscode/test/vscode-stub.ts` (`window.onDidChangeVisibleTextEditors`, `Memento.keys`, as tests need).
 
 **Interfaces:**
 - Consumes: `coreSocketPath`, `coreFolderPrivate` (Task 9); `Connection`, `clientHello`, `BUILD` (Task 6); `serveHost` (Task 7); `servePorts`, `RemoteSession` (Task 8); `startSession` (Task 4).
@@ -1012,7 +1048,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - Commands and page messages that come before the session exists wait for it (a `Promise<Session>`).
   - `deactivate` closes the connection.
 
-- [ ] **Step 1: Write the failing tests.** `coreClient.test.ts` uses the stub, a temp `XDG_RUNTIME_DIR`, a temp `HOME`, and the real `out/test/talpy-den-core.js` under `../core/test/support/activate.py` where a core is needed:
+- [ ] **Step 1: Write the failing tests.** `coreClient.test.ts` uses the stub, a temp `XDG_RUNTIME_DIR`, the Global Constraints' test environment (temp `HOME`, `XDG_*`, a failing `claude` and a stub `gdbus` on `PATH`), and the real `out/test/talpy-den-core.js` under `../core/test/support/activate.py` where a core is needed:
   - `no socket: the window runs the core itself`;
   - `XDG_RUNTIME_DIR unset: in-process, and no path elsewhere is tried`;
   - `a socket folder others can read: never connected` (a listener in a 0755 folder records no connection);
@@ -1020,8 +1056,8 @@ install.sh                          --core; upgrades an installed core; --uninst
   - `a core that never answers: in-process after 3 s`;
   - `another build: refused, in-process, the reason in the log`;
   - `TALPY_DEN_CORE=off: in-process without trying`;
-  - `with the core running: connected, and the view shows its state`;
-  - `the core killed mid-session: the window reconnects and the view gets the state again`;
+  - `with the core running: connected, and the view shows its state` (the log has "Connected to Talpy Den's core (build …)", so a silent fallback can't pass);
+  - `the core killed mid-session: the window reconnects and the view gets the state again` (it kills the `activate.py` child by pid, never `systemctl` or `pkill`);
   - `an in-process window and a connected window: one notifies` (an in-process `Notifier` in the test process and a connected session share one cache folder; only the one focused last notifies a waiting chat);
   - `a Remote-SSH window connected: the core names its host` (stub `env.remoteName = "ssh-remote"`, a folder `vscode-remote://ssh-remote+lab/…`; `WindowView.currentHost === "lab"`).
 - [ ] **Step 2: Run** `cd vscode && npm test`. Expected: fail.
@@ -1045,6 +1081,7 @@ install.sh                          --core; upgrades an installed core; --uninst
 - [ ] **Step 1: Write the parity test.** `parity.test.ts` runs one scenario twice, in-process and connected to the real bundle under `activate.py`.
   - Its `HOME` is made by `python3 tools/bench/fake_chats.py <HOME>`: one account, three made-up chats, the same each time.
   - Demo mode isn't used for the actions: in it, clicks do nothing.
+  - The Global Constraints' test environment applies (temp `HOME`, `XDG_*`, failing `claude`, stub `gdbus`); the in-process leg sets `TALPY_DEN_CORE=off`, the connected leg a temp `XDG_RUNTIME_DIR` with the `activate.py` core.
   - Scenario:
     1. Activate.
     2. The view's page says `ready`, and the first state comes.
@@ -1057,6 +1094,7 @@ install.sh                          --core; upgrades an installed core; --uninst
     9. Close the pane.
   - Recorded: every message posted to each page and pane, the status bar's text and tooltip, the badge, the context keys, and the stub's messages, picks, dialogs, terminals created and commands run.
   - Ids and times are normalized: page and surface ids, `at`/`since` fields, nonces.
+  - It first asserts the connected leg really connected (its log has "Connected to Talpy Den's core (build …)" and the core's `sessions` is 1) and the in-process leg did not, since a `connectCore` that returned `null` would make the legs equal and the test unable to fail.
   - It asserts the two recordings are deep-equal (`assert.deepStrictEqual`), naming the first difference.
 - [ ] **Step 2: Run** it. Expected: pass. A difference is a bug of the connected path: fix it there and add a contract test in Task 7's or Task 8's suite that pins it.
 - [ ] **Step 3: Measure on the owner's laptop** (with the owner's go-ahead):
@@ -1066,6 +1104,7 @@ install.sh                          --core; upgrades an installed core; --uninst
   - Budgets: under 1% of a core on average while chats work, near 0 idle and locked, under ~150 MB. Write the numbers in the plan's notes.
 - [ ] **Step 4: Docs and changelogs** as listed.
 - [ ] **Step 5: Run** all three suites and `npm run package`. Expected: green.
+- [ ] **Step 5b: The release checks.** Run what `release.yml` now runs for core (Task 1), `cd core && npm ci --ignore-scripts && npm run check && npm test`, with `core/node_modules` removed first.
 - [ ] **Step 6: Commit:** "App release 2: the core runs as a background process and VS Code connects to it" (final test counts in the body).
 - [ ] **Step 7: The owner's check in VS Code.** This waits for the owner's go-ahead, as release 1's R4: it installs into the owner's session.
   - Install: `./install.sh --core`, then reload each VS Code window.
