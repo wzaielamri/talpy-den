@@ -35,7 +35,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 | 4 The session | done | 0207a7ec | clean | `startSession(host, ports, {codeDir, settingsQuery})` builds a window's session in `activate`'s order; every command goes through `session.run`; `extension.ts` keeps VS Code's parts. `Terminals(host, codeDir)`, `Backend(codeDir, …)`, `attachCommandLine`. A seam test pins the extension's core imports. Core 190, VS Code 345, Python 1670 OK. |
 | 5 The Python worker | done | fd83db76, 247b04bd | clean after 1 fix round | `worker.py` (JSON lines; stdio isolated; env per request; children reaped; no `__pycache__`) and `WorkerPool` (one worker per python/codeDir; FIFO; dedupe; timeout; fallback; replaced after 1800). CPU of a window's checks on made-up chats: 3.09% → 0.66% of a core. A worker holds about 21 MB (58 MB right after it compiles talpy_den). Core 200, VS Code 345, Python 1678 OK. |
 | 6 The protocol | done | 907d1fdb, 52719022 | clean after 1 fix round | JSON-line frames (40 MiB max), requests, replies and events both ways, and hello/welcome/refused with `subscribe: ["session"]`. `buildId` covers every file the core imports. The outbox is capped at 2×MAX_FRAME; an early hello is held for `coreHello`; names from the other end are cut in logs. Core 224, VS Code 345. |
-| 7 The host across the connection | not started | | | |
+| 7 The host across the connection | done | 65b33fd4 | clean | `RemoteHost`, `SharedState`, `serveHost`, the typed catalogue in `methods.ts`, `OTHER_SETTINGS`, `state.keys()`. The 18-test host contract passes in-process and connected. Core 265, VS Code 345. |
 | 8 Ports and the session across the connection | not started | | | |
 | 9 The core service | not started | | | |
 | 10 systemd user units and install.sh | not started | | | |
@@ -78,6 +78,11 @@ Decisions taken during execution (details in the ledger):
   - Task 5/9: a session's `dispose` ends its helpers still running (a pane's `pane.py --wait` outlives its session by up to 50 s).
   - Task 8: `sessionWorld().dispose` must close the connected mode.
   - Task 11: the notifier's lead hands over across processes when the core's leading session closes.
+- P3: four protocol minors fixed before the tasks that build on them: the outbox cap, the early hello held, the `clientHello` doc, names from the other end cut in logs.
+- P4, for Task 9: about 50 host requests are sent without anyone waiting for the answer (`void host.message(…)`, `state.update`, `settings.update`, `openSettings`, `openExternal`, `showView`, `clipboard.write`, `reloadWindow`). Each rejects when the connection closes or the window's handler fails. Under Node's default, that would end the core for every window.
+  - Task 9's `main.ts` installs a `process.on("unhandledRejection")` handler. It writes a journal line without the error's message, which can carry paths or chat text.
+  - A service test: a window request that rejects with nothing awaiting it doesn't end the core.
+  - Closing a session clears its pending timers, e.g. the account switch's reload.
 
 **Release 1's LATER list:**
 - Done here:
