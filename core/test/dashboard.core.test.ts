@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { after, before, mock, test } from "node:test";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { Dashboard, demoStepMs } from "../src/dashboard";
+import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
@@ -102,6 +103,53 @@ test("an unfocused window polls at the working interval", async () => {
     assert.equal(polls, 3);
     await advance(2000);
     assert.equal(polls, 4, "focused: pollInterval");
+  } finally {
+    dash.dispose();
+    mock.timers.reset();
+  }
+});
+
+// While the screen is locked nobody sees the view: this computer is checked at the hidden pace (10 s), checks and
+// notifications still going; unlocked, at once and at the view's pace again
+test("a locked screen paces the checks as a hidden view", async () => {
+  const { fake, editor, notifier } = setup();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let polls = 0;
+  const backend = {
+    checkPython: async () => "",
+    status: async () => (polls++, { status: structuredClone(demoState(NOW).status!) }), // (one chat works)
+  } as unknown as Backend;
+  const lock = { locked: false, changes: new Emitter<boolean>() };
+  const state = { get locked() { return lock.locked; }, onDidChange: lock.changes.event };
+  const dash = new Dashboard(fake, editor, backend, notifier, state);
+  const advance = async (ms: number) => {
+    mock.timers.tick(ms);
+    await settle();
+  };
+  const setLocked = (on: boolean) => {
+    lock.locked = on;
+    lock.changes.fire(on);
+  };
+  try {
+    fake.setFocused(true);
+    await dash.start();
+    dash.setVisible(true);
+    await advance(0);
+    assert.equal(polls, 1);
+    await advance(2000);
+    assert.equal(polls, 2, "shown and focused: pollInterval");
+    setLocked(true);
+    await advance(2000);
+    assert.equal(polls, 3, "(the check set before the lock)");
+    await advance(9999);
+    assert.equal(polls, 3, "locked: not at pollInterval");
+    await advance(1);
+    assert.equal(polls, 4, "at the hidden pace");
+    setLocked(false);
+    await advance(0);
+    assert.equal(polls, 5, "unlocked: at once");
+    await advance(2000);
+    assert.equal(polls, 6, "and at pollInterval again");
   } finally {
     dash.dispose();
     mock.timers.reset();

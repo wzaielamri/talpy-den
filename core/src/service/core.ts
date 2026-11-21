@@ -27,7 +27,7 @@ import type * as net from "node:net";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import type { Disposable } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
-import { CLOSING, Connection, OTHER_END_CLOSED } from "../protocol/connection";
+import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED } from "../protocol/connection";
 import { coreHello, type Hello, welcome } from "../protocol/hello";
 import { hearCore } from "../remote/methods";
 import { RemoteHost, SharedState } from "../remote/remoteHost";
@@ -87,6 +87,7 @@ export function crashed(err: unknown, core: { endHelpers(): void } | undefined, 
 export class CoreService implements Disposable {
   private readonly connections = new Set<Connection>(); // (open: said hello or not yet)
   private readonly windows = new Set<Connection>(); // (those with a session)
+  private readonly unawaited = new Map<Connection, number>(); // (a window's requests that failed with nothing waiting)
   private readonly shared = new SharedState();
   private pool?: WorkerPool;
   private lockWatch?: LockWatch;
@@ -126,6 +127,16 @@ export class CoreService implements Disposable {
     this.disposed = true;
     for (const conn of [...this.connections]) conn.close(STOPPING);
     this.release();
+  }
+
+  // A rejection nothing waited for (main.ts's unhandledRejection): one of a window's requests (a message shown and
+  // forgotten, its window gone or its handler failed) is counted for that window, which says how many once it's
+  // gone; true then. Anything else: false (main.ts says it at once)
+  unhandled(err: unknown): boolean {
+    const conn = connectionOf(err);
+    if (!conn || !this.unawaited.has(conn)) return false;
+    this.unawaited.set(conn, this.unawaited.get(conn)! + 1);
+    return true;
   }
 
   // The pool's workers and the lock watch ended now (a crash's last act: main.ts crashed), the sessions left as
@@ -193,6 +204,7 @@ export class CoreService implements Disposable {
       return this.idle();
     }
     this.windows.add(conn);
+    this.unawaited.set(conn, 0);
     log(`Window #${number} came: ${this.windows.size} open`);
     // (the other end closed: its window did, or ended, unless it said why first (CLOSING: it closed for bytes from
     // the core that weren't frames, and lives on). Any other reason, the core's own: the window lives on)
@@ -202,6 +214,12 @@ export class CoreService implements Disposable {
       disposeParts(reason === OTHER_END_CLOSED && !said ? "window closed" : "cut off");
       this.windows.delete(conn);
       log(`Window #${number} left: ${this.windows.size} open`);
+      // (the requests its close rejected are told unhandled after it: counted till the next turn)
+      setImmediate(() => {
+        const failed = this.unawaited.get(conn) ?? 0;
+        this.unawaited.delete(conn);
+        if (failed) log(`Window #${number}: ${failed} request${failed === 1 ? "" : "s"} to it failed with nothing waiting for the answer`);
+      });
       this.idle();
     });
   }

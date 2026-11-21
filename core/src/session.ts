@@ -39,7 +39,7 @@ export interface SessionOptions {
   // the session doesn't dispose them, so several sessions can share them (VS Code makes one per window)
   workers?: WorkerPool;
   // Whether the screen is locked (the core service's, shared too): while it is, the dashboard's pages are told
-  // they're hidden. None (VS Code's window): never
+  // they're hidden, and this computer is checked at the hidden pace. None (VS Code's window): never
   lock?: LockState;
   // The core service's journal, for what happens once the window is gone (a held reply that couldn't go: what
   // happened, never what it said). None (VS Code's window): the window's log
@@ -103,7 +103,7 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
     return new Set([...groups.flatMap((g) => [...(g.plans ?? []), ...(g.starredPlans ?? [])]), ...(dash.projectsRead()?.projects ?? []).flatMap((p) => p.plans)]
       .filter((p) => p.inProject).map((p) => p.path));
   };
-  const dash = new Dashboard(host, editor, backend, notifier);
+  const dash = new Dashboard(host, editor, backend, notifier, options.lock);
   held.push(dash);
   // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)
   const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);

@@ -522,16 +522,20 @@ test("a window request that rejects with nothing awaiting it doesn't end the cor
   });
   const pid = core.core()!;
   try {
+    // (counted for its window, not a line each: said once, as the window leaves)
     await failing.session.run({ call: "toggleDemo" });
-    assert.ok(await until(() => core.journal.includes("A window request failed with nothing waiting for it (Error)")), core.journal.join("\n"));
+    await failing.session.run({ call: "toggleDemo" });
     await sleep(500);
     assert.ok(alive(pid) && core.core() === pid, "the core runs on");
+    assert.ok(!core.journal.some((l) => /failed|rejected/.test(l)), core.journal.join("\n"));
     const other = await windowOn(core.socket, withPage);
     assert.ok(await chatsListed(other), "and serves another window");
     other.close();
   } finally {
     failing.close();
   }
+  assert.ok(await until(() => core.journal.includes("Window #1: 2 requests to it failed with nothing waiting for the answer")), core.journal.join("\n"));
+  assert.ok(!core.journal.some((l) => l.startsWith("Window #2:")), "none of the other window's");
   assert.ok(!core.journal.join("\n").includes("secret"), "the error's message isn't in the journal");
   privateJournal(core.journal);
 });

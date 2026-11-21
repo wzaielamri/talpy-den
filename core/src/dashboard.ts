@@ -5,7 +5,8 @@
 // it's hidden: the status bar and notifications still need it); with live
 // mode, whose hook hands on each step as it happens, every 6 s at most
 // often; while no chat works, every idlePollInterval (20 s). Without the
-// watching: every pollInterval (10 s hidden). Hosts every remotePollSeconds.
+// watching: every pollInterval (10 s hidden). A view shown on a locked screen counts as hidden. Hosts every
+// remotePollSeconds.
 // What it asks of the window (its focus, settings, folders, dialogs) goes through the host; Claude Code's
 // panel, through the editor port.
 
@@ -13,6 +14,7 @@ import { CLAUDE_CODE } from "./agents";
 import { AwayWatch } from "./away";
 import type { Backend, HostContainers, SshHost } from "./agents/claudeCode/backend";
 import { Emitter, type Disposable } from "./events";
+import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
 import type { EditorPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
@@ -126,11 +128,14 @@ export class Dashboard implements Disposable {
   private readonly settings: Settings; // (this window's)
 
   // host: the window (its focus, settings, folders, dialogs, log); editor: Claude Code's panel in it
+  // lock: whether the screen is locked (the core service's): while it is, this computer is checked at the hidden
+  // pace, as nobody sees the view (checks and notifications go on)
   constructor(
     private host: HostServices,
     private editor: EditorPort,
     private backend: Backend,
     private notifier: Notifier,
+    private lock?: LockState,
   ) {
     this.settings = settingsOf(host);
     this.watchAs = watchName(host.environment.sessionId);
@@ -163,6 +168,10 @@ export class Dashboard implements Disposable {
           void this.syncOldChats();
         }
       }),
+      // (unlocked with the view shown: checked at once, then at its pace; locked: the next check at the hidden pace)
+      lock?.onDidChange((locked) => {
+        if (!locked && this.visible) this.scheduleLocal(0);
+      }) ?? { dispose: () => undefined },
       this.onStateEmitter,
       this.onUnseenEmitter,
       this.onPetEventEmitter,
@@ -282,14 +291,15 @@ export class Dashboard implements Disposable {
     this.onLiveEmitter.fire({ live: next, changed: views.map((v) => v.sessionId ?? "") });
   }
 
-  // How long until the next check of this computer (see the top)
+  // How long until the next check of this computer (see the top; a view shown on a locked screen counts as hidden)
   private paceMs(): number {
     const poll = this.settings.pollInterval();
-    if (!this.watching) return this.visible ? poll : Math.max(HIDDEN_POLL_MS, poll);
+    const seen = this.visible && !this.lock?.locked;
+    if (!this.watching) return seen ? poll : Math.max(HIDDEN_POLL_MS, poll);
     // (with live mode, a working chat's steps come as they happen: pollInterval doesn't count then)
     if (!this.status || !this.status.counts.working) return this.liveHook ? this.settings.idlePollInterval() : Math.max(poll, this.settings.idlePollInterval());
-    if (this.liveHook) return this.visible ? LIVE_WORKING_MS : HIDDEN_POLL_MS;
-    if (!this.visible) return Math.max(HIDDEN_POLL_MS, poll);
+    if (this.liveHook) return seen ? LIVE_WORKING_MS : HIDDEN_POLL_MS;
+    if (!seen) return Math.max(HIDDEN_POLL_MS, poll);
     if (!this.host.focus.focused) return Math.max(poll, LIVE_WORKING_MS);
     return poll;
   }

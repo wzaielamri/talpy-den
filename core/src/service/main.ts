@@ -14,8 +14,8 @@
 //   that throws as it stops is noted by its kind: core.ts stopService) once the replies its windows' chat tabs
 //   held a moment are on their way, 2 s at most (core.ts HELD_WAIT_MS).
 // - A request to a window that fails with nothing waiting for its answer (a message shown and forgotten, its window
-//   gone or its handler failed) is noted, and the core goes on: under Node's default it would end the core for
-//   every window. An exception nothing caught (a bug) still ends it, its Python worker and gdbus first (exit 1:
+//   gone or its handler failed) is counted for that window, said once as it leaves, and the core goes on: under
+//   Node's default it would end the core for every window. Any other promise nothing waited for is said at once. An exception nothing caught (a bug) still ends it, its Python worker and gdbus first (exit 1:
 //   systemd starts it again).
 // - The journal (stderr) gets lifecycle lines only: started, a window came or left (by number), a refusal and its
 //   reason, a worker's start or restart, an error by its kind. Never a chat's words, a chat's path or a setting's
@@ -73,10 +73,13 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
   delete env.LISTEN_FDS;
   delete env.LISTEN_PID;
   delete env.LISTEN_FDNAMES;
-  process.on("unhandledRejection", (err) => log(`A window request failed with nothing waiting for it (${kindOf(err)})`));
+  let core: CoreService | undefined;
+  // (a window's request: counted for its window, said as it leaves; anything else, said now, by its kind)
+  process.on("unhandledRejection", (err) => {
+    if (!core?.unhandled(err)) log(`A promise failed with nothing waiting for it (${kindOf(err)})`);
+  });
   // (a bug's throw: the core still stops, as by Node's default, and systemd starts it again, but Node's default
   // would print the error's message and stack, and leave the worker and gdbus running)
-  let core: CoreService | undefined;
   process.on("uncaughtException", (err) => process.exit(crashed(err, core, log)));
   // (an event listener that threw, as events.ts reports it: its words, and only the kind of what it gave)
   const toJournal = (first?: unknown, ...rest: unknown[]) =>

@@ -216,3 +216,18 @@ test("a held reply, then its window closes saying why (it lives on): the reply g
   assert.ok(await until(() => c.sends().length === 1, 10000), "the reply reached the backend");
   noSecret(c.journal);
 });
+
+// A rejection nothing waited for: one of a window's requests (Connection's own errors carry their connection) is
+// counted for that window and said once as it leaves; any other is the process's own, said at once in neutral words
+test("a window's failed request nothing waited for is counted for it; any other isn't", { timeout: 60000 }, async (t) => {
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "working" });
+  const w = await windowOn(c.socket);
+  const conn = [...(c.core as unknown as { windows: Set<Connection> }).windows][0];
+  const failure = conn.request("no.such.method").catch((err: unknown) => err);
+  const err = await failure;
+  assert.equal(c.core.unhandled(err), true, "the window's");
+  assert.equal(c.core.unhandled(new Error("someone else's")), false);
+  assert.equal(c.core.unhandled("thrown"), false);
+  w.close();
+  assert.ok(await until(() => c.journal.includes("Window #1: 1 request to it failed with nothing waiting for the answer")), c.journal.join("\n"));
+});

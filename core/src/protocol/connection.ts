@@ -25,6 +25,11 @@ type Handler = (params: unknown) => unknown;
 interface Listener { call: (params: unknown) => void }
 interface Pending { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> }
 
+// The connection whose request an error failed (each rejection of request() carries its connection): how the core
+// tells a window's request that failed with nothing waiting for it from any other rejection (core.ts unhandled)
+const failedOn = new WeakMap<Error, Connection>();
+export const connectionOf = (err: unknown): Connection | undefined => (err instanceof Error ? failedOn.get(err) : undefined);
+
 // A frame as bytes, or why it can't be sent
 function encode(f: Frame): Buffer | string {
   let line: string;
@@ -120,16 +125,16 @@ export class Connection implements Disposable {
   // The other end's handler's answer; Error(e) if it failed, Error("closed: <reason>") if the connection closes
   // first, Error("no answer to <method> in <n> ms") once timeoutMs (when given) passes
   request<R = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<R> {
-    if (this.reason !== undefined) return Promise.reject(new Error(`closed: ${this.reason}`));
+    if (this.reason !== undefined) return Promise.reject(this.failure(`closed: ${this.reason}`));
     const id = this.nextId++;
     const bytes = encode({ t: "req", id, m: method, p: params });
-    if (typeof bytes === "string") return Promise.reject(new Error(`${method} not sent: ${bytes}`));
+    if (typeof bytes === "string") return Promise.reject(this.failure(`${method} not sent: ${bytes}`));
     return new Promise<R>((resolve, reject) => {
       const pending: Pending = { method, resolve: resolve as (v: unknown) => void, reject };
       if (timeoutMs !== undefined) {
         pending.timer = setTimeout(() => {
           this.pending.delete(id);
-          reject(new Error(`no answer to ${method} in ${timeoutMs} ms`));
+          reject(this.failure(`no answer to ${method} in ${timeoutMs} ms`));
         }, timeoutMs);
       }
       this.pending.set(id, pending);
@@ -188,7 +193,7 @@ export class Connection implements Disposable {
     this.pending.clear();
     for (const p of pending) {
       if (p.timer) clearTimeout(p.timer);
-      p.reject(new Error(`closed: ${reason}`));
+      p.reject(this.failure(`closed: ${reason}`));
     }
     // What's queued goes out before the end (a refusal is sent, then the connection closed)
     try {
@@ -206,6 +211,13 @@ export class Connection implements Disposable {
 
   dispose(): void {
     this.close("disposed");
+  }
+
+  // A request's failure, as its promise rejects with it (connectionOf: this connection's)
+  private failure(message: string): Error {
+    const err = new Error(message);
+    failedOn.set(err, this);
+    return err;
   }
 
   // Closes for reason, the other end told it first (CLOSING) when the outbox has room for that
@@ -295,7 +307,7 @@ export class Connection implements Disposable {
     this.pending.delete(f.id);
     if (pending.timer) clearTimeout(pending.timer);
     if (f.ok) pending.resolve(f.v);
-    else pending.reject(new Error(f.e));
+    else pending.reject(this.failure(f.e));
   }
 
   private heard(method: string, params: unknown): void {

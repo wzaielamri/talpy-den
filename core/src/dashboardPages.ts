@@ -109,8 +109,8 @@ export class DashboardPages implements Disposable {
     this.dash.setVisible(this.visibleCount > 0);
   }
 
-  // (the dashboard checks faster while a page shows, locked or not: the page itself is told it's hidden while the
-  // screen is locked, so nothing in it moves)
+  // (a page that shows makes the dashboard check faster, unless the screen is locked (Dashboard's lock): the page
+  // itself is told it's hidden while it is, so nothing in it moves)
   private visibilityChanged(page: ViewPage, visible: boolean): void {
     page.post({ type: "visible", visible: this.inSight(visible) });
     this.dash.setVisible(this.visibleCount > 0);
