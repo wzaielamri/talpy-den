@@ -100,7 +100,8 @@ export class Terminals implements vscode.Disposable, TerminalPort {
     this.subscription.dispose();
   }
 
-  // A terminal closed, by you or as its shell ended (a window across the connection forgets its handle then)
+  // A terminal of the window closed, by you or as its shell ended: any, not only those made here (a window across
+  // the connection forgets the handle it gave then)
   readonly onDidClose: Event<TerminalHandle> = (listener) => vscode.window.onDidCloseTerminal((t) => listener(t));
 
   private isLocal(t: vscode.Terminal): boolean {

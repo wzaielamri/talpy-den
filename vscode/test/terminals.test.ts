@@ -115,8 +115,8 @@ test("the dashboard knows when a check of a host that answered started", async (
   }
 });
 
-// A terminal it gave that closes is told, the terminal itself (a window across the connection forgets its
-// handle then: servePorts), till the listener is disposed
+// A terminal of the window that closes is told, the terminal itself, any of them (a window across the connection
+// forgets the handle it gave then: servePorts), till the listener is disposed
 test("a terminal that closes is told, with the terminal", async (t) => {
   const window = stub.window as unknown as { onDidCloseTerminal: unknown; createTerminal?: unknown };
   const listeners = new Set<(t: unknown) => void>();

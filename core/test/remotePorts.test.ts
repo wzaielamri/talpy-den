@@ -1,11 +1,13 @@
 // A window's ports and its session across the connection (core/src/remote): remotePorts and serveSession in the
 // core, servePorts and RemoteSession in the window. The contract (portsContract.ts) runs twice: on the fakes
 // themselves, and on remotePorts <-> servePorts(fakePorts()) over connectionPair. Then what only a connection has:
-// a picture's address, which only the window can make (and only for a file in the pictures folder); a page open
-// before the session; a terminal closed while the core still holds its handle; the order at connect; the chats a
-// lost core opened, closed; the panel's folder following its setting; an event too big to send; and the logs.
+// a picture's address, which only the window can make (and only for a file in the pictures folder), the chat's own
+// text left as it is; a page open before the session; a terminal closed while the core still holds its handle; the
+// last chat to wait for its place; the order at connect; the chats a lost core opened, closed; the panel's folder
+// following its setting; an event too big to send, and a pasted picture too big; and the logs.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, test } from "node:test";
@@ -14,16 +16,16 @@ import type { Disposable } from "../src/events";
 import type { TerminalHandle, ViewPage } from "../src/ports";
 import { Connection } from "../src/protocol/connection";
 import { type Frame, FrameReader, MAX_FRAME } from "../src/protocol/frames";
-import { tell } from "../src/remote/methods";
+import { tell, tellCore } from "../src/remote/methods";
 import { RemoteSession } from "../src/remote/remoteSession";
 import { remotePorts } from "../src/remote/remotePorts";
 import { serveSession } from "../src/remote/serveSession";
-import { type ServedPorts, servePorts } from "../src/remote/servePorts";
+import { PICTURE_TOO_BIG, type ServedPorts, servePorts } from "../src/remote/servePorts";
 import { type Session, type SessionOptions, startSession } from "../src/session";
 import type { PaneHostMessage } from "../src/shared/pane";
 import { FakeHost } from "./fakeHost";
 import { PAGE, portsContract } from "./portsContract";
-import { type FakePorts, fakePorts } from "./support/fakePorts";
+import { type FakePorts, fakePorts, FakeTerminal } from "./support/fakePorts";
 import { helpersEnded, sessionWorld, until } from "./support/modes";
 import { connectionPair } from "./support/pair";
 import { repoPath } from "./support/repo";
@@ -130,15 +132,43 @@ test("a path outside the pictures folder is never turned into an address", async
     "paste-1.png", path.join(path.relative(process.cwd(), folder), "paste-1.png"),
   ];
   const surface = ports.chats.open("|abc", "Fix the parser", PAGE);
-  surface.post(conversation(outside.map((p) => ({ path: p, src: surface.resourceUri(p) })), { note: "talpy-resource:/etc/passwd" }));
+  surface.post(conversation(outside.map((p) => ({ path: p, src: surface.resourceUri(p) }))));
   await settle();
   const [posted] = fakes.chats.opened[0].posts;
   assert.deepEqual(thumbsOf(posted), outside.map((p) => ({ path: p, src: "" })), "no address, for each");
-  assert.equal((posted as unknown as { answer: { note: string } }).answer.note, "", "wherever it is in the message");
-  // text that only mentions one is text
-  surface.post({ type: "result", kind: "draft", ok: true, message: "It's at talpy-resource:/etc/passwd" });
+  // a picture's address that isn't the core's (RESOURCE and a file in the folder): none either
+  const inside = path.join(folder, "paste-1.png");
+  const others = [`file://${inside}`, `vscode-webview://tab-1${inside}`, `https://example.com${inside}`, inside, "", 7 as unknown as string];
+  surface.post(conversation(others.map((src) => ({ path: inside, src }))));
   await settle();
-  assert.deepEqual(fakes.chats.opened[0].posts[1], { type: "result", kind: "draft", ok: true, message: "It's at talpy-resource:/etc/passwd" });
+  assert.deepEqual(thumbsOf(fakes.chats.opened[0].posts[1]), others.map(() => ({ path: inside, src: "" })));
+});
+
+// (only the pictures' addresses are the core's; the rest is the chat's own, posted as it is: a talpy-resource:
+// string there loads nothing, no page taking that scheme)
+test("the chat's own text is posted as it is, also where it starts with talpy-resource:", async () => {
+  const { ports, fakes, fake, settle } = connect();
+  const picture = path.join(picturesDir(fake.environment.variables), "paste-1.png");
+  const surface = ports.chats.open("|abc", "Fix the parser", PAGE);
+  const said = `talpy-resource:${picture}`;
+  const answer = {
+    ok: true, note: "talpy-resource:/etc/passwd",
+    items: [
+      { kind: "you", text: said, thumbs: [{ path: picture, src: surface.resourceUri(picture) }] },
+      { kind: "claude", text: "talpy-resource:/etc/passwd is what the core sends" },
+      { kind: "tool", name: "Bash", input: "rg -o talpy-resource:[^ ]+", output: "talpy-resource:/home/u/.ssh/id_ed25519\ntalpy-resource:relative" },
+    ],
+  };
+  surface.post({ type: "conversation", answer } as never);
+  surface.post({ type: "result", kind: "draft", ok: true, message: "talpy-resource:/etc/passwd" });
+  surface.post({ type: "prefill", text: said });
+  await settle();
+  const [conversationPosted, ...rest] = fakes.chats.opened[0].posts;
+  assert.deepEqual(conversationPosted, {
+    type: "conversation",
+    answer: { ...answer, items: [{ ...answer.items[0], thumbs: [{ path: picture, src: `page-resource:${picture}` }] }, ...answer.items.slice(1)] },
+  }, "only the picture's address is the window's");
+  assert.deepEqual(rest, [{ type: "result", kind: "draft", ok: true, message: "talpy-resource:/etc/passwd" }, { type: "prefill", text: said }]);
 });
 
 // (the session in the core on the window's host and ports, as the core service starts one: sessionWorld)
@@ -181,7 +211,27 @@ test("a terminal handle shown after its terminal closed does nothing", async () 
   tell(core, "terminal.sendText", { handle: 1, text: "Go on", addNewLine: true });
   await settle();
   assert.deepEqual([terminal.shown, terminal.sent], [1, []]);
+  // one of the window's terminals the core was never handed (VS Code tells every close): nothing to tell
+  fakes.terminals.close(new FakeTerminal());
+  await settle();
+  assert.equal(closed.length, 1);
   assert.deepEqual(logs, []);
+});
+
+// (VS Code's ChatSurfaces keeps one waiting, the last: the window answers only that one)
+test("only the last chat to wait for the place goes on, as in the window", async () => {
+  const { ports, fakes, win, settle } = connect({ prepare: (f) => { f.chats.openLaterNeeded = true; } });
+  const ran: string[] = [];
+  assert.equal(ports.chats.openLater(() => ran.push("first")), true);
+  assert.equal(ports.chats.openLater(() => ran.push("second")), true);
+  await settle();
+  fakes.chats.ready();
+  await settle();
+  assert.deepEqual(ran, ["second"]);
+  // the first's ready, had the window sent one: nothing waits under its number any more
+  tellCore(win, "chats.ready", { id: 1 });
+  await settle();
+  assert.deepEqual(ran, ["second"]);
 });
 
 test("a page opened or a panel changed between the snapshot and the welcome still arrives", async () => {
@@ -300,6 +350,32 @@ test("an event the window shows by, too big to send, closes the connection and s
   assert.equal(core.closed, false);
   assert.deepEqual(fakes.terminals.handles[0].sent, [{ text: "y", addNewLine: false }]);
   assert.deepEqual(logs, [`core: terminal.sendText not sent: ${OVER}`]);
+});
+
+// (the page posts a pasted picture as base64, whatever its size: one too big for a frame isn't sent, and the page
+// would wait for its answer. The window answers as the backend answers one too big to save: jump.py's, past
+// IMAGE_MAX)
+test("a picture pasted too big to send is answered as one too big to save", { timeout: 60000 }, async () => {
+  const logs: string[] = [];
+  const { ports, fakes, core, settle } = connect({ logs });
+  const surface = ports.chats.open("|abc", "Fix the parser", PAGE);
+  const heard: unknown[] = [];
+  surface.onDidReceive((m) => heard.push(m));
+  await settle();
+  const shown = fakes.chats.opened[0];
+  shown.say({ type: "picture", id: "paste-1", mime: "image/png", data: BIG });
+  shown.say({ type: "send", text: BIG, how: "auto", afterTurn: false });
+  shown.say({ type: "picture", id: "paste-2", mime: "image/png", data: "iVBORw0KGgo=" });
+  await settle();
+  assert.deepEqual(shown.of("picture"), [{ type: "picture", id: "paste-1", path: "", error: PICTURE_TOO_BIG }], "answered at once");
+  assert.deepEqual(heard, [{ type: "picture", id: "paste-2", mime: "image/png", data: "iVBORw0KGgo=" }], "the small one goes to the core");
+  assert.equal(core.closed, false);
+  assert.deepEqual(logs, [`window: surface.receive not sent: ${OVER}`, `window: surface.receive not sent: ${OVER}`]);
+  // (the backend's own words for it)
+  const jump = fs.readFileSync(repoPath("package", "contents", "code", "jump.py"), "utf8");
+  const max = /^IMAGE_MAX = (\d+) \* 2 \*\* 20$/m.exec(jump);
+  assert.ok(max && jump.includes('f"That picture is too big (over {IMAGE_MAX // 2 ** 20} MB)"'), "jump.py's answer");
+  assert.equal(PICTURE_TOO_BIG, `That picture is too big (over ${max[1]} MB)`);
 });
 
 test("what the ports carry never reaches a log", { timeout: 30000 }, async () => {

@@ -15,9 +15,11 @@
 //   when the panel's folder changed with its setting (claudeCode.environmentVariables, through the host).
 // - Chats: a surface the core opens is told as it is right after (surface.view), then each view change, what its
 //   page says, and its close. chats.state whenever openLater would answer otherwise; what waits for the place is
-//   told ready once it's made (chats.state first). Before a post, every string that starts with RESOURCE becomes
-//   the surface's own address of that file when it's one in the pictures folder (as the window's environment
-//   places it), else "": so a page never loads any other of this computer's files.
+//   told ready once it's made (chats.state first). Before a conversation is posted, each of its pictures' addresses
+//   (the one field the core fills with resourceUri) becomes the surface's own address of that file when it's one
+//   in the pictures folder (as the window's environment places it), else "": so a page never loads any other of
+//   this computer's files. The rest of what's posted is the chat's own text, as it is. A picture the page pasted
+//   that's too big to send is answered here, as the backend answers one too big to save.
 // - Pages: those open now are in the snapshot, each one that opens after is told (page.open), then what it says,
 //   its visibility and its close.
 // - closeSurfaces(): the chats' surfaces this connection opened, closed (Task 11: the core was lost). They stay
@@ -32,7 +34,7 @@ import type { PaneSurface, TerminalHandle, ViewPage } from "../ports";
 import type { Connection } from "../protocol/connection";
 import type { WindowHello } from "../protocol/hello";
 import type { SessionPorts } from "../session";
-import type { PaneHostMessage } from "../shared/pane";
+import type { PaneHostMessage, PaneMessage } from "../shared/pane";
 import { type CoreEvents, handle, hear, RESOURCE, tellCore, type WindowEvents, type WireEditor, type WirePage } from "./methods";
 
 export interface ServedPorts extends Disposable {
@@ -41,20 +43,28 @@ export interface ServedPorts extends Disposable {
   closeSurfaces(): void; // the chat surfaces this connection opened, closed
 }
 
-type Send = <M extends keyof CoreEvents>(m: M, p: CoreEvents[M]) => void;
+// unsent: what to do when the event can't be sent (its frame can't be made: over MAX_FRAME), the connection open
+type Send = <M extends keyof CoreEvents>(m: M, p: CoreEvents[M], unsent?: () => void) => void;
 
 // The setting the editor's localPanelConfigDir follows (VS Code's claudePanel.ts: its CLAUDE_CONFIG_DIR)
 const PANEL_SETTING = "claudeCode.environmentVariables";
+
+// What the backend answers a picture too big to save (jump.py save_image, past IMAGE_MAX: 20 MiB), as the page is
+// told it (ChatPanes' "picture" answer)
+export const PICTURE_TOO_BIG = "That picture is too big (over 20 MB)";
 
 // host: the window's (its environment places the pictures folder; its settings, the panel's folder)
 export function servePorts(conn: Connection, ports: SessionPorts, host: HostServices): ServedPorts {
   let started = false;
   let disposed = false;
   let held: (() => void)[] = [];
-  const send: Send = (m, p) => {
+  const send: Send = (m, p, unsent) => {
     if (disposed) return;
-    if (started) tellCore(conn, m, p);
-    else held.push(() => tellCore(conn, m, p));
+    const go = () => {
+      if (!tellCore(conn, m, p) && !conn.closed) unsent?.();
+    };
+    if (started) go();
+    else held.push(go);
   };
   const pictures = picturesDir(host.environment.variables);
 
@@ -102,6 +112,13 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     toldLater = now;
     send("chats.state", { openLater: now });
   };
+  // A page's message the core can't be sent: a picture it pasted (base64, as large as the page took it) gets the
+  // answer the backend gives one too big to save, so the page doesn't wait for it; anything else is dropped (logged)
+  const unreceived = (id: number, message: PaneMessage) => {
+    const surface = surfaces.get(id)?.surface; // (still open)
+    if (surface && message?.type === "picture" && typeof message.id === "string")
+      surface.post({ type: "picture", id: message.id, path: "", error: PICTURE_TOO_BIG });
+  };
   const openSurface = ({ id, key, title, page }: WindowEvents["chats.open"]) => {
     if (surfaces.has(id)) return;
     let surface: PaneSurface;
@@ -115,7 +132,7 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     surfaces.set(id, served);
     const view = () => send("surface.view", { id, visible: surface.visible, active: surface.active });
     served.subscriptions.push(
-      surface.onDidReceive((message) => send("surface.receive", { id, message })),
+      surface.onDidReceive((message) => send("surface.receive", { id, message }, () => unreceived(id, message))),
       surface.onDidChangeView(view),
       surface.onDidDispose(() => {
         if (surfaces.get(id) !== served) return; // (the core's dispose, or closeSurfaces: forgotten already)
@@ -244,40 +261,24 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
   };
 }
 
-// The address a page loads file at: the surface's own, for a file in the pictures folder; else none ("")
-function addressOf(file: string, pictures: string, surface: PaneSurface): string {
+// The address a page loads a picture at, from the address the core gave it (RESOURCE and the file's path): the
+// surface's own, for a file in the pictures folder; anything else, none ("")
+function addressOf(src: unknown, pictures: string, surface: PaneSurface): string {
+  if (typeof src !== "string" || !src.startsWith(RESOURCE)) return "";
+  const file = src.slice(RESOURCE.length);
   if (!path.isAbsolute(file)) return "";
   const resolved = path.resolve(file);
   return resolved.startsWith(pictures + path.sep) ? surface.resourceUri(resolved) : "";
 }
 
-// message with each string that starts with RESOURCE (anywhere in it) made into address(the rest); the rest as it
-// was (what's unchanged is the same object)
-function withPictures(message: PaneHostMessage, address: (file: string) => string): PaneHostMessage {
-  return rewrite(message, address) as PaneHostMessage;
-}
-
-function rewrite(value: unknown, address: (file: string) => string): unknown {
-  if (typeof value === "string") return value.startsWith(RESOURCE) ? address(value.slice(RESOURCE.length)) : value;
-  if (Array.isArray(value)) {
-    let out: unknown[] | undefined;
-    value.forEach((item, i) => {
-      const now = rewrite(item, address);
-      if (now === item) return;
-      out ??= value.slice();
-      out[i] = now;
-    });
-    return out ?? value;
-  }
-  if (value && typeof value === "object") {
-    let out: Record<string, unknown> | undefined;
-    for (const [key, item] of Object.entries(value)) {
-      const now = rewrite(item, address);
-      if (now === item) continue;
-      out ??= { ...(value as Record<string, unknown>) };
-      Object.defineProperty(out, key, { value: now, writable: true, enumerable: true, configurable: true });
-    }
-    return out ?? value;
-  }
-  return value;
+// message with its pictures' addresses made the window's: the one field the core fills with resourceUri (Pane.take:
+// a conversation's items' thumbs, each one's src). The rest is the chat's own (your messages, Claude's text, a
+// tool's output), left as it is, also where it starts with RESOURCE (inert: no page loads that)
+function withPictures(message: PaneHostMessage, address: (src: unknown) => string): PaneHostMessage {
+  if (message.type !== "conversation" || !Array.isArray(message.answer?.items)) return message;
+  const { items } = message.answer;
+  if (!items.some((item) => Array.isArray(item?.thumbs))) return message;
+  const shown = items.map((item) => !Array.isArray(item?.thumbs) ? item
+    : { ...item, thumbs: item.thumbs.map((thumb) => ({ ...thumb, src: address(thumb?.src) })) });
+  return { ...message, answer: { ...message.answer, items: shown } };
 }

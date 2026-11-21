@@ -188,8 +188,9 @@ export function tell<M extends keyof WindowEvents>(conn: Connection, m: M, p: Wi
   conn.notify(m, p, KEPT_CURRENT.has(m));
 }
 
-export function tellCore<M extends keyof CoreEvents>(conn: Connection, m: M, p: CoreEvents[M]): void {
-  conn.notify(m, p);
+// (false: not sent, as Connection.notify says)
+export function tellCore<M extends keyof CoreEvents>(conn: Connection, m: M, p: CoreEvents[M]): boolean {
+  return conn.notify(m, p);
 }
 
 export function handle<M extends keyof ToWindow>(conn: Connection, m: M, handler: (p: ToWindow[M]["p"]) => Answer<ToWindow[M]["r"]>): Disposable {

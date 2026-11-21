@@ -33,8 +33,10 @@ export interface TerminalPort {
   // counts as running the chat until a check lists it
   run(key: string, name: string, command: string, place: Place,
       opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle>;
-  // A terminal it gave (find, run) closed: by you, or its shell ended (VS Code: window.onDidCloseTerminal). The
-  // core's own code doesn't listen: a window across the connection forgets the handle then (servePorts.ts)
+  // A terminal of the window closed: by you, or its shell ended. Any of its terminals, also one it never gave
+  // (VS Code: window.onDidCloseTerminal); a listener goes by the handles it holds and lets the others be. The
+  // core's own code doesn't listen: a window across the connection forgets a handle it gave then (servePorts.ts),
+  // and leaves alone a terminal it never handed over
   readonly onDidClose: Event<TerminalHandle>;
 }
 

@@ -10,9 +10,10 @@
 //   handle; one the window says closed is told (onDidClose), and its handle sends nothing more.
 // - Chats: open() returns at once a surface whose visible and active are true (as a new VS Code panel is); the
 //   window's surface.view, right after, says how it really is. openLater() reads the mirror (chats.state): true,
-//   run waits for chats.ready; run asks openLater again (ChatPanes.open does) and gets false, the window having
-//   just said the place is made. resourceUri(path) is RESOURCE + path, which only the window can turn into an
-//   address its page loads (servePorts.ts: only for a file in the pictures folder).
+//   run waits for chats.ready (one at a time, the last asked: as VS Code's, a later one drops it); run asks
+//   openLater again (ChatPanes.open does) and gets false, the window having just said the place is made.
+//   resourceUri(path) is RESOURCE + path, which only the window can turn into an address its page loads
+//   (servePorts.ts: a conversation's pictures, only for a file in the pictures folder).
 // - Pages: the hello's pages are open from the start (a page shown before the session began is adopted, with
 //   ready as it was); page.open adds one. A "ready" message from a page makes it ready, as the window's host does.
 // - The connection closed: the chats' surfaces and the pages close (onDidDispose, onDidClose), what waited for a
@@ -242,9 +243,12 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     return surface;
   }
 
+  // (one waits at a time, the last asked, as VS Code's ChatSurfaces keeps it: the window answers only that one, so
+  // those before it are dropped here)
   openLater(run: () => void): boolean {
     if (!this.later || this.placeMade) return false;
     const id = this.nextId++;
+    this.waiting.clear();
     this.waiting.set(id, run);
     tell(this.conn, "chats.openLater", { id });
     return true;

@@ -127,13 +127,18 @@ export class Connection implements Disposable {
   }
 
   // orClose: an event the other end keeps what it shows by (methods.ts KEPT_CURRENT), which it mustn't miss: one
-  // that can't be sent closes the connection ("<method> not sent: <why>") instead of being dropped
-  notify(method: string, params?: unknown, orClose = false): void {
-    if (this.closed) return;
+  // that can't be sent closes the connection ("<method> not sent: <why>") instead of being dropped. False when it
+  // isn't sent: the frame can't be made (over MAX_FRAME, not JSON), or the connection is closed
+  notify(method: string, params?: unknown, orClose = false): boolean {
+    if (this.closed) return false;
     const bytes = encode({ t: "ev", m: method, p: params });
-    if (typeof bytes !== "string") this.write(bytes);
-    else if (orClose) this.close(`${method} not sent: ${bytes}`);
+    if (typeof bytes !== "string") {
+      this.write(bytes);
+      return true;
+    }
+    if (orClose) this.close(`${method} not sent: ${bytes}`);
     else this.log(`${method} not sent: ${bytes}`);
+    return false;
   }
 
   // Answers the other end's requests for method (one handler per method); disposed, method is unknown again
