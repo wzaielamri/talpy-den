@@ -55,9 +55,12 @@ core_units=(talpy-den-core.socket talpy-den-core.service)
 
 core_installed() { [ -f "$unit_dir/talpy-den-core.service" ]; }
 
-# Installs or upgrades it; returns 1 (the installed one untouched) when it can't
+# Installs or upgrades it; returns 1 when it can't, saying which step failed in
+# one line. (Every step is checked by hand: set -e is off in a function that
+# is called as "install_core || ...".)
 install_core() {
-  local node major was_installed=0 unit text
+  local node major was_installed=0 unit text stage="$core_dir.new"
+  core_installed && was_installed=1
   node="$(command -v node || true)"
   major=""
   [ -n "$node" ] && major="$("$node" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
@@ -66,39 +69,44 @@ install_core() {
     echo "Talpy Den's core needs Node 18 or newer; VS Code keeps running the core itself" >&2
     return 1
   fi
-  core_installed && was_installed=1
   if [ ! -d "$here/core/node_modules" ]; then
-    (cd "$here/core" && npm ci --ignore-scripts) || { core_build_failed "$was_installed"; return 1; }
+    (cd "$here/core" && npm ci --ignore-scripts) || { core_failed "npm ci" "$was_installed"; return 1; }
   fi
-  (cd "$here/core" && "$node" "$here/core/esbuild.mjs" --service) || { core_build_failed "$was_installed"; return 1; }
+  # (a build that makes nothing must not leave an older build to be installed:
+  # esbuild.mjs clears dist/code but not the bundle, and the dist may be elsewhere)
+  rm -rf "$core_dist/talpy-den-core.js" "$core_dist/code"
+  (cd "$here/core" && "$node" "$here/core/esbuild.mjs" --service) || { core_failed "the build" "$was_installed"; return 1; }
   if [ ! -f "$core_dist/talpy-den-core.js" ] || [ ! -d "$core_dist/code" ]; then
-    core_build_failed "$was_installed"
+    core_failed "the build (it made no bundle)" "$was_installed"
     return 1
   fi
-  mkdir -p "$core_dir" "$unit_dir"
-  cp -f "$core_dist/talpy-den-core.js" "$core_dir/talpy-den-core.js"
-  rm -rf "$core_dir/code"
-  cp -R "$core_dist/code" "$core_dir/code"
+  # Copied beside the installed one and moved over it, so a failed copy leaves it
+  rm -rf "$stage" || { core_failed "copying the core" "$was_installed"; return 1; }
+  { mkdir -p "$stage" "$unit_dir" \
+      && cp -f "$core_dist/talpy-den-core.js" "$stage/talpy-den-core.js" \
+      && cp -R "$core_dist/code" "$stage/code"; } || { rm -rf "$stage"; core_failed "copying the core" "$was_installed"; return 1; }
+  { rm -rf "$core_dir" && mv "$stage" "$core_dir"; } || { core_failed "copying the core" 0; return 1; }
   for unit in "${core_units[@]}"; do
-    text="$(cat "$here/core/systemd/$unit")"
+    text="$(cat "$here/core/systemd/$unit")" || { core_failed "writing the units" 0; return 1; }
     text="${text//@NODE@/$node}"
     text="${text//@CORE@/$core_dir}"
-    printf '%s\n' "$text" > "$unit_dir/$unit"
+    printf '%s\n' "$text" > "$unit_dir/$unit" || { core_failed "writing the units" 0; return 1; }
   done
-  systemctl --user daemon-reload
-  systemctl --user enable --now talpy-den-core.socket
+  systemctl --user daemon-reload || { core_failed "systemctl daemon-reload" 0; return 1; }
+  systemctl --user enable --now talpy-den-core.socket || { core_failed "systemctl enable --now talpy-den-core.socket" 0; return 1; }
   if [ "$was_installed" = 1 ]; then
-    systemctl --user try-restart talpy-den-core.service  # (connected windows reconnect)
+    systemctl --user try-restart talpy-den-core.service || { core_failed "systemctl try-restart" 0; return 1; }  # (connected windows reconnect)
     echo "Talpy Den's core upgraded and restarted."
   else
     echo "Talpy Den's core installed: it starts when a front end first connects."
   fi
 }
 
-core_build_failed() {
-  echo "Building Talpy Den's core failed." >&2
-  if [ "$1" = 1 ]; then
-    echo "The installed core stays as it was." >&2
+core_failed() {  # $1: the step, $2: 1 when the core installed before is still untouched
+  if [ "$2" = 1 ]; then
+    echo "Talpy Den's core was not installed or upgraded: $1 failed. The installed core stays as it was." >&2
+  else
+    echo "Talpy Den's core was not installed or upgraded: $1 failed." >&2
   fi
 }
 

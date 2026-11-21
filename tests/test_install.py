@@ -274,6 +274,7 @@ class InstallTests(unittest.TestCase):
             self.stub(name, STUB)
         self.stub("node", STUB + 'case "$1" in -p) echo "$STUB_NODE_MAJOR";; *esbuild.mjs)\n'
                           '  if [ -n "$STUB_BUILD_FAILS" ]; then exit 1; fi\n'
+                          '  if [ -n "$STUB_BUILD_NOOP" ]; then exit 0; fi\n'
                           '  mkdir -p "$TALPY_DEN_CORE_DIST/code" && echo "// built $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/talpy-den-core.js"\n'
                           '  echo "# $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/code/pane.py";; esac\n')
         return {"STUB_NODE_MAJOR": major, "STUB_BUILD": "one", "TALPY_DEN_CORE_DIST": str(self.dist),
@@ -360,6 +361,42 @@ class InstallTests(unittest.TestCase):
         self.assertIn("installed core stays as it was", out.stderr)
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
         self.assertEqual((self.core / "code/pane.py").read_text(), "# one\n")
+        self.assertNotIn("try-restart", self.log.read_text())
+
+    def test_a_failing_systemctl_is_not_reported_as_an_install(self):
+        env = self.core_env()
+        self.stub("systemctl", STUB + 'case "$*" in *enable*) exit 1;; esac\n')
+        out = self.install("--core", env=env)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("Talpy Den's core was not installed or upgraded: systemctl enable --now talpy-den-core.socket failed.",
+                      out.stderr)
+        self.assertNotIn("core installed", out.stdout)
+        self.assertNotIn("upgraded and restarted", out.stdout)
+        self.stub("systemctl", STUB + 'exit 1\n')  # (the user manager isn't there at all)
+        out = self.install("--core", env=env)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("systemctl daemon-reload failed.", out.stderr)
+
+    def test_a_plain_install_goes_on_when_the_core_upgrade_fails_and_says_so(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        self.stub("systemctl", STUB + 'case "$*" in *try-restart*) exit 1;; esac\n')
+        out = self.install(env={**env, "STUB_BUILD": "two"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("core was not installed or upgraded: systemctl try-restart failed.", out.stderr)
+        self.assertNotIn("upgraded and restarted", out.stdout)
+        self.assertIn("Widget installed", out.stdout)  # (the widget went on)
+
+    def test_a_build_that_makes_nothing_does_not_install_a_stale_dist(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        (self.dist / "code").mkdir(parents=True, exist_ok=True)  # (what an earlier build left)
+        (self.dist / "talpy-den-core.js").write_text("// stale\n")
+        out = self.install("--core", env={**env, "STUB_BUILD_NOOP": "1"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("core was not installed or upgraded: the build (it made no bundle) failed.", out.stderr)
+        self.assertIn("The installed core stays as it was.", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
         self.assertNotIn("try-restart", self.log.read_text())
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "needs systemd-analyze")
