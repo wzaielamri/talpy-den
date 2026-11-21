@@ -1,4 +1,4 @@
-// The vendored backend on a stock machine: just ~/.claude (no ~/.claude-*
+// The backend on a stock machine: just ~/.claude (no ~/.claude-*
 // profiles, no profile-switching tools), and with a custom CLAUDE_CONFIG_DIR.
 // Runs the real Python against made-up files.
 
@@ -8,13 +8,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { extensionFolder } from "./support/repo";
+import { repoPath } from "./support/repo";
 import { Backend, runProcess } from "../src/agents/claudeCode/backend";
+
+// (the repository's own backend)
+const CODE = repoPath("package", "contents", "code");
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((c) => c.kill()));
 
-// A folder of a test's own (a made-up home, an extension's), removed once the file's tests are done
+// A folder of a test's own (a made-up home, a backend's), removed once the file's tests are done
 const temps: string[] = [];
 after(() => {
   for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -63,7 +66,7 @@ test("a stock ~/.claude is all it takes", { skip: !linux && "sessions are detect
     status: "busy",
     name: "Fix the parser",
   });
-  const backend = new Backend(extensionFolder(), () => "python3");
+  const backend = new Backend(CODE, () => "python3");
   assert.equal(await backend.checkPython(), "");
   const { status, error } = await backend.status(["--done-hours", "24", "--recent", "5"]);
   assert.equal(error, undefined);
@@ -87,7 +90,7 @@ test("a chat that mentions the answer's marker can't break the answer", { skip: 
     status: "idle",
     name: "Why does @@talpy-den@@ break the view?",
   });
-  const backend = new Backend(extensionFolder(), () => "python3");
+  const backend = new Backend(CODE, () => "python3");
   const { status, error } = await backend.status([]);
   assert.equal(error, undefined);
   assert.equal(status?.groups[0].sessions[0].name, "Why does @@talpy-den@@ break the view?");
@@ -103,7 +106,7 @@ test("a custom CLAUDE_CONFIG_DIR is found when passed along", { skip: !linux && 
     waitingFor: "permission prompt",
     name: "Release notes",
   });
-  const backend = new Backend(extensionFolder(), () => "python3");
+  const backend = new Backend(CODE, () => "python3");
   const without = await backend.status([]);
   assert.equal(without.status?.groups.flatMap((g) => g.sessions).length ?? 0, 0);
   const { status } = await backend.status(["--config-dir", custom]);
@@ -128,7 +131,7 @@ test("a chat is shared between a stock ~/.claude and ~/.claude-work", async () =
     path.join(home, ".claude-work", ".claude.json"),
     JSON.stringify({ oauthAccount: { accountUuid: "00000000-0000-4000-8000-000000000002" } }),
   );
-  const backend = new Backend(extensionFolder(), () => "python3");
+  const backend = new Backend(CODE, () => "python3");
   const answer = await backend.action("jump.py", ["--share", id, "--profile", ".claude"]);
   assert.equal(answer.ok, true, answer.message);
   const there = path.join(home, ".claude-work", "projects", key, `${id}.jsonl`);
@@ -147,13 +150,12 @@ test("a chat is shared between a stock ~/.claude and ~/.claude-work", async () =
 test("an action's answer keeps how plan feedback reaches the chat", async () => {
   // jump.py --plan-feedback --print-command: the command that reopens the
   // chat, or the text to type in or paste; without them nothing is sent
-  const ext = tempDir("talpy-den-ext-");
-  fs.mkdirSync(path.join(ext, "vendor", "code"), { recursive: true });
+  const code = tempDir("talpy-den-code-");
   fs.writeFileSync(
-    path.join(ext, "vendor", "code", "jump.py"),
+    path.join(code, "jump.py"),
     'import json, sys\nprint(json.dumps({"ok": True, "message": "m", "how": sys.argv[1], "command": "claude --resume x", "text": "feedback"}))\n',
   );
-  const backend = new Backend(ext, () => "python3");
+  const backend = new Backend(code, () => "python3");
   const resumed = await backend.action("jump.py", ["resumed"]);
   assert.deepEqual(resumed, { ok: true, message: "m", command: "claude --resume x", how: "resumed", text: "feedback" });
   assert.equal((await backend.action("jump.py", ["clipboard"])).how, "clipboard");
@@ -163,13 +165,12 @@ test("an action's answer keeps how plan feedback reaches the chat", async () => 
 test("an action's answer keeps a folder's trust, what to ask first, and a go-on that waits", async () => {
   // (--pick-folder: a new chat in Talpy Chat in a folder Claude doesn't trust yet asks before it opens there,
   // instead of always going to a terminal; --remote-vscode's question; --start-queued's waits/ended/notify)
-  const ext = tempDir("talpy-den-ext-");
-  fs.mkdirSync(path.join(ext, "vendor", "code"), { recursive: true });
+  const code = tempDir("talpy-den-code-");
   fs.writeFileSync(
-    path.join(ext, "vendor", "code", "jump.py"),
+    path.join(code, "jump.py"),
     "import json, sys\nprint(json.dumps({\"ok\": True, \"message\": \"\", **json.loads(sys.argv[1])}))\n",
   );
-  const backend = new Backend(ext, () => "python3");
+  const backend = new Backend(code, () => "python3");
   const answer = (out: object) => backend.action("jump.py", [JSON.stringify(out)]);
   assert.deepEqual(await answer({ path: "/p/x", short: "~/x", trusted: false, trustQuestion: "Trust it?" }),
                    { ok: true, message: "", path: "/p/x", short: "~/x", trusted: false, trustQuestion: "Trust it?" });
@@ -179,14 +180,14 @@ test("an action's answer keeps a folder's trust, what to ask first, and a go-on 
 });
 
 test("a missing Python is explained", async () => {
-  const backend = new Backend(extensionFolder(), () => "python3-that-does-not-exist");
+  const backend = new Backend(CODE, () => "python3-that-does-not-exist");
   assert.match(await backend.checkPython(), /Install Python 3\.7 or newer/);
 });
 
 // What Find a Chat finds on an SSH host whose clock is 2 minutes behind:
 // its chats', folders', plans' and memories' times on this computer's clock
 test("an SSH host's search results come onto this computer's clock", async () => {
-  const backend = new Backend(extensionFolder(), () => "python3");
+  const backend = new Backend(CODE, () => "python3");
   const t = Date.now() - 3600000;
   (backend as unknown as { json: unknown }).json = async () => ({
     ok: true, generatedAt: Date.now() - 120000, more: false,

@@ -9,7 +9,7 @@
 
 import * as vscode from "vscode";
 import type { StatusBarView } from "../../core/src/ports";
-import { statusBarText } from "../../core/src/windowView";
+import { statusBarText } from "../../core/src/shared/model";
 
 export class StatusBar implements vscode.Disposable {
   private item = vscode.window.createStatusBarItem("talpyDen.status", vscode.StatusBarAlignment.Right, 100);

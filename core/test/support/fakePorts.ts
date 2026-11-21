@@ -8,6 +8,7 @@ import type {
   ChatPage, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces, WindowPort,
   WindowView,
 } from "../../src/ports";
+import type { SessionPorts } from "../../src/session";
 import type { PaneHostMessage, PaneMessage } from "../../src/shared/pane";
 import type { HostMessage } from "../../src/shared/types";
 
@@ -28,7 +29,7 @@ export class FakeTerminal implements TerminalHandle {
 // The terminals a click starts, in order (handles: each one's terminal, the same index), and the terminals
 // looked for (finds); found: the one a search finds (none by default: no terminal of the window runs the chat)
 export class FakeTerminals implements TerminalPort {
-  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string } }[] = [];
+  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } }[] = [];
   finds: { ancestors: number[]; onWindowHost: boolean }[] = [];
   handles: FakeTerminal[] = [];
   found: FakeTerminal | undefined;
@@ -38,7 +39,8 @@ export class FakeTerminals implements TerminalPort {
     return this.found;
   }
 
-  async run(key: string, name: string, command: string, place: Place, opts?: { private?: boolean; chatOn?: string }): Promise<TerminalHandle> {
+  async run(key: string, name: string, command: string, place: Place,
+            opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle> {
     this.runs.push({ key, name, command, place, opts });
     const handle = new FakeTerminal();
     this.handles.push(handle);
@@ -247,8 +249,8 @@ export class FakeWindow implements WindowPort {
   }
 }
 
-// (SessionPorts is Task 4's; until then the five fields stand alone)
-export interface FakePorts {
+// A session's ports (session.ts SessionPorts), each a fake
+export interface FakePorts extends SessionPorts {
   terminals: FakeTerminals;
   editor: FakeEditor;
   chats: FakeSurfaces;

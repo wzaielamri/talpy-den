@@ -4,8 +4,10 @@
 // resuming the chat again next to it.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { mock, test } from "node:test";
 import * as vscode from "vscode";
+import { FakeHost } from "../../core/test/fakeHost";
 import { host } from "./useHost";
 import type { Backend } from "../../core/src/agents/claudeCode/backend";
 import { Dashboard } from "../../core/src/dashboard";
@@ -33,9 +35,10 @@ test("a chat's terminal on the window's host counts as running it until a check 
     stub.env.remoteName = undefined;
     mock.timers.reset();
   });
-  let answeredFrom = 0; // when the host's last check that answered started
-  const terminals = new Terminals((host, since) => host === "lab" && answeredFrom >= since);
-  const open = async () => ((await terminals.run("lab|c1", "c1", "claude --resume c1", { kind: "windowHost" }, { chatOn: "lab" })) as unknown as { n: number }).n;
+  let answeredFrom: number | undefined; // when the host's last check that answered started (none yet)
+  const terminals = new Terminals(host, "/ext/vendor/code");
+  const open = async () =>
+    ((await terminals.run("lab|c1", "c1", "claude --resume c1", { kind: "windowHost" }, { chatOn: "lab", chatOnCheckedAt: answeredFrom })) as unknown as { n: number }).n;
   const at = (s: number) => mock.timers.setTime(NOW + s * 1000);
 
   assert.equal(await open(), 1);
@@ -65,6 +68,33 @@ test("a chat's terminal on the window's host counts as running it until a check 
   terminals.dispose();
 });
 
+// A chat's terminal elsewhere: an SSH host's runs ssh, sharing the connections in the window's runtime folder
+// (its environment's, not the process's); a container's runs the backend's remote.py --attach with the
+// window's Python (talpyDen.pythonPath)
+test("a host's terminal runs ssh in the window's environment, a container's the backend's remote.py with the window's Python",
+     { skip: !process.getuid && "Unix sockets" }, async (t) => {
+  const window = stub.window as unknown as { createTerminal?: unknown };
+  const made: string[] = [];
+  window.createTerminal = (options: { shellArgs: string[] }) => {
+    made.push(options.shellArgs[1]);
+    return { processId: Promise.resolve(700), exitStatus: undefined, show() {} };
+  };
+  const runtime = fs.mkdtempSync("/tmp/td-run-"); // (short: ssh's socket path has a limit, controlDir)
+  t.after(() => {
+    delete window.createTerminal;
+    fs.rmSync(runtime, { recursive: true, force: true });
+  });
+  const fake = new FakeHost();
+  fake.environment.variables.XDG_RUNTIME_DIR = runtime;
+  fake.values.set("pythonPath", "/opt/py/bin/python3");
+  const terminals = new Terminals(fake, "/ext/vendor/code");
+  await terminals.run("lab|c1", "c1", "claude --resume c1", { kind: "ssh", host: "lab" });
+  await terminals.run("web|c2", "c2", "claude --resume c2", { kind: "ssh", host: "docker:web" });
+  assert.match(made[0], new RegExp(`^trap : INT; ssh .*ControlPath=${runtime}/talpy-den-ssh/%C.* -t lab `));
+  assert.match(made[1], /^trap : INT; \/opt\/py\/bin\/python3 -I \/ext\/vendor\/code\/remote\.py --attach docker:web 'claude --resume c2'; /);
+  terminals.dispose();
+});
+
 test("the dashboard knows when a check of a host that answered started", async () => {
   mock.timers.enable({ apis: ["Date"], now: NOW });
   let answer: unknown = { ok: false, error: "no answer" };
@@ -73,13 +103,12 @@ test("the dashboard knows when a check of a host that answered started", async (
   try {
     (dash as unknown as { hosts: Map<string, unknown> }).hosts.set("lab", { name: "lab", loading: false, ok: false, error: "", result: null, updatedAt: 0, current: true });
     await dash.pollHost("lab");
-    assert.equal(dash.hostCheckedSince("lab", NOW), false, "a check that failed");
+    assert.equal(dash.hostCheckedAt("lab"), undefined, "a check that failed");
     mock.timers.setTime(NOW + 30000);
     answer = { ok: true, result: structuredClone(demoState(NOW + 30000).status!) };
     await dash.pollHost("lab");
-    assert.equal(dash.hostCheckedSince("lab", NOW + 30000), true);
-    assert.equal(dash.hostCheckedSince("lab", NOW + 30001), false, "one that started later");
-    assert.equal(dash.hostCheckedSince("other", 0), false);
+    assert.equal(dash.hostCheckedAt("lab"), NOW + 30000);
+    assert.equal(dash.hostCheckedAt("other"), undefined);
   } finally {
     dash.dispose();
     mock.timers.reset();

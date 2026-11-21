@@ -17,6 +17,9 @@ const work = (host?: string) => ({
   homeChatCommand: "cd /home/me 2>/dev/null; claude", ...(host ? { host } : {}),
 }) as unknown as Group;
 
+// (when lab's last check that answered started)
+const LAB_CHECKED_AT = 1_800_000_000_000;
+
 // Actions over a FakeHost, with what they ran: the backend's helpers (without the --config-dir of the machine
 // the tests run on) and the terminals. currentHost: the host a Remote-SSH window is connected to; groups: this
 // computer's accounts (work alone, by default), canShare: they can share chats; found: what this computer's
@@ -38,6 +41,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const dash = {
     demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => true, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
     refresh: async () => undefined, pollHost: async () => undefined, claudeCodeInfo: () => ({ available: false, profileKey: null }), answeringHosts: () => [],
+    hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined),
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
@@ -73,11 +77,14 @@ test("opening a terminal chat on this machine runs its open command in a termina
   } as ChatRef;
   const { terminals, helpers, errors, actions } = setup();
   await actions.open(chat);
-  assert.deepEqual(terminals.runs, [{ key: "|.claude-work/c1/recent", name: "Fix the parser", command: chat.openCommand, place: { kind: "local" }, opts: { chatOn: undefined } }]);
+  assert.deepEqual(terminals.runs, [{ key: "|.claude-work/c1/recent", name: "Fix the parser", command: chat.openCommand, place: { kind: "local" },
+                                     opts: { chatOn: undefined, chatOnCheckedAt: undefined } }]);
   assert.deepEqual([helpers, errors], [[], []]);
-  // an SSH host's: keyed by the host, in a terminal running ssh there
+  // an SSH host's: keyed by the host, in a terminal running ssh there (with when its last check that answered
+  // started: on the window's host, the terminal counts as running the chat until a check lists it)
   await actions.open({ ...chat, host: "lab" });
-  assert.deepEqual(terminals.runs[1], { key: "lab|.claude-work/c1/recent", name: "Fix the parser", command: chat.openCommand, place: { kind: "ssh", host: "lab" }, opts: { chatOn: "lab" } });
+  assert.deepEqual(terminals.runs[1], { key: "lab|.claude-work/c1/recent", name: "Fix the parser", command: chat.openCommand, place: { kind: "ssh", host: "lab" },
+                                        opts: { chatOn: "lab", chatOnCheckedAt: LAB_CHECKED_AT } });
 });
 
 // New Chat…'s Choose folder…: a Remote-SSH window's dialog browses the host it's connected to, starting in

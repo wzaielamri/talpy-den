@@ -30,8 +30,9 @@ function helperRunning(): boolean {
   });
 }
 
-// A made-up home with these Claude config folders, HOME and the cache in it; each is removed once the file's
-// tests are done and the extension has finished what it still did there
+// A made-up home with these Claude config folders, HOME, the cache and the data folder in it, and first on PATH
+// a claude that fails (no test runs the real one); each is removed once the file's tests are done and the
+// extension has finished what it still did there
 const homes: string[] = [];
 after(async () => {
   for (let i = 0; i < 100 && helperRunning(); i++) await new Promise((r) => setTimeout(r, 100));
@@ -43,7 +44,12 @@ function madeUpHome(accounts: string[] = [".claude"]): string {
   homes.push(home);
   process.env.HOME = home;
   process.env.XDG_CACHE_HOME = path.join(home, ".cache");
+  process.env.XDG_DATA_HOME = path.join(home, ".local", "share");
   delete process.env.CLAUDE_CONFIG_DIR;
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "a test ran claude (activate.test.ts)" >&2\nexit 97\n', { mode: 0o755 });
+  process.env.PATH = [bin, process.env.PATH ?? ""].join(path.delimiter);
   for (const account of accounts) {
     fs.mkdirSync(path.join(home, account, "sessions"), { recursive: true });
     fs.mkdirSync(path.join(home, account, "projects"), { recursive: true });
@@ -52,8 +58,10 @@ function madeUpHome(accounts: string[] = [".claude"]): string {
 }
 
 // The extension activated as VS Code does it, its subscriptions disposed when the test ends (globalState says
-// the old settings were carried over already: that step has its own tests)
+// the old settings were carried over already: that step has its own tests). It runs its core in this process,
+// never reaching the owner's core service (TALPY_DEN_CORE=off)
 function activated(t: TestContext): void {
+  process.env.TALPY_DEN_CORE = "off";
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
   const subscriptions: { dispose(): void }[] = [];
   const globalState = { get: () => true, update: async () => {} };
@@ -107,8 +115,10 @@ test("activates, registers everything, and shows the first poll", linuxOnly, asy
     const commands = stub.commands as unknown as Record<string, unknown>;
     const execute = commands.executeCommand;
     commands.executeCommand = async (id: string, key: string, value: unknown) => void (id === "setContext" && contexts.push([key, value]));
-    // (globalState says the old settings were carried over already: that step has its own tests)
+    // (globalState says the old settings were carried over already: that step has its own tests; the core in
+    // this process, never the owner's core service)
     const globalState = { get: () => true, update: async () => {} };
+    process.env.TALPY_DEN_CORE = "off";
     activate({
       subscriptions, extensionPath: path.resolve("."), extensionUri: vscode.Uri.file(path.resolve(".")), globalState, extension: { packageJSON: manifest },
     } as unknown as vscode.ExtensionContext);

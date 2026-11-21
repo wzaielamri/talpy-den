@@ -52,13 +52,6 @@ export function statusBarView(state: ViewState, account: AccountShown | null, sh
   };
 }
 
-// The item's text: Talpy's icon for the state ($(talpy-den-<overall>), the extension's icon font), the count,
-// then the tail ("$(talpy-den-waiting) 1 · work 42%")
-export function statusBarText(view: StatusBarView): string {
-  const { overall, count, tail } = view;
-  return `$(talpy-den-${overall})` + (count ? ` ${count}` : "") + (tail ? (count ? " · " : " ") + tail : "");
-}
-
 // The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount); account:
 // the one VS Code's Claude runs on, as the account switch shows it (none: one account); projectPlans: the files
 // of the plans in projects' own plans folders the view lists; folders: those the window has open; currentHost:

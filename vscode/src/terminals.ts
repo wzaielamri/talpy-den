@@ -10,18 +10,21 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { containerOf, shellQuote } from "../../core/src/shared/model";
+import { attachCommandLine } from "../../core/src/agents/claudeCode/backend";
 import { controlOptions } from "../../core/src/agents/claudeCode/sshControl";
-import type { Place } from "../../core/src/terminal";
+import type { HostServices } from "../../core/src/host";
 import type { TerminalHandle, TerminalPort } from "../../core/src/ports";
+import { settingsOf } from "../../core/src/settings";
+import { containerOf, shellQuote } from "../../core/src/shared/model";
+import type { Place } from "../../core/src/terminal";
 
 // The same connection sharing as remote.py, without batch mode: ssh may ask
 // for a password or a host key in the terminal. Like remote.py, it leaves out
 // the host's own RemoteCommand and port forwards, and has sh run the command
-// (it's POSIX shell; the login shell there may be csh or fish).
-export function sshCommand(host: string, command: string): string {
-  // (VS Code: one window to an extension host process, whose environment is the window's: VsCodeHost)
-  const opts = [...controlOptions(process.env), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
+// (it's POSIX shell; the login shell there may be csh or fish). env: the
+// window's environment (where the shared connections are: controlDir)
+export function sshCommand(host: string, command: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  const opts = [...controlOptions(env), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
   return ["ssh", ...opts, "-t", host, posixCommand(command)].map(shellQuote).join(" ");
 }
 
@@ -81,12 +84,11 @@ export class Terminals implements vscode.Disposable, TerminalPort {
   private chatHost = new WeakMap<vscode.Terminal, string>(); // a chat's on the window's host: that host
   private subscription: vscode.Disposable;
 
-  // checkedSince: whether a check of the host that started at since or later
-  // has answered (the dashboard's)
-  // attachLine: the command line that runs a command in a container (Backend.attachLine)
+  // host: the window's (its environment; its settings' Python, which runs the backend's remote.py --attach for
+  // a container's terminal); codeDir: the backend's folder (<extension>/vendor/code)
   constructor(
-    private checkedSince: (host: string, since: number) => boolean = () => false,
-    private attachLine?: (host: string, command: string) => string,
+    private readonly host: HostServices,
+    private readonly codeDir: string,
   ) {
     this.subscription = vscode.window.onDidCloseTerminal((t) => {
       for (const [k, v] of this.byKey) if (v === t) this.byKey.delete(k);
@@ -130,8 +132,11 @@ export class Terminals implements vscode.Disposable, TerminalPort {
   // chatOn: the window's host, for a chat that runs there: the terminal
   // counts as running it until that host's next check has answered (until
   // then the chat's row doesn't say it runs, nor finds this terminal: a
-  // second click would start it again next to the first)
-  async run(key: string, name: string, command: string, place: Place, opts: { private?: boolean; chatOn?: string } = {}): Promise<TerminalHandle> {
+  // second click would start it again next to the first); chatOnCheckedAt:
+  // when that host's last check that answered started, as the click came (a
+  // key names the chat's host: a second click's is the first's)
+  async run(key: string, name: string, command: string, place: Place,
+            opts: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } = {}): Promise<TerminalHandle> {
     const existing = this.byKey.get(key);
     if (existing && !existing.exitStatus) {
       // just opened (its command may not have started yet, and a host's can't
@@ -140,7 +145,7 @@ export class Terminals implements vscode.Disposable, TerminalPort {
       // still running its command
       const started = this.startedAt.get(existing) ?? 0;
       const host = this.chatHost.get(existing);
-      const unlisted = !!host && Date.now() - started < UNLISTED_MS && !this.checkedSince(host, started + JUST_STARTED_MS);
+      const unlisted = !!host && Date.now() - started < UNLISTED_MS && !((opts.chatOnCheckedAt ?? -1) >= started + JUST_STARTED_MS);
       const fresh = Date.now() - started < JUST_STARTED_MS || unlisted;
       const pid = fresh || !this.local.has(existing) ? undefined : await existing.processId;
       if (fresh || (pid && hasChildren(pid))) {
@@ -149,8 +154,8 @@ export class Terminals implements vscode.Disposable, TerminalPort {
       }
     }
     const line = place.kind !== "ssh" ? command
-      : containerOf(place.host) && this.attachLine ? this.attachLine(place.host, command)
-      : sshCommand(place.host, command);
+      : containerOf(place.host) ? attachCommandLine(settingsOf(this.host).python(), this.codeDir, place.host, command)
+      : sshCommand(place.host, command, this.host.environment.variables);
     // Ctrl+C belongs to Claude, not to the wrapper; the shell stays afterwards.
     const script = `trap : INT; ${line}; exec "\${SHELL:-/bin/sh}"`;
     const options: vscode.TerminalOptions = {

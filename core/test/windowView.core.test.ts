@@ -13,8 +13,9 @@ import type { AccountShown } from "../src/accountSwitch";
 import type { WindowFolder } from "../src/host";
 import { settingsOf } from "../src/settings";
 import { demoState } from "../src/shared/demo";
+import { statusBarText } from "../src/shared/model";
 import type { Group, SessionState, ViewState } from "../src/shared/types";
-import { statusBarText, statusBarView, windowView } from "../src/windowView";
+import { statusBarView, windowView } from "../src/windowView";
 import { FakeHost } from "./fakeHost";
 import { repoPath } from "./support/repo";
 
@@ -43,7 +44,8 @@ test("the status bar shows Talpy still, never a spinner", () => {
   assert.match(text(withStates(demoState(NOW), ["working", "working", "idle"])), /^\$\(talpy-den-working\) 2( · \d+%)?$/);
   assert.match(text(withStates(demoState(NOW), ["waiting", "working"])), /^\$\(talpy-den-waiting\) 1( · \d+%)?$/);
   assert.match(text(withStates(demoState(NOW), [])), /^\$\(talpy-den-(idle|none)\)( \d+%)?$/);
-  assert.doesNotMatch(fs.readFileSync(repoPath("core", "src", "windowView.ts"), "utf8"), /~spin/);
+  for (const file of [["windowView.ts"], ["shared", "model.ts"]]) // (the item's view, and its text)
+    assert.doesNotMatch(fs.readFileSync(repoPath("core", "src", ...file), "utf8"), /~spin/);
 });
 
 // One item, not two: with two or more accounts it names the one VS Code's

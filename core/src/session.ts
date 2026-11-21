@@ -1,0 +1,267 @@
+// A window's session: everything the core runs for one window, started in one call (startSession) and stopped
+// in one (dispose), on the window's host (HostServices) and the ports it gives (SessionPorts). It builds what
+// the VS Code extension's activate built in release 1, in the same order: the backend, the notifier, the
+// dashboard, the account switch, the actions and the accounts, the dashboard's pages, the Monday recap, what the
+// window shows outside its pages, Talpy Chat's panes and the watch for other programs' requests to open a chat.
+// Every command the window has comes in as a SessionCall (run); what stays the host's own (its menus' setting
+// writes, its log, its links) never reaches here.
+
+import * as path from "node:path";
+import { Accounts } from "./accounts";
+import { type AccountShown, AccountSwitch } from "./accountSwitch";
+import { Actions } from "./actions";
+import { Backend } from "./agents/claudeCode/backend";
+import { ChatPanes } from "./chatPanes";
+import { Dashboard } from "./dashboard";
+import { DashboardPages } from "./dashboardPages";
+import { dictationModels } from "./dictation";
+import type { Disposable } from "./events";
+import type { HostServices } from "./host";
+import { noLinks, Notifier } from "./notify";
+import { findJobRef, OpenWatch } from "./openRequests";
+import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort } from "./ports";
+import { answerPermissionsHere, liveModeHere } from "./relay";
+import { settingsOf } from "./settings";
+import { duration, type HiddenKind } from "./shared/model";
+import type { GameName, ViewState } from "./shared/types";
+import { windowView } from "./windowView";
+
+// What a window gives its session (ports.ts): its terminals, its own UI (Claude Code's panel, the doc tab, the
+// changes view, the plan review), where Talpy Chat's chats show, the dashboard's pages, the window itself
+export interface SessionPorts { terminals: TerminalPort; editor: EditorPort; chats: PaneSurfaces; pages: ViewSurfaces; window: WindowPort }
+
+export interface SessionOptions {
+  codeDir: string;          // the Python backend's folder (VS Code: <extension>/vendor/code)
+  settingsQuery: string;    // what Open Settings shows (VS Code: "@ext:<extension id>")
+}
+
+// A command of the window, as the session runs it:
+// - nextChat: the chat that needs you next (needsYou: in its Talpy Chat tab); none, the dashboard shown;
+// - switchAccount, accounts, addAccount: the account VS Code's Claude runs on, Claude Accounts…, Add Account…;
+// - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
+// - answerOldest: the permission prompt that has waited longest, allowed or denied (pane.py --oldest);
+// - refresh, forgetRecapHistory, oldChats, pickHosts, newChat, findChat: as the dashboard's buttons;
+// - newChatHere: a new chat in one of the window's folders (uri: the host's name for it, WindowFolder.uri);
+// - showHidden: what's hidden of a kind, to show again;
+// - play: a game with the big Talpy (none named: any) on the dashboard's Chats tab;
+// - toggleDemo: made-up chats, or yours again;
+// - answerPermissions, liveMode, dictationModels: the relay's and dictation's settings;
+// - suggestHiddenReplies: the replies hidden with a chip's Don't suggest this, suggested again;
+// - sendPlanFeedback: your comments on a plan's file, sent to Claude (file: its path; slug: its name).
+export type SessionCall =
+  | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
+  | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
+  | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
+  | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
+  | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
+  | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
+  | { call: "sendPlanFeedback"; file: string; slug: string };
+
+// run: done once the call is (a call after dispose does nothing)
+export interface Session extends Disposable { run(call: SessionCall): Promise<void> }
+
+// The Monday recap: asked a minute after the session starts, then every half hour (week.py says when it's due:
+// once a week, for whichever window asks first)
+const MONDAY_FIRST_MS = 60000;
+const MONDAY_EVERY_MS = 30 * 60000;
+
+export function startSession(host: HostServices, ports: SessionPorts, options: SessionOptions): Session {
+  const { terminals, editor, chats: surfaces, pages: viewSurfaces, window } = ports;
+  const settings = settingsOf(host); // (this window's)
+  // What the session made, in order, each undone in reverse by dispose
+  const held: Disposable[] = [];
+  const backend = new Backend(options.codeDir, () => settings.python(), host.environment.variables);
+  // Notifications open chats through the actions, which need the dashboard
+  let opener: Actions | undefined;
+  const notifier = new Notifier(host, backend, (chat) => void opener?.open(chat));
+  held.push(notifier);
+  // (the plans in projects' own plans folders the view lists: their files take comments and feedback too)
+  const projectPlans = (): Set<string> => {
+    const groups = dash.state().status?.groups ?? [];
+    return new Set([...groups.flatMap((g) => [...(g.plans ?? []), ...(g.starredPlans ?? [])]), ...(dash.projectsRead()?.projects ?? []).flatMap((p) => p.plans)]
+      .filter((p) => p.inProject).map((p) => p.path));
+  };
+  const dash = new Dashboard(host, editor, backend, notifier);
+  held.push(dash);
+  // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)
+  const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);
+  const answerOldest = async (decision: "allow" | "deny"): Promise<void> => {
+    const r = await backend.pane(["--oldest", decision], 20000);
+    const message = String(r.message ?? "");
+    if (r.ok) host.statusMessage(`$(check) ${message}`, 5000);
+    else void host.message("info", noLinks(`Talpy Den: ${message || "Couldn't answer"}`));
+    dash.refreshAll();
+  };
+  const actions = new Actions(host, terminals, editor, backend, dash, account);
+  opener = actions;
+  const accounts = new Accounts(host, backend, dash, terminals, account);
+  // (what Open Settings shows; the game bests in the host's state)
+  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery);
+  held.push(pages);
+  // The Monday recap: once a week, the last 7 days in a few words; Open the Recap shows the view on its Recap
+  // tab (week.py marks the week: the widget and other windows don't show it again)
+  const mondayRecap = async (): Promise<void> => {
+    if (!notifier.isLeader() || !host.settings.get<boolean>("mondayRecap", true)) return;
+    // (with the SSH hosts the Recap counts, so its numbers match the Recap it opens)
+    const r = await backend.mondayRecap([...dash.answeringHosts().flatMap((h) => ["--host", h]), ...settings.configDirArgs()]);
+    if (!r?.ok || !r.due) return;
+    const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+    const parts = [`Claude worked ${duration(r.workedMs)} over ${n(r.chats, "chat")}; you, ${duration(r.youMs)} and ${n(r.prompts, "prompt")}.`];
+    if (r.project) parts.push(`Most of it in ${r.project}.`);
+    if (r.workedBefore > 0) {
+      const change = Math.round(((r.workedMs - r.workedBefore) / r.workedBefore) * 100);
+      parts.push(change >= 0 ? `${change}% more than the week before.` : `${-change}% less than the week before.`);
+    }
+    const choice = await host.message("info", noLinks(`Your week with Claude: ${parts.join(" ")}`), undefined, "Open the Recap");
+    if (choice === "Open the Recap") {
+      pages.showTab("week");
+      await host.showView();
+    }
+  };
+  const mondayTimer = setInterval(() => void mondayRecap(), MONDAY_EVERY_MS);
+  const mondayFirst = setTimeout(() => void mondayRecap(), MONDAY_FIRST_MS);
+  held.push({ dispose: () => (clearInterval(mondayTimer), clearTimeout(mondayFirst)) });
+  // What the window shows outside the pages (windowView.ts), worked out again whenever a part of it may have
+  // changed: the state, what finished unseen, the settings (the plans folders, the usage in the status bar), the
+  // open folders (Talpy Chat's empty view) and the Projects tab's read (the plan files). A view equal to the one
+  // shown last isn't shown again; the account the status bar names is the switch's, as of the last state (its
+  // update can offer a reload: once per state, as it always was)
+  let accountShown: AccountShown | null = null;
+  let windowShown = "";
+  const showWindow = (state: ViewState = dash.state()) => {
+    const next = windowView(state, dash.unseenCount(), accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
+    const json = JSON.stringify(next);
+    if (json === windowShown) return;
+    windowShown = json;
+    window.show(next);
+  };
+  // each chat's tab: its conversation, a reply box, what it asks, its review (the side questions panel's pick
+  // and whether it's open kept in the host's state)
+  const panes = new ChatPanes(host, backend, dash, surfaces, actions, terminals, editor);
+  held.push(panes);
+  pages.panes = panes;
+  notifier.panes = panes;
+  // Another program asked that a chat be brought up (jump.py --job: Talpy Den Display's tap) and no Plasma widget
+  // took it: what a click on its row does here (the view's "open"), in the window that speaks for all, and only
+  // for a chat this window lists (else it's left for jump.py) (openRequests.ts)
+  const jobChat = (jobId: string) => {
+    const state = dash.state();
+    return state.demo || actions.demoOnly() ? null : findJobRef(state.status, state.hosts, jobId);
+  };
+  const openWatch = new OpenWatch((jobId) => jobChat(jobId) !== null, (jobId) => {
+    const chat = jobChat(jobId);
+    if (!chat) return;
+    if (settings.clickOpensPane()) panes.open(chat, "chat");
+    else void actions.open(chat);
+  }, () => notifier.isLeader(), host.environment.variables);
+  openWatch.start();
+  held.push(openWatch);
+  actions.panes = panes;
+  panes.openPermissions = async () => {
+    pages.showTab("perms");
+    await host.showView();
+  };
+
+  // Send Feedback to Claude, for a plan's file: the plan as the view lists it (the status lists the starred
+  // plans; the Projects tab, as last read, every one), else the plan of the chat that has it, else the file's own
+  const sendPlanFeedback = (file: string, slug: string): Promise<void> => {
+    const state = dash.state();
+    const groups = state.status?.groups ?? [];
+    const listed = [...groups.flatMap((g) => [...(g.plans ?? []), ...(g.starredPlans ?? [])]), ...(dash.projectsRead()?.projects ?? []).flatMap((p) => p.plans)]
+      .find((p) => p.path === file);
+    const row = groups.flatMap((g) => g.sessions).find((s) => s.plan?.path === file);
+    return actions.sendPlanFeedback(
+      listed ?? {
+        slug,
+        path: file,
+        profileDir: row?.profileDir ?? path.dirname(path.dirname(file)),
+        chatId: row ? row.chatId : null,
+        title: row?.plan?.title,
+      },
+    );
+  };
+
+  held.push(
+    dash.onState((state) => {
+      accountShown = account.update(state);
+      showWindow(state);
+    }),
+    dash.onUnseen(() => showWindow()),
+    dash.onProjectsRead(() => showWindow()),
+    host.settings.onDidChange(() => showWindow()),
+    host.onDidChangeWorkspaceFolders(() => showWindow()),
+  );
+  const first = dash.state();
+  accountShown = account.update(first);
+  showWindow(first);
+  void dash.start();
+
+  let disposed = false;
+  return {
+    async run(call: SessionCall): Promise<void> {
+      if (disposed) return;
+      switch (call.call) {
+        case "nextChat":
+          return actions.nextChat(call.needsYou === true);
+        case "switchAccount":
+          return account.switch();
+        case "accounts":
+          return accounts.manage();
+        case "addAccount":
+          return accounts.add();
+        case "chatKey":
+          panes.key(call.key);
+          return;
+        case "answerOldest":
+          return answerOldest(call.decision);
+        case "refresh":
+          pages.refresh();
+          return;
+        case "forgetRecapHistory":
+          return dash.forgetRecapHistory();
+        case "oldChats":
+          return dash.showOldChats();
+        case "pickHosts":
+          return actions.pickHosts();
+        case "newChat":
+          return actions.newChat();
+        case "newChatHere":
+          return actions.newChatHere(call.uri);
+        case "findChat":
+          return actions.findChat();
+        case "showHidden":
+          return actions.showHidden(call.kind);
+        case "play":
+          // (on the view's Chats tab, shown first)
+          pages.showTab("chats");
+          await host.showView();
+          pages.playWithTalpy(call.game);
+          return;
+        case "toggleDemo": {
+          const on = dash.toggleDemo();
+          void host.message("info", on ? "Talpy Den shows made-up demo chats now." : "Talpy Den shows your chats again.");
+          return;
+        }
+        case "answerPermissions":
+          return answerPermissionsHere(host, backend, dash);
+        case "liveMode":
+          return liveModeHere(host, backend, dash);
+        case "dictationModels":
+          return dictationModels(host, backend);
+        case "suggestHiddenReplies": {
+          const r = await backend.pane(["--hide-reply", "-", "--off"], 20000);
+          void host.message("info", noLinks(r.ok ? "Talpy Den: the replies you hid are suggested again."
+                                                 : `Talpy Den: ${String(r.message ?? "That didn't work")}`));
+          return;
+        }
+        case "sendPlanFeedback":
+          return sendPlanFeedback(call.file, call.slug);
+      }
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      for (const d of held.reverse()) d.dispose();
+    },
+  };
+}

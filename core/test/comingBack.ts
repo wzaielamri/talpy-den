@@ -5,6 +5,9 @@
 // finished while you weren't looking (its focus.onDidChangeUse, after away's). The host must fire onDidChange
 // before onDidChangeUse (host.ts, focus): the other way round, another window still leads when the digest is
 // asked for, and "While you were away" is dropped.
+//
+// VsCodeHost only (live process.env): the test's own cache goes in process.env.XDG_CACHE_HOME after the host is
+// made, which a host whose environment is a copy of process.env (FakeHost) wouldn't see.
 
 import * as fs from "node:fs";
 import * as os from "node:os";

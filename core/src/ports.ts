@@ -28,8 +28,11 @@ export interface TerminalPort {
   find(ancestors: Set<number>, onWindowHost: boolean): Promise<TerminalHandle | undefined>;
   // command in a new terminal, or the one still running it for key, shown; private: not kept over a reload
   // (a login); chatOn: the window's host a chat runs on (actions' open, openSystem, share, handOver,
-  // sendPlanFeedback, newChat, login and loginHost; accounts' add and login)
-  run(key: string, name: string, command: string, place: Place, opts?: { private?: boolean; chatOn?: string }): Promise<TerminalHandle>;
+  // sendPlanFeedback, newChat, login and loginHost; accounts' add and login), with chatOnCheckedAt: when that
+  // host's last check that answered started (Dashboard.hostCheckedAt; none yet: undefined), so the terminal
+  // counts as running the chat until a check lists it
+  run(key: string, name: string, command: string, place: Place,
+      opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle>;
 }
 
 // A comment of yours on a plan's lines, sent with your feedback (jump.py --plan-feedback --comments)

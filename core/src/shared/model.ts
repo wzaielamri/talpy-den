@@ -397,6 +397,13 @@ export function overallState(groups: Group[], counts: Counts): Overall {
     : "none";
 }
 
+// The status bar item's text (windowView.ts StatusBarView): Talpy's icon for the state ($(talpy-den-<overall>),
+// the extension's icon font), the count, then the tail ("$(talpy-den-waiting) 1 · work 42%")
+export function statusBarText(view: { overall: Overall; count: number; tail: string }): string {
+  const { overall, count, tail } = view;
+  return `$(talpy-den-${overall})` + (count ? ` ${count}` : "") + (tail ? (count ? " · " : " ") + tail : "");
+}
+
 export function plural(n: number, one: string, many: string): string {
   return (n === 1 ? one : many).replace("%1", String(n));
 }

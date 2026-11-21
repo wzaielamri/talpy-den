@@ -155,6 +155,11 @@ export class Actions {
     return host === this.dash.currentHost ? { kind: "windowHost" } : { kind: "ssh", host };
   }
 
+  // A chat's terminal on host (TerminalPort.run's chatOn): the host, and when its last check that answered started
+  private chatOn(host: string | undefined): { chatOn?: string; chatOnCheckedAt?: number } {
+    return { chatOn: host, chatOnCheckedAt: host ? this.dash.hostCheckedAt(host) : undefined };
+  }
+
   private fail(message: string): void {
     this.host.log.warn(message);
     this.dash.setActionError(message);
@@ -225,7 +230,7 @@ export class Actions {
     }
     // A command opens it: a background job attaches, a finished chat resumes
     if (chat.openCommand) {
-      await this.terminals.run(`${host ?? ""}|${chat.key}`, chat.name, chat.openCommand, this.place(host), { chatOn: host });
+      await this.terminals.run(`${host ?? ""}|${chat.key}`, chat.name, chat.openCommand, this.place(host), this.chatOn(host));
       return;
     }
     // Not running, and no command for it (a chat the Recap names, an older
@@ -268,7 +273,7 @@ export class Actions {
         if (choice === open) return this.openSystem(chat, true);
         if (choice === terminal) {
           if (!chat.terminalCommand) return this.fail(`This chat runs in a terminal on ${hostLabel(host)}; Talpy Den can't bring it here.`);
-          await this.terminals.run(`${host}|${chat.key}`, chat.name, chat.terminalCommand, this.place(host), { chatOn: host });
+          await this.terminals.run(`${host}|${chat.key}`, chat.name, chat.terminalCommand, this.place(host), this.chatOn(host));
         }
         return;
       }
@@ -623,7 +628,7 @@ export class Actions {
       ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : []), ...print])
       : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...print, ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't share it")) {
-      if (answer.command) await this.terminals.run(`${host ?? ""}|${id}|${pick.group?.shareProfile ?? ""}`, chat.name, answer.command, this.place(host), { chatOn: host });
+      if (answer.command) await this.terminals.run(`${host ?? ""}|${id}|${pick.group?.shareProfile ?? ""}`, chat.name, answer.command, this.place(host), this.chatOn(host));
       else if (pick.kind2 !== "continue") this.dash.setActionInfo(answer.message);
     }
     this.refresh(host);
@@ -645,7 +650,7 @@ export class Actions {
       ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, ...print])
       : await this.backend.action("jump.py", ["--continue", id, "--profile", profile, ...endFirst, ...print, ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't continue it there") && answer.command)
-      await this.terminals.run(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), { chatOn: host });
+      await this.terminals.run(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), this.chatOn(host));
     this.refresh(host);
   }
 

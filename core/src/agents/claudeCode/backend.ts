@@ -143,18 +143,22 @@ function lastLine(text: string): string {
   return lines[lines.length - 1] || "";
 }
 
+// A terminal's command line for a command in a container (remote.py --attach), run by python with the backend
+// in codeDir
+export function attachCommandLine(python: string, codeDir: string, host: string, command: string): string {
+  return [python, "-I", path.join(codeDir, "remote.py"), "--attach", host, command].map(shellQuote).join(" ");
+}
+
 export class Backend {
-  readonly codeDir: string;
   private pythonChecked = "";
 
-  // env: the window's environment, its helpers run with (HostServices.environment.variables)
+  // codeDir: the backend's folder (VS Code's: <extension>/vendor/code); env: the window's environment, its
+  // helpers run with (HostServices.environment.variables)
   constructor(
-    extensionPath: string,
+    readonly codeDir: string,
     private python: () => string,
     private readonly env: Readonly<NodeJS.ProcessEnv> = process.env,
-  ) {
-    this.codeDir = path.join(extensionPath, "vendor", "code");
-  }
+  ) {}
 
   private script(name: string): string {
     return path.join(this.codeDir, name);
@@ -249,11 +253,6 @@ export class Backend {
     if (!hosts.length) return {};
     const r = await this.json(["remote.py", "--last", ...hosts], 15000);
     return r && r.ok && r.last && typeof r.last === "object" ? r.last : {};
-  }
-
-  // A terminal's command line for a command in a container (remote.py --attach)
-  attachLine(host: string, command: string): string {
-    return [this.python(), "-I", this.script("remote.py"), "--attach", host, command].map(shellQuote).join(" ");
   }
 
   // login: the host wants a password (or a passphrase, a code, its host key

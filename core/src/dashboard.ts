@@ -159,6 +159,7 @@ export class Dashboard implements Disposable {
       this.onUnseenEmitter,
       this.onPetEventEmitter,
       this.onUsageCameInEmitter,
+      this.onProjectsReadEmitter,
       { dispose: () => clearTimeout(this.usageTimer) },
       // (the talpyDen keys that changed: oldChats isn't oldChatsDays)
       host.settings.onDidChange((keys) => {
@@ -612,11 +613,10 @@ export class Dashboard implements Disposable {
     this.onUsageCameInEmitter.fire();
   }
 
-  // Whether a check of host that started at since or later has answered:
-  // what runs there since then is in its rows (Terminals)
-  hostCheckedSince(host: string, since: number): boolean {
-    const asked = this.hostAnswered.get(host);
-    return asked !== undefined && asked >= since;
+  // When host's last check that answered started (undefined: none has yet): what ran there before then is in
+  // its rows (a terminal a chat there started in: TerminalPort.run's chatOnCheckedAt)
+  hostCheckedAt(host: string): number | undefined {
+    return this.hostAnswered.get(host);
   }
 
   // (changed: something was done there while a check ran, which may have

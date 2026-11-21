@@ -152,7 +152,7 @@ test("the vendored backend saves a subagent's run where it's opened from", async
   ];
   fs.writeFileSync(path.join(agents, "agent-a1.jsonl"), lines.map((l) => JSON.stringify(l) + "\n").join(""));
   try {
-    const backend = new Backend(path.resolve("."), () => "python3");
+    const backend = new Backend(path.resolve("vendor", "code"), () => "python3");
     const [script, args] = agentRunArgs({ sessionId: chat, chatId: chat, profileDir: "" }, "a1");
     const answer = await backend.action(script, args);
     assert.equal(answer.ok, true, answer.message);

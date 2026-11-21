@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as vscode from "vscode";
-import "./useHost";
+import { host } from "./useHost";
 import { terminalLinkOf, Terminals } from "../src/terminals";
 
 const stub = vscode as unknown as typeof import("./vscode-stub");
@@ -30,7 +30,7 @@ test("the link brings up the terminal of this window that runs the chat", async 
     stub.env.remoteName = undefined;
   });
   window.terminals = [terminal(400, shown), terminal(650, shown)];
-  const terminals = new Terminals();
+  const terminals = new Terminals(host, "/ext/vendor/code");
   // a window on this computer
   assert.equal(await terminals.showLinked({ pid: 650 }, undefined), true);
   assert.equal(await terminals.showLinked({ pid: 999 }, undefined), false);

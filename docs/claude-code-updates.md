@@ -1428,8 +1428,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` (random words like calm-red-owl). VS Code's Send Feedback is enabled by
   the `when` regex `\.claude[^/]*\/plans\/[^/]+\.md$`.
   - Used in: talpy_den.py peek_from, transcript_slug (SLUG_LINE), SlugCache, PLAN_SLUG;
-    vscode/src/planReview.ts SLUG, planPath, planFileOf, extension.ts sendFeedback; core/src/windowView.ts windowView
-    (talpyDen.planFolders);
+    vscode/src/planReview.ts SLUG, planPath, planFileOf, extension.ts sendFeedback; core/src/session.ts
+    sendPlanFeedback; core/src/windowView.ts windowView (talpyDen.planFolders);
     core/src/agentRun.ts markdownLinkFile; vscode/package.json (when clause).
   - Check: let a throwaway plan-mode chat (`--permission-mode plan`) write a plan, then
     `grep -o '"slug":"[^"]*"' "$T" | sort -u` and find its file in `$C/plans/`.

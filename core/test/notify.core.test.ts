@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -84,6 +85,17 @@ test("a lead file of release 1 ({pid} only) of another live process keeps its le
   fs.mkdirSync(path.dirname(one.lead), { recursive: true });
   fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, at: Date.now() }));
   assert.equal(one.notifier.isLeader(), false);
+  one.notifier.dispose();
+});
+
+test("a lead file naming a process that's gone: this window takes the lead", () => {
+  const [one] = windowsOfOneProcess("s1");
+  const gone = spawnSync("true").pid; // (it ran, exited and was reaped)
+  fs.mkdirSync(path.dirname(one.lead), { recursive: true });
+  fs.writeFileSync(one.lead, JSON.stringify({ pid: gone, session: "x", at: Date.now() }));
+  assert.equal(one.notifier.isLeader(), true);
+  const lead = JSON.parse(fs.readFileSync(one.lead, "utf8"));
+  assert.deepEqual([lead.pid, lead.session], [process.pid, "s1"], "the file names this window now");
   one.notifier.dispose();
 });
 
