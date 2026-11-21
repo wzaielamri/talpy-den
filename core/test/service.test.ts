@@ -124,11 +124,12 @@ interface Activator {
 
 // activate.py on <runtime>/talpy-den/core.sock (or socket), starting the bundled core; listening once this
 // resolves. Stopped when the test is done (SIGTERM, which ends its core; SIGKILL if it's still there 10 s on)
-async function activator(t: TestContext, options: { runtime?: string; socket?: string; mode?: string; env?: NodeJS.ProcessEnv } = {}): Promise<Activator> {
+// (command: what it starts instead of the core)
+async function activator(t: TestContext, options: { runtime?: string; socket?: string; mode?: string; env?: NodeJS.ProcessEnv; command?: string[] } = {}): Promise<Activator> {
   const runtime = options.runtime ?? newRuntime();
   const socket = options.socket ?? path.join(runtime, "talpy-den", "core.sock");
   const folder = path.dirname(socket);
-  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, ...(options.mode ? ["--mode", options.mode] : []), "--", process.execPath, CORE],
+  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, ...(options.mode ? ["--mode", options.mode] : []), "--", ...(options.command ?? [process.execPath, CORE])],
     { env: options.env ?? coreEnv(runtime), stdio: ["ignore", "pipe", "pipe"] });
   const out: string[] = [];
   const journal: string[] = [];
@@ -274,32 +275,50 @@ test("another build is refused, naming both builds", skip, async (t) => {
     core.journal.join("\n"));
 });
 
-test("without socket activation the core exits 64 and says how to start it", skip, () => {
+test("without socket activation the core exits 78 and says how to start it", skip, () => {
   const env = coreEnv(newRuntime());
   // (none; another process's socket)
   for (const listen of [{}, { LISTEN_FDS: "1", LISTEN_PID: "1" }]) {
     const r = spawnSync(process.execPath, [CORE], { env: { ...env, ...listen }, encoding: "utf8", timeout: 20000 });
-    assert.equal(r.status, 64, JSON.stringify(listen));
+    assert.equal(r.status, 78, JSON.stringify(listen));
     assert.equal(r.stderr.trim(), HOW_TO_START);
   }
 });
 
-// A core that refuses to start, started for one connection: as under systemd, it's started again for the
-// connection still waiting until the start limit (5 failures in 10 s), each time refusing with line; then the
-// connection is closed
+// A core that refuses to start (exit 78, which systemd doesn't restart: RestartPreventExitStatus), started for one
+// connection: as under systemd, the socket starts it again at once for the connection still waiting, each time
+// refusing with line, until the start limit (5 starts within 60 s of the first); then the socket fails too: it
+// stops listening, its file is removed and the connection closed, so a window runs the core itself at once
 async function refusedEachTime(core: Activator, line: string): Promise<void> {
   const s = await connected(core.socket);
   try {
     assert.ok(await until(() => core.out.includes("start limit hit"), 30000), core.out.join("\n"));
-    assert.deepEqual(core.out.filter((l) => l.startsWith("exited")), Array(5).fill("exited 1"));
+    assert.deepEqual(core.out.filter((l) => l.startsWith("exited")), Array(5).fill("exited 78"));
     assert.deepEqual(core.journal, Array(5).fill(line));
-    assert.ok(await until(() => s.destroyed, 5000), "the connection closed");
+    assert.ok(await until(() => s.destroyed || s.readableEnded, 5000), "the connection closed");
+    assert.equal(await core.ended, 3, "the socket failed");
+    assert.equal(fs.existsSync(core.socket), false, "its file is gone");
   } finally {
     s.destroy();
   }
 }
 
-test("XDG_RUNTIME_DIR unset: the core exits 1 and says why", skip, async (t) => {
+// A core that crashes as it starts (exit 1) is started again 1 s on (RestartSec), whether or not a window waits,
+// and the start limit stops it: 5 starts within 60 s of the first, then its socket fails too
+test("a core that keeps crashing is stopped by the start limit, and its socket goes", skip, async (t) => {
+  const core = await activator(t, { command: [process.execPath, "-e", "process.exit(1)"] });
+  const s = await connected(core.socket);
+  s.destroy(); // (no window waits: the restarts come all the same)
+  const t0 = Date.now();
+  assert.ok(await until(() => core.out.includes("start limit hit"), 20000), core.out.join("\n"));
+  const took = Date.now() - t0;
+  assert.deepEqual(core.out.filter((l) => l.startsWith("exited")), Array(5).fill("exited 1"));
+  assert.ok(took >= 3500 && took < 10000, `4 restarts 1 s apart (${took} ms)`);
+  assert.equal(await core.ended, 3);
+  assert.equal(fs.existsSync(core.socket), false, "its file is gone");
+});
+
+test("XDG_RUNTIME_DIR unset: the core exits 78 and says why", skip, async (t) => {
   const core = await activator(t, { env: coreEnv(undefined) });
   await refusedEachTime(core, "talpy-den-core: no XDG_RUNTIME_DIR (unset, or not an absolute path), so the core doesn't start");
 });
@@ -449,12 +468,16 @@ test("a stale socket file from a crashed core is replaced", skip, async (t) => {
   w.close();
 });
 
-test("the core comes back on the next connection after it crashed", skip, async (t) => {
+test("the core comes back 1 s after it crashed, and serves the next connection", skip, async (t) => {
   const core = await activator(t);
   const before = await windowOn(core.socket);
   const pid = core.kill("SIGKILL");
   assert.ok(await until(() => before.conn.closed), "the window's connection closed with it");
   assert.ok(await until(() => core.out.includes("exited signal 9")), core.out.join("\n"));
+  // (started again by itself, RestartSec on, with no window waiting)
+  const t0 = Date.now();
+  assert.ok(await until(() => core.core() !== undefined, 5000), core.out.join("\n"));
+  assert.ok(Date.now() - t0 > 500, "not at once");
   const after = await windowOn(core.socket, withPage);
   try {
     assert.notEqual(core.core(), pid, "another core");

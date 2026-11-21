@@ -2,11 +2,12 @@
 // (talpy-den-core.socket, Accept=no) gets its first connection, and hands it the listening socket on fd 3
 // (LISTEN_FDS=1, LISTEN_PID=its pid). It serves every window that connects (core.ts) until it's stopped.
 //
-// - Never without systemd's socket (exit 64, saying how to start it by hand), nor where the socket's folder isn't
-//   private ($XDG_RUNTIME_DIR unset or relative, or it or its talpy-den folder open to others: exit 1, naming the
-//   folder and its mode, which it never changes), nor on any socket but the Unix one bound at
-//   $XDG_RUNTIME_DIR/talpy-den/core.sock (one elsewhere, an abstract one or a TCP one: exit 1), which only this user
-//   can reach.
+// - Never without systemd's socket (saying how to start it by hand), nor where the socket's folder isn't private
+//   ($XDG_RUNTIME_DIR unset or relative, or it or its talpy-den folder open to others: naming the folder and its
+//   mode, which it never changes), nor on any socket but the Unix one bound at $XDG_RUNTIME_DIR/talpy-den/core.sock
+//   (one elsewhere, an abstract one or a TCP one), which only this user can reach. Each of these refusals exits 78
+//   (EX_CONFIG), which the service never restarts (RestartPreventExitStatus=78: starting again changes nothing);
+//   a crash exits 1, which it restarts, as long as systemd's start limit allows.
 // - It never binds or removes the socket's path: systemd owns it, so two cores can't race for it, and systemd
 //   replaces one a crashed process left.
 // - SIGTERM or SIGINT: it stops accepting, disposes the sessions, the pool and the lock watch, and exits 0 (a part
@@ -44,25 +45,28 @@ function notPrivate(dirs: string[]): string {
   return `${dir} has mode ${(st.mode & 0o7777).toString(8).padStart(4, "0")}`;
 }
 
+// A refusal to start that starting again wouldn't change (sysexits.h's EX_CONFIG): the service doesn't restart it
+export const REFUSED = 78;
+
 export function main(env: NodeJS.ProcessEnv): Promise<number> {
   const log = (m: string) => void process.stderr.write(`${m}\n`);
   if (env.LISTEN_FDS !== "1" || env.LISTEN_PID !== String(process.pid)) {
     log(HOW_TO_START);
-    return Promise.resolve(64);
+    return Promise.resolve(REFUSED);
   }
   const socket = coreSocketPath(env);
   if (socket === null) {
     log("talpy-den-core: no XDG_RUNTIME_DIR (unset, or not an absolute path), so the core doesn't start");
-    return Promise.resolve(1);
+    return Promise.resolve(REFUSED);
   }
   if (!coreFolderPrivate(env)) {
     log(`talpy-den-core: ${notPrivate([path.dirname(path.dirname(socket)), path.dirname(socket)])}; it must be a folder of yours with no group or `
       + "other bits (0700), so the core doesn't start (its mode is left as it is)");
-    return Promise.resolve(1);
+    return Promise.resolve(REFUSED);
   }
   if (!socketBoundAt(3, socket)) {
     log(`talpy-den-core: systemd's socket (fd 3) isn't the Unix socket at ${socket}, so the core doesn't start`);
-    return Promise.resolve(1);
+    return Promise.resolve(REFUSED);
   }
   // (systemd's variables are this process's: its helpers don't get them)
   delete env.LISTEN_FDS;

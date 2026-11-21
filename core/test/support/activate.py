@@ -9,16 +9,28 @@ through the user's systemd. Run as
 - A socket file there that refuses connections (left by a process that
   died) is removed; one that accepts is in use: "in use", exit 98.
 - It binds the socket (mode 0600) and listens, then prints "listening".
-- While no child runs, a pending connection starts one: the command, with
-  the listening socket on fd 3, LISTEN_FDS=1 and LISTEN_PID=<its pid>. It
-  prints "started <pid>". The child accepts the connections itself; when it
-  exits ("exited <code>", or "exited signal <n>"), a connection still
-  waiting (one that came while it crashed) or the next one starts another.
-- systemd's start limit (StartLimitBurst=5 in StartLimitIntervalSec=10s, its
-  defaults): after 5 children failed (a code other than 0, a signal) within
-  10 s, a connection isn't served but accepted and closed ("start limit
-  hit"), until the oldest of them is 10 s old. So a core that can't start
-  isn't started again and again for one connection.
+- While no child runs (and none is due to restart), a pending connection
+  starts one: the command, with the listening socket on fd 3, LISTEN_FDS=1
+  and LISTEN_PID=<its pid>. It prints "started <pid>". The child accepts the
+  connections itself, and when it exits prints "exited <code>" (or "exited
+  signal <n>").
+- The service unit's own settings (core/systemd/talpy-den-core.service, read
+  as it starts; systemd's defaults for what it doesn't set), as systemd
+  applies them:
+  - Restart=on-failure: a child that failed (a code other than 0 and those
+    of RestartPreventExitStatus, a signal other than SIGHUP, SIGINT, SIGTERM
+    or SIGPIPE) is started again RestartSec on, whether or not a connection
+    waits (one that comes meanwhile waits for that start). One that exited
+    0, by one of those signals or with a code of RestartPreventExitStatus
+    (78: the core refused to start) isn't, until a connection comes: one
+    still waiting starts it again at once.
+  - The start limit: every start counts (a connection's and a restart's), in
+    a window of StartLimitIntervalSec from its first start (a start later
+    than that begins a new window). A start past StartLimitBurst in the
+    window isn't made: "start limit hit", and the socket fails with it, as
+    systemd's socket unit does when its service hits the limit: it stops
+    listening, the connections waiting are closed, the socket file is
+    removed (RemoveOnStop), exit 3.
 - SIGTERM or SIGINT: the child gets SIGTERM (SIGKILL 5 s on), the socket
   file is removed, exit 0.
 
@@ -35,9 +47,37 @@ import sys
 import time
 
 IN_USE = 98
+LIMIT_HIT = 3
 KILL_GRACE = 5.0
-START_LIMIT_BURST = 5
-START_LIMIT_INTERVAL = 10.0
+UNIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "systemd", "talpy-den-core.service")
+CLEAN_SIGNALS = {signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE}  # (systemd's: not a failure)
+
+
+def seconds(value):
+    """A time span as systemd writes one: "60", "60s", "500ms", "1min"."""
+    value = value.strip()
+    for suffix, scale in (("ms", 0.001), ("min", 60.0), ("s", 1.0)):
+        if value.endswith(suffix):
+            return float(value[:-len(suffix)]) * scale
+    return float(value)
+
+
+def unit_settings(path=UNIT):
+    """What the service unit sets that matters here, with systemd's defaults."""
+    found = {}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith(("#", ";", "[")) and "=" in line:
+                key, value = line.split("=", 1)
+                found[key.strip()] = value.strip()
+    return {
+        "restart": found.get("Restart", "no"),
+        "restart_sec": seconds(found.get("RestartSec", "100ms")),
+        "prevent": {int(c) for c in found.get("RestartPreventExitStatus", "").split() if c.isdigit()},
+        "interval": seconds(found.get("StartLimitIntervalSec", "10s")),
+        "burst": int(found.get("StartLimitBurst", "5")),
+    }
 
 
 class Stop(Exception):
@@ -158,6 +198,17 @@ def exit_code(status):
     return str(os.WEXITSTATUS(status))
 
 
+def restarts(status, unit):
+    """Whether systemd starts a child that ended so again (Restart=on-failure)."""
+    if unit["restart"] not in ("on-failure", "always"):
+        return False
+    if unit["restart"] == "always":
+        return not (os.WIFEXITED(status) and os.WEXITSTATUS(status) in unit["prevent"])
+    if os.WIFSIGNALED(status):
+        return os.WTERMSIG(status) not in CLEAN_SIGNALS
+    return os.WEXITSTATUS(status) not in {0} | unit["prevent"]
+
+
 def drop_waiting(listener):
     """The connections waiting, accepted and closed."""
     while True:
@@ -188,23 +239,34 @@ def end_child(pid):
 
 def main(argv):
     path, mode, command = parse(argv)
+    unit = unit_settings()
     signals = {signal.SIGTERM, signal.SIGINT}
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     listener, inode = listen(path, mode)
     say("listening")
     child = None
-    failed = []  # (when children failed, the last START_LIMIT_INTERVAL's)
+    restart_at = None  # (a failed child's restart: when it's due)
+    window = None  # (the start limit's window: when its first start was)
+    starts = 0  # (in that window)
+    code = 0
     try:
         while True:
             if child is None:
-                select.select([listener], [], [])
+                if restart_at is not None:
+                    time.sleep(max(0.0, restart_at - time.monotonic()))
+                    restart_at = None
+                else:
+                    select.select([listener], [], [])
                 now = time.monotonic()
-                failed = [at for at in failed if now - at < START_LIMIT_INTERVAL]
-                if len(failed) >= START_LIMIT_BURST:
+                if window is None or now - window > unit["interval"]:
+                    window, starts = now, 0
+                if starts >= unit["burst"]:
                     say("start limit hit")
                     drop_waiting(listener)
-                    continue
+                    code = LIMIT_HIT
+                    break
+                starts += 1
                 # (no signal between the fork and knowing the child's pid)
                 signal.pthread_sigmask(signal.SIG_BLOCK, signals)
                 try:
@@ -215,21 +277,21 @@ def main(argv):
             else:
                 _, status = os.waitpid(child, 0)
                 child = None
-                code = exit_code(status)
-                say("exited %s" % code)
-                if code != "0":
-                    failed.append(time.monotonic())
+                say("exited %s" % exit_code(status))
+                if restarts(status, unit):
+                    restart_at = time.monotonic() + unit["restart_sec"]
     except Stop:
         pass
     signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     if child is not None:
         end_child(child)
+    listener.close()
     try:
         if os.stat(path).st_ino == inode:
             os.unlink(path)
     except FileNotFoundError:
         pass
-    return 0
+    return code
 
 
 if __name__ == "__main__":

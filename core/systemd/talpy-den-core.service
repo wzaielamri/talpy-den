@@ -2,9 +2,19 @@
 Description=Talpy Den's core
 Requires=talpy-den-core.socket
 After=talpy-den-core.socket
+# A core that can't start isn't started again and again: systemd counts its starts in a window of 60 s from the
+# first, and refuses a sixth. Its socket then fails too and stops listening (RemoveOnStop removes the file), so the
+# VS Code windows run the core themselves at once. To turn it on again, once the cause is fixed:
+#   systemctl --user reset-failed talpy-den-core.socket talpy-den-core.service
+#   systemctl --user start talpy-den-core.socket
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 ExecStart=@NODE@ @CORE@/talpy-den-core.js
 UMask=0077
+# A crash (exit 1) is started again 1 s on, well within the 3 s a window waits for the core as it reconnects; a
+# refusal to start (exit 78: no XDG_RUNTIME_DIR, a folder that isn't private, not systemd's socket) never is
 Restart=on-failure
-RestartSec=2
+RestartSec=1
+RestartPreventExitStatus=78

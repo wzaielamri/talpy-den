@@ -59,6 +59,18 @@ Each VS Code window runs Talpy Den's core itself: its checks, Talpy Chat's logic
 It needs Node 18 or newer (`node` on PATH) and builds the core from the repository's `core/` folder (running `npm ci` there first when it has no `node_modules`). It copies the core to `~/.local/share/talpy-den/core` and its two systemd user units to `~/.config/systemd/user` (`talpy-den-core.socket` and `talpy-den-core.service`, with your `node` and that folder filled in), then turns the socket on. The core starts when a VS Code window first connects to it, on `$XDG_RUNTIME_DIR/talpy-den/core.sock`, a socket only you can reach. Reload each VS Code window that's open: Talpy Den's log (**Talpy Den: Show Log**) then says *Connected to Talpy Den's core*. Nothing you see changes, in the windows or in what they do. A window connects only to a core of the same build as its extension, so install the core from the same checkout as the extension's `.vsix` (or the same release); with a core of another build, or none, each window runs the core itself, as before. A step that fails says which one. Until the new build is moved into place (`npm ci`, the build, the copy beside the installed core), a failure leaves a core installed before as it was, and says so; a step after that (moving it into place, writing the units, `systemctl`) can leave the core half installed or not running, so run `./install.sh --core` again once its cause is fixed. VS Code never needs it: without it, every window works on its own, as it always has.
 
 <details>
+<summary><b>The core doesn't start, or stopped?</b></summary>
+
+If the core crashes, systemd starts it again a second later, and the windows connect again by themselves. A core that refuses to start (no `$XDG_RUNTIME_DIR`, a `talpy-den` folder there that isn't yours or is open to others, or a socket that isn't systemd's) isn't started again, and one that keeps crashing is started at most 5 times in a minute: then systemd gives up on it, its socket stops too (the socket file goes), and every VS Code window runs the core itself from then on, at once. `journalctl --user -u talpy-den-core.service` says why. Once the cause is fixed, turn it on again:
+
+```bash
+systemctl --user reset-failed talpy-den-core.socket talpy-den-core.service
+systemctl --user start talpy-den-core.socket
+```
+
+</details>
+
+<details>
 <summary><b>No status line yet?</b></summary>
 
 Plan usage comes from Claude Code's status line, and so do a chat's context, effort and cost where it runs (without one, a row counts the context from the chat's newest reply). If you don't have one yet, this minimal one shows the model and the folder:

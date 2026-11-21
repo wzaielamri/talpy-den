@@ -306,6 +306,20 @@ class InstallTests(unittest.TestCase):
         self.assertIn(f"ExecStart={self.bin}/node {self.core}/talpy-den-core.js\n", service)
         self.assertIn("ListenStream=%t/talpy-den/core.sock", (self.units / "talpy-den-core.socket").read_text())
 
+    # A core that can't start isn't started again and again: systemd counts its starts in a window of 60 s from
+    # the first (5 at most), restarts a crash 1 s on (within the 3 s a window waits for it), and never restarts a
+    # core that refused to start (exit 78: its folder isn't private, no XDG_RUNTIME_DIR, not systemd's socket)
+    def test_the_service_unit_limits_its_starts(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        unit, service = (self.units / "talpy-den-core.service").read_text().split("[Service]\n")
+        self.assertTrue(unit.startswith("[Unit]\n"), unit)
+        for line in ("StartLimitIntervalSec=60", "StartLimitBurst=5"):
+            self.assertIn("\n%s\n" % line, unit)
+        for line in ("Restart=on-failure", "RestartSec=1", "RestartPreventExitStatus=78"):
+            self.assertIn("\n%s\n" % line, service)
+        self.assertNotIn("RestartSec=2", service)
+
     def test_core_without_node_18_installs_nothing_and_says_why(self):
         env = self.core_env(major="16")
         out = self.install("--core", env=env)
