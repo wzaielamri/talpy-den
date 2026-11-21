@@ -20,6 +20,13 @@ export function frame(f: Frame): string {
 // Why max is too small for a frame
 export const overLimit = (max: number) => `a frame over the limit of ${max} bytes`;
 
+// A value the other end sent (a method's name, a build), as a log line or an error's reason shows it: cut to max
+// characters (60; a refusal's reason, a sentence of such values, 200), since the other end chose its length
+export function shown(value: unknown, max = 60): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
 // Reads the frames out of the bytes as they come, in chunks cut anywhere (in a line, in a character). Each line is
 // decoded once whole: a "\n" byte is never part of another character in UTF-8. onError gets why the bytes can't be
 // frames (a line over max bytes, found before its end comes; a line that isn't a JSON object; an unknown t; a

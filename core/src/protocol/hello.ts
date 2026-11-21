@@ -10,6 +10,7 @@
 import type { Disposable } from "../events";
 import type { WindowFolder } from "../host";
 import type { Connection } from "./connection";
+import { shown } from "./frames";
 import { PROTOCOL } from "./version";
 
 export interface WindowHello {
@@ -31,12 +32,6 @@ export interface Refused { t: "refused"; reason: string }
 
 const CLIENTS: readonly string[] = ["vscode"];
 const SUBSCRIPTIONS: readonly string[] = ["session"];
-
-// A value the other end sent, as a reason shows it (short: a reason is logged)
-const shown = (value: unknown) => {
-  const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
-};
 
 // Waits on conn's handshake for one answer: settle's, or Error("closed: <reason>") if conn closes first, or
 // timedOut()'s once timeoutMs passes. The listeners and the timer go with the answer.
@@ -70,11 +65,13 @@ function awaitHandshake<T>(
 }
 
 // The window's side: sends the hello, resolves with the core's welcome. Rejects Error("refused: <reason>"),
-// Error("no answer in <n> ms") or Error("closed: <reason>"), and the connection is closed then.
+// Error("no answer in <n> ms") or Error("closed: <reason>"), and the connection is closed then. The window's
+// handlers and listeners are in place before it's called: the core's first requests and events can come in the
+// same chunk as the welcome, and a request with no handler yet is answered "unknown method".
 export function clientHello(conn: Connection, hello: Omit<Hello, "t" | "protocol" | "build" | "subscribe">, build: string, timeoutMs: number): Promise<Welcome> {
   const answered = awaitHandshake<Welcome>(conn, timeoutMs, (f, resolve, reject) => {
     if (f.t === "refused") {
-      const why = typeof f.reason === "string" ? f.reason : "no reason";
+      const why = typeof f.reason === "string" ? shown(f.reason, 200) : "no reason"; // (the core's names each cut to 60)
       reject(new Error(`refused: ${why}`));
       conn.close(`refused: ${why}`);
     } else if (f.t !== "welcome") {
@@ -118,8 +115,9 @@ function refusal(f: Hello, build: string): string | undefined {
 // welcome (welcome()). Otherwise it answers refused, closes and rejects Error("refused: <reason>"); a welcome or
 // refusal where the hello should be is refused too. With no hello in timeoutMs the connection is closed: Error("no
 // hello in <n> ms") (a request before the hello finds no handler, an event no listener: neither stands in for
-// it); closed by the other end first, Error("closed: <reason>"). Called as soon as the connection is made, in the
-// same turn: a hello that comes before anyone listens for it isn't kept.
+// it); closed by the other end first, Error("closed: <reason>"). A hello that came before it was called (an await
+// between making the connection and calling it) is still heard: the connection holds handshake frames for its
+// first listener.
 export function coreHello(conn: Connection, build: string, timeoutMs: number): Promise<Hello> {
   return awaitHandshake<Hello>(conn, timeoutMs, (f, resolve, reject) => {
     const why = f.t === "hello" ? refusal(f, build) : `a ${f.t} before the hello`;

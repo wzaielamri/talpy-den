@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { Connection } from "../src/protocol/connection";
+import { Connection, MAX_OUTBOX, READS_TOO_SLOWLY } from "../src/protocol/connection";
 import { frame, type Frame, FrameReader, MAX_FRAME } from "../src/protocol/frames";
 import { clientHello, coreHello, type Hello, type Refused, type Welcome, welcome, type WindowHello } from "../src/protocol/hello";
 import { BUILD, PROTOCOL } from "../src/protocol/version";
@@ -262,6 +262,34 @@ test("while the stream takes no more, frames wait for its drain, then go out in 
   assert.deepEqual(got[200], { t: "refused", reason: "going" });
 });
 
+test("an other end that never reads: past MAX_OUTBOX waiting, the connection closes and drops what waited", async () => {
+  const output = new PassThrough({ highWaterMark: 1024 }); // (nobody reads it, ever)
+  const write = output.write.bind(output) as (chunk: Buffer) => boolean;
+  let given = 0; // (bytes handed to the stream)
+  output.write = ((chunk: Buffer) => { given += chunk.length; return write(chunk); }) as typeof output.write;
+  const log: string[] = [];
+  const conn = new Connection(new PassThrough(), output, (m) => log.push(m));
+  const reason = closing(conn);
+  const pending = conn.request("window.state"); // (small: into the stream)
+  const state = "s".repeat(8 * 1024 * 1024);
+  let sent = 0;
+  while (!conn.closed && sent < 20) {
+    conn.notify("state", state);
+    sent++;
+  }
+  assert.ok(conn.closed, `still open after ${sent} frames of 8 MiB`);
+  assert.equal(await reason, READS_TOO_SLOWLY);
+  assert.equal(READS_TOO_SLOWLY, "the other end reads too slowly");
+  assert.equal(MAX_OUTBOX, 2 * MAX_FRAME);
+  // The first went into the stream; then MAX_OUTBOX / 8 MiB of them waiting (each a frame a little over 8 MiB) were
+  // past it
+  assert.equal(sent, MAX_OUTBOX / state.length + 1);
+  await assert.rejects(pending, { message: `closed: ${READS_TOO_SLOWLY}` });
+  assert.ok(given < 2 * state.length, `${given} bytes handed to the stream`); // (what waited wasn't)
+  assert.ok(output.writableEnded);
+  assert.ok(log.includes(`closed: ${READS_TOO_SLOWLY}`));
+});
+
 test("closing rejects every pending request with the reason", async () => {
   const [win, core] = connectionPair();
   const never = () => new Promise(() => undefined);
@@ -436,11 +464,57 @@ test("no welcome in time, or the core goes: the window's hello rejects", async (
   await assert.rejects(answered, { message: "closed: the other end closed" });
   // A welcome of another build than the window's (a core that skipped its check) isn't taken
   const [win3, core3] = connectionPair();
-  const heard3 = coreHello(core3, "b1", 5000); // (first: a PassThrough can hand the hello over within write())
+  const heard3 = coreHello(core3, "b1", 5000);
   const answered3 = clientHello(win3, HELLO, "b1", 5000);
   await heard3;
   welcome(core3, "b2", "s");
   await assert.rejects(answered3, { message: "closed: a welcome of another build (the core's b2, the client's b1)" });
+});
+
+test("a hello that comes before coreHello listens (an await between) still resolves; held frames go to the first listener, in order", async () => {
+  const [win, core] = connectionPair();
+  const answered = clientHello(win, HELLO, "b1", 5000);
+  await turns(); // (the hello is in, nobody listening yet)
+  const hello = await coreHello(core, "b1", 5000);
+  assert.deepEqual(hello, { t: "hello", protocol: PROTOCOL, build: "b1", subscribe: ["session"], ...HELLO } satisfies Hello);
+  welcome(core, "b1", "session-1");
+  assert.equal((await answered).session, "session-1");
+  win.close("done");
+
+  // Held in order for the first listener, a microtask after it subscribes; what comes meanwhile goes after them; a
+  // later listener hears only what comes later
+  const [a, b] = connectionPair();
+  const sent: Frame[] = [{ t: "refused", reason: "one" }, { t: "welcome", protocol: PROTOCOL, build: "b1", session: "two" }];
+  for (const f of sent) a.send(f as Welcome | Refused);
+  await turns();
+  const first: Frame[] = [];
+  b.onHandshake((f) => first.push(f));
+  assert.deepEqual(first, []);
+  a.send({ t: "refused", reason: "three" });
+  await turns();
+  assert.deepEqual(first, [...sent, { t: "refused", reason: "three" }]);
+  const second: Frame[] = [];
+  b.onHandshake((f) => second.push(f));
+  a.send({ t: "refused", reason: "four" });
+  await turns();
+  assert.deepEqual(second, [{ t: "refused", reason: "four" }]);
+  assert.deepEqual(first.at(-1), { t: "refused", reason: "four" }); // (and the first still hears)
+  a.close("done");
+});
+
+test("a name or reason the other end sent is cut to 60 characters in the log and in errors", async () => {
+  const { win, core, winLog, coreLog } = tappedPair();
+  const long = "m".repeat(10_000);
+  const cut = `${"m".repeat(60)}…`;
+  await assert.rejects(win.request(long), { message: `unknown method ${cut}` });
+  assert.ok(coreLog.includes(`unknown method ${cut}`), coreLog.join("\n"));
+  // A refusal's reason, as the window's hello rejects with it and logs its close
+  const answered = clientHello(win, HELLO, "b1", 5000);
+  core.send({ t: "refused", reason: "r".repeat(10_000) }); // (a core's reason of any length)
+  const reason = `refused: ${"r".repeat(200)}…`; // (a sentence: the names in it are cut to 60 each)
+  await assert.rejects(answered, { message: reason });
+  assert.ok(winLog.includes(`closed: ${reason}`), winLog.join("\n"));
+  for (const line of [...winLog, ...coreLog]) assert.ok(line.length < 250, line);
 });
 
 test("BUILD is esbuild's TALPY_DEN_BUILD: \"test\" in the tests' bundle", () => {

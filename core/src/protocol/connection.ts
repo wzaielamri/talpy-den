@@ -3,9 +3,15 @@
 // hello (hello.ts) says which is which.
 
 import { type Disposable, Emitter, type Event } from "../events";
-import { frame, type Frame, FrameReader, MAX_FRAME, overLimit } from "./frames";
+import { frame, type Frame, FrameReader, MAX_FRAME, overLimit, shown } from "./frames";
 import type { Hello, Refused, Welcome } from "./hello";
 
+// The most bytes of frames that may wait for the output's drain: past it the other end reads too slowly (a window
+// that stopped reading while the core goes on sending its state), and the connection closes rather than grow
+export const MAX_OUTBOX = 2 * MAX_FRAME;
+export const READS_TOO_SLOWLY = "the other end reads too slowly";
+
+type Handshake = Hello | Welcome | Refused;
 type Handler = (params: unknown) => unknown;
 interface Listener { call: (params: unknown) => void }
 interface Pending { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> }
@@ -33,27 +39,48 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 //   reply that comes later is dropped.
 // - Events are delivered in the order they come, to the listeners of their method; one nobody listens to is
 //   dropped. Frames go out in the order they're sent: while the stream takes no more (write returned false)
-//   they wait in order for its drain.
+//   they wait in order for its drain; more than MAX_OUTBOX bytes waiting is dropped and closes the connection
+//   (READS_TOO_SLOWLY).
+// - A hello, welcome or refusal that comes before anyone listens on onHandshake (an await between making the
+//   connection and coreHello) is held, and the first listener hears what was held, in order, a microtask after it
+//   subscribed; from then on one nobody listens to is dropped.
 // - A frame this end can't send (over MAX_FRAME, not JSON) isn't sent and the connection goes on: a request
 //   rejects, a reply becomes an error reply, an event is dropped (and logged); a hello, welcome or refusal closes.
 // - Bytes that aren't frames (frames.ts's reasons), the end of the input or an error of the stream close it; the
 //   reason goes to onClose, every pending request rejects with Error("closed: <reason>"), what's queued goes out
 //   and the output ends. After that nothing is sent or read.
-// - log gets reasons and method names only, never what a frame carries (a chat's text can be in it).
+// - log gets reasons and method names only, never what a frame carries (a chat's text can be in it); a name the
+//   other end sent is cut to 60 characters (shown).
 export class Connection implements Disposable {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly handlers = new Map<string, Handler>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly queue: Buffer[] = []; // (waiting for the output's drain)
+  private queued = 0; // (its bytes)
   private waiting = false;
   private reason: string | undefined;
-  private readonly handshakes = new Emitter<Hello | Welcome | Refused>();
+  private readonly handshakes = new Emitter<Handshake>();
+  private held: Handshake[] | undefined = []; // (till the first listener has heard them; undefined after)
+  private handing = false;
   private readonly closes = new Emitter<string>();
   private readonly reader: FrameReader;
 
-  // A hello, welcome or refusal from the other end (hello.ts)
-  readonly onHandshake: Event<Hello | Welcome | Refused> = this.handshakes.event;
+  // A hello, welcome or refusal from the other end (hello.ts); the first listener also hears those held for it
+  readonly onHandshake: Event<Handshake> = (listener) => {
+    const subscription = this.handshakes.event(listener);
+    const held = this.held;
+    if (held && !held.length) this.held = undefined;
+    else if (held && !this.handing) {
+      this.handing = true;
+      // (a microtask later: the listener has its subscription by then. What comes meanwhile goes after them)
+      queueMicrotask(() => {
+        for (const f of held) this.handshakes.fire(f);
+        this.held = undefined;
+      });
+    }
+    return subscription;
+  };
   // Once, with the reason
   readonly onClose: Event<string> = this.closes.event;
 
@@ -146,10 +173,12 @@ export class Connection implements Disposable {
     // What's queued goes out before the end (a refusal is sent, then the connection closed)
     try {
       for (const bytes of this.queue.splice(0)) this.output.write(bytes);
+      this.queued = 0;
       this.output.end();
     } catch {
       // (the output is gone already)
     }
+    this.held = undefined;
     this.closes.fire(reason);
     this.handshakes.dispose();
     this.closes.dispose();
@@ -159,10 +188,17 @@ export class Connection implements Disposable {
     this.close("disposed");
   }
 
-  // Out in order: while the stream takes no more, queued till it drains
+  // Out in order: while the stream takes no more, queued till it drains; past MAX_OUTBOX queued, what's queued is
+  // dropped (not handed to the stream, which would hold it as long) and the connection closes
   private write(bytes: Buffer): void {
     if (this.waiting) {
       this.queue.push(bytes);
+      this.queued += bytes.length;
+      if (this.queued > MAX_OUTBOX) {
+        this.queue.length = 0;
+        this.queued = 0;
+        this.close(READS_TOO_SLOWLY);
+      }
       return;
     }
     if (!this.output.write(bytes)) this.drainThen();
@@ -174,7 +210,9 @@ export class Connection implements Disposable {
       this.waiting = false;
       if (this.closed) return;
       while (this.queue.length) {
-        if (!this.output.write(this.queue.shift()!)) return this.drainThen();
+        const bytes = this.queue.shift()!;
+        this.queued -= bytes.length;
+        if (!this.output.write(bytes)) return this.drainThen();
       }
     });
   }
@@ -185,15 +223,18 @@ export class Connection implements Disposable {
       case "req": return this.answer(f.id, f.m, f.p);
       case "res": return this.replied(f);
       case "ev": return this.heard(f.m, f.p);
-      default: this.handshakes.fire(f);
+      default:
+        if (this.held) this.held.push(f);
+        else this.handshakes.fire(f);
     }
   }
 
   private answer(id: number, method: string, params: unknown): void {
     const handler = this.handlers.get(method);
     if (!handler) {
-      this.log(`unknown method ${method}`);
-      this.reply({ t: "res", id, ok: false, e: `unknown method ${method}` }, method);
+      const why = `unknown method ${shown(method)}`;
+      this.log(why);
+      this.reply({ t: "res", id, ok: false, e: why }, shown(method));
       return;
     }
     let result: Promise<unknown>;
