@@ -501,6 +501,38 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(Path(str(self.core) + ".new").exists())
         self.assertFalse(Path(str(self.core) + ".old").exists())
 
+    # An install interrupted between setting the installed core aside and moving the new one in leaves it only in
+    # core.old: the next install puts it back first (and says so), never deletes it
+    def test_a_core_left_aside_by_an_interrupted_install_is_put_back(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        old = Path(str(self.core) + ".old")
+        self.core.rename(old)
+        out = self.install("--core", env={**env, "STUB_BUILD": "two", "STUB_BUILD_FAILS": "1"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("put back the core an interrupted install had set aside", out.stdout)
+        self.assertIn("The installed core stays as it was.", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertFalse(old.exists())
+        # (and the next install upgrades it as usual)
+        out = self.install("--core", env={**env, "STUB_BUILD": "two"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built two\n")
+
+    # An upgrade whose units couldn't be written says so, and to run the install again, not that they're in place
+    def test_an_upgrade_whose_units_cant_be_written_says_so(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        (self.units / "talpy-den-core.socket").chmod(0o444)
+        try:
+            out = self.install("--core", env={**env, "STUB_BUILD": "two"})
+        finally:
+            (self.units / "talpy-den-core.socket").chmod(0o644)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("Talpy Den's core was upgraded only in part: writing the units failed. Its new files are in place, but not "
+                      "its units: once that's fixed, run ./install.sh --core again.", out.stderr)
+        self.assertNotIn("units are in place", out.stderr)
+
     # B9: node's path and the core's folder go into the unit quoted, \ and " escaped, % and $ doubled (systemd's
     # specifiers and variables), & kept as it is (bash 5.2's patsub_replacement would put the match there)
     def test_paths_with_spaces_percent_and_ampersand_go_into_the_unit_as_they_are(self):

@@ -90,6 +90,10 @@ private_runtime_folder() {
 # undone, and an upgrade says what's left and what finishes it.
 install_core() {
   local node major was_installed=0 unit text stage="$core_dir.new" old="$core_dir.old"
+  # (an install interrupted between setting the installed core aside and moving the new one in: it's put back first)
+  if [ -d "$old" ] && [ ! -e "$core_dir" ] && mv "$old" "$core_dir"; then
+    echo "Talpy Den's core: put back the core an interrupted install had set aside ($old)."
+  fi
   core_installed && was_installed=1
   node="$(command -v node || true)"
   case "$node" in
@@ -170,6 +174,11 @@ core_failed() {  # $1: the step, $2: 1 when a core was installed before (and is 
 # A step after the new core was moved into place failed ($1). A first install ($2: 0) is undone: its files and
 # units removed (and systemd told); an upgrade keeps them, and says what finishes it
 core_left() {
+  if [ "$2" = 1 ] && [ "$1" = "writing the units" ]; then
+    echo "Talpy Den's core was upgraded only in part: $1 failed. Its new files are in place, but not its units:" \
+      "once that's fixed, run ./install.sh --core again." >&2
+    return 0
+  fi
   if [ "$2" = 1 ]; then
     echo "Talpy Den's core was upgraded only in part: $1 failed. Its new files and units are in place; to finish, run:" \
       "systemctl --user daemon-reload && systemctl --user enable --now talpy-den-core.socket" \
