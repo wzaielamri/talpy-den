@@ -10,6 +10,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { agentRunsRoot, markdownLinkFile } from "../../core/src/agentRun";
+import { WorkerPool } from "../../core/src/agents/claudeCode/worker";
 import { noLinks } from "../../core/src/notify";
 import { startSession } from "../../core/src/session";
 import { cacheDir, settingsOf } from "../../core/src/settings";
@@ -65,9 +66,12 @@ export function activate(context: vscode.ExtensionContext): void {
   const terminals = new Terminals(host, codeDir);
   const surfaces = new ChatSurfaces(context.extensionUri, host, window);
   context.subscriptions.push(surfaces.sideBar()); // (Talpy Chat's view in the secondary side bar: talpyDen.chatPlace)
+  // The window's Python worker for its status checks (one Python that stays, not one every 2 s; started at the
+  // first check, ended with the window)
+  const workers = new WorkerPool({ log: (m) => log.info(m) });
   // The window's session (what Open Settings shows: Talpy Den's own)
   const session = startSession(host, { terminals, editor, chats: surfaces, pages: viewHost, window },
-                               { codeDir, settingsQuery: `@ext:${context.extension.id}` });
+                               { codeDir, settingsQuery: `@ext:${context.extension.id}`, workers });
 
   // Send Feedback to Claude, for a plan's file (the editor's, or the active one)
   const sendFeedback = (uri?: vscode.Uri) => {
@@ -80,6 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     log,
     session,
+    workers, // (after the session, which runs its checks there)
     terminals,
     viewHost,
     window,

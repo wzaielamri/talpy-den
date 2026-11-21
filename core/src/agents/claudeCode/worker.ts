@@ -1,0 +1,261 @@
+// The status check's long-running Python worker (package/contents/code/worker.py): one Python that runs
+// talpy_den.py's main() for each check, asked over its stdin and stdout, instead of a Python started for each
+// check every 2 s (most of what a check cost). PythonWorker is one such process; WorkerPool keeps one per
+// (python, code folder), started at its first check, and the checks' order, and falls back to a Python per
+// check when its workers keep stopping.
+//
+// The wire is JSON lines: {"ready": true, "pid": N} first, then for each request {"id", "argv", "env"} the
+// answer {"id", "code", "stdout", "stderr"}. The worker's stderr (what a program it starts writes there, a
+// traceback) is read and dropped: never logged, since a line of it could carry a chat's words. The log gets
+// only that a worker started, restarted or fell back.
+
+import { spawn, type ChildProcess } from "node:child_process";
+import * as path from "node:path";
+import type { Disposable } from "../../events";
+import { helperEnv, KILL_GRACE_MS, runProcess, type RunResult } from "./backend";
+
+// argv: talpy_den.py's options; env: the window's environment, the check runs in; timeoutMs: how long it may take
+export interface WorkerRun { argv: string[]; env: NodeJS.ProcessEnv; timeoutMs: number }
+
+const STOPPED = "the Python worker stopped";
+const MAX_REQUESTS = 1800; // checks a worker answers before it's replaced (an hour of checks every 2 s)
+const CRASHES = 3; // a pair's workers stopping this many times within CRASH_WINDOW_MS...
+const CRASH_WINDOW_MS = 60000;
+const FALLBACK_MS = 10 * 60000; // ...have its checks start a Python each for this long
+const PIPE_GRACE_MS = 1000; // its answer, read after it exited
+
+const stopped = (): RunResult => ({ code: null, stdout: "", stderr: STOPPED });
+
+// One `python -I <codeDir>/worker.py`, started at once, in this process's environment (helperEnv: without VS
+// Code's own variables); each check runs in its own env. One check at a time (the pool queues them): a check
+// asked of a busy or ended worker gets "stopped".
+export class PythonWorker implements Disposable {
+  private readonly child: ChildProcess;
+  private current?: { id: number; resolve: (r: RunResult) => void; timer?: NodeJS.Timeout };
+  private lastId = 0;
+  private line = "";
+  private ending = false; // asked to end (timed out, replaced, disposed)
+  private exited = false;
+  private outClosed = false;
+  private spawnError?: NodeJS.ErrnoException;
+  private killer?: NodeJS.Timeout;
+  private drained?: NodeJS.Timeout;
+
+  constructor(python: string, codeDir: string, private readonly log: (m: string) => void) {
+    this.child = spawn(python, ["-I", path.join(codeDir, "worker.py")], { env: helperEnv(process.env), stdio: ["pipe", "pipe", "pipe"] });
+    this.child.stdout!.setEncoding("utf8").on("data", (d: string) => this.read(d));
+    this.child.stdout!.on("close", () => ((this.outClosed = true), this.gone()));
+    this.child.stderr!.resume(); // (drained, never read)
+    this.child.stdin!.on("error", () => undefined); // (it may have exited)
+    this.child.on("error", (err: NodeJS.ErrnoException) => {
+      // (couldn't start: the check gets the spawn error, as runProcess gives it)
+      this.spawnError = err;
+      this.exited = this.outClosed = true;
+      this.gone();
+    });
+    this.child.on("exit", () => {
+      this.exited = true;
+      // (a process it left behind holds no wire, but in case: what came within a moment is all)
+      this.drained = setTimeout(() => this.child.stdout!.destroy(), PIPE_GRACE_MS);
+      this.gone();
+    });
+  }
+
+  // Running and taking checks: not exited, not asked to end
+  get alive(): boolean {
+    return !this.exited && !this.ending;
+  }
+
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
+
+  run(r: WorkerRun): Promise<RunResult> {
+    if (this.spawnError) return Promise.resolve({ code: null, stdout: "", stderr: "", spawnError: this.spawnError });
+    if (!this.alive || this.current) return Promise.resolve(stopped());
+    return new Promise((resolve) => {
+      const id = ++this.lastId;
+      // Too slow: the worker ends (SIGTERM, then SIGKILL), and the pool's next check goes to a new one
+      const timer = r.timeoutMs
+        ? setTimeout(() => {
+            if (this.current?.id !== id) return;
+            this.settle({ code: null, stdout: "", stderr: "", timedOut: true });
+            this.end();
+          }, r.timeoutMs)
+        : undefined;
+      this.current = { id, resolve, timer };
+      this.child.stdin!.write(JSON.stringify({ id, argv: r.argv, env: helperEnv(r.env) }) + "\n");
+    });
+  }
+
+  // Its check in flight, if any, stopped; the process ended
+  dispose(): void {
+    this.settle(stopped());
+    this.end();
+  }
+
+  // Input closed (an idle worker exits on that), SIGTERM (a busy one), SIGKILL if it's still there after
+  // KILL_GRACE_MS
+  private end(): void {
+    if (this.ending || this.exited) return;
+    this.ending = true;
+    this.child.stdin!.end();
+    this.child.kill("SIGTERM");
+    this.killer = setTimeout(() => this.child.kill("SIGKILL"), KILL_GRACE_MS);
+  }
+
+  private read(data: string): void {
+    this.line += data;
+    for (let nl = this.line.indexOf("\n"); nl >= 0; nl = this.line.indexOf("\n")) {
+      const text = this.line.slice(0, nl);
+      this.line = this.line.slice(nl + 1);
+      let m: Record<string, unknown>;
+      try {
+        m = JSON.parse(text);
+      } catch {
+        continue; // (only worker.py writes here: not a line of it)
+      }
+      if (m?.ready === true) this.log(`The Python worker started (pid ${this.child.pid})`);
+      else if (this.current && m?.id === this.current.id)
+        this.settle({
+          code: typeof m.code === "number" ? m.code : null,
+          stdout: typeof m.stdout === "string" ? m.stdout : "",
+          stderr: typeof m.stderr === "string" ? m.stderr : "",
+          timedOut: false,
+        });
+    }
+  }
+
+  private settle(result: RunResult): void {
+    const current = this.current;
+    if (!current) return;
+    this.current = undefined;
+    if (current.timer) clearTimeout(current.timer);
+    current.resolve(result);
+  }
+
+  // Exited (or never started): once its answers are read, a check still waiting has stopped with it
+  private gone(): void {
+    if (!this.exited) return;
+    if (this.killer) clearTimeout(this.killer);
+    if (!this.outClosed) return;
+    if (this.drained) clearTimeout(this.drained);
+    if (this.spawnError) this.settle({ code: null, stdout: "", stderr: "", spawnError: this.spawnError });
+    else this.settle(stopped());
+  }
+}
+
+interface Job { run: WorkerRun; resolve: (r: RunResult) => void }
+
+// A (python, code folder)'s worker and its checks
+interface Pair {
+  python: string;
+  codeDir: string;
+  worker?: PythonWorker;
+  served: number; // checks its worker was given
+  queue: Job[];
+  busy: boolean;
+  stops: number[]; // when its workers stopped on their own or timed out (the last minute's)
+  fallbackUntil: number; // till then, a Python per check
+  why?: string; // why its next worker is a restart
+}
+
+// One worker per (python, code folder), started at its first check; checks in the order they came, one at a
+// time. Identical checks in flight share one answer. A check that times out ends its worker; one that stops
+// mid-check fails that check ("the Python worker stopped"); either way the next check starts a new one. Three
+// such stops within a minute: that pair's checks each start a Python of their own (poll.py, as before the
+// worker) for 10 minutes. After maxRequests checks a worker is replaced.
+export class WorkerPool implements Disposable {
+  private readonly pairs = new Map<string, Pair>();
+  private readonly inFlight = new Map<string, Promise<RunResult>>();
+  private readonly maxRequests: number;
+  private readonly log: (m: string) => void;
+  private disposed = false;
+
+  constructor(options: { maxRequests?: number; log?: (m: string) => void } = {}) {
+    this.maxRequests = options.maxRequests ?? MAX_REQUESTS;
+    this.log = options.log ?? (() => undefined);
+  }
+
+  run(python: string, codeDir: string, r: WorkerRun): Promise<RunResult> {
+    if (this.disposed) return Promise.resolve(stopped());
+    const run: WorkerRun = { argv: [...r.argv], env: helperEnv(r.env), timeoutMs: r.timeoutMs };
+    const key = JSON.stringify([python, codeDir, run.argv, run.env]);
+    const shared = this.inFlight.get(key);
+    if (shared) return shared;
+    const pairKey = JSON.stringify([python, codeDir]);
+    let pair = this.pairs.get(pairKey);
+    if (!pair) this.pairs.set(pairKey, (pair = { python, codeDir, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0 }));
+    const answer = new Promise<RunResult>((resolve) => pair.queue.push({ run, resolve }));
+    this.inFlight.set(key, answer);
+    void answer.then(() => this.inFlight.delete(key));
+    this.next(pair);
+    return answer;
+  }
+
+  // The pair's waiting checks: the first to its worker (once it's free), or each to a Python of its own while
+  // it falls back
+  private next(pair: Pair): void {
+    while (!this.disposed && !pair.busy && pair.queue.length) {
+      const job = pair.queue.shift()!;
+      if (Date.now() < pair.fallbackUntil) {
+        void runProcess(pair.python, ["-I", path.join(pair.codeDir, "poll.py"), ...job.run.argv], { timeoutMs: job.run.timeoutMs, env: job.run.env })
+          .then(job.resolve);
+        continue;
+      }
+      const worker = this.workerOf(pair);
+      pair.busy = true;
+      pair.served++;
+      void worker.run(job.run).then((result) => {
+        pair.busy = false;
+        if (!worker.alive) this.stopped(pair, worker, result.timedOut ? "a check took too long" : "it stopped");
+        job.resolve(result);
+        this.next(pair);
+      });
+    }
+  }
+
+  // The pair's worker: its own if it's still running and hasn't answered maxRequests checks, else a new one
+  private workerOf(pair: Pair): PythonWorker {
+    if (pair.worker && !pair.worker.alive) this.stopped(pair, pair.worker, "it stopped");
+    if (pair.worker && pair.served >= this.maxRequests) {
+      pair.worker.dispose();
+      pair.worker = undefined;
+      pair.why = `after ${pair.served} checks`;
+    }
+    if (!pair.worker) {
+      if (pair.why) this.log(`The Python worker restarted (${pair.why})`);
+      pair.why = undefined;
+      pair.worker = new PythonWorker(pair.python, pair.codeDir, this.log);
+      pair.served = 0;
+    }
+    return pair.worker;
+  }
+
+  // The pair's worker stopped on its own or timed out: noted, and the third time within a minute, its checks
+  // fall back
+  private stopped(pair: Pair, worker: PythonWorker, why: string): void {
+    if (this.disposed || pair.worker !== worker) return; // (noted already)
+    pair.worker = undefined;
+    worker.dispose(); // (one that timed out is ending already)
+    const now = Date.now();
+    pair.stops = [...pair.stops.filter((at) => now - at < CRASH_WINDOW_MS), now];
+    pair.why = why;
+    if (pair.stops.length < CRASHES) return;
+    pair.stops = [];
+    pair.fallbackUntil = now + FALLBACK_MS;
+    pair.why = "after 10 minutes of a Python per check";
+    this.log(`The Python worker fell back: it stopped ${CRASHES} times within a minute, so for 10 minutes each check starts a Python of its own`);
+  }
+
+  // Every worker ended, the checks in flight or waiting stopped; a check asked after gets "stopped" too
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const pair of this.pairs.values()) {
+      for (const job of pair.queue.splice(0)) job.resolve(stopped());
+      pair.worker?.dispose();
+      pair.worker = undefined;
+    }
+  }
+}

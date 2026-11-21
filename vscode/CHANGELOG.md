@@ -36,6 +36,14 @@
   uplink takes 1.4 s instead of 3.6 s; on a fast network it's as quick as
   before.
 
+- **The status check keeps one Python running instead of starting one every
+  2 s.** Starting Python was most of what each check cost. Now each window
+  keeps one Python that answers its checks, with the same answers. If it
+  stops or hangs, the next check starts a new one; if it stops three times
+  within a minute, the checks start Python each time again for 10 minutes.
+  Measured with made-up chats, a check every 2 s for a minute (% of one
+  core): 3.1 → 0.7.
+
 ## 1.23.0
 
 ### New

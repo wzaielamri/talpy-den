@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""The status check's long-running worker: one Python that runs talpy_den.py's
+main() for each check it's asked, instead of a Python started for each (most
+of what a check every 2 s cost). The core starts one (python3 -I worker.py,
+core/src/agents/claudeCode/worker.ts) and asks it over its stdin and stdout.
+
+The wire is JSON lines. The first line out is {"ready": true, "pid": N}. A
+request is {"id": n, "argv": [...], "env": {...}}: talpy_den.py's options and
+the environment to run them in (the window's). Its answer is {"id": n,
+"code": int|null, "stdout": str, "stderr": str}: what talpy_den.py run with
+those would have printed, and its exit code. One request at a time, answered
+in order; the end of input ends it (exit 0).
+
+The wire is on private copies of fds 0 and 1 (not inherited), and fds 0 and 1
+themselves are /dev/null: a program a check starts can neither read a request
+nor write into an answer. Its stderr (fd 2) is the core's, which reads and
+drops it.
+
+talpy_den.py's module-level caches stay between requests; each is safe:
+- _COMPACT_SETTINGS (an account's settings.json): kept by the file's path and
+  checked against its stat (mtime, size) at every read, so a file changed
+  between requests is read again;
+- _WAKES (wake_lock's holds, per chat and thread): taken and given back in the
+  same call (try/finally), so empty again once a request is done (and a
+  status check takes none);
+- _STATE (state_dir's answers): kept by the cache folder and the HOME,
+  XDG_CACHE_HOME and XDG_STATE_HOME it was worked out in, so a request with
+  another environment gets its own.
+
+Python 3.7, as the SSH hosts' scripts.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's folder off sys.path
+import poll  # noqa: E402  (its compiled-code cache, and talpy_den)
+
+talpy_den = poll.talpy_den
+
+
+def isolate():
+    """The wire's ends (a reader of requests, a writer of answers) on private
+    copies of fds 0 and 1, which os.dup makes non-inheritable, and fds 0 and 1
+    on /dev/null."""
+    wire_in, wire_out = os.dup(0), os.dup(1)
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 0)
+    os.dup2(null, 1)
+    os.close(null)
+    return os.fdopen(wire_in, "rb"), os.fdopen(wire_out, "wb")
+
+
+def send(writer, message):
+    """A line of JSON out (ASCII: a lone surrogate is escaped)."""
+    writer.write(json.dumps(message).encode("ascii") + b"\n")
+    writer.flush()
+
+
+def exit_code(code, stderr):
+    """SystemExit's code as Python's own exit takes it: an int is the code,
+    None is 0, anything else (talpy_den.py's sys.exit(USAGE)) is printed to
+    stderr and gives 1."""
+    if code is None:
+        return 0
+    if isinstance(code, int):
+        return code
+    stderr.write(str(code) + "\n")
+    return 1
+
+
+def answer(request, main=None):
+    """A request's answer: main (talpy_den.main) run with its argv, in its env
+    (os.environ itself replaced, so a program it starts gets it too, and given
+    back after), its stdout and stderr captured. An exception is code 1 with
+    the traceback's last line."""
+    main = main or talpy_den.main
+    argv = request.get("argv")
+    argv = [str(a) for a in argv] if isinstance(argv, list) else []
+    env = request.get("env")
+    env = {str(k): str(v) for k, v in env.items() if v is not None} if isinstance(env, dict) else {}
+    out, err = io.StringIO(), io.StringIO()
+    code = 1
+    saved = dict(os.environ)
+    try:
+        os.environ.clear()
+        os.environ.update(env)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                main(argv)
+                code = 0
+            except SystemExit as exc:
+                code = exit_code(exc.code, err)
+            except Exception as exc:
+                err.write(traceback.format_exception_only(type(exc), exc)[-1])
+    except Exception as exc:  # (an environment that can't be set: a NUL in a value)
+        err.write(traceback.format_exception_only(type(exc), exc)[-1])
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    return {"id": request.get("id"), "code": code, "stdout": out.getvalue(), "stderr": err.getvalue()}
+
+
+def serve(reader, writer, main=None):
+    """Ready, then each request's answer, till the end of input."""
+    send(writer, {"ready": True, "pid": os.getpid()})
+    while True:
+        line = reader.readline()
+        if not line:
+            return 0
+        try:
+            request = json.loads(line.decode("utf-8"))
+        except ValueError:
+            continue  # (not a request: nothing to answer)
+        if isinstance(request, dict):
+            send(writer, answer(request, main))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(serve(*isolate()))
+    except BrokenPipeError:  # (the core is gone)
+        sys.exit(0)

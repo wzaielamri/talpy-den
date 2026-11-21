@@ -1,0 +1,230 @@
+// The status check's long-running Python worker (core/src/agents/claudeCode/worker.ts, package/contents/code/
+// worker.py): one Python per (python, code folder) answers the checks over its stdin and stdout, instead of a
+// Python started for each. Real python3 (skipped without one), in the test environment (support/modes.ts: a
+// made-up home, its own XDG folders, a claude that fails first on PATH, in process.env and so in every run's
+// env). The code folder is the repository's for the first test; for the others a copy of worker.py and poll.py
+// beside a stand-in talpy_den.py whose main sleeps, exits, crashes or answers who it is, by its options.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { afterEach, mock, test } from "node:test";
+import { Backend, type RunResult } from "../src/agents/claudeCode/backend";
+import { WorkerPool, type WorkerRun } from "../src/agents/claudeCode/worker";
+import { helpers, sleep, testEnvironment, until } from "./support/modes";
+import { repoPath } from "./support/repo";
+
+const CODE = repoPath("package", "contents", "code");
+const PYTHON = "python3";
+const STOPPED: RunResult = { code: null, stdout: "", stderr: "the Python worker stopped" };
+const skip = {
+  skip: (process.platform !== "linux" && "processes are looked at through /proc")
+    || (spawnSync(PYTHON, ["-I", "-c", "pass"]).status !== 0 && "no python3"),
+};
+
+// The stand-in for talpy_den.py: main(argv) as the worker calls it, main() as poll.py does
+const STUB = `import json, os, signal, sys, time
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    what = args[0] if args else ""
+    if what == "sleep":
+        time.sleep(float(args[1]))
+    elif what == "stubborn":  # (a hang that SIGTERM doesn't end)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(float(args[1]))
+    elif what == "exit":
+        sys.exit(int(args[1]))
+    elif what == "crash":
+        os._exit(3)
+    elif what == "note":  # (a line in a file for each run, and a moment for others to come in)
+        with open(args[1], "a") as f:
+            f.write("ran\\n")
+        time.sleep(0.3)
+    via = os.path.basename(getattr(sys.modules["__main__"], "__file__", "") or "")
+    sys.stdout.write(json.dumps({"pid": os.getpid(), "via": via, "argv": args, "home": os.environ.get("HOME")}) + "\\n")
+`;
+
+interface Said { pid: number; via: string; argv: string[]; home: string }
+
+// A code folder of the test's own: the real worker.py and poll.py, the stand-in talpy_den.py
+function stubCode(): string {
+  const dir = fs.mkdtempSync(path.join(testEnvironment().root, "code-"));
+  for (const name of ["worker.py", "poll.py"]) fs.copyFileSync(path.join(CODE, name), path.join(dir, name));
+  fs.writeFileSync(path.join(dir, "talpy_den.py"), STUB);
+  return dir;
+}
+
+const check = (argv: string[], timeoutMs = 30000): WorkerRun => ({ argv, env: process.env, timeoutMs });
+const said = (r: RunResult): Said => {
+  assert.equal(r.code, 0, r.stderr);
+  return JSON.parse(r.stdout) as Said;
+};
+
+// Running, not a zombie (Node reaps its children)
+function alive(pid: number): boolean {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
+  } catch {
+    return false;
+  }
+}
+
+// Each test's pools and what they logged; disposed once it's done, and their Pythons gone
+const pools: WorkerPool[] = [];
+function pool(options: { maxRequests?: number } = {}): { pool: WorkerPool; log: string[] } {
+  testEnvironment();
+  const log: string[] = [];
+  const made = new WorkerPool({ ...options, log: (m) => log.push(m) });
+  pools.push(made);
+  return { pool: made, log };
+}
+afterEach(async () => {
+  for (const p of pools.splice(0)) p.dispose();
+  await until(() => !helpers(true).length, 10000);
+});
+
+const count = (log: string[], what: RegExp) => log.filter((l) => what.test(l)).length;
+
+test("a check through the worker answers as a spawned one does", skip, async () => {
+  const { pool: workers, log } = pool();
+  const spawned = new Backend(CODE, () => PYTHON);
+  const through = new Backend(CODE, () => PYTHON, process.env, workers);
+  const args = ["--done-hours", "24", "--recent", "10", "--plans", "0", "--memories", "0"];
+  const before = await spawned.status(args);
+  const after = await through.status(args);
+  assert.equal(after.error, undefined);
+  assert.ok(before.status && after.status);
+  assert.ok(after.status.groups.length);
+  assert.deepEqual(after.status.groups, before.status.groups);
+  assert.equal(count(log, /worker started/), 1, log.join("\n"));
+  // the search too
+  const found = await through.find("Bench");
+  assert.equal(found.ok, true, found.message);
+  assert.deepEqual(found, await spawned.find("Bench"));
+  assert.equal(count(log, /worker started/), 1, "one worker for both");
+  assert.equal(helpers().length, 1, "the worker stays, waiting for the next check");
+});
+
+test("the worker starts once for many checks", skip, async () => {
+  const { pool: workers, log } = pool();
+  const code = stubCode();
+  const answers: Said[] = [];
+  for (let i = 0; i < 5; i++) answers.push(said(await workers.run(PYTHON, code, check(["hello", String(i)]))));
+  assert.equal(new Set(answers.map((a) => a.pid)).size, 1);
+  assert.deepEqual(answers.map((a) => a.via), Array(5).fill("worker.py"));
+  assert.deepEqual(answers.map((a) => a.argv[1]), ["0", "1", "2", "3", "4"]);
+  assert.equal(answers[0].home, process.env.HOME);
+  assert.equal(count(log, /worker started/), 1);
+  assert.deepEqual(helpers(), [answers[0].pid]);
+});
+
+test("identical checks in flight share one answer", skip, async () => {
+  const { pool: workers } = pool();
+  const code = stubCode();
+  const notes = path.join(code, "notes");
+  const ran = () => fs.readFileSync(notes, "utf8").split("\n").filter(Boolean).length;
+  const same = check(["note", notes]);
+  const [a, b, c] = await Promise.all([
+    workers.run(PYTHON, code, same),
+    workers.run(PYTHON, code, { ...same, env: { ...same.env } }),
+    workers.run(PYTHON, code, check(["note", notes, "other"])),
+  ]);
+  assert.equal(a, b, "one answer for both");
+  assert.notEqual(said(a).argv.length, said(c).argv.length);
+  assert.equal(ran(), 2);
+  // once answered, the same check runs again
+  said(await workers.run(PYTHON, code, same));
+  assert.equal(ran(), 3);
+});
+
+test("a check that hangs times out, and the next runs on a new worker", skip, async () => {
+  const { pool: workers, log } = pool();
+  const code = stubCode();
+  const first = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
+  const hung = workers.run(PYTHON, code, check(["stubborn", "30"], 300));
+  const next = workers.run(PYTHON, code, check(["hello"]));
+  const timedOut = await hung;
+  assert.equal(timedOut.timedOut, true);
+  assert.equal(timedOut.code, null);
+  const second = said(await next).pid;
+  assert.notEqual(second, first);
+  // the next check didn't wait for the hung worker, which ignores SIGTERM: SIGKILL ends it, 3 s on
+  assert.ok(alive(first), "the hung worker is still ending");
+  assert.ok(await until(() => !alive(first), 6000), "ended by SIGKILL");
+  assert.equal(count(log, /restarted/), 1, log.join("\n"));
+  assert.deepEqual(helpers(), [second]);
+});
+
+test("a worker that dies mid-check fails that check only", skip, async () => {
+  const { pool: workers, log } = pool();
+  const code = stubCode();
+  const first = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
+  const crashed = workers.run(PYTHON, code, check(["crash"]));
+  const next = workers.run(PYTHON, code, check(["hello"]));
+  assert.deepEqual(await crashed, STOPPED);
+  const second = said(await next);
+  assert.notEqual(second.pid, first);
+  assert.equal(second.via, "worker.py");
+  assert.equal(count(log, /restarted/), 1);
+  // a check's own exit isn't the worker's: its code comes back, and the worker goes on
+  const exited = await workers.run(PYTHON, code, check(["exit", "4"]));
+  assert.deepEqual([exited.code, exited.stdout], [4, ""]);
+  assert.equal(said(await workers.run(PYTHON, code, check(["hello"]))).pid, second.pid);
+});
+
+test("three crashes in a minute: checks spawn Python again", skip, async () => {
+  const { pool: workers, log } = pool();
+  const code = stubCode();
+  for (let i = 0; i < 3; i++) assert.deepEqual(await workers.run(PYTHON, code, check(["crash"])), STOPPED);
+  const a = said(await workers.run(PYTHON, code, check(["hello"])));
+  const b = said(await workers.run(PYTHON, code, check(["hello"])));
+  assert.deepEqual([a.via, b.via], ["poll.py", "poll.py"]);
+  assert.notEqual(a.pid, b.pid);
+  // a spawned Python's crash is its own exit code, as before the worker
+  assert.equal((await workers.run(PYTHON, code, check(["crash"]))).code, 3);
+  assert.equal(count(log, /fell back/), 1, log.join("\n"));
+  assert.deepEqual(helpers(), []);
+  // ten minutes on, the worker again
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    mock.timers.tick(10 * 60000 + 1);
+    assert.equal(said(await workers.run(PYTHON, code, check(["hello"]))).via, "worker.py");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("after maxRequests the worker is replaced", skip, async () => {
+  const { pool: workers, log } = pool({ maxRequests: 3 });
+  const code = stubCode();
+  const pids: number[] = [];
+  for (let i = 0; i < 7; i++) pids.push(said(await workers.run(PYTHON, code, check(["hello"]))).pid);
+  assert.deepEqual(pids.map((p) => pids.indexOf(p)), [0, 0, 0, 3, 3, 3, 6]);
+  assert.equal(count(log, /restarted/), 2, log.join("\n"));
+  assert.ok(await until(() => !alive(pids[0]) && !alive(pids[3]), 5000), "the replaced ones ended");
+});
+
+test("dispose leaves no Python behind", skip, async () => {
+  const { pool: workers } = pool();
+  const code = stubCode();
+  const other = stubCode();
+  said(await workers.run(PYTHON, code, check(["hello"])));
+  said(await workers.run(PYTHON, other, check(["hello"])));
+  // one worker busy (and deaf to SIGTERM) with a check waiting behind it, the other's hung one still ending
+  const busy = workers.run(PYTHON, code, check(["stubborn", "30"]));
+  const waiting = workers.run(PYTHON, code, check(["hello"]));
+  const hung = await workers.run(PYTHON, other, check(["stubborn", "30"], 300));
+  assert.equal(hung.timedOut, true);
+  await sleep(200);
+  assert.equal(helpers().length, 2);
+  workers.dispose();
+  assert.deepEqual(await busy, STOPPED);
+  assert.deepEqual(await waiting, STOPPED);
+  assert.ok(await until(() => !helpers(true).length, 6000), "no Python left");
+  // and none started after
+  assert.deepEqual(await workers.run(PYTHON, code, check(["hello"])), STOPPED);
+  assert.deepEqual(helpers(true), []);
+});

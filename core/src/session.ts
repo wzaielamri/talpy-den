@@ -11,6 +11,7 @@ import { Accounts } from "./accounts";
 import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
 import { Backend } from "./agents/claudeCode/backend";
+import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
 import { Dashboard } from "./dashboard";
 import { DashboardPages } from "./dashboardPages";
@@ -33,6 +34,9 @@ export interface SessionPorts { terminals: TerminalPort; editor: EditorPort; cha
 export interface SessionOptions {
   codeDir: string;          // the Python backend's folder (VS Code: <extension>/vendor/code)
   settingsQuery: string;    // what Open Settings shows (VS Code: "@ext:<extension id>")
+  // The Python workers its status checks and searches run in (none: a Python started for each). Its maker's:
+  // the session doesn't dispose them, so several sessions can share them (VS Code makes one per window)
+  workers?: WorkerPool;
 }
 
 // A command of the window, as the session runs it:
@@ -70,7 +74,7 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
   const settings = settingsOf(host); // (this window's)
   // What the session made, in order, each undone in reverse by dispose
   const held: Disposable[] = [];
-  const backend = new Backend(options.codeDir, () => settings.python(), host.environment.variables);
+  const backend = new Backend(options.codeDir, () => settings.python(), host.environment.variables, options.workers);
   // Notifications open chats through the actions, which need the dashboard
   let opener: Actions | undefined;
   const notifier = new Notifier(host, backend, (chat) => void opener?.open(chat));

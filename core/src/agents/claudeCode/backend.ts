@@ -9,9 +9,10 @@ import { isComparison, type Comparison } from "../../comparisons";
 import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
 import { hostLabel, shellQuote } from "../../shared/model";
 import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
+import type { WorkerPool } from "./worker";
 
 export const REMOTE_MARK = "@@talpy-den@@";
-const KILL_GRACE_MS = 3000;
+export const KILL_GRACE_MS = 3000; // a helper asked to end (SIGTERM) and still there after this: SIGKILL
 const PIPE_GRACE_MS = 1000; // a helper's output, read after it exited
 
 export interface RunResult {
@@ -153,11 +154,13 @@ export class Backend {
   private pythonChecked = "";
 
   // codeDir: the backend's folder (VS Code's: <extension>/vendor/code); env: the window's environment, its
-  // helpers run with (HostServices.environment.variables)
+  // helpers run with (HostServices.environment.variables); workers: the Python workers the status check and the
+  // search run in (none: a Python started for each)
   constructor(
     readonly codeDir: string,
     private python: () => string,
     private readonly env: Readonly<NodeJS.ProcessEnv> = process.env,
+    private readonly workers?: WorkerPool,
   ) {}
 
   private script(name: string): string {
@@ -173,6 +176,17 @@ export class Backend {
       this.statusScript = fs.existsSync(poll) ? poll : this.script("talpy_den.py");
     }
     return this.statusScript;
+  }
+
+  // talpy_den.py with argv (through poll.py): in a worker's Python when there are workers and the backend has
+  // worker.py (a widget vendored before it came has none), else in a Python of its own; the same answer either way
+  private hasWorker?: boolean;
+  private talpyDen(argv: string[], timeoutMs: number): Promise<RunResult> {
+    if (this.workers && this.pollScript() === this.script("poll.py")) {
+      this.hasWorker ??= fs.existsSync(this.script("worker.py"));
+      if (this.hasWorker) return this.workers.run(this.python(), this.codeDir, { argv, env: this.env, timeoutMs });
+    }
+    return runProcess(this.python(), ["-I", this.pollScript(), ...argv], { timeoutMs, env: this.env });
   }
 
   // Why Python can't be used, or "" when it can (checked once per path)
@@ -195,7 +209,7 @@ export class Backend {
   // the shell command that opens it, which the extension runs in a terminal.
   async status(args: string[]): Promise<{ status?: Status; error?: string }> {
     // (--local: VS Code's account is this computer's VS Code's, not a VS Code server's)
-    const r = await runProcess(this.python(), ["-I", this.pollScript(), "--remote", "--local", ...args], { timeoutMs: 60000, env: this.env });
+    const r = await this.talpyDen(["--remote", "--local", ...args], 60000);
     if (r.spawnError) return { error: `Can't run Python: ${r.spawnError.message}` };
     if (r.timedOut) return { error: "The status check took longer than a minute." };
     // The JSON is the one line after the marker; a chat's prompt or reply
@@ -272,7 +286,7 @@ export class Backend {
     if (host) r = await this.json(["remote.py", "--find", host, query], 60000);
     else {
       // --remote: each with the command that reopens it, as for the status
-      const run = await runProcess(this.python(), ["-I", this.pollScript(), "--find", query, "--remote", ...extra], { timeoutMs: 60000, env: this.env });
+      const run = await this.talpyDen(["--find", query, "--remote", ...extra], 60000);
       const mark = run.stdout.lastIndexOf("\n" + REMOTE_MARK);
       try {
         r = mark < 0 ? null : JSON.parse(run.stdout.slice(mark + 1 + REMOTE_MARK.length));
