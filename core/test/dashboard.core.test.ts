@@ -11,12 +11,12 @@ import { after, before, mock, test } from "node:test";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import { Dashboard } from "../src/dashboard";
 import type { Notifier } from "../src/notify";
-import type { EditorPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
 import type { Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
+import { FakeEditor } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
 
@@ -37,7 +37,7 @@ after(() => {
 const setup = () => {
   const fake = new FakeHost();
   // (no Claude Code panel here)
-  const editor = { claudePanelAvailable: async () => false, onDidChangeClaudePanel: () => ({ dispose() {} }), localPanelProfileKey: () => "" } as unknown as EditorPort;
+  const editor = new FakeEditor();
   const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;
   return { fake, editor, notifier };
 };
@@ -120,6 +120,27 @@ test("what finished unseen is cleared once the window has the focus with the vie
     assert.equal(dash.unseenCount(), 1, "the view open in a window without the focus: not seen");
     fake.setFocused(true);
     assert.equal(dash.unseenCount(), 0, "seen");
+  } finally {
+    dash.dispose();
+  }
+});
+
+// The Projects tab's read sets which plans the view lists (the window's plan files: they take comments and Send
+// Feedback), and it changes no state: the dashboard tells that it came in, so the window shows the files at
+// once. A read that failed keeps the projects read before: nothing new to tell
+test("the Projects tab's read is told as it comes in, a failed one not", async () => {
+  const { fake, editor, notifier } = setup();
+  const answers: { data?: unknown; error?: string }[] = [{ data: { projects: [] } }, { error: "week.py failed" }];
+  const backend = { projects: async () => answers.shift() } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  let told = 0;
+  dash.onProjectsRead(() => told++);
+  try {
+    await dash.projects();
+    assert.equal(told, 1);
+    assert.deepEqual(dash.projectsRead(), { projects: [] });
+    await dash.projects();
+    assert.equal(told, 1, "the read failed: the projects as read before");
   } finally {
     dash.dispose();
   }

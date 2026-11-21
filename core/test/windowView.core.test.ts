@@ -1,0 +1,159 @@
+// What a window shows of Talpy Den outside its pages, worked out from the state (no vscode): the status bar
+// item's text and hover, the badge, the context keys its menus show by, the plans folders, and Talpy Chat's empty
+// view. (How VS Code renders them, its icon font and its Markdown hover: vscode/test/statusBar.test.ts.)
+//
+// The status bar shows Talpy, held still in the panel icon's pose for the state, from the extension's own icon
+// font. Its spinner ($(loading~spin)) had VS Code redraw the window 60 times a second while a chat worked:
+// about 8% of a core, under other windows too (measured 2026-11-02).
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import { test } from "node:test";
+import type { AccountShown } from "../src/accountSwitch";
+import type { WindowFolder } from "../src/host";
+import { settingsOf } from "../src/settings";
+import { demoState } from "../src/shared/demo";
+import type { Group, SessionState, ViewState } from "../src/shared/types";
+import { statusBarText, statusBarView, windowView } from "../src/windowView";
+import { FakeHost } from "./fakeHost";
+import { repoPath } from "./support/repo";
+
+const NOW = 1_800_000_000_000;
+
+function withStates(state: ViewState, to: SessionState[]): ViewState {
+  const copy: ViewState = JSON.parse(JSON.stringify(state));
+  let i = 0;
+  for (const g of copy.status?.groups ?? []) {
+    const n = Math.max(0, Math.min(g.sessions.length, to.length - i));
+    g.sessions = g.sessions.slice(0, n).map((s) => ({ ...s, state: to[i++] }));
+  }
+  copy.hosts = [];
+  return copy;
+}
+
+// A window's settings, none set, and no CLAUDE_CONFIG_DIR in its environment (whatever the tests run with)
+function windowSettings() {
+  const fake = new FakeHost();
+  delete fake.environment.variables.CLAUDE_CONFIG_DIR;
+  return { fake, settings: settingsOf(fake) };
+}
+
+test("the status bar shows Talpy still, never a spinner", () => {
+  const text = (state: ViewState) => statusBarText(statusBarView(state, null, true));
+  assert.match(text(withStates(demoState(NOW), ["working", "working", "idle"])), /^\$\(talpy-den-working\) 2( · \d+%)?$/);
+  assert.match(text(withStates(demoState(NOW), ["waiting", "working"])), /^\$\(talpy-den-waiting\) 1( · \d+%)?$/);
+  assert.match(text(withStates(demoState(NOW), [])), /^\$\(talpy-den-(idle|none)\)( \d+%)?$/);
+  assert.doesNotMatch(fs.readFileSync(repoPath("core", "src", "windowView.ts"), "utf8"), /~spin/);
+});
+
+// One item, not two: with two or more accounts it names the one VS Code's
+// Claude runs on, its 5-hour usage next to it; the hover links to switching
+test("the status bar item names VS Code's Claude's account, with its usage, and links to switching it", () => {
+  const state = withStates(demoState(NOW), ["waiting", "working"]);
+  const own = state.status!.groups.find((g) => g.profileKeys.includes(".claude") && g.limits?.windows.length)!;
+  assert.ok(own, "VS Code's Claude's account in the demo, with usage");
+  const other: Group = { ...own, id: "work", name: "work", title: "work · Team", profileKeys: [".claude-work"], sessions: [], limits: null };
+  state.status!.groups.push(other);
+  const pct = `${Math.round(own.limits!.windows[0].pct)}%`;
+  const shown: AccountShown = { name: own.name, group: own, tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the default account…" };
+  const bar = (s: ViewState, account: AccountShown | null) => statusBarView(s, account, true);
+  let view = bar(state, shown);
+  assert.equal(statusBarText(view), `$(talpy-den-waiting) 1 · ${own.name} ${pct}`);
+  assert.deepEqual(view.account, { tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the default account…" }, "the hover's one link");
+  assert.equal(view.label, `Talpy Den: ${view.lines[0]}. VS Code's Claude runs on ${own.title}.`);
+  // nothing working: Talpy, the account and its usage
+  view = bar({ ...state, status: { ...state.status!, groups: state.status!.groups.map((g) => ({ ...g, sessions: [] })) } }, shown);
+  assert.match(statusBarText(view), new RegExp(`^\\$\\(talpy-den-(idle|none)\\) ${own.name} \\d+%$`));
+  // the usage shown is another account's (VS Code's has no numbers): it says whose
+  assert.equal(statusBarText(bar(state, { ...shown, name: other.name, group: other })), `$(talpy-den-waiting) 1 · ${other.name} · ${own.name} ${pct}`);
+  // one account: nothing to tell apart, no name, no link
+  view = bar(state, null);
+  assert.equal(statusBarText(view), `$(talpy-den-waiting) 1 · ${pct}`);
+  assert.equal(view.account, undefined);
+  // (and no usage where the settings say not to show it)
+  assert.equal(statusBarText(statusBarView(state, null, false)), "$(talpy-den-waiting) 1");
+});
+
+// A chat that needs you: the item on the warning colour; otherwise a 5-hour usage of 90% or more in the error
+// colour. The hover: the summary and each account's limits, or why there's no status; the demo says it's one
+test("the status bar's colours, and its hover's lines", () => {
+  const waiting = statusBarView(withStates(demoState(NOW), ["waiting", "working"]), null, true);
+  assert.deepEqual([waiting.overall, waiting.count, waiting.warning, waiting.usageHigh, waiting.demo], ["waiting", 1, true, false, true]);
+  const high = demoState(NOW);
+  high.status!.groups[0].limits!.windows[0].pct = 93;
+  const working = statusBarView(withStates(high, ["working"]), null, true);
+  assert.deepEqual([working.overall, working.warning, working.usageHigh, working.tail], ["working", false, true, "93%"]);
+  assert.equal(statusBarView(withStates(high, ["working"]), null, false).usageHigh, false, "no usage shown: no colour for it");
+  assert.equal(statusBarView(withStates(high, ["waiting"]), null, true).usageHigh, false, "the warning colour first");
+  assert.deepEqual(working.lines.slice(1), ["personal · Max: 5h 93% · 7d 41%"]);
+  const none = statusBarView({ ...demoState(NOW), status: null, hosts: [], demo: false, errorText: "Couldn't read the chats: no python3" }, null, true);
+  assert.deepEqual([none.overall, none.count, none.demo, none.lines, none.label],
+    ["none", 0, false, ["Couldn't read the chats: no python3"], "Talpy Den: Couldn't read the chats: no python3"]);
+});
+
+// (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does; Show Hidden … Again only when
+// something of that kind is hidden here or on a host shown)
+test("needsYou and hidden.<kind> follow the state", () => {
+  const { settings } = windowSettings();
+  const context = (state: ViewState) => windowView(state, 0, null, settings, new Set(), []).context;
+  assert.deepEqual(context(withStates(demoState(NOW), ["waiting", "working"])), {
+    "talpyDen.needsYou": true, "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false, "talpyDen.hidden.memories": false,
+    "talpyDen.hidden.projects": false, "talpyDen.planFolders": [],
+  });
+  const hidden = withStates(demoState(NOW), ["working"]);
+  hidden.status!.dismissed = 2;
+  const host = structuredClone(demoState(NOW).hosts[0]);
+  host.result = { ...host.result!, groups: [], hiddenProjects: 1 };
+  hidden.hosts = [host];
+  assert.deepEqual(context(hidden), {
+    "talpyDen.needsYou": false, "talpyDen.hidden.chats": true, "talpyDen.hidden.plans": false, "talpyDen.hidden.memories": false,
+    "talpyDen.hidden.projects": true, "talpyDen.planFolders": [],
+  });
+});
+
+// The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)
+test("the badge counts the chats that need you and those that finished unseen", () => {
+  const { settings } = windowSettings();
+  assert.deepEqual(windowView(withStates(demoState(NOW), ["waiting", "working"]), 3, null, settings, new Set(), []).badge, { waiting: 1, finished: 3 });
+  assert.deepEqual(windowView(withStates(demoState(NOW), []), 0, null, settings, new Set(), []).badge, { waiting: 0, finished: 0 });
+});
+
+// Send Feedback's button on a plan's file: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders (and the
+// window's CLAUDE_CONFIG_DIR) and in the projects' plans folders listed; their files take comments too
+test("planFolders lists the plans folders of the extra config dirs and the projects", () => {
+  const { fake, settings } = windowSettings();
+  fake.values.set("extraConfigDirs", ["/data/claude-alt", "/data/claude-alt"]);
+  const plans = new Set(["/w/app/.claude/plans/a.md", "/w/app/.claude/plans/b.md", "/w/api/docs/plans/c.md"]);
+  let view = windowView(demoState(NOW), 0, null, settings, plans, []);
+  assert.deepEqual(view.context["talpyDen.planFolders"], ["/data/claude-alt/plans", "/w/app/.claude/plans", "/w/api/docs/plans"]);
+  assert.deepEqual(view.planFiles, ["/w/app/.claude/plans/a.md", "/w/app/.claude/plans/b.md", "/w/api/docs/plans/c.md"]);
+  fake.environment.variables.CLAUDE_CONFIG_DIR = "/data/claude-own";
+  view = windowView(demoState(NOW), 0, null, settings, new Set(), []);
+  assert.deepEqual(view.context["talpyDen.planFolders"], ["/data/claude-own/plans", "/data/claude-alt/plans"]);
+  assert.deepEqual(view.planFiles, []);
+});
+
+// Talpy Chat's view with no chat in it: a new chat in each folder this window has open, on the default account
+// of their machine (named when it has more), or any other; a Remote-SSH window's are the host's
+test("the empty chat view offers the window's folders on its machine's default account", () => {
+  const { settings } = windowSettings();
+  const folders: WindowFolder[] = [
+    { name: "talpy-den", path: "/home/me/repos/talpy-den", remote: false, uri: "file:///home/me/repos/talpy-den" },
+    { name: "api", path: "/srv/api", remote: true, uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api" },
+  ];
+  const state = demoState(NOW);
+  const personal = state.status!.groups[0];
+  // one account here: not named
+  assert.deepEqual(windowView(state, 0, null, settings, new Set(), folders).emptyChat,
+    { folders: [{ uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" }], account: undefined });
+  // two: the default one, named
+  state.status!.groups.push({ ...personal, id: "work", title: "work · Team", profileKeys: [".claude-work"], defaultHere: true, sessions: [] });
+  assert.deepEqual(windowView(state, 0, null, settings, new Set(), folders).emptyChat.account, "work · Team");
+  // a window on build-server: its folders there, on its account
+  const remote = windowView(state, 0, null, settings, new Set(), folders, "build-server");
+  assert.equal(remote.currentHost, "build-server");
+  assert.deepEqual(remote.emptyChat, { folders: [{ uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api", name: "api", path: "build-server:/srv/api" }],
+                                       account: undefined });
+  // (no folder open: New chat… only)
+  assert.deepEqual(windowView(state, 0, null, settings, new Set(), []).emptyChat.folders, []);
+});

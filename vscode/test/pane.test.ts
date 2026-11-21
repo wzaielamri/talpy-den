@@ -12,6 +12,7 @@ import { after, mock, test } from "node:test";
 import * as vscode from "vscode";
 import { host, manifest } from "./useHost";
 import { ChatPanes } from "../../core/src/chatPanes";
+import { DashboardPages } from "../../core/src/dashboardPages";
 import type { HostServices } from "../../core/src/host";
 import { ChatSurfaces } from "../src/chatPane";
 import { settingNames } from "../src/legacySettings";
@@ -53,10 +54,13 @@ function ownCache(prefix: string): string {
   return dir;
 }
 
+// (Talpy Chat's empty view, as a window that showed nothing yet offers it: New chat… only)
+const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) };
+
 // Talpy Chat as extension.ts makes it: the core's ChatPanes on VS Code's surfaces (the stub's panels), on a
 // VsCodeHost (useHost's: settings from stub.overrides, nothing kept), with no terminal running a chat
 function chatPanes(backend: unknown, dash: unknown, actions: unknown = {}, terminals: unknown = { find: async () => undefined }, on: HostServices = host) {
-  return new ChatPanes(on, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, on, dash as never), actions as never,
+  return new ChatPanes(on, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, on, noWindow), actions as never,
                        terminals as never, new VsCodeEditor(host));
 }
 
@@ -293,9 +297,12 @@ test("a click on a chat opens its tab, unless clicks open the chat itself; answe
   const record = (name: string) => (...args: unknown[]) => void calls.push({ name, args });
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) });
   const dash = { opened() {}, onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false, state: () => state, setVisible() {}, moreChat: () => null };
-  const view = new ViewHost(vscode.Uri.file("/ext") as never, host, dash as never, actions as never);
+  const pages = new ViewHost(vscode.Uri.file("/ext") as never);
+  const view = new DashboardPages(host, pages, dash as never, actions as never, { show() {}, setUpUsageBars() {} }, "@ext:test");
   view.panes = { open: record("panes.open"), answer: record("panes.answer") } as never;
-  const receive = (m: unknown) => (view as unknown as { receive(w: unknown, m: unknown): void }).receive({ postMessage: async () => true }, m);
+  pages.openInEditor();
+  const tab = recorded.panels.at(-1)!;
+  const receive = (m: unknown) => tab.receive(m);
   const row = state.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
   receive({ type: "open", chat: { key: row.key, sessionId: "forged", profileDir: "x", name: "x" } });
   assert.equal(calls[0].name, "panes.open");

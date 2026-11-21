@@ -1428,7 +1428,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` (random words like calm-red-owl). VS Code's Send Feedback is enabled by
   the `when` regex `\.claude[^/]*\/plans\/[^/]+\.md$`.
   - Used in: talpy_den.py peek_from, transcript_slug (SLUG_LINE), SlugCache, PLAN_SLUG;
-    vscode/src/planReview.ts SLUG, planPath, planFileOf, extension.ts planFolders, sendFeedback;
+    vscode/src/planReview.ts SLUG, planPath, planFileOf, extension.ts sendFeedback; core/src/windowView.ts windowView
+    (talpyDen.planFolders);
     core/src/agentRun.ts markdownLinkFile; vscode/package.json (when clause).
   - Check: let a throwaway plan-mode chat (`--permission-mode plan`) write a plan, then
     `grep -o '"slug":"[^"]*"' "$T" | sort -u` and find its file in `$C/plans/`.
@@ -2281,7 +2282,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   waits 1.5 s). The status bar's usage follows the panel's account.
   - Used in: core/src/agents/claudeCode/claudePanel.ts panelConfigDir; vscode/src/claudePanel.ts localPanelConfigDir, localPanelProfileKey;
     core/src/agents/claudeCode/vscodeAccount.ts withConfigDir; core/src/accountSwitch.ts switchTo, switchHost, panelDir;
-    vscode/src/statusBar.ts; core/src/actions.ts panelChat; accounts.py make_default, set_vscode, vscode_value, vscode_setting; talpy_den.py
+    core/src/windowView.ts statusBarView; core/src/actions.ts panelChat; accounts.py make_default, set_vscode, vscode_value, vscode_setting; talpy_den.py
     config_dir_in_settings, vscode_server_settings, set_vscode_user_config_dir, set_vscode_server_config_dir,
     vscode_running_config_dir, VSCODE_SERVERS.
   - Check:
@@ -2781,10 +2782,11 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Test: vscode/test/pane.test.ts "a file dropped on a reply is named as Claude's prompt names it; a drop's
     links are its paths", "the reply box offers commands at the start and files after @, best first".
 - [ ] **The usage page.** "Open Usage Page" opens `https://claude.ai/settings/usage`.
-  - Used in: vscode/src/extension.ts; main.qml.
+  - Used in: vscode/src/extension.ts; core/src/dashboardPages.ts USAGE_PAGE (the dashboard page's link); main.qml.
   - Check: `curl -sI https://claude.ai/settings/usage | head -3`. A redirect to the login is fine, a 404
     isn't.
   - Breaks: the menu item opens a dead page.
-  - Test: no test.
+  - Test: core/test/dashboardPages.core.test.ts "a page's Settings, usage page and usage bars buttons go to the
+    host and the window, and only a tip's command is copied" (the address only).
 
 Last checked: Claude Code 2.1.322 (checklist written for Talpy Den 1.19)

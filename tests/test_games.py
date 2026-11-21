@@ -1399,11 +1399,11 @@ class PlasmaDigTests(unittest.TestCase):
 
 
 class VsCodeRunTests(unittest.TestCase):
-    """Talpy's Run in VS Code: pet.ts hosts it, stage.ts and pets.css grow the stage, view.ts keeps the best."""
+    """Talpy's Run in VS Code: pet.ts hosts it, stage.ts and pets.css grow the stage, the core's dashboardPages.ts keeps the best."""
     ts = (ROOT / "vscode/webview/pets/pet.ts").read_text()
     stage = (ROOT / "vscode/webview/pets/stage.ts").read_text()
     css = (ROOT / "vscode/webview/pets/pets.css").read_text()
-    view = (ROOT / "vscode/src/view.ts").read_text()
+    view = (ROOT / "core/src/dashboardPages.ts").read_text()
 
     def test_keys_and_presses_are_the_games_only_while_running(self):
         listen = self.ts[self.ts.index("private listenToGame("):][:3600]
@@ -1467,7 +1467,7 @@ class VsCodeRunTests(unittest.TestCase):
 class VsCodeDigTests(unittest.TestCase):
     """Deep Dig in VS Code: its command, its best, the pointer and ←/→ steering, the earth."""
     ts = (ROOT / "vscode/webview/pets/pet.ts").read_text()
-    view = (ROOT / "vscode/src/view.ts").read_text()
+    view = (ROOT / "core/src/dashboardPages.ts").read_text()
     css = (ROOT / "vscode/webview/pets/pets.css").read_text()
 
     def test_its_command_menu_entry_and_best(self):

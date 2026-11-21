@@ -1,0 +1,94 @@
+// What a window shows of Talpy Den outside its pages, worked out from the state, whole each time (WindowView,
+// ports.ts); the host renders it (VS Code: vscodeWindow.ts):
+// - the status bar item: Talpy, held still in the panel icon's pose for the state (the extension's icon font:
+//   a spinner had VS Code redraw its window 60 times a second while a chat worked, about 8% of a core, under
+//   other windows too); then the count of chats that need you (with the warning colour) or that work; then, with
+//   two or more accounts, the one VS Code's Claude runs on (accountSwitch.ts), then the 5-hour usage: of that
+//   account, when it has numbers. Its hover links to changing the default account;
+// - the Activity Bar badge: chats that need you, else chats that finished since you last looked;
+// - the context keys the menus show by, the plans folders Send Feedback's button shows in, the plan files that
+//   take comments;
+// - Talpy Chat's view with no chat in it.
+
+import * as path from "node:path";
+import type { AccountShown } from "./accountSwitch";
+import { windowFolders } from "./actions";
+import type { WindowFolder } from "./host";
+import type { StatusBarView, WindowView } from "./ports";
+import type { Settings } from "./settings";
+import { allGroups, claudeCodeGroup, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, tooltipLines } from "./shared/model";
+import type { ViewState } from "./shared/types";
+
+const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
+
+// The status bar item; showUsage: the settings show the usage in it (talpyDen.showUsageInStatusBar)
+export function statusBarView(state: ViewState, account: AccountShown | null, showUsage: boolean): StatusBarView {
+  const groups = allGroups(state.status, state.hosts);
+  const counts = countStates(groups);
+  const overall = overallState(groups, counts);
+  const count = overall === "waiting" ? counts.waiting : overall === "working" ? counts.working : 0;
+  // (the account VS Code's Claude runs on first: its chats are the ones here)
+  const usage = showUsage ? panelWindow(groups, claudeCodeGroup(groups, state.hosts, state.claudeCode)?.id) : null;
+  let tail = account ? account.name : ""; // "work 42%"
+  if (usage) {
+    const pct = `${Math.round(usage.window.pct)}%`;
+    // (another account's usage, when VS Code's has no numbers, says whose it is: "work · personal 42%")
+    const own = !account || usage.group.id === account.group?.id;
+    tail = own ? `${tail} ${pct}`.trim() : `${tail} · ${usage.group.name} ${pct}`;
+  }
+  const lines = !state.status && state.errorText ? [state.errorText] : tooltipLines(groups, counts, state.hosts);
+  return {
+    overall,
+    count,
+    tail,
+    warning: overall === "waiting",
+    // (the warning colour first: the usage's shows while nothing waits)
+    usageHigh: overall !== "waiting" && !!usage && usage.window.pct >= 90,
+    demo: state.demo,
+    lines,
+    // (the one link the hover can follow: switching accounts)
+    ...(account ? { account: { tip: account.tip, link: account.link } } : {}),
+    label: `Talpy Den: ${lines[0] ?? ""}` + (account ? `. ${account.tip}` : ""),
+  };
+}
+
+// The item's text: Talpy's icon for the state ($(talpy-den-<overall>), the extension's icon font), the count,
+// then the tail ("$(talpy-den-waiting) 1 · work 42%")
+export function statusBarText(view: StatusBarView): string {
+  const { overall, count, tail } = view;
+  return `$(talpy-den-${overall})` + (count ? ` ${count}` : "") + (tail ? (count ? " · " : " ") + tail : "");
+}
+
+// The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount); account:
+// the one VS Code's Claude runs on, as the account switch shows it (none: one account); projectPlans: the files
+// of the plans in projects' own plans folders the view lists; folders: those the window has open; currentHost:
+// the SSH host or container it's on
+export function windowView(state: ViewState, unseen: number, account: AccountShown | null, settings: Settings,
+                           projectPlans: ReadonlySet<string>, folders: readonly WindowFolder[], currentHost?: string): WindowView {
+  const waiting = countStates(allGroups(state.status, state.hosts)).waiting;
+  // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
+  const context: Record<string, unknown> = { "talpyDen.needsYou": waiting > 0 };
+  // (Show Hidden … Again shows only when something of that kind is hidden here or on a host shown)
+  for (const kind of HIDDEN_KINDS) {
+    const n = hiddenCount(state.status, kind) + state.hosts.reduce((sum, h) => sum + hiddenCount(h.result, kind), 0);
+    context[`talpyDen.hidden.${kind}`] = n > 0;
+  }
+  // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
+  context["talpyDen.planFolders"] = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")),
+                                                 ...[...projectPlans].map((f) => path.dirname(f))])];
+  // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their
+  // machine (named when it has more), or any other
+  const groups = machineStatus(state, currentHost)?.groups ?? [];
+  return {
+    status: statusBarView(state, account, settings.showUsageInStatusBar()),
+    badge: { waiting, finished: unseen },
+    context,
+    planFiles: [...projectPlans],
+    currentHost,
+    emptyChat: {
+      folders: windowFolders(folders, currentHost, currentHost)
+        .map((f) => ({ uri: f.uri, name: f.name, path: (currentHost ? `${currentHost}:` : "") + f.path })),
+      account: groups.length > 1 ? defaultGroup(groups)?.title : undefined,
+    },
+  };
+}

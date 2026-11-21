@@ -1,0 +1,261 @@
+// The ports a host gives the core (ports.ts), as core tests script them: each fake records what it was asked
+// and lets a test drive its events (a page that says something, a chat's place made, Claude Code's panel come or
+// gone). fakePorts() makes one of each.
+
+import type { Comparison } from "../../src/comparisons";
+import { Emitter } from "../../src/events";
+import type {
+  ChatPage, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces, WindowPort,
+  WindowView,
+} from "../../src/ports";
+import type { PaneHostMessage, PaneMessage } from "../../src/shared/pane";
+import type { HostMessage } from "../../src/shared/types";
+
+// ---------------------------------------------------------------- terminals
+
+// A terminal a chat runs in: whether it was brought up, and what was typed into it
+export class FakeTerminal implements TerminalHandle {
+  shown = 0;
+  sent: { text: string; addNewLine: boolean }[] = [];
+  show(): void {
+    this.shown++;
+  }
+  sendText(text: string, addNewLine: boolean): void {
+    this.sent.push({ text, addNewLine });
+  }
+}
+
+// The terminals a click starts, in order (handles: each one's terminal, the same index), and the terminals
+// looked for (finds); found: the one a search finds (none by default: no terminal of the window runs the chat)
+export class FakeTerminals implements TerminalPort {
+  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string } }[] = [];
+  finds: { ancestors: number[]; onWindowHost: boolean }[] = [];
+  handles: FakeTerminal[] = [];
+  found: FakeTerminal | undefined;
+
+  async find(ancestors: Set<number>, onWindowHost: boolean): Promise<TerminalHandle | undefined> {
+    this.finds.push({ ancestors: [...ancestors], onWindowHost });
+    return this.found;
+  }
+
+  async run(key: string, name: string, command: string, place: Place, opts?: { private?: boolean; chatOn?: string }): Promise<TerminalHandle> {
+    this.runs.push({ key, name, command, place, opts });
+    const handle = new FakeTerminal();
+    this.handles.push(handle);
+    return handle;
+  }
+}
+
+// ---------------------------------------------------------------- the host's own UI
+
+// What the core asked of the host's own UI (calls: by method, with its arguments, in order), and what each
+// answers (answers: no Claude Code, no error, no comments, by default); panelChanged(): Claude Code's panel came
+// or went (onDidChangeClaudePanel)
+export class FakeEditor implements EditorPort {
+  calls: { name: string; args: unknown[] }[] = [];
+  answers = {
+    comparison: "", // openComparison's error ("": it opened)
+    doc: "", // showDoc's
+    comments: [] as PlanComment[], // planComments'
+    panelAvailable: false, // claudePanelAvailable
+    codeInstalled: false, // claudeCodeInstalled
+    panelConfigDir: "", // localPanelConfigDir
+    panelProfileKey: "", // localPanelProfileKey
+  };
+  private panel = new Emitter<void>();
+  readonly onDidChangeClaudePanel = this.panel.event;
+
+  panelChanged(): void {
+    this.panel.fire(undefined);
+  }
+
+  private call(name: string, ...args: unknown[]): void {
+    this.calls.push({ name, args });
+  }
+
+  async openComparison(c: Comparison): Promise<string> {
+    this.call("openComparison", c);
+    return this.answers.comparison;
+  }
+  async showDoc(path: string, options?: { onWindowHost?: boolean }): Promise<string> {
+    this.call("showDoc", path, options);
+    return this.answers.doc;
+  }
+  async editFile(path: string, options?: { onWindowHost?: boolean }): Promise<void> {
+    this.call("editFile", path, options);
+  }
+  async saveEdits(path: string): Promise<void> {
+    this.call("saveEdits", path);
+  }
+  async planComments(path: string): Promise<PlanComment[]> {
+    this.call("planComments", path);
+    return this.answers.comments;
+  }
+  clearPlanComments(path: string): void {
+    this.call("clearPlanComments", path);
+  }
+  async claudePanelAvailable(): Promise<boolean> {
+    return this.answers.panelAvailable;
+  }
+  claudeCodeInstalled(): boolean {
+    return this.answers.codeInstalled;
+  }
+  localPanelConfigDir(): string {
+    return this.answers.panelConfigDir;
+  }
+  localPanelProfileKey(): string {
+    return this.answers.panelProfileKey;
+  }
+  async openPanelChat(prompt?: string): Promise<void> {
+    this.call("openPanelChat", prompt);
+  }
+}
+
+// ---------------------------------------------------------------- Talpy Chat's surfaces
+
+// A chat's surface: what it was posted, and a way to say what its page says (say) or to close it
+export class FakeSurface implements PaneSurface {
+  posts: PaneHostMessage[] = [];
+  visible = true;
+  active = false;
+  disposed = false;
+  private received = new Emitter<PaneMessage>();
+  private changed = new Emitter<void>();
+  private gone = new Emitter<void>();
+  readonly onDidReceive = this.received.event;
+  readonly onDidChangeView = this.changed.event;
+  readonly onDidDispose = this.gone.event;
+
+  constructor(readonly key: string, public title: string, readonly page: ChatPage) {}
+
+  post(message: PaneHostMessage): void {
+    if (!this.disposed) this.posts.push(message);
+  }
+  reveal(): void {}
+  resourceUri(path: string): string {
+    return `page-resource:${path}`;
+  }
+  say(message: unknown): void {
+    this.received.fire(message as PaneMessage);
+  }
+  of<T extends PaneHostMessage["type"]>(type: T): Extract<PaneHostMessage, { type: T }>[] {
+    return this.posts.filter((m): m is Extract<PaneHostMessage, { type: T }> => m.type === type);
+  }
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.gone.fire(undefined);
+  }
+}
+
+// Where chats show: each one opened (opened); openLaterNeeded: the place they show in isn't made yet (VS Code:
+// Talpy Chat's view in the side bar), so a chat waits until ready() makes it
+export class FakeSurfaces implements PaneSurfaces {
+  opened: FakeSurface[] = [];
+  openLaterNeeded = false;
+  private waiting: (() => void) | undefined;
+
+  open(key: string, title: string, page: ChatPage): PaneSurface {
+    const surface = new FakeSurface(key, title, page);
+    this.opened.push(surface);
+    return surface;
+  }
+
+  openLater(run: () => void): boolean {
+    if (!this.openLaterNeeded) return false;
+    this.waiting = run;
+    return true;
+  }
+
+  // The place is made: what waited for it goes on
+  ready(): void {
+    this.openLaterNeeded = false;
+    const run = this.waiting;
+    this.waiting = undefined;
+    run?.();
+  }
+}
+
+// ---------------------------------------------------------------- the dashboard's pages
+
+// One page of the dashboard: what it was posted (posts; of: those of one type), and a way to have it say
+// something (say: "ready" marks it ready, as a host does), be shown or hidden (show) or closed (close)
+export class FakePage implements ViewPage {
+  posts: HostMessage[] = [];
+  closed = false;
+  private received = new Emitter<unknown>();
+  private visibility = new Emitter<boolean>();
+  private gone = new Emitter<void>();
+  readonly onDidReceive = this.received.event;
+  readonly onDidChangeVisible = this.visibility.event;
+  readonly onDidClose = this.gone.event;
+
+  constructor(readonly id: string, readonly editorTab: boolean, public visible: boolean, public ready: boolean) {}
+
+  post(message: HostMessage): void {
+    if (!this.closed) this.posts.push(message);
+  }
+  of<T extends HostMessage["type"]>(type: T): Extract<HostMessage, { type: T }>[] {
+    return this.posts.filter((m): m is Extract<HostMessage, { type: T }> => m.type === type);
+  }
+  say(message: unknown): void {
+    if (this.closed) return;
+    if (message && typeof message === "object" && (message as { type?: unknown }).type === "ready") this.ready = true;
+    this.received.fire(message);
+  }
+  show(visible: boolean): void {
+    this.visible = visible;
+    this.visibility.fire(visible);
+  }
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.visible = false;
+    this.gone.fire(undefined);
+  }
+}
+
+// The pages open (pages), and open(): another one comes (the side bar's view by default, shown, its script not
+// ready yet)
+export class FakePages implements ViewSurfaces {
+  pages: FakePage[] = [];
+  private opened = new Emitter<ViewPage>();
+  readonly onDidOpen = this.opened.event;
+  private made = 0;
+
+  open(opts: { editorTab?: boolean; ready?: boolean; visible?: boolean } = {}): FakePage {
+    const editorTab = opts.editorTab ?? false;
+    const page = new FakePage(`${editorTab ? "tab" : "view"}-${++this.made}`, editorTab, opts.visible ?? true, opts.ready ?? false);
+    this.pages.push(page);
+    page.onDidClose(() => void (this.pages = this.pages.filter((p) => p !== page)));
+    this.opened.fire(page);
+    return page;
+  }
+}
+
+// ---------------------------------------------------------------- the window
+
+// What the window was shown, in order, and how often the usage bars' setup was asked for
+export class FakeWindow implements WindowPort {
+  shown: WindowView[] = [];
+  usageBars = 0;
+  show(view: WindowView): void {
+    this.shown.push(view);
+  }
+  setUpUsageBars(): void {
+    this.usageBars++;
+  }
+}
+
+// (SessionPorts is Task 4's; until then the five fields stand alone)
+export interface FakePorts {
+  terminals: FakeTerminals;
+  editor: FakeEditor;
+  chats: FakeSurfaces;
+  pages: FakePages;
+  window: FakeWindow;
+}
+
+export function fakePorts(): FakePorts {
+  return { terminals: new FakeTerminals(), editor: new FakeEditor(), chats: new FakeSurfaces(), pages: new FakePages(), window: new FakeWindow() };
+}

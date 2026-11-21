@@ -7,16 +7,14 @@
 
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
-import { windowFolders } from "../../core/src/actions";
 import { picturesDir } from "../../core/src/chatPanes";
-import type { Dashboard } from "../../core/src/dashboard";
 import { Emitter, type Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage, PaneSurface, PaneSurfaces } from "../../core/src/ports";
 import { type Settings, settingsOf } from "../../core/src/settings";
-import { defaultGroup, machineStatus } from "../../core/src/shared/model";
 import type { PaneHostMessage, PaneMessage } from "../../core/src/shared/pane";
 import { CHAT_VIEW, CHAT_VIEW_CONTEXT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
+import type { VsCodeWindow } from "./vscodeWindow";
 
 // Talpy Chat's keys (keys.mjs): each a command (package.json binds its key while a chat tab has
 // the focus), and what it tells the tab in front to do
@@ -64,7 +62,9 @@ export class ChatSurfaces implements PaneSurfaces {
   private sideNext: (() => void) | undefined; // (what opens once the view is made)
   private readonly settings: Settings; // (this window's)
 
-  constructor(private extensionUri: vscode.Uri, private host: HostServices, private dash: Dashboard) {
+  // window: what the empty view offers, as the window shows it (the folders it has open, the account they start on)
+  constructor(private extensionUri: vscode.Uri, private host: HostServices,
+              private window: Pick<VsCodeWindow, "emptyChat" | "onDidChangeEmptyChat">) {
     this.settings = settingsOf(host);
   }
 
@@ -96,22 +96,16 @@ export class ChatSurfaces implements PaneSurfaces {
         if (!this.inSideBar()) this.side?.dispose(); // (its view goes: the chat opens in a tab the next time)
       }),
       // (the empty view's buttons: the folders this window has open, the account they start on)
-      this.host.onDidChangeWorkspaceFolders(() => this.emptyAgain()),
-      this.dash.onState(() => this.emptyAgain()),
+      this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
     ];
     return { dispose: () => made.forEach((d) => d.dispose()) };
   }
 
   // The view with no chat in it: a new chat in each folder this window has open, on the default account of
-  // their machine (named when it has more), or any other (chatSurface.ts emptyView)
+  // their machine (named when it has more), or any other (chatSurface.ts emptyView; the core's windowView.ts
+  // works out what it offers)
   private showEmpty(view: vscode.WebviewView): void {
-    const machine = this.dash.currentHost;
-    const groups = machineStatus(this.dash.state(), machine)?.groups ?? [];
-    emptyView(view, {
-      folders: windowFolders(this.host.workspaceFolders(), machine, machine)
-        .map((f) => ({ uri: f.uri, name: f.name, path: (machine ? `${machine}:` : "") + f.path })),
-      account: groups.length > 1 ? defaultGroup(groups)?.title : undefined,
-    });
+    emptyView(view, this.window.emptyChat);
   }
   private emptyAgain(): void {
     if (this.sideView && !this.side) this.showEmpty(this.sideView);

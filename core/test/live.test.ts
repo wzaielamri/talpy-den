@@ -9,11 +9,11 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { LiveWatch, sessionDirs, type LiveChange } from "../src/agents/claudeCode/live";
 import { Dashboard } from "../src/dashboard";
-import type { EditorPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { doingText, liveFromRows, liveOf, peekLine, tickerItems, TickerTurns, withLive, type TickerItem } from "../src/shared/model";
 import type { Group, LiveView, Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
+import { FakeEditor } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
 const host = new FakeHost(); // (the settings, as their defaults)
@@ -170,7 +170,7 @@ test("a chat that changes while a check runs is checked again once that's done",
     },
   };
   const notifier = { handle() {}, isLeader: () => true };
-  const editor = { claudePanelAvailable: async () => false, onDidChangeClaudePanel: () => ({ dispose() {} }) } as unknown as EditorPort;
+  const editor = new FakeEditor(); // (no Claude Code panel)
   const dash = new Dashboard(host, editor, backend as never, notifier as never);
   const first = dash.refresh();
   await dash.refresh(); // (a check running: not doubled)

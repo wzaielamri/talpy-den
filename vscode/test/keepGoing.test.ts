@@ -74,7 +74,7 @@ test("an SSH host's and a container's chats keep going too, each found under its
   assert.match(actions, /\.\.\.\(keep \? \["--keep"\] : \[\]\)/);
   assert.match(actions, /"--keep-off", id, \.\.\.host,/);
   assert.match(actions, /\["--end", chat\.host, .*\.\.\.off\]/);
-  assert.match(src("src/view.ts"), /if \(chat\) void this\.actions\.keepGoing\(chat, m\.on === true\);/);
+  assert.match(src("../core/src/dashboardPages.ts"), /if \(chat\) void this\.actions\.keepGoing\(chat, m\.on === true\);/);
   assert.match(src("../core/src/dashboard.ts"), /kept: \(chat: string\) => !!keptChat\(this\.status, chat, host\)/);
 });
 
@@ -103,7 +103,7 @@ test("chats that keep going and tasks queued on hosts that aren't shown are list
   assert.match(lines, /post\(\{ type: "showHost", host \}\)/);
   assert.match(lines, /t \? post\(\{ type: "unqueue", id: t\.id \}\) : kept && post\(\{ type: "keepOff", chatId: kept\.chat, host \}\)/);
   assert.match(lines, /\{!wrote \? \(/);
-  const view = readFileSync(path.join(path.resolve(__dirname, "..", ".."), "src/view.ts"), "utf8");
+  const view = readFileSync(path.join(path.resolve(__dirname, "..", ".."), "..", "core", "src", "dashboardPages.ts"), "utf8");
   assert.match(view, /case "showHost":/);
   assert.match(view, /keptChat\(this\.dash\.state\(\)\.status, m\.chatId, m\.host\)/);
 });

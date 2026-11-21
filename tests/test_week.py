@@ -1135,14 +1135,15 @@ class OneRefreshTests(unittest.TestCase):
     def test_vscode(self):
         vs = ROOT / "vscode"
         self.assertIn('registerCommand("talpyDen.refresh", () => view.refresh())', (vs / "src/extension.ts").read_text())
-        self.assertIn('this.broadcast({ type: "readAgain" });', self.body(r"\n  refresh\(\): void \{(.*?)\n  \}", (vs / "src/view.ts").read_text()))
+        pages = (ROOT / "core/src/dashboardPages.ts").read_text()   # (the dashboard's pages: the core's)
+        self.assertIn('this.broadcast({ type: "readAgain" });', self.body(r"\n  refresh\(\): void \{(.*?)\n  \}", pages))
         self.assertIn('case "readAgain": {\n      const store = msg.recap ? recapAgain : readAgain;\n      store.set(store.get() + 1);',
                       (vs / "webview/main.tsx").read_text())
         # (and the Recap once more, when the plan usage Refresh fetched came in)
         dash = (ROOT / "core/src/dashboard.ts").read_text()
         self.assertIn("this.usageWait();", self.body(r"\n  async fetchUsage\(\): Promise<void> \{(.*?)\n  \}", dash))
         self.assertIn("this.onUsageCameInEmitter.fire();", self.body(r"\n  private usageWait\(\): void \{(.*?)\n  \}", dash))
-        self.assertIn('dash.onUsageCameIn(() => this.broadcast({ type: "readAgain", recap: true }))', (vs / "src/view.ts").read_text())
+        self.assertIn('dash.onUsageCameIn(() => this.broadcast({ type: "readAgain", recap: true }))', pages)
         components = vs / "webview/components"
         self.assertIn("ask();", self.body(r"\n  const again = \(\) => \{(.*?)\n  \};", (components / "WeekView.tsx").read_text()))
         for name, read in (("WeekView.tsx", "useReadAgain(visible, again, true);"), ("PermsView.tsx", "useReadAgain(visible, ask);"),

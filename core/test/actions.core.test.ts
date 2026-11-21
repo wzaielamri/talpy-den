@@ -8,21 +8,9 @@ import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import type { Answer, Backend, FindAnswer } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
-import type { EditorPort, Place, TerminalHandle, TerminalPort } from "../src/ports";
 import type { ChatRef, Group } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
-
-// The terminals a click starts, in order (none is found running a chat)
-class FakeTerminals implements TerminalPort {
-  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string } }[] = [];
-  async find(): Promise<TerminalHandle | undefined> {
-    return undefined;
-  }
-  async run(key: string, name: string, command: string, place: Place, opts?: { private?: boolean; chatOn?: string }): Promise<TerminalHandle> {
-    this.runs.push({ key, name, command, place, opts });
-    return { show() {}, sendText() {} };
-  }
-}
+import { FakeEditor, FakeTerminals } from "./support/fakePorts";
 
 const work = (host?: string) => ({
   id: "w", title: "work", name: "work", chatProfile: ".claude-work", profileKeys: [".claude-work"], sessions: [], projects: [],
@@ -44,7 +32,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     },
     find: async () => opts.found,
   } as unknown as Backend;
-  const editor = { claudePanelAvailable: async () => false } as unknown as EditorPort;
+  const editor = new FakeEditor(); // (no Claude Code panel)
   const hosts = opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : [];
   const errors: string[] = [];
   const dash = {

@@ -18,8 +18,10 @@ import {
   planUseText, planUseTip, planWeeksShown, weekShareShort, weekShareTip,
   daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
 } from "../../core/src/shared/week";
+import { DashboardPages } from "../../core/src/dashboardPages";
 import { host as windowHost } from "./useHost";
 import { ViewHost } from "../src/view";
+import { recorded } from "./vscode-stub";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -369,9 +371,11 @@ test("a permission you gave is revoked only by an id of week.py's list", () => {
     { kind: "allow", value: "Bash(git status *)" }].map(ruleMeaning), ["folder", "edit", "webAccess", "terminal"]);
 });
 
+// The dashboard's pages as the extension runs them (the core's DashboardPages on VS Code's ViewHost), with a
+// dashboard that answers the Recap and Permissions tabs and actions that record each call; receive: what an
+// editor tab's page says; posted: what it was sent back
 function setup() {
   const calls: { name: string; args: unknown[] }[] = [];
-  const posted: unknown[] = [];
   const record = (name: string) => (...args: unknown[]) => {
     calls.push({ name, args });
     return Promise.resolve(name === "weekRule" || name === "weekRevoke" ? { ok: true, message: "done" }
@@ -390,10 +394,11 @@ function setup() {
     weekRevoke: record("weekRevoke"),
     perms: record("perms"),
   };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, actions as never);
-  const priv = host as unknown as { receive(webview: unknown, m: unknown): void };
-  const webview = { postMessage: (m: unknown) => (posted.push(m), Promise.resolve(true)) };
-  return { calls, posted, receive: (m: unknown) => priv.receive(webview, m) };
+  const host = new ViewHost(vscode.Uri.file("/ext") as never);
+  new DashboardPages(windowHost, host, dash as never, actions as never, { show() {}, setUpUsageBars() {} }, "@ext:test");
+  host.openInEditor();
+  const tab = recorded.panels.at(-1)!;
+  return { calls, posted: tab.sent, receive: (m: unknown) => tab.receive(m) };
 }
 
 test("the page asks for a span, days or weeks back, for an account id or all", async () => {

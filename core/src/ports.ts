@@ -1,13 +1,14 @@
 // What only one host can do, asked for through a port of its own (the rest goes through HostServices):
 // terminals, VS Code's own UI (its changes view, Talpy Den's doc tab, an editor tab, the plan review,
-// Claude Code's panel) and the surfaces Talpy Chat's panes show in; and Talpy Chat's panes as the rest of the
+// Claude Code's panel), the surfaces Talpy Chat's panes show in, the dashboard's pages and what the window
+// shows outside them (its status bar, badge and context keys); and Talpy Chat's panes as the rest of the
 // core uses them (ChatPanesPort: the core's own, not a host's). Each has exactly the members the core calls;
 // paths cross as plain strings, never as a host's own types.
 
 import type { Comparison } from "./comparisons";
 import type { Event } from "./events";
 import type { PaneHostMessage, PaneMessage, SidePick } from "./shared/pane";
-import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem } from "./shared/types";
+import type { Answers, AskShown, ChatRef, Decision, Group, HostMessage, Overall, PlanItem } from "./shared/types";
 import type { Place } from "./terminal";
 
 export type { Place } from "./terminal";
@@ -131,4 +132,68 @@ export interface PaneSurfaces {
   // (VS Code: Talpy Chat's view in the side bar, made once it's shown), run going again once it has; false:
   // open it now
   openLater(run: () => void): boolean;
+}
+
+// One page of Talpy Den's dashboard, where the host shows it (VS Code: the side bar's view, or an editor tab:
+// view.ts ViewHost), as the core's DashboardPages runs it. The host loads the page (its script, its HTML) and
+// passes on what it says; the core sends it what it shows.
+export interface ViewPage {
+  readonly id: string; // (the host's own name for it, one per page)
+  readonly editorTab: boolean; // an editor tab's (Open in Editor Tab), not the side bar's view
+  readonly visible: boolean; // on screen
+  readonly ready: boolean; // its script said "ready" (a page shown before this core began)
+  post(message: HostMessage): void; // (nothing once it's closed)
+  readonly onDidReceive: Event<unknown>; // what it says, unchecked (DashboardPages checks)
+  readonly onDidChangeVisible: Event<boolean>; // shown or hidden (it may say so when nothing changed)
+  readonly onDidClose: Event<void>;
+}
+
+// The dashboard's pages (VS Code: view.ts ViewHost): pages, those open now (a core that starts later adopts
+// them); onDidOpen, each one that opens since
+export interface ViewSurfaces {
+  readonly pages: readonly ViewPage[];
+  readonly onDidOpen: Event<ViewPage>;
+}
+
+// The status bar item (VS Code: statusBar.ts), as windowView.ts works it out: Talpy in the pose for the
+// overall state, the count of chats that need you (or work), then tail ("work 42%": the account VS Code's
+// Claude runs on, the 5-hour usage); warning: on the warning colour (a chat needs you); usageHigh: the text in
+// the error colour (the usage at 90% or more, nothing waiting). Its hover: "Talpy Den" ("(demo data)": demo),
+// lines, and with two accounts or more the account's tip and the link that switches it; label: what a screen
+// reader says of it
+export interface StatusBarView {
+  overall: Overall;
+  count: number;
+  tail: string;
+  warning: boolean;
+  usageHigh: boolean;
+  demo: boolean;
+  lines: string[];
+  account?: { tip: string; link: string };
+  label: string;
+}
+
+// Talpy Chat's view with no chat in it (VS Code: chatSurface.ts EmptyStarts): a new chat in each folder of
+// these (uri: the host's own name for it, handed back for "New chat in <folder>"; path: as shown, with its
+// machine), on account (named when the machine has more than one), or any other
+export interface EmptyChatView {
+  folders: { uri: string; name: string; path: string }[];
+  account?: string;
+}
+
+// What a window shows of Talpy Den outside its pages (windowView.ts), whole each time
+export interface WindowView {
+  status: StatusBarView;
+  badge: { waiting: number; finished: number }; // the Activity Bar badge's (model.ts badgeOf)
+  // what the window's menus show by: talpyDen.needsYou, talpyDen.hidden.<kind>, talpyDen.planFolders
+  context: Record<string, unknown>;
+  planFiles: string[]; // the projects' plans listed (plan comments and Send Feedback take them)
+  currentHost?: string; // the SSH host or container the window is on (its terminal links)
+  emptyChat: EmptyChatView;
+}
+
+// The window itself (VS Code: vscodeWindow.ts VsCodeWindow)
+export interface WindowPort {
+  show(view: WindowView): void; // the whole view whenever a part changed; the host applies the difference
+  setUpUsageBars(): void; // the page's Set Up Usage Bars (VS Code: talpyDen.setupUsageBars)
 }

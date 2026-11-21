@@ -94,6 +94,10 @@ export class Dashboard implements Disposable {
   // The plan usage Refresh fetched came in (fetchUsage): the Recap reads again
   private readonly onUsageCameInEmitter = new Emitter<void>();
   readonly onUsageCameIn = this.onUsageCameInEmitter.event;
+  // The Projects tab's projects came in (projects): the plans the view lists, perhaps others now (the window's
+  // plan files, which take comments and Send Feedback)
+  private readonly onProjectsReadEmitter = new Emitter<void>();
+  readonly onProjectsRead = this.onProjectsReadEmitter.event;
   private usageAskedAt = 0; // when Refresh asked for it, until its numbers come
   private usageTimer: ReturnType<typeof setTimeout> | undefined;
   private live: LiveWatch;
@@ -1209,7 +1213,10 @@ export class Dashboard implements Disposable {
   // read last (as Plasma keeps them)
   async projects(): Promise<{ data?: ProjectsData; error?: string }> {
     const answer = this.demoPhase !== null ? { data: demoProjects(Date.now()) } : await this.backend.projects(this.settings.configDirArgs());
-    if (answer.data) this.projectsData = answer.data;
+    if (answer.data) {
+      this.projectsData = answer.data;
+      if (!this.disposed) this.onProjectsReadEmitter.fire(undefined);
+    }
     return answer.data ? answer : { data: this.projectsData ?? undefined, error: answer.error };
   }
 

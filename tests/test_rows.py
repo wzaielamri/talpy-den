@@ -327,7 +327,7 @@ class RowButtonsTests(unittest.TestCase):
                       'root.hideItem("projects", card.project.path, card.host)', "c.host === dragged.host", '"drop|" + card.key'):
             self.assertIn(wired, qml)
         self.assertEqual(qml.count("remoteHost: card.host"), 3)   # (its chats, plans and memories)
-        view = (repo / "vscode/src/view.ts").read_text()
+        view = (repo / "core/src/dashboardPages.ts").read_text()   # (the dashboard's pages: the core's)
         self.assertIn("this.dash.answeringHosts().map((h) => this.dash.readHostProjects(h))", view)
         self.assertNotIn("m.host ? null : findProject", view)
         backend = (repo / "core/src/agents/claudeCode/backend.ts").read_text()

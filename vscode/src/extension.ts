@@ -6,7 +6,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { Accounts } from "../../core/src/accounts";
-import { AccountSwitch } from "../../core/src/accountSwitch";
+import { type AccountShown, AccountSwitch } from "../../core/src/accountSwitch";
 import { Actions } from "../../core/src/actions";
 import { Backend } from "../../core/src/agents/claudeCode/backend";
 import { openChangesLink } from "./changes";
@@ -20,16 +20,19 @@ import { VsCodeHost } from "./vscodeHost";
 import { agentRunsRoot, markdownLinkFile } from "../../core/src/agentRun";
 import { initDocs } from "./doc";
 import { Dashboard } from "../../core/src/dashboard";
+import { DashboardPages } from "../../core/src/dashboardPages";
 import { carryOverSettings, settingNames } from "./legacySettings";
 import { noLinks, Notifier } from "../../core/src/notify";
 import { findJobRef, OpenWatch } from "../../core/src/openRequests";
 import { PlanReview, planFileOf } from "./planReview";
-import { allGroups, countStates, duration, hiddenCount, type HiddenKind } from "../../core/src/shared/model";
+import { duration } from "../../core/src/shared/model";
+import type { ViewState } from "../../core/src/shared/types";
+import { windowView } from "../../core/src/windowView";
 import { NEW_CHAT_HERE } from "./chatSurface";
-import { StatusBar } from "./statusBar";
 import { registerPreview, setUpUsageBars } from "./statusline";
 import { terminalLinkOf, Terminals } from "./terminals";
 import { ViewHost } from "./view";
+import { VsCodeWindow } from "./vscodeWindow";
 
 /** Once: the settings of the first name (claudeStatus.*) become talpyDen.* */
 async function carryOverOldSettings(context: vscode.ExtensionContext, log: vscode.LogOutputChannel): Promise<void> {
@@ -67,13 +70,16 @@ export function activate(context: vscode.ExtensionContext): void {
     return new Set([...groups.flatMap((g) => [...(g.plans ?? []), ...(g.starredPlans ?? [])]), ...(dash.projectsRead()?.projects ?? []).flatMap((p) => p.plans)]
       .filter((p) => p.inProject).map((p) => p.path));
   };
-  const review = new PlanReview(() => settings.extraConfigDirs(), projectPlans); // (your comments on plans: plan feedback sends them)
+  // The dashboard's pages (the side bar's view, an editor tab), and what the window shows outside them: its
+  // status bar item, the badge, the context keys, the plan files that take comments, Talpy Chat's empty view
+  const viewHost = new ViewHost(context.extensionUri);
+  const window = new VsCodeWindow(viewHost);
+  const review = new PlanReview(() => settings.extraConfigDirs(), window); // (your comments on plans: plan feedback sends them)
   // VS Code's own UI as the core asks for it: the dashboard and the actions (Claude Code's panel, the doc tab,
   // the changes view, the plan review's comments)
   const editor = new VsCodeEditor(host, review);
   const dash = new Dashboard(host, editor, backend, notifier);
   const terminals = new Terminals((sshHost, since) => dash.hostCheckedSince(sshHost, since), (sshHost, command) => backend.attachLine(sshHost, command));
-  const statusBar = new StatusBar(host); // (Talpy Den's one status bar item; the account it names comes from account)
   // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)
   const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);
   const answerOldest = async (decision: "allow" | "deny"): Promise<void> => {
@@ -85,7 +91,8 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   actions = new Actions(host, terminals, editor, backend, dash, account);
   const accounts = new Accounts(host, backend, dash, terminals, account);
-  const view = new ViewHost(context.extensionUri, host, dash, actions, context.globalState);
+  // (what Open Settings shows: Talpy Den's own; the game bests in the host's state, globalState as before)
+  const view = new DashboardPages(host, viewHost, dash, actions, window, `@ext:${context.extension.id}`);
   // The Monday recap: once a week, the last 7 days in a few words; Open the
   // Recap shows the view on its Recap tab (week.py marks the week: the widget
   // and other windows don't show it again)
@@ -111,22 +118,23 @@ export function activate(context: vscode.ExtensionContext): void {
   const mondayFirst = setTimeout(() => void mondayRecap(), 60000);
   context.subscriptions.push({ dispose: () => (clearInterval(mondayTimer), clearTimeout(mondayFirst)) });
   const a = actions;
-  const hiddenShown = new Map<HiddenKind, number>(); // (what the context keys say)
-  let needsYouShown = false;
-  // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
-  let planFoldersSet: string | null = null;   // (what the context key says: set the first time, then on a change)
-  const planFolders = () => {
-    const folders = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")), ...[...projectPlans()].map((f) => path.dirname(f))])];
-    if (folders.join("\n") === planFoldersSet) return;
-    planFoldersSet = folders.join("\n");
-    void vscode.commands.executeCommand("setContext", "talpyDen.planFolders", folders);
+  // What the window shows outside the pages (core/src/windowView.ts), worked out again whenever a part of it may
+  // have changed: the state, what finished unseen, the settings (the plans folders, the usage in the status
+  // bar), the open folders (Talpy Chat's empty view) and the Projects tab's read (the plan files). A view equal
+  // to the one shown last isn't shown again; the account the status bar names is the switch's, as of the last
+  // state (its update can offer a reload: once per state, as it always was)
+  let accountShown: AccountShown | null = null;
+  let windowShown = "";
+  const showWindow = (state: ViewState = dash.state()) => {
+    const next = windowView(state, dash.unseenCount(), accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
+    const json = JSON.stringify(next);
+    if (json === windowShown) return;
+    windowShown = json;
+    window.show(next);
   };
-  planFolders();
-  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration("talpyDen.extraConfigDirs") && planFolders()));
-  context.subscriptions.push(dash.onState(() => planFolders()));
   // each chat's tab: its conversation, a reply box, what it asks, its review (the side questions panel's pick
   // and whether it's open kept in the host's state)
-  const surfaces = new ChatSurfaces(context.extensionUri, host, dash);
+  const surfaces = new ChatSurfaces(context.extensionUri, host, window);
   const panes = new ChatPanes(host, backend, dash, surfaces, actions, terminals, editor);
   context.subscriptions.push(surfaces.sideBar()); // (Talpy Chat's view in the secondary side bar: talpyDen.chatPlace)
   view.panes = panes;
@@ -155,7 +163,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // Send Feedback to Claude, for a plan's file (the editor's, or the active one)
   const sendFeedback = (uri?: vscode.Uri) => {
     const target = uri instanceof vscode.Uri ? uri : vscode.window.activeTextEditor?.document.uri;
-    const file = target ? planFileOf(target, settings.extraConfigDirs(), projectPlans()) : null;
+    const file = target ? planFileOf(target, settings.extraConfigDirs(), window.planFiles) : null;
     if (!file) return void vscode.window.showInformationMessage("Talpy Den: open a plan's file first (✎ next to a plan).");
     const state = dash.state();
     const groups = state.status?.groups ?? [];
@@ -180,29 +188,18 @@ export function activate(context: vscode.ExtensionContext): void {
     notifier,
     dash,
     view,
-    statusBar,
+    viewHost,
+    window,
     registerPreview(),
-    vscode.window.registerWebviewViewProvider(ViewHost.viewId, view, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerWebviewViewProvider(ViewHost.viewId, viewHost, { webviewOptions: { retainContextWhenHidden: true } }),
     dash.onState((state) => {
-      statusBar.update(state, account.update(state));
-      const waiting = countStates(allGroups(state.status, state.hosts)).waiting;
-      view.setBadge(waiting, dash.unseenCount());
-      // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
-      if ((waiting > 0) !== needsYouShown) {
-        needsYouShown = waiting > 0;
-        void vscode.commands.executeCommand("setContext", "talpyDen.needsYou", needsYouShown);
-      }
-      // (Show Hidden … Again shows only when something of that kind is hidden here or on a host shown)
-      for (const kind of ["chats", "plans", "memories", "projects"] as HiddenKind[]) {
-        const n = hiddenCount(state.status, kind) + state.hosts.reduce((sum, h) => sum + hiddenCount(h.result, kind), 0);
-        if (n !== hiddenShown.get(kind)) void vscode.commands.executeCommand("setContext", `talpyDen.hidden.${kind}`, n > 0);
-        hiddenShown.set(kind, n);
-      }
+      accountShown = account.update(state);
+      showWindow(state);
     }),
-    dash.onUnseen(() => {
-      const state = dash.state();
-      view.setBadge(countStates(allGroups(state.status, state.hosts)).waiting, dash.unseenCount());
-    }),
+    dash.onUnseen(() => showWindow()),
+    dash.onProjectsRead(() => showWindow()),
+    host.settings.onDidChange(() => showWindow()),
+    host.onDidChangeWorkspaceFolders(() => showWindow()),
     review,
     vscode.commands.registerCommand("talpyDen.planComment.add", (reply: vscode.CommentReply) => review.add(reply)),
     vscode.commands.registerCommand("talpyDen.planComment.delete", (thread: vscode.CommentThread) => review.remove(thread)),
@@ -245,7 +242,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.forgetRecapHistory", () => dash.forgetRecapHistory()),
     vscode.commands.registerCommand("talpyDen.oldChats", () => dash.showOldChats()),
     vscode.commands.registerCommand("talpyDen.pickHosts", () => a.pickHosts()),
-    vscode.commands.registerCommand("talpyDen.openInEditor", () => view.openInEditor()),
+    vscode.commands.registerCommand("talpyDen.openInEditor", () => viewHost.openInEditor()),
     vscode.commands.registerCommand("talpyDen.newChat", () => a.newChat()),
     // (the empty Talpy Chat view's "New chat in <folder>": a folder this window has open, by its URI)
     vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown) => a.newChatHere(typeof uri === "string" ? uri : undefined)),
@@ -295,7 +292,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     panes,
   );
-  statusBar.update(dash.state(), account.update(dash.state()));
+  const first = dash.state();
+  accountShown = account.update(first);
+  showWindow(first);
   void dash.start();
 }
 

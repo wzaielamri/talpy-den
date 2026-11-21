@@ -47,10 +47,12 @@ package/                  the Plasma widget (what install.sh installs)
     └── pets/             Talpy's notification icons (made by tools/talpy_icons.mjs)
 gnome/                    the GNOME Shell extension: extension/ (GJS: indicator.js, logic.js, ui/, prefs.js), build.sh, tests/
 core/                     what runs Talpy Den, with no `vscode` import (TypeScript), so an app can run it too; the extension bundles it:
-│                         src/: host.ts (HostServices: what the host provides), ports.ts (terminals, editor, Talpy Chat's pages),
-│                         settings.ts, and the modules by area (dashboard, actions, accounts, notify, chatPanes, relay, dictation, …);
+│                         src/: host.ts (HostServices: what the host provides), ports.ts (terminals, editor, Talpy Chat's pages,
+│                         the dashboard's pages, the window's status bar, badge and context keys), settings.ts, and the modules by
+│                         area (dashboard, dashboardPages, windowView, actions, accounts, notify, chatPanes, relay, dictation, …);
 │                         src/agents/claudeCode/ (Claude Code's files, the backend, SSH), src/platform/linux/ (desktop),
-│                         src/shared/ (the model and types shared with the view); test/: its tests, with FakeHost (a host for tests)
+│                         src/shared/ (the model and types shared with the view); test/: its tests, with FakeHost (a host for
+│                         tests) and support/fakePorts.ts (its ports)
 vscode/                   the VS Code extension (TypeScript: src/ the host's side: VsCodeHost, the ports, the view; webview/ its view);
                           each build copies the backend, Talpy and the snippet into vscode/vendor/
 statusline-snippet.sh     the snippet install.sh adds to your status line

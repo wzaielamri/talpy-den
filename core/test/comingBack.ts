@@ -15,10 +15,10 @@ import type { Changes } from "../src/transitions";
 import { Dashboard } from "../src/dashboard";
 import type { HostServices } from "../src/host";
 import { Notifier } from "../src/notify";
-import type { EditorPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
 import type { Session, Status } from "../src/shared/types";
+import { FakeEditor } from "./support/fakePorts";
 
 const AWAY_MS = 10 * 60_000; // (longer than talpyDen.awayMinutes, 5 by default)
 
@@ -35,7 +35,7 @@ export function comingBack(host: HostServices, setFocused: (focused: boolean) =>
   const message = host.message;
   setFocused(false);
   const notifier = new Notifier(host, {} as Backend, () => undefined);
-  const editor = { claudePanelAvailable: async () => false, onDidChangeClaudePanel: () => ({ dispose() {} }), localPanelProfileKey: () => "" } as unknown as EditorPort;
+  const editor = new FakeEditor(); // (no Claude Code panel)
   const dash = new Dashboard(host, editor, {} as Backend, notifier);
   const order: string[] = [];
   let digest = "";

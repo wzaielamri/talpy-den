@@ -11,62 +11,14 @@ import type { Actions } from "../src/actions";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import { ChatPanes } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
-import { Emitter } from "../src/events";
-import type { ChatPage, EditorPort, PaneSurface, PaneSurfaces, TerminalPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf } from "../src/shared/model";
-import type { PaneHostMessage, PaneItem, PaneMessage } from "../src/shared/pane";
+import type { PaneItem } from "../src/shared/pane";
 import type { ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
+import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
-
-// A chat's surface: what it was posted, and a way to say what its page says (say) or to close it
-class FakeSurface implements PaneSurface {
-  posts: PaneHostMessage[] = [];
-  visible = true;
-  active = false;
-  disposed = false;
-  private received = new Emitter<PaneMessage>();
-  private changed = new Emitter<void>();
-  private gone = new Emitter<void>();
-  readonly onDidReceive = this.received.event;
-  readonly onDidChangeView = this.changed.event;
-  readonly onDidDispose = this.gone.event;
-
-  constructor(readonly key: string, public title: string, readonly page: ChatPage) {}
-
-  post(message: PaneHostMessage): void {
-    if (!this.disposed) this.posts.push(message);
-  }
-  reveal(): void {}
-  resourceUri(path: string): string {
-    return `page-resource:${path}`;
-  }
-  say(message: unknown): void {
-    this.received.fire(message as PaneMessage);
-  }
-  of<T extends PaneHostMessage["type"]>(type: T): Extract<PaneHostMessage, { type: T }>[] {
-    return this.posts.filter((m): m is Extract<PaneHostMessage, { type: T }> => m.type === type);
-  }
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.gone.fire(undefined);
-  }
-}
-
-class FakeSurfaces implements PaneSurfaces {
-  opened: FakeSurface[] = [];
-  open(key: string, title: string, page: ChatPage): PaneSurface {
-    const surface = new FakeSurface(key, title, page);
-    this.opened.push(surface);
-    return surface;
-  }
-  openLater(): boolean {
-    return false;
-  }
-}
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
@@ -83,8 +35,7 @@ const setup = (items: PaneItem[] = []) => {
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
   } as unknown as Dashboard;
   const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
-  const terminals = { find: async () => undefined } as unknown as TerminalPort;
-  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, terminals, {} as EditorPort);
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
   return { fake, surfaces, panes, state };
 };
 

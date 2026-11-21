@@ -48,11 +48,14 @@ export class PlanReview implements vscode.Disposable {
   private readonly controller: vscode.CommentController;
   private readonly threads = new Map<string, Set<vscode.CommentThread>>(); // plan file -> its comment threads
 
-  constructor(private readonly configDirs: () => string[], private readonly listed: () => ReadonlySet<string> = () => new Set()) {
+  // window: the plans in projects' own plans folders the view lists, as the window shows them (VsCodeWindow's
+  // planFiles; none: a test's)
+  constructor(private readonly configDirs: () => string[],
+              private readonly window: { readonly planFiles: ReadonlySet<string> } = { planFiles: new Set() }) {
     this.controller = vscode.comments.createCommentController(CONTROLLER_ID, "Feedback for Claude");
     this.controller.options = { prompt: "Comment for Claude…", placeHolder: "What Claude should change here" };
     this.controller.commentingRangeProvider = {
-      provideCommentingRanges: (doc) => (planFileOf(doc.uri, this.configDirs(), this.listed()) ? [new vscode.Range(0, 0, Math.max(0, doc.lineCount - 1), 0)] : []),
+      provideCommentingRanges: (doc) => (planFileOf(doc.uri, this.configDirs(), this.window.planFiles) ? [new vscode.Range(0, 0, Math.max(0, doc.lineCount - 1), 0)] : []),
     };
   }
 

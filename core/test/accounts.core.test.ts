@@ -11,21 +11,9 @@ import { Accounts, type AccountInfo } from "../src/accounts";
 import { AccountSwitch, type AccountsOpener } from "../src/accountSwitch";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
-import type { EditorPort, Place, TerminalHandle, TerminalPort } from "../src/ports";
 import type { Group, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
-
-// The terminals started, in order
-class FakeTerminals implements TerminalPort {
-  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string } }[] = [];
-  async find(): Promise<TerminalHandle | undefined> {
-    return undefined;
-  }
-  async run(key: string, name: string, command: string, place: Place, opts?: { private?: boolean; chatOn?: string }): Promise<TerminalHandle> {
-    this.runs.push({ key, name, command, place, opts });
-    return { show() {}, sendText() {} };
-  }
-}
+import { FakeEditor, FakeTerminals } from "./support/fakePorts";
 
 // This computer's one account, as accounts.py --list says it
 const main: AccountInfo = {
@@ -104,8 +92,9 @@ test("the account switch's Add Account… and Claude Accounts… open the accoun
   let groups = [account("work")];
   let hiddenGroups: Group[] = [];
   const dash = { state: () => ({ status: { groups, hiddenGroups } }) } as unknown as Dashboard;
-  let installed = true;
-  const editor = { claudeCodeInstalled: () => installed, localPanelProfileKey: () => ".claude-work" } as unknown as EditorPort;
+  const editor = new FakeEditor();
+  editor.answers.codeInstalled = true;
+  editor.answers.panelProfileKey = ".claude-work";
   fake.answer.message = (_text, actions) => actions[0];
   const sw = new AccountSwitch(fake, editor, dash, opener);
 
@@ -122,7 +111,7 @@ test("the account switch's Add Account… and Claude Accounts… open the accoun
     [["work", false], ["personal", false], ["", true], [addRow, false]]);
   assert.deepEqual(opened, ["add", "manage", "add"]);
 
-  installed = false;
+  editor.answers.codeInstalled = false;
   await sw.switch();
   assert.equal(fake.recorded.messages.at(-1)?.text, "The Claude Code extension isn't installed, so there's no VS Code Claude to switch.");
   assert.equal(opened.length, 3);
@@ -134,15 +123,15 @@ test("a panel switched to another account elsewhere offers to reload the window"
   const home = tempHome(t, [".claude-work", ".claude-personal"]);
   const fake = new FakeHost();
   fake.others.set("claudeCode.environmentVariables", panelOn(path.join(home, ".claude-work")));
-  let key = ".claude-work";
-  const editor = { localPanelProfileKey: () => key } as unknown as EditorPort;
+  const editor = new FakeEditor();
+  editor.answers.panelProfileKey = ".claude-work";
   const state = { demo: false, status: { groups: [account("work"), account("personal")] }, hosts: [] } as unknown as ViewState;
   const sw = new AccountSwitch(fake, editor, {} as Dashboard, {} as AccountsOpener);
   assert.equal(sw.update(state)?.name, "work");
   assert.equal(fake.recorded.messages.length, 0);
 
   fake.setOther("claudeCode.environmentVariables", panelOn(path.join(home, ".claude-personal")));
-  key = ".claude-personal";
+  editor.answers.panelProfileKey = ".claude-personal";
   fake.answer.message = () => "Reload Window";
   assert.equal(sw.update(state)?.name, "personal");
   await new Promise((r) => setImmediate(r));
@@ -160,7 +149,8 @@ test("making another account the default writes Claude Code's setting globally a
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const fake = new FakeHost();
   fake.others.set("claudeCode.environmentVariables", panelOn(path.join(home, ".claude-work")));
-  const editor = { localPanelProfileKey: () => ".claude-work" } as unknown as EditorPort;
+  const editor = new FakeEditor();
+  editor.answers.panelProfileKey = ".claude-work";
   const groups = [account("work"), account("personal")];
   const dash = { state: () => ({ status: { groups } }), refreshAll() {} } as unknown as Dashboard;
   fake.answer.message = (_text, actions) => (actions.includes("Make Default") ? "Make Default" : undefined);

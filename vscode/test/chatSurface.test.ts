@@ -10,8 +10,12 @@ import { host } from "./useHost";
 import { ChatPanes } from "../../core/src/chatPanes";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage } from "../../core/src/ports";
+import { settingsOf } from "../../core/src/settings";
+import { windowView } from "../../core/src/windowView";
 import { ChatSurfaces } from "../src/chatPane";
 import { VsCodeEditor } from "../src/vscodeEditor";
+import { ViewHost } from "../src/view";
+import { VsCodeWindow } from "../src/vscodeWindow";
 import { emptyHtml, emptyView, sideBarSupported, ViewSurface } from "../src/chatSurface";
 import { demoState } from "../../core/src/shared/demo";
 import { chatRefOf } from "../../core/src/shared/model";
@@ -118,7 +122,8 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }),
   };
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, dash as never);
+  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) }; // (its empty view: New chat… only)
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow);
   const panes = new ChatPanes(host, { pane: async () => ({ ok: true, message: "" }) } as never, dash as never, surfaces, {} as never,
                               { find: async () => undefined } as never, new VsCodeEditor(host));
   const side = surfaces.sideBar();
@@ -182,6 +187,38 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     setVersion("1.90.0");
     side.dispose();
     panes.dispose();
+  }
+});
+
+// The empty view offers what the window shows (the core's windowView: the folders this window has open, the
+// default account they start on), shown again when that changes, and not over a chat the view holds
+test("Talpy Chat's empty view offers what the window shows, again when that changes", () => {
+  const window = new VsCodeWindow(new ViewHost(vscode.Uri.file("/ext") as never));
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, window);
+  setVersion("1.110.0");
+  const side = surfaces.sideBar();
+  const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
+  const folders = [{ name: "talpy-den", path: "/home/me/repos/talpy-den", remote: false, uri: "file:///home/me/repos/talpy-den" }];
+  const state = demoState(NOW);
+  try {
+    const made = fakeView();
+    provider.resolveWebviewView(made.view);
+    assert.match(made.view.webview.html, /<a class="button" href="command:talpyDen.newChat">New chat…<\/a>/, "nothing shown yet: New chat… only");
+    window.show(windowView(state, 0, null, settingsOf(host), new Set(), folders));
+    assert.match(made.view.webview.html, /New chat in talpy-den/);
+    assert.doesNotMatch(made.view.webview.html, /default account/, "one account: not named");
+    state.status!.groups.push({ ...state.status!.groups[0], id: "work", title: "work · Team", defaultHere: true, sessions: [] });
+    window.show(windowView(state, 0, null, settingsOf(host), new Set(), folders));
+    assert.match(made.view.webview.html, /On work · Team, the default account\./);
+    // (a chat in the view: what the window shows next doesn't take its place)
+    const page: ChatPage = { tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "" }, fresh: false };
+    surfaces.open("|c1", "fix the tests", page);
+    window.show(windowView(state, 0, null, settingsOf(host), new Set(), []));
+    assert.match(made.view.webview.html, /chat\.js/);
+  } finally {
+    setVersion("1.90.0");
+    side.dispose();
+    window.dispose();
   }
 });
 
