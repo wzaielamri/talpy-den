@@ -129,7 +129,7 @@ class WorkerTests(unittest.TestCase):
         direct = subprocess.run([sys.executable, "-I", str(CODE / "talpy_den.py"), *CHECK], env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, check=True)
         w = self.worker()
-        self.assertEqual(w.ready, {"ready": True, "pid": w.proc.pid})
+        self.assertEqual(w.ready, {"ready": True, "pid": w.proc.pid, "compiled": w.ready.get("compiled")})
         answer = w.ask({"id": 1, "argv": CHECK, "env": self.env})
         self.assertEqual((answer["id"], answer["code"]), (1, 0), answer["stderr"])
         self.assertTrue(answer["stdout"].startswith("\n" + td.REMOTE_MARK + " "))
@@ -247,6 +247,47 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(status(w.ask({"id": 1, "argv": CHECK, "env": self.env})["stdout"])["ok"])
         w.close()
         self.assertEqual(sorted(p.name for p in code.iterdir() if not p.name.endswith(".py")), [])
+
+    def test_the_ready_line_says_whether_it_compiled_talpy_den(self):
+        # (3.8 and newer keep talpy_den's compiled code in the data folder: the first worker there compiles it, and
+        # the core replaces that one once, as compiling leaves it much bigger; 3.7 compiles every time, never said)
+        first = self.worker()
+        self.assertEqual(first.ready["compiled"], sys.version_info >= (3, 8))
+        first.close()
+        self.assertFalse(self.worker().ready["compiled"], "compiled already")
+        # (code changed since: compiled again)
+        code = self.code()
+        with open(str(code / "talpy_den.py"), "a") as f:
+            f.write("\n# changed\n")
+        self.assertEqual(self.worker(code).ready["compiled"], sys.version_info >= (3, 8))
+
+    def test_children_are_reaped_while_a_checks_thread_lingers(self):
+        # A check whose thread goes on after its answer (an engine that hangs, joined with a timeout) doesn't hold
+        # back the reaping of the children that ended: a zombie stays one request at most
+        code = self.code(stub="\n".join([
+            "import os, threading, time",
+            "def main(argv=None):",
+            "    if argv == ['linger']:",
+            "        threading.Thread(target=time.sleep, args=(30,), daemon=True).start()",
+            "        return",
+            "    if argv != ['fork']:",
+            "        return",
+            "    pid = os.fork()",
+            "    if not pid:",
+            "        os._exit(0)",
+            "    for _ in range(500):  # (till it has ended)",
+            "        with open('/proc/%d/stat' % pid) as f:",
+            "            if f.read().rsplit(')', 1)[1].split()[0] == 'Z':",
+            "                break",
+            "        time.sleep(0.01)",
+            "    print(pid)",
+        ]) + "\n")
+        w = self.worker(code)
+        self.assertEqual(w.ask({"id": 1, "argv": ["linger"], "env": self.env})["code"], 0)
+        forked = int(w.ask({"id": 2, "argv": ["fork"], "env": self.env})["stdout"])
+        for i in range(3, 6):
+            self.assertEqual(w.ask({"id": i, "argv": [], "env": self.env})["code"], 0)
+        self.assertFalse(os.path.exists("/proc/%d" % forked), "reaped, though the thread still runs")
 
     def test_forked_children_are_reaped(self):
         # A check's fork that has ended (in_background's) is waited for: no zombie stays behind the worker

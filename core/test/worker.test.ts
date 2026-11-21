@@ -48,11 +48,14 @@ def main(argv=None):
 
 interface Said { pid: number; via: string; argv: string[]; home: string }
 
-// A code folder of the test's own: the real worker.py and poll.py, the stand-in talpy_den.py
-function stubCode(): string {
+// A code folder of the test's own: the real worker.py and poll.py, the stand-in talpy_den.py, its compiled code in
+// the data folder already (unless compiled: false), as after a first check (a worker that compiles it is replaced
+// once, after its first answer)
+function stubCode(options: { compiled?: boolean } = {}): string {
   const dir = fs.mkdtempSync(path.join(testEnvironment().root, "code-"));
   for (const name of ["worker.py", "poll.py"]) fs.copyFileSync(path.join(CODE, name), path.join(dir, name));
   fs.writeFileSync(path.join(dir, "talpy_den.py"), STUB);
+  if (options.compiled !== false) spawnSync(PYTHON, ["-I", path.join(dir, "poll.py")], { env: process.env });
   return dir;
 }
 
@@ -74,10 +77,11 @@ function alive(pid: number): boolean {
 
 // Each test's pools and what they logged; disposed once it's done, and their Pythons gone
 const pools: WorkerPool[] = [];
-function pool(options: { maxRequests?: number } = {}): { pool: WorkerPool; log: string[] } {
+// (shareMs: 0 unless a test says otherwise: each check runs, as the tests count them)
+function pool(options: { maxRequests?: number; shareMs?: number; retireIdleMs?: number } = {}): { pool: WorkerPool; log: string[] } {
   testEnvironment();
   const log: string[] = [];
-  const made = new WorkerPool({ ...options, log: (m) => log.push(m) });
+  const made = new WorkerPool({ shareMs: 0, ...options, log: (m) => log.push(m) });
   pools.push(made);
   return { pool: made, log };
 }
@@ -223,24 +227,66 @@ test("a worker that can't be spawned fails its check and holds nothing", skip, a
   assert.equal(said(await workers.run(PYTHON, code, check(["hello"]))).via, "worker.py");
 });
 
-test("a worker for a Python no longer used ends once it's idle", skip, async () => {
-  const { pool: workers } = pool();
+// A code folder checked with another python (talpyDen.pythonPath changed, or two windows with different ones): the
+// first python's worker stays while it's used, and ends once it has gone unused for retireIdleMs (60 s), at the
+// other's next check
+test("a worker for a Python no longer used ends once it's been idle a while", skip, async () => {
+  const { pool: workers } = pool({ retireIdleMs: 800 });
   const code = stubCode();
-  // (the same Python at another path: talpyDen.pythonPath changed)
+  // (the same Python at another path)
   const other = path.join(fs.mkdtempSync(path.join(testEnvironment().root, "other-")), "python3");
   fs.symlinkSync(spawnSync(PYTHON, ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim(), other);
-  const old = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
-  const busy = workers.run(PYTHON, code, check(["sleep", "0.5"]));
-  const now = said(await workers.run(other, code, check(["hello"]))).pid;
-  assert.notEqual(now, old);
-  assert.ok(alive(old), "busy: its check goes on");
-  assert.equal(said(await busy).pid, old);
-  assert.ok(await until(() => !alive(old), 5000), "then it ends");
-  assert.deepEqual(helpers(), [now]);
-  // back to the first: the other one, idle, ends at once
-  const again = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
-  assert.ok(await until(() => !alive(now), 5000));
-  assert.deepEqual(helpers(), [again]);
+  // two windows, each with its own: neither retires the other's
+  const pids = { one: new Set<number>(), two: new Set<number>() };
+  for (let i = 0; i < 3; i++) {
+    pids.one.add(said(await workers.run(PYTHON, code, check(["hello"]))).pid);
+    pids.two.add(said(await workers.run(other, code, check(["hello"]))).pid);
+  }
+  assert.deepEqual([pids.one.size, pids.two.size], [1, 1], "each kept its worker");
+  const [one] = pids.one;
+  const [two] = pids.two;
+  assert.notEqual(one, two);
+  assert.deepEqual(helpers().sort(), [one, two].sort());
+  // the first stops being used: its worker ends at the other's next check once it's been idle long enough
+  await sleep(300);
+  said(await workers.run(other, code, check(["hello"])));
+  assert.ok(alive(one), "not idle long enough yet");
+  await sleep(700);
+  said(await workers.run(other, code, check(["hello"])));
+  assert.ok(await until(() => !alive(one), 5000), "then it ends");
+  assert.deepEqual(helpers(), [two]);
+});
+
+// Each window checks the same thing on the shared worker every few seconds: an identical check (the same request,
+// the same environment) that has just been answered is answered the same for a second, without running again
+test("an identical check just answered is answered the same for a second", skip, async () => {
+  const { pool: workers } = pool({ shareMs: 1000 });
+  const code = stubCode();
+  const notes = path.join(code, "notes");
+  const ran = () => fs.readFileSync(notes, "utf8").split("\n").filter(Boolean).length;
+  const same = check(["note", notes]);
+  const first = await workers.run(PYTHON, code, same);
+  const second = await workers.run(PYTHON, code, { ...same, env: { ...same.env } });
+  assert.equal(second.stdout, first.stdout, "the same answer");
+  assert.equal(ran(), 1, "run once");
+  await workers.run(PYTHON, code, { ...same, env: { ...same.env, TALPY_PROBE: "another window" } });
+  assert.equal(ran(), 2, "another environment: run");
+  await sleep(1100);
+  await workers.run(PYTHON, code, same);
+  assert.equal(ran(), 3, "a second on: run again");
+});
+
+// A worker that had to compile talpy_den.py as it started (its compiled code missing or stale in the data folder)
+// is much bigger than one that didn't (58 MB against 21): it's replaced once, after its first answer
+test("a worker that compiled talpy_den is replaced once, after its first answer", skip, async () => {
+  const { pool: workers, log } = pool();
+  const code = stubCode({ compiled: false });
+  const pids: number[] = [];
+  for (let i = 0; i < 4; i++) pids.push(said(await workers.run(PYTHON, code, check(["hello", String(i)]))).pid);
+  assert.notEqual(pids[1], pids[0], "replaced after its first answer");
+  assert.deepEqual(pids.slice(1), [pids[1], pids[1], pids[1]], "once");
+  assert.equal(count(log, /restarted \(once, after it compiled talpy_den\.py\)/), 1, log.join("\n"));
+  assert.ok(await until(() => !alive(pids[0]), 5000), "the first one ended");
 });
 
 test("dispose leaves no Python behind", skip, async () => {

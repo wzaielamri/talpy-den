@@ -25,6 +25,8 @@ const CRASHES = 3; // a pair's workers stopping this many times within CRASH_WIN
 const CRASH_WINDOW_MS = 60000;
 const FALLBACK_MS = 10 * 60000; // ...have its checks start a Python each for this long
 const PIPE_GRACE_MS = 1000; // its answer, read after it exited
+const SHARE_MS = 1000; // an identical check just answered (another window's, the same request and environment): its answer, this long
+const RETIRE_IDLE_MS = 60000; // a code folder's worker of another python, unused this long: it ends
 
 const stopped = (): RunResult => ({ code: null, stdout: "", stderr: STOPPED });
 
@@ -42,6 +44,7 @@ export class PythonWorker implements Disposable {
   private spawnError?: NodeJS.ErrnoException;
   private killer?: NodeJS.Timeout;
   private drained?: NodeJS.Timeout;
+  compiled = false; // (its ready line: it compiled talpy_den.py as it started, worker.py's COMPILED)
 
   constructor(python: string, codeDir: string, private readonly log: (m: string) => void, env: Readonly<NodeJS.ProcessEnv> = process.env) {
     this.child = spawn(python, ["-I", path.join(codeDir, "worker.py")], { env: helperEnv(env), stdio: ["pipe", "pipe", "pipe"] });
@@ -117,7 +120,10 @@ export class PythonWorker implements Disposable {
       } catch {
         continue; // (only worker.py writes here: not a line of it)
       }
-      if (m?.ready === true) this.log(`The Python worker started (pid ${this.child.pid})`);
+      if (m?.ready === true) {
+        this.compiled = m.compiled === true;
+        this.log(`The Python worker started (pid ${this.child.pid})`);
+      }
       else if (this.current && m?.id === this.current.id)
         this.settle({
           code: typeof m.code === "number" ? m.code : null,
@@ -181,24 +187,34 @@ interface Pair {
   stops: number[]; // when its workers stopped on their own or timed out (the last minute's)
   fallbackUntil: number; // till then, a Python per check
   why?: string; // why its next worker is a restart
-  retired: boolean; // its code folder's checks run with another python since: its worker ends once idle
+  retired: boolean; // its code folder's checks run with another python, and it went unused: its worker ends once idle
+  usedAt: number; // its last check's time
+  recycled: boolean; // a worker of its that compiled talpy_den was replaced (once)
 }
 
 // One worker per (python, code folder), started at its first check; checks in the order they came, one at a
-// time. Identical checks in flight share one answer. A check that times out ends its worker; one that stops
-// mid-check fails that check ("the Python worker stopped"); either way the next check starts a new one. Three
-// such stops within a minute: that pair's checks each start a Python of their own (poll.py, as before the
-// worker) for 10 minutes. After maxRequests checks a worker is replaced. A code folder checked with another
-// python (talpyDen.pythonPath changed): the old python's worker ends once it has nothing left to do.
+// time. Identical checks (the same request in the same environment: several windows check the same thing) share
+// one answer while it's in flight, and for shareMs (1 s) once it came, when it's a check's own answer. A check that
+// times out ends its worker; one that stops mid-check fails that check ("the Python worker stopped"); either way
+// the next check starts a new one. Three such stops within a minute: that pair's checks each start a Python of
+// their own (poll.py, as before the worker) for 10 minutes. After maxRequests checks a worker is replaced, and a
+// worker that compiled talpy_den.py as it started is replaced once, after its first answer (it's much bigger).
+// A code folder checked with another python (talpyDen.pythonPath changed, or two windows with different ones):
+// the other python's worker ends once it has gone unused for retireIdleMs (60 s) and has nothing left to do.
 export class WorkerPool implements Disposable {
   private readonly pairs = new Map<string, Pair>();
   private readonly inFlight = new Map<string, Promise<RunResult>>();
+  private readonly answered = new Map<string, { result: RunResult; until: number }>(); // (shared for shareMs)
   private readonly maxRequests: number;
+  private readonly shareMs: number;
+  private readonly retireIdleMs: number;
   private readonly log: (m: string) => void;
   private disposed = false;
 
-  constructor(options: { maxRequests?: number; log?: (m: string) => void } = {}) {
+  constructor(options: { maxRequests?: number; shareMs?: number; retireIdleMs?: number; log?: (m: string) => void } = {}) {
     this.maxRequests = options.maxRequests ?? MAX_REQUESTS;
+    this.shareMs = options.shareMs ?? SHARE_MS;
+    this.retireIdleMs = options.retireIdleMs ?? RETIRE_IDLE_MS;
     this.log = options.log ?? (() => undefined);
   }
 
@@ -209,18 +225,33 @@ export class WorkerPool implements Disposable {
     const key = JSON.stringify([python, codeDir, run.argv, run.env]);
     const shared = this.inFlight.get(key);
     if (shared) return shared;
+    const now = Date.now();
+    const kept = this.answered.get(key);
+    if (kept && now < kept.until) return Promise.resolve(kept.result);
+    this.answered.delete(key);
     const pairKey = JSON.stringify([python, codeDir]);
     let pair = this.pairs.get(pairKey);
-    if (!pair) this.pairs.set(pairKey, (pair = { python, codeDir, env: run.env, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0, retired: false }));
+    if (!pair) {
+      pair = { python, codeDir, env: run.env, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0, retired: false, usedAt: now, recycled: false };
+      this.pairs.set(pairKey, pair);
+    }
     pair.retired = false;
+    pair.usedAt = now;
     for (const other of this.pairs.values()) {
-      if (other === pair || other.codeDir !== codeDir) continue;
+      if (other === pair || other.codeDir !== codeDir || now - other.usedAt < this.retireIdleMs) continue;
       other.retired = true;
       this.prune(other);
     }
     const answer = new Promise<RunResult>((resolve) => pair.queue.push({ run, resolve }));
     this.inFlight.set(key, answer);
-    void answer.then(() => this.inFlight.delete(key));
+    void answer.then((result) => {
+      this.inFlight.delete(key);
+      // (a check's own answer, its code what talpy_den.py exited with: kept a moment for the same check)
+      if (this.shareMs > 0 && result.code !== null && !result.timedOut && !result.spawnError && !this.disposed) {
+        for (const [k, v] of this.answered) if (Date.now() >= v.until) this.answered.delete(k);
+        this.answered.set(key, { result, until: Date.now() + this.shareMs });
+      }
+    });
     this.next(pair);
     return answer;
   }
@@ -249,6 +280,13 @@ export class WorkerPool implements Disposable {
       void worker.run(job.run).then((result) => {
         pair.busy = false;
         if (!worker.alive) this.stopped(pair, worker, result.timedOut ? "a check took too long" : "it stopped");
+        else if (worker.compiled && !pair.recycled && pair.worker === worker) {
+          // (compiling talpy_den.py left it much bigger: the next check starts one that finds it compiled)
+          pair.recycled = true;
+          worker.dispose();
+          pair.worker = undefined;
+          pair.why = "once, after it compiled talpy_den.py";
+        }
         job.resolve(result);
         this.next(pair);
       });
@@ -302,6 +340,7 @@ export class WorkerPool implements Disposable {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.answered.clear();
     for (const pair of this.pairs.values()) {
       for (const job of pair.queue.splice(0)) job.resolve(stopped());
       pair.worker?.dispose();
