@@ -48,6 +48,16 @@ For VS Code, [Talpy Den for VS Code](vscode.md) is an extension of its own, inst
 
 A hook that is already on is only brought up to date. `--yes` answers yes to every question, the hooks included.
 
+### Talpy Den's core, for VS Code (optional)
+
+Each VS Code window runs Talpy Den's core itself: its checks, Talpy Chat's logic, its notifications. `./install.sh --core` installs that core once, as a background process all your windows share (a systemd user service), and installs nothing else:
+
+```bash
+./install.sh --core
+```
+
+It needs Node 18 or newer (`node` on PATH) and builds the core from the repository's `core/` folder (running `npm ci` there first when it has no `node_modules`). It copies the core to `~/.local/share/talpy-den/core` and its two systemd user units to `~/.config/systemd/user` (`talpy-den-core.socket` and `talpy-den-core.service`, with your `node` and that folder filled in), then turns the socket on. The core starts when a VS Code window first connects to it, on `$XDG_RUNTIME_DIR/talpy-den/core.sock`, a socket only you can reach. Reload each VS Code window that's open: Talpy Den's log (**Talpy Den: Show Log**) then says *Connected to Talpy Den's core*. Nothing you see changes, in the windows or in what they do. A window connects only to a core of the same build as its extension, so install the core from the same checkout as the extension's `.vsix` (or the same release); with a core of another build, or none, each window runs the core itself, as before. A step that fails says which one, and a core installed before stays as it was. VS Code never needs it: without it, every window works on its own, as it always has.
+
 <details>
 <summary><b>No status line yet?</b></summary>
 
@@ -95,6 +105,8 @@ If the panel keeps showing the old version, restart Plasma's shell: `systemctl -
 
 The VS Code extension from the Marketplace updates by itself. One installed from a `.vsix` doesn't: install the `.vsix` of a newer [release](https://github.com/wzaielamri/talpy-den/releases/latest) the same way (`code --install-extension talpy-den-<version>.vsix`).
 
+When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.sh` upgrades it too, and restarts it: the VS Code windows connected to it connect again by themselves (a window whose extension is of another build runs the core itself from then on, until you update it too and reload it). `./install.sh --core` upgrades only the core. A plain `./install.sh` never installs the core when it isn't there.
+
 ## Uninstalling
 
 1. Right-click the widget → **Remove Talpy Den** (for each one you added).
@@ -104,7 +116,9 @@ The VS Code extension from the Marketplace updates by itself. One installed from
    ./install.sh --uninstall
    ```
 
-   This removes the Plasma widget and its window rule and, unless the GNOME or VS Code extension still uses them, takes the snippet out of your status-line scripts (it shows the change and keeps a backup) and the two hooks out of your `settings.json`.
+   This removes the Plasma widget and its window rule, Talpy Den's core if it's installed, and, unless the GNOME or VS Code extension still uses them, takes the snippet out of your status-line scripts (it shows the change and keeps a backup) and the two hooks out of your `settings.json`.
+
+   To remove only the core, run `./install.sh --uninstall --core`: it stops the service and removes its units and `~/.local/share/talpy-den/core`. The VS Code windows that used it run the core themselves from then on, at once.
 3. Optionally delete Talpy Den's cache, `rm -rf ~/.cache/talpy-den`, and its data, `rm -rf ~/.local/share/talpy-den`: the hooks' scripts and, if you set dictation up, its speech engine and models (about 600 MB, more with each bigger model). Keep both while the GNOME or VS Code extension still uses them.
 
 Apart from what you change through it (the chats and plans you share, the chats, plans and memories you delete, the plans you move into a project's folder (with, if you leave it checked, that folder named in the project's `.claude/settings.local.json`), the accounts you add, permissions you allow or revoke, the files a chat's review undoes or commits, and the permission and live hooks you turn on), Talpy Den never changes Claude Code's own files, so nothing else is left behind. Accounts you added stay (they're Claude's folders now), and so do their `~/.local/bin/claude-NAME` commands: remove those on the Accounts page first if you like. Shared chats stay shared: use **Keep only on …** first if you want them back as normal chats (see [Sharing chats](sharing.md)).

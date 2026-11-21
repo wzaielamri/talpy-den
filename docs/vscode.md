@@ -124,6 +124,8 @@ npm run package                     # builds talpy-den-<version>.vsix
 code --install-extension talpy-den-*.vsix
 ```
 
+**Talpy Den's core, once for all windows (optional).** Each VS Code window runs Talpy Den's core itself: its checks, Talpy Chat's logic, its notifications. From a clone of the repository, `./install.sh --core` installs that core as a background process instead, a systemd user service its socket starts (it needs Node 18 or newer); then reload the windows that are open. A window looks for the core's socket as it starts: there, it connects to it, else it runs the core itself, as before: none installed, not running, of another build than the extension (install both from one checkout or release), or `TALPY_DEN_CORE=off` in VS Code's environment. Nothing you see changes either way. If the core stops or restarts, the windows connect again; when it's gone (or lost twice within a minute), each window runs its own from then on. **Talpy Den: Show Log** says which it is (*Connected to Talpy Den's core*, or *Runs Talpy Den's core in this window:* and why). `./install.sh --uninstall --core` removes it. [Installing](install.md#talpy-dens-core-for-vs-code-optional) has the details, and [Privacy](privacy.md) what goes between the windows and the core.
+
 ## Settings
 
 The gear at the end of the view's title bar opens VS Code's Settings editor at these, in categories under *Talpy Den*, the same and in the same order as Talpy Den's settings on Plasma and GNOME.
@@ -234,7 +236,7 @@ All in the Command Palette under **Talpy Den:**; the view's title bar and **⋯*
 
 ## Privacy
 
-Nothing leaves your computer except the `ssh` connections to the hosts you pick. There is no telemetry, and the view loads nothing from the internet. Talpy Den calls no Anthropic API itself; when an account's plan usage is more than 5 minutes old while one of its chats works (in Claude's own VS Code panel, which runs no status line), it asks Claude Code for it, at most every 5 minutes per account (`talpyDen.usageRefreshMinutes`; `0` turns it off): `claude -p /usage` on that account, hooks off and no chat saved, which fetches it from Anthropic the way `/usage` does (no tokens). Nothing about your chats is sent.
+Nothing leaves your computer except the `ssh` connections to the hosts you pick. There is no telemetry, and the view loads nothing from the internet. With Talpy Den's core installed (`./install.sh --core`), the windows and the core talk over a Unix socket only you can reach (`$XDG_RUNTIME_DIR/talpy-den/core.sock`, in a folder of mode 0700), never a network port; what crosses it is what a window and its own core hand each other ([Privacy](privacy.md) lists it), and the core's journal gets lifecycle lines only (that it started, windows coming and going, a refusal and why, its Python worker starting, an error by its kind). Talpy Den calls no Anthropic API itself; when an account's plan usage is more than 5 minutes old while one of its chats works (in Claude's own VS Code panel, which runs no status line), it asks Claude Code for it, at most every 5 minutes per account (`talpyDen.usageRefreshMinutes`; `0` turns it off): `claude -p /usage` on that account, hooks off and no chat saved, which fetches it from Anthropic the way `/usage` does (no tokens). Nothing about your chats is sent.
 
 Talpy Chat's side questions are kept in `~/.cache/talpy-den/side-questions` (only your user can read them), a chat's in a file of its own, an SSH host's or a container's chat's on this computer too: each question, its answer or why none came, when, and the model that answered. A side question goes to Claude with the chat, from the chat's account by the `claude` command where the chat runs, as the chat's own messages do; the copy of the chat that answers it isn't saved, and nothing is added to the chat. One asked from a message on (*Ask from here*, *Explain this*) writes that part of the chat beside its transcript, readable only by you and skipped by Talpy Den, for the moment Claude takes to read it, then deletes it.
 
@@ -248,7 +250,7 @@ What it reads, all of it written by Claude Code itself: its list of running chat
 
 ## Good to know
 
-- Every VS Code window runs its own copy; only the window you used last shows notifications and plays sounds. "Away" means no VS Code window was in use, so switching between windows isn't an absence.
+- Every VS Code window runs its own copy of Talpy Den's core, unless the core runs once for all of them (`./install.sh --core`, see [Install](#install)); either way, only the window you used last shows notifications and plays sounds. "Away" means no VS Code window was in use, so switching between windows isn't an absence.
 - Talpy Den on Plasma and GNOME uses this extension through its `vscode://wzaielamri.talpy-den/…` links: a chat's changes open in its changes view (without it, one diff per file), a chat in one of VS Code's terminals brings up that terminal, and Plasma's plans and subagent runs open in Talpy Den's tab for Markdown (**Open plans and runs in: VS Code**).
 - With Talpy Den on Plasma or GNOME running too, both notify: turn notifications off in one of them.
 - On KDE Plasma, a chat running in a terminal outside VS Code (or in another VS Code window) is brought to the front the way Talpy Den on Plasma does it (Konsole tab, window); on GNOME too, while Talpy Den's GNOME Shell extension runs (GNOME 43, 44, 49 and 50; log out and in after installing it). Elsewhere, and on GNOME without it, the view says where the chat runs. On GNOME, sounds use GNOME's sound theme.
@@ -270,6 +272,8 @@ npm test               # unit tests (vscode/test and core/test), and the backend
 npm run watch          # rebuild on change; F5 in VS Code starts a test window
 node esbuild.mjs --harness   # dev pages: look at the view with demo data in a browser
 ```
+
+The tests also run a window against the real core as a process (`test/coreClient.test.ts`), and `test/parity.test.ts` runs one scenario twice, in the window and connected to the core, and checks a user would see the same; `TALPY_DEN_CORE=off` in VS Code's environment keeps its windows (the F5 test window too) from using an installed core. The [development notes](development.md) say how to run the core by hand.
 
 `vendor/` is what the extension takes from the rest of the repository: its Python backend (`package/contents/code`), Talpy (the pet's drawing, moods and actions, `package/contents/ui/talpy`), `codeview.mjs` and the status-line snippet. Every build copies them there from the rest of the repository (`node esbuild.mjs --vendor` only copies), so change them where they are: `vendor/` isn't committed.
 

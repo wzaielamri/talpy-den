@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### New
+
+- **Talpy Den's core, once for all your windows (optional).** Each window
+  runs Talpy Den's core itself: its checks, its Python, Talpy Chat's logic,
+  its notifications. From a clone of the repository, `./install.sh --core`
+  (Node 18 or newer) installs that core as a background process instead, a
+  systemd user service its socket starts, which every window connects to as
+  it starts, each with a session of its own. Nothing you see changes: a
+  test runs one scenario both ways (the view, a chat's tab, Find Chat, New
+  Chat, a setting, Refresh, demo mode) and compares what a user would see.
+  With no core (none installed, not running, of another build, unreachable
+  within 3 s, or `TALPY_DEN_CORE=off`), a window runs its own, as before;
+  **Talpy Den: Show Log** says which, and why. If the core restarts, the
+  windows connect again (the chat tabs it opened close, the view gets
+  everything again); if it's gone, each runs its own from then on. The
+  windows and the core talk over a Unix socket only you can reach, never a
+  network port, and the service's journal gets lifecycle lines only.
+
 ### Better
 
 - **The tasks and the subagents open on their own in Talpy Chat.** The line

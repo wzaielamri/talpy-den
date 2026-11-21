@@ -30,7 +30,19 @@ The core (in `core/`, a package of its own; it needs no VS Code and no `vscode/v
 ```bash
 cd core && npm ci                               # once
 npm run check && npm test                       # type check (it fails on any vscode or electron import), the core's tests
+npm run build                                   # dist/talpy-den-core.js (the core as a process) and dist/code/ (its Python backend)
 ```
+
+**The core as a background process.** `./install.sh --core` builds it (Node 18 or newer; `npm ci` first when `core/` has no `node_modules`) and installs it as a systemd user service that its socket starts: `dist/` goes to `~/.local/share/talpy-den/core` (`$XDG_DATA_HOME`), and the two units of `core/systemd/` to `~/.config/systemd/user` (`$XDG_CONFIG_HOME`), with node's path and that folder filled in; then it enables `talpy-den-core.socket`. The socket unit listens on `$XDG_RUNTIME_DIR/talpy-den/core.sock` (the folder 0700, the socket 0600), and the first window that connects starts `talpy-den-core.service`, one core for every window, with a session of its own for each (`core/src/service/`). A plain `./install.sh` upgrades the core when it's installed (and restarts it: connected windows connect again), and `./install.sh --uninstall --core` removes only the core (`--uninstall` removes it too). VS Code looks for the socket as a window starts: there, the window uses that core (`vscode/src/coreClient.ts`), else it runs the core itself, as it always did; the Talpy Den log says which (*Connected to Talpy Den's core (build …)*, or *Runs Talpy Den's core in this window:* and why). A window connects only to a core of its own build (`<version>+<hash>` of `core/src`, the backend and the shared `.mjs`: `core/build/buildId.mjs`); a core of another build refuses it, and the window runs its own. So install the core and the `.vsix` from one checkout: after a `git pull`, `./install.sh` upgrades the core and `npm run package` in `vscode/` makes the matching `.vsix`.
+
+To run the core by hand instead (the service stopped first: `systemctl --user stop talpy-den-core.socket talpy-den-core.service`), give it its socket as systemd would; it refuses a folder that isn't yours and private, and its journal's lines go to the terminal (the service's: `journalctl --user -u talpy-den-core.service`):
+
+```bash
+mkdir -p -m 700 "$XDG_RUNTIME_DIR/talpy-den"
+systemd-socket-activate -l "$XDG_RUNTIME_DIR/talpy-den/core.sock" node core/dist/talpy-den-core.js
+```
+
+`TALPY_DEN_CORE=off` in VS Code's environment (`TALPY_DEN_CORE=off code`) makes its windows run the core themselves without looking for the socket. The core's tests run it as a process under `core/test/support/activate.py`, a stand-in for systemd's socket activation (`core/test/service.test.ts`); VS Code's connect a window to it (`vscode/test/coreClient.test.ts`), and `vscode/test/parity.test.ts` runs one scenario twice, in the window and connected, and compares what a user would see. They never reach your systemd, your runtime folder or your `~/.claude*`: each has a runtime folder of its own and a made-up home (`tools/bench/fake_chats.py`), with a `claude` that fails and stand-ins for `gdbus` and `ssh` first on PATH.
 
 ```
 package/                  the Plasma widget (what install.sh installs)
@@ -51,11 +63,16 @@ core/                     what runs Talpy Den, with no `vscode` import (TypeScri
 │                         the dashboard's pages, the window's status bar, badge and context keys), session.ts (a window's session:
 │                         startSession builds the rest for one window, every command a SessionCall), settings.ts, and the modules
 │                         by area (dashboard, dashboardPages, windowView, actions, accounts, notify, chatPanes, relay, dictation, …);
-│                         src/agents/claudeCode/ (Claude Code's files, the backend, SSH), src/platform/linux/ (desktop),
-│                         src/shared/ (the model and types shared with the view); test/: its tests, with FakeHost (a host for
-│                         tests), support/fakePorts.ts (its ports) and support/modes.ts (a session's test worlds, in a made-up home)
-vscode/                   the VS Code extension (TypeScript: src/ the host's side: VsCodeHost, the ports, the view, and extension.ts,
-                          which starts the window's session and registers the commands; webview/ its view);
+│                         src/agents/claudeCode/ (Claude Code's files, the backend and its Python worker, SSH), src/platform/linux/
+│                         (desktop, the core's socket folder), src/shared/ (the model and types shared with the view); the core as a
+│                         process: src/service/ (main.ts under systemd's socket, core.ts a session per window), src/protocol/ (the
+│                         connection: frames, requests, events, the hello), src/remote/ (a window's host, ports and session across
+│                         it, both ends); systemd/ (its user units); test/: its tests, with FakeHost (a host for tests),
+│                         support/fakePorts.ts (its ports), support/modes.ts (a session's test worlds, in a made-up home: in-process
+│                         and connected) and support/activate.py (systemd's socket activation, for the tests)
+vscode/                   the VS Code extension (TypeScript: src/ the host's side: VsCodeHost, the ports, the view, coreClient.ts (the
+                          window's session: the core's when its socket is there, else its own), and extension.ts, which starts it
+                          and registers the commands; webview/ its view);
                           each build copies the backend, Talpy and the snippet into vscode/vendor/
 statusline-snippet.sh     the snippet install.sh adds to your status line
 tests/                    unit tests: they build Claude Code's files in temporary folders
