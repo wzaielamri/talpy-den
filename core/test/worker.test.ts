@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { Backend, type RunResult } from "../src/agents/claudeCode/backend";
-import { WorkerPool, type WorkerRun } from "../src/agents/claudeCode/worker";
+import { pythonOn, WorkerPool, type WorkerRun } from "../src/agents/claudeCode/worker";
 import { helpers, sleep, testEnvironment, until } from "./support/modes";
 import { repoPath } from "./support/repo";
 
@@ -226,9 +226,9 @@ test("a worker that can't be spawned fails its check and holds nothing", skip, a
 test("a worker for a Python no longer used ends once it's idle", skip, async () => {
   const { pool: workers } = pool();
   const code = stubCode();
-  // (the same Python by another name: talpyDen.pythonPath changed)
-  const other = spawnSync(PYTHON, ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
-  assert.notEqual(other, PYTHON);
+  // (the same Python at another path: talpyDen.pythonPath changed)
+  const other = path.join(fs.mkdtempSync(path.join(testEnvironment().root, "other-")), "python3");
+  fs.symlinkSync(spawnSync(PYTHON, ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim(), other);
   const old = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
   const busy = workers.run(PYTHON, code, check(["sleep", "0.5"]));
   const now = said(await workers.run(other, code, check(["hello"]))).pid;
@@ -263,4 +263,21 @@ test("dispose leaves no Python behind", skip, async () => {
   // and none started after
   assert.deepEqual(await workers.run(PYTHON, code, check(["hello"])), STOPPED);
   assert.deepEqual(helpers(true), []);
+});
+
+// A python named, not a path (talpyDen.pythonPath's default "python3"), is the one the check's PATH finds: the
+// window's, never the core's
+test("a python by name is found on the check's own PATH", () => {
+  const root = fs.mkdtempSync(path.join(testEnvironment().root, "path-"));
+  const [a, b, plain] = ["a", "b", "plain"].map((d) => path.join(root, d));
+  for (const dir of [a, b, plain]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(a, "python9"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(b, "python9"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(plain, "python9"), "not a program\n", { mode: 0o644 });
+  assert.equal(pythonOn("python9", { PATH: [plain, b, a].join(path.delimiter) }), path.join(b, "python9"), "the first executable one");
+  assert.equal(pythonOn("python9", { PATH: ["relative", a].join(path.delimiter) }), path.join(a, "python9"), "(a relative entry skipped)");
+  assert.equal(pythonOn("python9", { PATH: plain }), "python9", "none: the name, as spawn would fail on it");
+  assert.equal(pythonOn("python9", {}), "python9");
+  assert.equal(pythonOn("/opt/py/bin/python3", { PATH: a }), "/opt/py/bin/python3", "a path as it is");
+  assert.equal(pythonOn("venv/bin/python", { PATH: a }), "venv/bin/python");
 });

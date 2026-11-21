@@ -10,6 +10,7 @@
 // only that a worker started, restarted or fell back.
 
 import { spawn, type ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Disposable } from "../../events";
 import { helperEnv, KILL_GRACE_MS, runProcess, type RunResult } from "./backend";
@@ -27,9 +28,9 @@ const PIPE_GRACE_MS = 1000; // its answer, read after it exited
 
 const stopped = (): RunResult => ({ code: null, stdout: "", stderr: STOPPED });
 
-// One `python -I <codeDir>/worker.py`, started at once, in this process's environment (helperEnv: without VS
-// Code's own variables); each check runs in its own env. One check at a time (the pool queues them): a check
-// asked of a busy or ended worker gets "stopped".
+// One `python -I <codeDir>/worker.py`, started at once, in env (its first check's: the window's, so poll.py's cache
+// is where that window's own Python would keep it; helperEnv: without VS Code's own variables); each check runs in
+// its own env. One check at a time (the pool queues them): a check asked of a busy or ended worker gets "stopped".
 export class PythonWorker implements Disposable {
   private readonly child: ChildProcess;
   private current?: { id: number; resolve: (r: RunResult) => void; timer?: NodeJS.Timeout };
@@ -42,8 +43,8 @@ export class PythonWorker implements Disposable {
   private killer?: NodeJS.Timeout;
   private drained?: NodeJS.Timeout;
 
-  constructor(python: string, codeDir: string, private readonly log: (m: string) => void) {
-    this.child = spawn(python, ["-I", path.join(codeDir, "worker.py")], { env: helperEnv(process.env), stdio: ["pipe", "pipe", "pipe"] });
+  constructor(python: string, codeDir: string, private readonly log: (m: string) => void, env: Readonly<NodeJS.ProcessEnv> = process.env) {
+    this.child = spawn(python, ["-I", path.join(codeDir, "worker.py")], { env: helperEnv(env), stdio: ["pipe", "pipe", "pipe"] });
     this.child.stdout!.setEncoding("utf8").on("data", (d: string) => this.read(d));
     this.child.stdout!.on("close", () => ((this.outClosed = true), this.gone()));
     this.child.stderr!.resume(); // (drained, never read)
@@ -148,10 +149,31 @@ export class PythonWorker implements Disposable {
 
 interface Job { run: WorkerRun; resolve: (r: RunResult) => void }
 
+// python as the run's PATH finds it (a name: its first executable file there; a path, absolute or not, as it is;
+// none found: the name, whose spawn then fails as runProcess's would), so a worker is the window's python, keyed
+// by where it is, never the core's own PATH's
+export function pythonOn(python: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  if (!python || python.includes("/")) return python;
+  for (const dir of (env.PATH ?? "").split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue; // (a relative entry: relative to what? never the core's own folder)
+    const file = path.join(dir, python);
+    try {
+      if (fs.statSync(file).isFile()) {
+        fs.accessSync(file, fs.constants.X_OK);
+        return file;
+      }
+    } catch {
+      // (not there, or not executable: the next)
+    }
+  }
+  return python;
+}
+
 // A (python, code folder)'s worker and its checks
 interface Pair {
-  python: string;
+  python: string; // (where the first check's PATH found it: pythonOn)
   codeDir: string;
+  env: NodeJS.ProcessEnv; // its workers start in this: its first check's
   worker?: PythonWorker;
   served: number; // checks its worker was given
   queue: Job[];
@@ -180,15 +202,16 @@ export class WorkerPool implements Disposable {
     this.log = options.log ?? (() => undefined);
   }
 
-  run(python: string, codeDir: string, r: WorkerRun): Promise<RunResult> {
+  run(name: string, codeDir: string, r: WorkerRun): Promise<RunResult> {
     if (this.disposed) return Promise.resolve(stopped());
     const run: WorkerRun = { argv: [...r.argv], env: helperEnv(r.env), timeoutMs: r.timeoutMs };
+    const python = pythonOn(name, run.env);
     const key = JSON.stringify([python, codeDir, run.argv, run.env]);
     const shared = this.inFlight.get(key);
     if (shared) return shared;
     const pairKey = JSON.stringify([python, codeDir]);
     let pair = this.pairs.get(pairKey);
-    if (!pair) this.pairs.set(pairKey, (pair = { python, codeDir, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0, retired: false }));
+    if (!pair) this.pairs.set(pairKey, (pair = { python, codeDir, env: run.env, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0, retired: false }));
     pair.retired = false;
     for (const other of this.pairs.values()) {
       if (other === pair || other.codeDir !== codeDir) continue;
@@ -253,7 +276,7 @@ export class WorkerPool implements Disposable {
     if (!pair.worker) {
       if (pair.why) this.log(`The Python worker restarted (${pair.why})`);
       pair.why = undefined;
-      pair.worker = new PythonWorker(pair.python, pair.codeDir, this.log);
+      pair.worker = new PythonWorker(pair.python, pair.codeDir, this.log, pair.env);
       pair.served = 0;
     }
     return pair.worker;

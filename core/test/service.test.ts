@@ -416,8 +416,33 @@ test("a session's checks run with its window's environment", skip, async (t) => 
   try {
     assert.ok(await until(() => runs().some((r) => r.endsWith("|-I -c"))), "the session checked Python");
     assert.equal(runs().find((r) => r.endsWith("|-I -c")), "window|-I -c", "the session's Python check saw the window's environment");
-    // (and every helper of its; the Python worker alone starts in the core's, each check it runs in the window's)
-    assert.deepEqual(runs().filter((r) => !r.startsWith("window|") && !r.endsWith("/worker.py")), []);
+    // (and every helper of its, the Python worker too: it starts in its first check's)
+    assert.deepEqual(runs().filter((r) => !r.startsWith("window|")), []);
+  } finally {
+    w.close();
+  }
+});
+
+// talpyDen.pythonPath as a name ("python3", its default) is found on the window's PATH, as every other helper's
+// is, also for the Python worker: not on the core's (systemd's) PATH
+test("the Python worker is the python3 the window's PATH finds", skip, async (t) => {
+  const real = spawnSync("sh", ["-c", "command -v python3"], { encoding: "utf8" }).stdout.trim();
+  const probeLog = path.join(environment.root, "path-probe.log");
+  const dir = path.join(environment.root, "window-bin");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "python3"), `#!/bin/sh\nprintf '%s|%s\\n' "$TALPY_PROBE" "$*" >> '${probeLog}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const core = await activator(t);
+  const w = await windowOn(core.socket, (fake, fakes) => {
+    withPage(fake, fakes);
+    fake.environment.variables.TALPY_PROBE = "window";
+    fake.environment.variables.PATH = [dir, fake.environment.variables.PATH ?? ""].join(path.delimiter);
+  });
+  const runs = () => (fs.existsSync(probeLog) ? fs.readFileSync(probeLog, "utf8").split("\n").filter(Boolean) : []);
+  try {
+    assert.ok(await chatsListed(w), "the session checked the chats");
+    assert.ok(runs().some((r) => r.startsWith("window|-I ") && r.endsWith("/worker.py")), `the worker is the window's python3:\n${runs().join("\n")}`);
+    const pid = core.core()!;
+    assert.ok(childrenOf(pid).some((c) => c.cmd.includes("worker.py")), "and it runs");
   } finally {
     w.close();
   }
