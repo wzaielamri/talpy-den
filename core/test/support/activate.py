@@ -12,11 +12,13 @@ through the user's systemd. Run as
 - While no child runs, a pending connection starts one: the command, with
   the listening socket on fd 3, LISTEN_FDS=1 and LISTEN_PID=<its pid>. It
   prints "started <pid>". The child accepts the connections itself; when it
-  exits ("exited <code>", or "exited signal <n>"), the next connection starts
-  another. One that failed (a code other than 0, a signal) has the
-  connections still waiting closed, as systemd's start limit would close the
-  socket, only sooner: a core that can't start isn't started again and
-  again for one connection.
+  exits ("exited <code>", or "exited signal <n>"), a connection still
+  waiting (one that came while it crashed) or the next one starts another.
+- systemd's start limit (StartLimitBurst=5 in StartLimitIntervalSec=10s, its
+  defaults): after 5 children failed (a code other than 0, a signal) within
+  10 s, a connection isn't served but accepted and closed ("start limit
+  hit"), until the oldest of them is 10 s old. So a core that can't start
+  isn't started again and again for one connection.
 - SIGTERM or SIGINT: the child gets SIGTERM (SIGKILL 5 s on), the socket
   file is removed, exit 0.
 
@@ -34,6 +36,8 @@ import time
 
 IN_USE = 98
 KILL_GRACE = 5.0
+START_LIMIT_BURST = 5
+START_LIMIT_INTERVAL = 10.0
 
 
 class Stop(Exception):
@@ -190,10 +194,17 @@ def main(argv):
     listener, inode = listen(path, mode)
     say("listening")
     child = None
+    failed = []  # (when children failed, the last START_LIMIT_INTERVAL's)
     try:
         while True:
             if child is None:
                 select.select([listener], [], [])
+                now = time.monotonic()
+                failed = [at for at in failed if now - at < START_LIMIT_INTERVAL]
+                if len(failed) >= START_LIMIT_BURST:
+                    say("start limit hit")
+                    drop_waiting(listener)
+                    continue
                 # (no signal between the fork and knowing the child's pid)
                 signal.pthread_sigmask(signal.SIG_BLOCK, signals)
                 try:
@@ -207,7 +218,7 @@ def main(argv):
                 code = exit_code(status)
                 say("exited %s" % code)
                 if code != "0":
-                    drop_waiting(listener)
+                    failed.append(time.monotonic())
     except Stop:
         pass
     signal.pthread_sigmask(signal.SIG_BLOCK, signals)

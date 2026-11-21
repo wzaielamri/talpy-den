@@ -17,24 +17,41 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-lock-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 // A gdbus whose GetActive answers active (locked), and whose monitor prints what gdbus monitor prints, then each
-// line written to signals (it ends with its parent)
-function fakeGdbus(): { bin: string; signals: string; asked: string } {
+// line written to signals (it ends with its parent). Without a screen locker (missing): GetActive fails as gdbus
+// does when nothing owns the name, and the monitor says so and waits
+function fakeGdbus(missing = false): { bin: string; signals: string; asked: string } {
   const bin = fs.mkdtempSync(path.join(root, "bin-"));
   const signals = path.join(bin, "signals");
   const asked = path.join(bin, "asked");
   fs.writeFileSync(signals, "");
+  const owner = missing ? "The name org.freedesktop.ScreenSaver does not have an owner" : "The name org.freedesktop.ScreenSaver is owned by :1.42";
   fs.writeFileSync(path.join(bin, "gdbus"), [
     "#!/bin/sh",
     `printf '%s\\n' "$*" >> '${asked}'`,
     'case "$1" in',
-    '  call) echo "(true,)" ;;',
+    missing
+      ? "  call) echo 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable' >&2; exit 1 ;;"
+      : '  call) echo "(true,)" ;;',
     "  monitor) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
-    "           echo 'The name org.freedesktop.ScreenSaver is owned by :1.42'",
+    `           echo '${owner}'`,
     `           exec tail --pid="$PPID" -n +1 -f '${signals}' ;;`,
     "  *) exit 1 ;;",
     "esac",
   ].join("\n") + "\n", { mode: 0o755 });
   return { bin, signals, asked };
+}
+
+// The fake gdbus's monitor this process runs (the tail that follows signals)
+function monitorOf(signals: string): number | undefined {
+  return fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).map(Number).find((pid) => {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]) === process.pid
+        && fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(signals);
+    } catch {
+      return false;
+    }
+  });
 }
 
 const activeChanged = (active: boolean) => `/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (${active},)\n`;
@@ -96,6 +113,43 @@ test("no gdbus: never locked, said once", linuxOnly, async () => {
     assert.match(logs[0], /gdbus/);
     assert.equal(watch.locked, false);
     assert.deepEqual(told, []);
+  } finally {
+    watch.dispose();
+  }
+});
+
+test("the name missing: never locked, said once", linuxOnly, async () => {
+  const { bin } = fakeGdbus(true);
+  const logs: string[] = [];
+  const told: boolean[] = [];
+  const watch = watchWith(`${bin}:${process.env.PATH}`, (m) => void logs.push(m));
+  watch.onDidChange((locked) => void told.push(locked));
+  try {
+    assert.ok(await until(() => logs.length > 0, 10000), "said");
+    await sleep(300);
+    assert.deepEqual(logs, ["The screen's lock isn't followed (org.freedesktop.ScreenSaver didn't answer): the pages move as if it weren't locked"]);
+    assert.equal(watch.locked, false);
+    assert.deepEqual(told, []);
+  } finally {
+    watch.dispose();
+  }
+});
+
+// The monitor gone (the session bus restarted, gdbus killed): what it would have told can't come, so the pages
+// aren't left hidden
+test("the monitor ended: unlocked from then on, said once", linuxOnly, async () => {
+  const { bin, signals } = fakeGdbus();
+  const logs: string[] = [];
+  const told: boolean[] = [];
+  const watch = watchWith(`${bin}:${process.env.PATH}`, (m) => void logs.push(m));
+  watch.onDidChange((locked) => void told.push(locked));
+  try {
+    assert.ok(await until(() => watch.locked && monitorOf(signals) !== undefined, 10000), "locked, and followed");
+    process.kill(monitorOf(signals)!, "SIGTERM");
+    assert.ok(await until(() => !watch.locked, 10000), "unlocked");
+    await sleep(300);
+    assert.deepEqual(told, [true, false]);
+    assert.deepEqual(logs, ["The screen's lock isn't followed (gdbus monitor ended): the pages move as if it weren't locked"]);
   } finally {
     watch.dispose();
   }

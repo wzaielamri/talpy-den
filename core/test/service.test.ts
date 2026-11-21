@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { test, type TestContext } from "node:test";
+import { stopService } from "../src/service/core";
 import { Connection } from "../src/protocol/connection";
 import { clientHello, type Welcome } from "../src/protocol/hello";
 import { BUILD } from "../src/protocol/version";
@@ -121,12 +122,12 @@ interface Activator {
   ended: Promise<number | null>; // activate.py's exit code
 }
 
-// activate.py on <runtime>/talpy-den/core.sock, starting the bundled core; listening once this resolves. Stopped
-// when the test is done (SIGTERM, which ends its core; SIGKILL if it's still there 10 s on)
-async function activator(t: TestContext, options: { runtime?: string; mode?: string; env?: NodeJS.ProcessEnv } = {}): Promise<Activator> {
+// activate.py on <runtime>/talpy-den/core.sock (or socket), starting the bundled core; listening once this
+// resolves. Stopped when the test is done (SIGTERM, which ends its core; SIGKILL if it's still there 10 s on)
+async function activator(t: TestContext, options: { runtime?: string; socket?: string; mode?: string; env?: NodeJS.ProcessEnv } = {}): Promise<Activator> {
   const runtime = options.runtime ?? newRuntime();
-  const folder = path.join(runtime, "talpy-den");
-  const socket = path.join(folder, "core.sock");
+  const socket = options.socket ?? path.join(runtime, "talpy-den", "core.sock");
+  const folder = path.dirname(socket);
   const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, ...(options.mode ? ["--mode", options.mode] : []), "--", process.execPath, CORE],
     { env: options.env ?? coreEnv(runtime), stdio: ["ignore", "pipe", "pipe"] });
   const out: string[] = [];
@@ -283,29 +284,40 @@ test("without socket activation the core exits 64 and says how to start it", ski
   }
 });
 
-test("XDG_RUNTIME_DIR unset: the core exits 1 and says why", skip, async (t) => {
-  const runtime = newRuntime();
-  const core = await activator(t, { runtime, env: coreEnv(undefined) });
+// A core that refuses to start, started for one connection: as under systemd, it's started again for the
+// connection still waiting until the start limit (5 failures in 10 s), each time refusing with line; then the
+// connection is closed
+async function refusedEachTime(core: Activator, line: string): Promise<void> {
   const s = await connected(core.socket);
   try {
-    assert.ok(await until(() => core.out.includes("exited 1"), 20000), core.out.join("\n"));
-    assert.deepEqual(core.journal, ["talpy-den-core: no XDG_RUNTIME_DIR (unset, or not an absolute path), so the core doesn't start"]);
+    assert.ok(await until(() => core.out.includes("start limit hit"), 30000), core.out.join("\n"));
+    assert.deepEqual(core.out.filter((l) => l.startsWith("exited")), Array(5).fill("exited 1"));
+    assert.deepEqual(core.journal, Array(5).fill(line));
+    assert.ok(await until(() => s.destroyed, 5000), "the connection closed");
   } finally {
     s.destroy();
   }
+}
+
+test("XDG_RUNTIME_DIR unset: the core exits 1 and says why", skip, async (t) => {
+  const core = await activator(t, { env: coreEnv(undefined) });
+  await refusedEachTime(core, "talpy-den-core: no XDG_RUNTIME_DIR (unset, or not an absolute path), so the core doesn't start");
 });
 
 test("a socket folder others can read: the core refuses to start", skip, async (t) => {
   const core = await activator(t, { mode: "0755" });
-  const s = await connected(core.socket);
-  try {
-    assert.ok(await until(() => core.out.includes("exited 1"), 20000), core.out.join("\n"));
-    assert.deepEqual(core.journal, [`talpy-den-core: ${core.folder} has mode 0755; it must be a folder of yours with no group or other bits (0700), `
-      + "so the core doesn't start (its mode is left as it is)"]);
-    assert.equal(fs.statSync(core.folder).mode & 0o777, 0o755, "the folder's mode is unchanged");
-  } finally {
-    s.destroy();
-  }
+  await refusedEachTime(core, `talpy-den-core: ${core.folder} has mode 0755; it must be a folder of yours with no group or other bits (0700), `
+    + "so the core doesn't start (its mode is left as it is)");
+  assert.equal(fs.statSync(core.folder).mode & 0o777, 0o755, "the folder's mode is unchanged");
+});
+
+// (a hand-run systemd-socket-activate on another path, or an abstract one: any local user could reach it)
+test("a socket at another path: the core refuses to start", skip, async (t) => {
+  const runtime = newRuntime();
+  fs.mkdirSync(path.join(runtime, "talpy-den"), { mode: 0o700 }); // (the right folder there, private)
+  const core = await activator(t, { runtime, socket: path.join(runtime, "elsewhere", "core.sock") });
+  await refusedEachTime(core, `talpy-den-core: systemd's socket (fd 3) isn't the Unix socket at ${path.join(runtime, "talpy-den", "core.sock")}, `
+    + "so the core doesn't start");
 });
 
 test("two windows get two sessions; one closing leaves the other", skip, async (t) => {
@@ -353,7 +365,8 @@ test("a window that says nothing for 5 s is closed", skip, async (t) => {
 });
 
 test("with no window connected, no Python runs", skip, async (t) => {
-  const core = await activator(t);
+  const runtime = newRuntime();
+  const core = await activator(t, { runtime, env: { ...coreEnv(runtime), TALPY_DEN_CORE_IDLE_GRACE_MS: "300" } });
   const raw = await connected(core.socket); // (the core starts; nothing said yet)
   try {
     assert.ok(await until(() => core.core() !== undefined), "the core started");
@@ -364,7 +377,7 @@ test("with no window connected, no Python runs", skip, async (t) => {
     assert.ok(await chatsListed(w), "a window's session checks the chats");
     assert.ok(childrenOf(pid).some((c) => c.cmd.includes("worker.py")), "in the Python worker");
     w.close();
-    assert.ok(await until(() => childrenOf(pid).length === 0, 15000), `left: ${JSON.stringify(childrenOf(pid))}`);
+    assert.ok(await until(() => childrenOf(pid).length === 0, 15000), `left after the grace: ${JSON.stringify(childrenOf(pid))}`);
     assert.equal(core.core(), pid, "the core runs on");
   } finally {
     raw.destroy();
@@ -473,4 +486,60 @@ test("a window request that rejects with nothing awaiting it doesn't end the cor
   }
   assert.ok(!core.journal.join("\n").includes("secret"), "the error's message isn't in the journal");
   privateJournal(core.journal);
+});
+
+// A window that reloads (VS Code's Reload Window, the one after an account switch) comes back within the grace
+// (30 s): the Python worker and the lock's gdbus are still there
+test("a window that comes back within the grace gets the same Python worker", skip, async (t) => {
+  const core = await activator(t);
+  const before = await windowOn(core.socket, withPage);
+  assert.ok(await chatsListed(before), "its session checked the chats");
+  const pid = core.core()!;
+  const worker = childrenOf(pid).find((c) => c.cmd.includes("worker.py"));
+  assert.ok(worker, "in the Python worker");
+  before.close();
+  assert.ok(await until(() => core.journal.includes("Window #1 left: 0 open")), core.journal.join("\n"));
+  await sleep(500);
+  const after = await windowOn(core.socket, withPage);
+  try {
+    assert.ok(await chatsListed(after), "its session checked the chats");
+    assert.deepEqual(childrenOf(pid).filter((c) => c.cmd.includes("worker.py")).map((c) => c.pid), [worker.pid], "the same worker");
+  } finally {
+    after.close();
+  }
+});
+
+// A window that connects while the core is crashing waits in the socket's queue (systemd's, the activator's
+// here), and the next core, started for it, serves it
+test("a connection queued while the core crashes is served by the next core", skip, async (t) => {
+  const core = await activator(t);
+  const first = await windowOn(core.socket);
+  const pid = core.core()!;
+  process.kill(pid, "SIGSTOP"); // (it accepts nothing more: the next connection waits in the queue)
+  const queued = windowOn(core.socket, withPage);
+  await sleep(300);
+  core.kill("SIGKILL");
+  const w = await queued;
+  try {
+    assert.ok(await until(() => first.conn.closed), "the first window's connection closed with its core");
+    assert.notEqual(core.core(), pid, "another core");
+    assert.ok(await chatsListed(w), "it has a session");
+    assert.deepEqual(core.out.filter((l) => l.startsWith("exited")), ["exited signal 9"]);
+  } finally {
+    w.close();
+  }
+});
+
+// The stop on SIGTERM goes on past a part that throws as it stops: the exit code stays the stop's
+test("a stop goes on past a part that throws, noting only its kind", () => {
+  const log: string[] = [];
+  let closed = 0;
+  stopService({ close: () => closed++ }, { dispose: () => { throw new TypeError("at /home/someone/secret"); } }, (m) => void log.push(m));
+  assert.equal(closed, 1);
+  assert.deepEqual(log, ["Stopping: the core didn't stop cleanly (TypeError)"]);
+  log.length = 0;
+  let disposed = 0;
+  stopService({ close: () => { throw new Error("not running"); } }, { dispose: () => void disposed++ }, (m) => void log.push(m));
+  assert.equal(disposed, 1, "the core stops after the socket throws");
+  assert.deepEqual(log, ["Stopping: the socket didn't stop cleanly (Error)"]);
 });

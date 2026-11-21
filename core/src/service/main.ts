@@ -4,10 +4,13 @@
 //
 // - Never without systemd's socket (exit 64, saying how to start it by hand), nor where the socket's folder isn't
 //   private ($XDG_RUNTIME_DIR unset or relative, or it or its talpy-den folder open to others: exit 1, naming the
-//   folder and its mode, which it never changes), nor on a socket that isn't a Unix one (no TCP: exit 1).
+//   folder and its mode, which it never changes), nor on any socket but the Unix one bound at
+//   $XDG_RUNTIME_DIR/talpy-den/core.sock (one elsewhere, an abstract one or a TCP one: exit 1), which only this user
+//   can reach.
 // - It never binds or removes the socket's path: systemd owns it, so two cores can't race for it, and systemd
 //   replaces one a crashed process left.
-// - SIGTERM or SIGINT: it stops accepting, disposes the sessions, the pool and the lock watch, and exits 0.
+// - SIGTERM or SIGINT: it stops accepting, disposes the sessions, the pool and the lock watch, and exits 0 (a part
+//   that throws as it stops is noted by its kind: core.ts stopService).
 // - A request to a window that fails with nothing waiting for its answer (a message shown and forgotten, its window
 //   gone or its handler failed) is noted, and the core goes on: under Node's default it would end the core for
 //   every window. An exception nothing caught (a bug) still ends it (exit 1: systemd starts it again).
@@ -19,9 +22,9 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import { coreFolderPrivate, coreSocketPath, privateDir } from "../platform/linux/runtime";
+import { coreFolderPrivate, coreSocketPath, privateDir, socketBoundAt } from "../platform/linux/runtime";
 import { BUILD } from "../protocol/version";
-import { CoreService, kindOf } from "./core";
+import { CoreService, kindOf, stopService } from "./core";
 
 export const HOW_TO_START = "talpy-den-core runs under systemd socket activation (talpy-den-core.socket); to run it by hand: "
   + "systemd-socket-activate -l $XDG_RUNTIME_DIR/talpy-den/core.sock node talpy-den-core.js";
@@ -56,6 +59,10 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
       + "other bits (0700), so the core doesn't start (its mode is left as it is)");
     return Promise.resolve(1);
   }
+  if (!socketBoundAt(3, socket)) {
+    log(`talpy-den-core: systemd's socket (fd 3) isn't the Unix socket at ${socket}, so the core doesn't start`);
+    return Promise.resolve(1);
+  }
   // (systemd's variables are this process's: its helpers don't get them)
   delete env.LISTEN_FDS;
   delete env.LISTEN_PID;
@@ -72,29 +79,23 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
     log([typeof first === "string" ? first : `(${kindOf(first)})`, ...rest.map((r) => `(${kindOf(r)})`)].join(" "));
   console.error = console.warn = console.log = console.info = console.debug = toJournal;
 
-  const core = new CoreService({ codeDir: path.join(__dirname, "code"), build: BUILD, log });
+  // (TALPY_DEN_CORE_IDLE_GRACE_MS: the tests' shorter grace; core.ts IDLE_GRACE_MS otherwise)
+  const grace = Number(env.TALPY_DEN_CORE_IDLE_GRACE_MS || NaN);
+  const core = new CoreService({ codeDir: path.join(__dirname, "code"), build: BUILD, log, idleGraceMs: Number.isInteger(grace) && grace >= 0 ? grace : undefined });
   const server = net.createServer((s) => core.accept(s));
   return new Promise<number>((resolve) => {
     let done = false;
     const stop = (code: number) => {
       if (done) return;
       done = true;
-      server.close();
-      core.dispose();
+      stopService(server, core, log);
       resolve(code);
     };
     server.on("error", (err: NodeJS.ErrnoException) => {
       log(`talpy-den-core: can't listen on systemd's socket (${err.code ?? kindOf(err)})`);
       stop(1);
     });
-    server.listen({ fd: 3 }, () => {
-      // (a Unix socket's address, taken from fd 3, is null: a TCP one's is its port)
-      if (server.address() !== null && typeof server.address() !== "string") {
-        log("talpy-den-core: systemd's socket isn't a Unix socket, so the core doesn't start");
-        return stop(1);
-      }
-      log(`Talpy Den's core started (build ${BUILD}, pid ${process.pid})`);
-    });
+    server.listen({ fd: 3 }, () => log(`Talpy Den's core started (build ${BUILD}, pid ${process.pid})`));
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
       process.once(signal, () => {
         const open = core.sessions;

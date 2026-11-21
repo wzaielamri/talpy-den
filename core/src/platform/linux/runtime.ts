@@ -29,3 +29,23 @@ export function coreFolderPrivate(env: NodeJS.ProcessEnv): boolean {
   const socket = coreSocketPath(env);
   return socket !== null && privateDir(path.dirname(path.dirname(socket))) && privateDir(path.dirname(socket));
 }
+
+// /proc/net/unix's line for a socket: its inode, and the path it's bound to (none: not bound; "@…": an abstract one)
+const UNIX_LINE = /^\s*[0-9A-Fa-f]+:(?:\s+\S+){5}\s+(\d+)(?: (.*))?$/;
+
+// Whether fd is the Unix socket bound at socketPath: the inode /proc/self/fd/<fd> names, listed in /proc/net/unix
+// with that path. False for a socket bound elsewhere or abstract (any local user could connect to one), a TCP
+// one, anything else, or no /proc
+export function socketBoundAt(fd: number, socketPath: string): boolean {
+  try {
+    const inode = /^socket:\[(\d+)\]$/.exec(fs.readlinkSync(`/proc/self/fd/${fd}`))?.[1];
+    if (!inode) return false;
+    for (const line of fs.readFileSync("/proc/net/unix", "utf8").split("\n").slice(1)) {
+      const entry = UNIX_LINE.exec(line);
+      if (entry?.[1] === inode) return entry[2] === socketPath;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
