@@ -145,6 +145,35 @@ test("a line that isn't JSON closes the connection", async () => {
   assert.ok(!coreLog.some((l) => l.includes("chat says")), coreLog.join("\n"));
 });
 
+// A line that comes a byte at a time is kept in one buffer that grows as it fills (doubling), not one per piece:
+// each piece's own Buffer, kept, cost ~500 bytes for each byte
+test("a line that comes a byte at a time is kept in one buffer", () => {
+  const got: Frame[] = [];
+  const reader = new FrameReader((f) => got.push(f), () => undefined);
+  const line = Buffer.from(frame({ t: "ev", m: "x", p: "y".repeat(100_000) }));
+  for (let i = 0; i < line.length - 1; i++) reader.push(Buffer.from([line[i]]));
+  const kept = reader as unknown as { pieces?: Buffer[]; buf?: Buffer };
+  assert.equal(kept.pieces === undefined, true, "no list of pieces");
+  assert.ok(kept.buf instanceof Buffer && kept.buf.length >= line.length - 1 && kept.buf.length <= 2 * line.length, `one buffer (${kept.buf?.length})`);
+  reader.push(Buffer.from("\n{\"t\":\"ev\",\"m\":\"z\"}"));
+  assert.deepEqual(got.map((f) => (f.t === "ev" ? [f.m, typeof f.p === "string" ? f.p.length : -1] : f.t)), [["x", 100_000]]);
+  reader.push(Buffer.from("\n"));
+  assert.deepEqual(got.map((f) => (f.t === "ev" ? f.m : f.t)), ["x", "z"], "and the next line after it, whole");
+  assert.ok(kept.buf!.length < line.length, "a big line's buffer isn't kept once it's read");
+});
+
+// The hello, welcome or refusal that came before anyone listened is held for the first listener: a few, never more
+test("more handshake frames than a few before anyone listens close the connection", { timeout: 5000 }, async () => {
+  const { core, toCore } = tappedPair();
+  const reason = closing(core);
+  const hello = frame({ t: "refused", reason: "x" });
+  for (let i = 0; i < 4; i++) toCore.write(hello);
+  await turns();
+  assert.equal(core.closed, false, "four are held");
+  toCore.write(hello);
+  assert.equal(await reason, "more than 4 handshake frames before anyone read them");
+});
+
 test("requests both ways get their own replies, out of order", async () => {
   const { win, core, byWindow, byCore } = tappedPair();
   const answers = new Map<string, (v: unknown) => void>();
@@ -493,8 +522,7 @@ test("hello: another build → refused, naming both builds", async () => {
   const heard = coreHello(core, "core-build", 5000);
   const answered = clientHello(win, HELLO, "window-build", 5000);
   const refusal = "refused: another build (the core's core-build, the client's window-build)";
-  await assert.rejects(answered, { message: refusal });
-  await assert.rejects(heard, { message: refusal });
+  await Promise.all([assert.rejects(answered, { message: refusal }), assert.rejects(heard, { message: refusal })]);
   assert.ok(win.closed && core.closed);
 });
 

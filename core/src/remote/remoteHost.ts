@@ -62,6 +62,7 @@ export class SharedState {
 }
 
 const OTHER_KEYS: ReadonlySet<string> = new Set(OTHER_SETTINGS);
+const NONE = Symbol("none"); // (a key SharedState doesn't have)
 
 // A record from the other end, as a map (a key such as "__proto__" stays a key)
 const mapOf = <V>(record: Record<string, V> | undefined) => new Map<string, V>(Object.entries(record ?? {}));
@@ -262,9 +263,10 @@ export class RemoteHost implements HostServices, Disposable {
       return value === undefined ? fallback : (value as T);
     },
     updateOther: async (section, key, value) => {
-      const after = await call(this.conn, "host.settings.updateOther", { section, key, value });
       const full = `${section}.${key}`;
-      if (OTHER_KEYS.has(full)) setOrDelete(this.others, full, after?.value);
+      const known = this.known(full); // (one outside OTHER_SETTINGS is written, but never read back here: said once)
+      const after = await call(this.conn, "host.settings.updateOther", { section, key, value });
+      if (known) setOrDelete(this.others, full, after?.value);
     },
     watchOther: (keys) => {
       for (const key of keys) this.known(key);
@@ -328,10 +330,17 @@ export class RemoteHost implements HostServices, Disposable {
 
   readonly state = {
     get: <T>(key: string, fallback: T): T => this.shared.get(key, fallback),
-    // (read at once, as VS Code's Memento has it; kept by the window that wrote it)
+    // (read at once, as VS Code's Memento has it; kept by the window that wrote it. One the window refused, or that
+    // never reached it: the value before it again, unless another write changed it meanwhile)
     update: async (key: string, value: unknown): Promise<void> => {
+      const before = this.shared.get<unknown>(key, NONE);
       this.shared.set(key, value);
-      await call(this.conn, "host.state.update", { key, value });
+      try {
+        await call(this.conn, "host.state.update", { key, value });
+      } catch (err) {
+        if (this.shared.get<unknown>(key, NONE) === (value === undefined ? NONE : value)) this.shared.set(key, before === NONE ? undefined : before);
+        throw err;
+      }
     },
     keys: (): readonly string[] => this.shared.keys(),
   };

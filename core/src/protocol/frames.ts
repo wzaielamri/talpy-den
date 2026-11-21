@@ -27,12 +27,16 @@ export function shown(value: unknown, max = 60): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
+const KEEP_MAX = 64 * 1024; // (a line's buffer bigger than this is let go once the line is read)
+
 // Reads the frames out of the bytes as they come, in chunks cut anywhere (in a line, in a character). Each line is
 // decoded once whole: a "\n" byte is never part of another character in UTF-8. onError gets why the bytes can't be
 // frames (a line over max bytes, found before its end comes; a line that isn't a JSON object; an unknown t; a
 // frame without what its t needs), never what the line holds, and nothing is read after it.
 export class FrameReader {
-  private pieces: Buffer[] = []; // (of the line not ended yet)
+  // The line not ended yet: its first size bytes, in one buffer that doubles as it fills (a Buffer kept per piece
+  // cost ~500 bytes for each byte of a line that came a byte at a time); one past KEEP_MAX isn't kept once read
+  private buf = Buffer.alloc(0);
   private size = 0;
   private failed = false;
 
@@ -49,18 +53,30 @@ export class FrameReader {
       const piece = chunk.subarray(start, end < 0 ? chunk.length : end);
       if (this.size + piece.length > this.max) return this.fail(overLimit(this.max));
       if (end < 0) {
-        if (piece.length) {
-          this.pieces.push(piece);
-          this.size += piece.length;
-        }
+        if (piece.length) this.keep(piece);
         return;
       }
-      const line = this.size ? Buffer.concat([...this.pieces, piece], this.size + piece.length) : piece;
-      this.pieces = [];
+      let line = piece;
+      if (this.size) {
+        this.keep(piece);
+        line = this.buf.subarray(0, this.size);
+      }
       this.size = 0;
       start = end + 1;
-      this.line(line);
+      this.line(line); // (decoded before anything is kept again: line may be a view of buf)
+      if (this.buf.length > KEEP_MAX) this.buf = Buffer.alloc(0);
     }
+  }
+
+  private keep(piece: Buffer): void {
+    const need = this.size + piece.length;
+    if (need > this.buf.length) {
+      const grown = Buffer.allocUnsafe(Math.min(this.max, Math.max(need, 2 * this.buf.length, 256)));
+      this.buf.copy(grown, 0, 0, this.size);
+      this.buf = grown;
+    }
+    piece.copy(this.buf, this.size);
+    this.size = need;
   }
 
   private line(bytes: Buffer): void {
@@ -88,7 +104,7 @@ export class FrameReader {
 
   private fail(why: string): void {
     this.failed = true;
-    this.pieces = [];
+    this.buf = Buffer.alloc(0);
     this.size = 0;
     this.onError(why);
   }

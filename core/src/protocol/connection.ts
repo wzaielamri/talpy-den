@@ -20,6 +20,7 @@ export const OTHER_END_CLOSED = "the other end closed"; // (its stream ended: th
 export const CLOSING = "closing";
 
 type Handshake = Hello | Welcome | Refused;
+const HELD_MAX = 4; // handshake frames held before anyone listens (a window says one hello): past it, the connection closes
 type Handler = (params: unknown) => unknown;
 interface Listener { call: (params: unknown) => void }
 interface Pending { method: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> }
@@ -32,8 +33,8 @@ function encode(f: Frame): Buffer | string {
   } catch {
     return "not JSON"; // (a cycle, a BigInt, a toJSON that throws)
   }
-  const bytes = Buffer.from(line, "utf8");
-  return bytes.length - 1 > MAX_FRAME ? overLimit(MAX_FRAME) : bytes;
+  // (measured before it's copied: one over the limit is never made into bytes)
+  return Buffer.byteLength(line, "utf8") - 1 > MAX_FRAME ? overLimit(MAX_FRAME) : Buffer.from(line, "utf8");
 }
 
 // What a handler threw, as its reply carries it
@@ -51,7 +52,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 //   (READS_TOO_SLOWLY).
 // - A hello, welcome or refusal that comes before anyone listens on onHandshake (an await between making the
 //   connection and coreHello) is held, and the first listener hears what was held, in order, a microtask after it
-//   subscribed; from then on one nobody listens to is dropped.
+//   subscribed; from then on one nobody listens to is dropped. More than HELD_MAX held close the connection.
 // - A frame this end can't send (over MAX_FRAME, not JSON) isn't sent and the connection goes on: a request
 //   rejects, a reply becomes an error reply, an event is dropped (and logged). A hello, welcome or refusal closes
 //   it, and so does an event sent orClose (one the other end keeps what it shows by: it mustn't miss it). That
@@ -250,8 +251,9 @@ export class Connection implements Disposable {
       case "res": return this.replied(f);
       case "ev": return this.heard(f.m, f.p);
       default:
-        if (this.held) this.held.push(f);
-        else this.handshakes.fire(f);
+        if (!this.held) return this.handshakes.fire(f);
+        if (this.held.length >= HELD_MAX) return this.close(`more than ${HELD_MAX} handshake frames before anyone read them`);
+        this.held.push(f);
     }
   }
 

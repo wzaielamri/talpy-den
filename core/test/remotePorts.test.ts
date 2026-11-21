@@ -304,7 +304,8 @@ test("closeSurfaces closes the chats this connection opened, and no others", asy
   await next.settle();
   lost.win.close("the core went away");
   lost.served.closeSurfaces();
-  assert.deepEqual(fakes.chats.opened.map((s) => [s.key, s.disposed]), [["|abc", true], ["|def", true], ["|ghi", false]]);
+  // (by key: the two connections' opens arrive in either order)
+  assert.deepEqual(Object.fromEntries(fakes.chats.opened.map((s) => [s.key, s.disposed])), { "|abc": true, "|def": true, "|ghi": false });
   // (once: done again, nothing)
   lost.served.closeSurfaces();
   next.served.closeSurfaces();
@@ -313,8 +314,8 @@ test("closeSurfaces closes the chats this connection opened, and no others", asy
   assert.equal(lostGone, 1, "the lost core's surface, as the connection closed");
 });
 
-// (closed, it posts nothing more. Over a socket the close comes after ChatPanes has subscribed; connectionPair may
-// deliver it inside open(), so this looks at what the core sends instead)
+// (closed, it posts nothing more. Over a socket the close comes after ChatPanes has subscribed; loggedPair's
+// PassThroughs may deliver it inside open(), so this looks at what the core sends instead)
 test("a chat the window can't open is closed in the core too", async () => {
   const logs: string[] = [];
   const sent: Frame[] = [];

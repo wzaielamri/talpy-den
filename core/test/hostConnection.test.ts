@@ -221,6 +221,42 @@ test("a value one window keeps is read by another", async () => {
   assert.equal(two.host.state.get("talpyDen.sideQuestions.open", false), true);
 });
 
+// A value written that the window refuses to keep (its handler failed, or the connection closed first): the shared
+// state holds what it held before, unless another write changed it since
+test("a value the window couldn't keep is put back as it was", async () => {
+  const shared = new SharedState();
+  const one = connect({ shared, prepare: (f) => f.kept.set("talpyDen.sideQuestions.pick", "haiku") });
+  one.fake.state.update = async () => {
+    throw new Error("globalState refused it");
+  };
+  await assert.rejects(one.host.state.update("talpyDen.sideQuestions.pick", "opus"), /globalState refused it/);
+  assert.equal(one.host.state.get("talpyDen.sideQuestions.pick", ""), "haiku", "the value before");
+  await assert.rejects(one.host.state.update("talpyDen.sideQuestions.open", true));
+  assert.equal(one.host.state.keys().includes("talpyDen.sideQuestions.open"), false, "a key it didn't have: gone again");
+  // (another window wrote the key meanwhile: its value stays)
+  const two = connect({ shared });
+  let refuse!: (err: Error) => void;
+  one.fake.state.update = () => new Promise<undefined>((_, reject) => (refuse = reject));
+  const writing = one.host.state.update("talpyDen.sideQuestions.pick", "sonnet");
+  await one.settle();
+  await two.host.state.update("talpyDen.sideQuestions.pick", "fable");
+  refuse(new Error("no"));
+  await assert.rejects(writing);
+  assert.equal(two.host.state.get("talpyDen.sideQuestions.pick", ""), "fable");
+});
+
+// A key of another section outside OTHER_SETTINGS, written: the window writes it, but this core never reads it back
+// (other() reads its fallback), so it's said in the window's log, once, as other() says it
+test("a key outside OTHER_SETTINGS written through updateOther is said in the log", async () => {
+  const { host, fake, settle } = connect();
+  await host.settings.updateOther("workbench", "colorTheme", "Dark");
+  await host.settings.updateOther("workbench", "colorTheme", "Light");
+  await settle();
+  assert.deepEqual(fake.recorded.logs, [
+    "warn workbench.colorTheme isn't in OTHER_SETTINGS (host.ts): a window across the connection doesn't tell it, so it reads as its fallback",
+  ]);
+});
+
 function tsFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? tsFiles(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
