@@ -412,8 +412,9 @@ the app does them on first start, after asking, as `install.sh` asks.
 - No telemetry, no crash reports, no analytics. Electron's crash reporter off.
 - No remote content in the UI; a content security policy of local files.
 - Updates: rpm and deb come from the repositories, through the system's
-  updates; the app checks nothing by itself. The AppImage (and later exe and
-  dmg) asks once, on first start, whether to look for new versions: that check
+  updates; the app checks nothing by itself. Later packages outside a
+  repository (exe, dmg, and an AppImage if one comes back) ask once, on first
+  start, whether to look for new versions: that check
   reads the GitHub releases list and sends nothing about the user, and
   `docs/privacy.md` says so. Off means never.
 - Everything `docs/privacy.md` lists stays true; it gets a section for the app.
@@ -466,8 +467,9 @@ a KWin script counting each window's repaints):
 
 ### Packaging, updates, releases
 
-- `electron-builder` from one configuration: rpm, deb and AppImage now; later
-  exe and dmg. One version for the app, VS Code and the thin widgets.
+- `electron-builder` from one configuration: rpm and deb now; later exe and
+  dmg, and an AppImage only if it's wanted (dropped for now, owner,
+  2026-11-21). One version for the app, VS Code and the thin widgets.
 - **Electron stays supported.** A new Electron major comes every 8 weeks and
   only the newest three get fixes (about 6 months each; 45 is the newest on
   2026-11-20, Chromium 156, supported until 2027-04-27). Each Talpy Den
@@ -476,8 +478,10 @@ a KWin script counting each window's repaints):
   its end of life.
 - Fedora: an rpm in a COPR repository. Ubuntu: a deb in Talpy Den's own apt
   repository (or a PPA), with an AppArmor profile so Electron's sandbox works
-  on 24.04 and later (as Chrome and VS Code ship one). The AppImage is a
-  fallback (on Ubuntu it would have to run without that sandbox).
+  on 24.04 and later (as Chrome and VS Code ship one). No AppImage for now:
+  rpm and deb with their repositories cover Fedora and Ubuntu, with updates
+  through the system (an AppImage would also have to run without Ubuntu's
+  sandbox).
 - The packages carry the app, the core's systemd user units and its D-Bus
   service file, the Plasma widgets (plain QML), the GNOME extension, the
   desktop file and the icons. The release workflow builds them with the VS
@@ -530,11 +534,10 @@ Each one is a working Talpy Den.
 4. **The switch (2.0)**: the core's D-Bus interface, the thin Plasma panel
    icon and desktop widget, the thin GNOME extension, VS Code loading the app's
    UI files when connected, the deb with its AppArmor
-   profile, the COPR and apt repositories, the AppImage; the old QML popup,
-   desktop dashboard and GNOME popup removed; docs and `docs/privacy.md` for the
-   app.
-5. **Clean-up**: the retired QML and GNOME UI code deleted, tests for them
-   moved or dropped.
+   profile, the COPR and apt repositories; the old QML popup, desktop
+   dashboard and GNOME popup removed, and their code deleted and their tests
+   moved or dropped in the same release (the separate clean-up release folded
+   in, owner, 2026-11-21); docs and `docs/privacy.md` for the app.
 
 ## Testing
 
@@ -593,8 +596,8 @@ Each one is a working Talpy Den.
   them.
 - A long-running Python worker instead of rewriting the backend.
 - One settings file owned by the core; a one-time import.
-- rpm first (the owner's Fedora), then the deb with an AppArmor profile; the
-  AppImage as a fallback; the AppImage's update check asked on first start.
+- rpm first (the owner's Fedora), then the deb with an AppArmor profile; no
+  AppImage for now (owner, 2026-11-21).
 - `electron-builder`; Electron's crash reporter off.
 - The performance budgets' numbers.
 - The order of the releases.

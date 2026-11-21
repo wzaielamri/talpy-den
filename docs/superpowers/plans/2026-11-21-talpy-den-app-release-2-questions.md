@@ -86,3 +86,10 @@ These would change what gets built.
 17. **What a client subscribes to.**
     - What I did: release 2 has one client kind, `vscode`, which gets a session.
     - Why: the "summary" and "open this" messages for thin clients wait for the clients that use them, the D-Bus parts in release 4.
+
+## The owner's answers (2026-11-21)
+
+- Q1: a session per VS Code window inside the core (the default).
+- Q2: `install.sh` installs the core service only with `--core` (the default).
+- Q3: the service runs the `node` found when `install.sh` runs (the default).
+- Q4: when the core crashes or restarts, that window's Talpy Chat tabs may close (the default).
