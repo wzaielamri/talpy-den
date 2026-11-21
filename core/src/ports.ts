@@ -141,11 +141,22 @@ export interface PaneSurfaces {
   // open it now
   openLater(run: () => void): boolean;
   // Whether openLater would wait now, read without making the place (VS Code: the side bar is Talpy Chat's place
-  // and its view isn't made), and each time that may have changed (the view made or gone, talpyDen.chatPlace
-  // changed; made: before what waited goes on). ChatPanes doesn't read them: a window across the connection tells
-  // its core with them (servePorts.ts), so the core's openLater answers as the window's would
+  // and its view isn't made); and where a chat opened now shows (place). onDidChangePlace: each time either may
+  // have changed (the view made, shown, hidden or gone, talpyDen.chatPlace changed; made: before what waited goes
+  // on). ChatPanes doesn't read them: a window across the connection tells its core with them (servePorts.ts), so
+  // the core's openLater answers as the window's would, and a surface the core opens starts as the window's does
   readonly opensLater: boolean;
-  readonly onDidChangeOpensLater: Event<void>;
+  readonly place: ChatPlace;
+  readonly onDidChangePlace: Event<void>;
+}
+
+// Where a chat opened now shows: the host's one place for chats (sideBar; VS Code: Talpy Chat's view in the
+// secondary side bar, one chat at a time), on screen or not (sideShown: the side bar can be closed, and a chat
+// that opens there then starts hidden, not in front); else a place of its own (an editor tab), shown and in front
+// as it opens
+export interface ChatPlace {
+  sideBar: boolean;
+  sideShown: boolean;
 }
 
 // One page of Talpy Den's dashboard, where the host shows it (VS Code: the side bar's view, or an editor tab:

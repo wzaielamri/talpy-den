@@ -230,14 +230,14 @@ test("whether a chat waits for Talpy Chat's view is read without making it, and 
   const side = surfaces.sideBar();
   const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
   const told: boolean[] = [];
-  const telling = surfaces.onDidChangeOpensLater(() => told.push(surfaces.opensLater));
+  const telling = surfaces.onDidChangePlace(() => told.push(surfaces.opensLater));
   const focused = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "talpyDen.chatView.focus").length;
   const before = focused();
   try {
     assert.equal(surfaces.opensLater, true, "the side bar, its view not made yet");
     assert.equal(focused(), before, "read: nothing made");
     const order: string[] = [];
-    surfaces.onDidChangeOpensLater(() => order.push(`told ${surfaces.opensLater}`));
+    surfaces.onDidChangePlace(() => order.push(`told ${surfaces.opensLater}`));
     assert.equal(surfaces.openLater(() => order.push("went on")), true);
     const made = fakeView();
     provider.resolveWebviewView(made.view);
@@ -249,6 +249,36 @@ test("whether a chat waits for Talpy Chat's view is read without making it, and 
     changeSettings("talpyDen.chatPlace");
     assert.equal(surfaces.opensLater, false, "a tab of its own: now");
     assert.deepEqual(told, [false, true, false]);
+  } finally {
+    telling.dispose();
+    overrides.delete("chatPlace");
+    setVersion("1.90.0");
+    side.dispose();
+  }
+});
+
+// Where a chat opens now, read and told each time it changes (a window across the connection tells its core, so
+// the core's surface starts as this one does): the side bar's view, shown or hidden, else a tab of its own
+test("where a chat opens is read, and told as Talpy Chat's view shows, hides and goes, and as its place changes", () => {
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
+  setVersion("1.110.0");
+  const side = surfaces.sideBar();
+  const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
+  const told: unknown[] = [];
+  const telling = surfaces.onDidChangePlace(() => told.push(surfaces.place));
+  try {
+    assert.deepEqual(surfaces.place, { sideBar: true, sideShown: false }, "the side bar, its view not made yet");
+    const made = fakeView();
+    provider.resolveWebviewView(made.view);
+    made.setVisible(false); // (the secondary side bar closed)
+    made.setVisible(true);
+    made.close();
+    overrides.set("chatPlace", "tab");
+    changeSettings("talpyDen.chatPlace");
+    assert.deepEqual(told, [
+      { sideBar: true, sideShown: true }, { sideBar: true, sideShown: false }, { sideBar: true, sideShown: true },
+      { sideBar: true, sideShown: false }, { sideBar: false, sideShown: false },
+    ]);
   } finally {
     telling.dispose();
     overrides.delete("chatPlace");

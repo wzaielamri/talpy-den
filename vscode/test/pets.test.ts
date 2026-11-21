@@ -125,6 +125,9 @@ function load() {
   const posted: Any[] = [];
   const css = { color: "rgb(204, 204, 204)" }; // the theme's text color
   const micro = { queued: 0 }; // (more than 1000 in a row: endless, the page would hang)
+  // The page's clock (performance.now()): the test's own, moved on only by frame() and advance(), so how busy the
+  // computer running the test is never shows in what the pets do
+  const time = { ms: 100_000, now: () => time.ms };
   const sandbox: Record<string, unknown> = {
     document: {
       createElement: (tag: string) => new FakeEl(tag),
@@ -159,7 +162,7 @@ function load() {
     queueMicrotask: (fn: () => void) => {
       if (++micro.queued <= 1000) queueMicrotask(fn);
     },
-    performance,
+    performance: time, // (the test's clock: frame() moves it on)
     setTimeout: (fn: () => void, ms: number) => {
       const handle = setTimeout(fn, ms);
       handle.unref();
@@ -170,14 +173,19 @@ function load() {
   };
   vm.runInNewContext(bundle(), sandbox);
   const exports = (sandbox.module as { exports: Any }).exports;
-  // The frame asked for comes (the page's beat, pets/beat.ts)
-  const frame = (): void => {
+  // The next frame of the screen comes, dt ms on (60 Hz: 16 ms), with what was asked for it (the page's beat,
+  // pets/beat.ts)
+  const frame = (dt = 16): void => {
+    time.ms += dt;
     const due = [...frames.pending.values()];
     frames.pending.clear();
-    for (const fn of due) fn(performance.now());
+    for (const fn of due) fn(time.ms);
   };
+  const advance = (ms: number): void => void (time.ms += ms);
   return {
     frame,
+    advance,
+    now: time.now,
     Stage: exports.Stage as Any, petFields: exports.petFields as Any, ACTIONS: exports.ACTIONS as Any,
     MOODS: exports.MOODS as Any, stageCallbacks: exports.stageCallbacks as Any, resize, intersect, frames, posted,
     beatTick: exports.beatTick as (now: number) => void,
@@ -291,8 +299,8 @@ test("a pet on a stage in view draws itself, the canvas as sharp as the screen",
   stage.destroy();
 });
 
-test("a chat's pet draws a picture only when what it shows changes", async () => {
-  const { stage, lay, show, give } = account();
+test("a chat's pet draws a picture only when what it shows changes", () => {
+  const { stage, lay, show, give, t } = account();
   give([chat("p/1", "done")]); // asleep: its picture changes now and then
   lay();
   show();
@@ -305,9 +313,8 @@ test("a chat's pet draws a picture only when what it shows changes", async () =>
     pet.talpy.tick(clock.now());
   }
   const drawn = () => pet.canvases.reduce((n: number, c: Any) => n + c.drawn.length, 0);
-  const fadeOver = () => new Promise((done) => setTimeout(done, 260)); // (the stage's clock is real time)
   stage.render(); // its first picture, fading in
-  await fadeOver();
+  t.advance(260); // (the fade over: the stage's clock runs on the page's, the test's)
   stage.render();
   const before = drawn();
   stage.render(); // nothing new to show
@@ -375,7 +382,7 @@ test("on a 75 Hz screen (a beat every 40 ms) the pets' films count 40 ms, not 33
   t.resize[1]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[1]([{ isIntersecting: true }]);
   hero.update(heroInput("idle"));
-  const at = performance.now() + 1000;
+  const at = t.now() + 1000;
   for (let i = 0; i < 6; i++) t.beatTick(at + 40 * i); // (the frames of a 75 Hz screen nearest each beat)
   for (const pet of [stage.petFor("p/1"), hero.pets[0]]) {
     assert.ok(Math.abs(pet.film.clockMs - 40) < 0.01, String(pet.film.clockMs));

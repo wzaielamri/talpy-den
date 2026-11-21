@@ -23,7 +23,7 @@ import { repoPath } from "./support/repo";
 
 // The hello's parts that aren't the host's (the ports', Task 8)
 const PORTS_PART: Pick<WindowHello, "editor" | "chats" | "pages"> = {
-  editor: { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" }, chats: { openLater: false }, pages: [],
+  editor: { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" }, chats: { openLater: false, sideBar: false, sideShown: false }, pages: [],
 };
 
 // (each test's connections closed, its hosts disposed, after it)

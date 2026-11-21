@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, mock, test } from "node:test";
 import type { Backend } from "../src/agents/claudeCode/backend";
-import { Dashboard } from "../src/dashboard";
+import { Dashboard, demoStepMs } from "../src/dashboard";
 import type { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
@@ -65,6 +65,14 @@ test('with FakeHost and the demo data, the state carries every chat with agent "
 
 // A chat at work, the view open, the chats watched (no live hook): a focused window checks at pollInterval
 // (2 s), one that isn't at the working pace, 6 s
+// (a test that compares two windows holds the story still: TALPY_DEN_DEMO_STEP_MS, read from the window's
+// environment, so a core reads its window's)
+test("demo mode's story moves on every 8 s, or as the window's TALPY_DEN_DEMO_STEP_MS says", () => {
+  assert.equal(demoStepMs({}), 8000);
+  assert.equal(demoStepMs({ TALPY_DEN_DEMO_STEP_MS: "600000" }), 600000);
+  for (const odd of ["", "soon", "999", "1500.5", "-8000", "8e3x"]) assert.equal(demoStepMs({ TALPY_DEN_DEMO_STEP_MS: odd }), 8000, odd);
+});
+
 test("an unfocused window polls at the working interval", async () => {
   const { fake, editor, notifier } = setup();
   mock.timers.enable({ apis: ["setTimeout"] });

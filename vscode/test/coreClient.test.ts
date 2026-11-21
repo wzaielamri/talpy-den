@@ -18,6 +18,7 @@ import * as vscode from "vscode";
 import { Emitter } from "../../core/src/events";
 import { Notifier } from "../../core/src/notify";
 import { Connection } from "../../core/src/protocol/connection";
+import { hearCore, tell } from "../../core/src/remote/methods";
 import { MAX_FRAME } from "../../core/src/protocol/frames";
 import { coreHello, welcome } from "../../core/src/protocol/hello";
 import { BUILD } from "../../core/src/protocol/version";
@@ -137,6 +138,14 @@ function openPage(viewHost: ViewHost) {
   panel.show(true);
   panel.receive({ type: "ready" });
   return panel;
+}
+
+// Where a session took a ready page in what the page was sent, from index from on: all a ready page gets (the state,
+// how it shows, the games' bests); -1 if none did
+function sendAllAt(sent: unknown[], from: number): number {
+  const kinds = (sent as HostMessage[]).map((m) => m.type);
+  for (let i = kinds.length - 4; i >= from; i--) if (kinds.slice(i, i + 4).join(" ") === "state visible gameBest gameBest") return i;
+  return -1;
 }
 
 const states = (sent: unknown[]) => (sent as HostMessage[]).filter((m): m is Extract<HostMessage, { type: "state" }> => m.type === "state");
@@ -352,45 +361,64 @@ test("the core killed with a chat in Talpy Chat's side bar: the view falls back 
   openShort();
   assert.ok(await until(() => side.description === "Bench short chat", 20000), "the chat in the side bar's view");
   assert.match(side.webview.html, /chat\.js/);
+  const sentBefore = page.sent.length;
   core.kill();
   assert.ok(await until(() => /No chat here yet/.test(side.webview.html), 10000), "the lost session's chat gone from the view: its empty view");
   assert.equal(side.description, undefined);
   assert.equal(side.webview.options.enableScripts, false);
   assert.ok(await until(() => log.filter((l) => l === `Connected to Talpy Den's core (build ${BUILD})`).length === 2, 20000), log.join("\n"));
-  // the next core's session opens a chat there again
-  const sentBefore = page.sent.length;
-  assert.ok(await until(() => listed(page.sent.slice(sentBefore)).length === 3, 30000), "the page got the whole state again");
+  // the next core's session opens a chat there again, once it has the chats (a click on one before that is one on
+  // a chat it doesn't know yet)
+  assert.ok(await until(() => {
+    const taken = sendAllAt(page.sent, sentBefore);
+    return taken >= 0 && listed(page.sent.slice(taken)).length === 3;
+  }, 30000), "the page got the whole state again");
   openShort();
   assert.ok(await until(() => side.description === "Bench short chat", 20000), "the chat in the view again");
   assert.match(side.webview.html, /chat\.js/);
   assert.equal(stub.recorded.panels.length, tabs, "never in a tab");
 });
 
-test("the core gone for good with a dashboard page open: the window's own session takes the page, which gets the whole state again", skip, async (t) => {
+test("the core gone for good with the dashboard open in the side bar and a tab: the window's own session takes both pages, which get the whole state again", skip, async (t) => {
   const core = await startCore(t);
   const log: string[] = [];
   stub.env.sessionId = "window-stopped";
   activated(t, { runtime: core.runtime }, log);
+  // the dashboard in both its places: the side bar's view, and an editor tab
+  const view = { sent: [] as unknown[], said: (_m: unknown) => undefined as void };
+  (stub.recorded.viewProviders.get("talpyDen.view") as { resolveWebviewView(view: unknown): void }).resolveWebviewView({
+    badge: undefined, visible: true,
+    webview: { options: {}, html: "", cspSource: "vscode-webview:", asWebviewUri: (u: unknown) => u, postMessage: async (m: unknown) => (view.sent.push(m), true),
+               onDidReceiveMessage: (l: (m: unknown) => void) => ((view.said = l), { dispose() {} }) },
+    onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }),
+  });
+  view.said({ type: "ready" });
   void stub.recorded.commands.get("talpyDen.openInEditor")!();
   const page = stub.recorded.panels.at(-1)!;
   page.show(true);
   page.receive({ type: "ready" });
-  assert.ok(await until(() => listed(page.sent).length === 3, 30000), log.join(" | "));
+  assert.ok(await until(() => listed(page.sent).length === 3 && listed(view.sent).length === 3, 30000), log.join(" | "));
   assert.ok(log.includes(`Connected to Talpy Den's core (build ${BUILD})`), log.join("\n"));
   // the service stopped (as by systemctl --user stop, or ./install.sh --uninstall --core): its socket goes with it,
   // so the window's one more try finds no core
-  const sentBefore = page.sent.length;
+  const sentBefore = { page: page.sent.length, view: view.sent.length };
   const pid = core.pid()!;
   await core.stop();
   assert.ok(!alive(pid) && !fs.existsSync(path.join(core.runtime, "talpy-den", "core.sock")), "no core runs, and its socket is gone");
   assert.ok(await until(() => log.some((l) => l.startsWith(OWN)), 20000), log.join("\n"));
+  // (in the log: lost, then the window's own, and never connected again; the window's own Python worker may say
+  // it started in between)
   const lost = log.findIndex((l) => l.startsWith("Lost Talpy Den's core ("));
-  assert.ok(lost >= 0 && log.at(-1)!.startsWith(OWN) && log.findIndex((l) => l.startsWith(OWN)) > lost, log.join("\n"));
-  // the page, opened while connected, is the window's own session's now: all a ready page gets (the state, how it
-  // shows, the games' bests: only a session that takes a ready page sends that), then its chats
-  assert.ok(await until(() => listed(page.sent.slice(sentBefore)).length === 3, 30000), "the page got the whole state again");
-  const kinds = (page.sent.slice(sentBefore) as HostMessage[]).map((m) => m.type).join(" ");
-  assert.match(kinds, /\bstate visible gameBest gameBest\b/, kinds);
+  assert.ok(lost >= 0 && log.slice(lost + 1).some((l) => l.startsWith(OWN)), log.join("\n"));
+  assert.ok(!log.slice(lost + 1).some((l) => l.startsWith("Connected to Talpy Den's core")), log.join("\n"));
+  // both pages, opened while connected, are the window's own session's now: all a ready page gets (the state, how
+  // it shows, the games' bests: only a session that takes a ready page sends that), then the chats
+  for (const [name, sent, from] of [["the editor tab", page.sent, sentBefore.page], ["the side bar's view", view.sent, sentBefore.view]] as const) {
+    assert.ok(await until(() => {
+      const taken = sendAllAt(sent, from);
+      return taken >= 0 && listed(sent.slice(taken)).length === 3;
+    }, 30000), `${name} got the whole state again: ${(sent.slice(from) as HostMessage[]).map((m) => m.type).join(" ")}`);
+  }
   // what the page says reaches that session (a click opens the chat's tab), and so do the window's commands
   const tabs = stub.recorded.panels.length;
   page.receive({ type: "openPane", chat: { key: listed(page.sent).find((c) => c.name === "Bench short chat")!.key } });
@@ -565,6 +593,27 @@ test("the window's editors changed: the core is told its remote host as it is no
   stub.setVisibleTextEditors([file("ssh-remote+gpu")]);
   assert.ok(await until(() => told.length === 2, 5000), JSON.stringify(told));
   assert.deepEqual(told, [{ remoteAuthority: "ssh-remote+lab" }, { remoteAuthority: "ssh-remote+gpu" }]);
+});
+
+// (VS Code deactivates the extension as the window closes or reloads, or as the extension is turned off: the window's
+// own session then closes the Talpy Chat tabs it opened, and so does a window connected to the core)
+test("the window closing: the Talpy Chat tabs the core opened close, as the window's own session's do", async (t) => {
+  const runtime = newRuntime();
+  const closed: number[] = [];
+  const page = { tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "" }, fresh: false } as const;
+  await fakeCore(t, runtime, (conn) => {
+    hearCore(conn, "surface.closed", ({ id }) => void closed.push(id));
+    tell(conn, "chats.open", { id: 7, key: "|abc", title: "Fix the parser", page });
+  });
+  const w = vscodeWindow(t, "window-closing");
+  const tabs = stub.recorded.panels.length;
+  const link = await connectCore(options(w, envWith(runtime)));
+  assert.ok(link, w.log.join("\n"));
+  assert.ok(await until(() => stub.recorded.panels.length > tabs, 5000), "the core's chat tab");
+  const tab = stub.recorded.panels.at(-1)!;
+  link.dispose();
+  assert.equal(tab.disposed, true, "closed with the window's link");
+  assert.ok(await until(() => closed.includes(7), 2000), "the core told, before the connection closed");
 });
 
 test("a close for what the core couldn't send: the window's own core for good, without trying again", { timeout: 60000 }, async (t) => {

@@ -8,10 +8,13 @@
 // Rules (ports.ts's contract, as the window's own ports keep it in-process):
 // - Identity: a terminal, a chat's surface and a page cross as ids. The same terminal found again is the same
 //   handle; one the window says closed is told (onDidClose), and its handle sends nothing more.
-// - Chats: open() returns at once a surface whose visible and active are true (as a new VS Code panel is); the
-//   window's surface.view, right after, says how it really is. openLater() reads the mirror (chats.state): true,
-//   run waits for chats.ready (one at a time, the last asked: as VS Code's, a later one drops it); run asks
-//   openLater again (ChatPanes.open does) and gets false, the window having just said the place is made.
+// - Chats: open() returns at once a surface as the window's starts where it opens (the mirror: chats.state's
+//   place): in a tab of its own, visible and active (as a new VS Code panel is); in the side bar's view, as that is
+//   now (hidden while the side bar is) and not in front. So a surface the core opens never says it's shown before
+//   the window shows it. The window's surface.view, right after, says how it really is. openLater() reads the
+//   mirror (chats.state): true, run waits for chats.ready (one at a time, the last asked: as VS Code's, a later
+//   one drops it); run asks openLater again (ChatPanes.open does) and gets false, the window having just said the
+//   place is made.
 //   resourceUri(path) is RESOURCE + path, which only the window can turn into an address its page loads
 //   (servePorts.ts: a conversation's pictures, only for a file in the pictures folder).
 // - Pages: the hello's pages are open from the start (a page shown before the session began is adopted, with
@@ -23,7 +26,7 @@
 
 import { type Disposable, Emitter, type Event } from "../events";
 import type {
-  ChatPage, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces,
+  ChatPage, ChatPlace, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces,
   WindowPort,
 } from "../ports";
 import type { Comparison } from "../comparisons";
@@ -32,12 +35,12 @@ import type { WindowHello } from "../protocol/hello";
 import type { SessionPorts } from "../session";
 import type { PaneHostMessage, PaneMessage } from "../shared/pane";
 import type { HostMessage } from "../shared/types";
-import { call, hearCore, RESOURCE, tell, type WireEditor, type WirePage } from "./methods";
+import { call, hearCore, RESOURCE, tell, type WireChats, type WireEditor, type WirePage } from "./methods";
 
 export function remotePorts(conn: Connection, hello: Pick<WindowHello, "editor" | "chats" | "pages">): SessionPorts & Disposable {
   const terminals = new RemoteTerminals(conn);
   const editor = new RemoteEditor(conn, hello.editor);
-  const chats = new RemoteSurfaces(conn, hello.chats.openLater === true);
+  const chats = new RemoteSurfaces(conn, hello.chats);
   const pages = new RemotePages(conn, hello.pages ?? []);
   const window: WindowPort = {
     show: (view) => tell(conn, "window.show", { view }),
@@ -203,16 +206,22 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
   private readonly surfaces = new Map<number, RemoteSurface>();
   private readonly waiting = new Map<number, () => void>();
   private placeMade = false; // (a chats.ready's run is going: the window has just made the place)
-  private readonly laterChanged = new Emitter<void>();
+  private later: boolean;
+  private where: ChatPlace;
+  private readonly placeChanged = new Emitter<void>();
   private readonly subscriptions: Disposable[];
-  readonly onDidChangeOpensLater: Event<void> = this.laterChanged.event;
+  readonly onDidChangePlace: Event<void> = this.placeChanged.event;
 
-  constructor(private readonly conn: Connection, private later: boolean) {
+  constructor(private readonly conn: Connection, chats: Partial<WireChats> | undefined) {
+    this.later = chats?.openLater === true;
+    this.where = placeOf(chats);
     this.subscriptions = [
-      hearCore(conn, "chats.state", ({ openLater }) => {
-        if ((openLater === true) === this.later) return;
-        this.later = openLater === true;
-        this.laterChanged.fire(undefined);
+      hearCore(conn, "chats.state", (state) => {
+        const where = placeOf(state);
+        if ((state.openLater === true) === this.later && where.sideBar === this.where.sideBar && where.sideShown === this.where.sideShown) return;
+        this.later = state.openLater === true;
+        this.where = where;
+        this.placeChanged.fire(undefined);
       }),
       hearCore(conn, "chats.ready", ({ id }) => {
         const run = this.waiting.get(id);
@@ -235,9 +244,15 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     return this.later;
   }
 
+  get place(): ChatPlace {
+    return { ...this.where };
+  }
+
   open(key: string, title: string, page: ChatPage): PaneSurface {
     const id = this.nextId++;
-    const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id));
+    // (as the window's starts: a tab shown and in front; the side bar's view as it is, not in front)
+    const { sideBar, sideShown } = this.where;
+    const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), sideBar ? sideShown : true, !sideBar);
     this.surfaces.set(id, surface); // (before it's told: the window's first answers may come as it is)
     tell(this.conn, "chats.open", { id, key, title, page });
     return surface;
@@ -264,13 +279,14 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     for (const s of this.subscriptions.splice(0)) s.dispose();
     this.waiting.clear();
     this.surfaces.clear();
-    this.laterChanged.dispose();
+    this.placeChanged.dispose();
   }
 }
 
+// The place a chat opens in, as the window said it (a field it didn't say: a tab of its own)
+const placeOf = (chats: Partial<ChatPlace> | undefined): ChatPlace => ({ sideBar: chats?.sideBar === true, sideShown: chats?.sideShown === true });
+
 class RemoteSurface implements PaneSurface {
-  private shown = true; // (as a new VS Code panel is, till the window's surface.view)
-  private front = true;
   private name: string;
   private disposed = false;
   private readonly received = new Emitter<PaneMessage>();
@@ -280,7 +296,9 @@ class RemoteSurface implements PaneSurface {
   readonly onDidChangeView: Event<void> = this.viewChanged.event;
   readonly onDidDispose: Event<void> = this.gone.event;
 
-  constructor(private readonly id: number, title: string, private readonly conn: Connection, private readonly forget: () => void) {
+  // shown, front: as the window's starts where it opens (RemoteSurfaces.open), till the window's surface.view
+  constructor(private readonly id: number, title: string, private readonly conn: Connection, private readonly forget: () => void,
+              private shown: boolean, private front: boolean) {
     this.name = title;
   }
 

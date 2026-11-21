@@ -5,7 +5,7 @@
 import type { Comparison } from "../../src/comparisons";
 import { Emitter } from "../../src/events";
 import type {
-  ChatPage, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces, WindowPort,
+  ChatPage, ChatPlace, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces, WindowPort,
   WindowView,
 } from "../../src/ports";
 import type { SessionPorts } from "../../src/session";
@@ -130,7 +130,6 @@ export class FakeSurface implements PaneSurface {
   posts: PaneHostMessage[] = [];
   revealed = 0;
   disposed = false;
-  private shown = true;
   private front = false;
   private received = new Emitter<PaneMessage>();
   private changed = new Emitter<void>();
@@ -139,7 +138,8 @@ export class FakeSurface implements PaneSurface {
   readonly onDidChangeView = this.changed.event;
   readonly onDidDispose = this.gone.event;
 
-  constructor(readonly key: string, public title: string, readonly page: ChatPage) {}
+  // shown: on screen as it opens (a tab: yes; the side bar's view: as that is)
+  constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true) {}
 
   get visible(): boolean {
     return this.shown;
@@ -180,13 +180,18 @@ export class FakeSurface implements PaneSurface {
 
 // Where chats show: each one opened (opened); openLaterNeeded: the place they show in isn't made yet (VS Code:
 // Talpy Chat's view in the side bar), so a chat waits until ready() makes it (one at a time, as VS Code's: the
-// last to wait). A change of it is told (onDidChangeOpensLater), before what waited goes on
+// last to wait). sideBar: chats open in that one place (one at a time: the next takes its place), shown or not
+// (sideShown: a chat opened while it's hidden starts hidden, and shows when it does); else each in a tab of its
+// own, shown as it opens. A change of any of it is told (onDidChangePlace), before what waited goes on
 export class FakeSurfaces implements PaneSurfaces {
   opened: FakeSurface[] = [];
   private waiting: (() => void) | undefined;
   private later = false;
-  private laterChanged = new Emitter<void>();
-  readonly onDidChangeOpensLater = this.laterChanged.event;
+  private side = false;
+  private sideOn = true;
+  private inSide: FakeSurface | undefined; // (the chat the side bar shows)
+  private placeChanged = new Emitter<void>();
+  readonly onDidChangePlace = this.placeChanged.event;
 
   get openLaterNeeded(): boolean {
     return this.later;
@@ -194,14 +199,40 @@ export class FakeSurfaces implements PaneSurfaces {
   set openLaterNeeded(needed: boolean) {
     if (needed === this.later) return;
     this.later = needed;
-    this.laterChanged.fire(undefined);
+    this.placeChanged.fire(undefined);
   }
   get opensLater(): boolean {
     return this.later;
   }
 
+  get place(): ChatPlace {
+    return { sideBar: this.side, sideShown: this.sideOn };
+  }
+  get sideBar(): boolean {
+    return this.side;
+  }
+  set sideBar(on: boolean) {
+    if (on === this.side) return;
+    this.side = on;
+    this.placeChanged.fire(undefined);
+  }
+  get sideShown(): boolean {
+    return this.sideOn;
+  }
+  // (the side bar shown or hidden: its chat with it)
+  set sideShown(on: boolean) {
+    if (on === this.sideOn) return;
+    this.sideOn = on;
+    if (this.inSide && !this.inSide.disposed) this.inSide.visible = on;
+    this.placeChanged.fire(undefined);
+  }
+
   open(key: string, title: string, page: ChatPage): PaneSurface {
-    const surface = new FakeSurface(key, title, page);
+    const surface = new FakeSurface(key, title, page, this.side ? this.sideOn : true);
+    if (this.side) {
+      this.inSide?.dispose();
+      this.inSide = surface;
+    }
     this.opened.push(surface);
     return surface;
   }

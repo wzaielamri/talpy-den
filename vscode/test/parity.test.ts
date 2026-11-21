@@ -1,21 +1,36 @@
 // Parity: one scenario, run twice, the window's core in this process (TALPY_DEN_CORE=off, as release 1 runs it)
 // and Talpy Den's core as a process of its own, connected (the real core under activate.py, as systemd's socket
 // starts it). What a user would see is recorded each time, and the two recordings must be the same: a difference
-// is a bug of the connected path.
+// is a bug of the connected path. Twice over: with a chat in a tab of its own (VS Code 1.90), and in Talpy Chat's
+// view in the secondary side bar (VS Code 1.106 and later, where it's a chat's place by default), shown and hidden.
 //
-// - The scenario: activate, the view's page ready (the view open as the window starts) and its first state; the
-//   short chat's pane opens (openPane) and gets its conversation; Find Chat's pick list opens, "Bench" is typed in
-//   it, then Escape; New Chat's pick, cancelled; talpyDen.showTokens set false (the state is sent again);
+// - The tab scenario: activate, the view's page ready (the view open as the window starts) and its first state;
+//   the short chat's pane opens (openPane) and gets its conversation; Find Chat's pick list opens, "Bench" is typed
+//   in it, then Escape; New Chat's pick, cancelled; talpyDen.showTokens set false (the state is sent again);
 //   Refresh; demo mode on (its message); the pane closed. Not in demo mode before that: clicks there do nothing.
-// - Recorded at the end of each step (once what it started has come in: nothing new for a moment): every
-//   message each page and pane was sent (one that only repeats the last of its kind, a state or a chat the page
-//   shows already, left out: when a check's answer comes among other news is timing), their titles and pages; the
-//   status bar's text and tooltip, the badge, the context keys; what the window was asked to show or do:
-//   messages, pick lists, dialogs, terminals, commands.
-// - What differs by nature is the same in both once normalized: times (a number of milliseconds since 1970, an
-//   ISO time), the pages' nonces, and the backend's hashes of the chats' times (rev, stamp). Each leg's home is
-//   made anew by tools/bench/fake_chats.py in the same folder, so the chats, their paths and how long ago they
-//   were are the same. A chat's tab is shown from the start, as VS Code's is.
+//   The side bar's: activate and the view's first state; the short chat opens in Talpy Chat's view (VS Code makes
+//   it: its focus command); the side bar is closed; the turn chat opens there while it's hidden (VS Code then shows
+//   it, a moment later), and gets its conversation.
+// - Recorded:
+//   - every message each page and pane was sent, in order, all along (one that only repeats the message just
+//     before it to that page left out: it changes nothing there), with each one's page (its HTML and options) and
+//     title;
+//   - at the end of each step (once what it waits for has come, and nothing new for a moment): what each page and
+//     pane shows by then (its last state, its live steps as they came, whether it's shown, a chat's since you last
+//     looked), the status bar's text and tooltip, the badge, the pick lists; and what the window was asked to show
+//     or do in the step: the context keys, messages, picks, dialogs, terminals, commands.
+// - What differs by nature is made the same, not erased:
+//   - each leg's home is made anew in the same folder by tools/bench/fake_chats.py, its clock at a whole second
+//     (the leg's start), so the chats, their paths and times are the same from that start;
+//   - a time (a number of milliseconds since 1970, an ISO time) before the leg's start becomes how long before it
+//     (to 10 s); one from the leg itself (when a check ran, when a state was sent) becomes "a time of the leg", as
+//     two windows never do a step at the same moment;
+//   - the backend's hashes, which are of the chats' times too (a row's rev, an answer's or a transcript's stamp: its
+//     size and time), are numbered as they first come in the leg, so where the same one comes again is compared;
+//   - the pages' nonces; a field that's undefined is one that isn't there, as VS Code takes it (what crosses the
+//     connection as JSON has none);
+//   - a chat's tab is shown and in front from the start, as VS Code's is; demo mode's story holds still
+//     (TALPY_DEN_DEMO_STEP_MS, the window's environment, which its core reads too).
 // - A recording that came out the same because nothing connected would prove nothing: the connected leg must
 //   have connected (its log says so, and the core counts its window: "Window #1 came: 1 open"), the in-process
 //   one must not have tried.
@@ -40,88 +55,156 @@ import { activated, environment, newRuntime, skip, startCore } from "./realCore"
 const stub = vscode as unknown as typeof import("./vscode-stub");
 
 type Mode = "in-process" | "connected";
-const QUIET_MS = 800; // (a step is over once nothing new has come for this long)
+type Place = "tab" | "sideBar";
+const QUIET_MS = 800; // (a step is over once what it waits for has come and nothing new has come for this long)
+process.env.TALPY_DEN_DEMO_STEP_MS = String(60 * 60000); // (demo mode's story holds still: core/src/dashboard.ts demoStepMs)
 
-// The made-up home, made anew in the test environment's home folder (fake_chats.py: the same chats each time, as
-// old as they were the first time); what a leg left in it (the cache, the hooks) goes. (The folder itself stays: the
-// backend tells homes apart by their folder, talpy_den.py home_id)
-function freshHome(): void {
+// fake_chats.py with its clock at now (seconds since 1970): the chats as old, from then, each time
+const FAKE_CHATS_AT = [
+  "import runpy, sys, time",
+  "script, home, now = sys.argv[1:4]",
+  "time.time = lambda: float(now)",
+  "sys.argv = [script, home]",
+  "runpy.run_path(script, run_name='__main__')",
+].join("\n");
+
+// The made-up home, made anew in the test environment's home folder, its clock at a whole second (the leg's
+// start, returned, in ms); what a leg left in it (the cache, the hooks) goes. (The folder itself stays: the backend
+// tells homes apart by their folder, talpy_den.py home_id)
+function freshHome(): number {
   for (const name of fs.readdirSync(environment.home)) fs.rmSync(path.join(environment.home, name), { recursive: true, force: true });
-  const made = spawnSync("python3", ["-I", repoPath("tools", "bench", "fake_chats.py"), environment.home], { encoding: "utf8" });
+  const now = Math.floor(Date.now() / 1000);
+  const made = spawnSync("python3", ["-I", "-c", FAKE_CHATS_AT, repoPath("tools", "bench", "fake_chats.py"), environment.home, String(now)], { encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
+  return now * 1000;
 }
 
 // ---------------------------------------------------------------- what's recorded
 
-// A view as VS Code hands it to its provider (shown), with what its page was sent, and what its page says
+// What a page is sent, as VS Code hands it over: serialized as it's posted (a later change of what was posted
+// isn't the page's)
+const posted = (m: unknown): unknown => JSON.parse(JSON.stringify(m));
+
+// Where a new page starts, in what a view's page is sent: its HTML set (the page loads anew: what it was sent
+// before is gone with the page it was)
+const NEW_PAGE = { type: "(a new page)" };
+
+// A view as VS Code hands it to its provider (shown), with what its page was sent, what its page says (page), and
+// shown or hidden as VS Code does it (setVisible; show(): shown a moment later, as VS Code reveals a view)
 function fakeView() {
   const sent: unknown[] = [];
   let receive: (m: unknown) => void = () => undefined;
+  let html = "";
+  const visibility = new Set<() => void>();
+  const setVisible = (on: boolean) => {
+    view.visible = on;
+    for (const l of [...visibility]) l();
+  };
   const view = {
     badge: undefined as unknown,
     description: undefined as string | undefined,
     visible: true,
     webview: {
       options: {} as unknown,
-      html: "",
+      get html() {
+        return html;
+      },
+      set html(page: string) {
+        html = page;
+        sent.push(NEW_PAGE);
+      },
       cspSource: "vscode-webview:",
       asWebviewUri: (u: unknown) => u,
-      postMessage: async (m: unknown) => (sent.push(m), true),
+      postMessage: async (m: unknown) => (sent.push(posted(m)), true),
       onDidReceiveMessage: (l: (m: unknown) => void) => ((receive = l), { dispose() {} }),
     },
-    onDidChangeVisibility: () => ({ dispose() {} }),
+    onDidChangeVisibility: (l: () => void) => (visibility.add(l), { dispose: () => void visibility.delete(l) }),
     onDidDispose: () => ({ dispose() {} }),
-    show() {},
+    show() {
+      if (!view.visible) setTimeout(() => setVisible(true), 5);
+    },
   };
-  return { view, sent, page: (m: unknown) => receive(m) };
+  return { view, sent, page: (m: unknown) => receive(m), setVisible };
 }
 
 // What the window was asked to show or do (the stub's calls of these), in order
 const ASKED = new Set(["showInformationMessage", "showWarningMessage", "showErrorMessage", "setStatusBarMessage", "showQuickPick",
   "showOpenDialog", "showInputBox", "withProgress", "executeCommand", "openExternal", "config.update"]);
 
-// Times (a number of milliseconds since 1970, from 2001 on; an ISO time), nonces, and the hashes the backend
-// tells a change by, which are of the chats' times too (a row's rev, an answer's or a transcript's stamp: its
-// size and time), the same in both legs (what they're of is compared as it is). And a field that's undefined is
-// one that isn't there, as VS Code takes it (what crossed the connection as JSON has none)
+const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g;
 const HASHES = new Set(["rev", "stamp"]);
-function normal(value: unknown, key = ""): unknown {
-  if (HASHES.has(key) && typeof value === "string") return `<${key}>`;
-  if (typeof value === "number") return value >= 1e12 && value < 1e13 ? "<time>" : value;
-  if (typeof value === "string") {
-    return value.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<time>").replace(/nonce-[A-Za-z0-9+/=]+/g, "nonce-<nonce>")
-      .replace(/nonce="[A-Za-z0-9+/=]+"/g, 'nonce="<nonce>"');
-  }
-  if (Array.isArray(value)) return value.map((v) => normal(v));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && typeof v !== "function").map(([k, v]) => [k, normal(v, k)]));
-  }
-  return value;
+
+// A leg's normal form of what it recorded (see the top): base, the leg's start (ms)
+function normalizer(base: number) {
+  const numbered = new Map<string, number>(); // (each hash, by kind, numbered as it first comes)
+  // A time: before the leg (the made-up chats'), how long before its start, to 10 s; else one of the leg's own. In
+  // demo mode's state (its made-up chats, made from the moment it was made: demoState), how long from that moment
+  type Clock = (t: number) => string;
+  const ofTheLeg: Clock = (t) => (t >= base - 1000 ? "<a time of the leg>" : `<${Math.round((t - base) / 10000) * 10} s>`);
+  const ofTheDemo = (now: number): Clock => (t) => (t === now ? "<demo now>" : `<demo now ${Math.round((t - now) / 1000)} s>`);
+  const normal = (value: unknown, key = "", time: Clock = ofTheLeg): unknown => {
+    if (HASHES.has(key) && typeof value === "string") {
+      const id = `${key}:${value}`;
+      if (!numbered.has(id)) numbered.set(id, [...numbered.keys()].filter((k) => k.startsWith(`${key}:`)).length + 1);
+      return `<${key}#${numbered.get(id)}>`;
+    }
+    if (typeof value === "number") return value >= 1e12 && value < 1e13 ? time(value) : value;
+    if (typeof value === "string") {
+      return value.replace(ISO_TIME, (iso) => time(Date.parse(iso))).replace(/nonce-[A-Za-z0-9+/=]+/g, "nonce-<nonce>")
+        .replace(/nonce="[A-Za-z0-9+/=]+"/g, 'nonce="<nonce>"');
+    }
+    if (Array.isArray(value)) return value.map((v) => normal(v, "", time));
+    if (value && typeof value === "object") {
+      const o = value as Record<string, unknown>;
+      const clock = o.demo === true && typeof o.now === "number" ? ofTheDemo(o.now) : time;
+      return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && typeof v !== "function").map(([k, v]) => [k, normal(v, k, clock)]));
+    }
+    return value;
+  };
+  return (value: unknown) => normal(value);
 }
 
-// A page's or pane's message of one of these kinds replaces the last of its kind (the page shows the last state,
-// chat, visibility, live steps): the same one again changes nothing it shows, so it isn't recorded. (When a
-// check's answer comes, before or after a moment's other news, is timing, as it is between two windows of either
-// kind)
-const SNAPSHOTS = new Set(["state", "chat", "visible", "live"]);
-
-// What's new of what a page or pane was sent (sent, from index from), its repeats left out (last: the last of each
-// kind recorded, kept across steps)
-function news(sent: unknown[], from: number, last: Map<string, string>): unknown[] {
-  return sent.slice(from).map((m) => normal(m)).filter((m) => {
-    const kind = (m as { type?: unknown }).type;
-    if (typeof kind !== "string" || !SNAPSHOTS.has(kind)) return true;
-    const text = JSON.stringify(m);
-    if (last.get(kind) === text) return false;
-    last.set(kind, text);
-    return true;
-  });
+// What a page or pane shows once it was sent these (webview/main.tsx, chat.tsx): its last state, its live steps (a
+// state's, then each live message's, as they came), whether it's shown, a chat, its conversation and its since you
+// last looked (an away; cleared when it's hidden)
+function shows(sent: unknown[]): Record<string, unknown> {
+  let now: Record<string, unknown> = {};
+  for (const m of sent as Record<string, unknown>[]) {
+    switch (m.type) {
+      case NEW_PAGE.type:
+        now = {};
+        break;
+      case "state":
+        now.state = m.state;
+        now.live = (m.state as { live?: unknown }).live ?? {};
+        break;
+      case "live":
+        now.live = m.live ?? {};
+        break;
+      case "visible":
+        now.visible = m.visible;
+        if (!m.visible) now.away = null;
+        break;
+      case "away":
+        now.away = m.away;
+        break;
+      case "chat":
+        now.chat = m.chat;
+        break;
+      case "conversation":
+        now.conversation = m.answer;
+        break;
+    }
+  }
+  return now;
 }
+
+interface Surface { name: string; sent: unknown[]; page(): Record<string, unknown> } // a page or pane, as recorded
 
 interface Step {
   step: string;
-  view: unknown[]; // what the view's page was sent in the step
-  panes: { title: string; html: string; sent: unknown[]; visible: boolean; disposed: boolean }[]; // each chat's tab so far
+  shows: Record<string, unknown>; // what each page and pane shows by the step's end, by name
+  pages: Record<string, unknown>; // and each one's page (HTML, options) and title
   statusBar: unknown; // its text, tooltip and colours, at the end of the step
   badge: unknown;
   asked: unknown[]; // what the window was asked in the step (setContext: the context keys)
@@ -130,14 +213,20 @@ interface Step {
   terminals: unknown[]; // the terminals made in the step
 }
 
-// The recorder of a leg: what came since the leg began, a step at a time
-function recorder(view: ReturnType<typeof fakeView>) {
+interface Recording {
+  steps: Step[];
+  streams: Record<string, unknown[]>; // what each page and pane was sent, all along, its repeats of the message before left out
+  pages: Record<string, unknown>; // each one's page (HTML, options) and title, at the end (the window closed)
+}
+
+// The recorder of a leg: what came since the leg began. views: the views VS Code made (by name), the chats' tabs
+// after them as "tab 1", "tab 2"…
+function recorder(base: number, views: Record<string, ReturnType<typeof fakeView>>) {
+  const normal = normalizer(base);
   const from = { panels: stub.recorded.panels.length, quickPicks: stub.recorded.quickPicks.length, items: stub.recorded.statusBarItems.length };
-  const at = { view: 0, calls: stub.calls.length, messages: stub.recorded.messages.length, panes: new Map<unknown, number>(), terminals: 0 };
-  const lastOf = new Map<unknown, Map<string, string>>(); // (each page's and pane's last message of each kind)
-  const last = (page: unknown) => lastOf.get(page) ?? lastOf.set(page, new Map()).get(page)!;
+  const at = { calls: stub.calls.length, messages: stub.recorded.messages.length, terminals: 0 };
   const terminals: unknown[] = [];
-  const window = stub.window as unknown as { createTerminal?: unknown; createWebviewPanel: (...args: unknown[]) => { activate(on: boolean): void } };
+  const window = stub.window as unknown as { createTerminal?: unknown; createWebviewPanel: (...args: unknown[]) => unknown };
   window.createTerminal = (options: unknown) => {
     terminals.push(options);
     return { processId: Promise.resolve(undefined), exitStatus: undefined, show() {}, sendText() {}, dispose() {} };
@@ -145,20 +234,36 @@ function recorder(view: ReturnType<typeof fakeView>) {
   // (a chat's tab is shown and in front from the start, as VS Code's is; the stub's starts hidden)
   const makePanel = window.createWebviewPanel;
   window.createWebviewPanel = (...args: unknown[]) => {
-    const panel = makePanel(...args);
+    const panel = makePanel(...args) as unknown as { activate(on: boolean): void; webview: { postMessage(m: unknown): Promise<boolean> } };
     panel.activate(true);
-    return panel;
+    const post = panel.webview.postMessage;
+    panel.webview.postMessage = (m: unknown) => post(posted(m));
+    return panel as never;
   };
   const panes = () => stub.recorded.panels.slice(from.panels);
   const quickPicks = () => stub.recorded.quickPicks.slice(from.quickPicks);
-  const steps: Step[] = [];
+  const surfaces = (): Surface[] => [
+    ...Object.entries(views).map(([name, v]) => ({
+      name, sent: v.sent,
+      page: () => ({ html: v.view.webview.html, options: v.view.webview.options, description: v.view.description, visible: v.view.visible }),
+    })),
+    ...panes().map((p, i) => {
+      const panel = p as unknown as { title: string; webview: { html: string; options?: unknown }; visible: boolean; active: boolean };
+      return {
+        name: `tab ${i + 1}`, sent: p.sent,
+        page: () => (p.disposed ? { closed: true } : { html: panel.webview.html, title: panel.title, visible: panel.visible, active: panel.active }),
+      };
+    }),
+  ];
+  const steps: unknown[] = []; // (as they were, serialized: done() makes them normal)
   const statusBar = () => {
     const item = stub.recorded.statusBarItems[from.items] as unknown as Record<string, unknown> | undefined;
     return item && { text: item.text, tooltip: item.tooltip, backgroundColor: item.backgroundColor, color: item.color };
   };
+  const badge = () => views.view?.view.badge;
   // (everything that may still change, to see whether anything did)
-  const fingerprint = () => JSON.stringify([view.sent.length, panes().map((p) => [p.sent.length, p.disposed]), stub.calls.length,
-    stub.recorded.messages.length, quickPicks().map((q) => [q.items, q.visible, q.busy]), statusBar(), view.view.badge, terminals.length]);
+  const fingerprint = () => JSON.stringify([surfaces().map((s) => [s.sent.length, s.page()]), stub.calls.length,
+    stub.recorded.messages.length, quickPicks().map((q) => [q.items, q.visible, q.busy]), statusBar(), badge(), terminals.length]);
   return {
     // Once nothing new has come for QUIET_MS (at most ms)
     async quiet(ms = 20000): Promise<void> {
@@ -178,29 +283,29 @@ function recorder(view: ReturnType<typeof fakeView>) {
     record(step: string): void {
       const asked = stub.calls.slice(at.calls).filter((c) => ASKED.has(c.method));
       at.calls = stub.calls.length;
-      steps.push(normal({
+      steps.push(posted({
         step,
-        view: news(view.sent, at.view, last(view)),
-        panes: panes().map((p) => {
-          const seen = at.panes.get(p) ?? 0;
-          at.panes.set(p, p.sent.length);
-          const panel = p as unknown as { title: string; webview: { html: string }; visible: boolean };
-          return { title: p.disposed ? "(closed)" : panel.title, html: p.disposed ? "" : panel.webview.html, sent: news(p.sent, seen, last(p)),
-                   visible: p.disposed ? false : panel.visible, disposed: p.disposed };
-        }),
+        shows: Object.fromEntries(surfaces().map((s) => [s.name, shows(s.sent)])),
+        pages: Object.fromEntries(surfaces().map((s) => [s.name, s.page()])),
         statusBar: statusBar(),
-        badge: view.view.badge,
+        badge: badge(),
         asked,
         messages: stub.recorded.messages.slice(at.messages),
         quickPicks: quickPicks().map((q) => ({ title: q.title, placeholder: q.placeholder, items: q.items, activeItems: q.activeItems,
                                               buttons: q.buttons, visible: q.visible, busy: q.busy, canSelectMany: q.canSelectMany })),
         terminals: terminals.slice(at.terminals),
-      }) as Step);
-      at.view = view.sent.length;
+      }));
       at.messages = stub.recorded.messages.length;
       at.terminals = terminals.length;
     },
-    steps,
+    // What was recorded, at the leg's end, made normal: the pages' streams first, whole, so the hashes are numbered as
+    // they first came to the pages (wherever a step ended), then the steps
+    done(): Recording {
+      const streams = Object.fromEntries(surfaces().map((s) => [s.name, (normal(s.sent) as unknown[])
+        .filter((m, i, all) => i === 0 || !isDeepStrictEqual(m, all[i - 1]))]));
+      const pages = Object.fromEntries(surfaces().map((s) => [s.name, normal(posted(s.page()))]));
+      return { steps: normal(steps) as Step[], streams, pages };
+    },
     panes,
     quickPicks,
     dispose: () => {
@@ -214,100 +319,66 @@ const states = (sent: unknown[]) => (sent as HostMessage[]).filter((m): m is Ext
 const listed = (sent: unknown[]): RecentChat[] => states(sent).at(-1)?.state.status?.groups.flatMap((g) => g.recent ?? []) ?? [];
 const asked = (method: string, from: number) => stub.calls.slice(from).filter((c) => c.method === method);
 const contextSet = (key: string, from: number) => asked("executeCommand", from).some((c) => c.args[0] === "setContext" && c.args[1] === key);
+const hasType = (sent: unknown[], type: string) => sent.some((m) => (m as { type?: unknown }).type === type);
 
-// ---------------------------------------------------------------- the scenario
+// ---------------------------------------------------------------- the scenarios
 
-interface Leg {
-  steps: Step[];
+interface Leg extends Recording {
   log: string[]; // the window's log
   journal: string[]; // the core's (none in-process)
   windows: string[]; // the core's lines on its windows
 }
 
-async function leg(t: TestContext, mode: Mode): Promise<Leg> {
-  freshHome();
+interface Window {
+  run(command: string): void;
+  rec: ReturnType<typeof recorder>;
+  views: Record<string, ReturnType<typeof fakeView>>;
+  log: string[];
+}
+
+// A leg: the window activated in mode, the scenario run in it, then all of it ended (the window, its core, the
+// helpers this process started)
+async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Window) => Promise<void>): Promise<Leg> {
+  const base = freshHome();
   const core = mode === "connected" ? await startCore(t) : undefined;
   const log: string[] = [];
-  const view = fakeView();
-  const rec = recorder(view);
+  const views: Record<string, ReturnType<typeof fakeView>> = { view: fakeView() };
+  if (place === "sideBar") {
+    // (VS Code 1.106 and later: Talpy Chat's view in the side bar, made by its focus command, as VS Code makes it)
+    stub.setVersion("1.110.0");
+    views.chatView = fakeView();
+    let made = false;
+    stub.answers.set("executeCommand", (id: unknown) => {
+      if (id !== "talpyDen.chatView.focus" || made) return undefined;
+      made = true;
+      const provider = stub.recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
+      setTimeout(() => provider.resolveWebviewView(views.chatView.view), 5);
+      return undefined;
+    });
+  }
+  const rec = recorder(base, views);
   const calls = stub.calls.length;
   stub.setWindowFocused(true);
   stub.env.sessionId = "window-parity"; // (the same in both: a window of its own each time)
   const end = activated(t, core ? { runtime: core.runtime } : { runtime: newRuntime(), off: true }, log);
-  const run = (command: string) => void stub.recorded.commands.get(command)!();
   try {
-    // 1–2. activated, the view open (VS Code makes a view that shows as the window starts) and its page ready
-    // before the first check is done (so the first state it's sent is the same in both: none checked yet); the
-    // window's first view (the context keys), then the first state with the made-up chats in it
+    // activated, the view open (VS Code makes a view that shows as the window starts) and its page ready before the
+    // first check is done (so the first state it's sent is the same in both: none checked yet); the window's first
+    // view (the context keys), then the first state with the made-up chats in it
     const provider = stub.recorded.viewProviders.get("talpyDen.view") as { resolveWebviewView(view: unknown): void };
-    provider.resolveWebviewView(view.view);
-    view.page({ type: "ready" });
+    provider.resolveWebviewView(views.view.view);
+    views.view.page({ type: "ready" });
     assert.ok(await until(() => contextSet("talpyDen.needsYou", calls), 30000), `the window's first view: ${log.join(" | ")}`);
-    assert.ok(await until(() => listed(view.sent).length === 3, 30000), `the made-up chats: ${log.join(" | ")}`);
+    assert.ok(await until(() => listed(views.view.sent).length === 3, 30000), `the made-up chats: ${log.join(" | ")}`);
     await rec.quiet();
     rec.record("activated, the view's page ready");
-
-    // 3. the short chat's pane: it opens, and its conversation comes
-    const short = listed(view.sent).find((c) => c.name === "Bench short chat")!;
-    view.page({ type: "openPane", chat: { key: short.key } });
-    assert.ok(await until(() => rec.panes().length === 1, 20000), "its tab");
-    const pane = rec.panes()[0];
-    pane.receive({ type: "ready" });
-    assert.ok(await until(() => pane.sent.some((m) => (m as { type: string }).type === "conversation"), 30000), "its conversation");
-    await rec.quiet();
-    rec.record("the short chat's pane open");
-
-    // 4. Find Chat: its pick list; "Bench" typed in it; then Escape
-    run("talpyDen.findChat");
-    assert.ok(await until(() => rec.quickPicks().at(-1)?.visible === true, 20000), "Find Chat's pick list");
-    const find = rec.quickPicks().at(-1)!;
-    await rec.quiet();
-    rec.record("Find Chat open");
-    find.type("Bench");
-    assert.ok(await until(() => find.items.some((i) => i.label.includes("Bench short chat")), 20000), "the chats found");
-    await rec.quiet();
-    rec.record("Find Chat: Bench");
-    find.hide();
-    await rec.quiet();
-    rec.record("Find Chat: Escape");
-
-    // 5. New Chat: its pick or folder dialog, cancelled (the stub's answer: none)
-    const before = stub.calls.length;
-    run("talpyDen.newChat");
-    assert.ok(await until(() => asked("showQuickPick", before).length + asked("showOpenDialog", before).length > 0, 20000), "New Chat asks");
-    await rec.quiet();
-    rec.record("New Chat cancelled");
-
-    // 6. talpyDen.showTokens false: the state again
-    const sent = view.sent.length;
-    stub.overrides.set("showTokens", false);
-    stub.changeSettings("talpyDen.showTokens");
-    assert.ok(await until(() => states(view.sent.slice(sent)).length > 0, 20000), "the state again");
-    await rec.quiet();
-    rec.record("showTokens off");
-
-    // 7. Refresh
-    const refreshed = view.sent.length;
-    run("talpyDen.refresh");
-    assert.ok(await until(() => states(view.sent.slice(refreshed)).length > 0, 20000), "the state again");
-    await rec.quiet();
-    rec.record("Refresh");
-
-    // 8. demo mode: its message
-    const told = stub.recorded.messages.length;
-    run("talpyDen.toggleDemo");
-    assert.ok(await until(() => stub.recorded.messages.length > told, 20000), "demo mode's message");
-    await rec.quiet();
-    rec.record("demo mode on");
-
-    // 9. the pane closed
-    pane.dispose();
-    await rec.quiet();
-    rec.record("the pane closed");
+    await scenario({ run: (command) => void stub.recorded.commands.get(command)!(), rec, views, log });
   } finally {
     end();
     rec.dispose();
     stub.overrides.delete("showTokens");
+    stub.answers.delete("executeCommand");
+    stub.setVersion("1.90.0");
     stub.setWindowFocused(false);
   }
   if (core) {
@@ -316,7 +387,102 @@ async function leg(t: TestContext, mode: Mode): Promise<Leg> {
   }
   await helpersEnded(); // (this process's: the in-process leg's checks and its pane's wait for news)
   const windows = core ? core.journal.filter((l) => /^Window #\d+ (came|left): /.test(l)) : [];
-  return { steps: rec.steps, log, journal: core?.journal ?? [], windows };
+  return { ...rec.done(), log, journal: core?.journal ?? [], windows };
+}
+
+const chatKey = (w: Window, name: string) => listed(w.views.view.sent).find((c) => c.name === name)!.key;
+
+// The scenario with a chat in a tab of its own
+async function inTabs({ run, rec, views }: Window): Promise<void> {
+  // the short chat's pane: it opens, and its conversation comes
+  views.view.page({ type: "openPane", chat: { key: listed(views.view.sent).find((c) => c.name === "Bench short chat")!.key } });
+  assert.ok(await until(() => rec.panes().length === 1, 20000), "its tab");
+  const pane = rec.panes()[0];
+  pane.receive({ type: "ready" });
+  assert.ok(await until(() => hasType(pane.sent, "conversation"), 30000), "its conversation");
+  await rec.quiet();
+  rec.record("the short chat's pane open");
+
+  // Find Chat: its pick list; "Bench" typed in it; then Escape
+  run("talpyDen.findChat");
+  assert.ok(await until(() => rec.quickPicks().at(-1)?.visible === true, 20000), "Find Chat's pick list");
+  const find = rec.quickPicks().at(-1)!;
+  await rec.quiet();
+  rec.record("Find Chat open");
+  find.type("Bench");
+  assert.ok(await until(() => find.items.some((i) => i.label.includes("Bench short chat")), 20000), "the chats found");
+  await rec.quiet();
+  rec.record("Find Chat: Bench");
+  find.hide();
+  await rec.quiet();
+  rec.record("Find Chat: Escape");
+
+  // New Chat: its pick or folder dialog, cancelled (the stub's answer: none)
+  const before = stub.calls.length;
+  run("talpyDen.newChat");
+  assert.ok(await until(() => asked("showQuickPick", before).length + asked("showOpenDialog", before).length > 0, 20000), "New Chat asks");
+  await rec.quiet();
+  rec.record("New Chat cancelled");
+
+  // talpyDen.showTokens false: the state again, checked again without the tokens
+  const sent = views.view.sent.length;
+  stub.overrides.set("showTokens", false);
+  stub.changeSettings("talpyDen.showTokens");
+  const noTokens = () => states(views.view.sent.slice(sent)).some((m) => m.state.status?.groups.every((g) => g.tokens == null));
+  assert.ok(await until(noTokens, 20000), "the state again, without the tokens");
+  await rec.quiet();
+  rec.record("showTokens off");
+
+  // Refresh: the pages read again, and the state again
+  const refreshed = views.view.sent.length;
+  run("talpyDen.refresh");
+  assert.ok(await until(() => hasType(views.view.sent.slice(refreshed), "readAgain") && states(views.view.sent.slice(refreshed)).length > 0, 20000),
+    "read again, and the state");
+  await rec.quiet();
+  rec.record("Refresh");
+
+  // demo mode: its message and its made-up chats
+  const told = stub.recorded.messages.length;
+  const demoFrom = views.view.sent.length;
+  run("talpyDen.toggleDemo");
+  assert.ok(await until(() => stub.recorded.messages.length > told && states(views.view.sent.slice(demoFrom)).some((m) => m.state.demo), 20000),
+    "demo mode's message and state");
+  await rec.quiet();
+  rec.record("demo mode on");
+
+  // the pane closed
+  pane.dispose();
+  await rec.quiet();
+  rec.record("the pane closed");
+}
+
+// The scenario with Talpy Chat in the side bar: shown, then closed, and a chat opened there while it is
+async function inTheSideBar(w: Window): Promise<void> {
+  const { rec, views } = w;
+  const side = views.chatView;
+  // the short chat: VS Code makes Talpy Chat's view (its focus command), and the chat shows there
+  views.view.page({ type: "openPane", chat: { key: chatKey(w, "Bench short chat") } });
+  assert.ok(await until(() => side.view.description === "Bench short chat", 20000), "the chat in Talpy Chat's view");
+  side.page({ type: "ready" });
+  assert.ok(await until(() => hasType(side.sent, "conversation"), 30000), "its conversation");
+  await rec.quiet();
+  rec.record("the short chat in the side bar");
+
+  // the side bar closed: the chat is told it's hidden
+  side.setVisible(false);
+  await rec.quiet();
+  rec.record("the side bar closed");
+
+  // the turn chat opened while the side bar is closed: it starts hidden, VS Code shows the view a moment later,
+  // and its page comes up with its conversation
+  const from = side.sent.length;
+  views.view.page({ type: "openPane", chat: { key: chatKey(w, "Bench turn chat") } });
+  assert.ok(await until(() => side.view.description === "Bench turn chat" && side.view.visible, 20000), "the turn chat in the view, shown");
+  side.page({ type: "ready" });
+  assert.ok(await until(() => hasType(side.sent.slice(from), "conversation"), 30000), "its conversation");
+  assert.equal(rec.panes().length, 0, "never a tab");
+  await rec.quiet();
+  rec.record("the turn chat in the side bar, opened while it was closed");
 }
 
 // The first place a and b differ (a path), with what each has there
@@ -333,19 +499,34 @@ function firstDifference(a: unknown, b: unknown, at = "$"): string | undefined {
   return `${at}: in-process ${show(a)}, connected ${show(b)}`;
 }
 
-test("one scenario in-process and connected: what a user sees is the same", { ...skip, timeout: 240000 }, async (t) => {
-  const own = await leg(t, "in-process");
-  const connected = await leg(t, "connected");
+// Both legs of a scenario, and what's compared
+async function parity(t: TestContext, place: Place, scenario: (w: Window) => Promise<void>): Promise<Leg> {
+  const own = await leg(t, "in-process", place, scenario);
+  const connected = await leg(t, "connected", place, scenario);
   // the connected leg connected (the core counted its window), the in-process one didn't try
   assert.ok(connected.log.includes(`Connected to Talpy Den's core (build ${BUILD})`), connected.log.join("\n"));
   assert.deepEqual(connected.windows, ["Window #1 came: 1 open", "Window #1 left: 0 open"], connected.journal.join("\n"));
   assert.ok(!connected.log.some((l) => l.startsWith("Runs Talpy Den's core in this window")), connected.log.join("\n"));
   assert.ok(own.log.includes("Runs Talpy Den's core in this window: TALPY_DEN_CORE=off"), own.log.join("\n"));
   assert.ok(!own.log.some((l) => l.startsWith("Connected to Talpy Den's core")), own.log.join("\n"));
-  // what a user saw, step by step, is the same
+  // what a user saw, all along and step by step, is the same
   assert.deepEqual(own.steps.map((s) => s.step), connected.steps.map((s) => s.step));
-  const byStep = (steps: Step[]) => Object.fromEntries(steps.map((s) => [s.step, s]));
-  assert.deepStrictEqual(connected.steps, own.steps, firstDifference(byStep(own.steps), byStep(connected.steps)));
-  // (and it's what the scenario does: demo mode said so)
+  const compared = (l: Leg) => ({ streams: l.streams, pages: l.pages, steps: Object.fromEntries(l.steps.map((s) => [s.step, s])) });
+  assert.deepStrictEqual(compared(connected), compared(own), firstDifference(compared(own), compared(connected)));
+  return own;
+}
+
+test("one scenario in-process and connected, a chat in a tab: what a user sees is the same", { ...skip, timeout: 240000 }, async (t) => {
+  const own = await parity(t, "tab", inTabs);
+  // (and it's what the scenario does: demo mode said so, the pane was there)
   assert.deepEqual(own.steps.find((s) => s.step === "demo mode on")!.messages, ["Talpy Den shows made-up demo chats now."]);
+  assert.ok(hasType(own.streams["tab 1"], "conversation"));
+});
+
+test("one scenario in-process and connected, Talpy Chat in the side bar shown and hidden: what a user sees is the same", { ...skip, timeout: 240000 }, async (t) => {
+  const own = await parity(t, "sideBar", inTheSideBar);
+  // (and it's what the scenario does: the second chat started hidden and was shown)
+  const told = (own.streams.chatView as { type: string; visible?: boolean }[]).filter((m) => m.type === "visible").map((m) => m.visible);
+  assert.deepEqual(told, [false, true], "hidden with the side bar, shown with it");
+  assert.equal((own.steps.at(-1)!.pages.chatView as { description?: string }).description, "Bench turn chat");
 });

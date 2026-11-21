@@ -14,7 +14,8 @@
 // - The editor: editor.changed whenever Claude Code's panel may have come or gone (onDidChangeClaudePanel), and
 //   when the panel's folder changed with its setting (claudeCode.environmentVariables, through the host).
 // - Chats: a surface the core opens is told as it is right after (surface.view), then each view change, what its
-//   page says, and its close. chats.state whenever openLater would answer otherwise; what waits for the place is
+//   page says, and its close. chats.state whenever openLater would answer otherwise or the place a chat opens in
+//   changed (made, shown or hidden: a chat that opens there then starts as it is); what waits for the place is
 //   told ready once it's made (chats.state first). Before a conversation is posted, each of its pictures' addresses
 //   (the one field the core fills with resourceUri) becomes the surface's own address of that file when it's one
 //   in the pictures folder (as the window's environment places it), else "": so a page never loads any other of
@@ -35,7 +36,7 @@ import type { Connection } from "../protocol/connection";
 import type { WindowHello } from "../protocol/hello";
 import type { SessionPorts } from "../session";
 import type { PaneHostMessage, PaneMessage } from "../shared/pane";
-import { type CoreEvents, handle, hear, RESOURCE, tellCore, type WindowEvents, type WireEditor, type WirePage } from "./methods";
+import { type CoreEvents, handle, hear, RESOURCE, tellCore, type WindowEvents, type WireChats, type WireEditor, type WirePage } from "./methods";
 
 export interface ServedPorts extends Disposable {
   snapshot(): Pick<WindowHello, "editor" | "chats" | "pages">; // the hello's part, as the ports are now
@@ -105,12 +106,16 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     surfaces.delete(id);
     for (const s of served?.subscriptions.splice(0) ?? []) s.dispose();
   };
-  let toldLater = ports.chats.opensLater;
-  const tellLater = () => {
-    const now = ports.chats.opensLater;
-    if (now === toldLater) return;
-    toldLater = now;
-    send("chats.state", { openLater: now });
+  const chatsNow = (): WireChats => {
+    const { sideBar, sideShown } = ports.chats.place;
+    return { openLater: ports.chats.opensLater, sideBar, sideShown };
+  };
+  let toldChats = chatsNow();
+  const tellChats = () => {
+    const now = chatsNow();
+    if (Object.entries(now).every(([k, v]) => toldChats[k as keyof WireChats] === v)) return;
+    toldChats = now;
+    send("chats.state", now);
   };
   // A page's message the core can't be sent: a picture it pasted (base64, as large as the page took it) gets the
   // answer the backend gives one too big to save, so the page doesn't wait for it; anything else is dropped (logged)
@@ -197,12 +202,12 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     hear(conn, "chats.open", openSurface),
     hear(conn, "chats.openLater", ({ id }) => {
       const ready = () => {
-        tellLater(); // (made: the core's openLater answers false before what waited goes on)
+        tellChats(); // (made: the core's openLater answers false before what waited goes on)
         send("chats.ready", { id });
       };
       if (!ports.chats.openLater(ready)) ready();
     }),
-    ports.chats.onDidChangeOpensLater(tellLater),
+    ports.chats.onDidChangePlace(tellChats),
     hear(conn, "surface.post", ({ id, message }) => {
       const served = surfaces.get(id);
       if (served) served.surface.post(withPictures(message, (file) => addressOf(file, pictures, served.surface)));
@@ -234,8 +239,8 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     snapshot() {
       if (!started) held = []; // (what was held is in the snapshot already)
       toldEditor = editorNow();
-      toldLater = ports.chats.opensLater;
-      return { editor: { ...toldEditor }, chats: { openLater: toldLater }, pages: [...pages.values()].map(({ page }) => wire(page)) };
+      toldChats = chatsNow();
+      return { editor: { ...toldEditor }, chats: { ...toldChats }, pages: [...pages.values()].map(({ page }) => wire(page)) };
     },
     start() {
       if (started) return;

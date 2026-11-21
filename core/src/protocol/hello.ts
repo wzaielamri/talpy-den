@@ -9,6 +9,7 @@
 
 import type { Disposable } from "../events";
 import type { WindowFolder } from "../host";
+import type { ChatPlace } from "../ports";
 import type { Connection } from "./connection";
 import { shown } from "./frames";
 import { PROTOCOL } from "./version";
@@ -23,9 +24,10 @@ export interface WindowHello {
   state: Record<string, unknown>; // what the window keeps (VS Code: globalState)
   variables: Record<string, string>; // helperEnv of its environment
   // its ports as they are now (servePorts.ts's snapshot): the editor's Claude Code members, whether a chat waits for
-  // its place (PaneSurfaces.openLater), the dashboard's pages open (a session adopts them)
+  // its place (PaneSurfaces.openLater) and where one opened now shows (PaneSurfaces.place), the dashboard's pages
+  // open (a session adopts them)
   editor: { claudeCodeInstalled: boolean; localPanelConfigDir: string; localPanelProfileKey: string };
-  chats: { openLater: boolean };
+  chats: { openLater: boolean } & ChatPlace;
   pages: { id: string; editorTab: boolean; visible: boolean; ready: boolean }[];
 }
 

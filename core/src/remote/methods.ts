@@ -20,7 +20,7 @@ import type { Disposable } from "../events";
 import type {
   ChooseOptions, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPickOptions, SettingScope, WindowFolder,
 } from "../host";
-import type { ChatPage, Place, PlanComment, WindowView } from "../ports";
+import type { ChatPage, ChatPlace, Place, PlanComment, WindowView } from "../ports";
 import { CLOSING, type Connection } from "../protocol/connection";
 import type { SessionCall } from "../session";
 import type { PaneHostMessage, PaneMessage } from "../shared/pane";
@@ -48,6 +48,10 @@ export interface WirePage { id: string; editorTab: boolean; visible: boolean; re
 
 // What a window's own UI says of Claude Code's panel (EditorPort's synchronous members), as it is now
 export interface WireEditor { claudeCodeInstalled: boolean; localPanelConfigDir: string; localPanelProfileKey: string }
+
+// Where a window's chats open, as it is now: whether a chat waits for its place (PaneSurfaces.openLater), and the
+// place one opened now shows in (PaneSurfaces.place)
+export interface WireChats extends ChatPlace { openLater: boolean }
 
 type RunOptions = { private?: boolean; chatOn?: string; chatOnCheckedAt?: number };
 
@@ -156,8 +160,9 @@ export interface CoreEvents {
   "terminal.closed": { handle: number };
   // Claude Code's panel may have come or gone, or its folder changed: the editor's members as they are now
   "editor.changed": WireEditor;
-  // whether a chat waits for its place now (PaneSurfaces.openLater), when that changed; one waiting can go on
-  "chats.state": { openLater: boolean };
+  // whether a chat waits for its place now (PaneSurfaces.openLater), and where one opened now shows
+  // (PaneSurfaces.place), when either changed; one waiting can go on
+  "chats.state": WireChats;
   "chats.ready": { id: number };
   // a chat's surface: shown or in front or not (each change, and once right after it opened), what its page said,
   // closed by the user or the host

@@ -3,8 +3,9 @@
 // themselves, and on remotePorts <-> servePorts(fakePorts()) over connectionPair. Then what only a connection has:
 // a picture's address, which only the window can make (and only for a file in the pictures folder), the chat's own
 // text left as it is; a page open before the session; a terminal closed while the core still holds its handle; the
-// last chat to wait for its place; the order at connect; the chats a lost core opened, closed; the panel's folder
-// following its setting; an event too big to send, and a pasted picture too big; and the logs.
+// last chat to wait for its place; a chat the core opens, as the window's starts where it opens; the order at
+// connect; the chats a lost core opened, closed; the panel's folder following its setting; an event too big to
+// send, and a pasted picture too big; and the logs.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -232,6 +233,33 @@ test("only the last chat to wait for the place goes on, as in the window", async
   tellCore(win, "chats.ready", { id: 1 });
   await settle();
   assert.deepEqual(ran, ["second"]);
+});
+
+// (over a real socket the window's surface.view comes a round trip later: till then the core's surface is as the
+// window's starts, never shown while the window's is hidden, so its chat isn't read as shown, then hidden. Here the
+// window doesn't answer at all)
+test("a chat the core opens starts as the window's does where it opens, before the window says anything of it", async () => {
+  const [win, core] = connectionPair();
+  made.push(win, core);
+  const editor = { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" };
+  const ports = remotePorts(core, { editor, chats: { openLater: false, sideBar: true, sideShown: false }, pages: [] });
+  made.push(ports);
+  const at = (s: { visible: boolean; active: boolean }) => [s.visible, s.active];
+  // Talpy Chat's side bar, hidden: hidden, not in front
+  const hidden = ports.chats.open("|abc", "Fix the parser", PAGE);
+  let views = 0;
+  hidden.onDidChangeView(() => views++);
+  assert.deepEqual(at(hidden), [false, false]);
+  // the side bar shown (the window's chats.state): the next starts shown, not in front; the first is told by its
+  // own surface.view, not by the place
+  tellCore(win, "chats.state", { openLater: false, sideBar: true, sideShown: true });
+  await turns(2);
+  assert.deepEqual(ports.chats.place, { sideBar: true, sideShown: true });
+  assert.deepEqual([at(ports.chats.open("|def", "Write the docs", PAGE)), at(hidden), views], [[true, false], [false, false], 0]);
+  // a tab of its own (talpyDen.chatPlace: tab): shown and in front, as a new VS Code panel is
+  tellCore(win, "chats.state", { openLater: false, sideBar: false, sideShown: false });
+  await turns(2);
+  assert.deepEqual(at(ports.chats.open("|ghi", "Read the logs", PAGE)), [true, true]);
 });
 
 test("a page opened or a panel changed between the snapshot and the welcome still arrives", async () => {

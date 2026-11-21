@@ -201,7 +201,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       const { chats } = ports;
       assert.equal(chats.opensLater, true);
       let changes = 0;
-      chats.onDidChangeOpensLater(() => changes++);
+      chats.onDidChangePlace(() => changes++);
       // as ChatPanes.open does: asked again once the place is made, it opens then
       let opened = 0;
       const open = () => {
@@ -227,6 +227,42 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       fakes.chats.ready();
       await settle();
       assert.equal(opened, 2);
+    });
+
+    // (Talpy Chat's view in VS Code's side bar, the side bar closed: a chat opened there isn't on screen, so it
+    // must not say it is, not even for a moment, nor read its conversation as a shown one would)
+    test("chats: one opened in the side bar while it's hidden starts hidden, and its view changes only when the window shows it", async () => {
+      const { ports, fakes, settle } = make((f) => {
+        f.chats.sideBar = true;
+        f.chats.sideShown = false;
+      });
+      const { chats } = ports;
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false }, "as the window's");
+      let places = 0;
+      chats.onDidChangePlace(() => places++);
+      const surface = chats.open("|abc", "Fix the parser", PAGE);
+      let views = 0;
+      surface.onDidChangeView(() => views++);
+      assert.deepEqual([surface.visible, surface.active], [false, false], "hidden, not in front, as it opens");
+      await settle();
+      assert.equal(fakes.chats.opened.length, 1);
+      assert.deepEqual([views, surface.visible, surface.active], [0, false, false], "nothing changed: nothing told");
+      // the window shows its side bar: the chat with it
+      fakes.chats.sideShown = true;
+      await settle();
+      assert.deepEqual([views, surface.visible, surface.active, places], [1, true, false, 1]);
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: true });
+      // shown: the next chat there starts shown, and takes the first one's place
+      const next = chats.open("|def", "Write the docs", PAGE);
+      assert.equal(next.visible, true);
+      await settle();
+      assert.deepEqual([fakes.chats.opened[0].disposed, next.visible], [true, true]);
+      // tabs again (talpyDen.chatPlace): shown as it opens, and in front once the window says so
+      fakes.chats.sideBar = false;
+      fakes.chats.sideShown = false;
+      await settle();
+      assert.equal(places, 3);
+      assert.equal(chats.open("|ghi", "Read the logs", PAGE).visible, true);
     });
 
     test("pages: open, receive, visible, post, close", async () => {

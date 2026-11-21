@@ -31,8 +31,16 @@ import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./
 const HIDDEN_POLL_MS = 10000;
 const LIVE_WORKING_MS = 6000; // watched, a chat works, live mode (or the window isn't focused)
 const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless closed
-const DEMO_STEP_MS = 8000;
+const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
 const MESSAGE_MS = { error: 10000, info: 12000 };
+
+// How often demo mode's story moves on: DEMO_STEP_MS, or a whole number of ms (1000 or more) the window's
+// environment gives as TALPY_DEN_DEMO_STEP_MS (the tests hold the story still with it, in the window and in its
+// core alike: the core reads the window's environment)
+export function demoStepMs(env: Readonly<NodeJS.ProcessEnv>): number {
+  const ms = Number(env.TALPY_DEN_DEMO_STEP_MS);
+  return Number.isInteger(ms) && ms >= 1000 ? ms : DEMO_STEP_MS;
+}
 
 export class Dashboard implements Disposable {
   private status: Status | null = null;
@@ -1018,7 +1026,7 @@ export class Dashboard implements Disposable {
         this.demoPhase = (this.demoPhase ?? 0) + 1;
         step();
         this.emit();
-      }, DEMO_STEP_MS);
+      }, demoStepMs(this.host.environment.variables));
     }
     this.emit();
     return this.demo;

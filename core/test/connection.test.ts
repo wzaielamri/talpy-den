@@ -460,7 +460,7 @@ const WINDOW: WindowHello = {
   state: { "chatPanes.sideOpen": true },
   variables: { HOME: "/home/u", PATH: "/usr/bin" },
   editor: { claudeCodeInstalled: true, localPanelConfigDir: "/home/u/.claude", localPanelProfileKey: "" },
-  chats: { openLater: false },
+  chats: { openLater: false, sideBar: false, sideShown: false },
   pages: [{ id: "dashboard", editorTab: false, visible: true, ready: true }],
 };
 const HELLO = { client: "vscode" as const, settingsQuery: "@ext:talpy-den.talpy-den", window: WINDOW };

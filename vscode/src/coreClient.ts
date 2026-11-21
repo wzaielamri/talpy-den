@@ -12,7 +12,8 @@
 //   and one line in the log says why.
 // - WindowSession is the session the window's commands run through: the core's, once it's joined (a command
 //   that comes first waits for it), else the window's own. The core lost (CoreLink.onDidDrop): the Talpy Chat tabs
-//   it opened close, and the window connects once more, else runs its own. Lost again within a minute of the first
+//   it opened close, and the window connects once more, else runs its own. The window closing (CoreLink.dispose):
+//   they close too, as the window's own session closes its own when it ends. Lost again within a minute of the first
 //   loss, or lost because the core couldn't send what the window shows (it says so last: "closing", "<method> not
 //   sent: …"; the same state would be sent again), it runs its own for the rest of its life.
 // The log is the window's own (its output channel): why it runs its own core, that it joined one (its build), that
@@ -181,6 +182,7 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
     dispose() {
       if (over) return;
       over = true;
+      servedPorts.closeSurfaces(); // (the Talpy Chat tabs its session opened, as the window's own session closes its own)
       end();
       conn.close("the window closed");
       drops.dispose();

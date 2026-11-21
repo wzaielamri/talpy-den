@@ -10,7 +10,7 @@ import * as vscode from "vscode";
 import { picturesDir } from "../../core/src/chatPanes";
 import { Emitter, type Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
-import type { ChatPage, PaneSurface, PaneSurfaces } from "../../core/src/ports";
+import type { ChatPage, ChatPlace, PaneSurface, PaneSurfaces } from "../../core/src/ports";
 import { type Settings, settingsOf } from "../../core/src/settings";
 import type { PaneHostMessage, PaneMessage } from "../../core/src/shared/pane";
 import { CHAT_VIEW, CHAT_VIEW_CONTEXT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
@@ -61,9 +61,10 @@ export class ChatSurfaces implements PaneSurfaces {
   private side: ChatSurface | undefined; // the chat it shows
   private sideNext: (() => void) | undefined; // (what opens once the view is made)
   private readonly settings: Settings; // (this window's)
-  private readonly laterChanged = new Emitter<void>();
-  // (whether openLater would wait may have changed: the view made or gone, talpyDen.chatPlace changed)
-  readonly onDidChangeOpensLater: Event<void> = this.laterChanged.event;
+  private readonly placeChanged = new Emitter<void>();
+  // (whether openLater would wait, or where a chat opens, may have changed: the view made, shown, hidden or gone,
+  // talpyDen.chatPlace changed)
+  readonly onDidChangePlace: Event<void> = this.placeChanged.event;
 
   // window: what the empty view offers, as the window shows it (the folders it has open, the account they start on)
   constructor(private extensionUri: vscode.Uri, private host: HostServices,
@@ -83,12 +84,17 @@ export class ChatSurfaces implements PaneSurfaces {
       vscode.window.registerWebviewViewProvider(CHAT_VIEW, {
         resolveWebviewView: (view) => {
           this.sideView = view;
+          // (shown or hidden: a chat that opens in it now starts so)
+          const watching = view.onDidChangeVisibility(() => {
+            if (this.sideView === view) this.placeChanged.fire(undefined);
+          });
           view.onDidDispose(() => {
+            watching.dispose();
             if (this.sideView === view) this.sideView = undefined;
             this.side?.dispose();
-            this.laterChanged.fire(undefined);
+            this.placeChanged.fire(undefined);
           });
-          this.laterChanged.fire(undefined); // (before what waited for it goes on)
+          this.placeChanged.fire(undefined); // (before what waited for it goes on)
           const next = this.sideNext;
           this.sideNext = undefined;
           next?.();
@@ -99,7 +105,7 @@ export class ChatSurfaces implements PaneSurfaces {
         if (!e.affectsConfiguration("talpyDen.chatPlace")) return;
         context();
         if (!this.inSideBar()) this.side?.dispose(); // (its view goes: the chat opens in a tab the next time)
-        this.laterChanged.fire(undefined);
+        this.placeChanged.fire(undefined);
       }),
       // (the empty view's buttons: the folders this window has open, the account they start on)
       this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
@@ -120,6 +126,12 @@ export class ChatSurfaces implements PaneSurfaces {
   // Whether openLater would wait now: the side bar its place, the view not made yet (read, nothing made)
   get opensLater(): boolean {
     return this.inSideBar() && !this.sideView;
+  }
+
+  // Where a chat opened now shows: the side bar's view, as it is (a chat opened in it while the side bar is hidden
+  // starts hidden, open() shows it), else a tab of its own
+  get place(): ChatPlace {
+    return { sideBar: this.inSideBar(), sideShown: !!this.sideView?.visible };
   }
 
   // With the side bar its place and the view not made yet, VS Code makes the view first (its focus
