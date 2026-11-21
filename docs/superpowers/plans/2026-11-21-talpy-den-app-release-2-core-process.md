@@ -29,7 +29,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 
 | Task | Status | Commits | Review | Notes |
 |---|---|---|---|---|
-| 1 Core stands alone | not started | | | |
+| 1 Core stands alone | done | 2511030e | clean | `core/` has its own package: `cd core && npm test` (153) + `cd vscode && npm test` (353) = 506; Python 1670 OK. CI and release checks gain a core step. Both `esbuild.mjs` chdir to their own folder and set `absWorkingDir`. |
 | 2 Per window, not per process | not started | | | |
 | 3 The dashboard's pages and the window's chrome through ports | not started | | | |
 | 4 The session | not started | | | |
