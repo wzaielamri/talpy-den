@@ -31,7 +31,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 |---|---|---|---|---|
 | 1 Core stands alone | done | 2511030e | clean | `core/` has its own package: `cd core && npm test` (153) + `cd vscode && npm test` (353) = 506; Python 1670 OK. CI and release checks gain a core step. Both `esbuild.mjs` chdir to their own folder and set `absWorkingDir`. |
 | 2 Per window, not per process | done | 9a474917 | clean | `Settings`/`settingsOf(host)` replace the global settings host. `environment.variables`; Backend and helpers get the window's env. The notifier's lead file is `{pid, session, at}`. Core 158, VS Code 353, Python 1670 OK. Carried: Task 4 disposes each session's Notifier; Task 11 hands the lead over across processes. |
-| 3 The dashboard's pages and the window's chrome through ports | not started | | | |
+| 3 The dashboard's pages and the window's chrome through ports | done | 9a65e44c | clean | `DashboardPages`, `windowView`, `ViewSurfaces`/`ViewPage`, `WindowPort`, `VsCodeWindow`, `core/test/support/fakePorts.ts`. Every message case is the same; the status bar, badge and context keys are identical; game bests keep their keys. `Dashboard.onProjectsRead` added. Core 181, VS Code 343, Python 1670 OK. |
 | 4 The session | not started | | | |
 | 5 The Python worker | not started | | | |
 | 6 The protocol | not started | | | |
