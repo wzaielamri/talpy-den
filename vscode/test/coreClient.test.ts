@@ -2,17 +2,14 @@
 // says why it can't: null, and the window runs the core itself, as release 1 did. WindowSession is the session the
 // window's commands run through (the core's or the window's own), and it decides what happens when the core goes.
 //
-// - Where a core is needed, it's the real one: out/test/talpy-den-core.js, of this very build (esbuild.mjs). It
-//   runs under ../core/test/support/activate.py, which stands in for systemd's socket activation, on a runtime
-//   folder (0700) of the test's own.
-// - The test environment is core/test/support/modes.ts's: a made-up home with three made-up chats, its own XDG
-//   folders, and a claude that fails, first on PATH. Ahead of it on PATH: a gdbus of the test's own (the screen is
-//   never locked) and an ssh that fails (a Remote-SSH window's host is never dialled).
+// - Where a core is needed, it's the real one, under activate.py, in the test environment (./realCore.ts: a
+//   made-up home with three made-up chats, its own XDG folders, a claude that fails, a gdbus and an ssh of the
+//   test's own, first on PATH).
 // - The owner's core is never reached: each test gives its own XDG_RUNTIME_DIR or TALPY_DEN_CORE=off. A core is
 //   killed by its pid only, and so is an activate.py.
 
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -28,11 +25,11 @@ import type { Session, SessionCall } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
 import type { HostMessage, RecentChat, Session as Chat, SessionState } from "../../core/src/shared/types";
 import { FakeHost } from "../../core/test/fakeHost";
-import { sleep, testEnvironment, until } from "../../core/test/support/modes";
+import { sleep, until } from "../../core/test/support/modes";
 import { repoPath } from "../../core/test/support/repo";
 import { ChatSurfaces } from "../src/chatPane";
 import { type CoreLink, connectCore, LOST_AGAIN_MS, WindowSession } from "../src/coreClient";
-import { activate, deactivate } from "../src/extension";
+import { deactivate } from "../src/extension";
 import { settingNames } from "../src/legacySettings";
 import { PlanReview } from "../src/planReview";
 import { Terminals } from "../src/terminals";
@@ -40,47 +37,13 @@ import { ViewHost } from "../src/view";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { VsCodeWindow } from "../src/vscodeWindow";
+import { activated, alive, type Core, EXT, environment, manifest, newRuntime, skip, startCore, startOf } from "./realCore";
 
 const stub = vscode as unknown as typeof import("./vscode-stub");
-const skip = {
-  skip: (process.platform !== "linux" && "the core service is Linux's")
-    || (spawnSync("python3", ["-I", "-c", "pass"]).status !== 0 && "no python3"),
-};
 
-const CORE = path.join(__dirname, "talpy-den-core.js");
-const ACTIVATE = repoPath("core", "test", "support", "activate.py");
 const CODE = repoPath("package", "contents", "code");
-const EXT = vscode.Uri.file(path.resolve("."));
-const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const SETTING_KEYS = settingNames(manifest);
 const OWN = "Runs Talpy Den's core in this window: ";
-
-// The test environment, and the stubs first on PATH (for this process and the cores alike). gdbus's GetActive
-// answers "not locked"; its monitor prints gdbus's first line, then waits for its parent (the core) to end
-const environment = testEnvironment();
-const stubs = path.join(environment.root, "client-bin");
-fs.mkdirSync(stubs, { recursive: true });
-fs.writeFileSync(path.join(stubs, "gdbus"), [
-  "#!/bin/sh",
-  'case "$1" in',
-  '  call) echo "(false,)" ;;',
-  "  monitor) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
-  '           exec tail --pid="$PPID" -f /dev/null ;;',
-  "  *) exit 1 ;;",
-  "esac",
-].join("\n") + "\n", { mode: 0o755 });
-fs.writeFileSync(path.join(stubs, "ssh"), '#!/bin/sh\necho "a test never dials a host (coreClient.test.ts)" >&2\nexit 255\n', { mode: 0o755 });
-process.env.PATH = [stubs, process.env.PATH ?? ""].join(path.delimiter);
-delete process.env.TALPY_DEN_CORE; // (each test says what it wants)
-
-// A runtime folder of a test's own, private (0700) as a real one is, unless mode says otherwise
-let runtimes = 0;
-function newRuntime(mode = 0o700): string {
-  const runtime = path.join(environment.root, `run-${++runtimes}`);
-  fs.mkdirSync(runtime);
-  fs.chmodSync(runtime, mode);
-  return runtime;
-}
 
 // runtime's talpy-den folder (made, with mode) and the core's socket in it
 function socketIn(runtime: string, mode = 0o700): string {
@@ -88,107 +51,6 @@ function socketIn(runtime: string, mode = 0o700): string {
   fs.mkdirSync(folder);
   fs.chmodSync(folder, mode);
   return path.join(folder, "core.sock");
-}
-
-// ---------------------------------------------------------------- processes
-
-function alive(pid: number): boolean {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return false;
-  }
-}
-
-// When a process started (clock ticks since boot): with its pid, it names that process and no later one
-function startOf(pid: number): string | undefined {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-  } catch {
-    return undefined;
-  }
-}
-
-function descendants(pid: number): number[] {
-  const children = fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
-    try {
-      const stat = fs.readFileSync(`/proc/${p}/stat`, "utf8");
-      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      return Number(ppid) === pid && state !== "Z" ? [Number(p)] : [];
-    } catch {
-      return []; // (gone meanwhile)
-    }
-  });
-  return [...children, ...children.flatMap(descendants)];
-}
-
-interface Core {
-  runtime: string;
-  out: string[]; // what activate.py said: listening, started <pid>, exited <code>
-  journal: string[]; // what the cores wrote (their stderr), a line each
-  pid(): number | undefined; // the core running now
-  kill(): number; // the core running now killed (SIGKILL, by its pid), its pid
-}
-
-// The real core under activate.py, on a runtime folder of its own (listening once this resolves), in this
-// process's environment (the test environment) with a short idle grace. Stopped when the test is done (SIGTERM,
-// which ends its core; SIGKILL 10 s on), and the helpers of its cores waited for (none then writes into the test
-// environment once it's removed), by pid
-async function startCore(t: TestContext): Promise<Core> {
-  const runtime = newRuntime();
-  const socket = path.join(runtime, "talpy-den", "core.sock");
-  const env: NodeJS.ProcessEnv = { ...process.env, XDG_RUNTIME_DIR: runtime, TALPY_DEN_CORE_IDLE_GRACE_MS: "300" };
-  delete env.NODE_TEST_CONTEXT;
-  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, "--", process.execPath, CORE], { env, stdio: ["ignore", "pipe", "pipe"] });
-  const out: string[] = [];
-  const journal: string[] = [];
-  const lines = (into: string[]) => {
-    let rest = "";
-    return (chunk: Buffer) => {
-      rest += chunk.toString("utf8");
-      const all = rest.split("\n");
-      rest = all.pop()!;
-      into.push(...all);
-    };
-  };
-  proc.stdout!.on("data", lines(out));
-  proc.stderr!.on("data", lines(journal));
-  const ended = new Promise<void>((done) => proc.on("exit", () => done()));
-  const helpers = new Map<number, string | undefined>();
-  const note = (pids: number[]) => pids.forEach((pid) => helpers.set(pid, startOf(pid)));
-  const running = () => [...helpers].filter(([pid, start]) => start !== undefined && alive(pid) && startOf(pid) === start).map(([pid]) => pid);
-  t.after(async () => {
-    note(descendants(proc.pid!));
-    if (proc.exitCode === null && proc.signalCode === null) {
-      proc.kill("SIGTERM");
-      const timer = setTimeout(() => proc.kill("SIGKILL"), 10000);
-      await ended;
-      clearTimeout(timer);
-    }
-    await until(() => !running().length, 15000);
-    for (const pid of running()) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // (gone)
-      }
-    }
-  });
-  const pid = () => {
-    const last = out.filter((l) => l.startsWith("started ") || l.startsWith("exited ")).at(-1);
-    return last?.startsWith("started ") ? Number(last.slice("started ".length)) : undefined;
-  };
-  const kill = () => {
-    const core = pid()!;
-    note(descendants(core));
-    process.kill(core, "SIGKILL");
-    return core;
-  };
-  assert.ok(await until(() => out.includes("listening") || proc.exitCode !== null, 10000), "activate.py listens");
-  assert.ok(out.includes("listening"), `activate.py: ${journal.join(" | ")}`);
-  return { runtime, out, journal, pid, kill };
 }
 
 // The connections this process tries (node:net's connect and createConnection, where to): a test that must try
@@ -403,34 +265,11 @@ test("TALPY_DEN_CORE=off: in-process without trying", async (t) => {
 
 // ---------------------------------------------------------------- with a core
 
-// The extension activated as VS Code does it, in this process's environment (XDG_RUNTIME_DIR: runtime), its log's
-// lines into log; deactivated and its subscriptions disposed when the test ends
-function activated(t: TestContext, runtime: string, log: string[]): void {
-  const saved = process.env.XDG_RUNTIME_DIR;
-  process.env.XDG_RUNTIME_DIR = runtime;
-  delete process.env.TALPY_DEN_CORE;
-  const window = stub.window as unknown as Record<string, unknown>;
-  const make = window.createOutputChannel;
-  const line = (m: string) => void log.push(m);
-  window.createOutputChannel = () => ({ info: line, warn: line, error: line, debug() {}, trace() {}, show() {}, appendLine() {}, dispose() {} });
-  const subscriptions: { dispose(): void }[] = [];
-  activate({
-    subscriptions, extensionPath: path.resolve("."), extensionUri: EXT, globalState: stub.memento({ settingsCarriedOver: true }),
-    extension: { packageJSON: manifest, id: "test.talpy-den" },
-  } as unknown as vscode.ExtensionContext);
-  window.createOutputChannel = make;
-  t.after(() => {
-    deactivate();
-    for (const s of subscriptions) s.dispose();
-    process.env.XDG_RUNTIME_DIR = saved;
-  });
-}
-
 test("with the core running: connected, and the view shows its state", skip, async (t) => {
   const core = await startCore(t);
   const log: string[] = [];
   stub.env.sessionId = "window-connected";
-  activated(t, core.runtime, log);
+  activated(t, { runtime: core.runtime }, log);
   void stub.recorded.commands.get("talpyDen.openInEditor")!();
   const page = stub.recorded.panels.at(-1)!;
   page.receive({ type: "ready" });
@@ -451,7 +290,7 @@ test("the core killed mid-session: the window reconnects and the view gets the s
   const core = await startCore(t);
   const log: string[] = [];
   stub.env.sessionId = "window-killed";
-  activated(t, core.runtime, log);
+  activated(t, { runtime: core.runtime }, log);
   void stub.recorded.commands.get("talpyDen.openInEditor")!();
   const page = stub.recorded.panels.at(-1)!;
   page.receive({ type: "ready" });
@@ -475,6 +314,94 @@ test("the core killed mid-session: the window reconnects and the view gets the s
   // (each core counts its windows from 1)
   assert.equal(core.journal.filter((l) => l === "Window #1 came: 1 open").length, 2, core.journal.join("\n"));
   assert.ok(!log.some((l) => l.startsWith(OWN)), log.join("\n"));
+});
+
+// Talpy Chat's view in the secondary side bar, as VS Code makes it for its provider: what's set on it (its
+// description: the chat's name; its page), shown
+function chatView() {
+  const view = {
+    description: undefined as string | undefined,
+    visible: true,
+    webview: {
+      options: {} as { enableScripts?: boolean }, html: "", cspSource: "vscode-webview:", asWebviewUri: (u: unknown) => u,
+      postMessage: async () => true, onDidReceiveMessage: () => ({ dispose() {} }),
+    },
+    onDidChangeVisibility: () => ({ dispose() {} }),
+    onDidDispose: () => ({ dispose() {} }),
+    show() {},
+  };
+  return view;
+}
+
+test("the core killed with a chat in Talpy Chat's side bar: the view falls back to its empty view, and takes the next chat", skip, async (t) => {
+  stub.setVersion("1.110.0"); // (a VS Code with the secondary side bar: Talpy Chat's place by default)
+  t.after(() => stub.setVersion("1.90.0"));
+  const core = await startCore(t);
+  const log: string[] = [];
+  stub.env.sessionId = "window-side-bar";
+  activated(t, { runtime: core.runtime }, log);
+  const side = chatView();
+  (stub.recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void }).resolveWebviewView(side);
+  assert.match(side.webview.html, /No chat here yet/, "empty to start with");
+  void stub.recorded.commands.get("talpyDen.openInEditor")!();
+  const page = stub.recorded.panels.at(-1)!;
+  page.receive({ type: "ready" });
+  assert.ok(await until(() => listed(page.sent).length === 3, 30000), log.join(" | "));
+  const tabs = stub.recorded.panels.length;
+  const openShort = () => page.receive({ type: "openPane", chat: { key: listed(page.sent).find((c) => c.name === "Bench short chat")!.key } });
+  openShort();
+  assert.ok(await until(() => side.description === "Bench short chat", 20000), "the chat in the side bar's view");
+  assert.match(side.webview.html, /chat\.js/);
+  core.kill();
+  assert.ok(await until(() => /No chat here yet/.test(side.webview.html), 10000), "the lost session's chat gone from the view: its empty view");
+  assert.equal(side.description, undefined);
+  assert.equal(side.webview.options.enableScripts, false);
+  assert.ok(await until(() => log.filter((l) => l === `Connected to Talpy Den's core (build ${BUILD})`).length === 2, 20000), log.join("\n"));
+  // the next core's session opens a chat there again
+  const sentBefore = page.sent.length;
+  assert.ok(await until(() => listed(page.sent.slice(sentBefore)).length === 3, 30000), "the page got the whole state again");
+  openShort();
+  assert.ok(await until(() => side.description === "Bench short chat", 20000), "the chat in the view again");
+  assert.match(side.webview.html, /chat\.js/);
+  assert.equal(stub.recorded.panels.length, tabs, "never in a tab");
+});
+
+test("the core gone for good with a dashboard page open: the window's own session takes the page, which gets the whole state again", skip, async (t) => {
+  const core = await startCore(t);
+  const log: string[] = [];
+  stub.env.sessionId = "window-stopped";
+  activated(t, { runtime: core.runtime }, log);
+  void stub.recorded.commands.get("talpyDen.openInEditor")!();
+  const page = stub.recorded.panels.at(-1)!;
+  page.show(true);
+  page.receive({ type: "ready" });
+  assert.ok(await until(() => listed(page.sent).length === 3, 30000), log.join(" | "));
+  assert.ok(log.includes(`Connected to Talpy Den's core (build ${BUILD})`), log.join("\n"));
+  // the service stopped (as by systemctl --user stop, or ./install.sh --uninstall --core): its socket goes with it,
+  // so the window's one more try finds no core
+  const sentBefore = page.sent.length;
+  const pid = core.pid()!;
+  await core.stop();
+  assert.ok(!alive(pid) && !fs.existsSync(path.join(core.runtime, "talpy-den", "core.sock")), "no core runs, and its socket is gone");
+  assert.ok(await until(() => log.some((l) => l.startsWith(OWN)), 20000), log.join("\n"));
+  const lost = log.findIndex((l) => l.startsWith("Lost Talpy Den's core ("));
+  assert.ok(lost >= 0 && log.at(-1)!.startsWith(OWN) && log.findIndex((l) => l.startsWith(OWN)) > lost, log.join("\n"));
+  // the page, opened while connected, is the window's own session's now: all a ready page gets (the state, how it
+  // shows, the games' bests: only a session that takes a ready page sends that), then its chats
+  assert.ok(await until(() => listed(page.sent.slice(sentBefore)).length === 3, 30000), "the page got the whole state again");
+  const kinds = (page.sent.slice(sentBefore) as HostMessage[]).map((m) => m.type).join(" ");
+  assert.match(kinds, /\bstate visible gameBest gameBest\b/, kinds);
+  // what the page says reaches that session (a click opens the chat's tab), and so do the window's commands
+  const tabs = stub.recorded.panels.length;
+  page.receive({ type: "openPane", chat: { key: listed(page.sent).find((c) => c.name === "Bench short chat")!.key } });
+  assert.ok(await until(() => stub.recorded.panels.length > tabs, 20000), "the chat's tab");
+  const tab = stub.recorded.panels.at(-1)!;
+  tab.receive({ type: "ready" });
+  assert.ok(await until(() => tab.sent.some((m) => (m as { type: string }).type === "conversation"), 30000), "its conversation");
+  const told = stub.recorded.messages.length;
+  await stub.recorded.commands.get("talpyDen.toggleDemo")!();
+  assert.ok(await until(() => stub.recorded.messages.slice(told).includes("Talpy Den shows made-up demo chats now.")), "run by the window's own session");
+  assert.equal(log.filter((l) => l.startsWith("Connected to Talpy Den's core")).length, 1, "never connected again");
 });
 
 // ---------------------------------------------------------------- notifications: one window speaks
