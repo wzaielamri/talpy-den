@@ -16,7 +16,10 @@
   within 3 s, or `TALPY_DEN_CORE=off`), a window runs its own, as before;
   **Talpy Den: Show Log** says which, and why. If the core restarts, the
   windows connect again (the chat tabs it opened close, the view gets
-  everything again); if it's gone, each runs its own from then on. The
+  everything again); if it's gone, each runs its own from then on. A reply
+  a chat tab was holding a moment (sent while Claude works) still goes:
+  the core sends it at once as it stops, unless the chat may run in the
+  window's own terminal, which it no longer reaches (its journal says so). The
   windows and the core talk over a Unix socket only you can reach, never a
   network port, and the service's journal gets lifecycle lines only.
 

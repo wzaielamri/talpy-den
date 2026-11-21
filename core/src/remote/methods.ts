@@ -174,6 +174,9 @@ export interface CoreEvents {
   "page.receive": { id: string; message: unknown };
   "page.visible": { id: string; visible: boolean };
   "page.close": { id: string };
+  // the last event before the window closes the connection for bytes from the core that weren't frames (Connection
+  // sends it): that close's reason (frames.ts's, no content). The window lives on: the session is cut off
+  [CLOSING]: { reason: string };
 }
 
 type Answer<R> = R | Promise<R>;

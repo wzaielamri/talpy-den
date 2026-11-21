@@ -14,7 +14,9 @@
 //   the hello, the welcome with a new session id, the session and serveSession;
 // - once closed (the window closed it, its end came, its stream failed, or the core stops), the session and the
 //   parts that reach the window are disposed, and the socket is dropped HALF_OPEN_MS on if the window hasn't
-//   closed its end by then (Connection.close only ends this end).
+//   closed its end by then (Connection.close only ends this end). Closed by the window, what its chats' tabs held
+//   a moment goes with it; closed by the core while the window lives (it stops, or closed the connection itself),
+//   that is sent at once (session.ts SessionEnd), and a stop waits for it HELD_WAIT_MS at most.
 //
 // The log is the journal (main.ts): lifecycle lines only, a connection and its window named by their number,
 // reasons and method names (the Connection's own lines), counts. What a session logs goes to its window
@@ -25,16 +27,20 @@ import type * as net from "node:net";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import type { Disposable } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
-import { Connection } from "../protocol/connection";
+import { CLOSING, Connection, OTHER_END_CLOSED } from "../protocol/connection";
 import { coreHello, type Hello, welcome } from "../protocol/hello";
+import { hearCore } from "../remote/methods";
 import { RemoteHost, SharedState } from "../remote/remoteHost";
 import { remotePorts } from "../remote/remotePorts";
 import { serveSession } from "../remote/serveSession";
-import { startSession } from "../session";
+import { type SessionEnd, type StartedSession, startSession } from "../session";
 
 export const HELLO_TIMEOUT_MS = 5000;
 export const HALF_OPEN_MS = 2000; // a closed connection's socket, dropped this long on if its window keeps its end open
 export const IDLE_GRACE_MS = 30000; // the pool and the lock watch, kept this long after the last window closed
+// The most a stop waits for the replies its windows' sessions held a moment, sent at once as they're cut off
+// (ChatPanes.dispose): the process exits then all the same
+export const HELD_WAIT_MS = 2000;
 const STOPPING = "the core is stopping";
 
 // What an error is, by its kind only (its message can carry a path or a chat's words)
@@ -50,8 +56,11 @@ export interface CoreOptions {
 }
 
 // Stops the service: no more connections, the core disposed. A part that throws as it stops is noted by its kind
-// (never its message) and the stop goes on, so the process still exits as asked
-export function stopService(server: { close(): unknown }, core: Disposable, log: (m: string) => void): void {
+// (never its message) and the stop goes on, so the process still exits as asked. Done once the replies the
+// windows' sessions held a moment are on their way (they're sent at once as the sessions are cut off), or after
+// HELD_WAIT_MS (waitMs) at most
+export function stopService(server: { close(): unknown }, core: Disposable & { settled?(ms: number): Promise<void> }, log: (m: string) => void,
+                            waitMs = HELD_WAIT_MS): Promise<void> {
   for (const [what, stop] of [["the socket", () => server.close()], ["the core", () => core.dispose()]] as const) {
     try {
       stop();
@@ -59,6 +68,7 @@ export function stopService(server: { close(): unknown }, core: Disposable, log:
       log(`Stopping: ${what} didn't stop cleanly (${kindOf(err)})`);
     }
   }
+  return core.settled?.(waitMs) ?? Promise.resolve();
 }
 
 export class CoreService implements Disposable {
@@ -70,6 +80,7 @@ export class CoreService implements Disposable {
   private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool and the lock watch end when it fires)
   private accepted = 0;
   private disposed = false;
+  private readonly sending = new Set<Promise<void>>(); // (sessions cut off: the held replies they send, till they're on their way)
 
   constructor(private readonly options: CoreOptions) {}
 
@@ -95,7 +106,8 @@ export class CoreService implements Disposable {
     coreHello(conn, this.options.build, this.options.helloTimeoutMs ?? HELLO_TIMEOUT_MS).then((hello) => this.serve(conn, number, hello), () => undefined);
   }
 
-  // Every connection closed (their sessions disposed with them), the pool's workers and the lock watch ended now
+  // Every connection closed (their sessions disposed with them, cut off), the pool's workers and the lock watch ended
+  // now
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -103,14 +115,30 @@ export class CoreService implements Disposable {
     this.release();
   }
 
+  // Done once the replies the sessions cut off send are on their way (sent, or they couldn't go), or after ms
+  settled(ms: number): Promise<void> {
+    if (!this.sending.size) return Promise.resolve();
+    return new Promise<void>((done) => {
+      const timer = setTimeout(done, ms);
+      void Promise.allSettled([...this.sending]).then(() => {
+        clearTimeout(timer);
+        done();
+      });
+    });
+  }
+
   private serve(conn: Connection, number: number, hello: Hello): void {
     if (conn.closed) return; // (closed since its hello)
     if (this.disposed) return conn.close(STOPPING);
     const { log } = this.options;
-    // What reaches the window and its session, disposed in reverse
+    // What reaches the window and its session, disposed in reverse (the session as end says: SessionEnd)
     const parts: Disposable[] = [];
-    const disposeParts = () => {
-      for (const part of parts.splice(0).reverse()) part.dispose();
+    let session: StartedSession | undefined;
+    const disposeParts = (end: SessionEnd = "window closed") => {
+      for (const part of parts.splice(0).reverse()) {
+        if (part !== session) part.dispose();
+        else this.sent(session.dispose(end));
+      }
     };
     try {
       let host: RemoteHost;
@@ -128,8 +156,12 @@ export class CoreService implements Disposable {
       this.idleTimer = undefined;
       this.pool ??= new WorkerPool({ log });
       const lock = this.options.lock ?? (this.lockWatch ??= new LockWatch(log));
-      const session = startSession(host, ports, { codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock });
-      parts.push(session, serveSession(conn, session));
+      session = startSession(host, ports, {
+        codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock,
+        journal: (m) => log(`Window #${number}: ${m}`),
+      });
+      parts.push(session); // (before serveSession: one that throws still disposes it)
+      parts.push(serveSession(conn, session));
     } catch (err) {
       disposeParts();
       log(`Connection #${number}: its session didn't start (${kindOf(err)})`);
@@ -143,8 +175,12 @@ export class CoreService implements Disposable {
     }
     this.windows.add(conn);
     log(`Window #${number} came: ${this.windows.size} open`);
-    conn.onClose(() => {
-      disposeParts();
+    // (the other end closed: its window did, or ended, unless it said why first (CLOSING: it closed for bytes from
+    // the core that weren't frames, and lives on). Any other reason, the core's own: the window lives on)
+    let said = false;
+    parts.push(hearCore(conn, CLOSING, () => void (said = true)));
+    conn.onClose((reason) => {
+      disposeParts(reason === OTHER_END_CLOSED && !said ? "window closed" : "cut off");
       this.windows.delete(conn);
       log(`Window #${number} left: ${this.windows.size} open`);
       this.idle();
@@ -158,6 +194,11 @@ export class CoreService implements Disposable {
     if (this.disposed) return this.release();
     this.idleTimer = setTimeout(() => this.release(), this.options.idleGraceMs ?? IDLE_GRACE_MS);
     this.idleTimer.unref();
+  }
+
+  private sent(sending: Promise<void>): void {
+    this.sending.add(sending);
+    void sending.finally(() => this.sending.delete(sending));
   }
 
   private release(): void {

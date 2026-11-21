@@ -10,7 +10,8 @@
 // - It never binds or removes the socket's path: systemd owns it, so two cores can't race for it, and systemd
 //   replaces one a crashed process left.
 // - SIGTERM or SIGINT: it stops accepting, disposes the sessions, the pool and the lock watch, and exits 0 (a part
-//   that throws as it stops is noted by its kind: core.ts stopService).
+//   that throws as it stops is noted by its kind: core.ts stopService) once the replies its windows' chat tabs
+//   held a moment are on their way, 2 s at most (core.ts HELD_WAIT_MS).
 // - A request to a window that fails with nothing waiting for its answer (a message shown and forgotten, its window
 //   gone or its handler failed) is noted, and the core goes on: under Node's default it would end the core for
 //   every window. An exception nothing caught (a bug) still ends it (exit 1: systemd starts it again).
@@ -85,11 +86,11 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
   const server = net.createServer((s) => core.accept(s));
   return new Promise<number>((resolve) => {
     let done = false;
+    // (once the replies its windows held a moment are on their way, HELD_WAIT_MS at most: stopService)
     const stop = (code: number) => {
       if (done) return;
       done = true;
-      stopService(server, core, log);
-      resolve(code);
+      void stopService(server, core, log).then(() => resolve(code));
     };
     server.on("error", (err: NodeJS.ErrnoException) => {
       log(`talpy-den-core: can't listen on systemd's socket (${err.code ?? kindOf(err)})`);

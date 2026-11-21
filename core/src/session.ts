@@ -41,6 +41,9 @@ export interface SessionOptions {
   // Whether the screen is locked (the core service's, shared too): while it is, the dashboard's pages are told
   // they're hidden. None (VS Code's window): never
   lock?: LockState;
+  // The core service's journal, for what happens once the window is gone (a held reply that couldn't go: what
+  // happened, never what it said). None (VS Code's window): the window's log
+  journal?: (m: string) => void;
 }
 
 // A command of the window, as the session runs it:
@@ -68,12 +71,23 @@ export type SessionCall =
 // run: done once the call is (a call after dispose does nothing)
 export interface Session extends Disposable { run(call: SessionCall): Promise<void> }
 
+// How a window's session ends. "window closed": its window closed (the other end closed the connection, or VS Code
+// ended the window's own session), and what its chats' tabs held a moment to be taken back goes with it, as the
+// window's own process took it along in release 1. "cut off": its window lives on, but the core ended the session
+// (it stops or restarts, or closed the connection itself: a window that reads too slowly, an event it couldn't
+// send, bytes that aren't frames, a stream that failed), and what they held is sent at once (ChatPanes.dispose)
+export type SessionEnd = "window closed" | "cut off";
+
+// The session startSession made, as its maker holds it: dispose says how it ends (none: its window closed) and is
+// done once the replies it sends as it's cut off are on their way, or couldn't go
+export interface StartedSession extends Session { dispose(end?: SessionEnd): Promise<void> }
+
 // The Monday recap: asked a minute after the session starts, then every half hour (week.py says when it's due:
 // once a week, for whichever window asks first)
 const MONDAY_FIRST_MS = 60000;
 const MONDAY_EVERY_MS = 30 * 60000;
 
-export function startSession(host: HostServices, ports: SessionPorts, options: SessionOptions): Session {
+export function startSession(host: HostServices, ports: SessionPorts, options: SessionOptions): StartedSession {
   const { terminals, editor, chats: surfaces, pages: viewSurfaces, window } = ports;
   const settings = settingsOf(host); // (this window's)
   // What the session made, in order, each undone in reverse by dispose
@@ -147,7 +161,11 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
   // each chat's tab: its conversation, a reply box, what it asks, its review (the side questions panel's pick
   // and whether it's open kept in the host's state)
   const panes = new ChatPanes(host, backend, dash, surfaces, actions, terminals, editor);
-  held.push(panes);
+  if (options.journal) panes.journal = options.journal;
+  // (disposed as the session ends says: the replies it sends then, sent is waited for)
+  let ending: SessionEnd = "window closed";
+  let sent: Promise<void> = Promise.resolve();
+  held.push({ dispose: () => void (sent = panes.dispose(ending)) });
   pages.panes = panes;
   notifier.panes = panes;
   // Another program asked that a chat be brought up (jump.py --job: Talpy Den Display's tap) and no Plasma widget
@@ -267,10 +285,12 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
           return sendPlanFeedback(call.file, call.slug);
       }
     },
-    dispose(): void {
-      if (disposed) return;
+    dispose(end: SessionEnd = "window closed"): Promise<void> {
+      if (disposed) return sent;
       disposed = true;
+      ending = end;
       for (const d of held.reverse()) d.dispose();
+      return sent;
     },
   };
 }

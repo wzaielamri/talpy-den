@@ -19,6 +19,7 @@ import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import type { Backend } from "./agents/claudeCode/backend";
 import type { Dashboard } from "./dashboard";
+import type { SessionEnd } from "./session";
 import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
@@ -34,6 +35,7 @@ export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --k
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
 const TEXT_IN_ARGS = 32_000; // bytes of a message that go to pane.py as an argument
 type DictationState = Extract<PaneHostMessage, { type: "dictation" }>["state"];
+type HeldHow = "auto" | "background" | "enter"; // (how a held reply goes: the page holds no copy)
 const LIMIT = 120;
 const LIMIT_MAX = 2000;
 // A side question waits for its answer (pane.py: up to 240 s, an SSH host's a minute more to get there)
@@ -105,8 +107,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
-  private readonly held = new Set<ReturnType<typeof setTimeout>>(); // (sendHeld's, waiting for their moment)
+  // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
+  private readonly held = new Map<ReturnType<typeof setTimeout>, { chat: ChatRef; text: string; how: HeldHow }>();
   private readonly settings: Settings; // (this window's)
+  // Where a line goes about a held reply that couldn't go once its window was gone (sendWithoutWindow): the core's
+  // journal (session.ts: SessionOptions.journal), else this window's log
+  journal: (m: string) => void = (m) => this.host.log.warn(m);
 
   // surfaces: where the chats' pages show (the host's tabs, its side bar's view). Besides pane.py: actions, what a
   // chat's buttons run (Open its window, its plan, a subagent's run, Remote Control, Move to Claude Code, the
@@ -228,8 +234,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // A message held a moment in a tab that closed before it went (sent while
   // Claude works, to be taken back): it goes when its moment is up all the
   // same, as if the tab were open; one that doesn't go is said, with its text
-  // (its window's session closing first takes it along, as the window's own process did in release 1)
-  sendHeld(chat: ChatRef, text: string, how: "auto" | "background" | "copy" | "enter", until: number): void {
+  // (its window closing first takes it along, as the window's own process did in release 1; its session cut off
+  // while the window lives sends it at once: dispose)
+  sendHeld(chat: ChatRef, text: string, how: HeldHow, until: number): void {
     const timer = setTimeout(() => {
       this.held.delete(timer);
       void this.send(chat, text, how, false).then((r) => {
@@ -240,7 +247,37 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       });
     }, Math.max(0, until - Date.now()));
     timer.unref?.();
-    this.held.add(timer);
+    this.held.set(timer, { chat, text, how });
+  }
+
+  // A held reply sent at once because its window's session was cut off while the window lives (the core stops or
+  // restarts, or closed the connection itself: dispose): as its moment would have sent it, through the backend
+  // alone, since nothing can be asked of the window now (its terminals, a question, its clipboard, a link). A
+  // chat that may run in one of its terminals isn't sent to (it would have been typed in there); what doesn't go
+  // is one line in the journal that says what happened, never what the reply said
+  private async sendWithoutWindow(chat: ChatRef, text: string, how: HeldHow): Promise<void> {
+    const said = (why: string) => this.journal(`A held reply couldn't be sent: ${why}`);
+    const host = chat.host ?? "";
+    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
+    if (inSomeTerminal(session, host)) return said("its window's terminal is gone");
+    text = text.trim();
+    if (!text || text.length > TEXT_MAX) return; // (as send: never sent)
+    let r: Record<string, any>;
+    try {
+      r = await this.paneSend(chat, text, how, false, session, movedTo);
+    } catch {
+      return said("its helper failed");
+    }
+    if (!r.ok) return said(r.trustAsk ? "Claude doesn't trust its folder yet, and nothing can ask now" : "the backend didn't send it");
+    if (r.how === "ask") return said("its terminal takes no text from outside, and its tab is gone");
+    if (r.how === "vscode") {
+      // (this computer's chat in Claude Code's panel: the link opens in the VS Code window that runs it, jump.py's
+      // way, which needs no window here; an SSH host's would need this one)
+      const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
+      const opened = host || typeof r.link !== "string" || !r.link.startsWith("vscode://anthropic.claude-code/open?") ? { ok: false }
+        : await this.backend.action("jump.py", ["--vscode-link", sid || movedTo || chat.chatId || chat.sessionId, r.link, ...this.settings.configDirArgs()]);
+      if (!opened.ok) return said("its chat's VS Code link couldn't be opened");
+    }
   }
 
   // The chat's tab, open with text as its unsent reply
@@ -320,25 +357,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       return { ok: true, message: "Sent (typed into its terminal)", went: true };
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
-    // (a long message goes in a file of its own, private to you, that pane.py
-    // removes once read: one command-line argument holds 128 KiB at most; a
-    // host's too, so it isn't in the process list while the host answers)
-    const file = host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.host.environment.variables), `text-${crypto.randomUUID()}.txt`) : "";
-    // (enter goes as auto: the copy is the host's clipboard, also in a remote window)
-    const args = ["--send", chatId, ...(file ? ["--text-file", file] : ["--text", text]), "--how", how === "enter" ? "auto" : how, ...(sid ? ["--session", sid] : []),
-                  ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(afterTurn ? ["--after-turn", "--name", chat.name || ""] : []),
-                  ...(suggests(this.host) ? ["--suggest"] : []),   // (a chat it wakes predicts your reply: pane.py PREDICT_ENV)
-                  ...(host ? ["--host", host] : this.settings.configDirArgs())];
-    let r: Record<string, any>;
-    try {
-      if (file) {
-        fs.mkdirSync(cacheDir(this.host.environment.variables), { recursive: true, mode: 0o700 });
-        fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
-      }
-      r = await this.backend.pane(args, 180000);
-    } finally {
-      if (file) fs.rmSync(file, { force: true });
-    }
+    const r = await this.paneSend(chat, text, how, afterTurn, session, movedTo);
     if (!r.ok && await this.trustFirst(r, chat.profileDir, host)) return this.sendNow(chat, text, how, afterTurn);
     if (r.ok && r.how === "ask" && how === "enter")
       return copy("Its terminal takes no text from outside, so your message is in the clipboard: paste it there");
@@ -355,6 +374,32 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // (woken in the background without Talpy Den's permission hook: what it asks waits in its own prompt)
     if (r.ok && r.hooked === false) return { ok: true, message: unhookedText(r.hookWhy), went: true, warn: true };
     return { ok: !!r.ok, message: String(r.message ?? ""), went: !!r.ok && (r.how === "typed" || r.how === "background") };
+  }
+
+  // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
+  private async paneSend(chat: ChatRef, text: string, how: HeldHow | "copy", afterTurn: boolean, session: Session | undefined,
+                         movedTo: string | undefined): Promise<Record<string, any>> {
+    const host = chat.host ?? "";
+    const chatId = movedTo ?? (chat.chatId || chat.sessionId);
+    const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
+    // (a long message goes in a file of its own, private to you, that pane.py
+    // removes once read: one command-line argument holds 128 KiB at most; a
+    // host's too, so it isn't in the process list while the host answers)
+    const file = host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.host.environment.variables), `text-${crypto.randomUUID()}.txt`) : "";
+    // (enter goes as auto: the copy is the host's clipboard, also in a remote window)
+    const args = ["--send", chatId, ...(file ? ["--text-file", file] : ["--text", text]), "--how", how === "enter" ? "auto" : how, ...(sid ? ["--session", sid] : []),
+                  ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(afterTurn ? ["--after-turn", "--name", chat.name || ""] : []),
+                  ...(suggests(this.host) ? ["--suggest"] : []),   // (a chat it wakes predicts your reply: pane.py PREDICT_ENV)
+                  ...(host ? ["--host", host] : this.settings.configDirArgs())];
+    try {
+      if (file) {
+        fs.mkdirSync(cacheDir(this.host.environment.variables), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
+      }
+      return await this.backend.pane(args, 180000);
+    } finally {
+      if (file) fs.rmSync(file, { force: true });
+    }
   }
 
   // A command that needs Claude's own panel or dialog (shared/pane.ts commandRun "terminal"),
@@ -428,9 +473,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // The terminal of this window a chat of this computer (or of the host this
   // window is on) runs in, if one does
   private async windowTerminal(session: Session | undefined, host: string): Promise<TerminalHandle | undefined> {
-    if (!session?.pid || session.entrypoint === "claude-vscode" || session.kind === "bg" || session.tmux) return undefined;
-    if (host) return undefined; // (an SSH host's: only its pid is known, not its ancestors here)
-    return this.terminals.find(localAncestors(session.pid), false);
+    if (!inSomeTerminal(session, host)) return undefined;
+    return this.terminals.find(localAncestors(session!.pid!), false);
   }
 
   refresh(host: string): void {
@@ -458,13 +502,26 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return !!(await this.windowTerminal(session, host));
   }
 
-  dispose(): void {
+  // end: how the window's session ends (session.ts SessionEnd). Its window closed: what its tabs held a moment goes
+  // with it, as the window's own process took it along in release 1. Cut off while the window lives: it's sent at
+  // once (sendWithoutWindow), done once each is on its way or couldn't go
+  dispose(end: SessionEnd = "window closed"): Promise<void> {
     for (const p of [...this.panes.values()]) p.dispose();
     this.panes.clear();
     // (after the panes: a pane closing hands its held messages to sendHeld)
-    for (const timer of this.held) clearTimeout(timer);
+    const held = [...this.held.values()];
+    for (const timer of this.held.keys()) clearTimeout(timer);
     this.held.clear();
+    if (end === "window closed" || !held.length) return Promise.resolve();
+    return Promise.all(held.map((h) => this.sendWithoutWindow(h.chat, h.text, h.how))).then(() => undefined);
   }
+}
+
+// A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
+// with a process of its own, not in Claude Code's panel, the background or tmux
+function inSomeTerminal(session: Session | undefined, host: string): boolean {
+  // (an SSH host's: only its pid is known, not its ancestors here)
+  return !!session?.pid && session.entrypoint !== "claude-vscode" && session.kind !== "bg" && !session.tmux && !host;
 }
 
 // Talpy Den's folder of pictures (pasted ones, and those pasted into a chat
@@ -494,7 +551,7 @@ class Pane implements Disposable {
   private ready = false;
   private shown = false; // (the tab showed at its last view-state change)
   private pendingDraft = "";
-  private held = new Map<number, { text: string; how: "auto" | "background" | "copy" | "enter"; until: number }>(); // (the page's, till they go: ChatPanes.sendHeld)
+  private held = new Map<number, { text: string; how: HeldHow; until: number }>(); // (the page's, till they go: ChatPanes.sendHeld)
   private terminalHere = false;
   private starting: Promise<{ ok: boolean; message: string; went?: boolean }> | null = null; // (a new chat's first message, on its way)
   private startedAt = 0; // (it started: its transcript may not be there for a moment)
@@ -1057,7 +1114,7 @@ class Pane implements Disposable {
         await this.owner.keepSidePrefs(typeof m.open === "boolean" ? m.open : undefined, sidePickOf(m.pick) ?? undefined);
         break;
       case "hold":
-        if (typeof m.id === "number" && typeof m.text === "string" && ["auto", "background", "enter"].includes(m.how))
+        if (typeof m.id === "number" && typeof m.text === "string" && (m.how === "auto" || m.how === "background" || m.how === "enter"))
           this.held.set(m.id, { text: m.text, how: m.how, until: Date.now() + HOLD_MS });
         break;
       case "unhold":

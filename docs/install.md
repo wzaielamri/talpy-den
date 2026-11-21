@@ -105,7 +105,7 @@ If the panel keeps showing the old version, restart Plasma's shell: `systemctl -
 
 The VS Code extension from the Marketplace updates by itself. One installed from a `.vsix` doesn't: install the `.vsix` of a newer [release](https://github.com/wzaielamri/talpy-den/releases/latest) the same way (`code --install-extension talpy-den-<version>.vsix`).
 
-When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.sh` upgrades it too, and restarts it: the VS Code windows connected to it connect again by themselves (a window whose extension is of another build runs the core itself from then on, until you update it too and reload it). `./install.sh --core` upgrades only the core. A plain `./install.sh` never installs the core when it isn't there.
+When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.sh` upgrades it too, and restarts it: the VS Code windows connected to it connect again by themselves (a reply a Talpy Chat tab was holding a moment goes at once) (a window whose extension is of another build runs the core itself from then on, until you update it too and reload it). `./install.sh --core` upgrades only the core. A plain `./install.sh` never installs the core when it isn't there.
 
 ## Uninstalling
 

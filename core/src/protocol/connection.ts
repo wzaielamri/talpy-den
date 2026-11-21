@@ -10,10 +10,13 @@ import type { Hello, Refused, Welcome } from "./hello";
 // that stopped reading while the core goes on sending its state), and the connection closes rather than grow
 export const MAX_OUTBOX = 2 * MAX_FRAME;
 export const READS_TOO_SLOWLY = "the other end reads too slowly";
+export const OTHER_END_CLOSED = "the other end closed"; // (its stream ended: the other end closed it, or ended)
 // The event an end sends last before it closes for an event it couldn't send orClose, saying why (that close's
 // reason: "<method> not sent: <why>", <why> being frames.ts's overLimit or "not JSON", never what the event carried):
 // the other end otherwise sees only the stream end, as at a crash, and would reconnect to the same state
-// (methods.ts WindowEvents; the window's coreClient.ts runs the core itself then)
+// (methods.ts WindowEvents; the window's coreClient.ts runs the core itself then). Sent too before it closes for
+// bytes from the other end that aren't frames (frames.ts's reason): that end then knows this one lives on (the
+// core: the window that said it isn't closing, so the session it ends is cut off, session.ts SessionEnd)
 export const CLOSING = "closing";
 
 type Handshake = Hello | Welcome | Refused;
@@ -54,8 +57,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 //   it, and so does an event sent orClose (one the other end keeps what it shows by: it mustn't miss it). That
 //   close is told first: the event CLOSING with its reason goes out last, unless the outbox has no room left for it
 //   (a reader that slow wouldn't read it in time either): then the connection closes without it.
-// - Bytes that aren't frames (frames.ts's reasons), the end of the input or an error of the stream close it; the
-//   reason goes to onClose, every pending request rejects with Error("closed: <reason>"), what's queued goes out
+// - Bytes that aren't frames (frames.ts's reasons; told first, CLOSING, as above), the end of the input or an
+//   error of the stream close it; the reason goes to onClose, every pending request rejects with Error("closed: <reason>"), what's queued goes out
 //   and the output ends. After that nothing is sent or read.
 // - log gets reasons and method names only, never what a frame carries (a chat's text can be in it); a name the
 //   other end sent is cut to 60 characters (shown).
@@ -97,13 +100,13 @@ export class Connection implements Disposable {
     private readonly output: NodeJS.WritableStream,
     private readonly log: (m: string) => void = () => undefined,
   ) {
-    this.reader = new FrameReader((f) => this.received(f), (why) => this.close(why));
+    this.reader = new FrameReader((f) => this.received(f), (why) => this.closeSaying(why));
     // (the listeners stay after the close: what still comes is read and dropped, and a late error isn't thrown)
     input.on("data", (chunk: Buffer | string) => {
       if (!this.closed) this.reader.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
     });
-    input.on("end", () => this.close("the other end closed"));
-    input.on("close", () => this.close("the other end closed"));
+    input.on("end", () => this.close(OTHER_END_CLOSED));
+    input.on("close", () => this.close(OTHER_END_CLOSED));
     const failed = (err: NodeJS.ErrnoException) => this.close(`the stream failed: ${err.code ?? err.message}`);
     input.on("error", failed);
     if ((output as unknown) !== input) output.on("error", failed);

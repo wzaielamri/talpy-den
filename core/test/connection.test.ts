@@ -132,12 +132,16 @@ test("a line that isn't JSON closes the connection", async () => {
     assert.deepEqual(errors(line), [`a malformed ${(JSON.parse(line) as { t: string }).t} frame`], line);
   }
 
-  // A connection
-  const { win, core, coreLog, toCore } = tappedPair();
+  // A connection: it closes, telling the other end why last (CLOSING), so the other end knows this end lives on
+  const { win, core, coreLog, toCore, byCore } = tappedPair();
+  const heard: unknown[] = [];
+  win.on(CLOSING, (p) => heard.push(p));
   const reason = closing(core);
   toCore.write("the chat says hi\n");
   assert.equal(await reason, "a line that isn't a JSON object");
   await until(() => win.closed);
+  assert.deepEqual(heard, [{ reason: "a line that isn't a JSON object" }]);
+  assert.deepEqual(byCore, [{ t: "ev", m: CLOSING, p: { reason: "a line that isn't a JSON object" } }]);
   assert.ok(!coreLog.some((l) => l.includes("chat says")), coreLog.join("\n"));
 });
 
