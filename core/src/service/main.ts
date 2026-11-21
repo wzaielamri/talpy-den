@@ -15,7 +15,8 @@
 //   held a moment are on their way, 2 s at most (core.ts HELD_WAIT_MS).
 // - A request to a window that fails with nothing waiting for its answer (a message shown and forgotten, its window
 //   gone or its handler failed) is noted, and the core goes on: under Node's default it would end the core for
-//   every window. An exception nothing caught (a bug) still ends it (exit 1: systemd starts it again).
+//   every window. An exception nothing caught (a bug) still ends it, its Python worker and gdbus first (exit 1:
+//   systemd starts it again).
 // - The journal (stderr) gets lifecycle lines only: started, a window came or left (by number), a refusal and its
 //   reason, a worker's start or restart, an error by its kind. Never a chat's words, a chat's path or a setting's
 //   value: an error's message can carry those, so it's never written, and neither is what the core's code writes
@@ -26,7 +27,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { coreFolderPrivate, coreSocketPath, privateDir, socketBoundAt } from "../platform/linux/runtime";
 import { BUILD } from "../protocol/version";
-import { CoreService, kindOf, stopService } from "./core";
+import { CoreService, crashed, kindOf, stopService } from "./core";
 
 export const HOW_TO_START = "talpy-den-core runs under systemd socket activation (talpy-den-core.socket); to run it by hand: "
   + "systemd-socket-activate -l $XDG_RUNTIME_DIR/talpy-den/core.sock node talpy-den-core.js";
@@ -74,11 +75,9 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
   delete env.LISTEN_FDNAMES;
   process.on("unhandledRejection", (err) => log(`A window request failed with nothing waiting for it (${kindOf(err)})`));
   // (a bug's throw: the core still stops, as by Node's default, and systemd starts it again, but Node's default
-  // would print the error's message and stack)
-  process.on("uncaughtException", (err) => {
-    log(`The core stopped on an error (${kindOf(err)})`);
-    process.exit(1);
-  });
+  // would print the error's message and stack, and leave the worker and gdbus running)
+  let core: CoreService | undefined;
+  process.on("uncaughtException", (err) => process.exit(crashed(err, core, log)));
   // (an event listener that threw, as events.ts reports it: its words, and only the kind of what it gave)
   const toJournal = (first?: unknown, ...rest: unknown[]) =>
     log([typeof first === "string" ? first : `(${kindOf(first)})`, ...rest.map((r) => `(${kindOf(r)})`)].join(" "));
@@ -86,15 +85,16 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
 
   // (TALPY_DEN_CORE_IDLE_GRACE_MS: the tests' shorter grace; core.ts IDLE_GRACE_MS otherwise)
   const grace = Number(env.TALPY_DEN_CORE_IDLE_GRACE_MS || NaN);
-  const core = new CoreService({ codeDir: path.join(__dirname, "code"), build: BUILD, log, idleGraceMs: Number.isInteger(grace) && grace >= 0 ? grace : undefined });
-  const server = net.createServer((s) => core.accept(s));
+  core = new CoreService({ codeDir: path.join(__dirname, "code"), build: BUILD, log, idleGraceMs: Number.isInteger(grace) && grace >= 0 ? grace : undefined });
+  const service = core;
+  const server = net.createServer((s) => service.accept(s));
   return new Promise<number>((resolve) => {
     let done = false;
     // (once the replies its windows held a moment are on their way, HELD_WAIT_MS at most: stopService)
     const stop = (code: number) => {
       if (done) return;
       done = true;
-      void stopService(server, core, log).then(() => resolve(code));
+      void stopService(server, service, log).then(() => resolve(code));
     };
     server.on("error", (err: NodeJS.ErrnoException) => {
       log(`talpy-den-core: can't listen on systemd's socket (${err.code ?? kindOf(err)})`);
@@ -103,7 +103,7 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
     server.listen({ fd: 3 }, () => log(`Talpy Den's core started (build ${BUILD}, pid ${process.pid})`));
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
       process.once(signal, () => {
-        const open = core.sessions;
+        const open = service.sessions;
         log(`Stopping (${signal}): ${open} window${open === 1 ? "" : "s"} open`);
         stop(0);
       });

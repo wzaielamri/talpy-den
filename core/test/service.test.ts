@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { test, type TestContext } from "node:test";
-import { stopService } from "../src/service/core";
+import { crashed, stopService } from "../src/service/core";
 import { Connection } from "../src/protocol/connection";
 import { clientHello, type Welcome } from "../src/protocol/hello";
 import { BUILD } from "../src/protocol/version";
@@ -565,4 +565,20 @@ test("a stop goes on past a part that throws, noting only its kind", () => {
   stopService({ close: () => { throw new Error("not running"); } }, { dispose: () => void disposed++ }, (m) => void log.push(m));
   assert.equal(disposed, 1, "the core stops after the socket throws");
   assert.deepEqual(log, ["Stopping: the socket didn't stop cleanly (Error)"]);
+});
+
+// An exception nothing caught (a bug): the core still ends (exit 1: systemd starts it again), but first ends its
+// Python worker and gdbus as it can (KillMode=process leaves them to it), noting only the error's kind
+test("a crash ends the core's helpers first, as it can, and exits 1", () => {
+  const log: string[] = [];
+  let ended = 0;
+  assert.equal(crashed(new RangeError("at /home/someone/secret"), { endHelpers: () => void ended++ }, (m) => void log.push(m)), 1);
+  assert.equal(ended, 1);
+  assert.deepEqual(log, ["The core stopped on an error (RangeError)"]);
+  log.length = 0;
+  assert.equal(crashed(new Error("x"), { endHelpers: () => { throw new TypeError("at /home/someone/secret"); } }, (m) => void log.push(m)), 1);
+  assert.deepEqual(log, ["The core stopped on an error (Error)", "Its helpers didn't stop cleanly (TypeError)"]);
+  log.length = 0;
+  assert.equal(crashed("thrown", undefined, (m) => void log.push(m)), 1, "(before the core was made)");
+  assert.deepEqual(log, ["The core stopped on an error (string)"]);
 });

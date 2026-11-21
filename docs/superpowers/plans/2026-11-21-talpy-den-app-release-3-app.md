@@ -1336,13 +1336,18 @@ app/
   Description=Talpy Den's core
   Requires=talpy-den-core.socket
   After=talpy-den-core.socket
+  StartLimitIntervalSec=60
+  StartLimitBurst=5
   [Service]
   Environment=ELECTRON_RUN_AS_NODE=1
   ExecStart=/opt/talpy-den/talpy-den /opt/talpy-den/resources/core/talpy-den-core.js
   UMask=0077
   Restart=on-failure
-  RestartSec=2
+  RestartSec=1
+  RestartPreventExitStatus=78
+  KillMode=process
   ```
+  (as release 2's `core/systemd/talpy-den-core.service` after its final fixes, with its comments)
 - **`electron-builder.yml`:**
   - `appId: org.wzaielamri.talpyden.app`, `productName: talpy-den`;
   - `files: [dist/**, package.json, "!dist/core/**"]`;
@@ -1370,7 +1375,7 @@ app/
 - [ ] **Step 3: Implement**, then `cd app && npm run rpm`.
 - [ ] **Step 4: Check the built rpm** with `TALPY_DEN_RPM=release/talpy-den-<v>.x86_64.rpm npm test`, and `rpm -qlp` by eye.
   - `ExecStart`'s paths must be in the list. If electron-builder installs elsewhere, fix the units, not the test.
-  - Install it in a throwaway Fedora container (`podman run --rm -v …:/r fedora:latest dnf install -y /r/…rpm`) and run `ELECTRON_RUN_AS_NODE=1 /opt/talpy-den/talpy-den /opt/talpy-den/resources/core/talpy-den-core.js`. It must print release 2's "runs under systemd socket activation" line and exit 64.
+  - Install it in a throwaway Fedora container (`podman run --rm -v …:/r fedora:latest dnf install -y /r/…rpm`) and run `ELECTRON_RUN_AS_NODE=1 /opt/talpy-den/talpy-den /opt/talpy-den/resources/core/talpy-den-core.js`. It must print release 2's "runs under systemd socket activation" line and exit 78.
 - [ ] **Step 5: Run** the four checks. Expected: green.
 - [ ] **Step 6: Commit:** "The app as an rpm, its core run by its own Electron, installed next to the Plasma widget".
 

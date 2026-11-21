@@ -71,6 +71,19 @@ export function stopService(server: { close(): unknown }, core: Disposable & { s
   return core.settled?.(waitMs) ?? Promise.resolve();
 }
 
+// An exception nothing caught (a bug; main.ts's handler): noted by its kind, the core's helpers ended as they can be
+// (its Python worker and gdbus: under KillMode=process systemd leaves them be, as it leaves the ssh its helpers
+// started), then the exit code: 1, so systemd starts the core again (its state is unknown; the windows connect again)
+export function crashed(err: unknown, core: { endHelpers(): void } | undefined, log: (m: string) => void): number {
+  log(`The core stopped on an error (${kindOf(err)})`);
+  try {
+    core?.endHelpers();
+  } catch (e) {
+    log(`Its helpers didn't stop cleanly (${kindOf(e)})`);
+  }
+  return 1;
+}
+
 export class CoreService implements Disposable {
   private readonly connections = new Set<Connection>(); // (open: said hello or not yet)
   private readonly windows = new Set<Connection>(); // (those with a session)
@@ -112,6 +125,12 @@ export class CoreService implements Disposable {
     if (this.disposed) return;
     this.disposed = true;
     for (const conn of [...this.connections]) conn.close(STOPPING);
+    this.release();
+  }
+
+  // The pool's workers and the lock watch ended now (a crash's last act: main.ts crashed), the sessions left as
+  // they are
+  endHelpers(): void {
     this.release();
   }
 

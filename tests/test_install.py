@@ -320,6 +320,17 @@ class InstallTests(unittest.TestCase):
             self.assertIn("\n%s\n" % line, service)
         self.assertNotIn("RestartSec=2", service)
 
+    # A stop or restart of the core ends the core alone (it ends its Python worker and gdbus itself): the ssh
+    # connections its helpers opened (ControlMaster, kept a while by ControlPersist) are shared with VS Code's
+    # terminals of SSH chats, which systemd's default (KillMode=control-group) would cut in every window
+    def test_the_service_unit_stops_the_core_alone(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        service = (self.units / "talpy-den-core.service").read_text()
+        self.assertIn("\nKillMode=process\n", service)
+        comment = service[:service.index("KillMode=process")].rsplit("\n\n", 1)[-1]
+        self.assertIn("ControlMaster", comment)
+
     def test_core_without_node_18_installs_nothing_and_says_why(self):
         env = self.core_env(major="16")
         out = self.install("--core", env=env)
