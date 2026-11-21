@@ -37,7 +37,7 @@ function privateDir(p: string): boolean {
 
 // $XDG_RUNTIME_DIR/talpy-den/opens (made, 0700), or null: no runtime folder, or it or the folders in it aren't
 // folders of yours only you can use (then there are no requests). Leftovers are swept.
-export function openDir(env: NodeJS.ProcessEnv = process.env): string | null {
+export function openDir(env: Readonly<NodeJS.ProcessEnv>): string | null {
   const runtime = env.XDG_RUNTIME_DIR;
   if (!runtime || !path.isAbsolute(runtime)) return null;
   const folder = path.join(runtime, "talpy-den", "opens");
@@ -178,7 +178,7 @@ export class OpenWatch {
   private stopped = false;
 
   constructor(private readonly canOpen: (jobId: string) => boolean, private readonly open: (jobId: string) => void,
-              private readonly leader: () => boolean, private readonly env: NodeJS.ProcessEnv = process.env,
+              private readonly leader: () => boolean, private readonly env: Readonly<NodeJS.ProcessEnv>,
               private readonly waitMs = FALLBACK_MS, private readonly rescanMs = RESCAN_MS) {}
 
   start(): void {

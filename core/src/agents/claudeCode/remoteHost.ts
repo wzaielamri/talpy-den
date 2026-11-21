@@ -32,9 +32,10 @@ export function portFromAuthority(authority: string | undefined): number | undef
 }
 
 // The port ssh <host> connects to (ssh -G: ~/.ssh/config applied, nothing
-// connected), or undefined when ssh can't say
-export function sshPort(host: string): number | undefined {
-  const r = spawnSync("ssh", ["-G", host], { encoding: "utf8", timeout: 5000 });
+// connected), or undefined when ssh can't say; env: the window's environment
+// (its PATH, its SSH_AUTH_SOCK: a service's may not be your session's)
+export function sshPort(host: string, env: Readonly<NodeJS.ProcessEnv>): number | undefined {
+  const r = spawnSync("ssh", ["-G", host], { encoding: "utf8", timeout: 5000, env });
   const m = /^port (\d+)$/m.exec(r.stdout ?? "");
   return m ? Number(m[1]) : undefined;
 }

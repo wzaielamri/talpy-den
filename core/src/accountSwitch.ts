@@ -18,7 +18,7 @@ import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { EditorPort } from "./ports";
-import { configDirArgs } from "./settings";
+import { type Settings, settingsOf } from "./settings";
 import { hostLabel, machineStatus } from "./shared/model";
 import type { Group, ViewState } from "./shared/types";
 
@@ -56,6 +56,7 @@ export class AccountSwitch {
   private startedOn: string; // the folder this window's panel started on
   private switching = false;
   private told = "";
+  private readonly settings: Settings; // (this window's)
 
   constructor(
     private host: HostServices,
@@ -64,6 +65,7 @@ export class AccountSwitch {
     private accounts: AccountsOpener,
     private backend?: Backend, // for pointing ~/.claude at the default account too (accounts.py)
   ) {
+    this.settings = settingsOf(host);
     this.startedOn = realOr(this.panelDir());
   }
 
@@ -73,7 +75,7 @@ export class AccountSwitch {
   }
 
   private panelDir(): string {
-    return panelConfigDir(this.panelVars());
+    return panelConfigDir(this.panelVars(), this.host.environment.variables);
   }
 
   // Which account VS Code's Claude runs on, for the status bar item; and a
@@ -205,7 +207,7 @@ export class AccountSwitch {
       void this.host.message("info", noLinks(`${group.name} is the default account already.`));
       return;
     }
-    const dir = profileDirs().find((d) => profileKey(d) === group.chatProfile);
+    const dir = profileDirs(this.settings).find((d) => profileKey(d) === group.chatProfile);
     if (!dir) return this.fail(`Can't find the Claude folder of ${group.name}.`);
     if (!onIt) {
       const working = (this.dash.state().status?.groups ?? [])
@@ -237,17 +239,18 @@ export class AccountSwitch {
     );
     if (ok !== "Make Default") return;
     if (moveLink && this.backend) {
-      const r = await this.backend.accounts(["--default", group.chatProfile, "--no-vscode", ...configDirArgs()]);
+      const r = await this.backend.accounts(["--default", group.chatProfile, "--no-vscode", ...this.settings.configDirArgs()]);
       if (!r.ok) return this.fail(String(r.message ?? "Couldn't make it the default"));
       this.dash.refreshAll();
     }
     // (after ~/.claude moved: the account it links to is named by the link)
     const value = configDirFor(dir);
-    if (value === null && process.env.CLAUDE_CONFIG_DIR) {
+    const own = this.host.environment.variables.CLAUDE_CONFIG_DIR;
+    if (value === null && own) {
       // A plain ~/.claude runs without the variable, but VS Code itself has
       // one: its Claude would stay on that
       return this.fail(
-        `VS Code was started with CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR}, so its Claude keeps using that. ` +
+        `VS Code was started with CLAUDE_CONFIG_DIR=${own}, so its Claude keeps using that. ` +
           `Start VS Code without it to use ${group.name}.`,
       );
     }

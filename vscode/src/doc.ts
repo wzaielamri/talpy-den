@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { noLinks } from "../../core/src/notify";
-import { chatFont } from "../../core/src/settings";
+import type { Settings } from "../../core/src/settings";
 import { textScale } from "../../core/src/shared/pane";
 
 let extensionUri: vscode.Uri | undefined;
@@ -68,8 +68,8 @@ class DocView {
 
   constructor(private root: vscode.Uri) {}
 
-  // the error to report, or ""
-  async show(uri: vscode.Uri): Promise<string> {
+  // the error to report, or ""; settings: the window's (its font)
+  async show(uri: vscode.Uri, settings: Settings): Promise<string> {
     let text: string;
     try {
       text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
@@ -97,7 +97,7 @@ class DocView {
     // (its file named from ~ on, its own heading as its title)
     const home = os.homedir();
     const file = uri.path === home || uri.path.startsWith(home + "/") ? "~" + uri.path.slice(home.length) : uri.path;
-    this.panel.webview.html = docHtml(this.panel.webview, this.root, { text, file }, look());
+    this.panel.webview.html = docHtml(this.panel.webview, this.root, { text, file }, look(settings));
     this.follow(uri);
     return "";
   }
@@ -139,15 +139,15 @@ class DocView {
 }
 
 // The chat tab's text size and font (core's chatFont: the conversation's font, as Talpy Chat's)
-function look(): { scale: number; font: string } {
-  return { scale: textScale(vscode.workspace.getConfiguration("talpyDen").get("chatTextScale")), font: chatFont() };
+function look(settings: Settings): { scale: number; font: string } {
+  return { scale: textScale(vscode.workspace.getConfiguration("talpyDen").get("chatTextScale")), font: settings.chatFont() };
 }
 
 let view: DocView | undefined;
 
-// A Markdown file in Talpy Den's tab; the error to report, or ""
-export async function showDoc(uri: vscode.Uri): Promise<string> {
+// A Markdown file in Talpy Den's tab; the error to report, or "" (settings: the window's)
+export async function showDoc(uri: vscode.Uri, settings: Settings): Promise<string> {
   if (!extensionUri) return "Talpy Den isn't ready yet";
   view ??= new DocView(extensionUri);
-  return view.show(uri);
+  return view.show(uri, settings);
 }

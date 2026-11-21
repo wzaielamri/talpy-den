@@ -18,7 +18,7 @@ import {
   planUseText, planUseTip, planWeeksShown, weekShareShort, weekShareTip,
   daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
 } from "../../core/src/shared/week";
-import "./useHost";
+import { host as windowHost } from "./useHost";
 import { ViewHost } from "../src/view";
 
 const MIN = 60000;
@@ -390,7 +390,7 @@ function setup() {
     weekRevoke: record("weekRevoke"),
     perms: record("perms"),
   };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, actions as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, actions as never);
   const priv = host as unknown as { receive(webview: unknown, m: unknown): void };
   const webview = { postMessage: (m: unknown) => (posted.push(m), Promise.resolve(true)) };
   return { calls, posted, receive: (m: unknown) => priv.receive(webview, m) };

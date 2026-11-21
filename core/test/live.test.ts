@@ -10,7 +10,6 @@ import { test } from "node:test";
 import { LiveWatch, sessionDirs, type LiveChange } from "../src/agents/claudeCode/live";
 import { Dashboard } from "../src/dashboard";
 import type { EditorPort } from "../src/ports";
-import { useSettingsHost } from "../src/settings";
 import { demoState } from "../src/shared/demo";
 import { doingText, liveFromRows, liveOf, peekLine, tickerItems, TickerTurns, withLive, type TickerItem } from "../src/shared/model";
 import type { Group, LiveView, Session } from "../src/shared/types";
@@ -18,7 +17,6 @@ import { FakeHost } from "./fakeHost";
 
 const NOW = 1_800_000_000_000;
 const host = new FakeHost(); // (the settings, as their defaults)
-useSettingsHost(host);
 
 function chat(partial: Partial<Session>): Session {
   return { ...demoState(NOW).status!.groups[0].sessions[0], peek: null, tasks: null, changes: null, stats: null, detail: "", ...partial };

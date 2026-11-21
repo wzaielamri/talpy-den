@@ -77,9 +77,9 @@ export interface Answer {
   notify?: boolean;
 }
 
-// The environment for helpers: VS Code's own variables would leak into the
-// terminals and programs they start.
-export function helperEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+// The environment for helpers: the window's (base), without VS Code's own
+// variables, which would leak into the terminals and programs they start.
+export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(base)) {
     if (k.startsWith("VSCODE_") || k.startsWith("ELECTRON_") || k === "APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL") continue;
@@ -91,14 +91,15 @@ export function helperEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Process
 export function runProcess(
   command: string,
   args: string[],
-  opts: { input?: string; timeoutMs?: number; cwd?: string } = {},
+  opts: { input?: string; timeoutMs?: number; cwd?: string; env?: Readonly<NodeJS.ProcessEnv> } = {},
 ): Promise<RunResult> {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
     let timedOut = false;
-    const child = spawn(command, args, { cwd: opts.cwd, env: helperEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    // (env: the window's environment; none given, the process's)
+    const child = spawn(command, args, { cwd: opts.cwd, env: helperEnv(opts.env ?? process.env), stdio: ["pipe", "pipe", "pipe"] });
     // Too slow: SIGTERM first, so remote.py can end the ssh it runs (SIGKILL
     // would leave that behind), and SIGKILL if it's still there after a bit
     let killer: NodeJS.Timeout | undefined;
@@ -146,9 +147,11 @@ export class Backend {
   readonly codeDir: string;
   private pythonChecked = "";
 
+  // env: the window's environment, its helpers run with (HostServices.environment.variables)
   constructor(
     extensionPath: string,
     private python: () => string,
+    private readonly env: Readonly<NodeJS.ProcessEnv> = process.env,
   ) {
     this.codeDir = path.join(extensionPath, "vendor", "code");
   }
@@ -174,6 +177,7 @@ export class Backend {
     if (this.pythonChecked === python) return "";
     const r = await runProcess(python, ["-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 7) else 3)"], {
       timeoutMs: 15000,
+      env: this.env,
     });
     if (r.spawnError)
       return `Can't run "${python}" (${r.spawnError.code ?? r.spawnError.message}). Install Python 3.7 or newer, or set talpyDen.pythonPath.`;
@@ -187,7 +191,7 @@ export class Backend {
   // the shell command that opens it, which the extension runs in a terminal.
   async status(args: string[]): Promise<{ status?: Status; error?: string }> {
     // (--local: VS Code's account is this computer's VS Code's, not a VS Code server's)
-    const r = await runProcess(this.python(), ["-I", this.pollScript(), "--remote", "--local", ...args], { timeoutMs: 60000 });
+    const r = await runProcess(this.python(), ["-I", this.pollScript(), "--remote", "--local", ...args], { timeoutMs: 60000, env: this.env });
     if (r.spawnError) return { error: `Can't run Python: ${r.spawnError.message}` };
     if (r.timedOut) return { error: "The status check took longer than a minute." };
     // The JSON is the one line after the marker; a chat's prompt or reply
@@ -269,7 +273,7 @@ export class Backend {
     if (host) r = await this.json(["remote.py", "--find", host, query], 60000);
     else {
       // --remote: each with the command that reopens it, as for the status
-      const run = await runProcess(this.python(), ["-I", this.pollScript(), "--find", query, "--remote", ...extra], { timeoutMs: 60000 });
+      const run = await runProcess(this.python(), ["-I", this.pollScript(), "--find", query, "--remote", ...extra], { timeoutMs: 60000, env: this.env });
       const mark = run.stdout.lastIndexOf("\n" + REMOTE_MARK);
       try {
         r = mark < 0 ? null : JSON.parse(run.stdout.slice(mark + 1 + REMOTE_MARK.length));
@@ -445,12 +449,12 @@ export class Backend {
   sound(sound: string, volume: number, theme?: string): void {
     const args = ["-I", this.script("notify_sound.py"), sound, "--volume", String(volume)];
     if (theme) args.push("--theme", theme);
-    void runProcess(this.python(), args, { timeoutMs: 30000 });
+    void runProcess(this.python(), args, { timeoutMs: 30000, env: this.env });
   }
 
   private async json(argv: string[], timeoutMs: number, input?: string): Promise<Record<string, any> | null> {
     const [name, ...args] = argv;
-    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input });
+    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input, env: this.env });
     if (r.spawnError || r.timedOut) return { ok: false, message: r.timedOut ? "timed out" : r.spawnError!.message };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");

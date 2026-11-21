@@ -5,7 +5,6 @@ import * as path from "node:path";
 import { afterEach, test } from "node:test";
 import { AwayWatch } from "../src/away";
 import { Notifier } from "../src/notify";
-import { useSettingsHost } from "../src/settings";
 import { demoState } from "../src/shared/demo";
 import type { Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
@@ -26,7 +25,6 @@ const setup = () => {
   process.env.XDG_CACHE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
   caches.push(process.env.XDG_CACHE_HOME);
   const fake = new FakeHost();
-  useSettingsHost(fake);
   const notifier = new Notifier(fake, { sound() {} } as never, () => undefined);
   return { fake, notifier };
 };
@@ -43,6 +41,50 @@ test("an unfocused window that leads notifies; a focused one claims the lead", (
   fake.setFocused(true);
   assert.equal(notifier.isLeader(), true);
   notifier.dispose();
+});
+
+// Windows that one core process serves (one pid), each its own session, sharing one cache: the lead is a
+// window's, not a process's
+const windowsOfOneProcess = (...sessionIds: string[]) => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
+  caches.push(cache);
+  return sessionIds.map((sessionId) => {
+    const fake = new FakeHost();
+    fake.environment.sessionId = sessionId;
+    fake.environment.variables.XDG_CACHE_HOME = cache;
+    return { fake, notifier: new Notifier(fake, { sound() {} } as never, () => undefined), lead: path.join(cache, "talpy-den", "vscode-notify.json") };
+  });
+};
+
+test("two sessions in one process: only the one focused last leads", () => {
+  const [one, two] = windowsOfOneProcess("s1", "s2");
+  one.fake.setFocused(true);
+  assert.equal(one.notifier.isLeader(), true);
+  assert.equal(two.notifier.isLeader(), false);
+  one.fake.setFocused(false);
+  two.fake.setFocused(true);
+  assert.equal(two.notifier.isLeader(), true);
+  assert.equal(one.notifier.isLeader(), false);
+  one.notifier.dispose();
+  two.notifier.dispose();
+});
+
+test("a leader that closed hands over", () => {
+  const [one, two] = windowsOfOneProcess("s1", "s2");
+  two.fake.setFocused(true);
+  assert.equal(one.notifier.isLeader(), false, "s2 leads");
+  two.notifier.dispose();
+  assert.equal(one.notifier.isLeader(), true, "s2 is gone: s1 takes the lead");
+  assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "s1");
+  one.notifier.dispose();
+});
+
+test("a lead file of release 1 ({pid} only) of another live process keeps its lead", () => {
+  const [one] = windowsOfOneProcess("s1");
+  fs.mkdirSync(path.dirname(one.lead), { recursive: true });
+  fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, at: Date.now() }));
+  assert.equal(one.notifier.isLeader(), false);
+  one.notifier.dispose();
 });
 
 test("the host's use state drives the away watch: its first use marks the window used, nothing to sum up; in use again after it left, it came back", () => {

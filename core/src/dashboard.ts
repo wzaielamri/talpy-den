@@ -15,7 +15,7 @@ import type { Backend, HostContainers, SshHost } from "./agents/claudeCode/backe
 import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import type { EditorPort } from "./ports";
-import { cacheDir, extraConfigDirs, settings, statusArgs, configDirArgs, viewSettings } from "./settings";
+import { cacheDir, type Settings, settingsOf } from "./settings";
 import { HostWatch, watchName, type WatchAnswer } from "./agents/claudeCode/hostWatch";
 import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
@@ -111,6 +111,7 @@ export class Dashboard implements Disposable {
   // reads it at once)
   readonly onHostChanged = this.onHostChangedEmitter.event;
   private again = false; // a chat changed while a check ran: check again once it's done
+  private readonly settings: Settings; // (this window's)
 
   // host: the window (its focus, settings, folders, dialogs, log); editor: Claude Code's panel in it
   constructor(
@@ -119,6 +120,7 @@ export class Dashboard implements Disposable {
     private backend: Backend,
     private notifier: Notifier,
   ) {
+    this.settings = settingsOf(host);
     this.watchAs = watchName(host.environment.sessionId);
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
@@ -130,8 +132,8 @@ export class Dashboard implements Disposable {
         if (urgent && (this.visible || this.host.focus.focused || this.notifier.isLeader()))
           void this.refresh(true).then(() => this.scheduleLocal()); // (the next check counts from this one)
       },
-      () => extraConfigDirs(),
-      cacheDir(),
+      () => this.settings.extraConfigDirs(),
+      cacheDir(host.environment.variables),
     );
     this.disposables.push(
       this.away,
@@ -156,7 +158,7 @@ export class Dashboard implements Disposable {
       { dispose: () => clearTimeout(this.usageTimer) },
       // (the talpyDen keys that changed: oldChats isn't oldChatsDays)
       host.settings.onDidChange((keys) => {
-        if (keys.includes("recapHistory")) void this.setRecapHistory(settings.recapHistory());
+        if (keys.includes("recapHistory")) void this.setRecapHistory(this.settings.recapHistory());
         if (keys.includes("oldChats") || keys.includes("oldChatsDays")) this.oldChatsChanged(keys.includes("oldChats"));
         this.settingsChanged();
       }),
@@ -192,7 +194,7 @@ export class Dashboard implements Disposable {
     if (container !== undefined) return container || undefined;
     const host = hostFromAuthority(authority);
     const port = portFromAuthority(authority);
-    const sshTo = host && port ? sshPort(host) : undefined;
+    const sshTo = host && port ? sshPort(host, this.host.environment.variables) : undefined;
     const off = !!host && !!port && sshTo !== port;
     if (off && (!this.windowHostOff || host !== this.windowHost)) {
       const why = `this window reached ${host} on port ${port}, and ssh ${host} goes to ${sshTo ? `port ${sshTo}` : "another port"}, so Talpy Den doesn't list its chats. A Host entry for it with Port ${port} in ~/.ssh/config lets it.`;
@@ -269,10 +271,10 @@ export class Dashboard implements Disposable {
 
   // How long until the next check of this computer (see the top)
   private paceMs(): number {
-    const poll = settings.pollInterval();
+    const poll = this.settings.pollInterval();
     if (!this.watching) return this.visible ? poll : Math.max(HIDDEN_POLL_MS, poll);
     // (with live mode, a working chat's steps come as they happen: pollInterval doesn't count then)
-    if (!this.status || !this.status.counts.working) return this.liveHook ? settings.idlePollInterval() : Math.max(poll, settings.idlePollInterval());
+    if (!this.status || !this.status.counts.working) return this.liveHook ? this.settings.idlePollInterval() : Math.max(poll, this.settings.idlePollInterval());
     if (this.liveHook) return this.visible ? LIVE_WORKING_MS : HIDDEN_POLL_MS;
     if (!this.visible) return Math.max(HIDDEN_POLL_MS, poll);
     if (!this.host.focus.focused) return Math.max(poll, LIVE_WORKING_MS);
@@ -403,13 +405,13 @@ export class Dashboard implements Disposable {
   // which hosts), and their pace. A setting that changes none of them (the
   // chat tab's text size, a sound, …) only redraws.
   private pollSettings() {
-    const status = statusArgs();
+    const status = this.settings.statusArgs();
     return {
-      local: JSON.stringify([settings.python(), configDirArgs(), status, settings.usageCap()]),
-      hosts: JSON.stringify([settings.python(), status, this.shownHosts()]),
-      containers: JSON.stringify([settings.showContainers(), settings.containerDays()]),
-      localPace: JSON.stringify([settings.pollInterval(), settings.idlePollInterval()]),
-      hostPace: String(settings.remotePollSeconds()),
+      local: JSON.stringify([this.settings.python(), this.settings.configDirArgs(), status, this.settings.usageCap()]),
+      hosts: JSON.stringify([this.settings.python(), status, this.shownHosts()]),
+      containers: JSON.stringify([this.settings.showContainers(), this.settings.containerDays()]),
+      localPace: JSON.stringify([this.settings.pollInterval(), this.settings.idlePollInterval()]),
+      hostPace: String(this.settings.remotePollSeconds()),
     };
   }
 
@@ -425,7 +427,7 @@ export class Dashboard implements Disposable {
     if (now.hosts !== was.hosts) this.scheduleHosts(0);
     else if (now.hostPace !== was.hostPace) this.scheduleHosts();
     if (now.containers !== was.containers) {
-      if (!settings.showContainers()) {
+      if (!this.settings.showContainers()) {
         this.containersHere = [];
         this.containerNotes = [];
         this.hostContainers = {};
@@ -448,9 +450,9 @@ export class Dashboard implements Disposable {
   // containers stay picked but aren't shown, and no engine is asked anything:
   // a Dev Containers window's own container isn't either)
   shownHosts(): string[] {
-    const containers = settings.showContainers();
-    const list = settings.sshHosts().filter((h) => containers || !containerOf(h));
-    if (this.windowHost && !this.windowHostOff && settings.includeCurrentRemote() && (containers || !containerOf(this.windowHost))
+    const containers = this.settings.showContainers();
+    const list = this.settings.sshHosts().filter((h) => containers || !containerOf(h));
+    if (this.windowHost && !this.windowHostOff && this.settings.includeCurrentRemote() && (containers || !containerOf(this.windowHost))
         && !list.includes(this.windowHost)) list.unshift(this.windowHost);
     return list;
   }
@@ -465,7 +467,7 @@ export class Dashboard implements Disposable {
         // (taken off the list: Talpy Chat's permission hook there goes, unless a chat it started there runs; never
         // one sharing this computer's home: that copy and its requests are this computer's)
         const home = was?.result?.homeId;
-        if (was?.ok && !this.demo && this.notifier.isLeader() && !settings.sshHosts().includes(name) && !(home && home === this.status?.homeId))
+        if (was?.ok && !this.demo && this.notifier.isLeader() && !this.settings.sshHosts().includes(name) && !(home && home === this.status?.homeId))
           void this.forgetHook(name);
       }
     }
@@ -491,7 +493,7 @@ export class Dashboard implements Disposable {
   private scheduleHosts(delay?: number): void {
     if (this.disposed) return;
     clearTimeout(this.hostTimer);
-    const wait = delay ?? settings.remotePollSeconds() * 1000;
+    const wait = delay ?? this.settings.remotePollSeconds() * 1000;
     this.hostTimer = setTimeout(() => {
       for (const host of this.shownHosts()) {
         // (a container that's stopped, or gone, isn't checked until Start or Refresh)
@@ -518,7 +520,7 @@ export class Dashboard implements Disposable {
     if (this.unseenBusy.has(host) || this.unseenIdle.has(host) || this.disposed) return;
     this.unseenBusy.add(host);
     try {
-      const answer = await this.backend.hostStatus(host, statusArgs());
+      const answer = await this.backend.hostStatus(host, this.settings.statusArgs());
       if (!answer.ok && (answer.stopped || answer.gone)) this.unseenIdle.add(host);
     } catch (e) {
       this.host.log.warn(`${host}: ${(e as Error).message}`);
@@ -530,7 +532,7 @@ export class Dashboard implements Disposable {
   // This computer's check only: the usage cap, and (in the window that
   // notifies) looking after the chats that keep going
   private localArgs(): string[] {
-    const cap = settings.usageCap();
+    const cap = this.settings.usageCap();
     return [...(cap > 0 ? ["--usage-cap", String(Math.round(cap))] : []), ...(this.notifier.isLeader() ? ["--keep-going"] : [])];
   }
 
@@ -544,7 +546,7 @@ export class Dashboard implements Disposable {
     if (!this.claudeCodeAvailable && Date.now() - this.claudeCodeCheckedAt >= HIDDEN_POLL_MS) void this.checkClaudeCode();
     this.localBusy = true;
     try {
-      const { status, error } = await this.backend.status([...configDirArgs(), ...statusArgs(), ...this.localArgs()]);
+      const { status, error } = await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...this.localArgs()]);
       if (status) {
         this.errorText = status.errors.length ? status.errors.join("\n") : "";
         const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(status, chat) };
@@ -588,7 +590,7 @@ export class Dashboard implements Disposable {
     if (this.demo || this.disposed) return;
     const askedAt = Date.now();
     this.usageAskedAt = askedAt;
-    const started = await this.backend.fetchUsage(configDirArgs());
+    const started = await this.backend.fetchUsage(this.settings.configDirArgs());
     if (this.disposed) return;
     if (!started.length && this.usageAskedAt === askedAt) this.usageAskedAt = 0; // (every account's numbers were new enough)
     void this.refresh();
@@ -617,9 +619,9 @@ export class Dashboard implements Disposable {
   // read it before: it checks again once that's done)
   // --container-days, --picked: the containers listed (the picked ones always), or no containers at all
   containerArgs(): string[] {
-    if (!settings.showContainers()) return ["--no-containers"];
-    const picked = settings.sshHosts().filter((h) => containerOf(h));
-    return ["--container-days", String(settings.containerDays()), ...(picked.length ? ["--picked", picked.join(",")] : [])];
+    if (!this.settings.showContainers()) return ["--no-containers"];
+    const picked = this.settings.sshHosts().filter((h) => containerOf(h));
+    return ["--container-days", String(this.settings.containerDays()), ...(picked.length ? ["--picked", picked.join(",")] : [])];
   }
 
   // ~/.ssh/config's hosts and this computer's containers, with the SSH
@@ -643,7 +645,7 @@ export class Dashboard implements Disposable {
 
   // An SSH host's containers (remote.py --containers there)
   async loadHostContainers(host: string): Promise<void> {
-    if (!settings.showContainers() || containerOf(host) || this.demo) return;
+    if (!this.settings.showContainers() || containerOf(host) || this.demo) return;
     let answer: HostContainers;
     try {
       answer = await this.backend.hostContainers(host, this.containerArgs());
@@ -695,7 +697,7 @@ export class Dashboard implements Disposable {
     this.emit();
     const asked = Date.now();
     try {
-      const answer = await this.backend.hostStatus(host, statusArgs());
+      const answer = await this.backend.hostStatus(host, this.settings.statusArgs());
       const now = this.hosts.get(host);
       if (!now) return; // unpicked while it was being checked
       if (answer.ok && answer.result && !now.ok && !containerOf(host)) void this.loadHostContainers(host); // (it's connected: its containers go in the picker)
@@ -746,7 +748,7 @@ export class Dashboard implements Disposable {
     // out once, for the first task due)
     let shared: { status: Status | null; hosts: HostState[] } | undefined;
     const usageGroupsOf = (host: string): Group[] => {
-      shared ??= shareUsage(status, this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h), settings.sshUsage());
+      shared ??= shareUsage(status, this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h), this.settings.sshUsage());
       return (host ? shared.hosts.find((h) => h.name === host)?.result?.groups : shared.status?.groups) ?? groupsOf(host);
     };
     for (const t of status.queue ?? []) {
@@ -771,7 +773,7 @@ export class Dashboard implements Disposable {
       }
       this.starting.add(t.id);
       void this.backend
-        .action("jump.py", ["--requeue", t.id, "--at", String(Math.round(reset.at + 60_000)), ...configDirArgs()])
+        .action("jump.py", ["--requeue", t.id, "--at", String(Math.round(reset.at + 60_000)), ...this.settings.configDirArgs()])
         .then((a) => {
           if (t.afterTurn && a.ok && a.message) this.setActionInfo(a.message); // (It waits for the usage limit: it starts at 14:31)
         })
@@ -790,11 +792,11 @@ export class Dashboard implements Disposable {
     this.starting.add(t.id);
     this.emit();
     try {
-      const answer = await this.backend.action("jump.py", ["--start-queued", t.id, ...(now ? ["--now"] : []), ...configDirArgs()], 120000);
+      const answer = await this.backend.action("jump.py", ["--start-queued", t.id, ...(now ? ["--now"] : []), ...this.settings.configDirArgs()], 120000);
       const what = queuedWhat(t, machineStatus(this.state(), t.host)).split("\n")[0];
       if (t.afterTurn) {
         // your reply, sent as the chat's turn ended
-        if (answer.ok && answer.message && settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !this.visible)
+        if (answer.ok && answer.message && this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !this.visible)
           void this.host.message("info", noLinks(`Sent to ${t.name || "the chat"}: ${t.prompt} — ${answer.message}`));
         else if (!answer.ok) {
           this.setActionError(`Couldn't send your reply to ${t.name || "the chat"}: ${answer.message}`);
@@ -815,7 +817,7 @@ export class Dashboard implements Disposable {
           // (it ended the background commands it waited for: told whatever the settings, as it began to wait)
           this.setActionInfo(answer.message);
           if (this.notifier.isLeader() && !this.visible) void this.host.message("info", noLinks(answer.message));
-        } else if (settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack())
+        } else if (this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack())
           void this.host.message("info", noLinks(`Started on ${t.account}: ${what} — ${answer.message}${t.host ? ` · ${hostLabel(t.host)}` : ""}`));
       } else if (!answer.ok) {
         this.setActionError(`Couldn't start the queued task: ${answer.message}`);
@@ -847,9 +849,9 @@ export class Dashboard implements Disposable {
 
   private notifyOptions() {
     return {
-      notifyWaiting: settings.notifyWaiting(),
-      notifyDone: settings.notifyDone(),
-      notifyDoneMinSeconds: settings.notifyDoneMinSeconds(),
+      notifyWaiting: this.settings.notifyWaiting(),
+      notifyDone: this.settings.notifyDone(),
+      notifyDoneMinSeconds: this.settings.notifyDoneMinSeconds(),
     };
   }
 
@@ -871,14 +873,14 @@ export class Dashboard implements Disposable {
 
   // You're away: what finished (and a queued task that started) waits for the digest
   private holdingBack(now = Date.now()): boolean {
-    return settings.awayDigest() && this.away.holding(now, settings.awayMinutes() * 60000);
+    return this.settings.awayDigest() && this.away.holding(now, this.settings.awayMinutes() * 60000);
   }
 
   // A turn that finished while you weren't looking at the view (and that was
   // long enough to notify about) waits for you: the shortcut to the chat that
   // needs you goes there too
   private noteUnseen(changes: Changes): void {
-    const min = settings.notifyDoneMinSeconds() * 1000;
+    const min = this.settings.notifyDoneMinSeconds() * 1000;
     for (const f of changes.finished) {
       if (f.stop) this.unseen.delete(f.id); // (a limit broke it off: nothing to look at)
       if (f.stop) this.finishedUnopened.delete(f.id);
@@ -948,11 +950,11 @@ export class Dashboard implements Disposable {
   // Back at VS Code after a while: what happened, in one notification
   private cameBack(now: number, lastUse: number): void {
     const st = this.state();
-    const digest = this.away.tracker.back(now, lastUse, allGroups(st.status, st.hosts), settings.awayMinutes() * 60000);
-    if (!digest || this.demo || !settings.awayDigest()) return;
+    const digest = this.away.tracker.back(now, lastUse, allGroups(st.status, st.hosts), this.settings.awayMinutes() * 60000);
+    if (!digest || this.demo || !this.settings.awayDigest()) return;
     // a card in the view; a notification too, unless notifications are off
     this.digest = { title: digest.title, lines: digest.lines, at: now, first: digest.first ? chatRef(digest.first.session, digest.first.host) : null };
-    if (settings.notifyWaiting() || settings.notifyDone())
+    if (this.settings.notifyWaiting() || this.settings.notifyDone())
       this.notifier.digest(digest, () => void this.host.showView());
     this.emit();
   }
@@ -1024,14 +1026,14 @@ export class Dashboard implements Disposable {
     if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, account, span) };
     void this.syncRecapHistory();
     const hosts = this.answeringHosts();
-    const currency = settings.recapCurrency();
+    const currency = this.settings.recapCurrency();
     return this.backend.week([
       "--span", span,
       "--back", String(back),
       ...(account ? ["--account", account] : []),
       ...(currency !== "USD" ? ["--currency", currency] : []),
       ...hosts.flatMap((h) => ["--host", h]),
-      ...configDirArgs(),
+      ...this.settings.configDirArgs(),
     ]);
   }
 
@@ -1039,11 +1041,11 @@ export class Dashboard implements Disposable {
   // (week.py --limits; an SSH host's chats aren't counted, its caveat says so)
   async limits(account: string): Promise<{ data?: LimitHistory; error?: string }> {
     if (this.demoPhase !== null) return { data: demoLimits(Date.now(), account) };
-    const currency = settings.recapCurrency();
+    const currency = this.settings.recapCurrency();
     return this.backend.limits([
       ...(account ? ["--account", account] : []),
       ...(currency !== "USD" ? ["--currency", currency] : []),
-      ...configDirArgs(),
+      ...this.settings.configDirArgs(),
     ]);
   }
 
@@ -1090,7 +1092,7 @@ export class Dashboard implements Disposable {
     if (this.demoPhase !== null) return;
     try {
       const now = await this.backend.historyStatus();
-      if (now && now.keep !== settings.recapHistory())
+      if (now && now.keep !== this.settings.recapHistory())
         await this.host.settings.update("recapHistory", now.keep, "global");
     } catch {
       // (no answer: the setting stays as it is)
@@ -1113,10 +1115,10 @@ export class Dashboard implements Disposable {
   // setting says, which another window or Plasma may have left behind)
   async setOldChats(choice = true): Promise<void> {
     if (this.demoPhase !== null || !this.host.focus.focused) return;
-    const days = settings.oldChatsDays(), dirs = configDirArgs();
+    const days = this.settings.oldChatsDays(), dirs = this.settings.configDirArgs();
     const now = await this.backend.cleanupSetting(); // (only the choice: a run's preview only when it's asked)
     if (!now) return;
-    const want = choice ? settings.oldChats() : SETTING_OF[now.mode];
+    const want = choice ? this.settings.oldChats() : SETTING_OF[now.mode];
     if (!choice && now.mode !== "talpy") return; // (the days of Talpy Den's cleanup, which isn't chosen: kept for when it is)
     let args: string[];
     if (want === "claude") {
@@ -1166,9 +1168,9 @@ export class Dashboard implements Disposable {
     if (!now) return;
     this.oldChatsSyncing = true;
     try { // (the days first: a change of the choice read with the days of before could set those)
-      if (now.mode === "talpy" && now.days !== settings.oldChatsDays())
+      if (now.mode === "talpy" && now.days !== this.settings.oldChatsDays())
         await this.host.settings.update("oldChatsDays", now.days, "global");
-      if (SETTING_OF[now.mode] !== settings.oldChats())
+      if (SETTING_OF[now.mode] !== this.settings.oldChats())
         await this.host.settings.update("oldChats", SETTING_OF[now.mode], "global");
     } catch {
       // (it can't be written: the settings stay as they are)
@@ -1179,7 +1181,7 @@ export class Dashboard implements Disposable {
 
   // Talpy Den: Old Chats: who deletes them, what the next run deletes here, each place's last run
   async showOldChats(): Promise<void> {
-    const now = this.demoPhase !== null ? null : await this.backend.cleanupStatus(configDirArgs());
+    const now = this.demoPhase !== null ? null : await this.backend.cleanupStatus(this.settings.configDirArgs());
     if (!now) {
       void this.host.message("warning", "Talpy Den: couldn't ask about old chats.");
       return;
@@ -1206,7 +1208,7 @@ export class Dashboard implements Disposable {
   // or memories is found in it); a read that failed says why, with the ones
   // read last (as Plasma keeps them)
   async projects(): Promise<{ data?: ProjectsData; error?: string }> {
-    const answer = this.demoPhase !== null ? { data: demoProjects(Date.now()) } : await this.backend.projects(configDirArgs());
+    const answer = this.demoPhase !== null ? { data: demoProjects(Date.now()) } : await this.backend.projects(this.settings.configDirArgs());
     if (answer.data) this.projectsData = answer.data;
     return answer.data ? answer : { data: this.projectsData ?? undefined, error: answer.error };
   }
@@ -1257,9 +1259,9 @@ export class Dashboard implements Disposable {
     const more = ["--recent", String(count), "--no-tokens", "--usage-refresh", "0"];
     let result: Status | undefined;
     if (host) {
-      const answer = await this.backend.hostStatus(host, [...statusArgs(), ...more]);
+      const answer = await this.backend.hostStatus(host, [...this.settings.statusArgs(), ...more]);
       if (answer.ok && answer.result) result = toLocalClock(answer.result, Date.now() - (answer.result.generatedAt || Date.now()));
-    } else result = (await this.backend.status([...configDirArgs(), ...statusArgs(), ...more])).status;
+    } else result = (await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...more])).status;
     const g = result?.groups.find((x) => x.id === groupId);
     if (!g) return null;
     const found = { recent: g.recent ?? [], asked: count };
@@ -1293,7 +1295,7 @@ export class Dashboard implements Disposable {
       const h = this.hosts.get(name);
       return !!h && h.ok && !!h.result; // (one out of reach would hold it up)
     });
-    return this.backend.perms([...hosts.flatMap((h) => ["--host", h]), ...configDirArgs()]);
+    return this.backend.perms([...hosts.flatMap((h) => ["--host", h]), ...this.settings.configDirArgs()]);
   }
 
   // Takes one of the permissions you gave (what lets chats go without
@@ -1301,21 +1303,21 @@ export class Dashboard implements Disposable {
   async weekRevoke(id: string, host = ""): Promise<{ ok: boolean; message: string }> {
     if (this.demoPhase !== null) return { ok: false, message: "Not in the demo: nothing was changed" };
     if (host && !this.shownHosts().includes(host)) return { ok: false, message: `${hostLabel(host)} isn't one of the SSH hosts and containers shown` };
-    return this.backend.action("week.py", ["--revoke", id, ...(host ? ["--on", host] : configDirArgs())]);
+    return this.backend.action("week.py", ["--revoke", id, ...(host ? ["--on", host] : this.settings.configDirArgs())]);
   }
 
   state(): ViewState {
     const now = Date.now();
     if (this.demoPhase !== null) {
       const demo = demoState(now, this.demoPhase);
-      return withAgent({ ...demo, ...shareUsage(demo.status, demo.hosts, settings.sshUsage()), settings: viewSettings(), actionError: this.actionError, actionInfo: this.actionInfo });
+      return withAgent({ ...demo, ...shareUsage(demo.status, demo.hosts, this.settings.sshUsage()), settings: this.settings.viewSettings(), actionError: this.actionError, actionInfo: this.actionInfo });
     }
     // (an account's plan usage once: shareUsage; the notifications see each machine's own)
     const hosts = this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h);
     return withAgent({
-      ...shareUsage(this.status, hosts, settings.sshUsage()),
+      ...shareUsage(this.status, hosts, this.settings.sshUsage()),
       errorText: this.errorText,
-      settings: viewSettings(),
+      settings: this.settings.viewSettings(),
       demo: false,
       platformNote:
         process.platform === "linux"

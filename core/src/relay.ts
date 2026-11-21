@@ -9,11 +9,11 @@ import type { Backend } from "./agents/claudeCode/backend";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
-import { configDirArgs } from "./settings";
+import { settingsOf } from "./settings";
 import { hostLabel } from "./shared/model";
 
 export async function answerPermissionsHere(host: HostServices, backend: Backend, dash: Dashboard): Promise<void> {
-  const status = await backend.pane(["--relay", "status", ...configDirArgs()], 30000);
+  const status = await backend.pane(["--relay", "status", ...settingsOf(host).configDirArgs()], 30000);
   const on = !!status.on;
   const hosts = dash.shownHosts();
   const where = hosts.length ? ` (and on ${hosts.map(hostLabel).join(", ")})` : "";
@@ -48,7 +48,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
     if (answer === mine) keep = ["--keep-copy"];
   }
   const results: Record<string, any>[] = await Promise.all([
-    backend.pane(["--relay", flag, ...keep, ...configDirArgs()], 30000),
+    backend.pane(["--relay", flag, ...keep, ...settingsOf(host).configDirArgs()], 30000),
     ...hosts.map((h) => backend.pane(["--relay", flag, "--host", h], 90000).then((r) => ({ ...r, host: h }))),
   ]);
   const failed = results.filter((r) => !r.ok);
@@ -64,7 +64,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
 // happens (its row, its tab, the line under the big Talpy), and the checks
 // in between are rarer.
 export async function liveModeHere(host: HostServices, backend: Backend, dash: Dashboard): Promise<void> {
-  const status = await backend.pane(["--live", "status", ...configDirArgs()], 30000);
+  const status = await backend.pane(["--live", "status", ...settingsOf(host).configDirArgs()], 30000);
   const on = !!status.on;
   const items: (PickItem & { on: boolean })[] = [
     {
@@ -82,7 +82,7 @@ export async function liveModeHere(host: HostServices, backend: Backend, dash: D
   ];
   const pick = await host.pick(items, { title: "Live mode", placeHolder: "When do chats' steps show?" });
   if (!pick) return;
-  const result: Record<string, any> = await backend.pane(["--live", pick.on ? "on" : "off", ...configDirArgs()], 30000);
+  const result: Record<string, any> = await backend.pane(["--live", pick.on ? "on" : "off", ...settingsOf(host).configDirArgs()], 30000);
   if (!result.ok) void host.message("error", noLinks(`Talpy Den: ${String(result.message ?? "no answer")}`));
   else void host.message("info", noLinks(`Talpy Den: ${String(result.message ?? "")}.`));
   void dash.refresh();

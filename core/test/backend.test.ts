@@ -8,12 +8,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { useSettingsHost } from "../src/settings";
-import { FakeHost } from "./fakeHost";
 import { extensionFolder } from "./support/repo";
 import { Backend, runProcess } from "../src/agents/claudeCode/backend";
-
-useSettingsHost(new FakeHost());
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((c) => c.kill()));
@@ -209,4 +205,27 @@ test("a helper's answer comes when it exits, whatever it left running", async ()
   const r = await runProcess("sh", ["-c", "echo '{\"ok\": true}'; sleep 5 & exit 0"], { timeoutMs: 3000 });
   assert.deepEqual([r.code, r.timedOut, r.stdout], [0, false, '{"ok": true}\n']);
   assert.ok(Date.now() - started < 2500, `settled after ${Date.now() - started} ms`);
+});
+
+// A window's helpers run with that window's environment (HostServices.environment.variables), not the
+// process's: a core process that serves several windows gives each its own. VS Code's own variables stay out.
+test("helpers run with the host's environment", async (t) => {
+  const saved = process.env.TALPY_PROBE;
+  t.after(() => {
+    if (saved === undefined) delete process.env.TALPY_PROBE;
+    else process.env.TALPY_PROBE = saved;
+  });
+  process.env.TALPY_PROBE = "process";
+  const dir = tempDir("talpy-den-probe-");
+  // (Backend's python: a script that answers with what it was given)
+  const probe = (name: string, message: string) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, `#!/bin/sh\nprintf '{"ok": true, "message": "%s"}\\n' "${message}"\n`, { mode: 0o755 });
+    return file;
+  };
+  const env = { ...process.env, TALPY_PROBE: "window", VSCODE_X: "leak" };
+  const one = new Backend(dir, () => probe("one", "$TALPY_PROBE"), env);
+  assert.equal((await one.action("jump.py", [])).message, "window");
+  const both = new Backend(dir, () => probe("both", "$TALPY_PROBE|$VSCODE_X"), env);
+  assert.equal((await both.action("jump.py", [])).message, "window|", "VS Code's own variables stay out");
 });

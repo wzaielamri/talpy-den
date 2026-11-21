@@ -352,6 +352,7 @@ test("environment mirrors remoteName and web", () => {
   stub.env.uiKind = stub.UIKind.Web;
   assert.equal(host.environment.remoteName, "ssh-remote");
   assert.equal(host.environment.web, true);
+  assert.equal(host.environment.variables, process.env, "its helpers' environment: the extension host process's own");
 });
 
 test("environment's sessionId is this window's own (VS Code's env.sessionId)", () => {

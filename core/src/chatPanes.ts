@@ -23,7 +23,7 @@ import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
-import { cacheDir, CHAT_FONT_KEYS, chatFont, chatOptionArgs, configDirArgs, setChatOptions, settings } from "./settings";
+import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings";
 import { chatRefOf, doingText, hostLabel, liveOf, petKeyOf, recentRef, stateText } from "./shared/model";
 import { answersOf, askShownOf, canBookmark, chatWhere, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -105,6 +105,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
+  private readonly settings: Settings; // (this window's)
 
   // surfaces: where the chats' pages show (the host's tabs, its side bar's view). Besides pane.py: actions, what a
   // chat's buttons run (Open its window, its plan, a subagent's run, Remote Control, Move to Claude Code, the
@@ -120,6 +121,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     private terminals: TerminalPort,
     private editor: EditorPort,
   ) {
+    this.settings = settingsOf(host);
     // a turn that ends while its tab shows it: you're looking
     dash.lookingAt = (id) => [...this.panes.values()].some((p) => p.shows(id));
   }
@@ -203,7 +205,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     tab?.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
     const r = await this.backend.pane([...args, "--decision", decision, ...(note.trim() ? ["--note", note.trim()] : []),
                                         ...(given ? ["--answers", JSON.stringify(given)] : []),
-                                        ...(host ? ["--host", host] : configDirArgs())], 60000)
+                                        ...(host ? ["--host", host] : this.settings.configDirArgs())], 60000)
       .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
     tab?.answering({ type: "answered", id, ok: !!r.ok });
     const answer = { ok: !!r.ok, message: String(r.message ?? ""), ...(r.changed === true ? { changed: true } : {}) };
@@ -282,7 +284,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const yes = "Trust It and Send";
     const choice = await this.host.message("warning", noLinks(`Trust ${short}?`), { modal: true, detail: noLinks(ask.question) }, yes);
     if (choice !== yes) return false;
-    const done = await this.backend.pane(["--trust-folder", ask.folder, ...(profile ? ["--profile", profile] : []), ...configDirArgs()]);
+    const done = await this.backend.pane(["--trust-folder", ask.folder, ...(profile ? ["--profile", profile] : []), ...this.settings.configDirArgs()]);
     if (done.ok) return true;
     void this.host.message("error", noLinks(`Couldn't trust ${short}: ${String(done.message ?? "")}`));
     return false;
@@ -314,16 +316,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // (a long message goes in a file of its own, private to you, that pane.py
     // removes once read: one command-line argument holds 128 KiB at most; a
     // host's too, so it isn't in the process list while the host answers)
-    const file = host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(), `text-${crypto.randomUUID()}.txt`) : "";
+    const file = host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.host.environment.variables), `text-${crypto.randomUUID()}.txt`) : "";
     // (enter goes as auto: the copy is the host's clipboard, also in a remote window)
     const args = ["--send", chatId, ...(file ? ["--text-file", file] : ["--text", text]), "--how", how === "enter" ? "auto" : how, ...(sid ? ["--session", sid] : []),
                   ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(afterTurn ? ["--after-turn", "--name", chat.name || ""] : []),
                   ...(suggests(this.host) ? ["--suggest"] : []),   // (a chat it wakes predicts your reply: pane.py PREDICT_ENV)
-                  ...(host ? ["--host", host] : configDirArgs())];
+                  ...(host ? ["--host", host] : this.settings.configDirArgs())];
     let r: Record<string, any>;
     try {
       if (file) {
-        fs.mkdirSync(cacheDir(), { recursive: true, mode: 0o700 });
+        fs.mkdirSync(cacheDir(this.host.environment.variables), { recursive: true, mode: 0o700 });
         fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
       }
       r = await this.backend.pane(args, 180000);
@@ -338,7 +340,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       // (this computer's chat: in the VS Code window that runs it, raised first, not the one used last)
       if (host) await this.host.openExternal(r.link);
       else {
-        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...configDirArgs()]);
+        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...this.settings.configDirArgs()]);
         if (!opened.ok) return { ok: false, message: `Couldn't open the chat: ${opened.message}` };
       }
     }
@@ -365,12 +367,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     const r = await this.backend.pane(["--type-in", chatId, "--text", text, "--no-copy", ...(sid ? ["--session", sid] : []),
-      ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : configDirArgs())], host ? 60000 : 20000);
+      ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000);
     if (!r.ok) return { ok: false, message: String(r.message ?? "That didn't work") };
     if (r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
       if (host) await this.host.openExternal(r.link);
       else {
-        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...configDirArgs()]);
+        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...this.settings.configDirArgs()]);
         if (!opened.ok) return { ok: false, message: `Couldn't open the chat: ${opened.message}` };
       }
       return { ok: true, message: String(r.message ?? "") };
@@ -411,7 +413,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
     const chatId = session.chatId || session.sessionId;
     const r = await this.backend.pane(["--interrupt", chatId, ...(session.sessionId !== chatId ? ["--session", session.sessionId] : []),
-      ...(session.profileDir ? ["--profile", session.profileDir] : []), ...(host ? ["--host", host] : configDirArgs())], host ? 60000 : 20000);
+      ...(session.profileDir ? ["--profile", session.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000);
     this.refresh(host);
     return { ok: !!r.ok, message: String(r.message ?? "") };
   }
@@ -457,12 +459,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
 // Talpy Den's folder of pictures (pasted ones, and those pasted into a chat
 // in Claude's terminal: pane.py prompt_pictures); only its pictures show in a tab
-// (and the host lets a chat's page load them: chatPane.ts)
-export function picturesDir(): string {
-  return path.join(cacheDir(), "images");
+// (and the host lets a chat's page load them: chatPane.ts); env: the window's environment
+export function picturesDir(env: Readonly<NodeJS.ProcessEnv>): string {
+  return path.join(cacheDir(env), "images");
 }
-function inPictures(file: string): boolean {
-  return path.resolve(file).startsWith(picturesDir() + path.sep);
+function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
+  return path.resolve(file).startsWith(picturesDir(env) + path.sep);
 }
 
 class Pane implements Disposable {
@@ -495,6 +497,9 @@ class Pane implements Disposable {
   // since a window last showed it (--away: the tab's first read, and its first once shown again)
   private shownUpTo = 0;
   private awayNext = true;
+  // (its window's settings and environment)
+  private readonly settings: Settings;
+  private readonly env: Readonly<NodeJS.ProcessEnv>;
 
   constructor(
     private owner: ChatPanes,
@@ -506,9 +511,11 @@ class Pane implements Disposable {
     this.host = chat.host ?? "";
     this.chatId = chat.chatId || chat.sessionId;
     const { host: services } = owner.ext;
+    this.settings = settingsOf(services);
+    this.env = services.environment.variables;
     // (its page: the settings it follows, the side questions panel's pick and whether it was open, kept;
     // fresh: a new chat's, which has none)
-    const page: ChatPage = { tab, local: !this.host, scale: chatTextScale(services), split: sideBySide(services), font: chatFont(),
+    const page: ChatPage = { tab, local: !this.host, scale: chatTextScale(services), split: sideBySide(services), font: this.settings.chatFont(),
                              suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else a tab of its own)
     this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page);
@@ -546,7 +553,7 @@ class Pane implements Disposable {
       }),
       services.settings.onDidChange((keys) => {
         if (keys.includes("chatTextScale")) this.post({ type: "textSize", scale: chatTextScale(services) });
-        if (keys.includes("chatFont")) this.post({ type: "font", family: chatFont() });
+        if (keys.includes("chatFont")) this.post({ type: "font", family: this.settings.chatFont() });
         if (keys.includes("diffSideBySide")) this.post({ type: "diffLayout", split: sideBySide(services) });
         if (keys.includes("suggestReplies")) {
           this.post({ type: "suggest", on: suggests(services) });
@@ -557,7 +564,7 @@ class Pane implements Disposable {
           void this.pushChat();   // (its ⚙ line)
       }),
       // (the terminal's font and the editor's, which talpyDen.chatFont picks from)
-      services.settings.watchOther(CHAT_FONT_KEYS)(() => this.post({ type: "font", family: chatFont() })),
+      services.settings.watchOther(CHAT_FONT_KEYS)(() => this.post({ type: "font", family: this.settings.chatFont() })),
     );
   }
 
@@ -664,7 +671,7 @@ class Pane implements Disposable {
       agents: session?.agents ?? null,
       tasks: session?.tasks && session.tasks.total > 0 ? session.tasks : null,
       fresh: this.fresh ? { account: this.fresh.account, folder: this.fresh.short, plan: this.fresh.plan?.title ?? "",
-                            model: settings.newChatModel(), effort: settings.newChatEffort(), mode: settings.newChatMode() } : null,
+                            model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode() } : null,
       starting,
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
@@ -721,7 +728,7 @@ class Pane implements Disposable {
         "--conversation", chatId, "--limit", String(this.limit),
         ...(this.reachKey ? ["--reach", this.reachKey] : this.stamp ? ["--if-changed", this.stamp] : []),
         ...(suggests(this.owner.ext.host) ? ["--suggest"] : []), ...this.seenArgs(), ...(away ? ["--away"] : []),
-        ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : configDirArgs()),
+        ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
       ], this.host ? 60000 : 30000);
       if (this.disposed) return;
       if (away && chatId === this.chatId) {   // (asked once: what it did since, or nothing new since it showed)
@@ -759,7 +766,7 @@ class Pane implements Disposable {
     if (r.ok && Array.isArray(r.items) && !this.host)
       for (const it of r.items as Record<string, any>[])
         if (Array.isArray(it.pictures))
-          it.thumbs = it.pictures.filter((f: unknown): f is string => typeof f === "string" && inPictures(f))
+          it.thumbs = it.pictures.filter((f: unknown): f is string => typeof f === "string" && inPictures(f, this.env))
             .map((f: string) => ({ path: f, src: this.surface.resourceUri(f) }));
     if (r.ok && typeof r.stamp === "string") this.stamp = r.stamp;
     if (r.ok && Array.isArray(r.items)) {
@@ -800,7 +807,7 @@ class Pane implements Disposable {
         const asked = Date.now();
         const r = await this.owner.ext.backend.pane([
           "--conversation", chatId, "--limit", String(limit), "--if-changed", stamp, "--wait", "50", ...(suggests(this.owner.ext.host) ? ["--suggest"] : []),
-          ...this.seenArgs(), ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...configDirArgs(),
+          ...this.seenArgs(), ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...this.settings.configDirArgs(),
         ], 70000);
         if (this.disposed) return;
         if (chatId !== this.chatId) continue; // (Claude moved it meanwhile: its new id's is waited on now)
@@ -836,18 +843,18 @@ class Pane implements Disposable {
     if (!f) return this.owner.send(this.chat, text, "auto", false);
     this.starting = (async () => {
       const go = async (): Promise<Record<string, any>> => {
-        const file = Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(), `text-${crypto.randomUUID()}.txt`) : "";
+        const file = Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.env), `text-${crypto.randomUUID()}.txt`) : "";
         try {
           if (file) {
-            fs.mkdirSync(cacheDir(), { recursive: true, mode: 0o700 });
+            fs.mkdirSync(cacheDir(this.env), { recursive: true, mode: 0o700 });
             fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
           }
           // (on an SSH host or in a container: started there, with Talpy Den's permission hook copied there;
           // this computer's extra Claude folders stay here)
           return await this.owner.ext.backend.pane([
-            "--start", f.profile, "--cwd", f.cwd, ...(file ? ["--text-file", file] : ["--text", text]), ...chatOptionArgs(),
+            "--start", f.profile, "--cwd", f.cwd, ...(file ? ["--text-file", file] : ["--text", text]), ...this.settings.chatOptionArgs(),
             ...(f.plan ? ["--plan", f.plan.slug, "--plan-profile", f.plan.profileDir] : []), ...(suggests(this.owner.ext.host) ? ["--suggest"] : []),
-            ...(this.host ? ["--host", this.host] : configDirArgs()),
+            ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
           ], 180000);
         } catch (e) {
           return { ok: false, message: e instanceof Error ? e.message : String(e) };
@@ -884,7 +891,7 @@ class Pane implements Disposable {
   private async loadReview(): Promise<void> {
     const r = await this.owner.ext.backend.pane([
       "--review", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
-      ...(this.host ? ["--host", this.host] : configDirArgs()),
+      ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
     ], this.host ? 90000 : 60000);
     this.post({ type: "review", answer: r.ok ? (r as never) : null, error: r.ok ? "" : String(r.message ?? "") });
   }
@@ -898,7 +905,7 @@ class Pane implements Disposable {
     if (!raw || typeof raw !== "object") return;
     const m = raw as PaneMessage;
     const { host: services, backend, actions } = this.owner.ext;
-    const where = this.host ? ["--host", this.host] : configDirArgs();
+    const where = this.host ? ["--host", this.host] : this.settings.configDirArgs();
     const profile = this.chat.profileDir ? ["--profile", this.chat.profileDir] : [];
     // ("focus" and "paste" are its surface's own: whether the side bar's view has the focus, which its keys
     // follow, and the host's paste: VS Code's chatPane.ts)
@@ -926,7 +933,7 @@ class Pane implements Disposable {
         }
         break;
       case "chatOptions":
-        if ([m.model, m.effort, m.mode].every((v) => typeof v === "string")) await setChatOptions(m.model, m.effort, m.mode);
+        if ([m.model, m.effort, m.mode].every((v) => typeof v === "string")) await this.settings.setChatOptions(m.model, m.effort, m.mode);
         break;
       case "more":
         this.limit = Math.min(LIMIT_MAX, this.limit * 2);
@@ -977,11 +984,11 @@ class Pane implements Disposable {
           break;
         }
         // (a long one in a file of its own, as a message is; a host's too, out of the process list)
-        const file = this.host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(), `text-${crypto.randomUUID()}.txt`) : "";
+        const file = this.host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.env), `text-${crypto.randomUUID()}.txt`) : "";
         let r: Record<string, unknown>;
         try {
           if (file) {
-            fs.mkdirSync(cacheDir(), { recursive: true, mode: 0o700 });
+            fs.mkdirSync(cacheDir(this.env), { recursive: true, mode: 0o700 });
             fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
           }
           r = await backend.pane(["--side-question", chatId, ...(file ? ["--text-file", file] : ["--text", text]), ...(pick ? ["--model", pick] : []),
@@ -1125,7 +1132,7 @@ class Pane implements Disposable {
         await actions.moveToClaudeCode(this.chat);
         break;
       case "openPicture":
-        if (typeof m.path === "string" && !this.host && inPictures(m.path))
+        if (typeof m.path === "string" && !this.host && inPictures(m.path, this.env))
           await services.openFile(m.path);
         break;
       case "made": {
@@ -1225,7 +1232,7 @@ class Pane implements Disposable {
         // (a new chat's: its folder's, and your prompts there)
         const r = await backend.pane([...(this.fresh ? ["--complete", "-", "--cwd", this.fresh.cwd] : ["--complete", this.chatId]),
           ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
-          ...(this.host ? ["--host", this.host] : configDirArgs())], this.host ? 60000 : 20000);
+          ...(this.host ? ["--host", this.host] : this.settings.configDirArgs())], this.host ? 60000 : 20000);
         // (null: they couldn't be read: a command waiting for them goes as a message)
         this.post({ type: "offers", offers: r.ok ? { commands: Array.isArray(r.commands) ? r.commands : [],
           files: Array.isArray(r.files) ? r.files : [], history: Array.isArray(r.history) ? r.history : [],
@@ -1365,7 +1372,7 @@ class Pane implements Disposable {
   // One file's change, in VS Code's diff editor (this computer's chats)
   private async diff(file: string): Promise<void> {
     const { backend, editor } = this.owner.ext;
-    const answer = await backend.changes(this.chatId, this.chat.profileDir, false, configDirArgs());
+    const answer = await backend.changes(this.chatId, this.chat.profileDir, false, this.settings.configDirArgs());
     const item = answer.comparison?.items.find((i) => i.path === file);
     if (!answer.comparison || !item) {
       this.result("diff", { ok: false, message: answer.message || "No earlier version of that file to compare with" });

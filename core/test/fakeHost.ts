@@ -100,7 +100,10 @@ export class FakeHost implements HostServices {
   clip = "";
   folders: WindowFolder[] = [];
   kept = new Map<string, unknown>(); // what state keeps, by key
-  environment: { remoteName?: string; remoteAuthority?: string; web: boolean; sessionId: string } = { web: false, sessionId: "fake-window" };
+  // variables: a copy of the process's environment as the host is made, which a test changes as it likes
+  // (another window's XDG_CACHE_HOME, CLAUDE_CONFIG_DIR) without touching the process's
+  environment: { remoteName?: string; remoteAuthority?: string; web: boolean; sessionId: string; variables: NodeJS.ProcessEnv } =
+    { web: false, sessionId: "fake-window", variables: { ...process.env } };
 
   private settingsChanged = new Emitter<string[]>();
   private focusChanged = new Emitter<boolean>();

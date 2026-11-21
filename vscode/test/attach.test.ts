@@ -66,7 +66,7 @@ test("a background job a terminal shows already comes up there, not attached twi
         find: async (ancestors: Set<number>) => (inThisWindow && ancestors.has(client.pid!) ? { show: () => shown++ } : undefined),
         run: async (_key: string, _name: string, command: string) => void runs.push(command),
       } as unknown as Terminals,
-      new VsCodeEditor(),
+      new VsCodeEditor(host),
       { action: async (_script: string, args: string[]) => (helpers.push(args), { ok: true, message: "" }) } as unknown as Backend,
       { demo: false, currentHost: undefined, opened() {}, setActionError: (m: string) => errors.push(m), isVisible: () => true } as unknown as Dashboard,
       {} as AccountSwitch,

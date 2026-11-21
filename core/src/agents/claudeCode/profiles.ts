@@ -1,11 +1,11 @@
-// The Claude Code config folders (profiles) on this computer.
+// The Claude Code config folders (profiles) on this computer, as the window's settings name them.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { extraConfigDirs } from "../../settings";
+import type { Settings } from "../../settings";
 
-export function profileDirs(): string[] {
+export function profileDirs(settings: Settings): string[] {
   const home = os.homedir();
   const dirs = [path.join(home, ".claude")];
   try {
@@ -13,7 +13,7 @@ export function profileDirs(): string[] {
   } catch {
     // no home listing
   }
-  dirs.push(...extraConfigDirs());
+  dirs.push(...settings.extraConfigDirs());
   const seen = new Set<string>();
   return dirs.filter((d) => {
     try {

@@ -5,7 +5,9 @@
 import * as vscode from "vscode";
 import type { Comparison } from "../../core/src/comparisons";
 import type { Event } from "../../core/src/events";
+import type { HostServices } from "../../core/src/host";
 import type { EditorPort, PlanComment } from "../../core/src/ports";
+import { type Settings, settingsOf } from "../../core/src/settings";
 import { openComparison } from "./changes";
 import { claudePanelAvailable, localPanelConfigDir, localPanelProfileKey, openPanelChat } from "./claudePanel";
 import { showDoc } from "./doc";
@@ -13,8 +15,12 @@ import type { PlanReview } from "./planReview";
 import { windowHostFile } from "./remoteHost";
 
 export class VsCodeEditor implements EditorPort {
-  // planReview: your comments on plans (extension.ts's, whose comment commands add them); none: no comments
-  constructor(private readonly planReview?: PlanReview) {}
+  private readonly settings: Settings; // (the window's: the doc tab's font)
+
+  // host: the window; planReview: your comments on plans (extension.ts's, whose comment commands add them); none: no comments
+  constructor(private readonly host: HostServices, private readonly planReview?: PlanReview) {
+    this.settings = settingsOf(host);
+  }
 
   openComparison(c: Comparison): Promise<string> {
     return openComparison(c);
@@ -23,7 +29,7 @@ export class VsCodeEditor implements EditorPort {
   // (rendered in Talpy Den's tab, not VS Code's Markdown preview, which loads the web pictures it names; its
   // Open as text edits the file)
   showDoc(path: string, options?: { onWindowHost?: boolean }): Promise<string> {
-    return showDoc(fileUri(path, options));
+    return showDoc(fileUri(path, options), this.settings);
   }
 
   async editFile(path: string, options?: { onWindowHost?: boolean }): Promise<void> {
@@ -56,11 +62,11 @@ export class VsCodeEditor implements EditorPort {
   }
 
   localPanelConfigDir(): string {
-    return localPanelConfigDir();
+    return localPanelConfigDir(this.host.environment.variables);
   }
 
   localPanelProfileKey(): string {
-    return localPanelProfileKey();
+    return localPanelProfileKey(this.host.environment.variables);
   }
 
   openPanelChat(prompt?: string): Promise<void> {

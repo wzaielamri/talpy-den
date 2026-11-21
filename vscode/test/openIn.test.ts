@@ -164,7 +164,7 @@ test("New Chat… on an SSH host offers Talpy Chat in its folders, or says why n
       state: () => ({ status: { groups: [group("")], cli: { installed: true } },
                       hosts: [{ name: "build-server", current: true, ok: answered, result: { groups: [group("build-server")], cli: { installed: true } } }] }),
       setActionError: () => undefined, isVisible: () => true };
-    const actions = new Actions(host, {} as unknown as Terminals, new VsCodeEditor(),
+    const actions = new Actions(host, {} as unknown as Terminals, new VsCodeEditor(host),
       { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
     const workspace = stub.workspace as unknown as Record<string, unknown>;
     workspace.workspaceFolders = [{ uri: { path: "/srv/web" } }];   // (this Remote-SSH window has ~/web open)
@@ -222,7 +222,7 @@ test("New Chat… lists the folder this window has open first, also one no chat 
       state: () => ({ status: { groups: [group("personal"), group("work", { defaultHere: true })], cli: { installed: true } }, hosts: [] }) };
     const runs: string[] = [];
     const actions = new Actions(host, { run: async (_k: string, _n: string, command: string) => void runs.push(command) } as unknown as Terminals,
-      new VsCodeEditor(), backend as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
+      new VsCodeEditor(host), backend as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
     const opened: [string, string][] = [];
     actions.panes = { openNew: (g: Group, where: { path: string }) => void opened.push([g.id, where.path]) } as never;
 
@@ -297,7 +297,7 @@ test("a plan's chat reopens in a Claude Code panel only when Claude Code is on t
     const actions = new Actions(
       host,
       { run: async (_key: string, _name: string, command: string) => void runs.push(command) } as unknown as Terminals,
-      new VsCodeEditor(),
+      new VsCodeEditor(host),
       { action: async (_script: string, args: string[]) => (helpers.push(args), { ok: false, message: "Claude Code isn't on personal" }) } as unknown as Backend,
       dash as unknown as Dashboard,
       {} as AccountSwitch,
@@ -337,7 +337,7 @@ test("a recent chat reopens in this window when it has the chat's project open",
     const actions = new Actions(
       host,
       {} as Terminals,
-      new VsCodeEditor(),
+      new VsCodeEditor(host),
       { action: async (_script: string, args: string[]) => (helpers.push(args), { ok: true, message: "" }) } as unknown as Backend,
       { demo: false, currentHost: undefined } as unknown as Dashboard,
       {} as AccountSwitch,
@@ -391,7 +391,7 @@ function actionsHere(answers: { ok: boolean; message: string; command?: string }
   const actions = new Actions(
     host,
     { run: async (_key: string, _name: string, command: string) => void runs.push(command), find: async () => undefined } as unknown as Terminals,
-    new VsCodeEditor(),
+    new VsCodeEditor(host),
     {
       action: async (_script: string, args: string[]) => (
         helpers.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")), answers.shift() ?? { ok: true, message: "" }
@@ -576,7 +576,7 @@ test("with openIn system, a new chat on an SSH host opens in the desktop's termi
     const actions = new Actions(
       host,
       { run: async (_key: string, _name: string, command: string) => void runs.push(command) } as unknown as Terminals,
-      new VsCodeEditor(),
+      new VsCodeEditor(host),
       { action: async (script: string, args: string[]) => (helpers.push([script, args]), { ok: true, message: "" }) } as unknown as Backend,
       dash as unknown as Dashboard,
       {} as AccountSwitch,

@@ -11,14 +11,17 @@
 
 import * as vscode from "vscode";
 import type { AccountShown } from "../../core/src/accountSwitch";
-import { settings } from "../../core/src/settings";
+import type { HostServices } from "../../core/src/host";
+import { type Settings, settingsOf } from "../../core/src/settings";
 import { allGroups, claudeCodeGroup, countStates, overallState, panelWindow, tooltipLines } from "../../core/src/shared/model";
 import type { ViewState } from "../../core/src/shared/types";
 
 export class StatusBar implements vscode.Disposable {
   private item = vscode.window.createStatusBarItem("talpyDen.status", vscode.StatusBarAlignment.Right, 100);
+  private readonly settings: Settings; // (this window's)
 
-  constructor() {
+  constructor(host: HostServices) {
+    this.settings = settingsOf(host);
     this.item.name = "Talpy Den";
     this.item.command = "talpyDen.view.focus";
     this.item.text = "$(talpy-den-none)";
@@ -35,7 +38,7 @@ export class StatusBar implements vscode.Disposable {
     const overall = overallState(groups, counts);
     const count = overall === "waiting" ? counts.waiting : overall === "working" ? counts.working : 0;
     // (the account VS Code's Claude runs on first: its chats are the ones here)
-    const usage = settings.showUsageInStatusBar() ? panelWindow(groups, claudeCodeGroup(groups, state.hosts, state.claudeCode)?.id) : null;
+    const usage = this.settings.showUsageInStatusBar() ? panelWindow(groups, claudeCodeGroup(groups, state.hosts, state.claudeCode)?.id) : null;
     let tail = account ? account.name : ""; // "work 42%"
     if (usage) {
       const pct = `${Math.round(usage.window.pct)}%`;

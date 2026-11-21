@@ -7,7 +7,8 @@ import * as vscode from "vscode";
 import type { Actions } from "../../core/src/actions";
 import { AGENT_ID } from "../../core/src/agentRun";
 import type { ChatPanes } from "../../core/src/chatPanes";
-import { setReopenIn, settings } from "../../core/src/settings";
+import type { HostServices } from "../../core/src/host";
+import { type Settings, settingsOf } from "../../core/src/settings";
 import type { Dashboard } from "../../core/src/dashboard";
 import { badgeOf, findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, goOnAt, keptChat, machineStatus, nextBest, shareAccounts } from "../../core/src/shared/model";
 import { answersOf, askShownOf } from "../../core/src/shared/pane";
@@ -42,13 +43,17 @@ export class ViewHost implements vscode.WebviewViewProvider, vscode.Disposable {
   private badge: vscode.ViewBadge | undefined;
   private disposables: vscode.Disposable[] = [];
   panes?: ChatPanes; // the chats' tabs (set once they're there)
+  private readonly settings: Settings; // (this window's)
 
+  // host: the window (its settings)
   constructor(
     private extensionUri: vscode.Uri,
+    host: HostServices,
     private dash: Dashboard,
     private actions: Actions,
     private memento?: vscode.Memento, // (the big Talpy's best run)
   ) {
+    this.settings = settingsOf(host);
     this.badgeTree = vscode.window.createTreeView<never>(ViewHost.badgeId, { treeDataProvider: { getTreeItem: (e) => e, getChildren: () => [] } });
     this.disposables.push(
       this.badgeTree,
@@ -301,7 +306,7 @@ export class ViewHost implements vscode.WebviewViewProvider, vscode.Disposable {
         break;
       case "open":
         // (a click on a chat: its tab, unless clicks open the chat itself; a made-up one: neither)
-        if (chat && this.panes && settings.clickOpensPane()) {
+        if (chat && this.panes && this.settings.clickOpensPane()) {
           if (!this.actions.demoOnly()) this.panes.open(chat, "chat");
         }
         else if (chat) void this.actions.open(chat);
@@ -324,7 +329,7 @@ export class ViewHost implements vscode.WebviewViewProvider, vscode.Disposable {
         if (chat) void this.actions.moveToClaudeCode(chat);
         break;
       case "setReopenIn":
-        if (m.where === "talpyChat" || m.where === "terminal" || m.where === "claudeCode") void setReopenIn(m.where);
+        if (m.where === "talpyChat" || m.where === "terminal" || m.where === "claudeCode") void this.settings.setReopenIn(m.where);
         break;
       case "stop":
         if (chat) void this.actions.stop(chat);

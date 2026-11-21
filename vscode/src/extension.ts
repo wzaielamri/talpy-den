@@ -14,10 +14,10 @@ import { CHAT_KEYS, ChatSurfaces } from "./chatPane";
 import { ChatPanes } from "../../core/src/chatPanes";
 import { dictationModels } from "../../core/src/dictation";
 import { answerPermissionsHere, liveModeHere } from "../../core/src/relay";
-import { configDirArgs, extraConfigDirs, settings, useSettingsHost } from "../../core/src/settings";
+import { cacheDir, settingsOf } from "../../core/src/settings";
 import { VsCodeEditor } from "./vscodeEditor";
 import { VsCodeHost } from "./vscodeHost";
-import { markdownLinkFile } from "../../core/src/agentRun";
+import { agentRunsRoot, markdownLinkFile } from "../../core/src/agentRun";
 import { initDocs } from "./doc";
 import { Dashboard } from "../../core/src/dashboard";
 import { carryOverSettings, settingNames } from "./legacySettings";
@@ -54,9 +54,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // (its state: the extension's globalState, for every window)
   const host = new VsCodeHost(log, settingNames(context.extension.packageJSON), context.globalState);
   context.subscriptions.push(host);
-  useSettingsHost(host); // (before anything reads a setting)
+  const settings = settingsOf(host); // (this window's)
   void carryOverOldSettings(context, log);
-  const backend = new Backend(context.extensionPath, settings.python);
+  const backend = new Backend(context.extensionPath, () => settings.python(), host.environment.variables);
   initDocs(context.extensionUri); // (plans, runs and memories open in Talpy Den's own tab)
   // Notifications open chats through the actions, which need the dashboard
   let actions: Actions | undefined;
@@ -67,13 +67,13 @@ export function activate(context: vscode.ExtensionContext): void {
     return new Set([...groups.flatMap((g) => [...(g.plans ?? []), ...(g.starredPlans ?? [])]), ...(dash.projectsRead()?.projects ?? []).flatMap((p) => p.plans)]
       .filter((p) => p.inProject).map((p) => p.path));
   };
-  const review = new PlanReview(extraConfigDirs, projectPlans); // (your comments on plans: plan feedback sends them)
+  const review = new PlanReview(() => settings.extraConfigDirs(), projectPlans); // (your comments on plans: plan feedback sends them)
   // VS Code's own UI as the core asks for it: the dashboard and the actions (Claude Code's panel, the doc tab,
   // the changes view, the plan review's comments)
-  const editor = new VsCodeEditor(review);
+  const editor = new VsCodeEditor(host, review);
   const dash = new Dashboard(host, editor, backend, notifier);
   const terminals = new Terminals((sshHost, since) => dash.hostCheckedSince(sshHost, since), (sshHost, command) => backend.attachLine(sshHost, command));
-  const statusBar = new StatusBar(); // (Talpy Den's one status bar item; the account it names comes from account)
+  const statusBar = new StatusBar(host); // (Talpy Den's one status bar item; the account it names comes from account)
   // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)
   const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);
   const answerOldest = async (decision: "allow" | "deny"): Promise<void> => {
@@ -85,14 +85,14 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   actions = new Actions(host, terminals, editor, backend, dash, account);
   const accounts = new Accounts(host, backend, dash, terminals, account);
-  const view = new ViewHost(context.extensionUri, dash, actions, context.globalState);
+  const view = new ViewHost(context.extensionUri, host, dash, actions, context.globalState);
   // The Monday recap: once a week, the last 7 days in a few words; Open the
   // Recap shows the view on its Recap tab (week.py marks the week: the widget
   // and other windows don't show it again)
   const mondayRecap = async (): Promise<void> => {
     if (!notifier.isLeader() || !vscode.workspace.getConfiguration("talpyDen").get<boolean>("mondayRecap", true)) return;
     // (with the SSH hosts the Recap counts, so its numbers match the Recap it opens)
-    const r = await backend.mondayRecap([...dash.answeringHosts().flatMap((h) => ["--host", h]), ...configDirArgs()]);
+    const r = await backend.mondayRecap([...dash.answeringHosts().flatMap((h) => ["--host", h]), ...settings.configDirArgs()]);
     if (!r?.ok || !r.due) return;
     const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
     const parts = [`Claude worked ${duration(r.workedMs)} over ${n(r.chats, "chat")}; you, ${duration(r.youMs)} and ${n(r.prompts, "prompt")}.`];
@@ -116,7 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
   let planFoldersSet: string | null = null;   // (what the context key says: set the first time, then on a change)
   const planFolders = () => {
-    const folders = [...new Set([...extraConfigDirs().map((d) => path.join(d, "plans")), ...[...projectPlans()].map((f) => path.dirname(f))])];
+    const folders = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")), ...[...projectPlans()].map((f) => path.dirname(f))])];
     if (folders.join("\n") === planFoldersSet) return;
     planFoldersSet = folders.join("\n");
     void vscode.commands.executeCommand("setContext", "talpyDen.planFolders", folders);
@@ -143,7 +143,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!chat || !actions) return;
     if (settings.clickOpensPane()) panes.open(chat, "chat");
     else void actions.open(chat);
-  }, () => notifier.isLeader());
+  }, () => notifier.isLeader(), host.environment.variables);
   openWatch.start();
   context.subscriptions.push(openWatch);
   actions.panes = panes;
@@ -155,7 +155,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // Send Feedback to Claude, for a plan's file (the editor's, or the active one)
   const sendFeedback = (uri?: vscode.Uri) => {
     const target = uri instanceof vscode.Uri ? uri : vscode.window.activeTextEditor?.document.uri;
-    const file = target ? planFileOf(target, extraConfigDirs(), projectPlans()) : null;
+    const file = target ? planFileOf(target, settings.extraConfigDirs(), projectPlans()) : null;
     if (!file) return void vscode.window.showInformationMessage("Talpy Den: open a plan's file first (✎ next to a plan).");
     const state = dash.state();
     const groups = state.status?.groups ?? [];
@@ -225,7 +225,7 @@ export function activate(context: vscode.ExtensionContext): void {
       handleUri: async (uri) => {
         if (uri.path.replace(/\/+$/, "") === "/markdown") {
           // a plan or a subagent's run, in Talpy Den's tab for Markdown (doc.ts)
-          const file = markdownLinkFile(uri, undefined, extraConfigDirs());
+          const file = markdownLinkFile(uri, undefined, settings.extraConfigDirs(), agentRunsRoot(cacheDir(host.environment.variables)));
           if (!file) {
             log.warn(`Ignored a link that isn't a plan or a run of Talpy Den's: ${uri.toString()}`);
             return;
@@ -254,8 +254,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.showHiddenPlans", () => a.showHidden("plans")),
     vscode.commands.registerCommand("talpyDen.showHiddenMemories", () => a.showHidden("memories")),
     vscode.commands.registerCommand("talpyDen.showHiddenProjects", () => a.showHidden("projects")),
-    vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri)),
-    vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, true)),
+    vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, settings)),
+    vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, settings, true)),
     // a game with the big Talpy, by name (the view's … menu: one entry a game);
     // the old id (before there were two) still starts either, so a keybinding
     // to it goes on working (not in the menus)

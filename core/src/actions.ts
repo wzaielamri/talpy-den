@@ -10,7 +10,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import type { AccountSwitch } from "./accountSwitch";
-import { agentRunArgs, isAgentRunFile } from "./agentRun";
+import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
 import type { Answer, Backend, FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
 import { allShown, foundLines, showAll } from "./agents/claudeCode/found";
@@ -19,7 +19,7 @@ import type { HostServices, PickButton, PickItem, WindowFolder } from "./host";
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
-import { chatOptionArgs, configDirArgs, setChatOptions, setSshHosts, settings } from "./settings";
+import { cacheDir, type Settings, settingsOf } from "./settings";
 import {
   ago,
   allGroups,
@@ -127,14 +127,15 @@ export function windowFolders(open: readonly WindowFolder[], host: string | unde
 const AGAIN_MS = 30000; // pressing the shortcut again this soon goes on to the next chat
 
 // Why a chat in another window can't be brought up: on GNOME, the extension
-// that would do it isn't running (canRaiseWindows)
-function noRaiserHint(): string {
-  return isGnome() ? " Bringing it up on GNOME needs the Talpy Den GNOME Shell extension, and it isn't running." : "";
+// that would do it isn't running (canRaiseWindows); env: the window's environment
+function noRaiserHint(env: Readonly<NodeJS.ProcessEnv>): string {
+  return isGnome(env) ? " Bringing it up on GNOME needs the Talpy Den GNOME Shell extension, and it isn't running." : "";
 }
 
 export class Actions {
   private lastNext: { id: string; at: number } | null = null;
   private visited = new Set<string>(); // chats the shortcut went to in this round
+  private readonly settings: Settings; // (this window's)
 
   constructor(
     private host: HostServices,
@@ -143,7 +144,9 @@ export class Actions {
     private backend: Backend,
     private dash: Dashboard,
     private account: AccountSwitch,
-  ) {}
+  ) {
+    this.settings = settingsOf(host);
+  }
 
   panes?: ChatPanesPort; // Talpy Chat's tabs (set once they're there)
 
@@ -183,9 +186,9 @@ export class Actions {
     // its row, its tab, the search alike); with Talpy Chat picked, also a
     // background chat no terminal shows (it has no window of its own)
     if (!direct && this.panes && this.opensInTalpyChat(chat)) return this.panes.open(chat, "chat");
-    if (chat.kind === "chat" && !chat.pid && reopensInClaudeCode(settings.reopenIn(), this.cliOn(chat.host), this.claudeCodeFor(chat)))
+    if (chat.kind === "chat" && !chat.pid && reopensInClaudeCode(this.settings.reopenIn(), this.cliOn(chat.host), this.claudeCodeFor(chat)))
       return this.openInClaudeCode(chat);
-    if (settings.openIn() === "system") return this.openSystem(chat);
+    if (this.settings.openIn() === "system") return this.openSystem(chat);
     const host = chat.host;
     const onWindowHost = !!host && host === this.dash.currentHost;
     // Already running in one of this window's terminals: show that one
@@ -200,7 +203,7 @@ export class Actions {
     // A chat in the Claude Code extension: its link reveals it
     if (chat.entrypoint === "claude-vscode" && chat.pid !== null) {
       const thisWindow = host ? onWindowHost : !this.host.environment.remoteName;
-      if (!thisWindow && (await canRaiseWindows())) return this.openSystem(chat); // raises the window it's in
+      if (!thisWindow && (await canRaiseWindows(this.host.environment.variables))) return this.openSystem(chat); // raises the window it's in
       await this.host.openExternal(CHAT_LINK + encodeURIComponent(chat.sessionId));
       return;
     }
@@ -216,8 +219,8 @@ export class Actions {
         }
       }
       if (clients.length) {
-        if (await canRaiseWindows()) return this.openSystem(chat); // jump.py brings up the terminal it's in
-        return this.fail(`${chat.name} is open in a terminal outside this VS Code window.${noRaiserHint()}`);
+        if (await canRaiseWindows(this.host.environment.variables)) return this.openSystem(chat); // jump.py brings up the terminal it's in
+        return this.fail(`${chat.name} is open in a terminal outside this VS Code window.${noRaiserHint(this.host.environment.variables)}`);
       }
     }
     // A command opens it: a background job attaches, a finished chat resumes
@@ -232,15 +235,15 @@ export class Actions {
     if (!chat.pid && !chat.jobId) {
       if (host) return this.fail(`${chat.name} isn't running ${hostWhere(host)}, and there's no command here to reopen it: find it with Find a Chat.`);
       const profile = chat.profileDir ? ["--profile", chat.profileDir] : [];
-      const answer = await this.backend.action("jump.py", ["--resume", chat.chatId || chat.sessionId, ...profile, "--print-command", ...configDirArgs()]);
+      const answer = await this.backend.action("jump.py", ["--resume", chat.chatId || chat.sessionId, ...profile, "--print-command", ...this.settings.configDirArgs()]);
       if (!answer.ok || !answer.command) return this.fail(`Couldn't reopen ${chat.name}: ${answer.message || "no command for it"}`);
       await this.terminals.run(`|${chat.key}`, chat.name, answer.command, this.place(host));
       return;
     }
     // It runs in a terminal outside VS Code (or in another VS Code window)
-    if (await canRaiseWindows()) return this.openSystem(chat);
+    if (await canRaiseWindows(this.host.environment.variables)) return this.openSystem(chat);
     const where = host && chat.vscodeTerminal ? `a terminal of a VS Code window connected to ${hostLabel(host)}` : `a terminal outside this VS Code window${host ? ` ${hostWhere(host)}` : ""}`;
-    this.fail(`${chat.name} runs in ${where}.${noRaiserHint()}`);
+    this.fail(`${chat.name} runs in ${where}.${noRaiserHint(this.host.environment.variables)}`);
   }
 
   // The widget's way: jump.py raises the terminal tab or window it runs in
@@ -249,7 +252,7 @@ export class Actions {
     let answer: Answer;
     if (!host) {
       const profile = chat.profileDir ? ["--profile", chat.profileDir] : [];
-      answer = await this.backend.action("jump.py", [chat.sessionId, ...profile, ...configDirArgs()]);
+      answer = await this.backend.action("jump.py", [chat.sessionId, ...profile, ...this.settings.configDirArgs()]);
     } else if (chat.openCommand) {
       answer = await this.backend.action("remote.py", ["--open", host, chat.openCommand]);
     } else if (chat.entrypoint === "claude-vscode") {
@@ -275,7 +278,7 @@ export class Actions {
       answer = await this.backend.action("jump.py", ["--remote-terminal", host, "--name", chat.name || "", ...vscode]);
     }
     // jump.py's "is the Talpy Den extension enabled?" means GNOME's, not this one
-    if (!answer.ok && isGnome()) answer.message = answer.message.replace("Talpy Den extension", "Talpy Den GNOME Shell extension");
+    if (!answer.ok && isGnome(this.host.environment.variables)) answer.message = answer.message.replace("Talpy Den extension", "Talpy Den GNOME Shell extension");
     this.report(answer, "Couldn't open the chat");
   }
 
@@ -295,7 +298,7 @@ export class Actions {
     }
     const answer = host
       ? await this.backend.action("jump.py", ["--remote-resume-vscode", host, id, ...(chat.cwd ? ["--cwd", chat.cwd] : [])])
-      : await this.backend.action("jump.py", ["--resume", id, "--profile", chat.profileDir, "--vscode", ...configDirArgs()]);
+      : await this.backend.action("jump.py", ["--resume", id, "--profile", chat.profileDir, "--vscode", ...this.settings.configDirArgs()]);
     this.report(answer, "Couldn't open the chat in Claude Code");
   }
 
@@ -331,7 +334,7 @@ export class Actions {
     const flags = busy ? ["--busy"] : [];
     const answer = chat.host
       ? await this.backend.action("remote.py", ["--end", chat.host, chat.sessionId, ...(chat.profileDir ? [chat.profileDir] : []), ...flags])
-      : await this.backend.action("jump.py", ["--stop", chat.sessionId, ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...flags, ...configDirArgs()]);
+      : await this.backend.action("jump.py", ["--stop", chat.sessionId, ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...flags, ...this.settings.configDirArgs()]);
     this.refresh(chat.host);
     if (!this.report(answer, "Couldn't stop it to move it")) return;
     await this.openInClaudeCode({ ...chat, pid: null, kind: "chat", state: "done" });
@@ -425,7 +428,7 @@ export class Actions {
       const profile = chat.profileDir ? [chat.profileDir] : [];
       const answer = chat.host
         ? await this.backend.action("remote.py", ["--interrupt", chat.host, chat.sessionId, ...profile])
-        : await this.backend.action("jump.py", ["--interrupt", chat.sessionId, ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...configDirArgs()]);
+        : await this.backend.action("jump.py", ["--interrupt", chat.sessionId, ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...this.settings.configDirArgs()]);
       this.report(answer, "Couldn't interrupt the chat");
       this.refresh(chat.host);
       return;
@@ -439,11 +442,11 @@ export class Actions {
       if (!chat.stopCommand) return this.fail(`${chat.name} can't be stopped from here.`);
       answer = await this.backend.action("remote.py", ["--run", chat.host, chat.stopCommand]);
       // (its stop command there can't take it: off at once)
-      if (choice === keepOff && kept) await this.backend.action("jump.py", ["--keep-off", kept.chat, "--host", chat.host, ...configDirArgs()]);
+      if (choice === keepOff && kept) await this.backend.action("jump.py", ["--keep-off", kept.chat, "--host", chat.host, ...this.settings.configDirArgs()]);
     } else {
       const profile = chat.profileDir ? ["--profile", chat.profileDir] : [];
       const off = choice === keepOff && kept ? ["--and-keep-off", kept.chat] : [];
-      answer = await this.backend.action("jump.py", ["--stop", chat.sessionId, ...profile, ...(busy ? ["--busy"] : []), ...off, ...configDirArgs()]);
+      answer = await this.backend.action("jump.py", ["--stop", chat.sessionId, ...profile, ...(busy ? ["--busy"] : []), ...off, ...this.settings.configDirArgs()]);
     }
     if (this.report(answer, "Couldn't stop the chat") && (choice === keepOff || /killed|ended/.test(answer.message))) this.dash.setActionInfo(answer.message);
     this.refresh(chat.host);
@@ -453,7 +456,7 @@ export class Actions {
     if (this.demoOnly()) return;
     const answer = chat.host
       ? await this.backend.action("remote.py", ["--dismiss", chat.host, chat.sessionId])
-      : await this.backend.action("jump.py", ["--dismiss", chat.sessionId, ...configDirArgs()]);
+      : await this.backend.action("jump.py", ["--dismiss", chat.sessionId, ...this.settings.configDirArgs()]);
     this.report(answer, "Couldn't hide it");
     this.refresh(chat.host);
   }
@@ -493,7 +496,7 @@ export class Actions {
     const answer = kind === "chats"
       ? host
         ? await this.backend.action("remote.py", ["--undismiss-all", host])
-        : await this.backend.action("jump.py", ["--undismiss-all", ...configDirArgs()])
+        : await this.backend.action("jump.py", ["--undismiss-all", ...this.settings.configDirArgs()])
       : host
         ? await this.backend.action("remote.py", ["--show-hidden", host, kind])
         : await this.backend.action("jump.py", ["--show-hidden", kind]);
@@ -520,7 +523,7 @@ export class Actions {
       ...(host ? [`--delete-${kind}`, host, id, ...(profileDir && kind !== "memory" ? [profileDir] : [])]
         : [`--delete-${kind}`, id, ...(profileDir && kind !== "memory" ? ["--profile", profileDir] : [])]),
       ...(describe ? ["--describe"] : []),
-      ...(host ? [] : configDirArgs()),
+      ...(host ? [] : this.settings.configDirArgs()),
     ]);
   }
 
@@ -548,7 +551,7 @@ export class Actions {
     const where = [...(back ? ["--back"] : folder ? ["--into", folder] : []), ...extra];
     return this.backend.action(host ? "remote.py" : "jump.py", host
       ? ["--move-plan", host, plan.slug, plan.profileDir, ...where]
-      : ["--move-plan", plan.slug, "--profile", plan.profileDir, ...where, ...configDirArgs()]);
+      : ["--move-plan", plan.slug, "--profile", plan.profileDir, ...where, ...this.settings.configDirArgs()]);
   }
 
   async describeMove(plan: { slug: string; profileDir: string }, host: string | undefined, folder: string | undefined, back: boolean):
@@ -615,10 +618,10 @@ export class Actions {
     // Continuing it opens it like any chat: in VS Code's terminal (a host's
     // through ssh), unless openIn says the desktop's (then jump.py or
     // remote.py opens that itself)
-    const print = pick.kind2 === "continue" && settings.openIn() !== "system" ? ["--print-command"] : [];
+    const print = pick.kind2 === "continue" && this.settings.openIn() !== "system" ? ["--print-command"] : [];
     const answer = host
       ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : []), ...print])
-      : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...print, ...configDirArgs()]);
+      : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...print, ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't share it")) {
       if (answer.command) await this.terminals.run(`${host ?? ""}|${id}|${pick.group?.shareProfile ?? ""}`, chat.name, answer.command, this.place(host), { chatOn: host });
       else if (pick.kind2 !== "continue") this.dash.setActionInfo(answer.message);
@@ -637,10 +640,10 @@ export class Actions {
     const host = chat.host;
     const id = chat.chatId || chat.sessionId;
     const endFirst = chat.pid != null ? ["--end-first"] : [];
-    const print = settings.openIn() !== "system" ? ["--print-command"] : [];
+    const print = this.settings.openIn() !== "system" ? ["--print-command"] : [];
     const answer = host
       ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, ...print])
-      : await this.backend.action("jump.py", ["--continue", id, "--profile", profile, ...endFirst, ...print, ...configDirArgs()]);
+      : await this.backend.action("jump.py", ["--continue", id, "--profile", profile, ...endFirst, ...print, ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't continue it there") && answer.command)
       await this.terminals.run(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), { chatOn: host });
     this.refresh(host);
@@ -658,7 +661,7 @@ export class Actions {
       if (edit) return this.fail(`That plan is ${hostWhere(host)}: change it from a VS Code window connected to ${hostLabel(host)}.`);
       const answer = await this.backend.action("remote.py", ["--plan", host, plan.slug, plan.profileDir, "--no-open"]);
       if (!this.report(answer, "Couldn't open the plan")) return;
-      if (!isAgentRunFile(answer.file)) return this.fail("Couldn't open the plan: the helper saved it somewhere unexpected");
+      if (!isAgentRunFile(answer.file, agentRunsRoot(cacheDir(this.host.environment.variables)))) return this.fail("Couldn't open the plan: the helper saved it somewhere unexpected");
       const error = await this.editor.showDoc(answer.file);
       if (error) this.fail(`Couldn't open the plan: ${error}`);
       return;
@@ -689,7 +692,7 @@ export class Actions {
     const comments = await this.editor.planComments(plan.path);
     const answer = await this.backend.action("jump.py", [
       "--plan-feedback", plan.slug, "--profile", plan.profileDir, "--chat", plan.chatId || "-",
-      ...(comments.length ? ["--comments", JSON.stringify(comments)] : []), "--print-command", ...configDirArgs(),
+      ...(comments.length ? ["--comments", JSON.stringify(comments)] : []), "--print-command", ...this.settings.configDirArgs(),
     ]);
     if (!this.report(answer, "Couldn't send your feedback")) return;
     this.editor.clearPlanComments(plan.path);
@@ -767,10 +770,10 @@ export class Actions {
     // the plan's when the plan was shared with it)
     const chatGroup = (machine?.groups ?? []).find((g) => (g.profileKeys ?? []).includes(chat.profileDir));
     const codeHere = claudeCodeHere(chatGroup ? { ...chatGroup, host } : group, this.dash.claudeCodeInfo());
-    if (reopensInClaudeCode(settings.reopenIn(), this.cliOn(host), codeHere)) return this.openInClaudeCode(chat);
+    if (reopensInClaudeCode(this.settings.reopenIn(), this.cliOn(host), codeHere)) return this.openInClaudeCode(chat);
     if (!chat.openCommand && !host) {
       // (an older status has no command for it: the widget's jump.py reopens it)
-      const answer = await this.backend.action("jump.py", [plan.chatId, "--profile", chat.profileDir, ...configDirArgs()]);
+      const answer = await this.backend.action("jump.py", [plan.chatId, "--profile", chat.profileDir, ...this.settings.configDirArgs()]);
       this.report(answer, "Couldn't reopen the chat");
       return;
     }
@@ -798,10 +801,10 @@ export class Actions {
       pick.keep !== undefined
         ? host
           ? await this.backend.action("remote.py", ["--unshare-plan", host, plan.slug, pick.keep])
-          : await this.backend.action("jump.py", ["--unshare-plan", plan.slug, "--profile", pick.keep, ...configDirArgs()])
+          : await this.backend.action("jump.py", ["--unshare-plan", plan.slug, "--profile", pick.keep, ...this.settings.configDirArgs()])
         : host
           ? await this.backend.action("remote.py", ["--share-plan", host, plan.slug, plan.profileDir, ...(pick.to ? [pick.to] : [])])
-          : await this.backend.action("jump.py", ["--share-plan", plan.slug, "--profile", plan.profileDir, ...(pick.to ? ["--to", pick.to] : []), ...configDirArgs()]);
+          : await this.backend.action("jump.py", ["--share-plan", plan.slug, "--profile", plan.profileDir, ...(pick.to ? ["--to", pick.to] : []), ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't share the plan")) this.dash.setActionInfo(answer.message);
     this.refresh(host);
   }
@@ -901,7 +904,7 @@ export class Actions {
       // (the hosts whose last check answered: one out of reach would hold up every answer, as in the Recap)
       const hosts = this.dash.answeringHosts();
       const found = await Promise.all([
-        this.backend.find(query, undefined, configDirArgs()),
+        this.backend.find(query, undefined, this.settings.configDirArgs()),
         ...hosts.map((h) => this.backend.find(query, h)),
       ]);
       if (closed || mine !== asked) return; // closed, or you typed on meanwhile
@@ -984,7 +987,7 @@ export class Actions {
       openCommand: found.openCommand ?? listed?.c.openCommand ?? null,
       shared: found.shared,
     };
-    if (group && reopensInClaudeCode(settings.reopenIn(), this.cliOn(host), claudeCodeHere({ ...group, host }, this.dash.claudeCodeInfo())))
+    if (group && reopensInClaudeCode(this.settings.reopenIn(), this.cliOn(host), claudeCodeHere({ ...group, host }, this.dash.claudeCodeInfo())))
       return this.openInClaudeCode(chat);
     return this.open(chat);
   }
@@ -1077,7 +1080,7 @@ export class Actions {
       items.push({ label: "$(sparkle) Start with a task…", description: "say what Claude should do: it starts right away, also in the background", start: "task" });
     if (cli)
       items.push({
-        label: `$(settings-gear) ${chatOptionsText(settings.newChatModel(), settings.newChatEffort(), settings.newChatMode())}`,
+        label: `$(settings-gear) ${chatOptionsText(this.settings.newChatModel(), this.settings.newChatEffort(), this.settings.newChatMode())}`,
         description: "the model, effort and permissions it starts with (not in a Claude Code panel): change…",
         start: "options",
       });
@@ -1134,7 +1137,7 @@ export class Actions {
       await this.pickChatOptions();
       return this.newChat(group.id, host, plan, task, first);
     }
-    const opts = chatOptionArgs();
+    const opts = this.settings.chatOptionArgs();
     if (pick.start === "task") {
       // (kept when you click elsewhere, and offered again when a later question was cancelled)
       const text = await this.host.input({
@@ -1208,7 +1211,7 @@ export class Actions {
       const answer = await this.backend.action("jump.py", [
         "--queue", group.chatProfile, "--cwd", folder || "~", "--at", String(at), "--scheduled",
         ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : []),
-        ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...configDirArgs(),
+        ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...this.settings.configDirArgs(),
       ]);
       if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
       return this.refresh();
@@ -1251,7 +1254,7 @@ export class Actions {
       if (!reset) return this.fail("The usage limit has reset already: start it now instead.");
       const answer = await this.backend.action("jump.py", [
         "--queue", group.chatProfile, "--cwd", folder || "~", "--at", String(Math.round(reset.at + 60000)), ...taskArgs,
-        ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...configDirArgs(),
+        ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...this.settings.configDirArgs(),
       ]);
       if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
       return this.refresh();
@@ -1259,15 +1262,15 @@ export class Actions {
     if (pick.start === "background") {
       const answer = host
         ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder || "~", ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts, "--bg"], 120000)
-        : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, ...(folder ? ["--cwd", folder] : []), "--bg", ...taskArgs, ...opts, ...configDirArgs()], 120000);
+        : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, ...(folder ? ["--cwd", folder] : []), "--bg", ...taskArgs, ...opts, ...this.settings.configDirArgs()], 120000);
       if (this.report(answer, "Couldn't start it in the background")) this.dash.setActionInfo(answer.message);
       return this.refresh(host);
     }
     // In a terminal: the widget's way (your desktop's terminal; an SSH host's
     // chat in one running ssh there, as remote.py opens it), or VS Code's
-    const system = settings.openIn() === "system";
+    const system = this.settings.openIn() === "system";
     if (system && !host) {
-      const args = ["--new-chat", group.chatProfile, ...(folder ? ["--cwd", folder] : ["--choose-folder"]), ...taskArgs, ...opts, ...configDirArgs()];
+      const args = ["--new-chat", group.chatProfile, ...(folder ? ["--cwd", folder] : ["--choose-folder"]), ...taskArgs, ...opts, ...this.settings.configDirArgs()];
       this.report(await this.backend.action("jump.py", args, 600000), "Couldn't open a new chat");
       return;
     }
@@ -1275,7 +1278,7 @@ export class Actions {
     if (hasTask) {
       const answer = host
         ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder || "~", ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts, ...(system ? [] : ["--print-command"])])
-        : await this.backend.action("talpy_den.py", ["--task-command", folder || os.homedir(), "--profile", group.chatProfile, ...taskArgs, ...opts, ...configDirArgs()]);
+        : await this.backend.action("talpy_den.py", ["--task-command", folder || os.homedir(), "--profile", group.chatProfile, ...taskArgs, ...opts, ...this.settings.configDirArgs()]);
       if (!this.report(answer, "Couldn't start it") || system) return;
       command = answer.command;
     } else {
@@ -1304,7 +1307,7 @@ export class Actions {
   // trust_question), and yes is kept where Claude keeps it (--trust-folder). Its path and short name as
   // the backend has them, and whether Claude trusts it now; undefined: cancelled, or it failed (said)
   private async checkTrust(group: Group, folder: string, yes: string, terminal = true): Promise<{ path: string; short: string; trusted: boolean } | undefined> {
-    const answer = await this.backend.action("jump.py", ["--pick-folder", group.chatProfile, "--cwd", folder, ...configDirArgs()]);
+    const answer = await this.backend.action("jump.py", ["--pick-folder", group.chatProfile, "--cwd", folder, ...this.settings.configDirArgs()]);
     if (!this.report(answer, "Couldn't open a new chat")) return;
     const where = { path: String(answer.path ?? folder), short: String(answer.short ?? folder) };
     let trusted = answer.trusted === true;
@@ -1313,7 +1316,7 @@ export class Actions {
       const choice = await this.host.message("warning", `Trust ${where.short}?`, { modal: true, detail: answer.trustQuestion }, yes, ...(terminal ? [inTerminal] : []));
       if (!choice) return;
       if (choice === yes) {
-        const done = await this.backend.action("jump.py", ["--trust-folder", group.chatProfile, "--cwd", where.path, ...configDirArgs()]);
+        const done = await this.backend.action("jump.py", ["--trust-folder", group.chatProfile, "--cwd", where.path, ...this.settings.configDirArgs()]);
         if (!this.report(done, `Couldn't trust ${where.short}`)) return;
         trusted = true;
       }
@@ -1332,24 +1335,24 @@ export class Actions {
   // The model, effort and permission mode new chats start with: picked, and kept for the next ones
   private async pickChatOptions(): Promise<void> {
     const model = await this.host.pick(
-      MODELS.map(([value, label]) => ({ label, value, description: value === settings.newChatModel() ? "now" : "" })),
+      MODELS.map(([value, label]) => ({ label, value, description: value === this.settings.newChatModel() ? "now" : "" })),
       { title: "New chats start with the model…", placeHolder: "the model (claude --model; /model changes it in the chat)" },
     );
     if (!model) return;
     const effort = await this.host.pick(
-      EFFORTS.map(([value, label]) => ({ label, value, description: value === settings.newChatEffort() ? "now" : "" })),
+      EFFORTS.map(([value, label]) => ({ label, value, description: value === this.settings.newChatEffort() ? "now" : "" })),
       { title: `…${model.label}, with the reasoning effort…`, placeHolder: "how hard it thinks (claude --effort; /effort changes it in the chat)" },
     );
     if (!effort) return;
     const mode = await this.host.pick(
-      MODES.map(([value, label, detail]) => ({ label, value, detail, description: value === settings.newChatMode() ? "now" : "" })),
+      MODES.map(([value, label, detail]) => ({ label, value, detail, description: value === this.settings.newChatMode() ? "now" : "" })),
       {
         title: `…${model.label} and ${effort.label.toLowerCase()}${effort.value ? " effort" : ""}, in the permission mode…`,
         placeHolder: "how freely it may act (claude --permission-mode; Shift+Tab changes it in the chat)",
       },
     );
     if (!mode) return;
-    await setChatOptions(model.value, effort.value, mode.value);
+    await this.settings.setChatOptions(model.value, effort.value, mode.value);
   }
 
   // Remote Control on or off in a background chat (its row's remoteSwitch): pane.py
@@ -1367,7 +1370,7 @@ export class Actions {
     this.rcAsked.add(key);
     try {
       const r = await this.backend.pane(["--remote-control", id, ...(chat.sessionId && chat.sessionId !== id ? ["--session", chat.sessionId] : []),
-        ...(on ? [] : ["--off"]), ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(chat.host ? ["--host", chat.host] : configDirArgs())],
+        ...(on ? [] : ["--off"]), ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(chat.host ? ["--host", chat.host] : this.settings.configDirArgs())],
         chat.host ? 60000 : 20000);
       const answer = { ok: !!r.ok, message: String(r.message ?? "") };
       if (say && this.report({ ok: answer.ok, message: answer.message }, "Remote Control")) this.dash.setActionInfo(answer.message);
@@ -1395,8 +1398,8 @@ export class Actions {
     const answer = await this.backend.action(
       "jump.py",
       on
-        ? ["--keep-going", id, "--profile", chat.profileDir, ...(chat.cwd ? ["--cwd", chat.cwd] : []), "--name", chat.name, ...host, ...configDirArgs()]
-        : ["--keep-off", id, ...host, ...configDirArgs()],
+        ? ["--keep-going", id, "--profile", chat.profileDir, ...(chat.cwd ? ["--cwd", chat.cwd] : []), "--name", chat.name, ...host, ...this.settings.configDirArgs()]
+        : ["--keep-off", id, ...host, ...this.settings.configDirArgs()],
     );
     if (this.report(answer, on ? "It can't keep going" : "Couldn't change it")) this.dash.setActionInfo(answer.message);
     this.refresh();
@@ -1411,7 +1414,7 @@ export class Actions {
     const answer = await this.backend.action("jump.py", [
       "--queue-continue", chat.chatId || chat.sessionId, "--profile", chat.profileDir, "--at", String(Math.round(at)),
       ...(chat.cwd ? ["--cwd", chat.cwd] : []), "--name", chat.name, ...(chat.host ? ["--host", chat.host] : []),
-      ...(keep ? ["--keep"] : []), "--account", account, ...configDirArgs(),
+      ...(keep ? ["--keep"] : []), "--account", account, ...this.settings.configDirArgs(),
     ]);
     if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
     this.refresh();
@@ -1422,14 +1425,14 @@ export class Actions {
   async star(kind: "chats" | "plans", id: string, host: string | undefined, on: boolean): Promise<void> {
     if (this.demoOnly()) return;
     const flag = kind === "plans" ? (on ? "--star-plan" : "--unstar-plan") : on ? "--star" : "--unstar";
-    this.report(await this.backend.action("jump.py", [flag, id, ...(host ? ["--host", host] : []), ...configDirArgs()]), "Couldn't star it");
+    this.report(await this.backend.action("jump.py", [flag, id, ...(host ? ["--host", host] : []), ...this.settings.configDirArgs()]), "Couldn't star it");
     this.refresh(host);
   }
 
   // A queued task: cancelled (it doesn't start)
   async unqueue(id: string): Promise<void> {
     if (this.demoOnly()) return;
-    this.report(await this.backend.action("jump.py", ["--unqueue", id, ...configDirArgs()]), "Couldn't cancel it");
+    this.report(await this.backend.action("jump.py", ["--unqueue", id, ...this.settings.configDirArgs()]), "Couldn't cancel it");
     this.refresh();
   }
 
@@ -1441,7 +1444,7 @@ export class Actions {
     let file = plan.path;
     if (host) {
       const answer = await this.backend.action("remote.py", ["--plan", host, plan.slug, plan.profileDir, "--no-open"]);
-      if (!answer.ok || !isAgentRunFile(answer.file)) return `${task || "Implement this plan."}\n\n(The plan is ${plan.path} ${hostWhere(host)}.)`;
+      if (!answer.ok || !isAgentRunFile(answer.file, agentRunsRoot(cacheDir(this.host.environment.variables)))) return `${task || "Implement this plan."}\n\n(The plan is ${plan.path} ${hostWhere(host)}.)`;
       file = answer.file;
     }
     let body = "";
@@ -1470,7 +1473,7 @@ export class Actions {
     const state = this.dash.state();
     const status = machineStatus(state, chat.host);
     const session = (status?.groups ?? []).flatMap((g) => g.sessions ?? []).find((s) => s.sessionId === chat.sessionId);
-    return opensInTalpyChat({ kind: chat.kind, pid: chat.pid, attached: session?.attached ?? null }, settings.reopenIn(),
+    return opensInTalpyChat({ kind: chat.kind, pid: chat.pid, attached: session?.attached ?? null }, this.settings.reopenIn(),
                             talpyPlace(state, chat.host), chat.host, this.claudeCodeFor(chat));
   }
 
@@ -1531,7 +1534,7 @@ export class Actions {
   // after their last use, logging out, or Disconnect.
   async loginHost(host: string): Promise<void> {
     if (this.demoOnly()) return;
-    const line = [settings.python(), "-I", `${this.backend.codeDir}/remote.py`, "--login-here", host].map(shellQuote).join(" ");
+    const line = [this.settings.python(), "-I", `${this.backend.codeDir}/remote.py`, "--login-here", host].map(shellQuote).join(" ");
     // (closes once you're in; stays when it didn't work)
     await this.terminals.run(`ssh-login|${host}`, `log in to ${hostLabel(host)}`, `${line} && exit`, { kind: "local" }, { private: true });
     this.dash.watchLogin(host);
@@ -1551,7 +1554,7 @@ export class Actions {
   // opens, and Reload reads every connected host's too.
   async pickHosts(): Promise<void> {
     type Item = PickItem & { host?: string };
-    const containers = settings.showContainers();
+    const containers = this.settings.showContainers();
     const qp = this.host.quickPick<Item>({
       many: true,
       matchOnDescription: true,
@@ -1560,7 +1563,7 @@ export class Actions {
     });
     const reload: PickButton = { icon: "refresh", tooltip: "Reload" };
     qp.buttons = [reload];
-    let chosen = new Set(settings.sshHosts());
+    let chosen = new Set(this.settings.sshHosts());
     const build = () => {
       const current = this.dash.currentHost;
       const items: Item[] = [{ label: "SSH hosts", separator: true }];
@@ -1578,7 +1581,7 @@ export class Actions {
       if (items.length === 1) items.push({ label: "No hosts in ~/.ssh/config", description: "add a Host entry there, then pick it here" });
       if (containers) {
         const places = containerPlaces(this.dash.containersHere, this.dash.containerNotes, this.dash.hostContainers,
-          this.dash.connectedHosts(), [...chosen], settings.containerDays(), Date.now());
+          this.dash.connectedHosts(), [...chosen], this.settings.containerDays(), Date.now());
         for (const place of places) {
           items.push({ label: place.title, separator: true });
           for (const c of place.items) {
@@ -1616,9 +1619,9 @@ export class Actions {
     const accepted = await done;
     qp.dispose();
     if (!accepted) return;
-    const keep = settings.sshHosts();
+    const keep = this.settings.sshHosts();
     // (in the order they were picked: the ones kept first, then the new ones)
-    await setSshHosts([...keep.filter((h) => chosen.has(h)), ...[...chosen].filter((h) => !keep.includes(h))]);
+    await this.settings.setSshHosts([...keep.filter((h) => chosen.has(h)), ...[...chosen].filter((h) => !keep.includes(h))]);
   }
 
   // A stopped container started (remote.py --start); it's checked once that's done
@@ -1666,7 +1669,7 @@ export class Actions {
       this.fail(`${chat.name} runs ${hostWhere(chat.host)}: its files are there.`);
       return;
     }
-    const answer = await this.backend.changes(chat.chatId || chat.sessionId, chat.profileDir, turn, configDirArgs());
+    const answer = await this.backend.changes(chat.chatId || chat.sessionId, chat.profileDir, turn, this.settings.configDirArgs());
     if (!answer.comparison) {
       // "No changed files in its last turn" is news, not a failure
       if (/^No changed files/.test(answer.message)) this.dash.setActionInfo(`${chat.name}: ${answer.message}.`);
@@ -1683,33 +1686,33 @@ export class Actions {
   // (agentRun.ts); an SSH host's is fetched over ssh
   async openAgentRun(chat: ChatRef, agentId: string): Promise<void> {
     if (this.demoOnly()) return;
-    const [script, args] = agentRunArgs(chat, agentId, chat.host ? [] : configDirArgs());
+    const [script, args] = agentRunArgs(chat, agentId, chat.host ? [] : this.settings.configDirArgs());
     const answer = await this.backend.action(script, args);
     if (!answer.ok) return this.fail(`Couldn't open the subagent's run: ${answer.message}`);
-    if (!isAgentRunFile(answer.file)) return this.fail("Couldn't open the subagent's run: the helper saved it somewhere unexpected");
+    if (!isAgentRunFile(answer.file, agentRunsRoot(cacheDir(this.host.environment.variables)))) return this.fail("Couldn't open the subagent's run: the helper saved it somewhere unexpected");
     const error = await this.editor.showDoc(answer.file);
     if (error) this.fail(`Couldn't open the subagent's run: ${error}`);
   }
 
   // An SSH host or a container joins the list (picked; a container also turns Show containers on)
   async showHost(host: string): Promise<void> {
-    const picked = settings.sshHosts();
-    if (!picked.includes(host)) await setSshHosts([...picked, host]);
-    if (containerOf(host) && !settings.showContainers())
+    const picked = this.settings.sshHosts();
+    if (!picked.includes(host)) await this.settings.setSshHosts([...picked, host]);
+    if (containerOf(host) && !this.settings.showContainers())
       await this.host.settings.update("showContainers", true, "global");
   }
 
   // A chat of a host that isn't shown doesn't keep going any more (it has no row to do it from)
   async keepOff(chatId: string, host: string): Promise<void> {
     if (this.demoOnly()) return;
-    this.report(await this.backend.action("jump.py", ["--keep-off", chatId, "--host", host, ...configDirArgs()]), "Couldn't change it");
+    this.report(await this.backend.action("jump.py", ["--keep-off", chatId, "--host", host, ...this.settings.configDirArgs()]), "Couldn't change it");
     this.refresh();
   }
 
   async hideHost(host: string): Promise<void> {
-    const picked = settings.sshHosts();
-    if (picked.includes(host)) await setSshHosts(picked.filter((h) => h !== host));
-    if (host === this.dash.currentHost && settings.includeCurrentRemote()) {
+    const picked = this.settings.sshHosts();
+    if (picked.includes(host)) await this.settings.setSshHosts(picked.filter((h) => h !== host));
+    if (host === this.dash.currentHost && this.settings.includeCurrentRemote()) {
       void this.host.message(
         "info",
         noLinks(`${hostLabel(host)} is this window's ${containerOf(host) ? "container" : "host"}, so it stays shown. Turn off “Talpy Den: Include Current Remote” to hide it.`),

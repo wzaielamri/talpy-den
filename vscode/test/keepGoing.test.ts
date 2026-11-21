@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { host } from "./useHost";
 import { chatOptionsText } from "../../core/src/actions";
 import type { Backend } from "../../core/src/agents/claudeCode/backend";
-import { chatOptionArgs } from "../../core/src/settings";
+import { settingsOf } from "../../core/src/settings";
 import { Dashboard } from "../../core/src/dashboard";
 import type { Notifier } from "../../core/src/notify";
 import { demoState } from "../../core/src/shared/demo";
@@ -111,12 +111,12 @@ test("chats that keep going and tasks queued on hosts that aren't shown are list
 test("new chats start with the model, effort and permission mode picked: Opus, extra high and Claude's own mode to begin with", async () => {
   const { overrides } = await import("./vscode-stub");
   try {
-    assert.deepEqual(chatOptionArgs(), ["--model", "opus", "--effort", "xhigh"]);
+    assert.deepEqual(settingsOf(host).chatOptionArgs(), ["--model", "opus", "--effort", "xhigh"]);
     overrides.set("newChatModel", "sonnet");
     overrides.set("newChatEffort", "");
-    assert.deepEqual(chatOptionArgs(), ["--model", "sonnet"], "Claude's own default effort");
+    assert.deepEqual(settingsOf(host).chatOptionArgs(), ["--model", "sonnet"], "Claude's own default effort");
     overrides.set("newChatMode", "plan");
-    assert.deepEqual(chatOptionArgs(), ["--model", "sonnet", "--permission-mode", "plan"]);
+    assert.deepEqual(settingsOf(host).chatOptionArgs(), ["--model", "sonnet", "--permission-mode", "plan"]);
     assert.equal(chatOptionsText("sonnet", ""), "Sonnet · Claude's default effort · Claude's default mode");
     assert.equal(chatOptionsText("opus", "xhigh", "auto"), "Opus · Extra high effort · Auto mode");
   } finally {
@@ -145,7 +145,7 @@ test("this computer's check has the usage cap, and the window that notifies look
   const backend = { status: async (args: string[]) => (calls.push(args), { status: demoState(NOW).status! }) } as unknown as Backend;
   let leader = true;
   const notifier = { handle() {}, isLeader: () => leader } as unknown as Notifier;
-  const dash = new Dashboard(host, new VsCodeEditor(), backend, notifier);
+  const dash = new Dashboard(host, new VsCodeEditor(host), backend, notifier);
   try {
     await dash.refresh();
     assert.ok(calls[0].includes("--keep-going"));

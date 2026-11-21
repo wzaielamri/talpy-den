@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { useSettingsHost } from "../src/settings";
-import { FakeHost } from "./fakeHost";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "../src/agents/claudeCode/remoteHost";
-
-useSettingsHost(new FakeHost());
 
 const hex = (o: object) => Buffer.from(JSON.stringify(o)).toString("hex");
 
@@ -26,7 +22,7 @@ test("the port a window reached its host on, when one was given", () => {
   assert.equal(portFromAuthority("ssh-remote+" + hex({ hostName: "gpu-box" })), undefined);
   assert.equal(portFromAuthority("ssh-remote+build-server"), undefined);
   assert.equal(portFromAuthority("wsl+Ubuntu"), undefined);
-  assert.equal(sshPort("talpy-den-test.invalid"), 22, "ssh's own port, nothing connected");
+  assert.equal(sshPort("talpy-den-test.invalid", process.env), 22, "ssh's own port, nothing connected");
 });
 
 test("other remotes and odd names are not SSH hosts", () => {

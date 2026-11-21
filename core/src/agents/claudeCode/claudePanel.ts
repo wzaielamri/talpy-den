@@ -9,7 +9,7 @@ import { expandHome } from "../../settings";
 // The config dir the Claude Code extension starts claude with on this
 // computer: CLAUDE_CONFIG_DIR from claudeCode.environmentVariables, else
 // VS Code's own, else ~/.claude.
-export function panelConfigDir(vars: unknown, env: NodeJS.ProcessEnv = process.env): string {
+export function panelConfigDir(vars: unknown, env: Readonly<NodeJS.ProcessEnv>): string {
   const list: unknown[] = Array.isArray(vars) ? vars : [];
   const entry = list.find((v) => !!v && typeof v === "object" && (v as { name?: unknown }).name === "CLAUDE_CONFIG_DIR") as
     | { value?: unknown }

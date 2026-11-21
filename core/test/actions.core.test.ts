@@ -9,7 +9,6 @@ import { Actions } from "../src/actions";
 import type { Answer, Backend, FindAnswer } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
 import type { EditorPort, Place, TerminalHandle, TerminalPort } from "../src/ports";
-import { useSettingsHost } from "../src/settings";
 import type { ChatRef, Group } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 
@@ -36,7 +35,6 @@ const work = (host?: string) => ({
 // search finds (Find a Chat; no SSH host answers)
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer } = {}) => {
   const fake = new FakeHost();
-  useSettingsHost(fake);
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
   const backend = {

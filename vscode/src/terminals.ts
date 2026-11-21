@@ -20,7 +20,8 @@ import type { TerminalHandle, TerminalPort } from "../../core/src/ports";
 // the host's own RemoteCommand and port forwards, and has sh run the command
 // (it's POSIX shell; the login shell there may be csh or fish).
 export function sshCommand(host: string, command: string): string {
-  const opts = [...controlOptions(), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
+  // (VS Code: one window to an extension host process, whose environment is the window's: VsCodeHost)
+  const opts = [...controlOptions(process.env), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
   return ["ssh", ...opts, "-t", host, posixCommand(command)].map(shellQuote).join(" ");
 }
 

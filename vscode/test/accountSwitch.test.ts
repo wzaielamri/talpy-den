@@ -36,7 +36,7 @@ test("a Remote-SSH window shows the host's account and switches it in the host's
     update: async (...args: unknown[]) => void updates.push(args),
   })) as unknown as typeof stub.workspace.getConfiguration;
   try {
-    const account = new AccountSwitch(host, new VsCodeEditor(), dash, noAccounts);
+    const account = new AccountSwitch(host, new VsCodeEditor(host), dash, noAccounts);
     // (named in Talpy Den's status bar item, its hover linking to the switch)
     const shown = account.update(state);
     assert.equal(shown?.name, "work");
@@ -72,7 +72,7 @@ test("making a host's account the default also points the host's ~/.claude there
     update: async (...args: unknown[]) => void updates.push(args),
   })) as unknown as typeof stub.workspace.getConfiguration;
   try {
-    const account = new AccountSwitch(host, new VsCodeEditor(), dash, noAccounts, backend);
+    const account = new AccountSwitch(host, new VsCodeEditor(host), dash, noAccounts, backend);
     assert.equal(await account.switchHost(groups[1], true), true);
     assert.deepEqual(calls, [[["--default", ".claude-personal", "--no-vscode"], "lab"]]);
     // what the host said Claude Code needs now: ~/.claude, which leads to personal

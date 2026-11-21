@@ -8,7 +8,7 @@ import * as vscode from "vscode";
 import { demoProjects, demoState } from "../../core/src/shared/demo";
 import { badgeOf, chatRefOf, findProjectChat, recentRef } from "../../core/src/shared/model";
 import type { ProjectsData, RecentChat, ViewState } from "../../core/src/shared/types";
-import "./useHost";
+import { host as windowHost } from "./useHost";
 import { ViewHost } from "../src/view";
 import { recorded } from "./vscode-stub";
 
@@ -48,7 +48,7 @@ function setup(state: ViewState = demoState(NOW), projects = demoProjects(NOW), 
     setActionError: record("setActionError"),
     recentMore: (...args: unknown[]) => (calls.push({ name: "recentMore", args }), Promise.resolve({ recent: [], asked: args[2] })),
   };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, actions as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, actions as never);
   const priv = host as unknown as { receive(webview: unknown, m: unknown): void; html(webview: unknown, editorTab: boolean): string };
   return {
     state,
@@ -73,7 +73,7 @@ test("the badge counts what needs you, else what finished, and its tooltip says 
 
 test("the badge is on the hidden tree from startup, on the view once it's there, and back when it's gone", () => {
   const dash = { onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), state: () => demoState(NOW), setVisible() {} };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, {} as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, {} as never);
   const tree = (vscode as unknown as { recorded: { treeViews: Map<string, { badge: unknown }> } }).recorded.treeViews.get("talpyDen.badge")!;
   host.setBadge(0, 2);
   assert.deepEqual(tree.badge, { value: 2, tooltip: "2 chats finished" });
@@ -105,7 +105,7 @@ test("the badge is on the hidden tree from startup, on the view once it's there,
 // if it's loaded, else once it is; a page that loads later starts on Chats
 test("a tab shown goes to the view's page once, not to a page that loads hours later", () => {
   const dash = { onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), state: () => demoState(NOW), setVisible() {} };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, {} as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, {} as never);
   const priv = host as unknown as { receive(webview: unknown, m: unknown): void };
   const page = () => {
     const got: unknown[] = [];
@@ -120,7 +120,7 @@ test("a tab shown goes to the view's page once, not to a page that loads hours l
   priv.receive(later.webview, { type: "ready" });
   assert.deepEqual(later.got, [], "a page loading later starts on Chats");
   // the view's page not loaded yet: it shows the tab once it is
-  const fresh = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, {} as never);
+  const fresh = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, {} as never);
   fresh.showTab("week");
   const first = page();
   fresh.resolveWebviewView({ webview: first.webview, visible: true, onDidChangeVisibility: () => ({}), onDidDispose: () => ({}) } as never);
@@ -141,7 +141,7 @@ test("Refresh checks the chats and the plan usage and has every page read its ta
     fetchUsage: async () => void calls.push("fetchUsage"),
     pollHost: async (h: string) => void calls.push(`pollHost ${h}`),
   };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, {} as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, {} as never);
   const sidebar: { type: string }[] = [];
   host.resolveWebviewView({
     webview: { options: {}, html: "", postMessage: async (m: { type: string }) => (sidebar.push(m), true), onDidReceiveMessage: () => ({ dispose() {} }), asWebviewUri: (u: unknown) => u, cspSource: "" },
@@ -175,7 +175,7 @@ test("the plan usage Refresh fetched came in: every page's Recap reads again", (
     onUsageCameIn: (f: () => void) => ((cameIn = f), { dispose() {} }),
     state: () => demoState(NOW), setVisible() {}, refreshAll() {}, fetchUsage: async () => undefined,
   };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, {} as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, {} as never);
   host.openInEditor();
   const tab = recorded.panels.at(-1)!;
   cameIn();
@@ -191,7 +191,7 @@ test("a closed editor tab is forgotten, and Open in Editor Tab opens a new one",
     onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
     state: () => demoState(NOW), setVisible() {}, refreshAll() {}, fetchUsage: async () => undefined,
   };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, {} as never);
+  const host = new ViewHost(vscode.Uri.file("/ext") as never, windowHost, dash as never, {} as never);
   host.openInEditor();
   const first = recorded.panels.at(-1)!;
   first.dispose();

@@ -69,7 +69,7 @@ test("the dashboard knows when a check of a host that answered started", async (
   mock.timers.enable({ apis: ["Date"], now: NOW });
   let answer: unknown = { ok: false, error: "no answer" };
   const backend = { hostStatus: async () => answer } as unknown as Backend;
-  const dash = new Dashboard(host, new VsCodeEditor(), backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
+  const dash = new Dashboard(host, new VsCodeEditor(host), backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
   try {
     (dash as unknown as { hosts: Map<string, unknown> }).hosts.set("lab", { name: "lab", loading: false, ok: false, error: "", result: null, updatedAt: 0, current: true });
     await dash.pollHost("lab");

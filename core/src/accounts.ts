@@ -11,7 +11,7 @@ import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { Place, TerminalPort } from "./ports";
-import { configDirArgs } from "./settings";
+import { type Settings, settingsOf } from "./settings";
 import { accountNameProblem, containerOf, hostLabel, machineStatus } from "./shared/model";
 import type { Group } from "./shared/types";
 
@@ -53,13 +53,17 @@ export function accountDetail(a: AccountInfo): string {
 type Item<T> = PickItem & { run?: T };
 
 export class Accounts {
+  private readonly settings: Settings; // (this window's)
+
   constructor(
     private host: HostServices,
     private backend: Backend,
     private dash: Dashboard,
     private terminals: TerminalPort,
     private switcher: AccountSwitch,
-  ) {}
+  ) {
+    this.settings = settingsOf(host);
+  }
 
   private linked = false; // ~/.claude is a link there: plain claude can follow the default
   private canDefault = false; // Make Default can point VS Code's Claude or plain claude somewhere there
@@ -75,7 +79,7 @@ export class Accounts {
   }
 
   private call(args: string[], host?: string): Promise<Record<string, any>> {
-    return this.backend.accounts(host ? args : [...args, ...configDirArgs()], host);
+    return this.backend.accounts(host ? args : [...args, ...this.settings.configDirArgs()], host);
   }
 
   private async list(host?: string): Promise<AccountInfo[] | null> {

@@ -16,7 +16,7 @@ import { settingNames } from "../src/legacySettings";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 
-const editor = new VsCodeEditor(); // (the Claude Code panel over the stub: none, unless a test registers its commands)
+const editor = new VsCodeEditor(host); // (the Claude Code panel over the stub: none, unless a test registers its commands)
 
 const NOW = 1_800_000_000_000;
 
@@ -322,10 +322,10 @@ test("a host that isn't shown is checked while something of it keeps going or is
 
 test("a host listed twice in the settings is one host", async () => {
   const { overrides } = await import("./vscode-stub");
-  const { settings } = await import("../../core/src/settings");
+  const { settingsOf } = await import("../../core/src/settings");
   overrides.set("sshHosts", ["a", " b ", "a", ""]);
   try {
-    assert.deepEqual(settings.sshHosts(), ["a", "b"]);
+    assert.deepEqual(settingsOf(host).sshHosts(), ["a", "b"]);
   } finally {
     overrides.clear();
   }

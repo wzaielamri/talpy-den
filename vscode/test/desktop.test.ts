@@ -69,7 +69,7 @@ test("the GNOME Shell extension runs when GNOME Shell has its D-Bus object", asy
   for (const [answer, running, why] of cases) {
     const gdbus = fakeGdbus(answer);
     try {
-      assert.equal(await gnomeRaiserRunning(), running, why);
+      assert.equal(await gnomeRaiserRunning(process.env), running, why);
     } finally {
       gdbus.restore();
     }
@@ -77,7 +77,7 @@ test("the GNOME Shell extension runs when GNOME Shell has its D-Bus object", asy
   const saved = process.env.PATH;
   process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-empty-"));
   try {
-    assert.equal(await gnomeRaiserRunning(), false, "no gdbus at all");
+    assert.equal(await gnomeRaiserRunning(process.env), false, "no gdbus at all");
   } finally {
     fs.rmSync(process.env.PATH, { recursive: true, force: true });
     process.env.PATH = saved;
@@ -96,7 +96,7 @@ test("on GNOME without the GNOME Shell extension, a chat in another window says 
   const actions = new Actions(
     host,
     { find: async () => undefined } as unknown as Terminals,
-    new VsCodeEditor(),
+    new VsCodeEditor(host),
     { action: async (_script: string, args: string[]) => (helpers.push(args), { ok: true, message: "" }) } as unknown as Backend,
     dash as unknown as Dashboard,
     {} as AccountSwitch,

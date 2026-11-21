@@ -6,14 +6,14 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import { inside } from "./comparisons";
-import { cacheDir } from "./settings";
 import type { ChatRef } from "./shared/types";
 
 // A subagent's id as a webview may ask for its run (the main view's rows, a chat tab's strip)
 export const AGENT_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
-export function agentRunsRoot(root = cacheDir()): string {
-  return path.join(root, "agent-runs");
+// (cache: Talpy Den's cache folder, the window's: settings.ts cacheDir)
+export function agentRunsRoot(cache: string): string {
+  return path.join(cache, "agent-runs");
 }
 
 // The helper to run, and its arguments (it saves the file, --no-open: we open it)
@@ -28,7 +28,7 @@ export function agentRunArgs(
 }
 
 // Is it a file the backend saved, in the cache's agent-runs folder?
-export function isAgentRunFile(file: string | undefined, root = agentRunsRoot()): file is string {
+export function isAgentRunFile(file: string | undefined, root: string): file is string {
   return !!file && path.isAbsolute(file) && file.endsWith(".md") && inside(file, root);
 }
 
@@ -37,12 +37,12 @@ export function isAgentRunFile(file: string | undefined, root = agentRunsRoot())
 // VS Code"): vscode://wzaielamri.talpy-den/markdown?path=<file>. Only a
 // Markdown file of the widget's runs folder, or of a Claude config folder's
 // plans (~/.claude*/plans, or of one named in configDirs), since any page
-// could hand VS Code such a link: else null.
+// could hand VS Code such a link: else null. root: the window's runs folder (agentRunsRoot)
 export function markdownLinkFile(
   uri: { path: string; query: string },
   home = os.homedir(),
   configDirs: string[] = [],
-  root = agentRunsRoot(),
+  root: string,
 ): string | null {
   if (uri.path.replace(/\/+$/, "") !== "/markdown") return null;
   const file = new URLSearchParams(uri.query).get("path") ?? "";

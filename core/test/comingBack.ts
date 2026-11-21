@@ -16,7 +16,6 @@ import { Dashboard } from "../src/dashboard";
 import type { HostServices } from "../src/host";
 import { Notifier } from "../src/notify";
 import type { EditorPort } from "../src/ports";
-import { useSettingsHost } from "../src/settings";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
 import type { Session, Status } from "../src/shared/types";
@@ -35,7 +34,6 @@ export function comingBack(host: HostServices, setFocused: (focused: boolean) =>
   mock.timers.enable({ apis: ["setTimeout", "setInterval"] }); // (no check runs, no mark is written by itself)
   const message = host.message;
   setFocused(false);
-  useSettingsHost(host);
   const notifier = new Notifier(host, {} as Backend, () => undefined);
   const editor = { claudePanelAvailable: async () => false, onDidChangeClaudePanel: () => ({ dispose() {} }), localPanelProfileKey: () => "" } as unknown as EditorPort;
   const dash = new Dashboard(host, editor, {} as Backend, notifier);

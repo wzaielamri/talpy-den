@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import "./useHost";
+import { settingsOf } from "../../core/src/settings";
+import { host } from "./useHost";
 import { apply, MARK_START, patchScript, plan, unpatchScript, unwrapCommand, wrapperPath } from "../src/statusline";
 
 const SNIPPET = fs.readFileSync(path.resolve("vendor/statusline-snippet.sh"), "utf8");
@@ -62,11 +63,11 @@ test("set up and remove on a machine with three kinds of profiles", () => {
   // a profile whose status line is some other command
   write(path.join(home, ".claude-other", "settings.json"), JSON.stringify({ model: "opus", statusLine: { type: "command", command: "echo other" } }, null, 4));
 
-  const setup = plan(SNIPPET, false);
+  const setup = plan(SNIPPET, false, settingsOf(host));
   const files = setup.changes.map((c) => path.relative(home, c.file)).sort();
   assert.deepEqual(files, [".claude-other/settings.json", ".claude-work/statusline.sh", ".claude/settings.json", ".local/share/talpy-den/statusline.sh"]);
   apply(setup.changes);
-  assert.equal(plan(SNIPPET, false).changes.length, 0, "a second setup changes nothing");
+  assert.equal(plan(SNIPPET, false, settingsOf(host)).changes.length, 0, "a second setup changes nothing");
 
   const other = JSON.parse(fs.readFileSync(path.join(home, ".claude-other", "settings.json"), "utf8"));
   assert.equal(other.model, "opus");
@@ -81,7 +82,7 @@ test("set up and remove on a machine with three kinds of profiles", () => {
   const hasJq = spawnSync("jq", ["--version"]).status === 0;
   if (hasJq) assert.ok(fs.existsSync(path.join(home, ".cache", "talpy-den", "statusline", ".claude-other", "abc-123.json")));
 
-  apply(plan(SNIPPET, true).changes);
+  apply(plan(SNIPPET, true, settingsOf(host)).changes);
   assert.equal(fs.readFileSync(path.join(home, ".claude-work", "statusline.sh"), "utf8"), SCRIPT);
   const restored = JSON.parse(fs.readFileSync(path.join(home, ".claude-other", "settings.json"), "utf8"));
   assert.equal(restored.statusLine.command, "echo other");
@@ -92,16 +93,16 @@ test("set up and remove on a machine with three kinds of profiles", () => {
 test("the wrapper is written first, and put back when it's gone or old", () => {
   const home = fakeHome();
   fs.mkdirSync(path.join(home, ".claude", "projects"), { recursive: true });
-  const setup = plan(SNIPPET, false);
+  const setup = plan(SNIPPET, false, settingsOf(host));
   assert.equal(setup.changes[0].file, wrapperPath(), "a status line never points at a script not written yet");
   apply(setup.changes);
   assert.equal(fs.statSync(wrapperPath()).mode & 0o777, 0o755);
   fs.rmSync(wrapperPath());
-  const again = plan(SNIPPET, false);
+  const again = plan(SNIPPET, false, settingsOf(host));
   assert.deepEqual(again.changes.map((c) => c.file), [wrapperPath()], "settings stay, the wrapper comes back");
   apply(again.changes);
   fs.writeFileSync(wrapperPath(), "#!/bin/sh\n# an older wrapper\n");
-  assert.deepEqual(plan(SNIPPET, false).changes.map((c) => c.file), [wrapperPath()]);
+  assert.deepEqual(plan(SNIPPET, false, settingsOf(host)).changes.map((c) => c.file), [wrapperPath()]);
 });
 
 test("more ways to read the input, a last line without its newline, $HOME in the command", () => {
@@ -113,7 +114,7 @@ test("more ways to read the input, a last line without its newline, $HOME in the
   const home = fakeHome();
   write(path.join(home, ".claude", "statusline.sh"), SCRIPT);
   write(path.join(home, ".claude", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: "bash $HOME/.claude/statusline.sh" } }));
-  const files = plan(SNIPPET, false).changes.map((c) => path.relative(home, c.file));
+  const files = plan(SNIPPET, false, settingsOf(host)).changes.map((c) => path.relative(home, c.file));
   assert.deepEqual(files, [".claude/statusline.sh"], "the script itself is patched, not wrapped");
 });
 
@@ -125,7 +126,7 @@ test("a settings.json that is a link stays a link, and profiles sharing one file
     fs.mkdirSync(path.join(home, name, "projects"), { recursive: true });
     fs.symlinkSync(shared, path.join(home, name, "settings.json"));
   }
-  const setup = plan(SNIPPET, false);
+  const setup = plan(SNIPPET, false, settingsOf(host));
   assert.equal(setup.changes.filter((c) => c.file.endsWith("settings.json") || c.file === shared).length, 1);
   assert.equal(setup.changes.find((c) => c.file.endsWith("settings.json") || c.file === shared)!.file, fs.realpathSync(shared));
   apply(setup.changes);
@@ -144,7 +145,7 @@ test("what the first name set up is brought up to date: its snippet block and it
   const oldWrapper = path.join(home, ".local", "share", "claude-status", "statusline.sh");
   write(path.join(home, ".claude-other", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: `${oldWrapper} 'echo other'` } }));
 
-  const setup = plan(SNIPPET, false);
+  const setup = plan(SNIPPET, false, settingsOf(host));
   const byFile = new Map(setup.changes.map((c) => [path.relative(home, c.file), c]));
   const script = byFile.get(".claude-work/statusline.sh")!;
   assert.ok(!script.after.includes("claude-widget"), "the old block is replaced");
@@ -154,7 +155,7 @@ test("what the first name set up is brought up to date: its snippet block and it
   assert.ok(byFile.has(".local/share/talpy-den/statusline.sh"));
 
   // removing takes the old block out too, and unwraps the old wrapper
-  const removal = plan(SNIPPET, true);
+  const removal = plan(SNIPPET, true, settingsOf(host));
   const gone = new Map(removal.changes.map((c) => [path.relative(home, c.file), c]));
   assert.equal(gone.get(".claude-work/statusline.sh")!.after, SCRIPT);
   assert.equal(JSON.parse(gone.get(".claude-other/settings.json")!.after).statusLine.command, "echo other");

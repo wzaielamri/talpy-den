@@ -120,7 +120,7 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
   };
   const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, dash as never);
   const panes = new ChatPanes(host, { pane: async () => ({ ok: true, message: "" }) } as never, dash as never, surfaces, {} as never,
-                              { find: async () => undefined } as never, new VsCodeEditor());
+                              { find: async () => undefined } as never, new VsCodeEditor(host));
   const side = surfaces.sideBar();
   const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
   assert.ok(provider, "its view has a provider");
@@ -190,7 +190,8 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
 // fails is logged. The rest of what the page says is passed on, to each listener, until the chat closes
 test("a chat page's paste runs VS Code's paste once and isn't passed on; the rest of what it says is", async () => {
   const warned: string[] = [];
-  const logged = { log: { info() {}, warn: (m: string) => void warned.push(m), error() {} } } as unknown as HostServices;
+  // (the window's settings and environment, useHost's; its log, this test's)
+  const logged = { settings: host.settings, environment: host.environment, log: { info() {}, warn: (m: string) => void warned.push(m), error() {} } } as unknown as HostServices;
   const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, logged, {} as never);
   const page: ChatPage = { tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "" }, fresh: false };
   const surface = surfaces.open("|c1", "fix the tests", page);

@@ -2,12 +2,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { useSettingsHost } from "../src/settings";
-import { FakeHost } from "./fakeHost";
 import { repoPath } from "./support/repo";
 import { cleanupSettingOf, cleanupStatusOf, cleanupText, keptText, oldChatsDetail, overridesNote, riskText, runsLines, sizeText, SETTING_OF } from "../src/agents/claudeCode/oldChats";
-
-useSettingsHost(new FakeHost());
 
 const when = (ms: number) => `t${ms}`;
 

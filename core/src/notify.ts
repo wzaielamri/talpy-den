@@ -1,6 +1,7 @@
 // Notifications and sounds. Every VS Code window runs its own copy of the
 // extension and sees the same changes, so only one of them speaks up: the
-// window focused last (it notes itself in a small file in the cache folder).
+// window focused last (it notes itself in a small file in the cache folder:
+// its process and its session, as one core process can serve several windows).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -8,7 +9,7 @@ import type { Backend } from "./agents/claudeCode/backend";
 import type { Disposable } from "./events";
 import type { HostServices, PickItem } from "./host";
 import type { ChatPanesPort } from "./ports";
-import { cacheDir, settings } from "./settings";
+import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
@@ -55,9 +56,16 @@ function pidAlive(pid: number): boolean {
 
 type Shower = <A extends string | { title: string }>(text: string, ...actions: A[]) => Promise<A | undefined>;
 
+// The windows of this process that have a notifier, by session (HostServices.environment.sessionId): how many
+// of each (two hosts can share an id), each counted from its notifier's start until it's disposed
+const sessionsHere = new Map<string, number>();
+
 export class Notifier implements Disposable {
-  private leaderFile = path.join(cacheDir(), "vscode-notify.json");
+  private leaderFile: string;
   private subscription: Disposable;
+  private readonly settings: Settings; // (this window's)
+  private readonly session: string; // (this window's)
+  private disposed = false;
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
 
   constructor(
@@ -65,6 +73,10 @@ export class Notifier implements Disposable {
     private backend: Backend,
     private open: (chat: ChatRef) => void,
   ) {
+    this.settings = settingsOf(host);
+    this.session = host.environment.sessionId;
+    sessionsHere.set(this.session, (sessionsHere.get(this.session) ?? 0) + 1);
+    this.leaderFile = path.join(cacheDir(host.environment.variables), "vscode-notify.json");
     if (host.focus.focused) this.claim();
     this.subscription = host.focus.onDidChange((focused) => {
       if (focused) this.claim();
@@ -73,23 +85,31 @@ export class Notifier implements Disposable {
 
   dispose(): void {
     this.subscription.dispose();
+    if (this.disposed) return;
+    this.disposed = true;
+    const left = (sessionsHere.get(this.session) ?? 1) - 1;
+    if (left > 0) sessionsHere.set(this.session, left);
+    else sessionsHere.delete(this.session);
   }
 
   private claim(): void {
     try {
       fs.mkdirSync(path.dirname(this.leaderFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(this.leaderFile, JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 });
+      fs.writeFileSync(this.leaderFile, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
     } catch {
       // without the file every window notifies; still better than none
     }
   }
 
-  // This window speaks for all: it was focused last, or the one that was is gone
+  // This window speaks for all: it was focused last, or the one that was is gone. The file names a process
+  // and, in it, a window (its session); a file of release 1 names the process alone ({pid}), its one window
   isLeader(): boolean {
     try {
-      const { pid } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
-      if (pid === process.pid) return true;
-      if (typeof pid === "number" && pidAlive(pid)) return false;
+      const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      if (pid === process.pid) {
+        if (typeof session !== "string" || session === this.session) return true;
+        if (sessionsHere.has(session)) return false; // (another window of this process, still open)
+      } else if (typeof pid === "number" && pidAlive(pid)) return false;
     } catch {
       // no file yet
     }
@@ -143,7 +163,7 @@ export class Notifier implements Disposable {
       void show(noLinks(text + always), ...buttons).then(async (choice) => {
         const panes = this.panes;
         if (choice === "Open") {
-          if (panes && (cut || settings.clickOpensPane())) panes.open(chat, "chat");
+          if (panes && (cut || this.settings.clickOpensPane())) panes.open(chat, "chat");
           else this.open(chat);
         } else if (panes && (choice === "Allow once" || choice === alwaysButton || choice === "Deny")) {
           this.told(chat, await panes.answer(chat, choice === "Allow once" ? "allow" : choice === alwaysButton ? "always" : "deny", shown));
@@ -157,10 +177,10 @@ export class Notifier implements Disposable {
       });
     }
     const sound = opts.holdDone && changes.sound !== "waiting" ? "" : changes.sound;
-    if (sound && settings.notifySound()) {
+    if (sound && this.settings.notifySound()) {
       const file =
-        sound === "waiting" ? settings.soundWaiting() : sound === "failed" ? settings.soundFailed() : settings.soundDone();
-      if (file) void gnomeSoundTheme().then((theme) => this.backend.sound(file, settings.soundVolume(), theme));
+        sound === "waiting" ? this.settings.soundWaiting() : sound === "failed" ? this.settings.soundFailed() : this.settings.soundDone();
+      if (file) void gnomeSoundTheme(this.host.environment.variables).then((theme) => this.backend.sound(file, this.settings.soundVolume(), theme));
     }
   }
 
@@ -181,7 +201,7 @@ export class Notifier implements Disposable {
       const answer = item ? await item.run() : null;
       if (!panes || !answer) return;
       if (answer === "open") {
-        if (settings.clickOpensPane()) panes.open(chat, "chat");
+        if (this.settings.clickOpensPane()) panes.open(chat, "chat");
         else this.open(chat);
       } else this.told(chat, await panes.answer(chat, "answer", shown, "", answer));
     });
@@ -193,7 +213,7 @@ export class Notifier implements Disposable {
     if (answer.ok) return;
     void this.host.message("warning", noLinks(`Talpy Den: couldn't answer ${chat.name}: ${answer.message}`), undefined, "Open").then((choice) => {
       if (choice !== "Open") return;
-      if (this.panes && settings.clickOpensPane()) this.panes.open(chat, "chat");
+      if (this.panes && this.settings.clickOpensPane()) this.panes.open(chat, "chat");
       else this.open(chat);
     });
   }
@@ -247,7 +267,7 @@ export class Notifier implements Disposable {
   // A notification's Open: the chat's tab when clicks open it (as a row's
   // click does), else the chat itself
   private openChat(chat: ChatRef): void {
-    if (this.panes && settings.clickOpensPane()) this.panes.open(chat, "chat");
+    if (this.panes && this.settings.clickOpensPane()) this.panes.open(chat, "chat");
     else this.open(chat);
   }
 

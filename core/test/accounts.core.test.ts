@@ -12,7 +12,6 @@ import { AccountSwitch, type AccountsOpener } from "../src/accountSwitch";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
 import type { EditorPort, Place, TerminalHandle, TerminalPort } from "../src/ports";
-import { useSettingsHost } from "../src/settings";
 import type { Group, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 
@@ -38,7 +37,6 @@ const main: AccountInfo = {
 // the name asked, the settings and command picked, then the login in a terminal of its own
 test("adding an account asks for its name and shows progress in the window", async () => {
   const fake = new FakeHost();
-  useSettingsHost(fake);
   const calls: string[][] = [];
   const backend = {
     accounts: async (args: string[]) => {
@@ -100,7 +98,6 @@ const panelOn = (dir: string) => [{ name: "FOO", value: "1" }, { name: "CLAUDE_C
 test("the account switch's Add Account… and Claude Accounts… open the accounts", async (t) => {
   const home = tempHome(t, [".claude-work"]);
   const fake = new FakeHost();
-  useSettingsHost(fake);
   fake.others.set("claudeCode.environmentVariables", panelOn(path.join(home, ".claude-work")));
   const opened: string[] = [];
   const opener: AccountsOpener = { add: async () => void opened.push("add"), manage: async () => void opened.push("manage") };
@@ -136,7 +133,6 @@ test("the account switch's Add Account… and Claude Accounts… open the accoun
 test("a panel switched to another account elsewhere offers to reload the window", async (t) => {
   const home = tempHome(t, [".claude-work", ".claude-personal"]);
   const fake = new FakeHost();
-  useSettingsHost(fake);
   fake.others.set("claudeCode.environmentVariables", panelOn(path.join(home, ".claude-work")));
   let key = ".claude-work";
   const editor = { localPanelProfileKey: () => key } as unknown as EditorPort;
@@ -163,7 +159,6 @@ test("making another account the default writes Claude Code's setting globally a
   const home = tempHome(t, [".claude-work", ".claude-personal"]);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const fake = new FakeHost();
-  useSettingsHost(fake);
   fake.others.set("claudeCode.environmentVariables", panelOn(path.join(home, ".claude-work")));
   const editor = { localPanelProfileKey: () => ".claude-work" } as unknown as EditorPort;
   const groups = [account("work"), account("personal")];

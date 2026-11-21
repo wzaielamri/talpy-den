@@ -13,7 +13,8 @@ import { noLinks } from "../../core/src/notify";
 
 const ONE_BY_ONE = 25; // diffs opened one by one where the changes view is missing
 
-export function changesRoot(root = cacheDir()): string {
+// (VS Code: one window to an extension host process, whose environment is the window's: VsCodeHost)
+export function changesRoot(root = cacheDir(process.env)): string {
   return path.join(root, "changes");
 }
 

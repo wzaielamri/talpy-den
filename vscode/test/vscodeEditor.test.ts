@@ -39,7 +39,7 @@ test("openComparison opens VS Code's changes view", async () => {
     folder: "/home/me/app",
     items: [{ label: "parse.ts", path: "/home/me/app/parse.ts", original: "/cache/changes/1/0/parse.ts", created: false, deleted: false }],
   };
-  assert.equal(await new VsCodeEditor().openComparison(c), "");
+  assert.equal(await new VsCodeEditor(host).openComparison(c), "");
   const { method, args } = last();
   assert.equal(method, "executeCommand");
   assert.equal(args[0], "vscode.changes");
@@ -52,7 +52,7 @@ test("openComparison opens VS Code's changes view", async () => {
 test("showDoc opens Talpy Den's doc tab", async () => {
   stub.stubFiles.set("/home/me/.claude/plans/calm-red-owl.md", "# Ship the parser");
   const before = stub.recorded.panels.length;
-  const editor = new VsCodeEditor();
+  const editor = new VsCodeEditor(host);
   assert.equal(await editor.showDoc("/home/me/.claude/plans/calm-red-owl.md"), "");
   assert.equal(stub.recorded.panels.length, before + 1);
   const panel = stub.recorded.panels.at(-1)! as unknown as { title: string } & (typeof stub.recorded.panels)[number];
@@ -75,7 +75,7 @@ test("a file of the window's host opens as the window names it, in the doc tab o
     stub.stubFiles.set(file, "# P");
     (stub.workspace.fs as { readFile: unknown }).readFile = async (u: vscode.Uri) => (read.push(u), fsRead(u));
     window.showTextDocument = async (...a: unknown[]) => void shown.push(a);
-    const editor = new VsCodeEditor();
+    const editor = new VsCodeEditor(host);
     stub.env.remoteName = "ssh-remote";
     stub.setWorkspaceFolders([{ name: "app", uri: vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+lab", path: "/home/me/app" }) }]);
     assert.equal(await editor.showDoc(file, { onWindowHost: true }), "");
@@ -105,7 +105,7 @@ test("a file of the window's host opens as the window names it, in the doc tab o
 
 // actions' sendPlanFeedback: what you changed and didn't save yet counts, then your comments on the plan's lines
 test("plan feedback: an editor's unsaved changes are saved, the plan review's comments read and cleared", async () => {
-  const editor = new VsCodeEditor();
+  const editor = new VsCodeEditor(host);
   const saved: string[] = [];
   const doc = (path: string, isDirty: boolean) => ({ uri: vscode.Uri.file(path), isDirty, save: async () => (saved.push(path), true) });
   stub.workspace.textDocuments = [doc("/p/a.md", true), doc("/p/b.md", false)];
@@ -119,7 +119,7 @@ test("plan feedback: an editor's unsaved changes are saved, the plan review's co
   // with the plan review it's given (extension.ts's)
   const comment = { from: 3, to: 4, quote: "- step two", text: "Do this first" };
   const cleared: string[] = [];
-  const reviewing = new VsCodeEditor({ comments: async (f: string) => (f === "/p/a.md" ? [comment] : []), clear: (f: string) => void cleared.push(f) } as unknown as PlanReview);
+  const reviewing = new VsCodeEditor(host, { comments: async (f: string) => (f === "/p/a.md" ? [comment] : []), clear: (f: string) => void cleared.push(f) } as unknown as PlanReview);
   assert.deepEqual(await reviewing.planComments("/p/a.md"), [comment]);
   reviewing.clearPlanComments("/p/a.md");
   assert.deepEqual(cleared, ["/p/a.md"]);
@@ -138,7 +138,7 @@ test("plan feedback through the actions carries your comments on the plan's line
   const helpers: string[][] = [];
   const backend = { action: async (_script: string, args: string[]) => (helpers.push(args), { ok: true, message: "Sent your feedback" }) };
   const dash = { demo: false, setActionInfo() {}, refresh: async () => undefined };
-  const actions = new Actions(host, {} as TerminalPort, new VsCodeEditor(review), backend as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
+  const actions = new Actions(host, {} as TerminalPort, new VsCodeEditor(host, review), backend as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
   try {
     await actions.sendPlanFeedback({ slug: "calm-red-owl", path: plan, profileDir: ".claude", chatId: "c1", title: "Plan" });
     const args = helpers[0];
@@ -153,7 +153,7 @@ test("plan feedback through the actions carries your comments on the plan's line
 });
 
 test("Claude Code's panel: whether it's here, the account it runs on, a new chat in it, a change of extensions", async () => {
-  const editor = new VsCodeEditor();
+  const editor = new VsCodeEditor(host);
   const commands = vscode.commands as unknown as { getCommands: () => Promise<string[]> };
   const realCommands = commands.getCommands;
   try {
@@ -181,7 +181,7 @@ test("Claude Code's panel: whether it's here, the account it runs on, a new chat
 // accountSwitch's switch: no Claude Code extension, no VS Code Claude to switch. Installed is not the same as
 // its panel being available: in an untrusted folder it's there, its commands not registered
 test("claudeCodeInstalled: whether the Claude Code extension is installed, even where its panel can't open chats", async () => {
-  const editor = new VsCodeEditor();
+  const editor = new VsCodeEditor(host);
   assert.equal(editor.claudeCodeInstalled(), false);
   stub.installedExtensions.add("anthropic.claude-code");
   assert.equal(editor.claudeCodeInstalled(), true);

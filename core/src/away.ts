@@ -116,11 +116,12 @@ export class AwayTracker {
 // Follows this window's use and tells onBack when you come back to it
 export class AwayWatch implements Disposable {
   readonly tracker = new AwayTracker();
-  private markFile = path.join(cacheDir(), "vscode-active.json");
+  private markFile: string;
   private timer?: NodeJS.Timeout;
   private subscription: Disposable;
 
   constructor(host: HostServices, private onBack: (now: number, lastUse: number) => void) {
+    this.markFile = path.join(cacheDir(host.environment.variables), "vscode-active.json");
     // Started in the background (unfocused) isn't being away from it: you
     // haven't used this window yet, so there's nothing to sum up later
     if (host.focus.inUse) this.inUse();

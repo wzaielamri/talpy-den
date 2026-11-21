@@ -15,7 +15,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { runProcess } from "../../core/src/agents/claudeCode/backend";
 import { profileDirs } from "../../core/src/agents/claudeCode/profiles";
-import { expandHome } from "../../core/src/settings";
+import { expandHome, type Settings } from "../../core/src/settings";
 import { noLinks } from "../../core/src/notify";
 import { shellQuote } from "../../core/src/shared/model";
 
@@ -142,7 +142,7 @@ function withStatusLine(file: string, before: string, command: string | null): s
 }
 
 // What adding (or removing) the snippet would change, profile by profile
-export function plan(snippet: string, remove: boolean): { changes: Change[]; notes: string[] } {
+export function plan(snippet: string, remove: boolean, settings: Settings): { changes: Change[]; notes: string[] } {
   const changes = new Map<string, Change>();
   const notes: string[] = [];
   const wrapper = wrapperPath();
@@ -155,7 +155,7 @@ export function plan(snippet: string, remove: boolean): { changes: Change[]; not
     const after = wrapperScript(snippet);
     if (existing !== after) changes.set(wrapper, { file: wrapper, before: existing, after, why: "the wrapper script", mode: 0o755 });
   };
-  for (const dir of profileDirs()) {
+  for (const dir of profileDirs(settings)) {
     const label = dir.replace(os.homedir(), "~");
     const settingsFile = throughLinks(path.join(dir, "settings.json"));
     if (changes.has(settingsFile)) continue; // shared with a profile planned already
@@ -286,7 +286,8 @@ async function showChanges(changes: Change[]): Promise<void> {
   }
 }
 
-export async function setUpUsageBars(extensionUri: vscode.Uri, remove = false): Promise<void> {
+// (settings: the window's)
+export async function setUpUsageBars(extensionUri: vscode.Uri, settings: Settings, remove = false): Promise<void> {
   if (!remove) {
     const jq = await runProcess("jq", ["--version"], { timeoutMs: 10000 });
     if (jq.spawnError) {
@@ -299,7 +300,7 @@ export async function setUpUsageBars(extensionUri: vscode.Uri, remove = false): 
   const snippet = fs.readFileSync(vscode.Uri.joinPath(extensionUri, "vendor", "statusline-snippet.sh").fsPath, "utf8");
   let result: ReturnType<typeof plan>;
   try {
-    result = plan(snippet, remove);
+    result = plan(snippet, remove, settings);
   } catch (e) {
     void vscode.window.showErrorMessage(noLinks(`Couldn't read the Claude Code settings: ${(e as Error).message}`));
     return;
@@ -332,7 +333,7 @@ export async function setUpUsageBars(extensionUri: vscode.Uri, remove = false): 
   try {
     // planned again from the files as they are now: what Claude Code (or you)
     // changed in them while this asked is kept
-    apply(plan(snippet, remove).changes);
+    apply(plan(snippet, remove, settings).changes);
   } catch (e) {
     void vscode.window.showErrorMessage(noLinks(`Couldn't change the files: ${(e as Error).message}`));
     return;

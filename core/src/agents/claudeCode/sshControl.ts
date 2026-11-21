@@ -19,7 +19,7 @@ function isDir(p: string): boolean {
   }
 }
 
-export function controlDir(env: NodeJS.ProcessEnv = process.env, tmp = "/tmp"): string | null {
+export function controlDir(env: Readonly<NodeJS.ProcessEnv>, tmp = "/tmp"): string | null {
   const uid = process.getuid ? process.getuid() : -1;
   const runtime = env.XDG_RUNTIME_DIR ?? "";
   const dir = path.isAbsolute(runtime) && isDir(runtime)
@@ -41,8 +41,8 @@ export function controlDir(env: NodeJS.ProcessEnv = process.env, tmp = "/tmp"): 
   return dir;
 }
 
-// ssh options that share one connection per host (none without a folder)
-export function controlOptions(): string[] {
-  const dir = controlDir();
+// ssh options that share one connection per host (none without a folder); env: the window's environment
+export function controlOptions(env: Readonly<NodeJS.ProcessEnv>): string[] {
+  const dir = controlDir(env);
   return dir ? ["-o", "ControlMaster=auto", "-o", `ControlPath=${path.join(dir, "%C")}`, "-o", "ControlPersist=300"] : [];
 }

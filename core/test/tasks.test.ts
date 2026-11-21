@@ -18,11 +18,7 @@ import {
   toLocalClock,
 } from "../src/shared/model";
 import type { Group, Session, Status, Stop } from "../src/shared/types";
-import { useSettingsHost } from "../src/settings";
-import { FakeHost } from "./fakeHost";
 import { mergeChanges, TransitionTracker } from "../src/transitions";
-
-useSettingsHost(new FakeHost());
 
 const NOW = 1_800_000_000_000;
 const MIN = 60000;

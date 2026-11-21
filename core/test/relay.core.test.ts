@@ -6,14 +6,12 @@ import { test } from "node:test";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
 import { answerPermissionsHere, liveModeHere } from "../src/relay";
-import { useSettingsHost } from "../src/settings";
 import { FakeHost } from "./fakeHost";
 
 // A host, and a backend whose pane.py answers as answer says, with the calls it got (without the --config-dir
 // of the machine the tests run on)
 const setup = (answer: (args: string[]) => Record<string, unknown>) => {
   const fake = new FakeHost();
-  useSettingsHost(fake);
   const calls: string[][] = [];
   const backend = {
     pane: async (args: string[]) => {

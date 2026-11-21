@@ -13,7 +13,7 @@ import type { Dashboard } from "../../core/src/dashboard";
 import { Emitter, type Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage, PaneSurface, PaneSurfaces } from "../../core/src/ports";
-import { settings } from "../../core/src/settings";
+import { type Settings, settingsOf } from "../../core/src/settings";
 import { defaultGroup, machineStatus } from "../../core/src/shared/model";
 import type { PaneHostMessage, PaneMessage } from "../../core/src/shared/pane";
 import { CHAT_VIEW, CHAT_VIEW_CONTEXT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
@@ -62,11 +62,14 @@ export class ChatSurfaces implements PaneSurfaces {
   private sideView: vscode.WebviewView | undefined; // the view, once VS Code made it
   private side: ChatSurface | undefined; // the chat it shows
   private sideNext: (() => void) | undefined; // (what opens once the view is made)
+  private readonly settings: Settings; // (this window's)
 
-  constructor(private extensionUri: vscode.Uri, private host: HostServices, private dash: Dashboard) {}
+  constructor(private extensionUri: vscode.Uri, private host: HostServices, private dash: Dashboard) {
+    this.settings = settingsOf(host);
+  }
 
   private inSideBar(): boolean {
-    return settings.chatPlace() === "sideBar" && sideBarSupported();
+    return this.settings.chatPlace() === "sideBar" && sideBarSupported();
   }
 
   // The view's provider, and the context key it shows by (package.json: its "when")
@@ -131,13 +134,13 @@ export class ChatSurfaces implements PaneSurfaces {
     if (view) {
       this.side?.dispose();
       view.show(false);
-      panel = new ViewSurface(view, chatWebviewOptions(this.extensionUri));
+      panel = new ViewSurface(view, chatWebviewOptions(this.extensionUri, this.host.environment.variables));
     } else {
       panel = vscode.window.createWebviewPanel("talpyDen.chat", title, vscode.ViewColumn.Active, {
         enableScripts: true,
         retainContextWhenHidden: true,
         // (and the pictures in your messages, shown small: Talpy Den's folder of them)
-        localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "dist"), vscode.Uri.file(picturesDir())],
+        localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "dist"), vscode.Uri.file(picturesDir(this.host.environment.variables))],
       });
     }
     panel.title = title; // (the view's too: the chat's name after its own)
@@ -157,9 +160,10 @@ export class ChatSurfaces implements PaneSurfaces {
 }
 
 // What the side bar's view lets a chat's page do, as a tab does (ChatSurfaces.open): run its script,
-// load the extension's files and the pictures in your messages (Talpy Den's folder of them)
-function chatWebviewOptions(uri: vscode.Uri): vscode.WebviewOptions {
-  return { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(uri, "dist"), vscode.Uri.file(picturesDir())] };
+// load the extension's files and the pictures in your messages (Talpy Den's folder of them, as the window's
+// environment places it)
+function chatWebviewOptions(uri: vscode.Uri, env: Readonly<NodeJS.ProcessEnv>): vscode.WebviewOptions {
+  return { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(uri, "dist"), vscode.Uri.file(picturesDir(env))] };
 }
 
 // A chat's page in its panel (an editor tab, or the side bar's view as one), as the core's ChatPanes uses it.

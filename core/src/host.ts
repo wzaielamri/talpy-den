@@ -129,7 +129,13 @@ export interface HostServices {
   readonly state: { get<T>(key: string, fallback: T): T; update(key: string, value: unknown): Promise<void> };
   // remoteAuthority: the remote the window has open ("ssh-remote+lab", "dev-container+…"), as it is at
   // each read (dashboard: which host or container the window is on); sessionId: this window's own id, new
-  // each time it starts (VS Code's env.sessionId; dashboard: the name its host watchers go by, watchName)
-  readonly environment: { readonly remoteName?: string; readonly remoteAuthority?: string; readonly web: boolean; readonly sessionId: string };
+  // each time it starts (VS Code's env.sessionId; dashboard: the name its host watchers go by, watchName; the
+  // notifier: which window of a process leads); variables: the environment the window's helpers run with, and
+  // the one its settings and folders are read from (CLAUDE_CONFIG_DIR, XDG_CACHE_HOME, XDG_RUNTIME_DIR…; VS
+  // Code: process.env), each window's own where one process serves several
+  readonly environment: {
+    readonly remoteName?: string; readonly remoteAuthority?: string; readonly web: boolean; readonly sessionId: string;
+    readonly variables: Readonly<NodeJS.ProcessEnv>;
+  };
   readonly log: { info(m: string): void; warn(m: string): void; error(m: string): void };
 }

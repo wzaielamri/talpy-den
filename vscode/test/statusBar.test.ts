@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { demoState } from "../../core/src/shared/demo";
 import type { Group, Overall, SessionState, ViewState } from "../../core/src/shared/types";
-import "./useHost";
+import { host } from "./useHost";
 import { StatusBar } from "../src/statusBar";
 import { recorded } from "./vscode-stub";
 
@@ -42,7 +42,7 @@ function withStates(state: ViewState, to: SessionState[]): ViewState {
 }
 
 test("the status bar shows Talpy still, never a spinner", () => {
-  const bar = new StatusBar();
+  const bar = new StatusBar(host);
   const item = recorded.statusBarItems.at(-1)!;
   assert.equal(item.text, "$(talpy-den-none)");
   bar.update(withStates(demoState(NOW), ["working", "working", "idle"]));
@@ -58,7 +58,7 @@ test("the status bar shows Talpy still, never a spinner", () => {
 // One item, not two: with two or more accounts it names the one VS Code's
 // Claude runs on, its 5-hour usage next to it; the hover links to switching
 test("the status bar item names VS Code's Claude's account, with its usage, and links to switching it", () => {
-  const bar = new StatusBar();
+  const bar = new StatusBar(host);
   const item = recorded.statusBarItems.at(-1)!;
   const state = withStates(demoState(NOW), ["waiting", "working"]);
   const own = state.status!.groups.find((g) => g.profileKeys.includes(".claude") && g.limits?.windows.length)!;

@@ -13,7 +13,6 @@ import { ChatPanes } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import type { ChatPage, EditorPort, PaneSurface, PaneSurfaces, TerminalPort } from "../src/ports";
-import { useSettingsHost } from "../src/settings";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf } from "../src/shared/model";
 import type { PaneHostMessage, PaneItem, PaneMessage } from "../src/shared/pane";
@@ -74,7 +73,6 @@ const tick = () => new Promise((r) => setTimeout(r, 10));
 // The core's ChatPanes over a FakeHost and FakeSurfaces; items: what a read of the conversation gives
 const setup = (items: PaneItem[] = []) => {
   const fake = new FakeHost();
-  useSettingsHost(fake);
   const surfaces = new FakeSurfaces();
   const backend = {
     pane: async (args: string[]) => (args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items, more: false, stamp: "s1" }),

@@ -12,7 +12,6 @@ import type { Backend } from "../src/agents/claudeCode/backend";
 import { Dashboard } from "../src/dashboard";
 import type { Notifier } from "../src/notify";
 import type { EditorPort } from "../src/ports";
-import { useSettingsHost } from "../src/settings";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
 import type { Session, Status } from "../src/shared/types";
@@ -37,7 +36,6 @@ after(() => {
 
 const setup = () => {
   const fake = new FakeHost();
-  useSettingsHost(fake);
   // (no Claude Code panel here)
   const editor = { claudePanelAvailable: async () => false, onDidChangeClaudePanel: () => ({ dispose() {} }), localPanelProfileKey: () => "" } as unknown as EditorPort;
   const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;

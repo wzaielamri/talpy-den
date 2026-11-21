@@ -14,12 +14,13 @@ export async function claudePanelAvailable(): Promise<boolean> {
   return (await vscode.commands.getCommands(true)).includes(NEW_CHAT_TAB);
 }
 
-export function localPanelConfigDir(): string {
-  return panelConfigDir(vscode.workspace.getConfiguration("claudeCode").get("environmentVariables"));
+// (env: the window's environment, VS Code's own CLAUDE_CONFIG_DIR in it)
+export function localPanelConfigDir(env: Readonly<NodeJS.ProcessEnv>): string {
+  return panelConfigDir(vscode.workspace.getConfiguration("claudeCode").get("environmentVariables"), env);
 }
 
-export function localPanelProfileKey(): string {
-  return profileKey(localPanelConfigDir());
+export function localPanelProfileKey(env: Readonly<NodeJS.ProcessEnv>): string {
+  return profileKey(localPanelConfigDir(env));
 }
 
 // prompt: typed into the new chat's input, for you to send (the Claude

@@ -57,7 +57,7 @@ function ownCache(prefix: string): string {
 // VsCodeHost (useHost's: settings from stub.overrides, nothing kept), with no terminal running a chat
 function chatPanes(backend: unknown, dash: unknown, actions: unknown = {}, terminals: unknown = { find: async () => undefined }, on: HostServices = host) {
   return new ChatPanes(on, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, on, dash as never), actions as never,
-                       terminals as never, new VsCodeEditor());
+                       terminals as never, new VsCodeEditor(host));
 }
 
 function panes(state: ViewState, answers: Record<string, unknown> = {}) {
@@ -293,9 +293,9 @@ test("a click on a chat opens its tab, unless clicks open the chat itself; answe
   const record = (name: string) => (...args: unknown[]) => void calls.push({ name, args });
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) });
   const dash = { opened() {}, onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false, state: () => state, setVisible() {}, moreChat: () => null };
-  const host = new ViewHost(vscode.Uri.file("/ext") as never, dash as never, actions as never);
-  host.panes = { open: record("panes.open"), answer: record("panes.answer") } as never;
-  const receive = (m: unknown) => (host as unknown as { receive(w: unknown, m: unknown): void }).receive({ postMessage: async () => true }, m);
+  const view = new ViewHost(vscode.Uri.file("/ext") as never, host, dash as never, actions as never);
+  view.panes = { open: record("panes.open"), answer: record("panes.answer") } as never;
+  const receive = (m: unknown) => (view as unknown as { receive(w: unknown, m: unknown): void }).receive({ postMessage: async () => true }, m);
   const row = state.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
   receive({ type: "open", chat: { key: row.key, sessionId: "forged", profileDir: "x", name: "x" } });
   assert.equal(calls[0].name, "panes.open");

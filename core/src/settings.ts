@@ -1,170 +1,180 @@
 // The extension's settings (talpyDen.*), read fresh on every use so a
-// change applies at the next poll.
+// change applies at the next poll. Each window's own: settingsOf(host) reads
+// them through that window's host (a core process serves several windows).
 
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
 import type { ReopenIn, SshUsage, ViewSettings } from "./shared/types";
 
-// Whoever hosts the core (VS Code's activate, a test's setup) says where the settings are read from
-let host: HostServices | undefined;
-export function useSettingsHost(h: HostServices): void {
-  host = h;
-}
-
-// (no host yet is a bug, not a reason to answer with the defaults)
-function hostSettings(): HostSettings {
-  if (!host) throw new Error("no settings host: call useSettingsHost first");
-  return host.settings;
-}
-
-// A whole number in [min, max]: the scripts take counts like --recent 2.5 as an error
-function num(key: string, fallback: number, min: number, max: number): number {
-  const v = hostSettings().get<number>(key, fallback);
-  return Math.round(Math.min(max, Math.max(min, typeof v === "number" && isFinite(v) ? v : fallback)));
-}
-
 export function expandHome(p: string): string {
   return p === "~" ? os.homedir() : p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p;
 }
 
-export const settings = {
-  pollInterval: () => num("pollInterval", 2000, 1000, 60000),
-  idlePollInterval: () => num("idlePollInterval", 20000, 1000, 300000),
-  remotePollSeconds: () => num("remotePollSeconds", 30, 10, 600),
-  showContainers: () => hostSettings().get<boolean>("showContainers", true) !== false,
-  containerDays: () => num("containerDays", 30, 0, 365),
-  sshHosts: () => [...new Set((hostSettings().get<string[]>("sshHosts", []) ?? []).map((h) => String(h).trim()).filter(Boolean))], // (a host twice would be two rows)
-  includeCurrentRemote: () => hostSettings().get<boolean>("includeCurrentRemote", true),
-  clickOpensPane: () => hostSettings().get<boolean>("clickOpensPane", true) !== false,
-  // Where Talpy Chat shows: its view in the secondary side bar (one chat at a time; the default), or an editor tab for each chat
-  chatPlace: (): "tab" | "sideBar" => (hostSettings().get<string>("chatPlace", "sideBar") === "tab" ? "tab" : "sideBar"),
-  openIn: () => (hostSettings().get<string>("openIn", "vscode") === "system" ? "system" : "vscode"),
-  reopenIn: (): ReopenIn => {
-    const v = hostSettings().get<string>("reopenIn", "terminal");
-    return v === "claudeCode" || v === "talpyChat" ? v : "terminal";
-  },
-  sshUsage: (): SshUsage => {
-    const v = hostSettings().get<string>("sshUsage", "once");
-    return v === "all" || v === "none" ? v : "once";
-  },
-  recapCurrency: () => {
-    const v = hostSettings().get<string>("recapCurrency", "USD");
-    return typeof v === "string" && /^[A-Z]{3}$/.test(v) ? v : "USD";
-  },
-  recapRules: () => hostSettings().get<boolean>("recapRules", true) !== false,
-  recapHistory: () => hostSettings().get<boolean>("recapHistory", true) !== false,
-  // Old chats: Claude Code's own cleanup ("claude") or Talpy Den's ("talpyDen"), at oldChatsDays (cleanup.py)
-  oldChats: (): "claude" | "talpyDen" => (hostSettings().get<string>("oldChats", "claude") === "talpyDen" ? "talpyDen" : "claude"),
-  oldChatsDays: () => Math.round(num("oldChatsDays", 30, 1, 3649)),
-  notifyWaiting: () => hostSettings().get<boolean>("notifyWaiting", true),
-  notifyDone: () => hostSettings().get<boolean>("notifyDone", true),
-  notifyDoneMinSeconds: () => num("notifyDoneMinSeconds", 30, 0, 3600),
-  notifySound: () => hostSettings().get<boolean>("notifySound", true),
-  soundVolume: () => num("soundVolume", 70, 0, 100),
-  soundWaiting: () => hostSettings().get<string>("soundWaiting", "message-new-instant"),
-  soundDone: () => hostSettings().get<string>("soundDone", "outcome-success,complete"),
-  soundFailed: () => hostSettings().get<string>("soundFailed", "dialog-error"),
-  showUsageInStatusBar: () => hostSettings().get<boolean>("showUsageInStatusBar", true),
-  recentChats: () => num("recentChats", 5, 0, 20),
-  keepDoneHours: () => num("keepDoneHours", 24, 0, 168),
-  showTokens: () => hostSettings().get<boolean>("showTokens", true),
-  awayDigest: () => hostSettings().get<boolean>("awayDigest", true),
-  awayMinutes: () => num("awayMinutes", 5, 1, 240),
-  python: () => expandHome(hostSettings().get<string>("pythonPath", "python3")?.trim() || "python3"),
-  usageCap: () => num("usageCap", 0, 0, 100),
-  usageRefreshMinutes: () => num("usageRefreshMinutes", 5, 0, 60),
-  newChatModel: () => (hostSettings().get<string>("newChatModel", "opus") ?? "").trim(),
-  newChatEffort: () => (hostSettings().get<string>("newChatEffort", "xhigh") ?? "").trim(),
-  newChatMode: () => (hostSettings().get<string>("newChatMode", "") ?? "").trim(),
-};
-
-// The conversation's font (talpyDen.chatFont), as a CSS font-family: the terminal's, as Claude's terminal
-// shows a chat (terminal.integrated.fontFamily, which falls back to the editor's), the editor's, or "" (the
-// host's own); Talpy Chat's and the doc tab's
-export function chatFont(): string {
-  const which = hostSettings().get<string>("chatFont", "terminal");
-  if (which === "ui") return "";
-  const editor = hostSettings().other<string>("editor", "fontFamily", "") || "var(--vscode-editor-font-family, monospace)";
-  const terminal = which === "editor" ? "" : hostSettings().other<string>("terminal.integrated", "fontFamily", "") || "";
-  return terminal || editor;
-}
-// (the other settings it reads: a change to one is a new font, as a change to talpyDen.chatFont is)
+// (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is)
 export const CHAT_FONT_KEYS = ["terminal.integrated.fontFamily", "editor.fontFamily"] as const;
 
-// claude's options for the model, effort and permission mode new chats start with (New Chat… picks them)
-export function chatOptionArgs(): string[] {
-  const model = settings.newChatModel();
-  const effort = settings.newChatEffort();
-  const mode = settings.newChatMode();
-  return [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(mode ? ["--permission-mode", mode] : [])];
+export class Settings {
+  constructor(private readonly host: HostServices) {}
+
+  // (the host's settings at each read: nothing is kept)
+  private get values(): HostSettings {
+    return this.host.settings;
+  }
+
+  // A whole number in [min, max]: the scripts take counts like --recent 2.5 as an error
+  private num(key: string, fallback: number, min: number, max: number): number {
+    const v = this.values.get<number>(key, fallback);
+    return Math.round(Math.min(max, Math.max(min, typeof v === "number" && isFinite(v) ? v : fallback)));
+  }
+
+  pollInterval(): number { return this.num("pollInterval", 2000, 1000, 60000); }
+  idlePollInterval(): number { return this.num("idlePollInterval", 20000, 1000, 300000); }
+  remotePollSeconds(): number { return this.num("remotePollSeconds", 30, 10, 600); }
+  showContainers(): boolean { return this.values.get<boolean>("showContainers", true) !== false; }
+  containerDays(): number { return this.num("containerDays", 30, 0, 365); }
+  // (a host twice would be two rows)
+  sshHosts(): string[] {
+    return [...new Set((this.values.get<string[]>("sshHosts", []) ?? []).map((h) => String(h).trim()).filter(Boolean))];
+  }
+  includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
+  clickOpensPane(): boolean { return this.values.get<boolean>("clickOpensPane", true) !== false; }
+  // Where Talpy Chat shows: its view in the secondary side bar (one chat at a time; the default), or an editor tab for each chat
+  chatPlace(): "tab" | "sideBar" { return this.values.get<string>("chatPlace", "sideBar") === "tab" ? "tab" : "sideBar"; }
+  openIn(): "system" | "vscode" { return this.values.get<string>("openIn", "vscode") === "system" ? "system" : "vscode"; }
+  reopenIn(): ReopenIn {
+    const v = this.values.get<string>("reopenIn", "terminal");
+    return v === "claudeCode" || v === "talpyChat" ? v : "terminal";
+  }
+  sshUsage(): SshUsage {
+    const v = this.values.get<string>("sshUsage", "once");
+    return v === "all" || v === "none" ? v : "once";
+  }
+  recapCurrency(): string {
+    const v = this.values.get<string>("recapCurrency", "USD");
+    return typeof v === "string" && /^[A-Z]{3}$/.test(v) ? v : "USD";
+  }
+  recapRules(): boolean { return this.values.get<boolean>("recapRules", true) !== false; }
+  recapHistory(): boolean { return this.values.get<boolean>("recapHistory", true) !== false; }
+  // Old chats: Claude Code's own cleanup ("claude") or Talpy Den's ("talpyDen"), at oldChatsDays (cleanup.py)
+  oldChats(): "claude" | "talpyDen" { return this.values.get<string>("oldChats", "claude") === "talpyDen" ? "talpyDen" : "claude"; }
+  oldChatsDays(): number { return Math.round(this.num("oldChatsDays", 30, 1, 3649)); }
+  notifyWaiting(): boolean { return this.values.get<boolean>("notifyWaiting", true); }
+  notifyDone(): boolean { return this.values.get<boolean>("notifyDone", true); }
+  notifyDoneMinSeconds(): number { return this.num("notifyDoneMinSeconds", 30, 0, 3600); }
+  notifySound(): boolean { return this.values.get<boolean>("notifySound", true); }
+  soundVolume(): number { return this.num("soundVolume", 70, 0, 100); }
+  soundWaiting(): string { return this.values.get<string>("soundWaiting", "message-new-instant"); }
+  soundDone(): string { return this.values.get<string>("soundDone", "outcome-success,complete"); }
+  soundFailed(): string { return this.values.get<string>("soundFailed", "dialog-error"); }
+  showUsageInStatusBar(): boolean { return this.values.get<boolean>("showUsageInStatusBar", true); }
+  recentChats(): number { return this.num("recentChats", 5, 0, 20); }
+  keepDoneHours(): number { return this.num("keepDoneHours", 24, 0, 168); }
+  showTokens(): boolean { return this.values.get<boolean>("showTokens", true); }
+  awayDigest(): boolean { return this.values.get<boolean>("awayDigest", true); }
+  awayMinutes(): number { return this.num("awayMinutes", 5, 1, 240); }
+  python(): string { return expandHome(this.values.get<string>("pythonPath", "python3")?.trim() || "python3"); }
+  usageCap(): number { return this.num("usageCap", 0, 0, 100); }
+  usageRefreshMinutes(): number { return this.num("usageRefreshMinutes", 5, 0, 60); }
+  newChatModel(): string { return (this.values.get<string>("newChatModel", "opus") ?? "").trim(); }
+  newChatEffort(): string { return (this.values.get<string>("newChatEffort", "xhigh") ?? "").trim(); }
+  newChatMode(): string { return (this.values.get<string>("newChatMode", "") ?? "").trim(); }
+
+  // The conversation's font (talpyDen.chatFont), as a CSS font-family: the terminal's, as Claude's terminal
+  // shows a chat (terminal.integrated.fontFamily, which falls back to the editor's), the editor's, or "" (the
+  // host's own); Talpy Chat's and the doc tab's
+  chatFont(): string {
+    const which = this.values.get<string>("chatFont", "terminal");
+    if (which === "ui") return "";
+    const editor = this.values.other<string>("editor", "fontFamily", "") || "var(--vscode-editor-font-family, monospace)";
+    const terminal = which === "editor" ? "" : this.values.other<string>("terminal.integrated", "fontFamily", "") || "";
+    return terminal || editor;
+  }
+
+  // claude's options for the model, effort and permission mode new chats start with (New Chat… picks them)
+  chatOptionArgs(): string[] {
+    const model = this.newChatModel();
+    const effort = this.newChatEffort();
+    const mode = this.newChatMode();
+    return [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(mode ? ["--permission-mode", mode] : [])];
+  }
+
+  // (application settings: only your user settings hold them, never a
+  // workspace's or a remote's, which could start chats with prompts off)
+  async setChatOptions(model: string, effort: string, mode: string): Promise<void> {
+    await this.values.update("newChatModel", model, "global");
+    await this.values.update("newChatEffort", effort, "global");
+    await this.values.update("newChatMode", mode, "global");
+  }
+
+  // Where a setting's value comes from: its folder's, its workspace's, else the user's
+  private whereSet(key: string): SettingScope {
+    const set = this.values.inspect(key);
+    return set?.workspaceFolder !== undefined ? "workspaceFolder" : set?.workspace !== undefined ? "workspace" : "global";
+  }
+
+  viewSettings(): ViewSettings {
+    return {
+      showPet: this.values.get<boolean>("showPet", true),
+      playful: this.values.get<boolean>("playfulTalpy", true) !== false,
+      chatPets: this.num("chatPets", 5, 0, 8),
+      showTokens: this.showTokens(),
+      recentChats: this.recentChats(),
+      reopenIn: this.reopenIn(),
+      recapCurrency: this.recapCurrency(),
+      recapRules: this.recapRules(),
+      clickOpensPane: this.clickOpensPane(),
+      showContainers: this.showContainers(),
+    };
+  }
+
+  // Config dirs beyond ~/.claude and ~/.claude-* (which the backend finds by
+  // itself): the one Claude Code itself would use here ($CLAUDE_CONFIG_DIR, in
+  // the window's environment), and any the user added.
+  extraConfigDirs(): string[] {
+    const dirs = (this.values.get<string[]>("extraConfigDirs", []) ?? []).map((d) => expandHome(String(d).trim())).filter(Boolean);
+    const own = this.host.environment.variables.CLAUDE_CONFIG_DIR;
+    if (own) dirs.unshift(expandHome(own));
+    return [...new Set(dirs)];
+  }
+
+  configDirArgs(): string[] {
+    return this.extraConfigDirs().flatMap((d) => ["--config-dir", d]);
+  }
+
+  // Arguments of every status run, here and on hosts: a page more recent chats
+  // than show (so the next page is there at once), and of the plans only the
+  // starred ones, of the memories only the accounts' CLAUDE.md (the rest is in
+  // the Projects tab)
+  statusArgs(): string[] {
+    const recent = this.recentChats();
+    const args = ["--done-hours", String(this.keepDoneHours()), "--recent", String(recent > 0 ? 2 * recent : 0), "--plans", "0", "--memories", "0"];
+    if (!this.showTokens()) args.push("--no-tokens");
+    // (an account's plan usage this old is fetched while one of its chats works)
+    args.push("--usage-refresh", String(this.usageRefreshMinutes()));
+    return args;
+  }
+
+  // (an "application" setting: only your user settings hold it)
+  async setSshHosts(hosts: string[]): Promise<void> {
+    await this.values.update("sshHosts", hosts, "global");
+  }
+
+  // Written where it's set: a workspace's own value would win over the user's
+  async setReopenIn(where: ReopenIn): Promise<void> {
+    await this.values.update("reopenIn", where, this.whereSet("reopenIn"));
+  }
 }
 
-// (application settings: only your user settings hold them, never a
-// workspace's or a remote's, which could start chats with prompts off)
-export async function setChatOptions(model: string, effort: string, mode: string): Promise<void> {
-  await hostSettings().update("newChatModel", model, "global");
-  await hostSettings().update("newChatEffort", effort, "global");
-  await hostSettings().update("newChatMode", mode, "global");
+// One Settings for each host (whoever hosts the core: VS Code's activate, a test's setup)
+const ofHost = new WeakMap<HostServices, Settings>();
+export function settingsOf(host: HostServices): Settings {
+  let s = ofHost.get(host);
+  if (!s) ofHost.set(host, (s = new Settings(host)));
+  return s;
 }
 
-// Where a setting's value comes from: its folder's, its workspace's, else the user's
-function whereSet(key: string): SettingScope {
-  const set = hostSettings().inspect(key);
-  return set?.workspaceFolder !== undefined ? "workspaceFolder" : set?.workspace !== undefined ? "workspace" : "global";
-}
-
-export function viewSettings(): ViewSettings {
-  return {
-    showPet: hostSettings().get<boolean>("showPet", true),
-    playful: hostSettings().get<boolean>("playfulTalpy", true) !== false,
-    chatPets: num("chatPets", 5, 0, 8),
-    showTokens: settings.showTokens(),
-    recentChats: settings.recentChats(),
-    reopenIn: settings.reopenIn(),
-    recapCurrency: settings.recapCurrency(),
-    recapRules: settings.recapRules(),
-    clickOpensPane: settings.clickOpensPane(),
-    showContainers: settings.showContainers(),
-  };
-}
-
-// Config dirs beyond ~/.claude and ~/.claude-* (which the backend finds by
-// itself): the one Claude Code itself would use here ($CLAUDE_CONFIG_DIR), and
-// any the user added.
-export function extraConfigDirs(env: NodeJS.ProcessEnv = process.env): string[] {
-  const dirs = (hostSettings().get<string[]>("extraConfigDirs", []) ?? []).map((d) => expandHome(String(d).trim())).filter(Boolean);
-  if (env.CLAUDE_CONFIG_DIR) dirs.unshift(expandHome(env.CLAUDE_CONFIG_DIR));
-  return [...new Set(dirs)];
-}
-
-export function configDirArgs(): string[] {
-  return extraConfigDirs().flatMap((d) => ["--config-dir", d]);
-}
-
-// Arguments of every status run, here and on hosts: a page more recent chats
-// than show (so the next page is there at once), and of the plans only the
-// starred ones, of the memories only the accounts' CLAUDE.md (the rest is in
-// the Projects tab)
-export function statusArgs(): string[] {
-  const recent = settings.recentChats();
-  const args = ["--done-hours", String(settings.keepDoneHours()), "--recent", String(recent > 0 ? 2 * recent : 0), "--plans", "0", "--memories", "0"];
-  if (!settings.showTokens()) args.push("--no-tokens");
-  // (an account's plan usage this old is fetched while one of its chats works)
-  args.push("--usage-refresh", String(settings.usageRefreshMinutes()));
-  return args;
-}
-
-// (an "application" setting: only your user settings hold it)
-export async function setSshHosts(hosts: string[]): Promise<void> {
-  await hostSettings().update("sshHosts", hosts, "global");
-}
-
-// Written where it's set: a workspace's own value would win over the user's
-export async function setReopenIn(where: ReopenIn): Promise<void> {
-  await hostSettings().update("reopenIn", where, whereSet("reopenIn"));
-}
-
-export function cacheDir(): string {
-  return path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "talpy-den");
+// Talpy Den's cache folder, as the window's environment (HostServices.environment.variables) places it
+export function cacheDir(env: NodeJS.ProcessEnv): string {
+  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "talpy-den");
 }

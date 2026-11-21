@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import * as vscode from "vscode";
-import "./useHost";
+import { host } from "./useHost";
 import { AGENT_ID, agentRunArgs, agentRunsRoot, isAgentRunFile } from "../../core/src/agentRun";
 import { Backend } from "../../core/src/agents/claudeCode/backend";
 import { cacheDir } from "../../core/src/settings";
@@ -20,7 +20,7 @@ import type { Agent } from "../../core/src/shared/types";
 import { VsCodeEditor } from "../src/vscodeEditor";
 
 // A run the backend saved, opened as the actions open one (this computer's file, in the doc tab)
-const openRun = (file: string) => new VsCodeEditor().showDoc(file);
+const openRun = (file: string) => new VsCodeEditor(host).showDoc(file);
 
 test("the run is saved by jump.py here and by remote.py for an SSH host", () => {
   const chat = { sessionId: "s1", chatId: "c1", profileDir: ".claude-work" };
@@ -156,7 +156,7 @@ test("the vendored backend saves a subagent's run where it's opened from", async
     const [script, args] = agentRunArgs({ sessionId: chat, chatId: chat, profileDir: "" }, "a1");
     const answer = await backend.action(script, args);
     assert.equal(answer.ok, true, answer.message);
-    assert.ok(isAgentRunFile(answer.file, agentRunsRoot(cacheDir())), answer.file);
+    assert.ok(isAgentRunFile(answer.file, agentRunsRoot(cacheDir(process.env))), answer.file);
     const md = fs.readFileSync(answer.file!, "utf8");
     assert.match(md, /^# Find the parser\n/);
     assert.match(md, /## Task\n\nFind where dates are parsed\./);
