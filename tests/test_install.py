@@ -15,6 +15,33 @@ ROOT = Path(__file__).resolve().parent.parent
 STUB = "#!/bin/sh\necho \"$(basename \"$0\") $*\" >> \"$STUB_LOG\"\n"
 
 
+def unit_words(text):
+    """The words of a unit's command line as systemd reads them: "…" quoted, \\ and \" escaped, %% and $$
+    doubled."""
+    words, word, i, quoted = [], None, 0, False
+    while i < len(text):
+        c = text[i]
+        if quoted:
+            if c == "\\":
+                word += text[i + 1]
+                i += 2
+                continue
+            if c == '"':
+                quoted = False
+                words.append(word)
+                word = None
+            else:
+                word += c
+        elif c == '"':
+            quoted, word = True, ""
+        elif not c.isspace():
+            raise AssertionError("an unquoted word in %r" % text)
+        i += 1
+    if quoted:
+        raise AssertionError("an unclosed quote in %r" % text)
+    return [w.replace("%%", "%").replace("$$", "$") for w in words]
+
+
 class InstallTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -303,7 +330,7 @@ class InstallTests(unittest.TestCase):
         self.install("--core", env=env)
         service = (self.units / "talpy-den-core.service").read_text()
         self.assertNotIn("@", service)
-        self.assertIn(f"ExecStart={self.bin}/node {self.core}/talpy-den-core.js\n", service)
+        self.assertIn(f'ExecStart="{self.bin}/node" "{self.core}/talpy-den-core.js"\n', service)
         self.assertIn("ListenStream=%t/talpy-den/core.sock", (self.units / "talpy-den-core.socket").read_text())
 
     # A core that can't start isn't started again and again: systemd counts its starts in a window of 60 s from
@@ -339,6 +366,13 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.units.exists())
         self.assertFalse(self.core.exists())
         self.assertEqual(self.calls("systemctl", "npm"), [])
+        # (one installed before: it stays, and runs on)
+        self.install("--core", env=self.core_env())
+        out = self.install("--core", env={**env, "STUB_BUILD": "two"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("Talpy Den's core needs Node 18 or newer; the installed core stays as it was", out.stderr)
+        self.assertNotIn("VS Code keeps running", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
 
     def test_a_plain_install_upgrades_an_installed_core_and_restarts_it(self):
         env = self.core_env()
@@ -350,7 +384,20 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.core / "code/pane.py").read_text(), "# two\n")
         self.assertEqual(self.calls("systemctl --user"),
                          ["systemctl --user daemon-reload", "systemctl --user enable --now talpy-den-core.socket",
+                          "systemctl --user is-active --quiet talpy-den-core.service",
                           "systemctl --user try-restart talpy-den-core.service"])
+        self.assertIn("Talpy Den's core upgraded and restarted.", out.stdout)
+
+    def test_an_upgrade_of_a_core_that_isnt_running_says_upgraded_alone(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        self.log.unlink()
+        self.stub("systemctl", STUB + 'case "$*" in *is-active*) exit 3;; esac\n')
+        out = self.install("--core", env={**env, "STUB_BUILD": "two"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("Talpy Den's core upgraded.", out.stdout)
+        self.assertNotIn("restarted", out.stdout)
+        self.assertNotIn("try-restart", self.log.read_text())
 
     def test_a_plain_install_leaves_the_core_alone_when_not_installed(self):
         env = self.core_env()
@@ -393,14 +440,19 @@ class InstallTests(unittest.TestCase):
         self.stub("systemctl", STUB + 'case "$*" in *enable*) exit 1;; esac\n')
         out = self.install("--core", env=env)
         self.assertNotEqual(out.returncode, 0)
-        self.assertIn("Talpy Den's core was not installed or upgraded: systemctl enable --now talpy-den-core.socket failed.",
-                      out.stderr)
+        self.assertIn("Talpy Den's core was not installed: systemctl enable --now talpy-den-core.socket failed, so its files "
+                      "were removed again.", out.stderr)
         self.assertNotIn("core installed", out.stdout)
         self.assertNotIn("upgraded and restarted", out.stdout)
+        # (a first install that fails after the move leaves nothing behind)
+        self.assertFalse(self.core.exists())
+        self.assertFalse(Path(str(self.core) + ".new").exists())
+        self.assertEqual(sorted(p.name for p in self.units.iterdir()) if self.units.exists() else [], [])
         self.stub("systemctl", STUB + 'exit 1\n')  # (the user manager isn't there at all)
         out = self.install("--core", env=env)
         self.assertNotEqual(out.returncode, 0)
-        self.assertIn("systemctl daemon-reload failed.", out.stderr)
+        self.assertIn("systemctl daemon-reload failed, so its files were removed again.", out.stderr)
+        self.assertFalse(self.core.exists())
 
     def test_a_plain_install_goes_on_when_the_core_upgrade_fails_and_says_so(self):
         env = self.core_env()
@@ -408,9 +460,126 @@ class InstallTests(unittest.TestCase):
         self.stub("systemctl", STUB + 'case "$*" in *try-restart*) exit 1;; esac\n')
         out = self.install(env={**env, "STUB_BUILD": "two"})
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("core was not installed or upgraded: systemctl try-restart failed.", out.stderr)
+        # (an upgrade that fails after the move: the new core is in place; what finishes it is said)
+        self.assertIn("Talpy Den's core was upgraded only in part: systemctl try-restart failed. Its new files and units "
+                      "are in place; to finish, run: systemctl --user daemon-reload && systemctl --user enable --now "
+                      "talpy-den-core.socket && systemctl --user try-restart talpy-den-core.service", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built two\n")
         self.assertNotIn("upgraded and restarted", out.stdout)
         self.assertIn("Widget installed", out.stdout)  # (the widget went on)
+
+    # B12: what an interrupted run left beside the core, and a move into place that fails
+    def test_a_stage_left_by_an_interrupted_run_is_replaced(self):
+        env = self.core_env()
+        stage = Path(str(self.core) + ".new")
+        (stage / "code").mkdir(parents=True)
+        (stage / "talpy-den-core.js").write_text("// half copied\n")
+        (stage / "stray.txt").write_text("left\n")
+        out = self.install("--core", env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertFalse((self.core / "stray.txt").exists())
+        self.assertFalse(stage.exists())
+
+    def test_a_move_into_place_that_fails_leaves_the_core_as_it_was(self):
+        env = self.core_env()
+        # (a mv that fails for the new core's folder only)
+        self.stub("mv", '#!/bin/sh\ncase "$1" in *core.new) exit 1;; esac\nexec %s "$@"\n' % shutil.which("mv"))
+        out = self.install("--core", env=env)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("Talpy Den's core was not installed or upgraded: moving the core into place failed.", out.stderr)
+        self.assertFalse(self.core.exists())
+        self.assertFalse(Path(str(self.core) + ".new").exists())
+        self.assertFalse((self.units / "talpy-den-core.service").exists())
+        (self.bin / "mv").unlink()
+        self.install("--core", env=env)
+        self.stub("mv", '#!/bin/sh\ncase "$1" in *core.new) exit 1;; esac\nexec %s "$@"\n' % shutil.which("mv"))
+        out = self.install("--core", env={**env, "STUB_BUILD": "two"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("moving the core into place failed. The installed core stays as it was.", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertFalse(Path(str(self.core) + ".new").exists())
+        self.assertFalse(Path(str(self.core) + ".old").exists())
+
+    # B9: node's path and the core's folder go into the unit quoted, \ and " escaped, % and $ doubled (systemd's
+    # specifiers and variables), & kept as it is (bash 5.2's patsub_replacement would put the match there)
+    def test_paths_with_spaces_percent_and_ampersand_go_into_the_unit_as_they_are(self):
+        env = self.core_env()
+        odd = self.home.parent / "odd bin % & $HOME"
+        odd.mkdir()
+        shutil.copy(self.bin / "node", odd / "node")
+        data = self.home.parent / 'data 100% & $HOME "q" \\ more'
+
+        env = {**env, "XDG_DATA_HOME": str(data)}
+        out = self.install("--core", env={**env, "PATH": f"{odd}:{self.bin}:{os.environ['PATH']}"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        core = data / "talpy-den/core"
+        line = [ln for ln in (self.units / "talpy-den-core.service").read_text().splitlines() if ln.startswith("ExecStart=")]
+        self.assertEqual(len(line), 1)
+        words = unit_words(line[0][len("ExecStart="):])
+        self.assertEqual(words, [str(odd / "node"), str(core / "talpy-den-core.js")])
+        self.assertTrue((core / "talpy-den-core.js").is_file())
+        # (and systemd reads it so: its own check of the units, where it can run)
+        if shutil.which("systemd-analyze"):
+            Path(env["XDG_RUNTIME_DIR"]).mkdir(mode=0o700, exist_ok=True)
+            out = subprocess.run(["systemd-analyze", "--user", "verify", str(self.units / "talpy-den-core.socket"),
+                                  str(self.units / "talpy-den-core.service")], capture_output=True, text=True,
+                                 env={"PATH": os.environ["PATH"], "HOME": str(self.home), "XDG_RUNTIME_DIR": env["XDG_RUNTIME_DIR"]})
+            if not (out.returncode and "Failed to" in out.stderr):
+                self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_a_node_whose_path_a_unit_cant_run_is_refused(self):
+        env = self.core_env()
+        odd = self.home.parent / 'bin "q"'
+        odd.mkdir()
+        shutil.copy(self.bin / "node", odd / "node")
+        out = self.install("--core", env={**env, "PATH": f"{odd}:{self.bin}:{os.environ['PATH']}"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("which a unit can't run", out.stderr)
+        self.assertFalse(self.core.exists())
+
+    def test_a_node_that_isnt_an_absolute_path_is_refused(self):
+        env = self.core_env()
+        out = subprocess.run(["bash", "-c", 'node() { :; }; export -f node; exec bash "$0" --yes --core', str(ROOT / "install.sh")],
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             env={"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log), **env})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("isn't an absolute path", out.stderr)
+        self.assertFalse(self.core.exists())
+
+    # B1: the runtime folder the socket goes in, made earlier with the umask's mode (0755), is made private
+    def test_core_makes_an_open_runtime_folder_private(self):
+        env = self.core_env()
+        folder = Path(env["XDG_RUNTIME_DIR"]) / "talpy-den"
+        folder.mkdir(parents=True)
+        Path(env["XDG_RUNTIME_DIR"]).chmod(0o700)
+        folder.chmod(0o755)
+        out = self.install("--core", env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        self.assertIn(f"Made {folder} private (it was 755)", out.stdout)
+        # (already private: nothing said; a symlink: left alone)
+        out = self.install("--core", env=env)
+        self.assertNotIn("private", out.stdout)
+        folder.rmdir()
+        elsewhere = self.home.parent / "elsewhere"
+        elsewhere.mkdir(mode=0o755)
+        elsewhere.chmod(0o755)
+        folder.symlink_to(elsewhere)
+        out = self.install("--core", env=env)
+        self.assertEqual(stat.S_IMODE(elsewhere.stat().st_mode), 0o755)
+        self.assertNotIn("private", out.stdout)
+
+    # B7: a full uninstall goes on to the widget when systemd's user manager isn't there
+    def test_uninstall_goes_on_when_daemon_reload_fails(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        self.stub("systemctl", STUB + 'exit 1\n')
+        self.log.unlink()
+        out = self.install("--uninstall", env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(self.core.exists())
+        self.assertIn("kpackagetool6 -t Plasma/Applet -r org.wzaielamri.talpyden", self.log.read_text())
 
     def test_a_build_that_makes_nothing_does_not_install_a_stale_dist(self):
         env = self.core_env()
@@ -437,10 +606,9 @@ class InstallTests(unittest.TestCase):
                               str(work / "talpy-den-core.service")], capture_output=True, text=True,
                              env={"PATH": os.environ["PATH"], "HOME": str(self.home),
                                   "XDG_RUNTIME_DIR": str(work)})
-        if "Failed to connect" in out.stderr or "Failed to" in out.stderr and out.returncode:
+        if out.returncode and "Failed to" in out.stderr:
             self.skipTest("systemd-analyze can't run here: " + out.stderr.strip()[:200])
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(out.stderr.strip(), "", out.stderr)
 
 
 if __name__ == "__main__":

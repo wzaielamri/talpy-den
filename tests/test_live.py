@@ -421,6 +421,16 @@ class OpenRequestTests(WaitTests):
         self.assertEqual(folder, self.home / "run/talpy-den/opens")
         self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
 
+    def test_open_dir_makes_its_folders_private_whatever_the_umask(self):
+        # (talpy-den in the runtime folder holds the core's socket too, which it refuses in a folder others can open)
+        old = os.umask(0o022)
+        try:
+            folder = self.folder()
+        finally:
+            os.umask(old)
+        for f in (folder, folder.parent):
+            self.assertEqual(oct(f.stat().st_mode & 0o777), "0o700", f)
+
     def test_open_dir_refuses_a_folder_others_may_use_or_none(self):
         folder = self.folder()
         folder.chmod(0o777)

@@ -55,18 +55,57 @@ core_units=(talpy-den-core.socket talpy-den-core.service)
 
 core_installed() { [ -f "$unit_dir/talpy-den-core.service" ]; }
 
+# A value as a word of a unit's command line, inside "…": % doubled (systemd's specifiers); in an argument, \
+# and " escaped and $ doubled too (its variables). The executable's path takes no escapes and no variables:
+# install_core refuses one with \, " or ' in it. (The patterns are quoted: bash 5.2's patsub_replacement would put
+# the match where a replacement has &.)
+unit_word() {  # $1: the value; $2: "exec" for the executable's path
+  local v="$1"
+  if [ "${2:-}" != exec ]; then
+    v="${v//"\\"/"\\\\"}"
+    v="${v//"\""/"\\\""}"
+    v="${v//"\$"/"\$\$"}"
+  fi
+  v="${v//"%"/"%%"}"
+  printf '%s' "$v"
+}
+
+# The socket's folder, made earlier with the umask's mode (0755: by Talpy Den's Python before this version, or
+# by hand): made private, when it's the user's own and not a symlink, since the core refuses to start in a folder
+# others can open (systemd's DirectoryMode=0700 applies only to a folder it makes)
+private_runtime_folder() {
+  local dir mode
+  [ -n "${XDG_RUNTIME_DIR:-}" ] || return 0
+  dir="$XDG_RUNTIME_DIR/talpy-den"
+  [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] || return 0
+  mode="$(stat -c %a "$dir" 2>/dev/null)" || return 0
+  [ "$mode" = 700 ] && return 0
+  chmod 700 "$dir" && echo "Made $dir private (it was $mode): the core refuses to start in a folder others can open."
+}
+
 # Installs or upgrades it; returns 1 when it can't, saying which step failed in
 # one line. (Every step is checked by hand: set -e is off in a function that
-# is called as "install_core || ...".)
+# is called as "install_core || ...".) Until the new core is moved into place a
+# failure leaves the installed one as it was; after that, a first install is
+# undone, and an upgrade says what's left and what finishes it.
 install_core() {
-  local node major was_installed=0 unit text stage="$core_dir.new"
+  local node major was_installed=0 unit text stage="$core_dir.new" old="$core_dir.old"
   core_installed && was_installed=1
   node="$(command -v node || true)"
+  case "$node" in
+    *[\\\"\']*) core_failed "finding node (its path has a \\, \" or ', which a unit can't run)" "$was_installed"; return 1 ;;
+    ''|/*) ;;
+    *) core_failed "finding node (\"$node\" isn't an absolute path)" "$was_installed"; return 1 ;;
+  esac
   major=""
   [ -n "$node" ] && major="$("$node" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
   case "$major" in ''|*[!0-9]*) major=0 ;; esac
   if [ "$major" -lt 18 ]; then
-    echo "Talpy Den's core needs Node 18 or newer; VS Code keeps running the core itself" >&2
+    if [ "$was_installed" = 1 ]; then
+      echo "Talpy Den's core needs Node 18 or newer; the installed core stays as it was" >&2
+    else
+      echo "Talpy Den's core needs Node 18 or newer; VS Code keeps running the core itself" >&2
+    fi
     return 1
   fi
   if [ ! -d "$here/core/node_modules" ]; then
@@ -80,34 +119,69 @@ install_core() {
     core_failed "the build (it made no bundle)" "$was_installed"
     return 1
   fi
-  # Copied beside the installed one and moved over it, so a failed copy leaves it
-  rm -rf "$stage" || { core_failed "copying the core" "$was_installed"; return 1; }
+  # Copied beside the installed one (what an interrupted run left there goes first), then moved over it: the
+  # installed one aside, the new one in its place, the old one removed; a move that fails puts it back
+  rm -rf "$stage" "$old" || { core_failed "copying the core" "$was_installed"; return 1; }
   { mkdir -p "$stage" "$unit_dir" \
       && cp -f "$core_dist/talpy-den-core.js" "$stage/talpy-den-core.js" \
       && cp -R "$core_dist/code" "$stage/code"; } || { rm -rf "$stage"; core_failed "copying the core" "$was_installed"; return 1; }
-  { rm -rf "$core_dir" && mv "$stage" "$core_dir"; } || { core_failed "copying the core" 0; return 1; }
+  if [ -e "$core_dir" ] && ! mv "$core_dir" "$old"; then
+    rm -rf "$stage"
+    core_failed "moving the core into place" "$was_installed"
+    return 1
+  fi
+  if ! mv "$stage" "$core_dir"; then
+    [ -e "$old" ] && mv "$old" "$core_dir"
+    rm -rf "$stage"
+    core_failed "moving the core into place" "$was_installed"
+    return 1
+  fi
+  rm -rf "$old"
   for unit in "${core_units[@]}"; do
-    text="$(cat "$here/core/systemd/$unit")" || { core_failed "writing the units" 0; return 1; }
-    text="${text//@NODE@/$node}"
-    text="${text//@CORE@/$core_dir}"
-    printf '%s\n' "$text" > "$unit_dir/$unit" || { core_failed "writing the units" 0; return 1; }
+    text="$(cat "$here/core/systemd/$unit")" || { core_left "writing the units" "$was_installed"; return 1; }
+    text="${text//@NODE@/"$(unit_word "$node" exec)"}"
+    text="${text//@CORE@/"$(unit_word "$core_dir")"}"
+    printf '%s\n' "$text" > "$unit_dir/$unit" || { core_left "writing the units" "$was_installed"; return 1; }
   done
-  systemctl --user daemon-reload || { core_failed "systemctl daemon-reload" 0; return 1; }
-  systemctl --user enable --now talpy-den-core.socket || { core_failed "systemctl enable --now talpy-den-core.socket" 0; return 1; }
+  private_runtime_folder
+  systemctl --user daemon-reload || { core_left "systemctl daemon-reload" "$was_installed"; return 1; }
+  systemctl --user enable --now talpy-den-core.socket || { core_left "systemctl enable --now talpy-den-core.socket" "$was_installed"; return 1; }
   if [ "$was_installed" = 1 ]; then
-    systemctl --user try-restart talpy-den-core.service || { core_failed "systemctl try-restart" 0; return 1; }  # (connected windows reconnect)
-    echo "Talpy Den's core upgraded and restarted."
+    # (a core that isn't running has nothing to restart: the next window starts the new one)
+    if systemctl --user is-active --quiet talpy-den-core.service; then
+      systemctl --user try-restart talpy-den-core.service || { core_left "systemctl try-restart" 1; return 1; }  # (connected windows reconnect)
+      echo "Talpy Den's core upgraded and restarted."
+    else
+      echo "Talpy Den's core upgraded."
+    fi
   else
     echo "Talpy Den's core installed: it starts when a front end first connects."
   fi
 }
 
-core_failed() {  # $1: the step, $2: 1 when the core installed before is still untouched
+core_failed() {  # $1: the step, $2: 1 when a core was installed before (and is still as it was)
   if [ "$2" = 1 ]; then
     echo "Talpy Den's core was not installed or upgraded: $1 failed. The installed core stays as it was." >&2
   else
     echo "Talpy Den's core was not installed or upgraded: $1 failed." >&2
   fi
+}
+
+# A step after the new core was moved into place failed ($1). A first install ($2: 0) is undone: its files and
+# units removed (and systemd told); an upgrade keeps them, and says what finishes it
+core_left() {
+  if [ "$2" = 1 ]; then
+    echo "Talpy Den's core was upgraded only in part: $1 failed. Its new files and units are in place; to finish, run:" \
+      "systemctl --user daemon-reload && systemctl --user enable --now talpy-den-core.socket" \
+      "&& systemctl --user try-restart talpy-den-core.service (or ./install.sh --core again)" >&2
+    return 0
+  fi
+  local unit
+  systemctl --user disable --now talpy-den-core.socket talpy-den-core.service >/dev/null 2>&1 || true
+  for unit in "${core_units[@]}"; do rm -f "$unit_dir/$unit"; done
+  rm -rf "$core_dir"
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+  echo "Talpy Den's core was not installed: $1 failed, so its files were removed again." >&2
 }
 
 uninstall_core() {
@@ -116,7 +190,7 @@ uninstall_core() {
   local unit
   for unit in "${core_units[@]}"; do rm -f "$unit_dir/$unit"; done
   rm -rf "$core_dir"
-  systemctl --user daemon-reload
+  systemctl --user daemon-reload || true  # (no user manager: the files are gone all the same, and the rest goes on)
   echo "Talpy Den's core removed."
 }
 

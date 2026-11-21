@@ -128,6 +128,22 @@ def job_id_ok(job_id):
             and ".." not in job_id and not job_id.startswith("-"))
 
 
+def _make_private(folder):
+    """folder made, and each folder on the way to it that isn't there yet, 0700 whatever the umask (os.makedirs'
+    mode is the last one's only): talpy-den in the runtime folder holds the core's socket too, which the core
+    refuses in a folder others can open."""
+    missing = []
+    at = folder
+    while not os.path.lexists(at) and os.path.dirname(at) != at:
+        missing.append(at)
+        at = os.path.dirname(at)
+    for path in reversed(missing):
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+
+
 def _private_dir(path):
     st = os.lstat(path)
     return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077
@@ -141,7 +157,7 @@ def open_dir():
         return None
     folder = os.path.join(runtime, "talpy-den", OPENS)
     try:
-        os.makedirs(folder, mode=0o700, exist_ok=True)
+        _make_private(folder)
         if not (_private_dir(runtime) and _private_dir(os.path.dirname(folder)) and _private_dir(folder)):
             return None
         names = os.listdir(folder)

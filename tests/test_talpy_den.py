@@ -2089,6 +2089,28 @@ class StatusCheckCostTests(unittest.TestCase):
             self.assertEqual(len(calls), looked + 1)
 
 
+class PrivateDirTests(unittest.TestCase):
+    """private_dir: a folder only you can use, and each folder it's in that it had to make too, whatever the
+    umask ($XDG_RUNTIME_DIR/talpy-den holds the core's socket, which it refuses in a folder others can open)."""
+
+    def test_made_private_with_the_folders_it_needed_whatever_the_umask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            os.chmod(tmp, 0o755)
+            old = os.umask(0o022)
+            try:
+                td.private_dir(base / "run" / "talpy-den")
+            finally:
+                os.umask(old)
+            for f in (base / "run", base / "run" / "talpy-den"):
+                self.assertEqual(oct(f.stat().st_mode & 0o777), "0o700", f)
+            self.assertEqual(oct(base.stat().st_mode & 0o777), "0o755", "a folder there already is left as it was")
+            # (one there already open to others: made private)
+            os.chmod(str(base / "run" / "talpy-den"), 0o755)
+            td.private_dir(base / "run" / "talpy-den")
+            self.assertEqual(oct((base / "run" / "talpy-den").stat().st_mode & 0o777), "0o700")
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -11,7 +11,8 @@ StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
-ExecStart=@NODE@ @CORE@/talpy-den-core.js
+# (both words quoted: install.sh escapes what it fills in, so a path with spaces, % or $ reads as it is)
+ExecStart="@NODE@" "@CORE@/talpy-den-core.js"
 UMask=0077
 # A crash (exit 1) is started again 1 s on, well within the 3 s a window waits for the core as it reconnects; a
 # refusal to start (exit 78: no XDG_RUNTIME_DIR, a folder that isn't private, not systemd's socket) never is

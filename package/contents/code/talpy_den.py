@@ -127,10 +127,22 @@ def short_id(value):
 
 
 def private_dir(path):
-    """Create the cache dir readable only by the user: it holds project paths."""
-    path.mkdir(parents=True, exist_ok=True)
+    """Create the folder readable only by the user (a cache: it holds project paths; $XDG_RUNTIME_DIR/talpy-den:
+    the core's socket goes there, and the core refuses a folder others can open). Each folder made on the way is
+    0700 too, whatever the umask; one there already is left as it is, path itself made private."""
+    path = Path(path)
+    missing = []
+    at = path
+    while not os.path.lexists(str(at)) and at.parent != at:
+        missing.append(at)
+        at = at.parent
+    for folder in reversed(missing):
+        try:
+            os.mkdir(str(folder), 0o700)
+        except FileExistsError:
+            pass
     if path.stat().st_mode & 0o077:
-        os.chmod(path, 0o700)
+        os.chmod(str(path), 0o700)
 
 
 def write_json_atomic(path, data, private=False):
