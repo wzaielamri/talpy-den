@@ -1,0 +1,1446 @@
+# Talpy Den app, release 3: the app Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A desktop app, Talpy Den on Electron, that the owner can use every day next to the old Plasma widget. It has:
+- the dashboard and a Talpy Chat window for each chat;
+- a tray icon;
+- notifications in the focused window, or on the desktop with their buttons;
+- a settings page, dialogs and a command menu in the shared UI;
+- the Markdown app;
+- a first-start setup, a one-time import of the widget's and VS Code's settings, and an rpm.
+
+It is a client of release 2's core service, exactly as a VS Code window is.
+
+**Release 3 in two parts (owner's question Q1; execution goes ahead on it).**
+- **3a (Tasks 1–15, below)** is the app itself. It ends in an rpm the owner installs next to the old widget, which keeps doing what 3b ports.
+- **3b (outlined at the end)** is what only Plasma has: phone notifications through KDE Connect, the global shortcuts and keyboard answers, Plasma's notification touches, Talpy Chat's own font and window placement, the Accounts and Hosts settings pages, and windows that hold still while covered. It also measures the budgets again.
+- Each part ends in a working Talpy Den. By the end of 3b, everything the spec's release 3 promises is there.
+
+**Architecture:** four layers, in this order, so each task leaves a working Talpy Den.
+1. **Core first (Tasks 1–6).** Everything the app needs that isn't Electron is core code, under `core/src/app` and `core/src/platform/linux`, tested without Electron:
+   - the app as a second client kind;
+   - its settings and state files, and the settings' schema;
+   - dialogs drawn by the page;
+   - the app's `HostServices` (`AppHost`): a dialog goes to the focused window, a notification to the window or the desktop;
+   - the desktop's terminals and the hand-offs to VS Code, Okular or the browser;
+   - the words the core uses when the client isn't VS Code.
+2. **The shell (Tasks 7–9).** `app/` is an Electron package, and it only adapts: windows, the tray, the preload bridge, a `talpy:` protocol for the UI's files, the clipboard and the file dialog. It runs the dashboard page, Talpy Chat windows and the tray as the session's ports (`ViewSurfaces`, `PaneSurfaces`, `WindowPort`), with `AppHost` as their host.
+   - It connects to the core with `connectCore`, which is VS Code's code moved into core.
+   - With no usable core, it runs the session in-process, as VS Code does.
+   - The pages are VS Code's own bundles, unchanged. The preload gives them the `acquireVsCodeApi` they already call, and `vscode/webview/theme.css` gives them the `--vscode-*` colours.
+3. **The app's own UI (Tasks 10–13):** the first-start setup, the settings page, the command menu (with the app's toolbar and its log), and the one-time import.
+4. **Shipping (Tasks 14–15):** the rpm, end-to-end tests under Playwright, the budgets measured, and the owner's check.
+
+**Tech Stack:**
+- TypeScript (strict, ES2022, CommonJS) and esbuild. `node:test`.
+- Electron 45.4.1, electron-builder 26.18.0 (rpm), playwright-core 1.65.1 (its `_electron`).
+- Preact, as the UI already uses (`vscode/package.json`).
+- Python 3: `jump.py` gains four flags. The SSH-host scripts stay on 3.7.
+- systemd user units, gdbus (`org.freedesktop.Notifications`, `org.freedesktop.ScreenSaver`), bash (`install.sh`).
+
+**Spec:** `docs/superpowers/specs/2026-11-20-talpy-den-app-design.md`. The sections this plan draws on:
+- "The app (Electron)", "Parity on release day", "Notifications and questions", "Settings";
+- "Privacy and security rules", "Performance budgets", "Packaging, updates, releases";
+- "Releases, in order" item 3, "Testing";
+- "Decided by the owner", "My calls", "Left to the builder", "Risks" (the first-start setup).
+
+Release 2's plan (`2026-11-21-talpy-den-app-release-2-core-process.md`) says what the core and the connection give a client: `connectCore`, `CoreLink`, `RemoteSession`, `serveHost`, `servePorts`, the hello and its `buildId`, the socket path rules, `startSession`, and a session per window.
+
+## Progress and handoff
+
+Kept current after every task (the owner's rule: "always save and update the plan so new chats can follow up"). A new chat resumes from here: read this section, then the next open task.
+
+- **Execution:** subagent-driven, as releases 1 and 2. The owner said to go on release after release without stopping (2026-11-21). Questions are collected, not asked.
+- **Branch:** `worktree-app-r3`, stacked on release 2's final head: Task 12's commit on `worktree-app-core-r2`, after its owner's check. Make it a new worktree from that head with `superpowers:using-git-worktrees`. When release 2 merges into `main`, `main` is merged in here.
+- **Execution ledger:** `.superpowers/sdd/2026-11-21-talpy-den-app-release-3-app/progress.md` in the worktree (git-ignored scratch), as for releases 1 and 2.
+- **Before Task 1:** release 2 is done, Task 11 included. This plan assumes:
+  - `connectCore` exists, in `vscode/src/coreClient.ts`;
+  - the reconnect policy (one reconnect on a drop, else in-process; a second drop within 60 s means in-process for good) is in the extension's activation.
+  If Task 11 placed them elsewhere, Task 1 moves them from where they are.
+- **Owner's open questions:** see `2026-11-21-talpy-den-app-release-3-questions.md` next to this plan. Execution goes ahead on the defaults written there.
+
+| Task | Status | Commits | Review | Notes |
+|---|---|---|---|---|
+| 1 Clients of more than one kind | not started | | | |
+| 2 The settings file, the state file and the schema | not started | | | |
+| 3 Dialogs in the page | not started | | | |
+| 4 The app's host | not started | | | |
+| 5 The desktop's terminals, the hand-offs and the usage bars | not started | | | |
+| 6 Words and ways for a client that isn't VS Code | not started | | | |
+| 7 The app: Electron and the dashboard window | not started | | | |
+| 8 Talpy Chat windows | not started | | | |
+| 9 The tray, and nothing drawn when nobody looks | not started | | | |
+| 10 First start | not started | | | |
+| 11 The settings page | not started | | | |
+| 12 The command menu, the app's toolbar and its log | not started | | | |
+| 13 The one-time import | not started | | | |
+| 14 The rpm | not started | | | |
+| 15 End to end, the budgets, docs, the owner's check | not started | | | |
+
+**Mechanical or judgment:**
+- Mechanical (a cheap model can do them): Task 2, Task 13, and Task 14 (but for its Step 4, the units' paths in the built rpm).
+- Judgment: Tasks 1, 3–12 and 15.
+- Task 4 (where every dialog and notification goes) and Task 7 (the shell's security and the connection) carry the most risk; give them the strongest model.
+
+**Release 2's LATER list, carried:**
+- Strings naming VS Code: Task 6.
+- `chatFont()`'s `var(--vscode-…)` fallback: in the app, `theme.css` supplies those variables (Task 7). Talpy Chat's own terminal font is 3b.
+
+Decisions taken during execution: none yet.
+
+## Global Constraints
+
+- **Privacy** (spec, "Privacy and security rules"; `docs/privacy.md`):
+  - No network port, not even on localhost: no TCP anywhere. The app reaches the core only through `$XDG_RUNTIME_DIR/talpy-den/core.sock`, under release 2's rules: the folder 0700 and the user's own, the socket the core's systemd unit made, never a fallback path.
+  - Nothing is sent anywhere. No telemetry, no crash reports (Electron's `crashReporter` is never started), no update checks: the rpm updates through the system. The core and the app call no Anthropic API. Users keep their own Claude Code sign-in; the app signs in to nothing.
+  - **Electron:**
+    - Every window has `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, `spellcheck: false`. `app.enableSandbox()` is called before `ready`.
+    - Pages load only from the app's `talpy:` protocol. The HTML has no inline script.
+    - Every page has the content security policy `CSP` (Task 7), with `connect-src 'none'`.
+    - No navigation, no new windows, no `<webview>`.
+    - The default session cancels every request whose scheme isn't `talpy:`, `data:` or `devtools:`.
+    - Every permission request is denied.
+    - The spellchecker is off, and its dictionary URL is never fetched.
+  - **Links:** `shell.openExternal` only on what `safeExternal` (Task 7) returns: `http:` and `https:` URLs. Never on a string from a page, a chat or a setting without that check. Files open through `shell.openPath` and `shell.showItemInFolder` on paths the core gave.
+  - **Logs:**
+    - The app writes no chat content to stdout, stderr or any file. Its log lines (the session's `host.log` and its own) go to an in-memory ring of the last 2000 lines, shown by Show Log (Task 12).
+    - The main process's `console.*` goes there too.
+    - The core service's journal lines stay as release 2 made them.
+- **The shell stays replaceable, and the UI holds no logic** (spec, "The app (Electron)").
+  - `app/src` only adapts: windows, the tray, IPC, the `talpy:` protocol, the file dialog, the clipboard, `shell`.
+  - Every decision lives in `core/src`, testable without Electron: where a dialog or a notification goes, what a command or a setting does, what first start changes, what the import takes.
+  - Nothing under `core/src` imports `electron` or `vscode` (`tsc -p core` and `core/test/noVscode.test.ts`, as before).
+  - The pages talk only through the messages of `core/src/shared` (`HostMessage`, `WebviewMessage`, `PaneHostMessage`, `PaneMessage`, and this release's `shared/dialogs.ts` and `shared/app.ts`).
+- **VS Code keeps working on its own, unchanged.** In-process and connected, VS Code users see exactly what release 2 shows. The app's message kinds never reach a VS Code page. Every VS Code test keeps passing.
+- **Performance** (spec, "Performance budgets"):
+  - the app draws nothing while its windows are hidden or minimized, or the screen is locked;
+  - one beat (`vscode/webview/pets/beat.ts`, `BEAT_MS`) and stepped effects, as VS Code;
+  - an idle Talpy Chat window under 1% of a core; the dashboard with the pets moving under 10% (Q7: `BEAT_MS` stays 30 unless the owner says);
+  - a chat window visible within ~150 ms of the click, with ten open;
+  - the dashboard and one Talpy Chat window under ~400 MB;
+  - the core under 1% of a core on average and under ~150 MB.
+- **Python:** `package/contents/code` changes only where a task says (Task 5's `jump.py` flags), Python 3.7 compatible.
+- **Dependencies:**
+  - No runtime `dependencies` in `core/`, `vscode/` or `app/`.
+  - `app/package.json`'s `devDependencies` are exact versions: `electron` `45.4.1`, `electron-builder` `26.18.0` (from Task 14), `playwright-core` `1.65.1`. `esbuild`, `typescript` and `@types/node` are at the exact versions `vscode/package-lock.json` resolves.
+  - The UI's Preact comes in through VS Code's build of the pages (Task 7).
+  - `npm ci --ignore-scripts` skips Electron's download, so the app's setup runs `node node_modules/electron/install.js` after it.
+- **Packaging:** the rpm only. The deb, its AppArmor profile and the repositories are release 4. The rpm installs next to the old widget with no shared file: nothing under `~/.local`, `/usr/share/plasma` or `gnome-shell`, and an app id of its own, `org.wzaielamri.talpyden.app`.
+- **Names (left to the builder; my calls):**
+  - package `talpy-den`, executable `talpy-den`;
+  - `productName` `talpy-den`, so electron-builder installs to `/opt/talpy-den`; the window titles say "Talpy Den";
+  - desktop file `org.wzaielamri.talpyden.app.desktop`;
+  - settings `$XDG_CONFIG_HOME/talpy-den/settings.json` (the spec's);
+  - the app's state `$XDG_STATE_HOME/talpy-den/app-state.json`. The Plasma widget's shared `$XDG_STATE_HOME/talpy-den/settings.json` is another file, read only by the import;
+  - Electron's own data `$XDG_CACHE_HOME/talpy-den/electron`.
+- **Checks** (each task ends green on all four):
+  - `cd core && npm ci --ignore-scripts && npm run check && npm test`;
+  - `cd vscode && npm ci --ignore-scripts && npm run check && npm test`;
+  - `python3 -m unittest discover -s tests` from the repository root;
+  - from Task 7: `cd app && npm ci --ignore-scripts && node node_modules/electron/install.js && npm run check && npm test`.
+  - `node --test` prints `ℹ tests N / ℹ pass N / ℹ fail N`. Every existing test keeps passing; a test moves rather than disappears.
+- **Tests never touch the owner's session:**
+  - **Every test that runs the backend, a worker, the core, `systemctl`, `gdbus` or Electron** runs with:
+    - a temp `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`;
+    - a temp `XDG_RUNTIME_DIR` (mode 0700);
+    - `CLAUDE_CONFIG_DIR` unset;
+    - `DBUS_SESSION_BUS_ADDRESS=unix:path=<tmp>/no-bus`;
+    - a `PATH` that starts with a stub folder holding a `claude` that fails, and stubs of `systemctl`, `gdbus`, `kdeconnect-cli`, `code`, `okular`, `xdg-open`, `konsole` as the test needs.
+    It sets these in `process.env` and in the host's `variables`. Never the real `~/.claude*`, `~/.cache/talpy-den`, `~/.config/talpy-den`, systemd user manager or session bus.
+  - **Electron in tests:**
+    - every window has `show: false` and `webPreferences.offscreen: true`, through the test-only switch `TALPY_DEN_APP_OFFSCREEN=1` (a visible window was occluded and screenshotted blank);
+    - Electron runs with `--ozone-platform=x11 --disable-gpu`, with `WAYLAND_DISPLAY` unset (the temp `XDG_RUNTIME_DIR` has no Wayland socket) and `DISPLAY` and `XAUTHORITY` kept; CI runs it under `xvfb-run -a`;
+    - never `QT_QPA_PLATFORM=wayland`.
+    - A test that finds no display skips with that reason.
+  - **A test that connects** uses a temp 0700 `XDG_RUNTIME_DIR` with release 2's `core/test/support/activate.py`, or sets `TALPY_DEN_CORE=off`. Kills go by pid.
+- **Repository rules:**
+  - one shared version for every artifact (`docs/development.md`, Releases): `app/package.json` joins `package/metadata.json`, `gnome/extension/metadata.json` and `vscode/package.json` (Task 14);
+  - moves keep history: `git mv`, then edit;
+  - commits in plain prose in the style of `git log`, with no Co-Authored-By and no line crediting Claude or Anthropic;
+  - the pre-commit public check (`.githooks/check-public`, `tools/check_public.py`) must pass and is never bypassed (no `--no-verify`).
+
+## Review Focus
+
+Most likely to bite first. Each line names its pinning test and the task that owns it.
+
+1. **The core missing, refused, or gone mid-session.**
+   - The cases: the socket not enabled yet on first start; an rpm upgrade, so the running core is of another build; `install.sh --core`'s user unit shadowing the rpm's; the core killed.
+   - Expected:
+     - the app works within 3 s, in-process if it must;
+     - it restarts its own unit once when refused;
+     - it reconnects once after a drop;
+     - the dashboard gets the whole state again.
+   - Pinned by Task 7: `no core: in-process within 3 s, the reason logged`, `the app's own core refused it: restarted once, then connected`, `the core killed mid-session: reconnects and the dashboard gets the state again`.
+2. **A notification with nobody looking.**
+   - With no app window focused, it goes to the desktop with its buttons.
+   - Reply… or Deny with a note… clicked there brings up the dashboard with the input.
+   - The answer reaches that chat once.
+   - A dashboard closed while the input is open cancels it.
+   - Pinned by Task 4: `with none focused, it goes to the desktop and its action answers`, `Reply… from the desktop: the input shows in the dashboard, brought up`, and Task 3: `a page closed while a dialog is open: it resolves as dismissed`.
+3. **A second start, or a test, beside the owner's running app.**
+   - From the menu or the autostart, it brings the running app's dashboard to the front: never a second app, session or tray icon.
+   - A test's app never takes the owner's single-instance lock, since userData is under the test's `XDG_CACHE_HOME`.
+   - Pinned by Task 7: `a second start brings up the first one's dashboard` and `userData follows XDG_CACHE_HOME`.
+4. **A link or a file name from a chat.**
+   - `http:` and `https:` open in the browser.
+   - `javascript:`, `file:`, `vscode:`, `data:`, a relative path or a malformed URL open nothing.
+   - A page can't navigate or open a window.
+   - A `talpy://pictures/…` address outside the pictures folder, or with `..`, serves nothing.
+   - Pinned by Task 4: `safeExternal takes http and https only`, and Task 7: `navigation away and new windows are refused, an http link goes to the browser`, `a picture is served only from the pictures folder`.
+5. **A hand-edited `settings.json` that isn't JSON.**
+   - The app runs on the defaults.
+   - The settings page says why, and nothing overwrites the file.
+   - It recovers when the file is fixed.
+   - Pinned by Task 2: `a file that isn't JSON: defaults read, broken is true, update rejects and the file is left as it was`, and Task 11: `a broken settings file: the page says so and changes nothing`.
+6. **The owner's real Claude Code files at first start.**
+   - Every change is shown before it is made.
+   - Nothing is changed on No.
+   - The status line is backed up.
+   - Each step can be undone, as `install.sh` does it.
+   - Pinned by Task 10: `the status line's change is shown before it's made, and nothing changes on no` and `a core install.sh installed is replaced only on yes, as install.sh --uninstall --core removes it`.
+7. **Hidden, minimized or locked.**
+   - With the pets moving, the dashboard's offscreen `paint` events drop to 0 within a beat.
+   - Checks and notifications go on.
+   - Pinned by Task 9: `nothing is drawn while the dashboard is hidden, minimized or the screen is locked`.
+8. **Two dialogs at once:** a notification's question while a picker is open. Each answer reaches its own caller, and neither is lost. Pinned by Task 3: `two dialogs at once: each answer goes to its own caller`.
+9. **Running next to the old widget.**
+   - The rpm ships nothing of the widget's.
+   - `install.sh --core` leaves the app's core alone.
+   - The widget keeps working.
+   - Pinned by Task 14: `the rpm carries the app, the core and its units, and nothing of the widget`, and Task 10: `test_core_leaves_the_apps_core_alone`.
+
+---
+
+## File Structure
+
+```
+core/src/
+  client/coreClient.ts            connectCore and the reconnect policy (moved from vscode/src, Task 1)
+  clientWords.ts                  the words for a client that isn't VS Code (Task 6)
+  usageBars.ts, statusline.ts     the status-line snippet's plan and apply (moved), and Set Up Usage Bars on any host (Task 5)
+  app/schema.ts, plasmaKeys.ts    the settings' schema (VS Code's 47 + the app's), Plasma's keys mapped (Task 2)
+  app/settingsFile.ts, stateFile.ts  HostSettings on $XDG_CONFIG_HOME/talpy-den/settings.json; the app's state (Task 2)
+  app/dialogs.ts                  dialogs as page messages (Task 3)
+  app/appShell.ts, appHost.ts     what the shell does; AppHost implements HostServices (Task 4)
+  app/commands.ts                 the command menu's table (Task 12)
+  app/firstStart.ts               the setup steps (Task 10)
+  app/importSettings.ts           the one-time import (Task 13)
+  platform/linux/notifications.ts DesktopNotifications: org.freedesktop.Notifications through gdbus (Task 4)
+  platform/linux/terminals.ts     DesktopTerminals implements TerminalPort (Task 5)
+  platform/linux/handoff.ts       DesktopEditor implements EditorPort (Task 5)
+  shared/dialogs.ts, shared/app.ts  the dialog and app message kinds (Tasks 3, 11, 12)
+vscode/webview/
+  theme.css                       the --vscode-* palettes, light and dark, from the dev pages (Task 7)
+  components/DialogLayer.tsx, SettingsPage.tsx, CommandMenu.tsx, AppToolbar.tsx, LogPanel.tsx
+  util/dialogs.ts, settingsPage.ts, commandMenu.ts, words.ts   their pure parts, tested under node
+app/
+  package.json, package-lock.json, tsconfig.json, esbuild.mjs, electron-builder.yml
+  pages/dashboard.html, chat.html static pages: no inline script
+  src/main/main.ts                the entry: single instance, security, wiring
+  src/main/security.ts, pages.ts  CSP, safeExternal, web preferences; the talpy: protocol
+  src/main/windows.ts             the window factory (offscreen in tests), bounds
+  src/main/dashboard.ts           AppPages implements ViewSurfaces
+  src/main/chats.ts               AppChats implements PaneSurfaces
+  src/main/tray.ts                AppTray implements WindowPort
+  src/main/shell.ts               ElectronShell implements AppShell
+  src/main/session.ts             startAppSession: connected, or in-process
+  src/main/log.ts                 the ring of log lines
+  src/preload/preload.ts          acquireVsCodeApi, page config, theme
+  build/systemd/, build/tray/, build/icons/   the rpm's units, the tray's PNGs, the app's icons
+  test/                           electron-stub.ts, support/world.ts, unit tests, smoke.test.ts (Playwright)
+```
+
+---
+
+### Task 1: Clients of more than one kind
+
+**Model:** judgment.
+
+**Files:**
+- Move: `vscode/src/coreClient.ts` → `core/src/client/coreClient.ts` (`git mv`, then edit). The reconnect policy moves with it, from `vscode/src/extension.ts` into the same file as `keepSession` (below), if Task 11 left it in `activate`. The tests of `connectCore` itself move from `vscode/test/coreClient.test.ts` to `core/test/coreClient.test.ts` (`git mv`). The tests that activate the extension stay in `vscode/test/`.
+- Modify:
+  - `core/src/protocol/hello.ts`: `ClientKind`; `CLIENTS` gains `"app"`.
+  - `core/src/host.ts`: `environment.client`.
+  - `core/src/remote/remoteHost.ts`: the client kind from the hello.
+  - `core/src/service/core.ts`: one `SharedState` per client kind.
+  - `vscode/src/vscodeHost.ts` (`client: "vscode"`), `core/test/fakeHost.ts` (an option, default `"vscode"`).
+  - `vscode/src/extension.ts`: imports from `core/src/client`.
+  - `vscode/test/seam.test.ts`: allows `client/*`.
+  - `core/test/connection.test.ts`, `core/test/hostConnection.test.ts`, `core/test/service.test.ts`.
+
+**Interfaces:**
+- Consumes: release 2's `Connection`, `clientHello`, `coreHello`, `RemoteHost`, `SharedState`, `CoreService`, `connectCore`, `CoreLink`.
+- Produces:
+  ```ts
+  // core/src/protocol/hello.ts
+  export type ClientKind = "vscode" | "app";
+  export interface Hello { t: "hello"; protocol: number; build: string; client: ClientKind; subscribe: ["session"]; settingsQuery: string; window: WindowHello }
+  // core/src/host.ts, in environment:
+  readonly client: ClientKind; // which kind of window: the words the core uses for it, and whether it has a Claude Code panel
+  // core/src/remote/remoteHost.ts
+  new RemoteHost(conn: Connection, hello: WindowHello, shared: SharedState, client: ClientKind)
+  // core/src/client/coreClient.ts: Task 11's, moved; options gain `client`
+  export function connectCore(options: { env: NodeJS.ProcessEnv; build: string; client: ClientKind; host: HostServices; ports: SessionPorts;
+    settingKeys: readonly string[]; settingsQuery: string; timeoutMs?: number; log: (m: string) => void }): Promise<CoreLink | null>;
+  // the window's session whatever happens: connected when it can, else in-process; one reconnect on a drop,
+  // a second drop within 60 s means in-process for good (release 2's policy, now shared by VS Code and the app)
+  export interface KeptSession extends Disposable {
+    readonly session: Promise<Session>;     // the current one (commands wait for it)
+    readonly connected: boolean;
+    readonly onDidChange: Event<void>;      // connected, dropped, or in-process now
+    retry(): void;                          // in-process now: try to connect once more (the app, after first start enabled its core)
+  }
+  export function keepSession(options: Parameters<typeof connectCore>[0] & {
+    inProcess: () => Session;               // VS Code: startSession(host, ports, …) with its WorkerPool
+    afterMiss?: () => Promise<boolean>;     // the first connect missed: true, try once more (the app restarted its own core, Task 7)
+    closeSurfaces: () => void;              // a lost session's chat surfaces (servePorts.closeSurfaces)
+  }): KeptSession;
+  ```
+- **The decisions:**
+  - `PROTOCOL` stays 1. A core of another build refuses any hello anyway, and `"app"` was always meant to come in through `client` (release 2's hello comment).
+  - `CoreService` keeps one `SharedState` per client kind. VS Code's windows share `globalState`; the app's state is its own and never mixes with theirs.
+  - VS Code's behaviour is unchanged: `extension.ts` calls `keepSession` with `client: "vscode"` and the policy it had.
+
+- [ ] **Step 1: Move** with `git mv` (file and tests). Fix imports, run both suites, and expect green before any edit. Commit nothing yet.
+- [ ] **Step 2: Write the failing tests:**
+  - `connection.test.ts`:
+    - `hello: an app client is welcomed`;
+    - `hello: an unknown client is still refused` (`"phone"`).
+  - `hostConnection.test.ts`: `environment.client crosses from the hello` (`"app"` and `"vscode"`).
+  - `service.test.ts`: `an app and a VS Code window keep their state apart`. The app's hello `state` has `k: 1`, the VS Code window's has none. The VS Code session's `host.state.get("k", 0)` is 0, and a write by one isn't read by the other.
+  - `core/test/coreClient.test.ts`:
+    - `connectCore says its client kind in the hello` (a raw core end records `client: "app"`);
+    - `keepSession: in-process when no core, connected when one comes back on a drop`, release 2's policy, now as a unit;
+    - `keepSession: afterMiss true tries once more; retry connects a session that was in-process` (the in-process session is disposed and its surfaces closed; pages open are adopted and get the whole state).
+- [ ] **Step 3: Run** `cd core && npm test`. Expected: the new tests fail.
+- [ ] **Step 4: Implement** the changes above.
+- [ ] **Step 5: Run** the four checks (the app's from Task 7 on). Expected: `ℹ fail 0` in core and VS Code, the moved tests counted in core; Python `OK`.
+- [ ] **Step 6: Commit:** "Core: a client says what kind it is, the app being the second; connecting moves into core".
+
+### Task 2: The settings file, the state file and the schema
+
+**Model:** mechanical.
+
+**Files:**
+- Create:
+  - `core/src/app/schema.ts`, `core/src/app/plasmaKeys.ts`, `core/src/app/settingsFile.ts`, `core/src/app/stateFile.ts`;
+  - `core/test/schema.test.ts`, `core/test/settingsFile.test.ts`, `core/test/stateFile.test.ts`.
+- Modify: `core/src/settings.ts`: `markdownApp()` and `startAtLogin()` (read through the host as every other).
+
+**Interfaces:**
+- Consumes: `HostSettings`, `SettingScope`, `Event`, `Emitter` (core); `cacheDir`'s way of reading XDG variables.
+- Produces:
+  ```ts
+  // core/src/app/schema.ts
+  export type SettingType = "boolean" | "integer" | "number" | "string" | "array";
+  export type SettingClient = "vscode" | "app";
+  export interface SettingSpec {
+    key: string;                // as settings.get takes it: "reopenIn"
+    section: string;            // VS Code's configuration title: General, Chats, Notifications, Usage & limits, Talpy, Recap, Hosts, Advanced; the app's own: App
+    type: SettingType;
+    default: unknown;           // VS Code's default; appDefault where the app's differs
+    appDefault?: unknown;
+    title: string;              // the page's label, sentence case ("Recent chats")
+    description: string;        // plain text: VS Code's description or markdownDescription with links and `#…#` made plain
+    enum?: readonly string[]; enumLabels?: readonly string[];  // enumLabels: the page's words for each (VS Code's enumDescriptions, shortened)
+    minimum?: number; maximum?: number;
+    clients?: readonly SettingClient[];   // where it shows; none: both
+  }
+  export const SETTINGS: readonly SettingSpec[];   // VS Code's 47 in package.json's order, then the app's
+  export function specOf(key: string): SettingSpec | undefined;
+  export function defaultFor(spec: SettingSpec, client: SettingClient): unknown;
+  export function problemWith(spec: SettingSpec, value: unknown): string | null;   // why a value isn't one this setting takes, or null
+  // core/src/app/plasmaKeys.ts: each of main.xml's 54 keys, and where the app keeps it
+  export type PlasmaKey =
+    | { setting: string; convert?: "percentToScale" | "lines" | "paneFont" | "openChatsIn" }   // into the settings file
+    | { state: string }                     // into the app's state, under VS Code's key
+    | { later: "3b"; why: string }          // a 3b feature's
+    | { not: string };                      // not the app's, and why
+  export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>>;
+  // core/src/app/settingsFile.ts
+  export function settingsPath(env: Readonly<NodeJS.ProcessEnv>): string;  // $XDG_CONFIG_HOME/talpy-den/settings.json, ~/.config when unset or relative
+  export class SettingsFile implements HostSettings, Disposable {
+    constructor(file: string, client: SettingClient, log: (m: string) => void);
+    readonly broken: string | null;   // why the file can't be read (not JSON, not an object), or null
+    // get: the value set when valid (problemWith null), else the schema's default for this client, else fallback
+    // update: the file rewritten whole (a temp file renamed over it), 0600 in a 0700 folder, the schema's keys in its
+    // order then any unknown ones as they were; undefined removes the key; rejects Error(broken) when broken
+    // inspect: { global: value } when set, else undefined; scope is ignored (one file)
+    // other: fallback; updateOther: resolves, doing nothing; watchOther: an event that never fires
+    // onDidChange: the keys whose value changed, from update or from another program's edit (the folder watched,
+    // 100 ms debounce); a file fixed after being broken fires for every key that differs from the defaults
+  }
+  // core/src/app/stateFile.ts
+  export function statePath(env: Readonly<NodeJS.ProcessEnv>): string;     // $XDG_STATE_HOME/talpy-den/app-state.json, ~/.local/state when unset
+  export class StateFile { constructor(file: string, log: (m: string) => void);
+    get<T>(key: string, fallback: T): T; update(key: string, value: unknown): Promise<void>; keys(): readonly string[] }  // HostServices.state's shape
+  // core/src/settings.ts
+  markdownApp(): "auto" | "okular" | "browser" | "vscode" | "default";   // Plasma's, default "auto"
+  startAtLogin(): boolean;                                                 // the app's, default true
+  ```
+- **The app's settings, after VS Code's 47** (section App unless said):
+  - `markdownApp`: Plasma's enum `auto`, `okular`, `browser`, `vscode`, `default`; default `auto`; `clients: ["app"]`; section Advanced.
+  - `startAtLogin`: boolean, default true, `clients: ["app"]`.
+- **VS Code's settings the app doesn't show** (`clients: ["vscode"]`):
+  - `openIn`: the app always opens in the desktop's terminal (Task 6);
+  - `chatPlace`: the app has a window per chat;
+  - `includeCurrentRemote`: the app has no remote window.
+- **`appDefault`** (Plasma's default where it differs from VS Code's): only where `plasmaKeys.ts` maps a key whose `main.xml` default isn't VS Code's. `reopenIn` stays `"terminal"`, as both have it.
+- **`PLASMA_KEYS`:**
+  - The 33 same keys map to themselves.
+  - Renamed:
+    - `extraConfigDirs` and `sshHosts` → the same keys with `convert: "lines"`. Plasma keeps a list as text; the converter splits it as `main.qml` does: check `main.qml`'s parsing, which is newlines or commas.
+    - `showUsageInPanel` → `showUsageInStatusBar`;
+    - `playful` → `playfulTalpy`;
+    - `paneTextPercent` → `chatTextScale` (`percentToScale`: 115 → 1.15);
+    - `paneFont` → `chatFont` (`paneFont`: `desktop` → `ui`, `terminal` → `terminal`);
+    - `openChatsIn` → `reopenIn` (`openChatsIn`: `vscode` → `claudeCode`).
+  - Into the app's state:
+    - `sideQuestionModel` → `talpyDen.sideQuestions.pick`; `sideQuestionsOpen` → `talpyDen.sideQuestions.open`. Check the exact keys in `chatPanes.ts`, around lines 42–45.
+    - `runBest` → `talpyDen.runBest`; `digBest` → `talpyDen.digBest`.
+  - `later: "3b"`: `phoneWhileAway`, `phoneFinished`, `phoneDevice`, `shortcutGoesToChat`, `shortcutTalpyChat`, `paneTerminalFont`.
+  - `not`:
+    - `iconBlink`: "the panel icon's, release 4";
+    - `focusView`: "the page's own saved state, as in VS Code";
+    - `newChatInVscode`: "folded into openChatsIn by the widget".
+  - `markdownApp` maps to itself.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `schema.test.ts` (reads `vscode/package.json` and `package/contents/config/main.xml` through `repoPath`):
+    - `every VS Code setting is in the schema with its type, default, enum, bounds and order`;
+    - `every Plasma setting is mapped, and a mapped key names a schema setting or a state key`;
+    - `each default is valid for its own setting` (`problemWith(spec, defaultFor(spec, c))` is null for both clients);
+    - `problemWith refuses a wrong type, an enum value not listed, and a number out of bounds, saying which`.
+  - `settingsFile.test.ts` (temp `XDG_CONFIG_HOME`):
+    - `a setting never set reads the schema's default for its client`;
+    - `update writes the file 0600 in a 0700 folder, keys in the schema's order, unknown keys kept`;
+    - `update with undefined removes the key`;
+    - `a change made by another program fires onDidChange with the keys it changed`;
+    - `a file that isn't JSON: defaults read, broken is true, update rejects and the file is left as it was`;
+    - `a file fixed afterwards is read again and broken clears`;
+    - `inspect names a value set as global, none otherwise`;
+    - `other() gives the fallback and updateOther changes nothing`;
+    - `an invalid value in the file reads as the default` (`recentChats: "five"`).
+  - `stateFile.test.ts`:
+    - `values survive a new StateFile on the same file`;
+    - `keys lists what's kept`;
+    - `a write is a temp file renamed over it` (no partial file after a crash between write and rename: write a temp file, kill the write, read).
+- [ ] **Step 2: Run** `cd core && npm test`. Expected: fail.
+- [ ] **Step 3: Implement** the five modules and the two `Settings` members. Write the schema's text from `vscode/package.json` (titles in sentence case; descriptions plain).
+- [ ] **Step 4: Run** the checks. Expected: green.
+- [ ] **Step 5: Commit:** "Core: the app's settings file, its state and one schema for every setting".
+
+### Task 3: Dialogs in the page
+
+**Model:** judgment.
+
+**Files:**
+- Create:
+  - core: `core/src/shared/dialogs.ts`, `core/src/app/dialogs.ts`, `core/test/dialogs.test.ts`;
+  - UI: `vscode/webview/components/DialogLayer.tsx`, `vscode/webview/util/dialogs.ts`, `vscode/test/dialogs.test.ts`.
+- Modify:
+  - `core/src/shared/types.ts`: `HostMessage` gains `DialogHostMessage`, `WebviewMessage` gains `DialogPageMessage`.
+  - `core/src/shared/pane.ts`: `PaneHostMessage` and `PaneMessage` gain them too.
+  - `core/src/dashboardPages.ts`, `core/src/chatPanes.ts`: a `dialog*` message from a page is ignored (it is the host's; Task 4 keeps it from reaching them, and this guards the core).
+  - `vscode/webview/main.tsx`, `vscode/webview/chat.tsx`: the layer drawn over the page, fed by the `dialog*` messages.
+  - `vscode/webview/styles.css`: the layer's styles, in `--vscode-*` colours.
+
+**Interfaces:**
+- Consumes: `HostServices`'s dialog members and their types (`PickItem`, `PickOptions`, `InputOptions`, `QuickPick`, `QuickPickOptions`, `MessageLevel`, `MessageOptions`); `KEPT_VERSIONS` (`remote/methods.ts`).
+- Produces:
+  ```ts
+  // core/src/shared/dialogs.ts (the UI imports it too)
+  export interface DialogItem { label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean; separator?: boolean; icon?: string }
+  export type Dialog =
+    | { kind: "message"; id: number; level: "info" | "warning" | "error"; text: string; detail?: string; modal: boolean; actions: string[] }
+    | { kind: "pick"; id: number; many: boolean; live: boolean; version: number; items: DialogItem[]; title?: string; placeHolder?: string;
+        matchOnDescription?: boolean; matchOnDetail?: boolean; sortByLabel?: boolean; active?: number[]; selected?: number[];
+        buttons?: { icon: string; tooltip: string }[]; busy?: boolean }       // live: a quickPick (what's typed goes to the core)
+    | { kind: "input"; id: number; title?: string; prompt?: string; placeHolder?: string; value?: string; password?: boolean; validates: boolean }
+    | { kind: "status"; id: number; text: string; ms: number }             // statusMessage
+    | { kind: "progress"; id: number; title: string };                     // until dialogClose
+  export type DialogHostMessage =
+    | { type: "dialog"; dialog: Dialog }
+    | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
+        buttons?: { icon: string; tooltip: string }[]; busy?: boolean; problem?: string | null }
+    | { type: "dialogClose"; id: number };
+  export type DialogPageMessage =
+    | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null }  // null: dismissed
+    | { type: "dialogValue"; id: number; value: string }                                  // typed: an input's (to validate) or a live pick's
+    | { type: "dialogActive"; id: number; version: number; indices: number[] }
+    | { type: "dialogSelection"; id: number; version: number; indices: number[] }
+    | { type: "dialogButton"; id: number; index: number };
+  export function isDialogPageMessage(m: unknown): m is DialogPageMessage;
+  // core/src/app/dialogs.ts
+  export interface DialogTarget {          // a page a dialog shows in: the dashboard's, or a Talpy Chat window's
+    post(m: DialogHostMessage): void;
+    readonly onDidReceive: Event<DialogPageMessage>;
+    readonly onDidClose: Event<void>;
+  }
+  export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMany" | "input" | "quickPick" | "statusMessage" | "progress">, Disposable {
+    constructor(target: (modal: boolean) => Promise<DialogTarget | undefined>);   // where each one shows, asked as it opens; none: dismissed at once
+  }
+  // vscode/webview/util/dialogs.ts (pure, tested under node)
+  export function visibleRows(items: readonly DialogItem[], value: string, o: { matchOnDescription?: boolean; matchOnDetail?: boolean; sortByLabel?: boolean }): number[];
+  export function nextActive(rows: readonly number[], items: readonly DialogItem[], from: number | undefined, step: 1 | -1): number | undefined;
+  export function iconText(text: string, known: (name: string) => boolean): { icon?: string; text: string };   // "$(check) Use it"
+  export const TOAST_MS = 8000;   // a toast with no action goes after this; one with actions stays until answered or closed
+  export const TOASTS_SHOWN = 3;
+  ```
+- **Behaviour (the UI):**
+  - A `message` that isn't modal is a toast in the bottom right, newest on top, at most `TOASTS_SHOWN` at once. More wait their turn.
+  - A modal `message`, a `pick` and an `input` sit over the page with a backdrop, one at a time. Another waits until the one shown is answered.
+  - Keys:
+    - ↑ and ↓ move the active row, skipping headings and wrapping round;
+    - Space ticks a row in a `many` pick;
+    - Enter takes the active row (or what's ticked, in a `many` pick), or the input's value when it has no problem;
+    - Escape dismisses;
+    - the first action of a modal message has the focus.
+  - `visibleRows`:
+    - Case-insensitive substring match on the label, and on the description or detail when asked.
+    - `alwaysShow` rows always show.
+    - A heading shows only when a row under it shows.
+    - With `sortByLabel !== false`: rows whose label starts with what's typed come first, then the rest, each in the order given, and headings dropped while something is typed (VS Code's way). With `sortByLabel: false`: the order given, headings kept.
+  - `$(name)` codicon markup becomes the UI's icon where `util/icons.tsx` has one of that name, and is dropped otherwise.
+- **Behaviour (core `Dialogs`):**
+  - Each dialog gets a new id, from one counter for the whole process, so two `Dialogs` posting to one page never clash.
+  - The caller's own items, actions and buttons come back, by index, as `RemoteHost` does.
+  - A `quickPick`'s items carry a `version`. Indices name the version they index, and the last `KEPT_VERSIONS` are kept.
+  - `input`'s `validateInput` answers each `dialogValue` with a `dialogUpdate` `problem`. A promise is awaited, and a stale answer (an older value) is dropped.
+  - A target closed while its dialog is open resolves as dismissed (`undefined`; `progress` keeps running).
+  - `statusMessage` and `progress` go to the target without waiting for an answer.
+
+- [ ] **Step 1: Write the failing core tests** (`dialogs.test.ts`, a fake target that records posts and answers as a test drives it):
+  - `message: the caller's own action comes back; dismissed: undefined`;
+  - `two actions with one title stay apart`;
+  - `pick and pickMany: the caller's items; dismissed: undefined`;
+  - `input: validateInput answers each value typed, and a stale answer is dropped`;
+  - `quickPick: a selection made just before the items changed comes back as the item clicked`;
+  - `quickPick: buttons, accept and hide reach the caller as its own`;
+  - `a page closed while a dialog is open: it resolves as dismissed`;
+  - `two dialogs at once: each answer goes to its own caller`;
+  - `nowhere to ask: dismissed at once`;
+  - `a dialog message reaching the dashboard's pages or a chat's pane does nothing` (`DashboardPages` and `ChatPanes` on their fakes).
+- [ ] **Step 2: Write the failing UI tests** (`vscode/test/dialogs.test.ts`, the pure helpers):
+  - `visibleRows keeps a heading only above shown rows`;
+  - `sortByLabel false keeps the order given and the headings`;
+  - `a label that starts with what's typed comes first`;
+  - `matchOnDescription finds by description, matchOnDetail by detail`;
+  - `alwaysShow rows always show`;
+  - `nextActive skips headings and wraps round`;
+  - `iconText keeps a known codicon and drops an unknown one`.
+- [ ] **Step 3: Run** both suites. Expected: fail.
+- [ ] **Step 4: Implement** the types, `Dialogs`, the helpers and `DialogLayer`. Wire the layer into `main.tsx` and `chat.tsx`. Neither page ever gets a `dialog*` message in VS Code, so nothing changes there.
+- [ ] **Step 5: Run** the checks, `cd vscode && npm run build && node esbuild.mjs --harness`, and open `vscode/dev/harness.html?dialog=1`: the harness gains `?dialog=1`, which posts a pick, a modal message and two toasts. Check them by hand in light and dark; the result goes in the commit body. Expected: green.
+- [ ] **Step 6: Commit:** "Shared UI: dialogs and messages drawn by the page, for a host that has none of its own".
+
+### Task 4: The app's host
+
+**Model:** judgment (strongest).
+
+**Files:**
+- Create:
+  - core: `core/src/app/appShell.ts`, `core/src/app/appHost.ts`, `core/src/app/links.ts`, `core/src/shared/app.ts`, `core/src/platform/linux/notifications.ts`;
+  - tests: `core/test/appHost.test.ts`, `core/test/links.test.ts`, `core/test/notifications.test.ts`, `core/test/support/fakeShell.ts`.
+- Modify: `core/src/platform/linux/lock.ts`, only if `LockWatch` needs exporting for the app's process (it runs there for in-process sessions and for `inUse`).
+
+**Interfaces:**
+- Consumes: `Dialogs`, `DialogTarget` (Task 3); `SettingsFile`, `StateFile`, `specOf`, `problemWith` (Task 2); `LockState` (release 2); `runProcess` (backend.ts); `HostServices` and its types.
+- Produces:
+  ```ts
+  // core/src/shared/app.ts: what an app page and the app's host say to each other (never the session; never VS Code's pages)
+  export type AppHostMessage = DialogHostMessage
+    | { type: "appSettings"; settings: SettingSpec[]; values: Record<string, unknown>; broken: string | null; problems: Record<string, string> } // Task 11
+    | { type: "appCommands"; items: { id: string; title: string; category: string; toolbar?: number }[] }                                   // Task 12
+    | { type: "appShow"; what: "settings" | "commands" | "log"; key?: string }
+    | { type: "appLog"; lines: string[] };                                                                                                  // Task 12
+  export type AppPageMessage = DialogPageMessage
+    | { type: "appSetting"; key: string; value: unknown }   // undefined: back to the default
+    | { type: "appCommand"; id: string }
+    | { type: "appShow"; what: "settings" | "commands" | "log" };  // the page asks for it (its gear, Ctrl+Shift+P)
+  export function isAppPageMessage(m: unknown): m is AppPageMessage;
+  // core/src/app/appShell.ts: what only the shell can do (Electron: app/src/main/shell.ts)
+  export interface AppShell {
+    readonly focused: boolean;              // one of the app's windows has the focus
+    readonly onDidChangeFocus: Event<void>;
+    focusedTarget(): DialogTarget | undefined;          // the page of the window with the focus
+    dashboardTarget(bringUp: boolean): Promise<DialogTarget>;  // the dashboard's page (made if need be), its window shown and focused first when bringUp
+    showDashboard(show?: { what: "settings" | "commands" | "log"; key?: string }): Promise<void>;
+    choose(options: ChooseOptions): Promise<string[] | undefined>;
+    clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
+    openUrl(url: string): Promise<boolean>;            // given only what safeExternal passed
+    openPath(path: string): Promise<void>;
+    showItemInFolder(path: string): Promise<void>;
+    log(level: "info" | "warn" | "error", text: string): void;
+    post(m: AppHostMessage): void;                     // to every open app page (settings and commands follow every page)
+  }
+  // core/src/app/appHost.ts
+  export class AppHost implements HostServices, Disposable {
+    constructor(shell: AppShell, o: { settings: SettingsFile; state: StateFile; notifications: Notices; lock: LockState;
+                                      variables: NodeJS.ProcessEnv; runCommand?: (id: string) => void });
+    runCommand?: (id: string) => void;                 // set by the app once its session is there (Task 12)
+    receive(m: AppPageMessage, from: DialogTarget): void;   // a page's app message (the shell routes them here, never to the session)
+  }
+  // core/src/app/links.ts: the one rule for what may open in the browser (the app's shell uses it too, Task 7)
+  export function safeExternal(url: string): string | null;   // an http: or https: URL with a host, as new URL gives it; else null
+  // core/src/platform/linux/notifications.ts
+  export interface Notice { summary: string; body: string; actions: string[]; urgent: boolean }
+  export interface Notices extends Disposable { show(n: Notice): Promise<number | null> }   // the action clicked, by index; null: closed, expired, or none could be shown
+  export class DesktopNotifications implements Notices {
+    constructor(env: Readonly<NodeJS.ProcessEnv>, log: (m: string) => void, gdbus?: string /* "gdbus" */);
+  }
+  export function gvariantString(s: string): string;   // a GVariant text-format string: quoted, \ and ' escaped
+  ```
+- **`AppHost`'s decisions:**
+  - **Two `Dialogs`.** `here` targets the focused window's page, else the dashboard's brought up (`dashboardTarget(true)`). `quiet` targets the dashboard's page without bringing it up (`dashboardTarget(false)`). Dialog ids come from one counter in `dialogs.ts`, so the two never clash on a page.
+  - **`message(level, text, options, …actions)`:**
+    - modal → a `Dialogs` modal on the focused window's page, else the dashboard's (brought up);
+    - not modal, with an app window focused → a toast in that window;
+    - not modal, with none focused → `notifications.show`:
+      - `summary` is the text before the first ` — ` (the chat's title, as the Notifier writes `${title} — ${body}`), else "Talpy Den";
+      - `body` is the rest;
+      - `urgent` is true for `warning` and `error`;
+      - the answer's index picks the action.
+    - `show` gives `null` with no notification server: a toast through `quiet` instead, so it is seen when the dashboard is opened.
+  - **`pick`, `pickMany`, `input`, `quickPick`:** the focused window's page, else the dashboard's, brought up. This is how Reply… or Deny with a note… clicked on a desktop notification asks.
+  - **`statusMessage`, `progress`:** the focused window's page. With none focused, `statusMessage` is only logged; `progress` runs its task and shows nothing.
+  - **`choose`, `clipboard`, `openFile`, `revealFile`:** the shell.
+  - **`openExternal(url)`:** the shell's `openUrl` only for what `safeExternal` passes. Anything else resolves `false` and is logged by its scheme only.
+  - **`openSettings(query)`:** `showDashboard({ what: "settings", key: query })`.
+  - **`showView`:** `showDashboard()`.
+  - **`reloadWindow`:** resolves, and logs "nothing to reload in the app" (the app has no Claude Code panel).
+  - **`settings`, `state`:** the `SettingsFile` and `StateFile` given.
+  - **`workspaceFolders()`:** `[]`; its change event never fires.
+  - **`environment`:** `{ client: "app", web: false, sessionId: randomUUID() made once, variables }`, with no remote.
+  - **`focus`:**
+    - `focused` is the shell's;
+    - `inUse` is "the screen isn't locked" (`!lock.locked`). The app is in the tray most of the time, so window focus can't say you're there. This gives Plasma's meaning of away, locked for `awayMinutes`, through the core's `AwayWatch`.
+    - `onDidChange` fires when `focused` changes. `onDidChangeUse` fires after it on every focus change and on every lock change (the order `host.ts` states).
+  - **`log`:** the shell's.
+  - **`receive`:**
+    - `dialog*` → the `Dialogs`;
+    - `appSetting` → `settings.update` after `problemWith`; a problem is posted back in `appSettings.problems`, and nothing is written;
+    - `appCommand` → `runCommand`;
+    - `appShow` → `showDashboard`.
+- **`DesktopNotifications`:**
+  - `gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify`, with:
+    - app name "Talpy Den";
+    - icon `org.wzaielamri.talpyden.app`;
+    - summary and body: the body escaped for markup (`&`, `<`, `>`), both `gvariantString`;
+    - actions `['0', '<first>', '1', '<second>', …]`, plus `'default', ''` when one is called "Open";
+    - hints `{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 2 or 1>}`;
+    - timeout -1.
+  - The answer `(uint32 N,)` gives the id.
+  - One `gdbus monitor --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications` runs while any notification is open. `ActionInvoked (uint32 N, 'k')` resolves that notification with `k`'s index (`default`: Open's), and `NotificationClosed (uint32 N, uint32 r)` resolves it with `null`. The monitor ends 60 s after the last one closed.
+  - No `gdbus`, or the call fails: `null`, said once in the log.
+  - Plasma's pet icons, inline reply and one notification per chat are 3b.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `links.test.ts`: `safeExternal takes http and https only`. Each of these gives null: `javascript:alert(1)`, `file:///etc/passwd`, `vscode://x`, `data:text/html,x`, `talpy://ui/x`, `/rel`, `http:/x`, `https://`. `HTTPS://Example.com/a` comes back as `https://example.com/a`.
+  - `notifications.test.ts`: a stub `gdbus` first on `PATH` logs its argv and answers `call` with `(uint32 7,)`; its `monitor` prints the lines a test writes to a file it tails.
+    - `a notification's action comes back as its index`;
+    - `the default action is Open's`;
+    - `the body is escaped and the strings quoted for gdbus` (a chat named `it's <b>\x`);
+    - `closed or expired: null`;
+    - `no gdbus: null, said once`;
+    - `the monitor ends when nothing is open, and dispose leaves no child` (`process.getActiveResourcesInfo()`, and no child pid alive).
+  - `appHost.test.ts`, on `FakeShell` (`support/fakeShell.ts`: focus and pages a test drives, the dashboard's target, recorded calls) and a fake `Notices`:
+    - `with a window focused, a notification shows in it and its button answers`;
+    - `with none focused, it goes to the desktop and its action answers`;
+    - `Reply… from the desktop: the input shows in the dashboard, brought up` (a Notifier's flow on `AppHost`: `message` answered "Reply…" by the fake notices, then `input` on the dashboard target);
+    - `no notification server: a toast in the dashboard, which isn't brought up`;
+    - `a modal message always shows in a window`;
+    - `openExternal opens http and https only`;
+    - `focus: onDidChange before onDidChangeUse, and the screen locked makes it not in use`;
+    - `an app page's setting reaches the settings file; an invalid one is refused with why`;
+    - `a dialog answer from a page never reaches the session` (`isAppPageMessage` on every `DialogPageMessage` kind and `appSetting`/`appCommand`/`appShow`; false on every `WebviewMessage` and `PaneMessage` kind of `shared/types.ts` and `shared/pane.ts`);
+    - `environment says the app, with no folders and no remote`.
+- [ ] **Step 2: Run** `cd core && npm test`. Expected: fail.
+- [ ] **Step 3: Implement** the five modules.
+- [ ] **Step 4: Run** the checks. Expected: green.
+- [ ] **Step 5: Commit:** "Core: the app's host: dialogs in the window you look at, notifications on the desktop when you look elsewhere".
+
+### Task 5: The desktop's terminals, the hand-offs and the usage bars
+
+**Model:** judgment.
+
+**Files:**
+- Create:
+  - `core/src/platform/linux/terminals.ts`, `core/src/platform/linux/handoff.ts`, `core/src/usageBars.ts`;
+  - `core/test/desktopPorts.test.ts`, `core/test/usageBars.test.ts`.
+- Move:
+  - `vscode/src/statusline.ts` → `core/src/statusline.ts` (`git mv`). Its VS Code parts (`registerPreview`, `Preview`, `showChanges` and VS Code's `setUpUsageBars`) then go to a new `vscode/src/statuslinePreview.ts`, which calls `core/src/usageBars.ts` with its preview.
+  - `vscode/test/statusline.test.ts` → `core/test/statusline.test.ts` (`git mv`) for the tests of `plan`, `apply` and the patching. The VS Code command's tests stay in `vscode/test/statusline.test.ts`.
+- Modify:
+  - `core/src/terminal.ts`: `sshCommand`, `posixCommand` and `terminalLine`, moved from `vscode/src/terminals.ts` (which imports them).
+  - `vscode/src/extension.ts`: Set Up and Remove Usage Bars through `statuslinePreview.ts`.
+  - `vscode/test/seam.test.ts`: allows `statusline`, `usageBars`.
+  - `package/contents/code/jump.py`: four flags, below.
+  - `tests/test_jump.py`.
+  - `docs/claude-code-updates.md`: the status-line item names the new file.
+
+**Interfaces:**
+- Consumes: `Backend` (`action`, `runProcess`), `attachCommandLine`, `controlOptions`, `containerOf`, `shellQuote`, `Settings` (`markdownApp`, `python`), `HostServices`, `TerminalPort`, `EditorPort`, `Comparison`, `cacheDir`.
+- Produces:
+  ```ts
+  // core/src/terminal.ts
+  export function sshCommand(host: string, command: string, env: Readonly<NodeJS.ProcessEnv>): string;   // (moved as is)
+  export function terminalLine(place: Place, command: string, python: string, codeDir: string, env: Readonly<NodeJS.ProcessEnv>): string;
+    // what a terminal runs for place: the command (local, windowHost), attachCommandLine (a container), sshCommand (an SSH host)
+  // core/src/platform/linux/terminals.ts: chats in your desktop's terminal app, as on Plasma
+  export class DesktopTerminals implements TerminalPort, Disposable {
+    constructor(host: HostServices, backend: Backend, codeDir: string);
+    // find: always undefined (the app has no terminals of its own: the core then raises the chat's own, as with openIn "system")
+    // run: jump.py --run-in-terminal <terminalLine(...)>; the handle's show() and sendText() do nothing (logged once per
+    //   handle: the desktop's terminal takes no text from Talpy Den); a run that failed rejects with jump.py's message
+    // onDidClose: never fires
+  }
+  // core/src/platform/linux/handoff.ts: what VS Code shows in its own UI, handed to the desktop's apps, as on Plasma
+  export class DesktopEditor implements EditorPort {
+    constructor(host: HostServices, backend: Backend);
+    // openComparison(c): the comparison written to $XDG_CACHE_HOME/talpy-den/changes/<random>.json (0600, folder 0700),
+    //   then jump.py --open-comparison <it>; jump.py's message when it fails, else ""
+    // showDoc(path): jump.py --show-markdown <path> --markdown-app <settings.markdownApp()>; editFile: --edit-markdown, rejects on failure
+    // saveEdits: resolves (no editor of the app holds unsaved text); planComments: []; clearPlanComments: nothing
+    // claudePanelAvailable: false; claudeCodeInstalled: false; localPanelConfigDir, localPanelProfileKey: ""; onDidChangeClaudePanel: never
+    // openPanelChat: resolves, logged (never asked: there's no panel)
+  }
+  // core/src/usageBars.ts: Set Up Plan Usage Bars on any host (VS Code's flow, its dialogs through HostServices)
+  export async function setUpUsageBars(host: HostServices, snippet: string, settings: Settings,
+    o?: { remove?: boolean; showChanges?: (changes: Change[]) => Promise<void> }): Promise<void>;
+    // plan → none: says so; else showChanges (VS Code: its diff preview) or, without it, a modal message whose detail lists each file
+    // and why → Apply/Cancel → apply (backups) → says what it did. Same words as VS Code's today.
+  ```
+- **`jump.py`, new flags** (3.7 compatible, each with its own `--help` line), over existing functions:
+  - `--run-in-terminal LINE [--cwd DIR]` → `open_terminal(cwd or home, LINE)`. Answers `{ok, message}`; `ok` false when no terminal could be found.
+  - `--show-markdown PATH [--markdown-app A]` → `open_markdown(PATH)` with `A` in place of `markdown_app()`'s read of the widget's settings.
+  - `--edit-markdown PATH [--markdown-app A]` → `edit_markdown(PATH)`, likewise.
+  - `--open-comparison MANIFEST` → the hand-off half of `--changes` (around `jump.py:2591-2626`): the `vscode://wzaielamri.talpy-den/changes?file=` link when the extension is 1.8 or newer, else `code --reuse-window --diff` per file, at most 25.
+    - The manifest is what `DesktopEditor.openComparison` writes. Its shape must be the one `--changes` writes and `vscode/src/changes.ts` reads; check both, and have `DesktopEditor` write that shape from the `Comparison`.
+    - No VS Code: `{ok: false, message: "VS Code isn't installed: a chat's changes open in VS Code's changes view"}`.
+
+- [ ] **Step 1: Move** with `git mv` (statusline and its tests), split VS Code's part out, and run everything green before any new behaviour.
+- [ ] **Step 2: Write the failing tests.**
+  - `tests/test_jump.py`:
+    - `test_run_in_terminal_opens_the_line_in_the_desktops_terminal`: a stub `konsole` records its argv, `XDG_CURRENT_DESKTOP=KDE`, and the trap and the shell come after the line;
+    - `test_run_in_terminal_without_a_terminal_says_so`;
+    - `test_show_markdown_follows_the_app_given`: `okular` → the stub `okular`; `browser` → the rendered page through the stub `xdg-open`; `default` → `xdg-open` of the file;
+    - `test_edit_markdown_follows_the_app_given`;
+    - `test_open_comparison_hands_the_files_to_vscode`: the extension present gives the link through `xdg-open`; absent, `code --diff` per file; no `code`, the message.
+  - `core/test/desktopPorts.test.ts` (a stub `jump.py` code dir that records its argv, the test environment of Global Constraints):
+    - `run opens the line for its place in the desktop's terminal` (local; an SSH host through `sshCommand`; a container through `attachCommandLine`);
+    - `find never finds a terminal, and a handle takes no text`;
+    - `showDoc and editFile open with the markdownApp setting`;
+    - `openComparison writes a private manifest and hands it to jump.py`;
+    - `editFile rejects when jump.py fails`;
+    - `there is never a Claude Code panel`.
+  - `core/test/usageBars.test.ts` (FakeHost, temp profiles):
+    - `the changes are listed in the question, and applied only on Apply`;
+    - `nothing to change: says so and changes nothing`;
+    - `remove takes the snippet out, with a backup`.
+- [ ] **Step 3: Run** the Python and core suites. Expected: the new tests fail.
+- [ ] **Step 4: Implement.**
+- [ ] **Step 5: Run** the checks. Expected: green; VS Code's statusline tests pass from both places.
+- [ ] **Step 6: Commit:** "Core: chats in the desktop's terminal, plans and changes handed to the desktop's apps, and the usage bars on any host".
+
+### Task 6: Words and ways for a client that isn't VS Code
+
+**Model:** judgment.
+
+**Files:**
+- Create: `core/src/clientWords.ts`, `core/test/clientWords.test.ts`, `vscode/webview/util/words.ts`, `vscode/test/words.test.ts`.
+- Modify:
+  - core: `core/src/accountSwitch.ts`, `core/src/accounts.ts`, `core/src/actions.ts`, `core/src/chatPanes.ts`, `core/src/dictation.ts`, `core/src/settings.ts`, `core/test/session.core.test.ts`;
+  - UI: `vscode/webview/env.ts` (`shell`), `vscode/webview/chat.tsx` and the components that name VS Code (`App`, `Header`, `GroupSection`, `HostSection`, `MemoryLine`, `PeekPanel`, `MadeLine`, `Tag`; `grep -n "VS Code" vscode/webview` lists them), `package/contents/ui/keys.mjs` and `keys.d.mts` (`withKey`'s kind `"app"`).
+
+**Interfaces:**
+- Consumes: `HostServices.environment.client` (Task 1).
+- Produces:
+  ```ts
+  // core/src/clientWords.ts: the words that name the client, in one place
+  export interface ClientWords {
+    window: string;        // where the user is: "this VS Code window" | "Talpy Den"
+    claude: string;        // the Claude the account switch moves: "VS Code's Claude" | "plain claude"
+    terminalHere: string;  // "a terminal of this VS Code window" | "a terminal"
+  }
+  export function wordsFor(host: HostServices): ClientWords;
+  // core/src/settings.ts: in the app, chats open in the desktop's terminal whatever the file says (there's no VS Code terminal)
+  openIn(): "system" | "vscode";   // "system" when host.environment.client === "app"
+  // vscode/webview/env.ts
+  export const shell: "vscode" | "app";   // window.TALPY_DEN.shell or window.CLAUDE_CHAT.shell, "vscode" when absent
+  // vscode/webview/util/words.ts: the UI's words by shell (the tips and hints that name VS Code)
+  export function words(shell: "vscode" | "app"): { [k: string]: string };
+  // keys.mjs
+  withKey(title, id, kind: "plasma" | "vscode" | "app", mac): string   // "app": the key's app value, else Plasma's (Task 8 adds app values)
+  ```
+- **The rules:**
+  - **Words that name VS Code as where you are**, in the core (≈25 sites: `grep -n "VS Code" core/src/*.ts`): `accountSwitch` 96–276, `accounts` 47, 166–167, 244, `actions` 228, 250, 666, 737, 881, 1195, `chatPanes` 1316, `dictation` 15. They read `wordsFor(host)`. VS Code's words stay exactly as they are (its tests pin them).
+  - **Words that name VS Code as a program the app hands to** stay: "Open in VS Code", "In VS Code" (`actions` 270, 1513), the changes view.
+  - **The account switch with no panel** (`client === "app"`): Default Claude Account… makes the picked account the default for plain `claude` (`accounts.py --default`, the step `accounts.ts` Make Default runs; Plasma's Default Account radios). It never says "The Claude Code extension isn't installed" and never offers a reload.
+  - **`reopenIn: "claudeCode"` in the app:** a chat that isn't running reopens in VS Code through `jump.py --resume <id> --profile <p> --vscode` (`actions.ts` 305–306's path), as Plasma's `openChatsIn: vscode` does. Never the panel. A new chat goes the same way: Plasma runs `jump.py --new-chat <profile> [--cwd F] --vscode [--prompt …]` here, and `--remote-new-vscode <host> …` on an SSH host (`main.qml` 5900–5904, 2450–2461).
+  - **A plan or memory on an SSH host, edited from the app:** `jump.py --remote-edit <host> <path>`, as Plasma does, in place of `actions.ts` 666 and 737's "change it from a VS Code window connected to <host>".
+  - **The UI:** each "VS Code" in `vscode/webview` either names the program the app hands to (kept), or is a word from `words(shell)`. `keys.mjs`'s `vscode` column is shown only when `shell === "vscode"`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `clientWords.test.ts`:
+    - `VS Code's words are today's` (every pinned string);
+    - `the app's words never say VS Code`.
+  - `session.core.test.ts`, with `FakeHost` `client: "app"` and the made-up chats:
+    - `an app session never says this VS Code window or VS Code's Claude`. It runs the account switch, opening a chat running elsewhere with no raiser (`XDG_CURRENT_DESKTOP` empty), opening a remote plan, Find a Chat's memories, and the scheduling prompt, then asserts every recorded message, pick, input and status text against `/VS Code('s Claude| window)/`.
+    - `in the app, chats open in the desktop's terminal whatever openIn says`;
+    - `in the app, Default Claude Account makes the default for plain claude`;
+    - `in the app, reopenIn claudeCode resumes the chat in VS Code through jump.py, and starts a new one there`;
+    - `in the app, a host's plan opens for editing through jump.py --remote-edit`.
+  - `vscode/test/words.test.ts`: `every "VS Code" in the UI is a program's name or one of words()`. It scans `vscode/webview/**/*.ts{,x}` for `VS Code` outside `util/words.ts`, and allows only an `ALLOWED` list of the hand-off phrases with their files.
+- [ ] **Step 2: Run** core and VS Code. Expected: fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the checks. Expected: green, and VS Code's tests unchanged.
+- [ ] **Step 5: Commit:** "Core and UI: the words and ways of a client that isn't VS Code".
+
+### Task 7: The app: Electron and the dashboard window
+
+**Model:** judgment (strongest).
+
+**Files:**
+- Create:
+  - the package: `app/package.json`, `app/package-lock.json`, `app/tsconfig.json`, `app/esbuild.mjs`;
+  - the main process: `app/src/main/main.ts`, `app/src/main/security.ts`, `app/src/main/pages.ts`, `app/src/main/windows.ts`, `app/src/main/dashboard.ts`, `app/src/main/shell.ts`, `app/src/main/session.ts`, `app/src/main/log.ts`;
+  - the preload and page: `app/src/preload/preload.ts`, `app/pages/dashboard.html`;
+  - the palette: `vscode/webview/theme.css`;
+  - tests: `app/test/electron-stub.ts`, `app/test/support/world.ts`, `app/test/security.test.ts`, `app/test/pages.test.ts`, `app/test/session.test.ts`, `app/test/smoke.test.ts`.
+- Modify:
+  - `vscode/esbuild.mjs`: `--webview` builds only the browser bundles and `vendor/`.
+  - `vscode/dev/harness.html`, `vscode/dev/chat.html`: link `../webview/theme.css` in place of their copies of the palette.
+  - `.gitignore`: `app/node_modules`, `app/dist`, `app/out`, `app/release`.
+  - `.github/workflows/tests.yml`: an `app` job on Node 22. It runs `cd vscode && npm ci --ignore-scripts`, then `cd app && npm ci --ignore-scripts && node node_modules/electron/install.js && npm run check && xvfb-run -a npm test`.
+  - `docs/development.md`: the app's commands.
+
+**Interfaces:**
+- Consumes:
+  - `keepSession` and `ClientKind` (Task 1);
+  - `SettingsFile`, `StateFile`, `settingsPath`, `statePath`, `SETTINGS` (Task 2);
+  - `DialogTarget` (Task 3);
+  - `AppShell`, `AppHost`, `DesktopNotifications`, `isAppPageMessage`, `safeExternal` (Task 4);
+  - `DesktopTerminals`, `DesktopEditor`, `setUpUsageBars` (Task 5);
+  - from release 2: `startSession`, `WorkerPool`, `LockWatch`, `BUILD`, `buildId`, `cacheDir`, `picturesDir`, `Backend`.
+- Produces:
+  ```ts
+  // app/src/main/security.ts
+  export const CSP = "default-src 'none'; script-src talpy:; style-src talpy: 'unsafe-inline'; img-src talpy: data:; font-src talpy:; "
+    + "connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
+  // links: core's safeExternal (Task 4), the one check before shell.openExternal
+  export function webPreferences(preload: string, offscreen: boolean): Electron.WebPreferences;
+  export function hardenSession(session: Electron.Session): void;      // permissions denied, spellchecker off, requests not talpy:/data:/devtools: cancelled
+  export function hardenContents(contents: Electron.WebContents, openExternal: (url: string) => void): void;
+    // will-navigate, will-redirect and will-attach-webview prevented; setWindowOpenHandler denies, handing safeExternal's URL to openExternal
+  // app/src/main/pages.ts
+  export const SCHEME = "talpy";
+  export function registerScheme(): void;   // before ready: standard, secure, no fetch/CORS
+  export function uiFile(url: string, root: string): string | null;              // talpy://ui/<path> → that file under root (no "..", no link out), else null
+  export function pictureFile(url: string, picturesDir: string): string | null;  // talpy://pictures/<encodeURIComponent(abs path)> → it, when inside picturesDir
+  export function servePages(session: Electron.Session, root: string, picturesDir: () => string): void; // CSP header on every response; 404 otherwise
+  // app/src/main/windows.ts
+  export const OFFSCREEN = process.env.TALPY_DEN_APP_OFFSCREEN === "1";        // tests only
+  export function makeWindow(o: { page: "dashboard" | "chat"; title: string; bounds: Electron.Rectangle; config: unknown; state: unknown }): Electron.BrowserWindow;
+  // app/src/main/dashboard.ts: the dashboard window's page as the session's ViewSurfaces, and as a DialogTarget
+  export class AppPages implements ViewSurfaces, Disposable {
+    constructor(state: StateFile, route: (m: AppPageMessage, from: DialogTarget) => void);
+    show(): Promise<void>;          // made once, then shown and focused (≈ VS Code's view.focus)
+    hide(): void;
+    readonly target: DialogTarget | undefined;   // its page, while its window exists
+  }
+  // app/src/main/shell.ts
+  export class ElectronShell implements AppShell { constructor(pages: AppPages, chats: () => DialogTarget[], log: Log) }
+  // app/src/main/session.ts
+  export function startAppSession(o: { env: NodeJS.ProcessEnv; host: AppHost; ports: SessionPorts; codeDir: string; lock: LockState;
+                                       log: (m: string) => void }): KeptSession;
+    // keepSession with client "app", settingKeys: every SETTINGS key, settingsQuery "", inProcess: startSession with a WorkerPool
+    // and the lock; afterMiss: when the app's own core unit is installed (`systemctl --user show -p
+    // FragmentPath talpy-den-core.service` names /usr/lib/systemd/user/), `systemctl --user try-restart talpy-den-core.service`
+    // once and afterMiss answers true (an rpm upgrade leaves the old core running); else false
+  // app/src/main/log.ts
+  export class Log { constructor(max?: number /* 2000 */); line(level, text): void; lines(): string[]; readonly onDidAdd: Event<string> }
+  ```
+- **The preload** (sandboxed, bundled as one CommonJS file with `electron` external):
+  - Through `contextBridge.exposeInMainWorld` it gives:
+    - `acquireVsCodeApi()`: `{ postMessage(m) → ipc "talpy:post"; getState() → the state the config answer carried; setState(s) → ipc "talpy:state" }`;
+    - `TALPY_DEN` (the dashboard: `{ editorTab: false, shell: "app" }`) or `CLAUDE_CHAT` (a chat: its `ChatPage` and `shell: "app"`), from `ipcRenderer.sendSync("talpy:config")`.
+  - What the main process sends on `"talpy:message"` is re-posted with `window.postMessage(m, "*")`, so the pages' `message` listeners take it as in VS Code.
+  - It sets `html[data-theme]` and `body.vscode-dark` or `body.vscode-light` at `DOMContentLoaded`, and again on `"talpy:theme"` (`nativeTheme.updated`).
+  - The bundles are VS Code's, byte for byte.
+- **The page:** `app/pages/dashboard.html` links:
+  - `talpy://ui/theme.css`;
+  - the stylesheets `vscode/src/view.ts`'s `html()` links;
+  - `talpy://ui/webview.js` as the only script, with no inline script.
+- **The build** (`app/esbuild.mjs`, which `process.chdir`s to its folder first):
+  - `dist/main.js` (node, cjs, target node22, `electron` external) and `dist/preload.js`;
+  - `dist/core/talpy-den-core.js` (`../core/src/service/main.ts`) with `package/contents/code/*.py` in `dist/core/code/` (no `__pycache__`);
+  - all three with `define: { TALPY_DEN_BUILD: JSON.stringify(buildId(repo)) }`, so the app and its core are one build;
+  - `dist/ui/`: `node ../vscode/esbuild.mjs --webview --production`, then copies of `vscode/dist/{webview,chat}.js`, `webview-style.css`, `vscode/vendor/pets/`, `vscode/media/talpy-glyphs.woff`, `vscode/webview/theme.css` and `pages/*.html`;
+  - `--tests`: `test/*.test.ts` to `out/test` with `alias: { electron: "./test/electron-stub.ts" }`, except `smoke.test.ts`, which runs real Electron.
+- **`main.ts`, in this order:**
+  1. `app.enableSandbox()` and `registerScheme()`.
+  2. `app.setPath("userData", <cacheDir(env)>/electron)`, made 0700, before `requestSingleInstanceLock()`. A second instance quits at once; the first gets `second-instance` and calls `pages.show()`. `--hidden` (the autostart, Task 10) never shows anything.
+  3. Redirect `console.*` into the `Log`.
+  4. On `ready`:
+     - `hardenSession(session.defaultSession)` and `servePages`;
+     - the `SettingsFile`, `StateFile`, a `LockWatch`, `DesktopNotifications`, `ElectronShell` and `AppHost`;
+     - a `Backend(codeDir, () => settings.python(), env)` for `DesktopTerminals`/`DesktopEditor`;
+     - the ports;
+     - `startAppSession`;
+     - `pages.show()` unless `--hidden`.
+     - `codeDir` is `dist/core/code` in the app, `process.resourcesPath/core/code` packaged.
+  5. Every web contents is hardened (`app.on("web-contents-created")`).
+  6. Until Task 9's tray: closing the dashboard quits the app.
+  7. The ports:
+     - `pages` is `AppPages`;
+     - `chats` is a placeholder until Task 8: an `openLater` that answers false, and an `open` that returns a closed surface and logs "Talpy Chat windows come with the next step";
+     - `window` keeps the last `WindowView`, and its `setUpUsageBars` runs `setUpUsageBars(host, <the snippet in codeDir/..>, settings)`;
+     - `terminals` is `DesktopTerminals`, `editor` is `DesktopEditor`.
+- **`AppPages` and the dashboard's saved state:**
+  - The page's state is kept in the `StateFile` under `ui.dashboard`, written at most once a second.
+  - Window bounds go in `ui.dashboardBounds`; the default is 440×780.
+  - The page's `visible` is "shown and not minimized" (`show`, `hide`, `minimize`, `restore`).
+  - App messages from the page go to `route` (the `AppHost`), never to the session.
+
+- [ ] **Step 1: Make the package.** `app/package.json`:
+  - `"name": "talpy-den"`, private, `"version"` equal to `vscode/package.json`'s, `"main": "dist/main.js"`;
+  - scripts `check` (`tsc -p .`), `build` (`node esbuild.mjs`), `test` (`node esbuild.mjs && node esbuild.mjs --tests && node --test "out/test/**/*.test.js"`), `start` (`node esbuild.mjs && electron .`);
+  - `devDependencies` as Global Constraints say.
+  
+  Run `npm install` in `app/`, then `node node_modules/electron/install.js`.
+- [ ] **Step 2: Write the failing unit tests** (on `electron-stub.ts`: `BrowserWindow`, `app`, `ipcMain`, `protocol`, `session`, `shell`, `nativeTheme`, `clipboard`, `dialog`, as the tests need):
+  - `security.test.ts`:
+    - `the content security policy allows only the app's own files` (`CSP` as above, and every page response carries it);
+    - `webPreferences keep context isolation and the sandbox on and Node off`;
+    - `navigation away and new windows are refused, an http link goes to the browser`;
+    - `every permission is denied and other schemes are cancelled`.
+  - `pages.test.ts`:
+    - `a ui address names a file inside the ui folder only` (`..`, `%2e%2e`, an absolute path, a link pointing out);
+    - `a picture is served only from the pictures folder`.
+  - `session.test.ts` (no Electron; a real core: `dist/core/talpy-den-core.js` under `../core/test/support/activate.py`; stub `systemctl` logging argv; the test environment):
+    - `with the core running, the app connects as an app client`;
+    - `no core: in-process within 3 s, the reason logged`;
+    - `the app's own core refused it: restarted once, then connected` (a core of another build first; the stub `systemctl` answers `FragmentPath=/usr/lib/systemd/user/talpy-den-core.service`, and its `try-restart` makes the activator start the right build);
+    - `install.sh's core refused it: no restart, in-process` (FragmentPath under `~/.config`);
+    - `TALPY_DEN_CORE=off: in-process without trying`;
+    - `the core killed mid-session: reconnects and the dashboard gets the state again`.
+- [ ] **Step 3: Write the failing smoke test** (`smoke.test.ts`; `support/world.ts` makes the test environment, starts the core under `activate.py`, and launches `_electron.launch({ executablePath: require("electron"), args: [".", "--ozone-platform=x11", "--disable-gpu"], env })` with `TALPY_DEN_APP_OFFSCREEN=1`):
+  - `the dashboard window opens and draws the state` (its page has the dashboard's root, and the first `state` message came: an empty temp `HOME` shows the empty dashboard's words);
+  - `a second start brings up the first one's dashboard` (a second launch with the same environment exits 0 within 5 s; the first's dashboard window is focused);
+  - `userData follows XDG_CACHE_HOME` (`app.getPath("userData")` through `electronApp.evaluate`);
+  - `no request leaves for the network` (a page's `fetch("https://example.com")` is refused; the session's cancelled-request count went up; nothing in the stub folder's `network.log`, since every network tool on the stub `PATH` logs);
+  - `the theme follows the system` (`nativeTheme.themeSource = "dark"` → `body.vscode-dark`).
+- [ ] **Step 4: Run** `cd app && npm run check && npm test`. Expected: fail.
+- [ ] **Step 5: Implement** the modules, the preload, the page, `theme.css` (the dev pages' light and dark palettes and font variables, which those pages now link), and `vscode/esbuild.mjs --webview`.
+- [ ] **Step 6: Run** the four checks. Expected: green. Then `npm start` once by hand: the dashboard shows your chats. Note it in the commit body; it runs on the owner's real files only with the owner's go-ahead, else on a temp `HOME` made by `tools/bench/fake_chats.py`.
+- [ ] **Step 7: Commit:** "The app: Electron with the dashboard window, a client of the core like VS Code, locked down".
+
+### Task 8: Talpy Chat windows
+
+**Model:** judgment.
+
+**Files:**
+- Create: `app/src/main/chats.ts`, `app/pages/chat.html`, `app/test/chats.test.ts`, `vscode/test/keys.test.ts`.
+- Modify:
+  - `app/src/main/main.ts` (`ports.chats`), `app/src/main/shell.ts` (chat windows are dialog targets);
+  - `vscode/webview/chat.tsx`: in the app, the page acts on its keys itself;
+  - `package/contents/ui/keys.mjs`, `keys.d.mts`: an `app` key per row;
+  - `app/test/smoke.test.ts`.
+
+**Interfaces:**
+- Consumes: `PaneSurfaces`, `PaneSurface`, `ChatPage` (ports.ts); `makeWindow`, `pictureFile` (Task 7); `StateFile`; `isAppPageMessage`.
+- Produces:
+  ```ts
+  // app/src/main/chats.ts
+  export class AppChats implements PaneSurfaces, Disposable {
+    constructor(state: StateFile, route: (m: AppPageMessage, from: DialogTarget) => void, clipboard: Electron.Clipboard);
+    readonly targets: DialogTarget[];     // the open chat windows' pages (ElectronShell's focusedTarget looks here too)
+    // open(key, title, page): a window of its own, chat.html with CLAUDE_CHAT = { ...page, shell: "app" }, titled "<title> — Talpy Chat"
+    // openLater(run): false (runs nothing later: the window is the place); opensLater: false; onDidChangeOpensLater: never
+  }
+  // keys.mjs: each KEYS row gains app: Plasma's key ("chats": Ctrl+Tab / Ctrl+Shift+Tab; "close": Ctrl+W), with
+  // "commands": "Ctrl+Shift+P" and "settings": "Ctrl+," added (app only; plasma and vscode "")
+  ```
+- **A chat's window:**
+  - `visible` is "shown and not minimized"; `active` is "focused"; `onDidChangeView` fires on `show`, `hide`, `minimize`, `restore`, `focus` and `blur`.
+  - `title = t` sets the window's title.
+  - `reveal()` restores, shows and focuses it.
+  - `dispose()` closes it, and the user closing it fires `onDidDispose`.
+  - `resourceUri(path)` is `talpy://pictures/<encodeURIComponent(path)>`, served only inside `picturesDir` (Task 7).
+  - The page's `focus` and `paste` are the surface's own, as `PaneSurface` says and VS Code's `ChatSurface` does them (read `vscode/src/chatPane.ts`'s handling and do the same with Electron's `clipboard`). They never reach the core.
+  - App messages go to `route`.
+  - The size is the last chat window's, kept in `ui.chatSize` (default 760×860); the window manager places it (Plasma's placement is 3b).
+  - The page's saved state (`setState`) is kept in memory by chat key while the app runs, as VS Code keeps a panel's. It is lost when the app quits; the dashboard's is kept on disk (Task 7).
+- **Keys:**
+  - `chat.tsx`, when `shell === "app"`, handles `keydown` for each `KEYS` row with an `app` key by running what the `{type: "key"}` message runs for that id (the same function).
+  - The main process (`before-input-event`) takes:
+    - Ctrl+W: close the window;
+    - Ctrl+Tab and Ctrl+Shift+Tab: the next or previous chat window, focused.
+  - Escape and `?` stay the page's, as in VS Code.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `chats.test.ts` (electron stub):
+    - `a chat opens in a window of its own with its page`;
+    - `visible and active follow the window`;
+    - `the user closing it disposes the surface; dispose closes the window`;
+    - `focus and paste are the surface's own, never the core's`;
+    - `a picture's address names only the pictures folder`;
+    - `Ctrl+Tab focuses the next chat window, Ctrl+W closes this one`.
+  - `vscode/test/keys.test.ts`:
+    - `every Plasma key has an app key, equal to it`;
+    - `the app's own keys are free in Plasma's and VS Code's tables`.
+  - `smoke.test.ts`, with `HOME` made by `python3 tools/bench/fake_chats.py` (clicks do nothing in demo mode):
+    - `a click on a chat opens its Talpy Chat window within 150 ms, with its conversation` (measured from the page's `open` message to the window's `ready-to-show`; assert under 500 ms in CI, and print the number for Task 15's budget);
+    - `Ctrl+F in a chat window opens its find bar`.
+- [ ] **Step 2: Run** `cd app && npm test` and VS Code's. Expected: fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the four checks. Expected: green.
+- [ ] **Step 5: Commit:** "The app: each chat in a Talpy Chat window of its own, with Talpy Chat's keys".
+
+### Task 9: The tray, and nothing drawn when nobody looks
+
+**Model:** judgment.
+
+**Files:**
+- Create:
+  - `app/src/main/tray.ts`;
+  - `app/build/trayIcons.mjs` (run by hand; draws the PNGs), and its output `app/build/tray/<overall>-{light,dark}.png` and `@2x`, committed;
+  - `app/test/tray.test.ts`.
+- Modify: `app/src/main/main.ts` (closing the dashboard hides it; Quit), `app/src/main/dashboard.ts` (visibility), `app/esbuild.mjs` (copies `build/tray` to `dist/tray`), `app/test/smoke.test.ts`.
+
+**Interfaces:**
+- Consumes: `WindowPort`, `WindowView`, `Overall` (model.ts); `setUpUsageBars` (Task 5); `AppPages` (Task 7); `LockState`.
+- Produces:
+  ```ts
+  // app/src/main/tray.ts
+  export class AppTray implements WindowPort, Disposable {
+    constructor(o: { pages: AppPages; run: (call: SessionCall) => void; quit: () => void; setUpUsageBars: () => void; iconDir: string });
+    // show(view): the icon for view.status.overall (light or dark by nativeTheme), the tooltip (status.label, then status.lines),
+    //   the menu rebuilt only when its items change
+    // setUpUsageBars(): the given one (Task 5's flow)
+    readonly view: WindowView | undefined;    // the last shown (the command menu's `when` reads its context, Task 12)
+  }
+  ```
+- **The tray:**
+  - Clicking it (`click`, KDE's activate) shows and focuses the dashboard, or hides it when it is focused.
+  - The menu:
+    - "Open Talpy Den";
+    - "Go to the Chat That Needs You", only when `context["talpyDen.needsYou"]` (`{call: "nextChat"}`);
+    - "New Chat…" and "Find a Chat…";
+    - a separator, "Settings", "Quit Talpy Den".
+  - Plasma's full right-click menu (Default Account radios, the games) is 3b.
+- **The icons:**
+  - `trayIcons.mjs` runs Electron offscreen once and draws each `Overall` glyph of `vscode/media/talpy-glyphs.woff` (the `talpy-den-<overall>` glyphs VS Code's status bar shows) at 22 and 44 px. It draws them in the panel's light and dark text colours and writes the PNGs. Run it again when the glyphs change.
+  - Electron's `nativeImage` can't read SVG on Linux, hence PNGs.
+- **Closing and quitting:**
+  - Closing the dashboard hides it.
+  - Quit (the tray, or the command in Task 12) disposes the session (the connection closes), then `app.quit()`.
+  - `window-all-closed` does nothing.
+- **Nothing drawn:**
+  - Pages are told `visible: false` (`AppPages`' visibility, `DashboardPages`' lock) when hidden, minimized or locked. The beat (`beatShown`) then stops, and nothing on the page changes.
+  - `backgroundThrottling` stays on.
+  - An in-process session gets the app's `LockWatch` as `SessionOptions.lock`; a connected one has the core's.
+
+- [ ] **Step 1: Draw the icons** with `node build/trayIcons.mjs`, and look at them (light and dark, both sizes). Commit them with the task.
+- [ ] **Step 2: Write the failing tests.**
+  - `tray.test.ts` (electron stub):
+    - `the icon follows the overall state, light or dark`;
+    - `the tooltip has the status label and lines`;
+    - `the menu offers the chat that needs you only when one does`;
+    - `a click shows the dashboard, or hides it when it has the focus`;
+    - `Quit ends the app and its session; closing the dashboard only hides it`;
+    - `every Overall state has its icons` (reads `model.ts`'s `Overall` values against `build/tray`).
+  - `smoke.test.ts`: `nothing is drawn while the dashboard is hidden, minimized or the screen is locked`.
+    - Turn the demo on through the session (`session.run({call: "toggleDemo"})` from `electronApp.evaluate`), with the pets moving.
+    - Count the dashboard's offscreen `paint` events over 2 s: shown, more than 20.
+    - Then hidden, minimized, and locked: the stub `gdbus monitor` sends `ActiveChanged (true,)`. Each of the three is 0 after the first 100 ms.
+    - Then unlocked: more than 20 again.
+- [ ] **Step 3: Run** `cd app && npm test`. Expected: fail.
+- [ ] **Step 4: Implement.**
+- [ ] **Step 5: Run** the four checks. Expected: green.
+- [ ] **Step 6: Commit:** "The app: its tray icon, and a dashboard that hides instead of closing and draws nothing nobody sees".
+
+### Task 10: First start
+
+**Model:** judgment.
+
+**Files:**
+- Create: `core/src/app/firstStart.ts`, `core/test/firstStart.test.ts`.
+- Modify: `app/src/main/main.ts` (after the dashboard first shows), `install.sh` (`--core` with the app's core installed), `tests/test_install.py`.
+
+**Interfaces:**
+- Consumes: `HostServices` (on `AppHost`), `Settings`, `setUpUsageBars` (Task 5), `runProcess`, `StateFile`.
+- Produces:
+  ```ts
+  // core/src/app/firstStart.ts
+  export const APP_ID = "org.wzaielamri.talpyden.app";
+  export interface SetupDeps {
+    host: HostServices; settings: Settings; state: StateFile; env: Readonly<NodeJS.ProcessEnv>;
+    python: string; codeDir: string; snippet: string;   // the status-line snippet's text
+    appUnits: string;                                    // where the rpm puts the core's units: "/usr/lib/systemd/user"
+    execPath: string;                                    // the app's binary, for the autostart entry
+    imported?: { plasma: number; vscode: number };       // Task 13's count, said in the first message
+  }
+  export type StepResult = "done" | "already" | "skipped" | "unavailable" | "failed";
+  export interface SetupReport { core: StepResult; statusLine: StepResult; relay: StepResult; live: StepResult; login: StepResult }
+  export async function firstStart(deps: SetupDeps, again?: boolean): Promise<SetupReport | null>;  // null: not now (or done already, without again)
+  export function autostartEntry(execPath: string): string;    // the .desktop text: Exec=<execPath> --hidden, X-GNOME-Autostart-enabled=true
+  export async function setStartAtLogin(env: Readonly<NodeJS.ProcessEnv>, on: boolean, execPath: string): Promise<void>;
+    // ~/.config/autostart/org.wzaielamri.talpyden.app.desktop written (0644) or removed
+  ```
+- **The steps.** They mirror `install.sh`, each asked as it asks, and each undoable.
+  0. **Once:** `state` key `app.setUp` (the version). `again` runs it whatever it says (the command Set Up Talpy Den Again…, Task 12).
+  1. **First message** (modal): "Set up Talpy Den", with what follows listed in its detail, and the import's count when there was one. Buttons Set Up… / Not Now. Not Now changes nothing and leaves `app.setUp` unset, so it asks at the next start.
+  2. **The core service.** Look at `systemctl --user show -p FragmentPath -p UnitFileState talpy-den-core.socket`:
+     - the app's own unit (under `appUnits`):
+       - enabled → `already`;
+       - else `systemctl --user enable --now talpy-den-core.socket` → `done`. Not asked: it is the app's own service, and the first message names it.
+     - a unit from `install.sh` under `~/.config/systemd/user`: asks "Use the app's core in place of the one install.sh installed?" On yes, it removes that one as `install.sh --uninstall --core` does: `disable --now` both units, delete the units and `~/.local/share/talpy-den/core`, `daemon-reload`. Then `enable --now` the app's. On no → `skipped`.
+     - no unit at all (the app run from a checkout) → `unavailable`, and the session stays in-process.
+     - no `systemctl` → `unavailable`.
+     
+     After `done`, the app reconnects (`keepSession` tries again).
+  3. **Plan usage bars:** `setUpUsageBars(host, snippet, settings)`. It shows the changes, asks, and backs up.
+  4. **Answer permission prompts from Talpy Den:**
+     - `python -I <codeDir>/pane.py --relay status`; on → `already`.
+     - Else ask with `install.sh`'s words; on yes, `--relay on`.
+  5. **Live mode:** the same with `--live`.
+  6. **Start at login:** asks (Yes is the first button). On yes, `setStartAtLogin(env, true, execPath)` and the setting `startAtLogin` true.
+  7. **Last message:** what was done, and how to undo each:
+     - Remove the Plan Usage Status-Line Snippet;
+     - the commands Answer Permission Prompts… and Live Mode…;
+     - the setting Start at login;
+     - `systemctl --user disable --now talpy-den-core.socket`.
+- **The `startAtLogin` setting:** the app follows it with `setStartAtLogin` when it changes (`settings.onDidChange`).
+- **`install.sh --core`:** when `${TALPY_DEN_SYSTEM_UNITS:-/usr/lib/systemd/user}/talpy-den-core.service` exists and names `ELECTRON_RUN_AS_NODE` (the app's), it says "Talpy Den's app carries the core (its package installed it); nothing installed", and exits 0. A plain install never upgrades a user core then.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `firstStart.test.ts` (FakeHost answering in turn; stub `systemctl` answering `show` from the test's files and logging the rest; temp profiles; the test environment):
+    - `the app's core socket is enabled and started`;
+    - `a core install.sh installed is replaced only on yes, as install.sh --uninstall --core removes it`;
+    - `the status line's change is shown before it's made, and nothing changes on no`;
+    - `the hooks are asked as install.sh asks, skipped when already on`;
+    - `start at login writes the autostart entry, and the setting off removes it`;
+    - `Not Now changes nothing and asks again next time`;
+    - `it runs once; again runs it again`;
+    - `no systemctl: the core step says so and the rest goes on`.
+  - `tests/test_install.py`: `test_core_leaves_the_apps_core_alone` (`TALPY_DEN_SYSTEM_UNITS` a temp folder holding the app's unit; nothing installed, exit 0, the message).
+- [ ] **Step 2: Run** core and Python. Expected: fail.
+- [ ] **Step 3: Implement**, and wire it in `main.ts`: once the dashboard has shown for the first time, `firstStart` runs. After `core: "done"`, the session tries to connect again.
+- [ ] **Step 4: Run** the four checks. Expected: green.
+- [ ] **Step 5: Commit:** "The app's first start: its core, the usage bars, the hooks and the login, each asked, each undoable".
+
+### Task 11: The settings page
+
+**Model:** judgment.
+
+**Files:**
+- Create: `vscode/webview/components/SettingsPage.tsx`, `vscode/webview/util/settingsPage.ts`, `vscode/test/settingsPage.test.ts`.
+- Modify:
+  - `vscode/webview/main.tsx`: the page shows on `appShow settings`, and its values follow `appSettings`;
+  - `vscode/webview/components/Header.tsx`: in the app, the gear posts `appShow settings`;
+  - `core/src/app/appHost.ts`: `appSettings` sent to every app page when one opens and after every change;
+  - `app/test/smoke.test.ts`.
+
+**Interfaces:**
+- Consumes: `SettingSpec`, `problemWith` (Task 2); `AppHostMessage` `appSettings`/`appShow`; `AppPageMessage` `appSetting` (Task 4).
+- Produces:
+  ```ts
+  // vscode/webview/util/settingsPage.ts (pure)
+  export interface SettingRow { spec: SettingSpec; value: unknown; set: boolean; problem?: string }
+  export function settingSections(settings: readonly SettingSpec[], values: Record<string, unknown>, shell: "vscode" | "app"): { title: string; rows: SettingRow[] }[];
+  export function fieldValue(spec: SettingSpec, text: string): { value?: unknown; problem?: string };   // a number field's or a list's text
+  export function matches(row: SettingRow, query: string): boolean;   // title, description or key, any word
+  ```
+- **The page:**
+  - Sections in the schema's order. Only settings whose `clients` include the shell show.
+  - Each row has its title, description, a control by type, and Reset (to the default) when set:
+    - boolean: a checkbox;
+    - an enum: a select with `enumLabels`;
+    - a number: a field with its bounds;
+    - a string: a field;
+    - an array: a text area, one item a line.
+  - A search box on top. A "Back" link returns to the dashboard.
+  - Edits apply at once: `appSetting` → `AppHost` → the file → the session sees the change (as VS Code's settings editor).
+  - A refused value shows its problem under the row, and the file is unchanged.
+  - `appShow settings` with `key: "talpyDen.<k>"` scrolls to that row and highlights it (the dashboard's links to one setting).
+  - A broken file: a banner says why ("settings.json can't be read: … Talpy Den uses the defaults and changes nothing until it's fixed"), and every control is disabled.
+- VS Code's page never gets `appSettings` (its gear opens VS Code's Settings, as today).
+
+- [ ] **Step 1: Write the failing tests.**
+  - `settingsPage.test.ts`:
+    - `sections follow the schema's order, with the shell's settings only`;
+    - `a number outside its range is refused with why`;
+    - `a list is one item a line, blank lines dropped`;
+    - `search finds by title, description or key`;
+    - `a row set to its default shows as set, with Reset`.
+  - `smoke.test.ts`:
+    - `the gear opens the settings; a change is in settings.json and the dashboard follows it` (`showTokens` off → `settings.json` has `"showTokens": false`, and the next `state` has `settings.showTokens` false);
+    - `a broken settings file: the page says so and changes nothing` (the file written as `{`, the banner shows, a click changes nothing, the file is still `{`).
+- [ ] **Step 2: Run** VS Code and the app. Expected: fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the four checks. Expected: green.
+- [ ] **Step 5: Commit:** "The app's settings page, in the shared UI, on the core's settings file".
+
+### Task 12: The command menu, the app's toolbar and its log
+
+**Model:** judgment (the menu's UI); the table is mechanical.
+
+**Files:**
+- Create:
+  - `core/src/app/commands.ts`, `core/test/commands.test.ts`;
+  - `vscode/webview/components/CommandMenu.tsx`, `vscode/webview/components/AppToolbar.tsx`, `vscode/webview/components/LogPanel.tsx`;
+  - `vscode/webview/util/commandMenu.ts`, `vscode/test/commandMenu.test.ts`.
+- Modify:
+  - `vscode/webview/main.tsx`, `vscode/webview/chat.tsx`: Ctrl+Shift+P and Ctrl+, in the app;
+  - `vscode/webview/components/Header.tsx`: the toolbar in the app;
+  - `core/src/app/appHost.ts`: `appCommands` follows the window's context and settings; `appShow log` and `appLog`;
+  - `app/src/main/main.ts`: `host.runCommand`; Quit; Show Log;
+  - `app/test/smoke.test.ts`.
+
+**Interfaces:**
+- Consumes: `SessionCall` (session.ts); `WindowView.context` (Task 9's `AppTray.view`); `HostSettings`; `setUpUsageBars` (Task 5); `firstStart` (Task 10); `Log` (Task 7).
+- Produces:
+  ```ts
+  // core/src/app/commands.ts
+  export type AppAction = "openSettings" | "showLog" | "setUpUsageBars" | "removeUsageBars" | "openUsagePage" | "playfulOn" | "playfulOff"
+                        | "setUpAgain" | "showDashboard" | "quit";
+  export interface AppCommand {
+    id: string;                          // VS Code's command id where VS Code has it ("talpyDen.findChat"); the app's own: "talpyDen.app.<name>"
+    title: string; category: "Talpy Den" | "Talpy Chat";   // VS Code's, word for word
+    run: SessionCall | { app: AppAction };
+    when?: string;                       // VS Code's when clause, as package.json's commandPalette and view/title have it
+    toolbar?: number;                    // its place in the dashboard's toolbar (VS Code's view/title "navigation@n")
+    menu?: string;                       // its group in the toolbar's … menu (VS Code's view/title "1_view@n" and the like)
+  }
+  export const APP_COMMANDS: readonly AppCommand[];
+  export const VSCODE_ONLY: Readonly<Record<string, string>>;   // VS Code command id → why the app hasn't it
+  export function when(clause: string, context: Record<string, unknown>, settings: HostSettings): boolean;
+    // the subset VS Code's clauses here use: a key, !key, config.talpyDen.<k>, &&, ||, == 'v'
+  export function shownCommands(context: Record<string, unknown>, settings: HostSettings, chatInFront: boolean): AppCommand[];
+  // vscode/webview/util/commandMenu.ts (pure)
+  export function rankCommands(items: readonly { title: string; category: string }[], query: string): number[];   // each word in title or category; title start first
+  ```
+- **The table:**
+  - Every command of `vscode/package.json` that its palette shows maps to:
+    - its `SessionCall`, as `extension.ts` maps it; or
+    - an `AppAction`: Open Settings, Show Log, Set Up and Remove Usage Bars, Open Usage Page, Playful On and Off.
+  - `talpyDen.chat.*` → `{call: "chatKey", key}` (`CHAT_KEYS`'s ids, copied into core, with a test that they match `vscode/src/chatPane.ts`). Shown only with a chat window in front.
+  - The app's own: Set Up Talpy Den Again… (`setUpAgain`), Show Talpy Den (`showDashboard`), Quit Talpy Den (`quit`).
+  - `VSCODE_ONLY`, with why:
+    - `talpyDen.openInEditor`: "the app's dashboard is a window of its own";
+    - `talpyDen.sendPlanFeedback`, `talpyDen.planComment.add`, `talpyDen.planComment.delete`: "plan comments stay VS Code's (spec)".
+- **The menu:**
+  - It opens on Ctrl+Shift+P in any app window, and from the toolbar's ….
+  - It lists `shownCommands`, as "Category: Title" (VS Code's way), ranked by `rankCommands`.
+  - Enter runs the command (`appCommand`); Escape closes it.
+- **The toolbar** (the dashboard's header in the app): VS Code's view/title navigation buttons, in their order (Find a Chat, SSH hosts, Refresh, Settings), then … with the `menu` groups (VS Code's `1_view`, `2_usage`, `3_accounts`), each shown by its `when`.
+- **The log:** Show Log opens the dashboard's log panel. It gets `appLog` with `Log.lines()`, then each new line.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `commands.test.ts`:
+    - `every command VS Code's palette shows is in the app, with its title and category, or in VSCODE_ONLY with why` (reads `vscode/package.json`);
+    - `each command reaches the session call extension.ts gives it` (reads `vscode/src/extension.ts`'s `registerCommand` lines for the id → call pairs);
+    - `when follows the context keys and settings as VS Code's menus do` (`talpyDen.needsYou`, `talpyDen.hidden.chats`, `config.talpyDen.showPet && config.talpyDen.playfulTalpy`, `!config…`);
+    - `the toolbar has VS Code's view title buttons in their order`;
+    - `Talpy Chat's commands show only with a chat window in front`;
+    - `the chat keys match VS Code's`.
+  - `commandMenu.test.ts`:
+    - `ranks by the words typed, in the title or the category`;
+    - `a title that starts with what's typed comes first`.
+  - `smoke.test.ts`:
+    - `Ctrl+Shift+P opens the menu; Toggle Demo Data turns the demo on and says so in a toast`;
+    - `Show Log shows the session's lines`;
+    - `Quit Talpy Den ends the app and the core's session` (the core's `sessions` drops to 0, read through the activator's log).
+- [ ] **Step 2: Run** core, VS Code and the app. Expected: fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the four checks. Expected: green.
+- [ ] **Step 5: Commit:** "The app: a command menu with VS Code's commands, the view's toolbar, and its log".
+
+### Task 13: The one-time import
+
+**Model:** mechanical.
+
+**Files:**
+- Create: `core/src/app/importSettings.ts`, `core/test/importSettings.test.ts`.
+- Modify: `app/src/main/main.ts` (before the session starts, so it reads what was imported), `core/src/app/firstStart.ts` (the count in the first message, already a `SetupDeps` field).
+
+**Interfaces:**
+- Consumes: `PLASMA_KEYS`, `specOf`, `problemWith` (Task 2); `SettingsFile`, `StateFile`.
+- Produces:
+  ```ts
+  // core/src/app/importSettings.ts
+  export function plasmaFile(env: Readonly<NodeJS.ProcessEnv>): string;  // the widget's shared settings: $XDG_STATE_HOME/talpy-den/settings.json
+  export function vscodeFiles(env: Readonly<NodeJS.ProcessEnv>): string[];  // $XDG_CONFIG_HOME/{Code,Code - OSS,VSCodium}/User/settings.json
+  export function stripJsonc(text: string): string;   // comments and trailing commas out, strings untouched
+  export interface Imported { plasma: number; vscode: number; keys: string[] }
+  export function importOnce(o: { settings: SettingsFile; state: StateFile; env: Readonly<NodeJS.ProcessEnv>; log: (m: string) => void }): Imported;
+  ```
+- **The import:**
+  - **Sources:**
+    - The widget's shared settings file: `{at, by, values}`, JSON-typed, which every Plasma copy writes (`talpy_den.py` `save_shared_settings`). It is easier and more exact than `plasma-org.kde.plasma.desktop-appletsrc`, which holds only the values changed from the defaults, as text.
+    - Then VS Code's user `settings.json`, the first of `vscodeFiles` that has a `talpyDen.` key.
+  - **Per key, once:** `state` key `app.imported` lists the keys already imported, so a key the schema gains later (3b's phone settings) is imported then. A key the app has since been given a value for is never overwritten.
+  - **Precedence:** Plasma's value, then VS Code's for keys Plasma has no value for (Q5's default).
+  - **Mapping:** through `PLASMA_KEYS`: renames, conversions, the state keys. `later` and `not` are skipped, the first noted for 3b. VS Code's keys drop their `talpyDen.` prefix.
+  - **Validity:** a value `problemWith` refuses is skipped, and the log names the key, never the value.
+  - **Files:** nothing it reads is ever written.
+  - **Result:** the counts go to the app's log and into first start's first message.
+
+- [ ] **Step 1: Write the failing tests** (temp `XDG_STATE_HOME`, `XDG_CONFIG_HOME`):
+  - `Plasma's values come over under the app's names` (every conversion: `paneTextPercent` 120 → `chatTextScale` 1.2; `paneFont` `desktop` → `chatFont` `ui`; `openChatsIn` `vscode` → `reopenIn` `claudeCode`; `sshHosts` lines → an array; `playful` → `playfulTalpy`);
+  - `the side questions' model and the games' bests go to the app's state`;
+  - `VS Code's settings.json with comments and trailing commas is read`;
+  - `Plasma's wins where both set a key`;
+  - `each key is imported once: a key added later is imported then, one set since isn't touched`;
+  - `a value the schema refuses is skipped, and the log has its key only`;
+  - `no source: nothing, no error`;
+  - `the files read are never written` (their mtimes and contents are unchanged).
+- [ ] **Step 2: Run** `cd core && npm test`. Expected: fail.
+- [ ] **Step 3: Implement**, and call it in `main.ts` before `startAppSession`.
+- [ ] **Step 4: Run** the four checks. Expected: green.
+- [ ] **Step 5: Commit:** "The app takes the Plasma widget's settings, and VS Code's where Plasma has none, once per setting".
+
+### Task 14: The rpm
+
+**Model:** mechanical, but Step 4 (the units' paths in the built rpm) is judgment.
+
+**Files:**
+- Create:
+  - `app/electron-builder.yml`;
+  - `app/build/systemd/talpy-den-core.socket`, `app/build/systemd/talpy-den-core.service`;
+  - `app/test/rpm.test.ts`.
+  - The icon: `app/esbuild.mjs --production` copies `vscode/media/icon.png` (256×256) to `app/build/icons/256x256.png`, so it isn't committed twice. electron-builder installs it under `hicolor/256x256/apps`, and desktops scale it.
+- Modify:
+  - `app/package.json`: `electron-builder` `26.18.0`, the script `"rpm": "node esbuild.mjs --production && electron-builder --linux rpm"`;
+  - `tests/test_release.py`: `app/package.json`'s version is the shared one;
+  - `docs/development.md`: Releases names `app/package.json`, and the rpm's build;
+  - `.gitignore`: `app/release`, `app/build/icons`.
+
+**Interfaces:**
+- Consumes: `app/dist` (Task 7's build, `--production` minified, no source maps).
+- Produces:
+  - `app/release/talpy-den-<version>.x86_64.rpm`, installing:
+    - `/opt/talpy-den/` (the app; `resources/app.asar`, `resources/core/` unpacked);
+    - `/usr/bin/talpy-den`;
+    - `/usr/share/applications/org.wzaielamri.talpyden.app.desktop`;
+    - the icons under `/usr/share/icons/hicolor`;
+    - `/usr/lib/systemd/user/talpy-den-core.{socket,service}`.
+  - The units, exactly:
+  ```ini
+  # app/build/systemd/talpy-den-core.socket: release 2's socket unit, unchanged
+  # app/build/systemd/talpy-den-core.service
+  [Unit]
+  Description=Talpy Den's core
+  Requires=talpy-den-core.socket
+  After=talpy-den-core.socket
+  [Service]
+  Environment=ELECTRON_RUN_AS_NODE=1
+  ExecStart=/opt/talpy-den/talpy-den /opt/talpy-den/resources/core/talpy-den-core.js
+  UMask=0077
+  Restart=on-failure
+  RestartSec=2
+  ```
+- **`electron-builder.yml`:**
+  - `appId: org.wzaielamri.talpyden.app`, `productName: talpy-den`;
+  - `files: [dist/**, package.json, "!dist/core/**"]`;
+  - `extraResources: [{from: dist/core, to: core}]` (the core runs from plain files, never from the asar, since `ELECTRON_RUN_AS_NODE` reads them with Node);
+  - `linux`: `executableName: talpy-den`, `category: Utility`, `icon: build/icons`, `desktop` with `Name=Talpy Den`, `StartupWMClass=talpy-den`, `Comment` from `vscode/package.json`'s description;
+  - `rpm`:
+    - `depends: [python3, glib2, systemd]`;
+    - `fpm: ["build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket", "build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service"]`;
+  - no `publish`.
+  - Electron's `RunAsNode` fuse stays on (the core needs it).
+- **Next to the old widget:** the rpm has nothing under `/usr/share/plasma`, `/usr/share/gnome-shell` or anyone's home. The widget, `install.sh` and VS Code's extension keep their own files. `install.sh --core` leaves the app's core alone (Task 10).
+- **My call, electron-builder over a plain rpm spec:** it is the spec's call. One configuration later gives the deb, exe and dmg. The cost: it fetches its `fpm` at build time, and it installs under `/opt`. A plain spec would be Fedora-native (`%systemd_user_post`, `/usr/lib`) but a second packaging path for the deb.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `rpm.test.ts`, on the files, with no build:
+    - `the core's service runs the app's Electron as Node on the app's core` (`ExecStart`'s two paths are `/opt/<productName>/<executableName>` and `/opt/<productName>/resources/core/talpy-den-core.js`, read from `electron-builder.yml`);
+    - `the socket unit is release 2's`;
+    - `the units pass systemd-analyze verify` (temp copies whose `ExecStart` names a real file; skipped where `systemd-analyze` can't run).
+  - `rpm.test.ts`, on a built rpm (skipped unless `TALPY_DEN_RPM` names one):
+    - `the rpm carries the app, the core and its units, and nothing of the widget` (`rpm -qlp`);
+    - `it needs python3, glib2 and systemd` (`rpm -qp --requires`);
+    - `its version is the shared one`.
+  - `tests/test_release.py`: `test_app_version_is_the_shared_version`.
+- [ ] **Step 2: Run.** Expected: fail.
+- [ ] **Step 3: Implement**, then `cd app && npm run rpm`.
+- [ ] **Step 4: Check the built rpm** with `TALPY_DEN_RPM=release/talpy-den-<v>.x86_64.rpm npm test`, and `rpm -qlp` by eye.
+  - `ExecStart`'s paths must be in the list. If electron-builder installs elsewhere, fix the units, not the test.
+  - Install it in a throwaway Fedora container (`podman run --rm -v …:/r fedora:latest dnf install -y /r/…rpm`) and run `ELECTRON_RUN_AS_NODE=1 /opt/talpy-den/talpy-den /opt/talpy-den/resources/core/talpy-den-core.js`. It must print release 2's "runs under systemd socket activation" line and exit 64.
+- [ ] **Step 5: Run** the four checks. Expected: green.
+- [ ] **Step 6: Commit:** "The app as an rpm, its core run by its own Electron, installed next to the Plasma widget".
+
+### Task 15: End to end, the budgets, docs, the owner's check
+
+**Model:** judgment for Steps 1–3; Step 4 is mechanical.
+
+**Files:**
+- Modify:
+  - `app/test/smoke.test.ts`: the whole scenario, as `end to end`;
+  - `docs/development.md`: the app (build, run, test, the rpm, `TALPY_DEN_APP_OFFSCREEN`, `TALPY_DEN_CORE=off`);
+  - `vscode/CHANGELOG.md` and `CHANGELOG.md`: the shared UI's dialogs, settings page and command menu, which change nothing in VS Code. The app isn't released before release 4, so no user-facing entry.
+  - this plan's notes (the numbers).
+
+- [ ] **Step 1: Write the end-to-end test.** `end to end` in `smoke.test.ts`:
+  - **Setup:** `HOME` made by `tools/bench/fake_chats.py` (one account, three made-up chats); the core under `activate.py`; stub `gdbus` (lock, notifications) and `systemctl`.
+  - **Scenario:**
+    1. The app starts with `--hidden`: no window shown; the tray made; the core has one session.
+    2. Show Talpy Den from the tray menu: the dashboard draws the three chats.
+    3. First start's first message: Not Now.
+    4. Ctrl+Shift+P, Find a Chat…, type "Bench", Escape.
+    5. Click the short chat: its Talpy Chat window opens with its conversation.
+    6. Send "hello" from its box: the stub `claude`'s refusal comes back as the chat's result line (nothing reaches the real Claude).
+    7. Settings: `notifyDone` off; `settings.json` has it.
+    8. With no window focused, a made-up chat turns waiting: the stub `gdbus` logs a `Notify` with Allow once and Deny. Its `ActionInvoked` for Deny reaches `pane.py`'s answer, read from the stub backend's log.
+    9. Hide the dashboard, then lock: no paints.
+    10. Quit: the app's process is gone, and the core's session closed.
+  - Every step asserts what the owner would see, not internals, where the page shows it.
+- [ ] **Step 2: Run** it, and fix what fails where it fails. A difference from VS Code's behaviour is a bug of this release; add a test in the owning task's suite that pins it.
+- [ ] **Step 3: Measure on the owner's laptop** (with the owner's go-ahead: it runs the app on the owner's session; use a temp `HOME` made by `fake_chats.py` unless the owner says otherwise). Per-thread CPU from `/proc` over 120 s, KWin's repaint count, PSS. Measure:
+  - the app idle in the tray;
+  - the dashboard with the pets moving (at `BEAT_MS` 30: Q7);
+  - an idle chat window; a chat window while a tool runs (repaints a second, at most 32);
+  - opening a chat with ten chat windows open (at most ~150 ms);
+  - the dashboard and one chat window's memory (under ~400 MB);
+  - the core with the app connected (under 1% and ~150 MB).
+  
+  Write every number in this plan's notes.
+- [ ] **Step 4: Docs and changelogs** as listed.
+- [ ] **Step 5: Run** the four checks, `npm run package` in `vscode/`, and `npm run rpm` in `app/`. Expected: green, the vsix and the rpm built.
+- [ ] **Step 6: Commit:** "App release 3a: Talpy Den as an app, end to end" (the final test counts in the body).
+- [ ] **Step 7: The owner's check.** This waits for the owner's go-ahead, as releases 1 and 2's did: it installs into the owner's system.
+  - `sudo dnf install ./app/release/talpy-den-<v>.x86_64.rpm`, then Talpy Den from the menu.
+  - First start: the import's count, the core enabled, the status line's change shown and applied, the hooks as before, Start at login.
+  - The dashboard shows the chats and usage. A chat opens in its own window, and a reply goes through.
+  - A waiting chat notifies once, on the desktop when you're elsewhere and in the window when you're in it. Allow and Deny work.
+  - The settings page changes take effect; the command menu runs Live Mode… and Find a Chat….
+  - The old widget keeps working next to it (both notify: Q2).
+  - `talpy-den` again brings the window up; the tray's Quit ends it.
+  - Log out and in: the app is in the tray.
+  - Anything different from the widget or VS Code is a bug of this release, unless it is listed as 3b.
+
+---
+
+## Release 3b: what only Plasma has (outline)
+
+A plan of its own once 3a is done, in this file's shape. Its branch stacks on 3a's head. Each task leaves a working Talpy Den. The import (Task 13) brings each new setting over the first time the schema has it.
+
+1. **Phone notifications through KDE Connect** (`phoneWhileAway`, `phoneFinished`, `phoneDevice`; `jump.py --phone`, `--phone-devices`):
+   - in the core's `Notifier`, with Plasma's texts and rules: sent only when the screen has been locked for `awayMinutes`; `phoneFinished` needs `phoneWhileAway`; a finished one only after `notifyDoneMinSeconds`;
+   - the settings page's device list and Send a Test.
+2. **Global shortcuts and keyboard answers:**
+   - "the chat that needs you" (`shortcutGoesToChat`, `shortcutTalpyChat`; pressed again within 30 s, the next one), through Electron's `globalShortcut` with the GlobalShortcuts portal on Wayland (KDE 6, GNOME 48+);
+   - the keyboard answers' toggle (`pane.py --shortcuts status|on|off`, Meta+Alt+Y/N through KGlobalAccel) on the settings page.
+3. **Plasma's touches on desktop notifications:** the pet pose icons (`package/contents/pets/notify-*.svg` when `showPet`), KDE's inline reply (`x-kde-reply-placeholder-text` and `NotificationReplied`), one notification per chat replaced by the next, and a waiting one closed once answered.
+4. **Talpy Chat's own font and window placement:**
+   - `paneTerminalFont` from `pane.py --terminal-font`, and `chatFont` `terminal` and `ui` meaning Plasma's;
+   - windows placed as Plasma places them (`jump.py --place-window`, a KWin script).
+5. **The Accounts and Hosts settings pages** on the core's account operations (`accounts.py` through `accounts.ts`; an "On:" host picker), and the tray menu at the widget's right-click menu's parity (the Default Account radios, the games, Playful).
+6. **Covered windows hold still, the budgets again, the owner's check:**
+   - a page covered by other windows told it isn't visible (KWin's window list, as `CoverWatch.qml`; GNOME through the extension in release 4);
+   - the budgets measured again with everything on;
+   - the owner's check of everything Plasma did, side by side with the widget.

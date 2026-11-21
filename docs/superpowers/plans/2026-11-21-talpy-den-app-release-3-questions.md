@@ -1,0 +1,125 @@
+# Release 3 (the app): questions and my calls
+
+For `2026-11-21-talpy-den-app-release-3-app.md`. Execution can go ahead on the defaults below. Each owner question names its default.
+
+## Questions only the owner can answer
+
+These would change what gets built.
+
+**Q1. Release 3 in two parts, 3a and 3b?**
+- **Default:** yes.
+  - **3a, the app:** Electron with the dashboard and Talpy Chat windows, the tray, notifications, the settings page, dialogs and the command menu, the Markdown app, the first-start setup, the one-time import, and the rpm. It's planned in full (15 tasks).
+  - **3b, what only Plasma has:** phone notifications through KDE Connect, the global shortcuts, the Accounts and Hosts settings pages, the side questions' model, Talpy Chat's own font and the other Plasma-only settings, then the budgets measured on your laptop. It's outlined, and gets its own plan once 3a is done.
+- **Why:** release 3 is about 21 tasks, nearly twice release 2's 12. Split this way, each part ends in a Talpy Den you can use every day.
+  - After 3a, the rpm runs next to the old widget, and the widget still does what 3b ports.
+  - After 3b, the app has everything the spec's release 3 promises.
+- **The other way:** one plan of about 21 tasks.
+
+**Q2. The old widget and the app both notify while both run. Is that all right until release 4?**
+- **Default:** yes. Each notifies, as Plasma and VS Code each do today when both run. The app's settings page has the same switches (`notifyWaiting`, `notifyDone`), so you can turn one of them off.
+- **Why:** the two use different elections:
+  - Plasma's copies elect one notifier through `instances.json`;
+  - VS Code's windows, and now the app, through `vscode-notify.json`.
+  Joining the two means changing the old widget, which release 4 removes.
+- **The other way:** the app's first start offers to turn off the old widget's notifications, through its settings in `plasma-org.kde.plasma.desktop-appletsrc`. That costs Plasma a restart.
+
+**Q3. Does the core watch Claude Code once for every client, or once per client?**
+- **Default:** once per client, still. The app is one client: all its windows (the dashboard, each Talpy Chat window, the tray) share one session in the core. Each VS Code window connected to the core keeps its own session, as in release 2.
+- **Why:**
+  - Release 2's Q1 deferred "watches Claude Code once" to release 3, "when the app's windows show what a shared core must hold". They show that one session per app is enough: the app's windows share it.
+  - The case left is a VS Code window and the app at once, on the same build. Those two check twice, through one Python worker, as two VS Code windows do today.
+  - Release 4's summary for the thin panel icon and GNOME needs one state in the core anyway, so that's where this lands.
+- **The other way:** one state in the core shared by every session now. That is the dashboard and notifier rework release 2's Q1 described, and it would grow 3a by about three tasks.
+
+**Q4. Does the app start at login, into the tray?**
+- **Default:** yes. The first-start setup asks, and on yes writes `~/.config/autostart/org.wzaielamri.talpyden.app.desktop`, which starts it with `--hidden`.
+  - Closing the dashboard window hides it.
+  - Quit is in the tray menu.
+  - The settings page has "Start at login".
+- **Why:** with release 3 the core has a session only while a client is connected, so the app in the tray is what keeps notifications and queued tasks going. A core session with no client comes with release 4's summary (Q3).
+- **The other way:** the app runs only while you have it open, and notifications stop when you quit it.
+
+**Q5. In the one-time import, whose value wins when Plasma and VS Code both set a setting?**
+- **Default:** Plasma's. Then VS Code's, for the settings Plasma doesn't have or left at their default.
+- **Why:** the app takes the widget's place on your desktop. The spec's "imports the Plasma widget's settings (and VS Code's, where set)" reads Plasma first.
+- **The other way:** VS Code's wins, since the app's UI is VS Code's.
+
+**Q6. Should VS Code use the app's core even when the two come from different builds?**
+- **Default:** no, not before release 4. Release 2 decided that a window connects only to a core of exactly its build, and refuses otherwise. So VS Code uses the rpm's core only when the extension is built from the same commit; otherwise it runs its own core, as today.
+- **Why:** VS Code shows its own UI files until release 4 makes it load the app's. Until then, any change in the messages between two builds would break its view silently.
+- **The other way:** relax it now, with a protocol check. That means release 4's version rule and UI files in release 3.
+
+**Q7. The dashboard's beat: 30 a second, or 15 to meet the 10% budget?**
+- **Default:** 30 (`BEAT_MS` unchanged).
+- **Context:** the spec left this to you. The app runs the same UI code, so Task 15 measures the dashboard with the pets moving in the app. If it's over 10% at 30 beats, as VS Code's webview was (31–36%), that number goes in the plan's notes for you to decide.
+
+## Design gaps I settled myself (my calls)
+
+1. **Core code, and a thin shell.**
+   - What I did: everything the app decides is core code under `core/src/app` and `core/src/platform/linux`: where a dialog or a notification goes, the settings file, the commands, first start, the import, the desktop's terminals and hand-offs. Electron's code in `app/` only adapts windows, the tray, IPC, the `talpy:` protocol, the file dialog and the clipboard.
+   - Why: the spec's "the shell stays replaceable" and "the UI holds no logic". It is also testable without Electron.
+2. **The app is one client of the core.**
+   - What I did: like a VS Code window, it says hello with `client: "app"`, and serves its host and ports with release 2's `serveHost` and `servePorts`. The core keeps one `SharedState` per client kind, so the app's state never mixes with VS Code's `globalState`.
+   - Why: it reuses release 2 whole. No new protocol, no `PROTOCOL` bump.
+3. **The pages are VS Code's bundles, byte for byte.**
+   - What I did: the preload gives them the `acquireVsCodeApi()` they already call, re-posts messages as window `message` events, and sets VS Code's theme classes. `vscode/webview/theme.css` (the dev pages' palettes) supplies the `--vscode-*` colours.
+   - Why: release 4 wants VS Code to load the app's UI files. With one bundle for both, that is a copy, not a port.
+4. **Away means the screen is locked, in the app.**
+   - What I did: the app's `inUse` is "the screen isn't locked". Plasma has the same meaning, through the core's existing `AwayWatch`.
+   - Why: the app sits in the tray. "No app window in use" would count you away all day, and would hold back every "finished" notification for the digest.
+5. **Desktop notifications through `org.freedesktop.Notifications` and `gdbus`,** in the platform layer.
+   - Why: Electron's `Notification` has no action buttons on Linux, and Allow, Deny and Reply need them. Plasma's pet icons, inline reply and one-notification-per-chat are 3b.
+6. **Dialogs are drawn by the page.**
+   - What I did: messages, picks, inputs and quick picks are drawn in the window you look at, else in the dashboard, brought up. Only the folder and file chooser is native (Electron's dialog).
+   - Why: the spec's "pickers, inputs and confirmations in the UI". It also keeps the 35 quick-pick flows working unchanged on `HostServices`.
+7. **No usable core: the app runs the session itself, as VS Code does.**
+   - What I did: release 2's reconnect policy, now shared in `core/src/client`. After a miss, if the core unit is the app's own, the app restarts it once.
+   - Why: an rpm upgrade leaves the old build running, and the core refuses a hello of another build.
+8. **The settings file.**
+   - What I did: `$XDG_CONFIG_HOME/talpy-den/settings.json` holds flat keys without the `talpyDen.` prefix, in the schema's order, with unknown keys kept. A file that isn't JSON is never overwritten: the app runs on the defaults and the page says why. The app's own state goes in `$XDG_STATE_HOME/talpy-den/app-state.json`.
+   - Why: a hand edit must never be lost.
+9. **The schema is the union.** It has VS Code's 47 settings, in VS Code's order and sections, plus the app's `markdownApp` and `startAtLogin`. Three of VS Code's don't show in the app, since it has no VS Code terminal, side bar or remote window: `openIn` (the app always opens chats in the desktop's terminal), `chatPlace` and `includeCurrentRemote`. A test checks it against `vscode/package.json`, and maps all 54 of Plasma's keys.
+10. **The import's sources.**
+    - What I did: it reads the widget's shared `$XDG_STATE_HOME/talpy-den/settings.json`, which every Plasma copy keeps with JSON types, not `plasma-org.kde.plasma.desktop-appletsrc`, which holds only changed values, as text. VS Code's user `settings.json` is read as JSONC.
+    - It imports once per setting, so 3b's new settings come over when 3b adds them, and a value you've set since is never touched.
+11. **First start.**
+    - What I did: the steps `install.sh` runs, each asked as it asks it, each undoable, each change shown before it's made.
+      - The app's own core is enabled without a question of its own: the first message names it.
+      - A core `install.sh` installed is replaced only on yes, as `install.sh --uninstall --core` removes it.
+      - `install.sh --core` leaves the app's core alone.
+    - Why: the spec's risk: "it must ask, be undoable, and match what install.sh does today".
+12. **electron-builder for the rpm,** as the spec chose.
+    - Why: one configuration later gives the deb, exe and dmg.
+    - The cost: it fetches `fpm` at build time, and it installs under `/opt/talpy-den`. A plain rpm spec would be more Fedora-native, but a second packaging path.
+13. **Names and places** (left to the builder):
+    - package and executable `talpy-den`; `/opt/talpy-den`;
+    - app id and desktop file `org.wzaielamri.talpyden.app` (the widget's is `org.wzaielamri.talpyden`);
+    - Electron's own data in `$XDG_CACHE_HOME/talpy-den/electron`, so it is wipeable and nothing of it lands next to `settings.json`;
+    - the core's units in `/usr/lib/systemd/user`, with `ELECTRON_RUN_AS_NODE=1` on the app's own Electron.
+14. **The tray.**
+    - What I did: KDE gets the app's tray icon too, next to the old widget's panel icon, since the app needs a place to live. The icons are PNGs of the status bar's Talpy glyphs, drawn once by a script and committed. Plasma's full right-click menu is 3b.
+    - Why PNGs: Electron's `nativeImage` can't read SVG on Linux.
+15. **Show Log** is an in-memory ring of the last 2000 lines, shown in the dashboard. The app writes no chat content to disk or to the journal.
+16. **The network is shut at three levels:**
+    - the CSP's `connect-src 'none'`;
+    - the session cancels any request that isn't `talpy:`, `data:` or `devtools:`;
+    - the spellchecker is off, so its dictionary download never happens.
+17. **Talpy Chat's keys in the app** are Plasma's (a new `app` key in `keys.mjs` per row, equal to Plasma's), handled by the page itself. Ctrl+W and Ctrl+Tab are the main process's. The command menu is Ctrl+Shift+P, as in VS Code.
+18. **Commands VS Code keeps to itself:**
+    - Open in Editor Tab: the app's dashboard is its own window;
+    - Send Feedback to Claude and the plan comments: the spec keeps plan comments VS Code's.
+    A test lists them with why.
+19. **Chats you click open in Talpy Chat windows the window manager places.** Plasma's placement through a KWin script is 3b.
+20. **Tests run Electron with offscreen windows on X11** (`--ozone-platform=x11`, `WAYLAND_DISPLAY` unset), and under `xvfb-run` in CI. A temp `XDG_RUNTIME_DIR` has no Wayland socket, and the owner's session bus is pointed nowhere.
+
+## Where the spec and the code disagree
+
+- The UI is **Preact**, not React (`vscode/package.json`), and it lives in **`vscode/webview/`**, not `vscode/src/webview`. Nothing to change: the plan uses what is there.
+- The spec says the app's windows get "exactly what `webview/env.ts` offers". But `chat.tsx` and `doc.tsx` call `acquireVsCodeApi()` themselves, not through `env.ts`. So the preload provides `acquireVsCodeApi()` itself (call 3).
+- The spec says the core "keeps running (it notifies and starts queued tasks even with no window)". Release 2's core does nothing with no client, so the app staying in the tray carries this until release 4 (Q3, Q4).
+- **"Away" means two things today:**
+  - Plasma: the screen locked for `awayMinutes`;
+  - the core (VS Code): no VS Code window in use for `awayMinutes`.
+  The settings `awayDigest` and `awayMinutes` have the same names in both. The app takes Plasma's meaning (call 4).
+- **`install.sh --core`'s user units shadow the rpm's** (same names; `~/.config/systemd/user` wins). First start and `install.sh` settle it (call 11).
+- **VS Code and the app's core.** The spec says VS Code "uses the app's core when it's there", but release 2's exact-build rule makes VS Code use it only from the same build until release 4 (Q6).
