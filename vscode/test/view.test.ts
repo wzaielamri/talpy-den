@@ -145,3 +145,33 @@ test("the page only runs its own script", () => {
   // a nonce for each page
   assert.notEqual(/'nonce-([^']+)'/.exec(html(webview))![1], nonce);
 });
+
+// Between sessions (the window's first, while it connects to Talpy Den's core; the next, after the core was lost)
+// what a page says waits for the session that comes, and goes to it in order; its ready doesn't wait: it's kept
+// (page.ready, which a session that adopts the page reads) and passed on at once, so a core whose hello was taken
+// before it hears it
+test("what a page says while the window has no session waits for the next one; its ready doesn't", () => {
+  const host = new ViewHost(vscode.Uri.file("/ext") as never);
+  host.holdMessages(true);
+  host.openInEditor();
+  const panel = recorded.panels.at(-1)!;
+  const page = host.pages[0];
+  const heard: unknown[] = [];
+  page.onDidReceive((m) => heard.push(m));
+  panel.receive({ type: "ready" });
+  panel.receive({ type: "refresh" });
+  panel.receive({ type: "showTab", tab: "week" });
+  assert.deepEqual(heard, [{ type: "ready" }]);
+  assert.equal(page.ready, true);
+  host.holdMessages(false);
+  assert.deepEqual(heard, [{ type: "ready" }, { type: "refresh" }, { type: "showTab", tab: "week" }]);
+  panel.receive({ type: "refresh" });
+  assert.equal(heard.length, 4, "a session: passed on at once");
+  // held again (the core lost): a page closed meanwhile says nothing more
+  host.holdMessages(true);
+  panel.receive({ type: "refresh" });
+  panel.dispose();
+  host.holdMessages(false);
+  assert.equal(heard.length, 4);
+  host.dispose();
+});

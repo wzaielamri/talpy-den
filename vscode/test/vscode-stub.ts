@@ -201,11 +201,19 @@ export function listening(): { settings: number; windowState: number; folders: n
   return { settings: configChanges.size(), windowState: windowStates.size(), folders: folderChanges.size() };
 }
 
+// The editors shown (a test's): setVisibleTextEditors tells the listeners, as VS Code does when they change
+const visibleEditors = listeners<unknown>();
+export function setVisibleTextEditors(uris: Uri[]): void {
+  window.visibleTextEditors = uris.map((uri) => ({ document: { uri } }));
+  visibleEditors.fire(window.visibleTextEditors);
+}
+
 export const window = {
   terminals: [],
-  visibleTextEditors: [],
+  visibleTextEditors: [] as { document: { uri: Uri } }[],
   state: { focused: false } as { focused: boolean; active?: boolean },
   onDidCloseTerminal: disposable,
+  onDidChangeVisibleTextEditors: visibleEditors.on,
   onDidChangeWindowState: windowStates.on,
   createOutputChannel: logChannel,
   createStatusBarItem: () => {
@@ -353,6 +361,16 @@ export enum QuickPickItemKind {
 export enum CommentMode {
   Editing = 0,
   Preview = 1,
+}
+
+// A Memento as the extension's globalState is one: what's kept, in memory, its keys listed (undefined removes one)
+export function memento(values: Record<string, unknown> = {}) {
+  const kept = new Map(Object.entries(values));
+  return {
+    get: <T>(key: string, fallback?: T) => (kept.has(key) ? (kept.get(key) as T) : fallback),
+    update: async (key: string, value: unknown) => void (value === undefined ? kept.delete(key) : kept.set(key, value)),
+    keys: (): readonly string[] => [...kept.keys()],
+  };
 }
 
 export const clipboardWrites: string[] = [];

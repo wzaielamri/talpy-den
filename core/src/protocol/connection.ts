@@ -10,6 +10,11 @@ import type { Hello, Refused, Welcome } from "./hello";
 // that stopped reading while the core goes on sending its state), and the connection closes rather than grow
 export const MAX_OUTBOX = 2 * MAX_FRAME;
 export const READS_TOO_SLOWLY = "the other end reads too slowly";
+// The event an end sends last before it closes for an event it couldn't send orClose, saying why (that close's
+// reason: "<method> not sent: <why>", <why> being frames.ts's overLimit or "not JSON", never what the event carried):
+// the other end otherwise sees only the stream end, as at a crash, and would reconnect to the same state
+// (methods.ts WindowEvents; the window's coreClient.ts runs the core itself then)
+export const CLOSING = "closing";
 
 type Handshake = Hello | Welcome | Refused;
 type Handler = (params: unknown) => unknown;
@@ -46,7 +51,9 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 //   subscribed; from then on one nobody listens to is dropped.
 // - A frame this end can't send (over MAX_FRAME, not JSON) isn't sent and the connection goes on: a request
 //   rejects, a reply becomes an error reply, an event is dropped (and logged). A hello, welcome or refusal closes
-//   it, and so does an event sent orClose (one the other end keeps what it shows by: it mustn't miss it).
+//   it, and so does an event sent orClose (one the other end keeps what it shows by: it mustn't miss it). That
+//   close is told first: the event CLOSING with its reason goes out last, unless the outbox has no room left for it
+//   (a reader that slow wouldn't read it in time either): then the connection closes without it.
 // - Bytes that aren't frames (frames.ts's reasons), the end of the input or an error of the stream close it; the
 //   reason goes to onClose, every pending request rejects with Error("closed: <reason>"), what's queued goes out
 //   and the output ends. After that nothing is sent or read.
@@ -136,7 +143,7 @@ export class Connection implements Disposable {
       this.write(bytes);
       return true;
     }
-    if (orClose) this.close(`${method} not sent: ${bytes}`);
+    if (orClose) this.closeSaying(`${method} not sent: ${bytes}`);
     else this.log(`${method} not sent: ${bytes}`);
     return false;
   }
@@ -195,6 +202,13 @@ export class Connection implements Disposable {
 
   dispose(): void {
     this.close("disposed");
+  }
+
+  // Closes for reason, the other end told it first (CLOSING) when the outbox has room for that
+  private closeSaying(reason: string): void {
+    const last = encode({ t: "ev", m: CLOSING, p: { reason } });
+    if (typeof last !== "string" && (!this.waiting || this.queued + last.length <= MAX_OUTBOX)) this.write(last);
+    this.close(reason);
   }
 
   // Out in order: while the stream takes no more, queued till it drains; past MAX_OUTBOX queued, what's queued is

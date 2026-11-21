@@ -83,13 +83,28 @@ export class Notifier implements Disposable {
     });
   }
 
+  // Its window closed (or its core went): once no window of its session is left in this process, a lead the file
+  // gives that window is freed, so a window of another process (an in-process VS Code window beside the core's,
+  // whose process lives on) takes it at its next check, as it would from a window whose process ended
   dispose(): void {
     this.subscription.dispose();
     if (this.disposed) return;
     this.disposed = true;
     const left = (sessionsHere.get(this.session) ?? 1) - 1;
     if (left > 0) sessionsHere.set(this.session, left);
-    else sessionsHere.delete(this.session);
+    else {
+      sessionsHere.delete(this.session);
+      this.release();
+    }
+  }
+
+  private release(): void {
+    try {
+      const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      if (pid === process.pid && session === this.session) fs.rmSync(this.leaderFile, { force: true });
+    } catch {
+      // no file, or not one of this window's
+    }
   }
 
   private claim(): void {

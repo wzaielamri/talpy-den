@@ -21,7 +21,7 @@ import type {
   ChooseOptions, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPickOptions, SettingScope, WindowFolder,
 } from "../host";
 import type { ChatPage, Place, PlanComment, WindowView } from "../ports";
-import type { Connection } from "../protocol/connection";
+import { CLOSING, type Connection } from "../protocol/connection";
 import type { SessionCall } from "../session";
 import type { PaneHostMessage, PaneMessage } from "../shared/pane";
 import type { HostMessage } from "../shared/types";
@@ -121,6 +121,9 @@ export interface WindowEvents {
   "page.post": { id: string; message: HostMessage };
   "window.show": { view: WindowView };
   "window.setUpUsageBars": Record<string, never>;
+  // the last event before the core closes the connection for one of KEPT_CURRENT it couldn't send (Connection sends
+  // it, notify's orClose): that close's reason, "<method> not sent: <why>" (no content), as the core logs it
+  [CLOSING]: { reason: string };
 }
 
 // Requests a window makes of the core

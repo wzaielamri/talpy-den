@@ -5,18 +5,23 @@
 //
 // Here: VS Code's own parts (the window's host, its ports, the commands, the
 // links the widgets hand over); everything else is the window's session, the
-// core's (core/src/session.ts), which every command reaches through run.
+// core's (core/src/session.ts), which every command reaches through run. That
+// session is Talpy Den's core's, a process of its own, when its socket is there,
+// else this window's own, run here as release 1 did (coreClient.ts): the parts
+// register at once, and what comes before the session waits for it.
 
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { agentRunsRoot, markdownLinkFile } from "../../core/src/agentRun";
 import { WorkerPool } from "../../core/src/agents/claudeCode/worker";
 import { noLinks } from "../../core/src/notify";
+import { BUILD } from "../../core/src/protocol/version";
 import { startSession } from "../../core/src/session";
 import { cacheDir, settingsOf } from "../../core/src/settings";
 import { openChangesLink } from "./changes";
 import { CHAT_KEYS, ChatSurfaces } from "./chatPane";
 import { NEW_CHAT_HERE } from "./chatSurface";
+import { connectCore, WindowSession } from "./coreClient";
 import { initDocs } from "./doc";
 import { carryOverSettings, settingNames } from "./legacySettings";
 import { PlanReview, planFileOf } from "./planReview";
@@ -45,10 +50,14 @@ async function carryOverOldSettings(context: vscode.ExtensionContext, log: vscod
   }
 }
 
+// The window's session (deactivate closes its connection to the core)
+let windowSession: WindowSession | undefined;
+
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel("Talpy Den", { log: true });
+  const settingKeys = settingNames(context.extension.packageJSON);
   // (its state: the extension's globalState, for every window)
-  const host = new VsCodeHost(log, settingNames(context.extension.packageJSON), context.globalState);
+  const host = new VsCodeHost(log, settingKeys, context.globalState);
   context.subscriptions.push(host);
   const settings = settingsOf(host); // (this window's)
   void carryOverOldSettings(context, log);
@@ -66,12 +75,21 @@ export function activate(context: vscode.ExtensionContext): void {
   const terminals = new Terminals(host, codeDir);
   const surfaces = new ChatSurfaces(context.extensionUri, host, window);
   context.subscriptions.push(surfaces.sideBar()); // (Talpy Chat's view in the secondary side bar: talpyDen.chatPlace)
-  // The window's Python worker for its status checks (one Python that stays, not one every 2 s; started at the
-  // first check, ended with the window)
+  // The window's Python worker for its status checks when it runs the core itself (one Python that stays, not
+  // one every 2 s; started at the first check, ended with the window)
   const workers = new WorkerPool({ log: (m) => log.info(m) });
-  // The window's session (what Open Settings shows: Talpy Den's own)
-  const session = startSession(host, { terminals, editor, chats: surfaces, pages: viewHost, window },
-                               { codeDir, settingsQuery: `@ext:${context.extension.id}`, workers });
+  // The window's session: the core's when its socket is there, else its own (what Open Settings shows: Talpy
+  // Den's own). Until it's there, what the dashboard's pages say waits for it
+  const ports = { terminals, editor, chats: surfaces, pages: viewHost, window };
+  const settingsQuery = `@ext:${context.extension.id}`;
+  const session = new WindowSession({
+    env: process.env,
+    connect: () => connectCore({ env: process.env, build: BUILD, host, ports, settingKeys, settingsQuery, log: (m) => log.info(m) }),
+    inProcess: () => startSession(host, ports, { codeDir, settingsQuery, workers }),
+    waiting: (on) => viewHost.holdMessages(on),
+    log: (m) => log.info(m),
+  });
+  windowSession = session;
 
   // Send Feedback to Claude, for a plan's file (the editor's, or the active one)
   const sendFeedback = (uri?: vscode.Uri) => {
@@ -173,5 +191,7 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
-  // everything is in context.subscriptions
+  // (the connection to the core closed first; everything else is in context.subscriptions)
+  windowSession?.dispose();
+  windowSession = undefined;
 }

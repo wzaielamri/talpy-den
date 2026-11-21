@@ -258,7 +258,11 @@ for (const mode of MODES) {
     const [a, b] = [newWorld(), newWorld()];
     const one = started(a, sessions);
     const two = started(b, sessions);
-    const lead = () => JSON.parse(fs.readFileSync(path.join(testEnvironment().cache, "vscode-notify.json"), "utf8")).session;
+    // (none: free, as a leading window's dispose leaves it till the next window claims it)
+    const lead = (): string | undefined => {
+      const file = path.join(testEnvironment().cache, "vscode-notify.json");
+      return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).session : undefined;
+    };
     try {
       b.fake.setFocused(true);
       a.fake.setFocused(true); // (focused last: a leads)

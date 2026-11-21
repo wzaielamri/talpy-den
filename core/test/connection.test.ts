@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { Connection, MAX_OUTBOX, READS_TOO_SLOWLY } from "../src/protocol/connection";
+import { CLOSING, Connection, MAX_OUTBOX, READS_TOO_SLOWLY } from "../src/protocol/connection";
 import { frame, type Frame, FrameReader, MAX_FRAME } from "../src/protocol/frames";
 import { clientHello, coreHello, type Hello, type Refused, type Welcome, welcome, type WindowHello } from "../src/protocol/hello";
 import { BUILD, PROTOCOL } from "../src/protocol/version";
@@ -369,6 +369,59 @@ test("an event that can't be sent: dropped, or with orClose the connection close
   const ended = closing(end);
   end.notify("window.show", loop, true);
   assert.equal(await ended, "window.show not sent: not JSON");
+});
+
+// (the window can't tell this close from the core's crash by the stream: the core says why first, so the window
+// runs the core itself rather than reconnect to the same state that couldn't be sent)
+test("a close for an event that can't be sent (orClose) tells the other end why, last, before the stream ends", { timeout: 20000 }, async () => {
+  const { win, core, byCore } = tappedPair();
+  const heard: unknown[] = [];
+  win.on(CLOSING, (p) => heard.push(p));
+  const winClosed = closing(win);
+  core.notify("window.show", { view: 1 }, true);
+  core.notify("surface.post", "x".repeat(MAX_FRAME), true);
+  assert.equal(await winClosed, "the other end closed");
+  assert.deepEqual(heard, [{ reason: `surface.post not sent: ${OVER}` }], "heard before the close");
+  assert.deepEqual(byCore.map((f) => (f.t === "ev" ? f.m : f.t)), ["window.show", CLOSING]);
+  assert.equal(CLOSING, "closing");
+  // (not JSON: the same; any other close says nothing)
+  const other = tappedPair();
+  const loop: Record<string, unknown> = {};
+  loop.self = loop;
+  other.core.notify("page.post", loop, true);
+  await until(() => other.win.closed);
+  assert.deepEqual(other.byCore, [{ t: "ev", m: CLOSING, p: { reason: "page.post not sent: not JSON" } }]);
+  for (const how of ["close", "dispose"] as const) {
+    const end = tappedPair();
+    end.core.notify("window.show", "x".repeat(MAX_FRAME)); // (dropped, without orClose)
+    if (how === "close") end.core.close("done");
+    else end.core.dispose();
+    await until(() => end.win.closed);
+    assert.deepEqual(end.byCore, [], how);
+  }
+});
+
+// (a reader that slow can't be told anything in time: it's closed as it was before the closing event)
+test("the outbox too full for the closing event: closed without it", { timeout: 60000 }, async () => {
+  const output = new PassThrough({ highWaterMark: 1024 }); // (nobody reads it, ever)
+  const write = output.write.bind(output) as (chunk: Buffer) => boolean;
+  const starts: string[] = []; // (each chunk handed to the stream: how it starts)
+  output.write = ((chunk: Buffer) => { starts.push(chunk.subarray(0, 40).toString("utf8")); return write(chunk); }) as typeof output.write;
+  const conn = new Connection(new PassThrough(), output);
+  const reason = closing(conn);
+  const frameOf = (p: string) => Buffer.byteLength(frame({ t: "ev", m: "state", p }));
+  const overhead = frameOf("");
+  conn.notify("state", "s".repeat(4096)); // (into the stream, which takes no more: the rest wait)
+  const eighth = MAX_OUTBOX / 8;
+  const state = "s".repeat(eighth - overhead);
+  for (let i = 0; i < 7; i++) conn.notify("state", state);
+  conn.notify("state", "s".repeat(eighth - overhead - 10)); // (10 bytes left of MAX_OUTBOX: the closing event is bigger)
+  assert.equal(conn.closed, false);
+  assert.equal(frameOf(state), eighth);
+  conn.notify("surface.post", "x".repeat(MAX_FRAME), true);
+  assert.equal(await reason, `surface.post not sent: ${OVER}`);
+  assert.equal(starts.length, 9, "what waited went out, and nothing after it");
+  assert.ok(starts.every((s) => s.startsWith('{"t":"ev","m":"state"')), starts.join("\n"));
 });
 
 test("the log has reasons and method names, never what the frames carry", async () => {

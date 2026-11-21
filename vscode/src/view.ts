@@ -13,10 +13,13 @@ import type { HostMessage } from "../../core/src/shared/types";
 
 // A page in its webview (the view's or the editor tab's), as the core runs it: what it says is passed on, and
 // whether it said "ready" kept (a core that starts later knows it's loaded); once its view or tab is gone,
-// nothing more (its webview throws from then on)
+// nothing more (its webview throws from then on). While held (the window has no session: hold), what it says
+// waits, in order, for the session that comes (hold(false)); its "ready" doesn't wait: kept and passed on at once
+// (a core whose hello said it wasn't ready yet hears it then)
 class WebviewPage implements ViewPage {
   ready = false;
   private closed = false;
+  private held: unknown[] | undefined; // (undefined: not held)
   private received = new Emitter<unknown>();
   private visibility = new Emitter<boolean>();
   private gone = new Emitter<void>();
@@ -28,9 +31,24 @@ class WebviewPage implements ViewPage {
   // isVisible: its view's or tab's visible (asked only while it's open)
   constructor(readonly id: string, readonly editorTab: boolean, private webview: vscode.Webview, private isVisible: () => boolean) {
     this.listening = webview.onDidReceiveMessage((m: unknown) => {
-      if (m && typeof m === "object" && (m as { type?: unknown }).type === "ready") this.ready = true;
-      this.received.fire(m);
+      const ready = !!m && typeof m === "object" && (m as { type?: unknown }).type === "ready";
+      if (ready) this.ready = true;
+      if (this.held && !ready) this.held.push(m);
+      else this.received.fire(m);
     });
+  }
+
+  hold(on: boolean): void {
+    if (on) {
+      this.held ??= [];
+      return;
+    }
+    const held = this.held ?? [];
+    this.held = undefined;
+    for (const m of held) {
+      if (this.closed) return;
+      this.received.fire(m);
+    }
   }
 
   get visible(): boolean {
@@ -64,6 +82,7 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
   private opened = new Emitter<ViewPage>();
   readonly onDidOpen = this.opened.event;
   private made = 0; // (the pages' ids)
+  private holding = false; // (the window has no session: what the pages say waits)
   private panel: vscode.WebviewPanel | undefined;
   private view: vscode.WebviewView | undefined;
   // The Activity Bar badge's: a tree view nobody sees (package.json: when
@@ -80,6 +99,13 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
 
   get pages(): readonly ViewPage[] {
     return [...this.open];
+  }
+
+  // Whether the window has no session now (coreClient.ts WindowSession: till its first, and between a lost core and
+  // the next): what the pages say meanwhile, also a page opened meanwhile, waits for the session that comes
+  holdMessages(on: boolean): void {
+    this.holding = on;
+    for (const page of [...this.open]) page.hold(on);
   }
 
   dispose(): void {
@@ -146,6 +172,7 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     webview.options = { enableScripts: true, localResourceRoots: this.roots() };
     webview.html = this.html(webview, editorTab);
     const page = new WebviewPage(`${editorTab ? "tab" : "view"}-${++this.made}`, editorTab, webview, visible);
+    if (this.holding) page.hold(true);
     this.open.add(page);
     page.onDidClose(() => this.open.delete(page));
     return page;

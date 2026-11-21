@@ -9,10 +9,16 @@
 // Talpy (the pet), codeview.mjs, ansi.mjs (a command's colours), the icon table (icons.mjs), Talpy Chat's keys (keys.mjs), its search and folding (find.mjs) and the status-line snippet. They are changed
 // where they are, never in vendor/, which isn't committed. --vendor only
 // copies; --watch copies again when one of them changes.
+//
+// The extension and the tests are of this build (core/src/protocol/version.ts's BUILD, which the hello with
+// Talpy Den's core compares): buildId("..") (core/build/buildId.mjs), never "dev". The tests build also bundles
+// the core as a process (core/src/service/main.ts) as out/test/talpy-den-core.js, of the same build, with the
+// Python backend beside it in out/test/code (as core/esbuild.mjs does): coreClient.test.ts connects to it.
 import * as esbuild from "esbuild";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildId } from "../core/build/buildId.mjs";
 
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
@@ -56,6 +62,9 @@ function vendor() {
   }
 }
 
+// (its version and a hash of what the core runs: the same core sources give the same id here and in core/)
+const buildDefine = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
+
 const common = {
   absWorkingDir: process.cwd(),   // (esbuild reads the cwd when it loads, before the chdir above)
   bundle: true,
@@ -81,6 +90,7 @@ const builds = harness
   ? [{
       ...common,
       sourcemap: false,
+      define: buildDefine,
       // (core's tests build and run in core/)
       entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
       outdir: "out/test",
@@ -90,12 +100,22 @@ const builds = harness
       jsx: "automatic",
       jsxImportSource: "preact",
       alias: { vscode: "./test/vscode-stub.ts" },
+    }, {
+      ...common,
+      sourcemap: false,
+      define: buildDefine,
+      entryPoints: { "talpy-den-core": "../core/src/service/main.ts" },
+      outdir: "out/test",
+      platform: "node",
+      format: "cjs",
+      target: "node18",
     }]
   : [
       {
         ...common,
         entryPoints: ["src/extension.ts"],
         outfile: "dist/extension.js",
+        define: buildDefine,
         platform: "node",
         format: "cjs",
         target: "node18",
@@ -113,6 +133,17 @@ const builds = harness
       },
     ];
 
+// The core's Python backend beside the tests' core (its __dirname/code), made anew
+function coreCode() {
+  const code = path.join("out", "test", "code");
+  rmSync(code, { recursive: true, force: true });
+  mkdirSync(code, { recursive: true });
+  const backend = path.join("..", "package", "contents", "code");
+  for (const entry of readdirSync(backend, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".py")) copyFileSync(path.join(backend, entry.name), path.join(code, entry.name));
+  }
+}
+
 vendor();
 if (onlyVendor) {
   // copied, nothing to build
@@ -122,4 +153,5 @@ if (onlyVendor) {
   for (const options of builds) await (await esbuild.context(options)).watch();
 } else {
   await Promise.all(builds.map((options) => esbuild.build(options)));
+  if (tests) coreCode();
 }

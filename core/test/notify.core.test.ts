@@ -80,6 +80,26 @@ test("a leader that closed hands over", () => {
   one.notifier.dispose();
 });
 
+// The core's windows share its one process with each other, and the cache with the in-process VS Code windows of
+// other processes: the core's leading window that closes frees the lead (its process lives on, so its file would
+// keep it), and only its own lead (Task 11's "the core's leading window closes: the in-process window takes over")
+test("a leading window's dispose frees the lead, only its own and only once its session has no window left here", () => {
+  const [one, two, again] = windowsOfOneProcess("s1", "s2", "s1");
+  one.fake.setFocused(true); // (s1 leads)
+  two.notifier.dispose();
+  assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "s1", "not the leader's: the lead stays");
+  one.notifier.dispose();
+  assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "s1", "s1 still has a window here: the lead stays");
+  again.notifier.dispose();
+  assert.equal(fs.existsSync(one.lead), false, "the leader is gone: the lead is free for a window of any process");
+  // a file that names another process isn't this one's to free
+  const [three] = windowsOfOneProcess("s3");
+  fs.mkdirSync(path.dirname(three.lead), { recursive: true });
+  fs.writeFileSync(three.lead, JSON.stringify({ pid: process.ppid, session: "s3", at: Date.now() }));
+  three.notifier.dispose();
+  assert.equal(JSON.parse(fs.readFileSync(three.lead, "utf8")).pid, process.ppid);
+});
+
 test("a lead file of release 1 ({pid} only) of another live process keeps its lead", () => {
   const [one] = windowsOfOneProcess("s1");
   fs.mkdirSync(path.dirname(one.lead), { recursive: true });
