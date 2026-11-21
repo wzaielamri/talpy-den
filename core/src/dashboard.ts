@@ -560,6 +560,7 @@ export class Dashboard implements Disposable {
     this.localBusy = true;
     try {
       const { status, error } = await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...this.localArgs()]);
+      if (this.disposed) return; // (the window closed while it ran: no notices, no queued task started for it)
       if (status) {
         this.errorText = status.errors.length ? status.errors.join("\n") : "";
         const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(status, chat) };
@@ -805,6 +806,7 @@ export class Dashboard implements Disposable {
     this.emit();
     try {
       const answer = await this.backend.action("jump.py", ["--start-queued", t.id, ...(now ? ["--now"] : []), ...this.settings.configDirArgs()], 120000);
+      if (this.disposed) return; // (the window closed while it started: nothing to tell it)
       const what = queuedWhat(t, machineStatus(this.state(), t.host)).split("\n")[0];
       if (t.afterTurn) {
         // your reply, sent as the chat's turn ended

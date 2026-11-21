@@ -8,12 +8,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, mock, test } from "node:test";
-import type { Backend } from "../src/agents/claudeCode/backend";
+import { Backend } from "../src/agents/claudeCode/backend";
 import { Dashboard, demoStepMs } from "../src/dashboard";
-import type { Notifier } from "../src/notify";
+import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
-import type { Session, Status } from "../src/shared/types";
+import type { QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor } from "./support/fakePorts";
@@ -152,4 +152,77 @@ test("the Projects tab's read is told as it comes in, a failed one not", async (
   } finally {
     dash.dispose();
   }
+});
+
+// A window that leads closes while one of its checks runs (the core's session ends; its notifier frees the lead):
+// the check's answer, or a queued task's, comes back to a closed window. It doesn't take the lead again for the
+// window that's gone (other windows, in other processes, would never lead then), and starts no queued task
+const slowBackend = (stubs: Record<string, string>) => {
+  const dir = fs.mkdtempSync(path.join(home, "slow-"));
+  const code = path.join(dir, "code");
+  fs.mkdirSync(code);
+  for (const [name, body] of Object.entries(stubs)) fs.writeFileSync(path.join(code, name), body);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CACHE_HOME: path.join(home, ".cache"), XDG_DATA_HOME: path.join(home, ".local", "share") };
+  delete env.CLAUDE_CONFIG_DIR;
+  return { dir, backend: new Backend(code, () => "python3", env) };
+};
+const until = async (what: () => boolean, ms = 10000) => {
+  const end = Date.now() + ms;
+  while (!what()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+const queued = (id: string): QueuedTask => ({
+  id, host: "", profile: "nobody", account: "Nobody", folder: "/nowhere", folderShort: "/nowhere", prompt: "go on",
+  plan: null, planProfile: null, planTitle: "", startAt: 0, createdAt: 0, error: "", due: true,
+});
+
+test("a leading window closed while its status check runs: the lead stays free and no queued task starts", async () => {
+  const fake = new FakeHost();
+  const leadFile = path.join(home, ".cache", "talpy-den", "vscode-notify.json");
+  const marks = fs.mkdtempSync(path.join(home, "marks-"));
+  const status = { ok: true, generatedAt: Date.now(), errors: [], groups: [], queue: [queued("q1")] };
+  fs.writeFileSync(path.join(marks, "status.json"), JSON.stringify(status));
+  const mark = (name: string) => JSON.stringify(path.join(marks, name));
+  const { backend } = slowBackend({
+    // (a status check that takes a while, as one does with many chats)
+    "talpy_den.py": `import sys, time\nopen(${mark("checking")}, "w").close()\ntime.sleep(0.5)\nsys.stdout.write("\\n@@talpy-den@@" + open(${mark("status.json")}).read() + "\\n")\nopen(${mark("checked")}, "w").close()\n`,
+    "jump.py": `open(${mark("started")}, "w").close()\nprint('{"ok": true, "message": "started"}')\n`,
+  });
+  const notifier = new Notifier(fake, backend, () => undefined);
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  await dash.start();
+  await until(() => fs.existsSync(path.join(marks, "checking")));
+  assert.equal(fs.existsSync(leadFile), true, "this window leads (its check runs with --keep-going)");
+  // (the session's dispose: the dashboard, then the notifier)
+  dash.dispose();
+  notifier.dispose();
+  assert.equal(fs.existsSync(leadFile), false, "the lead is freed");
+  await until(() => fs.existsSync(path.join(marks, "checked")));
+  await new Promise((resolve) => setTimeout(resolve, 300)); // (its answer read)
+  assert.equal(fs.existsSync(leadFile), false, "the closed window didn't take the lead again");
+  assert.equal(fs.existsSync(path.join(marks, "started")), false, "no queued task started");
+});
+
+test("a leading window closed while a queued task starts: the answer takes no lead and shows nothing", async () => {
+  const fake = new FakeHost();
+  const leadFile = path.join(home, ".cache", "talpy-den", "vscode-notify.json");
+  const marks = fs.mkdtempSync(path.join(home, "marks-"));
+  const mark = (name: string) => JSON.stringify(path.join(marks, name));
+  const { backend } = slowBackend({
+    "jump.py": `import time\nopen(${mark("starting")}, "w").close()\ntime.sleep(0.5)\nprint('{"ok": true, "message": "started", "ended": []}')\nopen(${mark("started")}, "w").close()\n`,
+  });
+  const notifier = new Notifier(fake, backend, () => undefined);
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  assert.equal(notifier.isLeader(), true);
+  const shown = fake.recorded.messages.length;
+  const start = dash.startQueued(queued("q2"));
+  await until(() => fs.existsSync(path.join(marks, "starting")));
+  dash.dispose();
+  notifier.dispose();
+  assert.equal(fs.existsSync(leadFile), false, "the lead is freed");
+  await start;
+  assert.equal(fs.existsSync(leadFile), false, "the closed window didn't take the lead again");
+  assert.equal(fake.recorded.messages.length, shown, "nothing shown for a closed window");
 });

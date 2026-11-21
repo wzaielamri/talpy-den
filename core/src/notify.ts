@@ -107,7 +107,9 @@ export class Notifier implements Disposable {
     }
   }
 
+  // (once disposed, never: the window is gone, and a lead taken for it would keep every other window quiet)
   private claim(): void {
+    if (this.disposed) return;
     try {
       fs.mkdirSync(path.dirname(this.leaderFile), { recursive: true, mode: 0o700 });
       fs.writeFileSync(this.leaderFile, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
@@ -118,7 +120,9 @@ export class Notifier implements Disposable {
 
   // This window speaks for all: it was focused last, or the one that was is gone. The file names a process
   // and, in it, a window (its session); a file of release 1 names the process alone ({pid}), its one window
+  // (a closed window's never: a check of it that answers after it closed takes no lead for it)
   isLeader(): boolean {
+    if (this.disposed) return false;
     try {
       const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
       if (pid === process.pid) {
