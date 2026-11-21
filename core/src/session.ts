@@ -20,6 +20,7 @@ import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks, Notifier } from "./notify";
 import { findJobRef, OpenWatch } from "./openRequests";
+import type { LockState } from "./platform/linux/lock";
 import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort } from "./ports";
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { settingsOf } from "./settings";
@@ -37,6 +38,9 @@ export interface SessionOptions {
   // The Python workers its status checks and searches run in (none: a Python started for each). Its maker's:
   // the session doesn't dispose them, so several sessions can share them (VS Code makes one per window)
   workers?: WorkerPool;
+  // Whether the screen is locked (the core service's, shared too): while it is, the dashboard's pages are told
+  // they're hidden. None (VS Code's window): never
+  lock?: LockState;
 }
 
 // A command of the window, as the session runs it:
@@ -89,6 +93,7 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
   held.push(dash);
   // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)
   const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);
+  held.push(account);
   const answerOldest = async (decision: "allow" | "deny"): Promise<void> => {
     const r = await backend.pane(["--oldest", decision], 20000);
     const message = String(r.message ?? "");
@@ -100,7 +105,7 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
   opener = actions;
   const accounts = new Accounts(host, backend, dash, terminals, account);
   // (what Open Settings shows; the game bests in the host's state)
-  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery);
+  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock);
   held.push(pages);
   // The Monday recap: once a week, the last 7 days in a few words; Open the Recap shows the view on its Recap
   // tab (week.py marks the week: the widget and other windows don't show it again)

@@ -131,3 +131,23 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     panes.dispose();
   }
 });
+
+// A message a chat's tab held a moment (sent while Claude works, to be taken back) still goes when its tab closes
+// first; its window's session closing first (the core outlives its windows) takes it along, as the window's
+// own process did in release 1
+test("a message held a moment goes after its tab closes, not after its window's session does", async () => {
+  const sent: string[] = [];
+  const held = (closeSession: boolean) => {
+    const { panes, state } = setup();
+    panes.send = async (_chat, text) => (sent.push(text), { ok: true, message: "" });
+    const row = state.status!.groups.flatMap((g) => g.sessions)[0];
+    panes.sendHeld(chatRefOf(row), closeSession ? "after the window" : "after the tab", "auto", Date.now() + 50);
+    if (closeSession) panes.dispose();
+    return panes;
+  };
+  const open = held(false);
+  held(true);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(sent, ["after the tab"]);
+  open.dispose();
+});

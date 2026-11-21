@@ -11,6 +11,7 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { privateDir } from "./platform/linux/runtime";
 import { chatRefOf } from "./shared/model";
 import type { ChatRef, HostState, Status } from "./shared/types";
 
@@ -28,11 +29,6 @@ export const JOB_ID = /^(?:[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*:)?[A-Za-z0-9_.+-]+\/[
 
 export function jobIdOk(id: unknown): id is string {
   return typeof id === "string" && id.length <= JOB_ID_MAX && JOB_ID.test(id) && !id.includes("..") && !id.startsWith("-");
-}
-
-function privateDir(p: string): boolean {
-  const st = fs.lstatSync(p);
-  return st.isDirectory() && st.uid === process.getuid?.() && (st.mode & 0o077) === 0;
 }
 
 // $XDG_RUNTIME_DIR/talpy-den/opens (made, 0700), or null: no runtime folder, or it or the folders in it aren't

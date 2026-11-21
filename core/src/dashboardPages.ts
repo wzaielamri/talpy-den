@@ -9,6 +9,7 @@ import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import type { HostServices } from "./host";
+import type { LockState } from "./platform/linux/lock";
 import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, goOnAt, keptChat, machineStatus, nextBest, shareAccounts } from "./shared/model";
@@ -42,7 +43,8 @@ export class DashboardPages implements Disposable {
   private readonly memento: { get(key: string): unknown; update(key: string, value: unknown): Promise<void> };
 
   // host: the window (its settings, its state, its clipboard); surfaces: where it shows the pages; settingsQuery:
-  // what the page's Settings button shows (VS Code: "@ext:<extension id>")
+  // what the page's Settings button shows (VS Code: "@ext:<extension id>"); lock: whether the screen is locked
+  // (the core service's; none: never)
   constructor(
     private host: HostServices,
     surfaces: ViewSurfaces,
@@ -50,6 +52,7 @@ export class DashboardPages implements Disposable {
     private actions: Actions,
     private window: WindowPort,
     private settingsQuery: string,
+    private lock?: LockState,
   ) {
     this.settings = settingsOf(host);
     this.memento = { get: (key) => host.state.get<unknown>(key, undefined), update: (key, value) => host.state.update(key, value) };
@@ -62,6 +65,10 @@ export class DashboardPages implements Disposable {
       dash.onUsageCameIn(() => this.broadcast({ type: "readAgain", recap: true })),
       surfaces.onDidOpen((page) => this.adopt(page)),
     );
+    // (locked or unlocked: each page told how it shows now)
+    if (lock) this.disposables.push(lock.onDidChange(() => {
+      for (const page of this.pages) page.post({ type: "visible", visible: this.inSight(page.visible) });
+    }));
     // (the pages the host showed before: a core that starts later takes them as they are)
     for (const page of surfaces.pages) this.adopt(page);
   }
@@ -102,9 +109,16 @@ export class DashboardPages implements Disposable {
     this.dash.setVisible(this.visibleCount > 0);
   }
 
+  // (the dashboard checks faster while a page shows, locked or not: the page itself is told it's hidden while the
+  // screen is locked, so nothing in it moves)
   private visibilityChanged(page: ViewPage, visible: boolean): void {
-    page.post({ type: "visible", visible });
+    page.post({ type: "visible", visible: this.inSight(visible) });
     this.dash.setVisible(this.visibleCount > 0);
+  }
+
+  // What a page that shows (visible) or doesn't is told: hidden while the screen is locked
+  private inSight(visible: boolean): boolean {
+    return visible && !this.lock?.locked;
   }
 
   // A tab of the view, shown in its loaded pages now; the view's own page
@@ -148,7 +162,7 @@ export class DashboardPages implements Disposable {
   private sendAll(page: ViewPage): void {
     this.ready.add(page);
     page.post({ type: "state", state: this.dash.state() });
-    page.post({ type: "visible", visible: page.visible });
+    page.post({ type: "visible", visible: this.inSight(page.visible) });
     if (this.shownTab) page.post({ type: "showTab", tab: this.shownTab });
     page.post({ type: "gameBest", game: "run", best: this.gameBest("run") });
     page.post({ type: "gameBest", game: "dig", best: this.gameBest("dig") });

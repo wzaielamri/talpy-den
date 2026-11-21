@@ -12,7 +12,7 @@ import { startSession, type Session, type SessionOptions } from "../src/session"
 import { demoState } from "../src/shared/demo";
 import { allGroups, countStates, duration } from "../src/shared/model";
 import type { HostMessage, RecentChat } from "../src/shared/types";
-import { helpersEnded, MODES, sessionWorld, testEnvironment, until, type SessionWorld } from "./support/modes";
+import { helpers, helpersEnded, MODES, sessionWorld, sleep, testEnvironment, until, type SessionWorld } from "./support/modes";
 import { repoPath } from "./support/repo";
 
 const linuxOnly = { skip: process.platform !== "linux" && "chats are found through /proc" };
@@ -107,6 +107,28 @@ for (const mode of MODES) {
       const { answer } = surface.of("conversation")[0];
       assert.ok(answer.ok && answer.items?.some((i) => i.kind === "you"), "read from the made-up transcript");
       assert.deepEqual(world.fakes.terminals.runs, [], "no terminal: its pane");
+    } finally {
+      await done();
+    }
+  });
+
+  // A chat's tab waits for news of its chat (pane.py --conversation … --wait 50: up to 50 s); the window's session
+  // closing ends that wait at once, so a core that stays (the service) keeps no helper of a window that's gone
+  test(`${mode}: dispose ends a chat's wait for news`, linuxOnly, async () => {
+    const world = newWorld();
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    const waits = () => helpers(true).filter((pid) => !helpers().includes(pid));
+    try {
+      assert.ok(await until(() => listed(page.posts).length === 3), "the made-up chats are listed");
+      page.say({ type: "open", chat: { key: listed(page.posts).find((c) => c.name === "Bench short chat")!.key } });
+      assert.ok(await until(() => world.fakes.chats.opened.length > 0), "its pane");
+      world.fakes.chats.opened[0].say({ type: "ready" });
+      assert.ok(await until(() => waits().length > 0), "its tab waits for news");
+      await sleep(1000); // (its first look may answer at once: then it waits again)
+      assert.ok(waits().length > 0, "and goes on waiting");
+      session.dispose();
+      assert.ok(await until(() => waits().length === 0, 3000), "the wait ended with its session");
     } finally {
       await done();
     }

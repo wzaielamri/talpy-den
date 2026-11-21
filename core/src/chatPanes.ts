@@ -105,6 +105,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
+  private readonly held = new Set<ReturnType<typeof setTimeout>>(); // (sendHeld's, waiting for their moment)
   private readonly settings: Settings; // (this window's)
 
   // surfaces: where the chats' pages show (the host's tabs, its side bar's view). Besides pane.py: actions, what a
@@ -227,13 +228,19 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // A message held a moment in a tab that closed before it went (sent while
   // Claude works, to be taken back): it goes when its moment is up all the
   // same, as if the tab were open; one that doesn't go is said, with its text
+  // (its window's session closing first takes it along, as the window's own process did in release 1)
   sendHeld(chat: ChatRef, text: string, how: "auto" | "background" | "copy" | "enter", until: number): void {
-    setTimeout(() => void this.send(chat, text, how, false).then((r) => {
-      if (r.ask) return this.draft(chat, text);
-      if (r.ok) return;
-      this.dash.setActionError(`Couldn't send your reply to ${chat.name || "the chat"}: ${r.message}`);
-      void this.host.message("error", noLinks(`Couldn't send your reply to ${chat.name || "the chat"}: ${text} — ${r.message}`));
-    }), Math.max(0, until - Date.now())).unref?.();
+    const timer = setTimeout(() => {
+      this.held.delete(timer);
+      void this.send(chat, text, how, false).then((r) => {
+        if (r.ask) return this.draft(chat, text);
+        if (r.ok) return;
+        this.dash.setActionError(`Couldn't send your reply to ${chat.name || "the chat"}: ${r.message}`);
+        void this.host.message("error", noLinks(`Couldn't send your reply to ${chat.name || "the chat"}: ${text} — ${r.message}`));
+      });
+    }, Math.max(0, until - Date.now()));
+    timer.unref?.();
+    this.held.add(timer);
   }
 
   // The chat's tab, open with text as its unsent reply
@@ -454,6 +461,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   dispose(): void {
     for (const p of [...this.panes.values()]) p.dispose();
     this.panes.clear();
+    // (after the panes: a pane closing hands its held messages to sendHeld)
+    for (const timer of this.held) clearTimeout(timer);
+    this.held.clear();
   }
 }
 
@@ -794,6 +804,7 @@ class Pane implements Disposable {
   // in a row: looks only.
   private watching = false;
   private watchFailures = 0;
+  private readonly stopWatch = new AbortController(); // (aborted when the tab goes: its wait ends then)
   private async watch(): Promise<void> {
     if (this.watching || this.host || this.disposed || !this.stamp || this.watchFailures >= 3) return;
     this.watching = true;
@@ -808,7 +819,7 @@ class Pane implements Disposable {
         const r = await this.owner.ext.backend.pane([
           "--conversation", chatId, "--limit", String(limit), "--if-changed", stamp, "--wait", "50", ...(suggests(this.owner.ext.host) ? ["--suggest"] : []),
           ...this.seenArgs(), ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...this.settings.configDirArgs(),
-        ], 70000);
+        ], 70000, this.stopWatch.signal);
         if (this.disposed) return;
         if (chatId !== this.chatId) continue; // (Claude moved it meanwhile: its new id's is waited on now)
         if (!r.ok) {
@@ -1400,6 +1411,7 @@ class Pane implements Disposable {
     this.held.clear();
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    this.stopWatch.abort(); // (its wait for news ends now, not up to 50 s on)
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
     this.closed.fire(undefined);

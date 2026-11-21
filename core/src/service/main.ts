@@ -1,0 +1,108 @@
+// Talpy Den's core as a process, bundled as talpy-den-core.js: talpy-den-core.service runs it when its socket
+// (talpy-den-core.socket, Accept=no) gets its first connection, and hands it the listening socket on fd 3
+// (LISTEN_FDS=1, LISTEN_PID=its pid). It serves every window that connects (core.ts) until it's stopped.
+//
+// - Never without systemd's socket (exit 64, saying how to start it by hand), nor where the socket's folder isn't
+//   private ($XDG_RUNTIME_DIR unset or relative, or it or its talpy-den folder open to others: exit 1, naming the
+//   folder and its mode, which it never changes), nor on a socket that isn't a Unix one (no TCP: exit 1).
+// - It never binds or removes the socket's path: systemd owns it, so two cores can't race for it, and systemd
+//   replaces one a crashed process left.
+// - SIGTERM or SIGINT: it stops accepting, disposes the sessions, the pool and the lock watch, and exits 0.
+// - A request to a window that fails with nothing waiting for its answer (a message shown and forgotten, its window
+//   gone or its handler failed) is noted, and the core goes on: under Node's default it would end the core for
+//   every window. An exception nothing caught (a bug) still ends it (exit 1: systemd starts it again).
+// - The journal (stderr) gets lifecycle lines only: started, a window came or left (by number), a refusal and its
+//   reason, a worker's start or restart, an error by its kind. Never a chat's words, a chat's path or a setting's
+//   value: an error's message can carry those, so it's never written, and neither is what the core's code writes
+//   to the console beyond its own words.
+
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as path from "node:path";
+import { coreFolderPrivate, coreSocketPath, privateDir } from "../platform/linux/runtime";
+import { BUILD } from "../protocol/version";
+import { CoreService, kindOf } from "./core";
+
+export const HOW_TO_START = "talpy-den-core runs under systemd socket activation (talpy-den-core.socket); to run it by hand: "
+  + "systemd-socket-activate -l $XDG_RUNTIME_DIR/talpy-den/core.sock node talpy-den-core.js";
+
+// What's wrong with the first of dirs that isn't private
+function notPrivate(dirs: string[]): string {
+  const dir = dirs.find((d) => !privateDir(d)) ?? dirs[0];
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(dir);
+  } catch {
+    return `${dir} isn't there`;
+  }
+  if (!st.isDirectory()) return `${dir} isn't a folder`;
+  if (st.uid !== process.getuid?.()) return `${dir} isn't yours (its owner is uid ${st.uid})`;
+  return `${dir} has mode ${(st.mode & 0o7777).toString(8).padStart(4, "0")}`;
+}
+
+export function main(env: NodeJS.ProcessEnv): Promise<number> {
+  const log = (m: string) => void process.stderr.write(`${m}\n`);
+  if (env.LISTEN_FDS !== "1" || env.LISTEN_PID !== String(process.pid)) {
+    log(HOW_TO_START);
+    return Promise.resolve(64);
+  }
+  const socket = coreSocketPath(env);
+  if (socket === null) {
+    log("talpy-den-core: no XDG_RUNTIME_DIR (unset, or not an absolute path), so the core doesn't start");
+    return Promise.resolve(1);
+  }
+  if (!coreFolderPrivate(env)) {
+    log(`talpy-den-core: ${notPrivate([path.dirname(path.dirname(socket)), path.dirname(socket)])}; it must be a folder of yours with no group or `
+      + "other bits (0700), so the core doesn't start (its mode is left as it is)");
+    return Promise.resolve(1);
+  }
+  // (systemd's variables are this process's: its helpers don't get them)
+  delete env.LISTEN_FDS;
+  delete env.LISTEN_PID;
+  delete env.LISTEN_FDNAMES;
+  process.on("unhandledRejection", (err) => log(`A window request failed with nothing waiting for it (${kindOf(err)})`));
+  // (a bug's throw: the core still stops, as by Node's default, and systemd starts it again, but Node's default
+  // would print the error's message and stack)
+  process.on("uncaughtException", (err) => {
+    log(`The core stopped on an error (${kindOf(err)})`);
+    process.exit(1);
+  });
+  // (an event listener that threw, as events.ts reports it: its words, and only the kind of what it gave)
+  const toJournal = (first?: unknown, ...rest: unknown[]) =>
+    log([typeof first === "string" ? first : `(${kindOf(first)})`, ...rest.map((r) => `(${kindOf(r)})`)].join(" "));
+  console.error = console.warn = console.log = console.info = console.debug = toJournal;
+
+  const core = new CoreService({ codeDir: path.join(__dirname, "code"), build: BUILD, log });
+  const server = net.createServer((s) => core.accept(s));
+  return new Promise<number>((resolve) => {
+    let done = false;
+    const stop = (code: number) => {
+      if (done) return;
+      done = true;
+      server.close();
+      core.dispose();
+      resolve(code);
+    };
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      log(`talpy-den-core: can't listen on systemd's socket (${err.code ?? kindOf(err)})`);
+      stop(1);
+    });
+    server.listen({ fd: 3 }, () => {
+      // (a Unix socket's address, taken from fd 3, is null: a TCP one's is its port)
+      if (server.address() !== null && typeof server.address() !== "string") {
+        log("talpy-den-core: systemd's socket isn't a Unix socket, so the core doesn't start");
+        return stop(1);
+      }
+      log(`Talpy Den's core started (build ${BUILD}, pid ${process.pid})`);
+    });
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+      process.once(signal, () => {
+        const open = core.sessions;
+        log(`Stopping (${signal}): ${open} window${open === 1 ? "" : "s"} open`);
+        stop(0);
+      });
+    }
+  });
+}
+
+if (require.main === module) void main(process.env).then((c) => process.exit(c));

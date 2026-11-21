@@ -156,7 +156,7 @@ export interface SessionWorld {
 // The talpyDen settings VS Code declares (its package.json), as settings.get takes them: what a connected
 // window's hello carries
 let declared: string[] | undefined;
-function declaredKeys(): string[] {
+export function declaredKeys(): string[] {
   if (declared) return declared;
   const manifest = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
   const sections: { properties?: Record<string, unknown> }[] = [manifest.contributes.configuration].flat();

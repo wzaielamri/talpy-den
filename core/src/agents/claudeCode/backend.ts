@@ -89,10 +89,11 @@ export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv 
   return env;
 }
 
+// signal: once aborted, the helper ends (SIGTERM) and its answer is a spawnError (AbortError)
 export function runProcess(
   command: string,
   args: string[],
-  opts: { input?: string; timeoutMs?: number; cwd?: string; env?: Readonly<NodeJS.ProcessEnv> } = {},
+  opts: { input?: string; timeoutMs?: number; cwd?: string; env?: Readonly<NodeJS.ProcessEnv>; signal?: AbortSignal } = {},
 ): Promise<RunResult> {
   return new Promise((resolve) => {
     let stdout = "";
@@ -100,7 +101,7 @@ export function runProcess(
     let settled = false;
     let timedOut = false;
     // (env: the window's environment; none given, the process's)
-    const child = spawn(command, args, { cwd: opts.cwd, env: helperEnv(opts.env ?? process.env), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd: opts.cwd, env: helperEnv(opts.env ?? process.env), stdio: ["pipe", "pipe", "pipe"], signal: opts.signal });
     // Too slow: SIGTERM first, so remote.py can end the ssh it runs (SIGKILL
     // would leave that behind), and SIGKILL if it's still there after a bit
     let killer: NodeJS.Timeout | undefined;
@@ -400,9 +401,10 @@ export class Backend {
   }
 
   // The chat tab's helper (pane.py): a chat's conversation, a reply to it,
-  // an answer to its permission prompt, its review; its whole answer
-  async pane(args: string[], timeoutMs = 90000): Promise<Record<string, any>> {
-    return (await this.json(["pane.py", ...args], timeoutMs)) ?? { ok: false, message: "the helper gave no answer" };
+  // an answer to its permission prompt, its review; its whole answer (signal:
+  // aborted, the helper ends: a tab's wait for news when the tab goes)
+  async pane(args: string[], timeoutMs = 90000, signal?: AbortSignal): Promise<Record<string, any>> {
+    return (await this.json(["pane.py", ...args], timeoutMs, undefined, signal)) ?? { ok: false, message: "the helper gave no answer" };
   }
 
   // A picture pasted in a chat's tab (base64 of type mime), saved where the
@@ -465,9 +467,9 @@ export class Backend {
     void runProcess(this.python(), args, { timeoutMs: 30000, env: this.env });
   }
 
-  private async json(argv: string[], timeoutMs: number, input?: string): Promise<Record<string, any> | null> {
+  private async json(argv: string[], timeoutMs: number, input?: string, signal?: AbortSignal): Promise<Record<string, any> | null> {
     const [name, ...args] = argv;
-    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input, env: this.env });
+    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input, env: this.env, signal });
     if (r.spawnError || r.timedOut) return { ok: false, message: r.timedOut ? "timed out" : r.spawnError!.message };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");

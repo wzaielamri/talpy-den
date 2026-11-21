@@ -1,33 +1,62 @@
-// Builds the core. --tests bundles test/*.test.ts into out/test for
-// `node --test`; --service (the core as a process) comes with the service.
+// Builds the core. --tests bundles test/*.test.ts into out/test for `node --test`, and the core as a process
+// (src/service/main.ts) beside them as out/test/talpy-den-core.js, which the service's tests run; --service
+// bundles that process alone as dist/talpy-den-core.js, what install.sh installs. Either puts the Python backend
+// (package/contents/code/*.py, never a __pycache__) in code/ beside the core's bundle: the core finds it there
+// (service/main.ts: __dirname/code).
 import * as esbuild from "esbuild";
-import { readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildId } from "./build/buildId.mjs";
 
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
-if (!process.argv.includes("--tests")) {
-  console.error("core/esbuild.mjs: nothing to build yet; use --tests");
+const tests = process.argv.includes("--tests");
+const service = process.argv.includes("--service");
+if (!tests && !service) {
+  console.error("core/esbuild.mjs: say what to build: --tests, --service");
   process.exit(1);
 }
 
-// The build a bundle is (src/protocol/version.ts's BUILD, which the hello compares): "test" for the tests; the
-// service's (--service) will be buildId("..") (build/buildId.mjs), its version and a hash of its sources.
+// The build a bundle is (src/protocol/version.ts's BUILD, which the hello compares): "test" for the tests (their
+// core too); the service's is buildId("..") (build/buildId.mjs), its version and a hash of its sources.
 const buildDefine = (build) => ({ TALPY_DEN_BUILD: JSON.stringify(build) });
 
-// The tests build starts clean: a moved or deleted test's old bundle would keep running.
-rmSync("out/test", { recursive: true, force: true });
-await esbuild.build({
+const common = {
   absWorkingDir: process.cwd(),   // (esbuild reads the cwd when it loads, before the chdir above)
-  define: buildDefine("test"),
   bundle: true,
   logLevel: "info",
   legalComments: "none",
   sourcemap: false,
-  entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
-  outdir: "out/test",
   platform: "node",
   format: "cjs",
   target: "node18",
-});
+};
+
+// The core as a process, as outdir/talpy-den-core.js, with the backend beside it in outdir/code (made anew: a
+// script removed from the backend doesn't stay)
+async function buildCore(outdir, build) {
+  await esbuild.build({ ...common, define: buildDefine(build), entryPoints: { "talpy-den-core": "src/service/main.ts" }, outdir });
+  const code = join(outdir, "code");
+  rmSync(code, { recursive: true, force: true });
+  mkdirSync(code, { recursive: true });
+  const backend = join("..", "package", "contents", "code");
+  for (const entry of readdirSync(backend, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".py")) copyFileSync(join(backend, entry.name), join(code, entry.name));
+  }
+}
+
+if (tests) {
+  // The tests build starts clean: a moved or deleted test's old bundle would keep running.
+  rmSync("out/test", { recursive: true, force: true });
+  await esbuild.build({
+    ...common,
+    define: buildDefine("test"),
+    entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
+    outdir: "out/test",
+  });
+  await buildCore("out/test", "test");
+}
+
+if (service) await buildCore("dist", buildId(".."));

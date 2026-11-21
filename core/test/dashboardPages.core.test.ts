@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DashboardPages } from "../src/dashboardPages";
+import { Emitter } from "../src/events";
 import { demoProjects, demoState } from "../src/shared/demo";
 import { chatRefOf, findProjectChat, recentRef } from "../src/shared/model";
 import type { ProjectsData, RecentChat, ViewState } from "../src/shared/types";
@@ -415,4 +416,47 @@ test("the dashboard is in sight while one of its pages is, in the side bar or an
   tab.show(true); // (closed: not counted)
   view.close();
   assert.deepEqual(shown, [false, true, true, true, false, false]);
+});
+
+// The screen locked (the core's LockState): every page is told it's hidden, so nothing in it moves, while the
+// dashboard stays in sight for its checks and notifications (dash.setVisible follows the pages alone); a page
+// shown or hidden meanwhile is told it's hidden too; unlocked, each page is told how it really is
+test("while locked, pages are told they're hidden and checks go on", () => {
+  const shown: boolean[] = [];
+  const dash = { ...quiet(), state: () => demoState(NOW), setVisible: (on: boolean) => void shown.push(on) };
+  const changes = new Emitter<boolean>();
+  const lock = { locked: false, onDidChange: changes.event };
+  const setLocked = (locked: boolean) => {
+    lock.locked = locked;
+    changes.fire(locked);
+  };
+  const surfaces = new FakePages();
+  const pages = new DashboardPages(new FakeHost(), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS, lock);
+  const view = surfaces.open({ ready: true });
+  const hidden = surfaces.open({ editorTab: true, ready: true, visible: false });
+  assert.deepEqual([view.of("visible"), hidden.of("visible")], [[{ type: "visible", visible: true }], [{ type: "visible", visible: false }]]);
+  assert.deepEqual(shown, [true, true]);
+
+  setLocked(true);
+  assert.deepEqual(view.of("visible").at(-1), { type: "visible", visible: false }, "locked: told it's hidden");
+  assert.deepEqual(hidden.of("visible").at(-1), { type: "visible", visible: false });
+  hidden.show(true); // (shown meanwhile: still hidden while locked)
+  assert.deepEqual(hidden.of("visible").at(-1), { type: "visible", visible: false });
+  const later = surfaces.open({ ready: true }); // (one that opens while locked)
+  assert.deepEqual(later.of("visible"), [{ type: "visible", visible: false }]);
+  assert.ok(shown.every((on) => on), "the dashboard stays in sight: its checks and notifications go on");
+
+  setLocked(false);
+  assert.deepEqual([view, hidden, later].map((p) => p.of("visible").at(-1)), [true, true, true].map((visible) => ({ type: "visible", visible })),
+    "unlocked: each as it really is");
+  view.show(false);
+  setLocked(true);
+  setLocked(false);
+  assert.deepEqual(view.of("visible").at(-1), { type: "visible", visible: false }, "a hidden page stays hidden");
+  assert.deepEqual(shown.at(-1), true);
+
+  pages.dispose();
+  const before = later.posts.length;
+  setLocked(true);
+  assert.equal(later.posts.length, before, "disposed: told nothing more");
 });

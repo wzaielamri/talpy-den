@@ -55,6 +55,7 @@ export interface AccountsOpener {
 export class AccountSwitch {
   private startedOn: string; // the folder this window's panel started on
   private switching = false;
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>(); // (the reload after a switch, and its end)
   private told = "";
   private readonly settings: Settings; // (this window's)
 
@@ -274,9 +275,23 @@ export class AccountSwitch {
       this.switching = false;
       return this.fail(`Couldn't change VS Code's Claude settings: ${(err as Error).message}`);
     }
-    setTimeout(() => void this.host.reloadWindow(), 300);
+    this.later(300, () => void this.host.reloadWindow());
     // the reload can be declined (unsaved files): then other switches count again
-    setTimeout(() => (this.switching = false), 15000);
+    this.later(15000, () => (this.switching = false));
+  }
+
+  // Its window's session closed: what it was to do later isn't done (a reload of the window that's gone)
+  dispose(): void {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
+  }
+
+  private later(ms: number, run: () => void): void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      run();
+    }, ms);
+    this.timers.add(timer);
   }
 
   private async switchOnHost(): Promise<void> {
