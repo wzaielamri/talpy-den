@@ -27,7 +27,7 @@ import type * as net from "node:net";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import type { Disposable } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
-import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED } from "../protocol/connection";
+import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED, streamFailed } from "../protocol/connection";
 import { coreHello, type Hello, welcome } from "../protocol/hello";
 import { hearCore } from "../remote/methods";
 import { RemoteHost, SharedState } from "../remote/remoteHost";
@@ -42,6 +42,9 @@ export const IDLE_GRACE_MS = 30000; // the pool and the lock watch, kept this lo
 // (ChatPanes.dispose): the process exits then all the same
 export const HELD_WAIT_MS = 2000;
 const STOPPING = "the core is stopping";
+// The closes that are the window's own going: its end closed, or its process ended with what the core sent still
+// unread (Linux then resets the connection: the core reads ECONNRESET, or writes EPIPE)
+const WINDOW_WENT = new Set([OTHER_END_CLOSED, streamFailed("ECONNRESET"), streamFailed("EPIPE")]);
 
 // What an error is, by its kind only (its message can carry a path or a chat's words)
 export const kindOf = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
@@ -206,12 +209,13 @@ export class CoreService implements Disposable {
     this.windows.add(conn);
     this.unawaited.set(conn, 0);
     log(`Window #${number} came: ${this.windows.size} open`);
-    // (the other end closed: its window did, or ended, unless it said why first (CLOSING: it closed for bytes from
-    // the core that weren't frames, and lives on). Any other reason, the core's own: the window lives on)
+    // (the other end closed, or reset the connection as its process ended: its window did, or ended, unless it said
+    // why first (CLOSING: it closed for bytes from the core that weren't frames, and lives on). Any other reason, the
+    // core's own: the window lives on)
     let said = false;
     parts.push(hearCore(conn, CLOSING, () => void (said = true)));
     conn.onClose((reason) => {
-      disposeParts(reason === OTHER_END_CLOSED && !said ? "window closed" : "cut off");
+      disposeParts(WINDOW_WENT.has(reason) && !said ? "window closed" : "cut off");
       this.windows.delete(conn);
       log(`Window #${number} left: ${this.windows.size} open`);
       // (the requests its close rejected are told unhandled after it: counted till the next turn)

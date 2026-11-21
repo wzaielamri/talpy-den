@@ -182,10 +182,11 @@ export class Backend {
   // talpy_den.py with argv (through poll.py): in a worker's Python when there are workers and the backend has
   // worker.py (a widget vendored before it came has none), else in a Python of its own; the same answer either way
   private hasWorker?: boolean;
-  private talpyDen(argv: string[], timeoutMs: number): Promise<RunResult> {
+  // (notBefore: WorkerRun's, a check asked for a reason)
+  private talpyDen(argv: string[], timeoutMs: number, notBefore = 0): Promise<RunResult> {
     if (this.workers && this.pollScript() === this.script("poll.py")) {
       this.hasWorker ??= fs.existsSync(this.script("worker.py"));
-      if (this.hasWorker) return this.workers.run(this.python(), this.codeDir, { argv, env: this.env, timeoutMs });
+      if (this.hasWorker) return this.workers.run(this.python(), this.codeDir, { argv, env: this.env, timeoutMs, notBefore });
     }
     return runProcess(this.python(), ["-I", this.pollScript(), ...argv], { timeoutMs, env: this.env });
   }
@@ -208,9 +209,11 @@ export class Backend {
 
   // This computer's status. Run in --remote mode too: then every row carries
   // the shell command that opens it, which the extension runs in a terminal.
-  async status(args: string[]): Promise<{ status?: Status; error?: string }> {
+  // notBefore: a check asked for a reason (a chat changed, an action, Refresh): no answer of an identical check
+  // that started before then (WorkerRun's); 0, a paced check
+  async status(args: string[], notBefore = 0): Promise<{ status?: Status; error?: string }> {
     // (--local: VS Code's account is this computer's VS Code's, not a VS Code server's)
-    const r = await this.talpyDen(["--remote", "--local", ...args], 60000);
+    const r = await this.talpyDen(["--remote", "--local", ...args], 60000, notBefore);
     if (r.spawnError) return { error: `Can't run Python: ${r.spawnError.message}` };
     if (r.timedOut) return { error: "The status check took longer than a minute." };
     // The JSON is the one line after the marker; a chat's prompt or reply

@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, mock, test } from "node:test";
 import { Backend } from "../src/agents/claudeCode/backend";
+import { WorkerPool } from "../src/agents/claudeCode/worker";
 import { Dashboard, demoStepMs } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
@@ -297,5 +298,69 @@ test("a window reached on a port ssh doesn't use is said once ssh answers, witho
     assert.match(said[0], /reached lab-port-test on port 2222, and ssh lab-port-test goes to port 22/);
   } finally {
     dash.dispose();
+  }
+});
+
+// This computer's checks through the shared Python worker (WorkerPool), as the core service runs them: a stub
+// talpy_den.py that notes each run and takes a moment, the real worker.py and poll.py
+function workerBackend() {
+  const dir = fs.mkdtempSync(path.join(home, "pooled-"));
+  const code = path.join(dir, "code");
+  fs.mkdirSync(code);
+  const repo = path.resolve(__dirname, "..", "..", "..", "package", "contents", "code");
+  for (const name of ["worker.py", "poll.py"]) fs.copyFileSync(path.join(repo, name), path.join(code, name));
+  const status = { ...structuredClone(demoState(NOW).status!), queue: [] };
+  fs.writeFileSync(path.join(dir, "status.json"), JSON.stringify(status));
+  const at = (name: string) => JSON.stringify(path.join(dir, name));
+  fs.writeFileSync(path.join(code, "talpy_den.py"), [
+    "import sys, time",
+    "def main(argv=None):",
+    `    with open(${at("runs")}, "a") as f:`,
+    "        f.write('ran\\n')",
+    "    time.sleep(0.4)",
+    `    sys.stdout.write("\\n@@talpy-den@@" + open(${at("status.json")}).read() + "\\n")`,
+  ].join("\n") + "\n");
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CACHE_HOME: path.join(home, ".cache"), XDG_DATA_HOME: path.join(home, ".local", "share") };
+  delete env.CLAUDE_CONFIG_DIR;
+  const workers = new WorkerPool();
+  const runs = () => (fs.existsSync(path.join(dir, "runs")) ? fs.readFileSync(path.join(dir, "runs"), "utf8").split("\n").filter(Boolean).length : 0);
+  const make = () => {
+    const fake = new FakeHost();
+    fake.environment.variables = { ...env };
+    const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;
+    return new Dashboard(fake, new FakeEditor(), new Backend(code, () => "python3", env, workers), notifier);
+  };
+  return { make, runs, workers };
+}
+
+// (a check asked for a reason never takes a just-made answer: Refresh, an action, a chat that changed, and the check
+// again after one that ran as a chat changed, each see what is now; checks at their pace may share one)
+test("checks asked for a reason get a fresh answer; paced ones within a second share one", { timeout: 60000 }, async () => {
+  const { make, runs, workers } = workerBackend();
+  const one = make();
+  const two = make();
+  const busy = (d: Dashboard) => (d as unknown as { localBusy: boolean }).localBusy;
+  try {
+    // two windows' first checks (paced), a moment apart: one run
+    await one.start();
+    await until(() => runs() === 1 && !busy(one), 20000);
+    await two.start();
+    await until(() => !busy(two), 20000);
+    assert.equal(runs(), 1, "two paced checks within a second: one run");
+    // an action's refresh, right after: run again
+    await one.refresh(true);
+    assert.equal(runs(), 2, "an action's refresh: its own run");
+    // a chat changed while a check ran: the check again once it's done, its own run too
+    const ran = runs();
+    const running = one.refresh();
+    await until(() => runs() === ran + 1, 10000);
+    void one.refresh(true); // (as it runs: again)
+    await running;
+    await until(() => runs() === ran + 2 && !busy(one), 10000);
+    assert.equal(runs(), ran + 2, "the check again: a fresh answer, not the one just made");
+  } finally {
+    one.dispose();
+    two.dispose();
+    workers.dispose();
   }
 });

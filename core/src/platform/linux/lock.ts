@@ -11,6 +11,8 @@
 // - Only lifecycle notes are logged (no gdbus, it ended), never what gdbus printed.
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { type Disposable, Emitter, type Event } from "../../events";
 
 export interface LockState {
@@ -25,6 +27,32 @@ const ANSWER = /^\((true|false),\)$/;
 const ASK_MS = 10000; // (GetActive that doesn't answer in this long: not known)
 const LINE_MAX = 64 * 1024; // (a line of the monitor's longer than this isn't a signal of ours: dropped)
 
+// An executable file named name in one of PATH's folders (absolute ones), or undefined
+function onPath(name: string, searchPath: string): string | undefined {
+  for (const dir of searchPath.split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const file = path.join(dir, name);
+    try {
+      if (fs.statSync(file).isFile()) {
+        fs.accessSync(file, fs.constants.X_OK);
+        return file;
+      }
+    } catch {
+      // (not there, or not executable: the next)
+    }
+  }
+  return undefined;
+}
+
+// The monitor's command line: gdbus monitor, under util-linux's setpriv --pdeathsig TERM when both are on PATH, so it
+// ends with the core even when the core is killed (systemd leaves it be: KillMode=process); else gdbus itself
+export function monitorCommand(gdbus: string, searchPath: string): string[] {
+  const watched = ["monitor", ...SCREENSAVER];
+  const setpriv = onPath("setpriv", searchPath);
+  const found = gdbus.includes("/") ? gdbus : onPath(gdbus, searchPath);
+  return setpriv && found ? [setpriv, "--pdeathsig", "TERM", found, ...watched] : [gdbus, ...watched];
+}
+
 export class LockWatch implements LockState, Disposable {
   private state = false;
   private told = false; // (a change came: GetActive's answer is old news)
@@ -36,7 +64,8 @@ export class LockWatch implements LockState, Disposable {
   readonly onDidChange: Event<boolean> = this.changes.event;
 
   constructor(private readonly log: (m: string) => void, gdbus = "gdbus") {
-    this.monitor = spawn(gdbus, ["monitor", ...SCREENSAVER], { stdio: ["ignore", "pipe", "ignore"] });
+    const [command, ...args] = monitorCommand(gdbus, process.env.PATH ?? "");
+    this.monitor = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"] });
     let line = "";
     this.monitor.stdout!.setEncoding("utf8").on("data", (data: string) => {
       line += data;

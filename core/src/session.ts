@@ -71,11 +71,12 @@ export type SessionCall =
 // run: done once the call is (a call after dispose does nothing)
 export interface Session extends Disposable { run(call: SessionCall): Promise<void> }
 
-// How a window's session ends. "window closed": its window closed (the other end closed the connection, or VS Code
-// ended the window's own session), and what its chats' tabs held a moment to be taken back goes with it, as the
-// window's own process took it along in release 1. "cut off": its window lives on, but the core ended the session
-// (it stops or restarts, or closed the connection itself: a window that reads too slowly, an event it couldn't
-// send, bytes that aren't frames, a stream that failed), and what they held is sent at once (ChatPanes.dispose)
+// How a window's session ends. "window closed": its window closed (the other end closed the connection or reset it
+// as its process ended, or VS Code ended the window's own session), and what its chats' tabs held a moment to be
+// taken back goes with it, as the window's own process took it along in release 1. "cut off": its window lives on,
+// but the core ended the session (it stops or restarts, or closed the connection itself: a window that reads too
+// slowly, an event it couldn't send, bytes that aren't frames, another failure of the stream), and what they held is
+// sent at once (ChatPanes.dispose)
 export type SessionEnd = "window closed" | "cut off";
 
 // The session startSession made, as its maker holds it: dispose says how it ends (none: its window closed) and is

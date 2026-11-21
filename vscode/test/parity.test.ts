@@ -34,7 +34,9 @@
 //   - the pages' nonces; a field that's undefined is one that isn't there, as VS Code takes it (what crosses the
 //     connection as JSON has none);
 //   - a chat's tab is shown and in front from the start, as VS Code's is; demo mode's story holds still
-//     (TALPY_DEN_DEMO_STEP_MS, the window's environment, which its core reads too).
+//     (TALPY_DEN_DEMO_STEP_MS, the window's environment, which its core reads too); the checks at their pace are a
+//     minute apart and more (talpyDen.pollInterval, idlePollInterval), so a check's time falls in the step that
+//     asked for it in both legs.
 // - A recording that came out the same because nothing connected would prove nothing: the connected leg must
 //   have connected (its log says so, and the core counts its window: "Window #1 came: 1 open"), the in-process
 //   one must not have tried.
@@ -379,6 +381,10 @@ async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Windo
       return undefined;
     });
   }
+  // (the checks at their pace a minute apart and more, after the first: only what a step does checks again, so
+  // where a check's time falls is the step's doing in both legs, not the clock's)
+  stub.overrides.set("pollInterval", 60000);
+  stub.overrides.set("idlePollInterval", 300000);
   const rec = recorder(base, views);
   const calls = stub.calls.length;
   stub.setWindowFocused(true);
@@ -400,6 +406,8 @@ async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Windo
     end();
     rec.dispose();
     stub.overrides.delete("showTokens");
+    stub.overrides.delete("pollInterval");
+    stub.overrides.delete("idlePollInterval");
     stub.answers.delete("executeCommand");
     stub.setVersion("1.90.0");
     stub.setWindowFocused(false);
@@ -457,11 +465,8 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   stub.answers.set("showOpenDialog", () => [vscode.Uri.file(environment.home)]);
   try {
     const opened = stub.calls.length;
-    const stateFrom = views.view.sent.length;
     run("talpyDen.newChat");
     assert.ok(await until(() => asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0, 20000), "its terminal");
-    // (and the check it starts: the state again, which may take longer than a quiet moment)
-    assert.ok(await until(() => states(views.view.sent.slice(stateFrom)).length > 0, 20000), "the state again");
     await rec.quiet();
     rec.record("New Chat in a terminal");
   } finally {

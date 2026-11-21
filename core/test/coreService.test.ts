@@ -118,7 +118,7 @@ async function windowOn(socket: string) {
   ports.start();
   const session = new RemoteSession(conn);
   return {
-    fake, fakes, conn, session, closing: () => closing,
+    fake, fakes, conn, session, socket: s, closing: () => closing,
     close() {
       session.dispose();
       ports.dispose();
@@ -230,4 +230,21 @@ test("a window's failed request nothing waited for is counted for it; any other 
   assert.equal(c.core.unhandled("thrown"), false);
   w.close();
   assert.ok(await until(() => c.journal.includes("Window #1: 1 request to it failed with nothing waiting for the answer")), c.journal.join("\n"));
+});
+
+// A window whose process ends with bytes the core sent still unread: Linux resets the connection, and the core reads
+// ECONNRESET (or EPIPE as it writes). That's the window gone, as the other end closing is: what it held goes with it
+test("a held reply, then its window's connection is reset: it goes with the window", { timeout: 60000 }, async (t) => {
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "working" });
+  const w = await windowOn(c.socket);
+  await held(w, c.row.key as string);
+  // (the window stops reading, the core sends it its page's state again, and the window ends with that unread)
+  (w.socket as unknown as { _handle: { readStop(): number } })._handle.readStop(); // (what comes stays in the kernel)
+  w.fakes.pages.pages[0].say({ type: "ready" });
+  await sleep(300);
+  w.socket.destroy();
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  assert.ok(c.journal.some((l) => /^Connection #1: closed: the stream failed: (ECONNRESET|EPIPE)$/.test(l)), c.journal.join("\n"));
+  await sleep(HOLD_MS + 1000);
+  assert.deepEqual(c.sends(), [], "never sent");
 });

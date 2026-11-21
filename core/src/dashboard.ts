@@ -534,7 +534,7 @@ export class Dashboard implements Disposable {
     if (this.disposed) return;
     clearTimeout(this.localTimer);
     const wait = delay ?? this.paceMs();
-    this.localTimer = setTimeout(() => void this.refresh().finally(() => this.scheduleLocal()), wait);
+    this.localTimer = setTimeout(() => void this.refresh(false, true).finally(() => this.scheduleLocal()), wait);
   }
 
   private scheduleHosts(delay?: number): void {
@@ -584,16 +584,20 @@ export class Dashboard implements Disposable {
   }
 
   // Check this computer now (a check still running isn't doubled; changed:
-  // a chat changed, so one that's running then runs again once it's done)
-  async refresh(changed = false): Promise<void> {
+  // a chat changed, so one that's running then runs again once it's done).
+  // paced: the check its pace makes (scheduleLocal), which may take an identical check's answer (another
+  // window's) that has just come; any other is asked for a reason (a chat changed, an action, Refresh, the
+  // check again after one that ran as a chat changed) and never takes one of a check that started before it
+  async refresh(changed = false, paced = false): Promise<void> {
     if (this.localBusy && changed) this.again = true;
     if (this.localBusy || this.demo || this.disposed) return;
+    const notBefore = paced ? 0 : Date.now();
     // Claude Code starts alongside this extension and can register its commands
     // after the first check, with no event for it: look again until it's there
     if (!this.claudeCodeAvailable && Date.now() - this.claudeCodeCheckedAt >= HIDDEN_POLL_MS) void this.checkClaudeCode();
     this.localBusy = true;
     try {
-      const { status, error } = await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...this.localArgs()]);
+      const { status, error } = await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...this.localArgs()], notBefore);
       if (this.disposed) return; // (the window closed while it ran: no notices, no queued task started for it)
       if (status) {
         this.errorText = status.errors.length ? status.errors.join("\n") : "";

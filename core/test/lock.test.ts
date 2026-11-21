@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { LockWatch } from "../src/platform/linux/lock";
+import { LockWatch, monitorCommand } from "../src/platform/linux/lock";
 import { sleep, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the lock is the Linux desktop's" };
@@ -150,6 +150,29 @@ test("the monitor ended: unlocked from then on, said once", linuxOnly, async () 
     await sleep(300);
     assert.deepEqual(told, [true, false]);
     assert.deepEqual(logs, ["The screen's lock isn't followed (gdbus monitor ended): the pages move as if it weren't locked"]);
+  } finally {
+    watch.dispose();
+  }
+});
+
+// The monitor runs under util-linux's setpriv --pdeathsig TERM when it's on PATH (with gdbus): it then ends with the
+// core even when the core is killed by a signal, as KillMode=process leaves it be; without setpriv, gdbus itself
+test("the monitor runs under setpriv --pdeathsig when there's one, else gdbus itself", linuxOnly, async () => {
+  const { bin, signals } = fakeGdbus();
+  const withSetpriv = fs.mkdtempSync(path.join(root, "setpriv-"));
+  const ran = path.join(withSetpriv, "ran");
+  fs.writeFileSync(path.join(withSetpriv, "setpriv"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ran}'\nshift 2\nexec "$@"\n`, { mode: 0o755 });
+  const watched = ["monitor", "--session", "--dest", "org.freedesktop.ScreenSaver", "--object-path", "/ScreenSaver"];
+  assert.deepEqual(monitorCommand("gdbus", `${withSetpriv}:${bin}`), [path.join(withSetpriv, "setpriv"), "--pdeathsig", "TERM", path.join(bin, "gdbus"), ...watched]);
+  assert.deepEqual(monitorCommand("gdbus", bin), ["gdbus", ...watched], "no setpriv: gdbus itself");
+  assert.deepEqual(monitorCommand("gdbus", withSetpriv), ["gdbus", ...watched], "no gdbus: as before (its spawn fails, said)");
+  // (and it runs so: the stub setpriv ran with gdbus's monitor, which followed the signals)
+  const watch = watchWith(`${withSetpriv}:${bin}:${process.env.PATH}`, () => undefined);
+  try {
+    assert.ok(await until(() => watch.locked, 10000));
+    fs.appendFileSync(signals, activeChanged(false));
+    assert.ok(await until(() => !watch.locked, 10000), "the monitor under setpriv follows");
+    assert.deepEqual(fs.readFileSync(ran, "utf8").split("\n").filter(Boolean), [`--pdeathsig TERM ${path.join(bin, "gdbus")} ${watched.join(" ")}`]);
   } finally {
     watch.dispose();
   }

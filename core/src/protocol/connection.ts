@@ -11,6 +11,8 @@ import type { Hello, Refused, Welcome } from "./hello";
 export const MAX_OUTBOX = 2 * MAX_FRAME;
 export const READS_TOO_SLOWLY = "the other end reads too slowly";
 export const OTHER_END_CLOSED = "the other end closed"; // (its stream ended: the other end closed it, or ended)
+// The reason of a close for an error of the stream (its code, else its message)
+export const streamFailed = (why: string) => `the stream failed: ${why}`;
 // The event an end sends last before it closes for an event it couldn't send orClose, saying why (that close's
 // reason: "<method> not sent: <why>", <why> being frames.ts's overLimit or "not JSON", never what the event carried):
 // the other end otherwise sees only the stream end, as at a crash, and would reconnect to the same state
@@ -113,7 +115,7 @@ export class Connection implements Disposable {
     });
     input.on("end", () => this.close(OTHER_END_CLOSED));
     input.on("close", () => this.close(OTHER_END_CLOSED));
-    const failed = (err: NodeJS.ErrnoException) => this.close(`the stream failed: ${err.code ?? err.message}`);
+    const failed = (err: NodeJS.ErrnoException) => this.close(streamFailed(err.code ?? err.message));
     input.on("error", failed);
     if ((output as unknown) !== input) output.on("error", failed);
   }

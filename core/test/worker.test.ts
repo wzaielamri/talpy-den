@@ -327,3 +327,49 @@ test("a python by name is found on the check's own PATH", () => {
   assert.equal(pythonOn("/opt/py/bin/python3", { PATH: a }), "/opt/py/bin/python3", "a path as it is");
   assert.equal(pythonOn("venv/bin/python", { PATH: a }), "venv/bin/python");
 });
+
+// A check asked for a reason (a chat changed, an action, Refresh) never takes the answer of an identical check that
+// started before it, kept or still on its way; a paced check may
+test("a check asked for a reason never takes an answer of a check started before it", skip, async () => {
+  const { pool: workers } = pool({ shareMs: 5000 });
+  const code = stubCode();
+  const notes = path.join(code, "notes");
+  const ran = () => fs.readFileSync(notes, "utf8").split("\n").filter(Boolean).length;
+  const same = check(["note", notes]);
+  const first = await workers.run(PYTHON, code, same);
+  assert.equal(ran(), 1);
+  assert.equal((await workers.run(PYTHON, code, same)).stdout, first.stdout, "paced: the kept answer");
+  assert.equal(ran(), 1);
+  await workers.run(PYTHON, code, { ...same, notBefore: Date.now() });
+  assert.equal(ran(), 2, "for a reason: run again");
+  // (one on its way that started before the reason isn't taken either; one asked after the reason, still waiting
+  // its turn, is: another check, so nothing is kept of it yet)
+  const other = check(["note", notes, "other"]);
+  const paced = workers.run(PYTHON, code, other);
+  assert.ok(await until(() => ran() === 3, 5000), "(it has started: it noted its run)");
+  const reason = workers.run(PYTHON, code, { ...other, notBefore: Date.now() });
+  const later = workers.run(PYTHON, code, { ...other, notBefore: Date.now() });
+  const answers = await Promise.all([paced, reason, later]);
+  assert.equal(ran(), 4, "the reason's own run, shared by the one asked after it");
+  assert.equal(answers[1] === answers[2], true, "(one answer for the two asked for a reason)");
+  assert.equal(answers[0] === answers[1], false);
+});
+
+// pythonOn looks through PATH once per (name, PATH) a minute, not at every check
+test("a python's place on PATH is remembered for a minute", () => {
+  const root = fs.mkdtempSync(path.join(testEnvironment().root, "path-memo-"));
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "python8"), "#!/bin/sh\n", { mode: 0o755 });
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    assert.equal(pythonOn("python8", { PATH: bin }), path.join(bin, "python8"));
+    fs.rmSync(path.join(bin, "python8"));
+    assert.equal(pythonOn("python8", { PATH: bin }), path.join(bin, "python8"), "remembered: PATH not looked through again");
+    assert.equal(pythonOn("python8", { PATH: [bin, root].join(path.delimiter) }), "python8", "another PATH: looked through");
+    mock.timers.tick(60001);
+    assert.equal(pythonOn("python8", { PATH: bin }), "python8", "a minute on: looked through again");
+  } finally {
+    mock.timers.reset();
+  }
+});

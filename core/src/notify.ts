@@ -99,15 +99,17 @@ export class Notifier implements Disposable {
     }
   }
 
-  // The file taken aside first (renamed to a name of its own), then read there: a lead another window claims
-  // meanwhile is a new file, never the one removed. This window's: removed; another's: put back, unless a newer
-  // lead came meanwhile (link refuses to replace it); one that can't be read: gone, as a missing one (free)
+  // Read first: a lead that isn't this window's is left alone. This window's is taken aside (renamed to a name of
+  // its own) and read there again: a lead another window claimed meanwhile is a new file, never the one removed.
+  // Still this window's: removed; another's by then: put back, unless a newer lead came meanwhile (link refuses
+  // to replace it); one that can't be read there: gone, as a missing one (free)
   private release(): void {
+    if (!this.mine()) return;
     const aside = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {
       fs.renameSync(this.leaderFile, aside);
     } catch {
-      return; // (no file)
+      return; // (gone meanwhile)
     }
     try {
       const { pid, session } = JSON.parse(fs.readFileSync(aside, "utf8"));
@@ -117,6 +119,16 @@ export class Notifier implements Disposable {
       // (unreadable, or a newer lead is there: it stays)
     } finally {
       fs.rmSync(aside, { force: true });
+    }
+  }
+
+  // Whether the lead file names this window (no file, or one that can't be read: not)
+  private mine(): boolean {
+    try {
+      const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      return pid === process.pid && session === this.session;
+    } catch {
+      return false;
     }
   }
 

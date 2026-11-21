@@ -15,8 +15,10 @@ import * as path from "node:path";
 import type { Disposable } from "../../events";
 import { helperEnv, KILL_GRACE_MS, runProcess, type RunResult } from "./backend";
 
-// argv: talpy_den.py's options; env: the window's environment, the check runs in; timeoutMs: how long it may take
-export interface WorkerRun { argv: string[]; env: NodeJS.ProcessEnv; timeoutMs: number }
+// argv: talpy_den.py's options; env: the window's environment, the check runs in; timeoutMs: how long it may take;
+// notBefore: a check asked for a reason (a chat changed, an action, Refresh) takes no answer, kept or in flight,
+// of an identical check that started before then (ms since 1970; 0 or none, a paced check: any)
+export interface WorkerRun { argv: string[]; env: NodeJS.ProcessEnv; timeoutMs: number; notBefore?: number }
 
 const STOPPED = "the Python worker stopped";
 const NOT_STARTED = "the Python worker didn't start";
@@ -153,14 +155,32 @@ export class PythonWorker implements Disposable {
   }
 }
 
-interface Job { run: WorkerRun; resolve: (r: RunResult) => void }
+// A check on its way: its answer, and when it started (undefined: still waiting its turn, so it starts later)
+interface Flight { answer: Promise<RunResult>; startedAt?: number }
+
+interface Job { run: WorkerRun; resolve: (r: RunResult) => void; flight: Flight }
 
 // python as the run's PATH finds it (a name: its first executable file there; a path, absolute or not, as it is;
 // none found: the name, whose spawn then fails as runProcess's would), so a worker is the window's python, keyed
 // by where it is, never the core's own PATH's
+// Each check asks: what was found is kept per (name, PATH) for PYTHON_ON_FRESH_MS, so a check every 2 s doesn't
+// look through PATH each time
+const PYTHON_ON_FRESH_MS = 60000;
+const pythonsFound = new Map<string, { python: string; at: number }>();
 export function pythonOn(python: string, env: Readonly<NodeJS.ProcessEnv>): string {
   if (!python || python.includes("/")) return python;
-  for (const dir of (env.PATH ?? "").split(path.delimiter)) {
+  const key = JSON.stringify([python, env.PATH ?? ""]);
+  const now = Date.now();
+  const known = pythonsFound.get(key);
+  if (known && now - known.at < PYTHON_ON_FRESH_MS) return known.python;
+  for (const [k, v] of pythonsFound) if (now - v.at >= PYTHON_ON_FRESH_MS) pythonsFound.delete(k);
+  const found = findOnPath(python, env.PATH ?? "");
+  pythonsFound.set(key, { python: found, at: now });
+  return found;
+}
+
+function findOnPath(python: string, searchPath: string): string {
+  for (const dir of searchPath.split(path.delimiter)) {
     if (!path.isAbsolute(dir)) continue; // (a relative entry: relative to what? never the core's own folder)
     const file = path.join(dir, python);
     try {
@@ -194,7 +214,8 @@ interface Pair {
 
 // One worker per (python, code folder), started at its first check; checks in the order they came, one at a
 // time. Identical checks (the same request in the same environment: several windows check the same thing) share
-// one answer while it's in flight, and for shareMs (1 s) once it came, when it's a check's own answer. A check that
+// one answer while it's in flight, and for shareMs (1 s) once it came, when it's a check's own answer; a check asked
+// for a reason (notBefore) only one of a check that started since. A check that
 // times out ends its worker; one that stops mid-check fails that check ("the Python worker stopped"); either way
 // the next check starts a new one. Three such stops within a minute: that pair's checks each start a Python of
 // their own (poll.py, as before the worker) for 10 minutes. After maxRequests checks a worker is replaced, and a
@@ -203,8 +224,8 @@ interface Pair {
 // the other python's worker ends once it has gone unused for retireIdleMs (60 s) and has nothing left to do.
 export class WorkerPool implements Disposable {
   private readonly pairs = new Map<string, Pair>();
-  private readonly inFlight = new Map<string, Promise<RunResult>>();
-  private readonly answered = new Map<string, { result: RunResult; until: number }>(); // (shared for shareMs)
+  private readonly inFlight = new Map<string, Flight>();
+  private readonly answered = new Map<string, { result: RunResult; until: number; startedAt: number }>(); // (shared for shareMs)
   private readonly maxRequests: number;
   private readonly shareMs: number;
   private readonly retireIdleMs: number;
@@ -221,14 +242,15 @@ export class WorkerPool implements Disposable {
   run(name: string, codeDir: string, r: WorkerRun): Promise<RunResult> {
     if (this.disposed) return Promise.resolve(stopped());
     const run: WorkerRun = { argv: [...r.argv], env: helperEnv(r.env), timeoutMs: r.timeoutMs };
+    const notBefore = r.notBefore ?? 0;
     const python = pythonOn(name, run.env);
     const key = JSON.stringify([python, codeDir, run.argv, run.env]);
+    // (one in flight that hasn't started yet starts after the reason: its answer is fresh enough)
     const shared = this.inFlight.get(key);
-    if (shared) return shared;
+    if (shared && (shared.startedAt === undefined || shared.startedAt >= notBefore)) return shared.answer;
     const now = Date.now();
     const kept = this.answered.get(key);
-    if (kept && now < kept.until) return Promise.resolve(kept.result);
-    this.answered.delete(key);
+    if (kept && now < kept.until && kept.startedAt >= notBefore) return Promise.resolve(kept.result);
     const pairKey = JSON.stringify([python, codeDir]);
     let pair = this.pairs.get(pairKey);
     if (!pair) {
@@ -242,18 +264,22 @@ export class WorkerPool implements Disposable {
       other.retired = true;
       this.prune(other);
     }
-    const answer = new Promise<RunResult>((resolve) => pair.queue.push({ run, resolve }));
-    this.inFlight.set(key, answer);
-    void answer.then((result) => {
-      this.inFlight.delete(key);
-      // (a check's own answer, its code what talpy_den.py exited with: kept a moment for the same check)
+    const flight: Flight = { answer: Promise.resolve(stopped()) };
+    flight.answer = new Promise<RunResult>((resolve) => pair.queue.push({ run, resolve, flight }));
+    this.inFlight.set(key, flight);
+    void flight.answer.then((result) => {
+      if (this.inFlight.get(key) === flight) this.inFlight.delete(key);
+      // (a check's own answer, its code what talpy_den.py exited with: kept a moment for the same check, unless a
+      // newer one's is kept already)
+      const startedAt = flight.startedAt ?? Date.now();
       if (this.shareMs > 0 && result.code !== null && !result.timedOut && !result.spawnError && !this.disposed) {
         for (const [k, v] of this.answered) if (Date.now() >= v.until) this.answered.delete(k);
-        this.answered.set(key, { result, until: Date.now() + this.shareMs });
+        const newer = this.answered.get(key);
+        if (!newer || newer.startedAt <= startedAt) this.answered.set(key, { result, until: Date.now() + this.shareMs, startedAt });
       }
     });
     this.next(pair);
-    return answer;
+    return flight.answer;
   }
 
   // The pair's waiting checks: the first to its worker (once it's free), or each to a Python of its own while
@@ -261,6 +287,7 @@ export class WorkerPool implements Disposable {
   private next(pair: Pair): void {
     while (!this.disposed && !pair.busy && pair.queue.length) {
       const job = pair.queue.shift()!;
+      job.flight.startedAt = Date.now();
       if (Date.now() < pair.fallbackUntil) {
         // (a python spawn refuses at once rejects: the check gets the spawn error, as runProcess gives one)
         void runProcess(pair.python, ["-I", path.join(pair.codeDir, "poll.py"), ...job.run.argv], { timeoutMs: job.run.timeoutMs, env: job.run.env })

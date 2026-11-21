@@ -141,6 +141,30 @@ test("a lead claimed while a window frees its own stays", () => {
   assert.deepEqual(fs.readdirSync(path.dirname(one.lead)).filter((n) => n.startsWith("vscode-notify.json.")), [], "nothing left aside");
 });
 
+// A window that doesn't lead leaves the lead's file alone as it closes: not moved, not rewritten
+test("a window that doesn't lead never touches the lead file as it closes", () => {
+  const [one, two] = windowsOfOneProcess("s1", "s2");
+  two.fake.setFocused(true); // (s2 leads)
+  const nodeFs = require("node:fs") as typeof fs;
+  const touched: string[] = [];
+  const names = ["renameSync", "linkSync", "rmSync", "unlinkSync", "writeFileSync"] as const;
+  const spies = names.map((name) => {
+    const real = nodeFs[name] as (...a: unknown[]) => unknown;
+    return mock.method(nodeFs, name, ((...args: unknown[]) => {
+      touched.push(name);
+      return real.apply(nodeFs, args);
+    }) as never);
+  });
+  try {
+    one.notifier.dispose();
+  } finally {
+    for (const spy of spies) spy.mock.restore();
+  }
+  assert.deepEqual(touched, [], "nothing moved, removed or written");
+  assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "s2");
+  two.notifier.dispose();
+});
+
 test("a lead file of release 1 ({pid} only) of another live process keeps its lead", () => {
   const [one] = windowsOfOneProcess("s1");
   fs.mkdirSync(path.dirname(one.lead), { recursive: true });
