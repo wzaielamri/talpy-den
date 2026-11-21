@@ -1,0 +1,11 @@
+[Unit]
+Description=Talpy Den's core (its socket)
+
+[Socket]
+ListenStream=%t/talpy-den/core.sock
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -263,6 +263,123 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(json.loads((built / "metadata.json").read_text())["shell-version"], ["43", "44"])
         self.assertTrue((built / "compat43prefs.js").is_file())
 
+    # The core as a systemd user service. Stand-ins for systemctl, node and npm only note how they were
+    # called (node also answers its version, and "builds" into a made-up folder): nothing runs for real,
+    # and neither this checkout's core/dist nor the real user units are touched.
+    def core_env(self, major="20"):
+        self.dist = self.home.parent / "dist"
+        self.units = self.home.parent / "config/systemd/user"
+        self.core = self.home.parent / "data/talpy-den/core"
+        for name in ("systemctl", "npm"):
+            self.stub(name, STUB)
+        self.stub("node", STUB + 'case "$1" in -p) echo "$STUB_NODE_MAJOR";; *esbuild.mjs)\n'
+                          '  if [ -n "$STUB_BUILD_FAILS" ]; then exit 1; fi\n'
+                          '  mkdir -p "$TALPY_DEN_CORE_DIST/code" && echo "// built $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/talpy-den-core.js"\n'
+                          '  echo "# $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/code/pane.py";; esac\n')
+        return {"STUB_NODE_MAJOR": major, "STUB_BUILD": "one", "TALPY_DEN_CORE_DIST": str(self.dist),
+                "XDG_CONFIG_HOME": str(self.home.parent / "config"), "XDG_DATA_HOME": str(self.home.parent / "data"),
+                "XDG_RUNTIME_DIR": str(self.home.parent / "run")}
+
+    def calls(self, *prefixes):
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        return [line for line in lines if line.startswith(prefixes)]
+
+    def test_core_installs_bundle_code_and_units_and_starts_the_socket(self):
+        env = self.core_env()
+        out = self.install("--core", env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertEqual((self.core / "code/pane.py").read_text(), "# one\n")
+        self.assertTrue((self.units / "talpy-den-core.socket").is_file())
+        self.assertTrue((self.units / "talpy-den-core.service").is_file())
+        self.assertEqual(self.calls("systemctl"), ["systemctl --user daemon-reload",
+                                                   "systemctl --user enable --now talpy-den-core.socket"])
+        self.assertNotIn("try-restart", self.log.read_text())  # (a first install: nothing to restart)
+        self.assertNotIn("kpackagetool6", self.log.read_text())  # (the core only: no widget)
+
+    def test_the_units_name_the_node_found_and_the_install_folder(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        service = (self.units / "talpy-den-core.service").read_text()
+        self.assertNotIn("@", service)
+        self.assertIn(f"ExecStart={self.bin}/node {self.core}/talpy-den-core.js\n", service)
+        self.assertIn("ListenStream=%t/talpy-den/core.sock", (self.units / "talpy-den-core.socket").read_text())
+
+    def test_core_without_node_18_installs_nothing_and_says_why(self):
+        env = self.core_env(major="16")
+        out = self.install("--core", env=env)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("Talpy Den's core needs Node 18 or newer; VS Code keeps running the core itself", out.stderr)
+        self.assertFalse(self.units.exists())
+        self.assertFalse(self.core.exists())
+        self.assertEqual(self.calls("systemctl", "npm"), [])
+
+    def test_a_plain_install_upgrades_an_installed_core_and_restarts_it(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        self.log.unlink()
+        out = self.install(env={**env, "STUB_BUILD": "two"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built two\n")
+        self.assertEqual((self.core / "code/pane.py").read_text(), "# two\n")
+        self.assertEqual(self.calls("systemctl --user"),
+                         ["systemctl --user daemon-reload", "systemctl --user enable --now talpy-den-core.socket",
+                          "systemctl --user try-restart talpy-den-core.service"])
+
+    def test_a_plain_install_leaves_the_core_alone_when_not_installed(self):
+        env = self.core_env()
+        out = self.install(env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(self.units.exists())
+        self.assertFalse(self.core.exists())
+        self.assertEqual(self.calls("systemctl", "npm", "node"), [])
+
+    def test_uninstall_stops_and_removes_the_core(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        self.log.unlink()
+        out = self.install("--uninstall", "--core", env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.calls("systemctl", "kpackagetool6"),
+                         ["systemctl --user disable --now talpy-den-core.socket talpy-den-core.service",
+                          "systemctl --user daemon-reload"])
+        self.assertFalse((self.units / "talpy-den-core.socket").exists())
+        self.assertFalse((self.units / "talpy-den-core.service").exists())
+        self.assertFalse(self.core.exists())
+        # (a plain uninstall removes it too)
+        self.install("--core", env=env)
+        self.install("--uninstall", env=env)
+        self.assertFalse(self.core.exists())
+        self.assertFalse((self.units / "talpy-den-core.service").exists())
+
+    def test_a_failed_core_build_leaves_the_installed_core(self):
+        env = self.core_env()
+        self.install("--core", env=env)
+        out = self.install("--core", env={**env, "STUB_BUILD": "two", "STUB_BUILD_FAILS": "1"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("installed core stays as it was", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertEqual((self.core / "code/pane.py").read_text(), "# one\n")
+        self.assertNotIn("try-restart", self.log.read_text())
+
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "needs systemd-analyze")
+    def test_the_units_pass_systemd_analyze_verify(self):
+        work = self.home.parent / "verify"
+        work.mkdir()
+        node = shutil.which("true")
+        for name in ("talpy-den-core.socket", "talpy-den-core.service"):
+            text = (ROOT / "core/systemd" / name).read_text().replace("@NODE@", node).replace("@CORE@", str(work))
+            (work / name).write_text(text)
+        (work / "talpy-den-core.js").write_text("")
+        out = subprocess.run(["systemd-analyze", "--user", "verify", str(work / "talpy-den-core.socket"),
+                              str(work / "talpy-den-core.service")], capture_output=True, text=True,
+                             env={"PATH": os.environ["PATH"], "HOME": str(self.home),
+                                  "XDG_RUNTIME_DIR": str(work)})
+        if "Failed to connect" in out.stderr or "Failed to" in out.stderr and out.returncode:
+            self.skipTest("systemd-analyze can't run here: " + out.stderr.strip()[:200])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stderr.strip(), "", out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

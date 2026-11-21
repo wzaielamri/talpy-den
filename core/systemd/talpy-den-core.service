@@ -1,0 +1,10 @@
+[Unit]
+Description=Talpy Den's core
+Requires=talpy-den-core.socket
+After=talpy-den-core.socket
+
+[Service]
+ExecStart=@NODE@ @CORE@/talpy-den-core.js
+UMask=0077
+Restart=on-failure
+RestartSec=2

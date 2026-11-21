@@ -7,6 +7,10 @@
 #   ./install.sh --uninstall  remove it, the snippet and the hook (and the
 #                             chat pane's window rule)
 #   --plasma / --gnome        which one (default: the desktop you're on)
+#   ./install.sh --core       install/upgrade Talpy Den's core only: a systemd user
+#                             service its socket starts (needs Node 18+); a plain
+#                             install upgrades it when it's there
+#   ./install.sh --uninstall --core   remove the core only (--uninstall removes it too)
 # The snippet goes into every script a Claude profile's settings.json runs as
 # its status line (~/.claude, ~/.claude-*; a script shared by several profiles
 # is patched once). TALPY_DEN_STATUSLINE=/path/script.sh overrides that.
@@ -26,6 +30,7 @@ legacy_pane_app="org.wzaielamri.claudestatus.chat"
 legacy_pane_rule="claude-status-chat-pane"
 yes=0
 uninstall=0
+core_only=0
 target=""
 for arg in "$@"; do
   case "$arg" in
@@ -33,10 +38,88 @@ for arg in "$@"; do
     --uninstall) uninstall=1 ;;
     --plasma) target=plasma ;;
     --gnome) target=gnome ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --core) core_only=1 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
+
+# Talpy Den's core: a Node process under systemd's socket activation, one for
+# all the front ends. Built from core/ (TALPY_DEN_CORE_DIST: where the build
+# puts it; a hook for the tests, whose stand-in for node builds there), copied
+# to the data folder, with its two user units.
+core_dist="${TALPY_DEN_CORE_DIST:-$here/core/dist}"
+core_dir="${XDG_DATA_HOME:-$HOME/.local/share}/talpy-den/core"
+unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+core_units=(talpy-den-core.socket talpy-den-core.service)
+
+core_installed() { [ -f "$unit_dir/talpy-den-core.service" ]; }
+
+# Installs or upgrades it; returns 1 (the installed one untouched) when it can't
+install_core() {
+  local node major was_installed=0 unit text
+  node="$(command -v node || true)"
+  major=""
+  [ -n "$node" ] && major="$("$node" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
+  case "$major" in ''|*[!0-9]*) major=0 ;; esac
+  if [ "$major" -lt 18 ]; then
+    echo "Talpy Den's core needs Node 18 or newer; VS Code keeps running the core itself" >&2
+    return 1
+  fi
+  core_installed && was_installed=1
+  if [ ! -d "$here/core/node_modules" ]; then
+    (cd "$here/core" && npm ci --ignore-scripts) || { core_build_failed "$was_installed"; return 1; }
+  fi
+  (cd "$here/core" && "$node" "$here/core/esbuild.mjs" --service) || { core_build_failed "$was_installed"; return 1; }
+  if [ ! -f "$core_dist/talpy-den-core.js" ] || [ ! -d "$core_dist/code" ]; then
+    core_build_failed "$was_installed"
+    return 1
+  fi
+  mkdir -p "$core_dir" "$unit_dir"
+  cp -f "$core_dist/talpy-den-core.js" "$core_dir/talpy-den-core.js"
+  rm -rf "$core_dir/code"
+  cp -R "$core_dist/code" "$core_dir/code"
+  for unit in "${core_units[@]}"; do
+    text="$(cat "$here/core/systemd/$unit")"
+    text="${text//@NODE@/$node}"
+    text="${text//@CORE@/$core_dir}"
+    printf '%s\n' "$text" > "$unit_dir/$unit"
+  done
+  systemctl --user daemon-reload
+  systemctl --user enable --now talpy-den-core.socket
+  if [ "$was_installed" = 1 ]; then
+    systemctl --user try-restart talpy-den-core.service  # (connected windows reconnect)
+    echo "Talpy Den's core upgraded and restarted."
+  else
+    echo "Talpy Den's core installed: it starts when a front end first connects."
+  fi
+}
+
+core_build_failed() {
+  echo "Building Talpy Den's core failed." >&2
+  if [ "$1" = 1 ]; then
+    echo "The installed core stays as it was." >&2
+  fi
+}
+
+uninstall_core() {
+  core_installed || [ -d "$core_dir" ] || return 0
+  systemctl --user disable --now talpy-den-core.socket talpy-den-core.service 2>/dev/null || true
+  local unit
+  for unit in "${core_units[@]}"; do rm -f "$unit_dir/$unit"; done
+  rm -rf "$core_dir"
+  systemctl --user daemon-reload
+  echo "Talpy Den's core removed."
+}
+
+if [ "$core_only" = 1 ]; then
+  if [ "$uninstall" = 1 ]; then
+    uninstall_core
+    exit 0
+  fi
+  install_core || exit 1
+  exit 0
+fi
 
 # Plasma unless only GNOME is here, or both are and this is a GNOME session
 if [ -z "$target" ]; then
@@ -430,6 +513,7 @@ relay() { hook relay "$1"; }
 live() { hook live "$1"; }
 
 if [ "$uninstall" = 1 ]; then
+  uninstall_core
   if [ "$target" = gnome ]; then
     uninstall_gnome
   else
@@ -486,6 +570,12 @@ else
   move_legacy_applets  # (with the new widget installed, so plasmashell finds it as it starts)
   remove_legacy
   install_pane_icon
+fi
+
+# 1b. The core, when it's installed: of one checkout with the extension
+# (a failed build leaves it as it was, and the rest goes on)
+if core_installed; then
+  install_core || true
 fi
 
 # 2. Status-line snippet (feeds plan limits and per-session context)
