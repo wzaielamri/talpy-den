@@ -32,7 +32,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 | 1 Core stands alone | done | 2511030e | clean | `core/` has its own package: `cd core && npm test` (153) + `cd vscode && npm test` (353) = 506; Python 1670 OK. CI and release checks gain a core step. Both `esbuild.mjs` chdir to their own folder and set `absWorkingDir`. |
 | 2 Per window, not per process | done | 9a474917 | clean | `Settings`/`settingsOf(host)` replace the global settings host. `environment.variables`; Backend and helpers get the window's env. The notifier's lead file is `{pid, session, at}`. Core 158, VS Code 353, Python 1670 OK. Carried: Task 4 disposes each session's Notifier; Task 11 hands the lead over across processes. |
 | 3 The dashboard's pages and the window's chrome through ports | done | 9a65e44c | clean | `DashboardPages`, `windowView`, `ViewSurfaces`/`ViewPage`, `WindowPort`, `VsCodeWindow`, `core/test/support/fakePorts.ts`. Every message case is the same; the status bar, badge and context keys are identical; game bests keep their keys. `Dashboard.onProjectsRead` added. Core 181, VS Code 343, Python 1670 OK. |
-| 4 The session | not started | | | |
+| 4 The session | done | 0207a7ec | clean | `startSession(host, ports, {codeDir, settingsQuery})` builds a window's session in `activate`'s order; every command goes through `session.run`; `extension.ts` keeps VS Code's parts. `Terminals(host, codeDir)`, `Backend(codeDir, …)`, `attachCommandLine`. A seam test pins the extension's core imports. Core 190, VS Code 345, Python 1670 OK. |
 | 5 The Python worker | not started | | | |
 | 6 The protocol | not started | | | |
 | 7 The host across the connection | not started | | | |
@@ -71,7 +71,13 @@ Pre-flight (applied): the scan's 22 findings (`.superpowers/sdd/2026-11-21-talpy
 - F21 Tasks 2 and 4: `sshPort` gets the host's environment; the dispose test checks active resources.
 - F22 Task 1: both esbuild scripts start with `process.chdir` to their own folder.
 
-Decisions taken during execution: none yet.
+Decisions taken during execution (details in the ledger):
+- P1: the pre-flight scan's 22 fixes, applied to this plan before Task 1.
+- P2: the seam allow-list also admits `agentRun`'s `agentRunsRoot`, because the URI handler, which stays in VS Code, uses it.
+- Carried forward:
+  - Task 5/9: a session's `dispose` ends its helpers still running (a pane's `pane.py --wait` outlives its session by up to 50 s).
+  - Task 8: `sessionWorld().dispose` must close the connected mode.
+  - Task 11: the notifier's lead hands over across processes when the core's leading session closes.
 
 **Release 1's LATER list:**
 - Done here:
