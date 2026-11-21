@@ -218,7 +218,8 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     this.subscriptions = [
       hearCore(conn, "chats.state", (state) => {
         const where = placeOf(state);
-        if ((state.openLater === true) === this.later && where.sideBar === this.where.sideBar && where.sideShown === this.where.sideShown) return;
+        if ((state.openLater === true) === this.later && where.sideBar === this.where.sideBar && where.sideShown === this.where.sideShown
+            && where.sideMade === this.where.sideMade) return;
         this.later = state.openLater === true;
         this.where = where;
         this.placeChanged.fire(undefined);
@@ -251,8 +252,10 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
   open(key: string, title: string, page: ChatPage): PaneSurface {
     const id = this.nextId++;
     // (as the window's starts: a tab shown and in front; the side bar's view as it is, not in front)
-    const { sideBar, sideShown } = this.where;
-    const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), sideBar ? sideShown : true, !sideBar);
+    // (the side bar's view not made yet: the window opens a tab of its own)
+    const { sideBar, sideShown, sideMade } = this.where;
+    const inSide = sideBar && sideMade;
+    const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), inSide ? sideShown : true, !inSide);
     this.surfaces.set(id, surface); // (before it's told: the window's first answers may come as it is)
     tell(this.conn, "chats.open", { id, key, title, page });
     return surface;
@@ -284,7 +287,8 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
 }
 
 // The place a chat opens in, as the window said it (a field it didn't say: a tab of its own)
-const placeOf = (chats: Partial<ChatPlace> | undefined): ChatPlace => ({ sideBar: chats?.sideBar === true, sideShown: chats?.sideShown === true });
+const placeOf = (chats: Partial<ChatPlace> | undefined): ChatPlace =>
+  ({ sideBar: chats?.sideBar === true, sideShown: chats?.sideShown === true, sideMade: chats?.sideMade === true });
 
 class RemoteSurface implements PaneSurface {
   private name: string;

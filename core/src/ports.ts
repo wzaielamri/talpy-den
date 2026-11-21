@@ -152,11 +152,13 @@ export interface PaneSurfaces {
 
 // Where a chat opened now shows: the host's one place for chats (sideBar; VS Code: Talpy Chat's view in the
 // secondary side bar, one chat at a time), on screen or not (sideShown: the side bar can be closed, and a chat
-// that opens there then starts hidden, not in front); else a place of its own (an editor tab), shown and in front
+// that opens there then starts hidden, not in front), once that place is made (sideMade; VS Code makes the view on
+// its focus command: openLater); else, or before it's made, a place of its own (an editor tab), shown and in front
 // as it opens
 export interface ChatPlace {
   sideBar: boolean;
   sideShown: boolean;
+  sideMade: boolean;
 }
 
 // One page of Talpy Den's dashboard, where the host shows it (VS Code: the side bar's view, or an editor tab:

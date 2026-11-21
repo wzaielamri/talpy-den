@@ -268,7 +268,7 @@ test("another build is refused, naming both builds", skip, async (t) => {
   const s = await connected(core.socket);
   const conn = new Connection(s, s);
   const window = { sessionId: "w", web: false, focused: false, inUse: false, folders: [], settings: {}, inspect: {}, other: {}, state: {}, variables: {},
-                   editor: { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" }, chats: { openLater: false, sideBar: false, sideShown: false }, pages: [] };
+                   editor: { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" }, chats: { openLater: false, sideBar: false, sideShown: false, sideMade: false }, pages: [] };
   await assert.rejects(clientHello(conn, { client: "vscode", settingsQuery: SETTINGS_QUERY, window }, "0.0.1+other", 20000),
     { message: `refused: another build (the core's ${BUILD}, the client's 0.0.1+other)` });
   assert.ok(await until(() => core.journal.includes(`Connection #1: closed: refused: another build (the core's ${BUILD}, the client's 0.0.1+other)`)),

@@ -107,8 +107,8 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     for (const s of served?.subscriptions.splice(0) ?? []) s.dispose();
   };
   const chatsNow = (): WireChats => {
-    const { sideBar, sideShown } = ports.chats.place;
-    return { openLater: ports.chats.opensLater, sideBar, sideShown };
+    const { sideBar, sideShown, sideMade } = ports.chats.place;
+    return { openLater: ports.chats.opensLater, sideBar, sideShown, sideMade };
   };
   let toldChats = chatsNow();
   const tellChats = () => {

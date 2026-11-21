@@ -206,7 +206,7 @@ export class FakeSurfaces implements PaneSurfaces {
   }
 
   get place(): ChatPlace {
-    return { sideBar: this.side, sideShown: this.sideOn };
+    return { sideBar: this.side, sideShown: this.sideOn, sideMade: !this.later };
   }
   get sideBar(): boolean {
     return this.side;
@@ -227,9 +227,11 @@ export class FakeSurfaces implements PaneSurfaces {
     this.placeChanged.fire(undefined);
   }
 
+  // (the side bar its place but not made yet: a tab of its own, as VS Code's ChatSurfaces falls back to)
   open(key: string, title: string, page: ChatPage): PaneSurface {
-    const surface = new FakeSurface(key, title, page, this.side ? this.sideOn : true);
-    if (this.side) {
+    const inSide = this.side && !this.later;
+    const surface = new FakeSurface(key, title, page, inSide ? this.sideOn : true);
+    if (inSide) {
       this.inSide?.dispose();
       this.inSide = surface;
     }

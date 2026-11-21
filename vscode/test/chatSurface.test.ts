@@ -267,7 +267,7 @@ test("where a chat opens is read, and told as Talpy Chat's view shows, hides and
   const told: unknown[] = [];
   const telling = surfaces.onDidChangePlace(() => told.push(surfaces.place));
   try {
-    assert.deepEqual(surfaces.place, { sideBar: true, sideShown: false }, "the side bar, its view not made yet");
+    assert.deepEqual(surfaces.place, { sideBar: true, sideShown: false, sideMade: false }, "the side bar, its view not made yet");
     const made = fakeView();
     provider.resolveWebviewView(made.view);
     made.setVisible(false); // (the secondary side bar closed)
@@ -276,8 +276,9 @@ test("where a chat opens is read, and told as Talpy Chat's view shows, hides and
     overrides.set("chatPlace", "tab");
     changeSettings("talpyDen.chatPlace");
     assert.deepEqual(told, [
-      { sideBar: true, sideShown: true }, { sideBar: true, sideShown: false }, { sideBar: true, sideShown: true },
-      { sideBar: true, sideShown: false }, { sideBar: false, sideShown: false },
+      { sideBar: true, sideShown: true, sideMade: true }, { sideBar: true, sideShown: false, sideMade: true },
+      { sideBar: true, sideShown: true, sideMade: true }, { sideBar: true, sideShown: false, sideMade: false },
+      { sideBar: false, sideShown: false, sideMade: false },
     ]);
   } finally {
     telling.dispose();

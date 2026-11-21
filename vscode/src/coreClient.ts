@@ -14,8 +14,9 @@
 //   that comes first waits for it), else the window's own. The core lost (CoreLink.onDidDrop): the Talpy Chat tabs
 //   it opened close, and the window connects once more, else runs its own. The window closing (CoreLink.dispose):
 //   they close too, as the window's own session closes its own when it ends. Lost again within a minute of the first
-//   loss, or lost because the core couldn't send what the window shows (it says so last: "closing", "<method> not
-//   sent: …"; the same state would be sent again), it runs its own for the rest of its life.
+//   loss, or lost because the core closed the connection itself, saying why last (Connection's CLOSING: it couldn't
+//   send what the window shows, "<method> not sent: …", or read what the window sent; the same would happen again),
+//   it runs its own for the rest of its life. A command on its way as the core goes isn't run again (the log says so).
 // The log is the window's own (its output channel): why it runs its own core, that it joined one (its build), that
 // it lost it and why, and the connection's own lines (reasons and method names). Never what crosses: chat text.
 
@@ -25,8 +26,9 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { type Disposable, Emitter, type Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
-import { coreSocketPath, privateDir } from "../../core/src/platform/linux/runtime";
+import { coreFolderPrivate, coreSocketPath, privateDir } from "../../core/src/platform/linux/runtime";
 import { CLOSING, Connection } from "../../core/src/protocol/connection";
+import { shown } from "../../core/src/protocol/frames";
 import { clientHello, type Welcome } from "../../core/src/protocol/hello";
 import { hear } from "../../core/src/remote/methods";
 import { RemoteSession } from "../../core/src/remote/remoteSession";
@@ -40,10 +42,15 @@ const HALF_OPEN_MS = 2000; // a closed connection's socket, dropped this long on
 
 const OWN = "Runs Talpy Den's core in this window: ";
 
-// The window's link to the core: its session there, and the core going away (why)
+// The core going away: why (the core's own reason when it said one, cut to 200 characters), and whether it said
+// why last (Connection's CLOSING): it closed the connection itself, for what it couldn't send or read, which a
+// reconnect would meet again
+export interface LinkDrop { reason: string; said: boolean }
+
+// The window's link to the core: its session there, and the core going away
 export interface CoreLink extends Disposable {
   readonly session: Session;
-  readonly onDidDrop: Event<string>;
+  readonly onDidDrop: Event<LinkDrop>;
 }
 
 export interface ConnectOptions {
@@ -64,8 +71,11 @@ export function coreSocket(env: NodeJS.ProcessEnv): { socket: string } | { why: 
   if (socket === null) return { why: "no XDG_RUNTIME_DIR (unset, or not an absolute path)" };
   const folder = path.dirname(socket);
   if (!fs.existsSync(folder)) return { why: `no core socket (${folder} isn't there)` };
-  const open = [path.dirname(folder), folder].find((dir) => !privateDir(dir));
-  if (open !== undefined) return { why: `${open} isn't a private folder of yours (no group or other bits), so its socket is never used` };
+  if (!coreFolderPrivate(env)) {
+    // (which one, for the log line)
+    const open = [path.dirname(folder), folder].find((dir) => !privateDir(dir)) ?? folder;
+    return { why: `${open} isn't a private folder of yours (no group or other bits), so its socket is never used` };
+  }
   return { socket };
 }
 
@@ -161,21 +171,30 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
     return null;
   }
   joined = true;
-  servedHost.start();
-  servedPorts.start();
-  const session = new RemoteSession(conn);
-  parts.unshift(session, vscode.window.onDidChangeVisibleTextEditors(() => servedHost.refreshEnvironment()));
-  log(`Connected to Talpy Den's core (build ${welcomed.build})`);
-  const drops = new Emitter<string>();
+  const drops = new Emitter<LinkDrop>();
   let over = false;
+  // (before start(): a close as it starts, its first events sent, is heard too)
   conn.onClose((reason) => {
     if (over) return;
     over = true;
     servedPorts.closeSurfaces(); // (the lost session's Talpy Chat tabs)
     end();
-    drops.fire(said ?? reason);
+    // (the core's reason, cut as the connection's own lines are: the core chose its length)
+    drops.fire(said !== undefined ? { reason: shown(said, 200), said: true } : { reason, said: false });
     drops.dispose();
   });
+  servedHost.start();
+  servedPorts.start();
+  if (conn.closed) {
+    // (closed as it started: no link to hand out)
+    socket.destroy();
+    log(`${OWN}the connection closed as it began`);
+    return null;
+  }
+  // (a command on its way as the core goes isn't run again, as it may have run: said, by its name only)
+  const session = new RemoteSession(conn, (call) => log(`Talpy Den's core went while a command ran (${call.call}); it isn't run again`));
+  parts.unshift(session, vscode.window.onDidChangeVisibleTextEditors(() => servedHost.refreshEnvironment()));
+  log(`Connected to Talpy Den's core (build ${welcomed.build})`);
   return {
     session,
     onDidDrop: drops.event,
@@ -189,10 +208,6 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
     },
   };
 }
-
-// A close the core said it made because it couldn't send what the window shows (Connection's CLOSING: "<method>
-// not sent: <why>"): the same state would be sent again
-export const unsendable = (reason: string) => /^[\w.]+ not sent: /.test(reason);
 
 export interface WindowSessionOptions {
   env: NodeJS.ProcessEnv; // the window's environment (coreSocket: whether there's a core to try)
@@ -255,7 +270,7 @@ export class WindowSession implements Session {
       let session: Session;
       if (link) {
         this.link = link;
-        link.onDidDrop((reason) => this.lost(link, reason));
+        link.onDidDrop((drop) => this.lost(link, drop));
         session = link.session;
       } else session = this.startOwn();
       this.options.waiting?.(false);
@@ -267,13 +282,14 @@ export class WindowSession implements Session {
     return (this.own = this.options.inProcess());
   }
 
-  private lost(link: CoreLink, reason: string): void {
+  // (said: the core said why it closed: it would again, for the same state: the window's own for good)
+  private lost(link: CoreLink, { reason, said }: LinkDrop): void {
     if (this.disposed || this.link !== link) return;
     this.link = undefined;
     link.dispose();
     const now = (this.options.now ?? Date.now)();
     const { log } = this.options;
-    if (unsendable(reason)) {
+    if (said) {
       log(`Lost Talpy Den's core: it closed the connection (${reason}); runs the core in this window from now on`);
     } else if (this.firstLoss !== undefined && now - this.firstLoss < LOST_AGAIN_MS) {
       log(`Lost Talpy Den's core again within a minute (${reason}): runs the core in this window from now on`);

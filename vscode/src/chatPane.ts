@@ -129,9 +129,9 @@ export class ChatSurfaces implements PaneSurfaces {
   }
 
   // Where a chat opened now shows: the side bar's view, as it is (a chat opened in it while the side bar is hidden
-  // starts hidden, open() shows it), else a tab of its own
+  // starts hidden, open() shows it), once VS Code has made it; else a tab of its own
   get place(): ChatPlace {
-    return { sideBar: this.inSideBar(), sideShown: !!this.sideView?.visible };
+    return { sideBar: this.inSideBar(), sideShown: !!this.sideView?.visible, sideMade: !!this.sideView };
   }
 
   // With the side bar its place and the view not made yet, VS Code makes the view first (its focus

@@ -30,9 +30,10 @@ function helperRunning(): boolean {
   });
 }
 
-// A made-up home with these Claude config folders, HOME, the cache and the data folder in it, and first on PATH
-// a claude that fails (no test runs the real one); each is removed once the file's tests are done and the
-// extension has finished what it still did there
+// A made-up home with these Claude config folders, HOME, the cache, data, state and config folders and a runtime
+// folder of its own (0700) in it, and first on PATH a claude that fails (no test runs the real one): nothing reaches
+// the owner's (the open-requests watch makes talpy-den/opens in the runtime folder); each is removed once the
+// file's tests are done and the extension has finished what it still did there
 const homes: string[] = [];
 after(async () => {
   for (let i = 0; i < 100 && helperRunning(); i++) await new Promise((r) => setTimeout(r, 100));
@@ -45,6 +46,10 @@ function madeUpHome(accounts: string[] = [".claude"]): string {
   process.env.HOME = home;
   process.env.XDG_CACHE_HOME = path.join(home, ".cache");
   process.env.XDG_DATA_HOME = path.join(home, ".local", "share");
+  process.env.XDG_STATE_HOME = path.join(home, ".local", "state");
+  process.env.XDG_CONFIG_HOME = path.join(home, ".config");
+  process.env.XDG_RUNTIME_DIR = path.join(home, "run");
+  fs.mkdirSync(process.env.XDG_RUNTIME_DIR, { mode: 0o700 });
   delete process.env.CLAUDE_CONFIG_DIR;
   const bin = path.join(home, "bin");
   fs.mkdirSync(bin);
@@ -223,4 +228,14 @@ test("a comment added on a plan's line goes with Send Feedback, and is gone once
   assert.deepEqual(args.slice(0, 7), ["--plan-feedback", "calm-red-owl", "--profile", path.join(home, ".claude"), "--chat", "-", "--comments"]);
   assert.deepEqual(JSON.parse(args[7]), [{ from: 3, to: 4, quote: "1. Parse the file\n2. Ship it", text: "Run the tests before shipping" }]);
   assert.equal(disposed, 1, "sent: the comment is gone");
+});
+
+// (last: it leaves a status bar item of its own; the open-requests watch's folder: in the made-up home's runtime folder, never the owner's)
+test("activated in a made-up home, it uses that home's own runtime folder", linuxOnly, async (t) => {
+  const home = madeUpHome();
+  assert.equal(process.env.XDG_RUNTIME_DIR, path.join(home, "run"));
+  for (const key of ["XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"]) assert.ok(process.env[key]?.startsWith(home + path.sep), key);
+  activated(t);
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(home, "run", "talpy-den", "opens")); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(fs.existsSync(path.join(home, "run", "talpy-den", "opens")), "its open-requests folder is there");
 });

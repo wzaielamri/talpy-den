@@ -267,11 +267,13 @@ The extension is the `vscode/` folder of the [Talpy Den repository](https://gith
 ```sh
 npm ci
 npm run build          # dist/: the extension and the webview
-npm run check          # type-check the extension, its webview and ../core
-npm test               # unit tests (vscode/test and core/test), and the backend on made-up homes
+npm run check          # type-check the extension and its webview (with the ../core code they use)
+npm test               # the extension's tests (vscode/test), and the backend on made-up homes
 npm run watch          # rebuild on change; F5 in VS Code starts a test window
 node esbuild.mjs --harness   # dev pages: look at the view with demo data in a browser
 ```
+
+The core has checks and tests of its own (`core/test`): `cd core && npm ci && npm run check && npm test`.
 
 The tests also run a window against the real core as a process (`test/coreClient.test.ts`), and `test/parity.test.ts` runs one scenario twice, in the window and connected to the core, and checks a user would see the same; `TALPY_DEN_CORE=off` in VS Code's environment keeps its windows (the F5 test window too) from using an installed core. The [development notes](development.md) say how to run the core by hand.
 

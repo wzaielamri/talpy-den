@@ -62,7 +62,8 @@ function vendor() {
   }
 }
 
-// (its version and a hash of what the core runs: the same core sources give the same id here and in core/)
+// (its version and a hash of what the core runs: the same core sources give the same id here and in core/; under
+// --watch, worked out again after each rebuild: watchWithBuildId)
 const buildDefine = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
 
 const common = {
@@ -133,6 +134,34 @@ const builds = harness
       },
     ];
 
+// A watched build whose BUILD is the id of what it's built from now: a rebuild after which the id changed (the core's
+// sources, the backend or the shared .mjs changed) starts again with the new one, so a window F5 starts connects
+// only to a core of its own build, as a packaged one does
+async function watchWithBuildId(options) {
+  let id = buildDefine.TALPY_DEN_BUILD;
+  let context;
+  const start = async () => {
+    await context?.dispose();
+    context = await esbuild.context({
+      ...options,
+      define: { ...options.define, TALPY_DEN_BUILD: id },
+      plugins: [...(options.plugins ?? []), {
+        name: "build-id",
+        setup(build) {
+          build.onEnd(() => {
+            const now = JSON.stringify(buildId(".."));
+            if (now === id) return;
+            id = now;
+            void start();
+          });
+        },
+      }],
+    });
+    await context.watch();
+  };
+  await start();
+}
+
 // The core's Python backend beside the tests' core (its __dirname/code), made anew
 function coreCode() {
   const code = path.join("out", "test", "code");
@@ -150,7 +179,7 @@ if (onlyVendor) {
 } else if (watch) {
   let again;
   for (const [from] of VENDOR) watchFolder(from, () => { clearTimeout(again); again = setTimeout(vendor, 100); });
-  for (const options of builds) await (await esbuild.context(options)).watch();
+  for (const options of builds) await (options.define ? watchWithBuildId(options) : (await esbuild.context(options)).watch());
 } else {
   await Promise.all(builds.map((options) => esbuild.build(options)));
   if (tests) coreCode();

@@ -29,7 +29,7 @@ import { FakeHost } from "../../core/test/fakeHost";
 import { sleep, until } from "../../core/test/support/modes";
 import { repoPath } from "../../core/test/support/repo";
 import { ChatSurfaces } from "../src/chatPane";
-import { type CoreLink, connectCore, LOST_AGAIN_MS, WindowSession } from "../src/coreClient";
+import { type CoreLink, connectCore, type LinkDrop, LOST_AGAIN_MS, WindowSession } from "../src/coreClient";
 import { deactivate } from "../src/extension";
 import { settingNames } from "../src/legacySettings";
 import { PlanReview } from "../src/planReview";
@@ -584,8 +584,10 @@ test("the window's editors changed: the core is told its remote host as it is no
     stub.setVisibleTextEditors([]);
   });
   const w = vscodeWindow(t, "window-editors");
+  const tried = connectsTried(t);
   const link = await connectCore(options(w, envWith(runtime)));
   assert.ok(link, w.log.join("\n"));
+  assert.deepEqual(tried, [JSON.stringify({ path: path.join(runtime, "talpy-den", "core.sock") })], "connectsTried sees a connect (its control)");
   t.after(() => link.dispose());
   const file = (authority: string) => vscode.Uri.from({ scheme: "vscode-remote", authority, path: "/home/me/app/README.md" }) as never;
   stub.setVisibleTextEditors([file("ssh-remote+lab")]);
@@ -616,6 +618,75 @@ test("the window closing: the Talpy Chat tabs the core opened close, as the wind
   assert.ok(await until(() => closed.includes(7), 2000), "the core told, before the connection closed");
 });
 
+// A connection that closes as the window starts on it (its first events sent: here the page opened while it said
+// hello): no link is handed out closed, whose drop nobody would hear; the window runs its own
+test("a connection that closes as the window starts on it: no link, the window's own", async (t) => {
+  const runtime = newRuntime();
+  const socket = socketIn(runtime);
+  const server = net.createServer((s) => {
+    const conn = new Connection(s, s);
+    t.after(() => conn.close("the test is done"));
+    // (the welcome a moment after the hello: the window opens a page meanwhile)
+    void coreHello(conn, BUILD, 5000).then(() => setTimeout(() => welcome(conn, BUILD, "session-1"), 300), () => undefined);
+  });
+  await new Promise<void>((done) => server.listen(socket, done));
+  t.after(() => server.close());
+  const w = vscodeWindow(t, "window-closes-as-it-starts");
+  const tried = connectsTried(t);
+  const joining = connectCore(options(w, envWith(runtime)));
+  await sleep(100);
+  openPage(w.viewHost);
+  // (its first event, as it starts, ends the connection: as one whose outbox the core never reads)
+  const notify = Connection.prototype.notify;
+  Connection.prototype.notify = function (this: Connection) {
+    this.close("the test closed it as it started");
+    return false;
+  };
+  let link: CoreLink | null;
+  try {
+    link = await joining;
+  } finally {
+    Connection.prototype.notify = notify;
+  }
+  assert.ok(tried.length > 0, "(it did connect)");
+  assert.equal(link, null);
+  assert.deepEqual(w.log.filter((l) => !l.startsWith("Talpy Den's core connection: ")), [`${OWN}the connection closed as it began`]);
+});
+
+// A command on its way as the core goes: not run again (it may have run), and said in the log by its name only
+test("a command cut off by the core going is said in the log", async (t) => {
+  const runtime = newRuntime();
+  await fakeCore(t, runtime, (conn) => void conn.handle("session.run", () => {
+    conn.close("the test's core went");
+    return new Promise(() => undefined);
+  }));
+  const w = vscodeWindow(t, "window-cut-off");
+  const link = await connectCore(options(w, envWith(runtime)));
+  assert.ok(link, w.log.join("\n"));
+  t.after(() => link.dispose());
+  await link.session.run({ call: "newChatHere", uri: "file:///home/someone/secret" });
+  assert.ok(w.log.includes("Talpy Den's core went while a command ran (newChatHere); it isn't run again"), w.log.join("\n"));
+  assert.ok(!w.log.join("\n").includes("secret"), "never what it carried");
+});
+
+// The core's reason for a close it said it made (CLOSING) is the core's own words: cut, as the connection's own
+// lines cut what the other end sent
+test("the core's own reason for a close is cut before it's logged", async (t) => {
+  const runtime = newRuntime();
+  await fakeCore(t, runtime, (conn) => void setTimeout(() => {
+    conn.notify("closing", { reason: "r".repeat(300) });
+    conn.close("the test's core closed it");
+  }, 300));
+  const w = vscodeWindow(t, "window-long-reason");
+  const link = await connectCore(options(w, envWith(runtime)));
+  assert.ok(link, w.log.join("\n"));
+  const drops: LinkDrop[] = [];
+  link.onDidDrop((d) => void drops.push(d));
+  t.after(() => link.dispose());
+  assert.ok(await until(() => drops.length === 1, 5000));
+  assert.deepEqual([drops[0].said, drops[0].reason.length, drops[0].reason.endsWith("…")], [true, 201, true]);
+});
+
 test("a close for what the core couldn't send: the window's own core for good, without trying again", { timeout: 60000 }, async (t) => {
   const runtime = newRuntime();
   // (a core that can't send this window its view: too big for a frame, so it says why and closes)
@@ -644,13 +715,13 @@ test("a close for what the core couldn't send: the window's own core for good, w
 });
 
 // A link to a core a test drops when it likes (a CoreLink as connectCore makes one)
-function fakeLink(): CoreLink & { session: ReturnType<typeof recording>; drop(reason: string): void; disposed: boolean } {
-  const drops = new Emitter<string>();
+function fakeLink(): CoreLink & { session: ReturnType<typeof recording>; drop(reason: string, said?: boolean): void; disposed: boolean } {
+  const drops = new Emitter<LinkDrop>();
   const link = {
     session: recording(),
     onDidDrop: drops.event,
     disposed: false,
-    drop: (reason: string) => drops.fire(reason),
+    drop: (reason: string, said = false) => drops.fire({ reason, said }),
     dispose: () => void (link.disposed = true),
   };
   return link;
@@ -710,6 +781,27 @@ test("the core lost: once more, else the window's own; lost again within a minut
   session.dispose();
   assert.equal(own.disposed, true, "dispose ends the window's own session");
   assert.equal(links[3].disposed, false);
+});
+
+// "For good" is the core's having said why it closed (CLOSING), whatever its words: a reason that only reads like
+// one it couldn't send is a loss like any other
+test("the window's own for good when the core said why it closed, not by the reason's words", async () => {
+  for (const [reason, said, again] of [["a line that isn't a JSON object", true, false], ["window.show not sent: not JSON", false, true]] as const) {
+    const runtime = newRuntime();
+    socketIn(runtime); // (the folder is there: the window tries)
+    const links = [fakeLink(), fakeLink()];
+    let connects = 0;
+    let owns = 0;
+    const log: string[] = [];
+    const session = new WindowSession({
+      env: envWith(runtime), connect: async () => links[connects++] ?? null, inProcess: () => (owns++, recording()), log: (m) => void log.push(m),
+    });
+    await session.run({ call: "refresh" });
+    links[0].drop(reason, said);
+    await session.run({ call: "refresh" });
+    assert.deepEqual([connects, owns], again ? [2, 0] : [1, 1], `${reason} (said: ${said})`);
+    session.dispose();
+  }
 });
 
 test("a reconnect that finds no core: the window's own; dispose closes the link to the core", async (t) => {

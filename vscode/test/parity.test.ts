@@ -6,8 +6,9 @@
 //
 // - The tab scenario: activate, the view's page ready (the view open as the window starts) and its first state;
 //   the short chat's pane opens (openPane) and gets its conversation; Find Chat's pick list opens, "Bench" is typed
-//   in it, then Escape; New Chat's pick, cancelled; talpyDen.showTokens set false (the state is sent again);
-//   Refresh; demo mode on (its message); the pane closed. Not in demo mode before that: clicks there do nothing.
+//   in it, then Escape; New Chat's pick, cancelled; New Chat again, in a terminal, the made-up home picked as its
+//   folder (its terminal opens); talpyDen.showTokens set false (the state is sent again); Refresh; demo mode on (its message); the pane
+//   closed. Not in demo mode before that: clicks there do nothing.
 //   The side bar's: activate and the view's first state; the short chat opens in Talpy Chat's view (VS Code makes
 //   it: its focus command); the side bar is closed; the turn chat opens there while it's hidden (VS Code then shows
 //   it, a moment later), and gets its conversation.
@@ -18,13 +19,16 @@
 //   - at the end of each step (once what it waits for has come, and nothing new for a moment): what each page and
 //     pane shows by then (its last state, its live steps as they came, whether it's shown, a chat's since you last
 //     looked), the status bar's text and tooltip, the badge, the pick lists; and what the window was asked to show
-//     or do in the step: the context keys, messages, picks, dialogs, terminals, commands.
+//     or do in the step: the context keys, messages, picks, dialogs, terminals (and what each was asked: shown,
+//     typed into), commands.
 // - What differs by nature is made the same, not erased:
 //   - each leg's home is made anew in the same folder by tools/bench/fake_chats.py, its clock at a whole second
 //     (the leg's start), so the chats, their paths and times are the same from that start;
 //   - a time (a number of milliseconds since 1970, an ISO time) before the leg's start becomes how long before it
-//     (to 10 s); one from the leg itself (when a check ran, when a state was sent) becomes "a time of the leg", as
-//     two windows never do a step at the same moment;
+//     (to 10 s); one from the leg itself (when a check ran, when a state was sent) becomes the step it fell in ("a
+//     time of step 3": each step's window runs from the end of the one before to its own end, as recorded), as two
+//     windows never do a step at the same moment, so a time that's stale (of an earlier step) or shifted (of a later
+//     one) shows; one after the leg's end fails the test;
 //   - the backend's hashes, which are of the chats' times too (a row's rev, an answer's or a transcript's stamp: its
 //     size and time), are numbered as they first come in the leg, so where the same one comes again is compared;
 //   - the pages' nonces; a field that's undefined is one that isn't there, as VS Code takes it (what crosses the
@@ -134,13 +138,20 @@ const ASKED = new Set(["showInformationMessage", "showWarningMessage", "showErro
 const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g;
 const HASHES = new Set(["rev", "stamp"]);
 
-// A leg's normal form of what it recorded (see the top): base, the leg's start (ms)
-function normalizer(base: number) {
+// A leg's normal form of what it recorded (see the top): base, the leg's start (ms); ends, when each step ended (ms),
+// the last one the leg's end
+function normalizer(base: number, ends: number[]) {
   const numbered = new Map<string, number>(); // (each hash, by kind, numbered as it first comes)
-  // A time: before the leg (the made-up chats'), how long before its start, to 10 s; else one of the leg's own. In
-  // demo mode's state (its made-up chats, made from the moment it was made: demoState), how long from that moment
+  // A time: before the leg (the made-up chats'), how long before its start, to 10 s; else the step of the leg it fell
+  // in (one after the leg's end can't be). In demo mode's state (its made-up chats, made from the moment it was made:
+  // demoState), how long from that moment
   type Clock = (t: number) => string;
-  const ofTheLeg: Clock = (t) => (t >= base - 1000 ? "<a time of the leg>" : `<${Math.round((t - base) / 10000) * 10} s>`);
+  const ofTheLeg: Clock = (t) => {
+    if (t < base - 1000) return `<${Math.round((t - base) / 10000) * 10} s>`;
+    const step = ends.findIndex((end) => t <= end);
+    assert.ok(step >= 0, `a time after the leg's end: ${t - ends.at(-1)!} ms after it`);
+    return `<a time of step ${step + 1}>`;
+  };
   const ofTheDemo = (now: number): Clock => (t) => (t === now ? "<demo now>" : `<demo now ${Math.round((t - now) / 1000)} s>`);
   const normal = (value: unknown, key = "", time: Clock = ofTheLeg): unknown => {
     if (HASHES.has(key) && typeof value === "string") {
@@ -211,6 +222,7 @@ interface Step {
   messages: string[];
   quickPicks: unknown[]; // each pick list that stays open, so far, as it is now
   terminals: unknown[]; // the terminals made in the step
+  terminalsUsed: unknown[]; // what the terminals were asked in the step (shown, typed into), by each one's number
 }
 
 interface Recording {
@@ -222,14 +234,20 @@ interface Recording {
 // The recorder of a leg: what came since the leg began. views: the views VS Code made (by name), the chats' tabs
 // after them as "tab 1", "tab 2"…
 function recorder(base: number, views: Record<string, ReturnType<typeof fakeView>>) {
-  const normal = normalizer(base);
+  const ends: number[] = []; // (when each step ended, as recorded)
   const from = { panels: stub.recorded.panels.length, quickPicks: stub.recorded.quickPicks.length, items: stub.recorded.statusBarItems.length };
-  const at = { calls: stub.calls.length, messages: stub.recorded.messages.length, terminals: 0 };
+  const at = { calls: stub.calls.length, messages: stub.recorded.messages.length, terminals: 0, used: 0 };
   const terminals: unknown[] = [];
+  const used: unknown[] = []; // (what each terminal was asked: shown, typed into; by its number)
   const window = stub.window as unknown as { createTerminal?: unknown; createWebviewPanel: (...args: unknown[]) => unknown };
   window.createTerminal = (options: unknown) => {
-    terminals.push(options);
-    return { processId: Promise.resolve(undefined), exitStatus: undefined, show() {}, sendText() {}, dispose() {} };
+    const terminal = terminals.push(options);
+    return {
+      processId: Promise.resolve(undefined), exitStatus: undefined,
+      show: (preserveFocus?: boolean) => void used.push({ terminal, show: preserveFocus ?? null }),
+      sendText: (text: string, addNewLine?: boolean) => void used.push({ terminal, sendText: text, addNewLine: addNewLine ?? null }),
+      dispose() {},
+    };
   };
   // (a chat's tab is shown and in front from the start, as VS Code's is; the stub's starts hidden)
   const makePanel = window.createWebviewPanel;
@@ -263,7 +281,7 @@ function recorder(base: number, views: Record<string, ReturnType<typeof fakeView
   const badge = () => views.view?.view.badge;
   // (everything that may still change, to see whether anything did)
   const fingerprint = () => JSON.stringify([surfaces().map((s) => [s.sent.length, s.page()]), stub.calls.length,
-    stub.recorded.messages.length, quickPicks().map((q) => [q.items, q.visible, q.busy]), statusBar(), badge(), terminals.length]);
+    stub.recorded.messages.length, quickPicks().map((q) => [q.items, q.visible, q.busy]), statusBar(), badge(), terminals.length, used.length]);
   return {
     // Once nothing new has come for QUIET_MS (at most ms)
     async quiet(ms = 20000): Promise<void> {
@@ -294,13 +312,17 @@ function recorder(base: number, views: Record<string, ReturnType<typeof fakeView
         quickPicks: quickPicks().map((q) => ({ title: q.title, placeholder: q.placeholder, items: q.items, activeItems: q.activeItems,
                                               buttons: q.buttons, visible: q.visible, busy: q.busy, canSelectMany: q.canSelectMany })),
         terminals: terminals.slice(at.terminals),
+        terminalsUsed: used.slice(at.used),
       }));
+      ends.push(Date.now());
       at.messages = stub.recorded.messages.length;
       at.terminals = terminals.length;
+      at.used = used.length;
     },
     // What was recorded, at the leg's end, made normal: the pages' streams first, whole, so the hashes are numbered as
     // they first came to the pages (wherever a step ended), then the steps
     done(): Recording {
+      const normal = normalizer(base, [...ends.slice(0, -1), Date.now()]); // (the last step's window: to the leg's end)
       const streams = Object.fromEntries(surfaces().map((s) => [s.name, (normal(s.sent) as unknown[])
         .filter((m, i, all) => i === 0 || !isDeepStrictEqual(m, all[i - 1]))]));
       const pages = Object.fromEntries(surfaces().map((s) => [s.name, normal(posted(s.page()))]));
@@ -308,6 +330,7 @@ function recorder(base: number, views: Record<string, ReturnType<typeof fakeView
     },
     panes,
     quickPicks,
+    terminalsMade: () => terminals.length,
     dispose: () => {
       delete window.createTerminal;
       window.createWebviewPanel = makePanel;
@@ -424,6 +447,28 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   await rec.quiet();
   rec.record("New Chat cancelled");
 
+  // New Chat again, in a terminal, a folder picked (Choose folder…, then the made-up home in the folder dialog):
+  // its terminal opens, shown, the chat's command in it (the pick list as the window shows it: its rows' labels,
+  // an "In a terminal" line over that section's)
+  stub.answers.set("showQuickPick", (items: { label: string; kind?: number }[]) => {
+    const terminalsAt = items.findIndex((i) => i.label === "In a terminal");
+    return items.slice(terminalsAt + 1).find((i) => i.label === "$(folder-opened) Choose folder…");
+  });
+  stub.answers.set("showOpenDialog", () => [vscode.Uri.file(environment.home)]);
+  try {
+    const opened = stub.calls.length;
+    const stateFrom = views.view.sent.length;
+    run("talpyDen.newChat");
+    assert.ok(await until(() => asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0, 20000), "its terminal");
+    // (and the check it starts: the state again, which may take longer than a quiet moment)
+    assert.ok(await until(() => states(views.view.sent.slice(stateFrom)).length > 0, 20000), "the state again");
+    await rec.quiet();
+    rec.record("New Chat in a terminal");
+  } finally {
+    stub.answers.delete("showQuickPick");
+    stub.answers.delete("showOpenDialog");
+  }
+
   // talpyDen.showTokens false: the state again, checked again without the tokens
   const sent = views.view.sent.length;
   stub.overrides.set("showTokens", false);
@@ -521,6 +566,9 @@ test("one scenario in-process and connected, a chat in a tab: what a user sees i
   // (and it's what the scenario does: demo mode said so, the pane was there)
   assert.deepEqual(own.steps.find((s) => s.step === "demo mode on")!.messages, ["Talpy Den shows made-up demo chats now."]);
   assert.ok(hasType(own.streams["tab 1"], "conversation"));
+  const newChat = own.steps.find((s) => s.step === "New Chat in a terminal")!;
+  assert.equal(newChat.terminals.length, 1, "New Chat's terminal");
+  assert.ok(newChat.terminalsUsed.some((u) => (u as { show?: unknown }).show !== undefined), "shown");
 });
 
 test("one scenario in-process and connected, Talpy Chat in the side bar shown and hidden: what a user sees is the same", { ...skip, timeout: 240000 }, async (t) => {

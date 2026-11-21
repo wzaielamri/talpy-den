@@ -242,7 +242,7 @@ test("a chat the core opens starts as the window's does where it opens, before t
   const [win, core] = connectionPair();
   made.push(win, core);
   const editor = { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" };
-  const ports = remotePorts(core, { editor, chats: { openLater: false, sideBar: true, sideShown: false }, pages: [] });
+  const ports = remotePorts(core, { editor, chats: { openLater: false, sideBar: true, sideShown: false, sideMade: true }, pages: [] });
   made.push(ports);
   const at = (s: { visible: boolean; active: boolean }) => [s.visible, s.active];
   // Talpy Chat's side bar, hidden: hidden, not in front
@@ -252,12 +252,12 @@ test("a chat the core opens starts as the window's does where it opens, before t
   assert.deepEqual(at(hidden), [false, false]);
   // the side bar shown (the window's chats.state): the next starts shown, not in front; the first is told by its
   // own surface.view, not by the place
-  tellCore(win, "chats.state", { openLater: false, sideBar: true, sideShown: true });
+  tellCore(win, "chats.state", { openLater: false, sideBar: true, sideShown: true, sideMade: true });
   await turns(2);
-  assert.deepEqual(ports.chats.place, { sideBar: true, sideShown: true });
+  assert.deepEqual(ports.chats.place, { sideBar: true, sideShown: true, sideMade: true });
   assert.deepEqual([at(ports.chats.open("|def", "Write the docs", PAGE)), at(hidden), views], [[true, false], [false, false], 0]);
   // a tab of its own (talpyDen.chatPlace: tab): shown and in front, as a new VS Code panel is
-  tellCore(win, "chats.state", { openLater: false, sideBar: false, sideShown: false });
+  tellCore(win, "chats.state", { openLater: false, sideBar: false, sideShown: false, sideMade: true });
   await turns(2);
   assert.deepEqual(at(ports.chats.open("|ghi", "Read the logs", PAGE)), [true, true]);
 });

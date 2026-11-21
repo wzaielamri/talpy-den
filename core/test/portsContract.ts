@@ -237,7 +237,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
         f.chats.sideShown = false;
       });
       const { chats } = ports;
-      assert.deepEqual(chats.place, { sideBar: true, sideShown: false }, "as the window's");
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: true }, "as the window's");
       let places = 0;
       chats.onDidChangePlace(() => places++);
       const surface = chats.open("|abc", "Fix the parser", PAGE);
@@ -251,7 +251,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       fakes.chats.sideShown = true;
       await settle();
       assert.deepEqual([views, surface.visible, surface.active, places], [1, true, false, 1]);
-      assert.deepEqual(chats.place, { sideBar: true, sideShown: true });
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: true, sideMade: true });
       // shown: the next chat there starts shown, and takes the first one's place
       const next = chats.open("|def", "Write the docs", PAGE);
       assert.equal(next.visible, true);
@@ -263,6 +263,28 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       await settle();
       assert.equal(places, 3);
       assert.equal(chats.open("|ghi", "Read the logs", PAGE).visible, true);
+    });
+
+    // (the side bar its place but its view not made yet, as a chat opens without waiting for it: the window opens a
+    // tab of its own, shown, and the core's surface starts so too, not hidden as the side bar's would)
+    test("chats: one opened for the side bar before its view is made starts as a shown tab", async () => {
+      const { ports, fakes, settle } = make((f) => {
+        f.chats.sideBar = true;
+        f.chats.sideShown = false;
+        f.chats.openLaterNeeded = true;
+      });
+      const { chats } = ports;
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: false }, "as the window's");
+      const surface = chats.open("|abc", "Fix the parser", PAGE);
+      assert.equal(surface.visible, true, "shown as it opens");
+      await settle();
+      assert.deepEqual([fakes.chats.opened.length, fakes.chats.opened[0].visible], [1, true], "the window's: a tab, shown");
+      assert.equal(surface.visible, true);
+      // (made now: the next chat goes to the side bar, hidden with it)
+      fakes.chats.ready();
+      await settle();
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: true });
+      assert.equal(chats.open("|def", "Write the docs", PAGE).visible, false);
     });
 
     test("pages: open, receive, visible, post, close", async () => {

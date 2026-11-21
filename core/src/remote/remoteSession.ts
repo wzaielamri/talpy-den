@@ -11,14 +11,15 @@ import { callCore } from "./methods";
 export class RemoteSession implements Session {
   private disposed = false;
 
-  constructor(private readonly conn: Connection) {}
+  // cutOff: told of a call the connection's close cut off as it ran (it isn't run again: it may have run)
+  constructor(private readonly conn: Connection, private readonly cutOff: (call: SessionCall) => void = () => undefined) {}
 
   async run(call: SessionCall): Promise<void> {
     if (this.disposed || this.conn.closed) return;
     try {
       await callCore(this.conn, "session.run", { call });
     } catch (err) {
-      if (this.conn.closed) return; // (the core went while it ran)
+      if (this.conn.closed) return this.cutOff(call); // (the core went while it ran)
       throw err;
     }
   }
