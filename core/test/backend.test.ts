@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import { useSettingsHost } from "../src/settings";
 import { FakeHost } from "./fakeHost";
+import { extensionFolder } from "./support/repo";
 import { Backend, runProcess } from "../src/agents/claudeCode/backend";
 
 useSettingsHost(new FakeHost());
@@ -66,7 +67,7 @@ test("a stock ~/.claude is all it takes", { skip: !linux && "sessions are detect
     status: "busy",
     name: "Fix the parser",
   });
-  const backend = new Backend(path.resolve("."), () => "python3");
+  const backend = new Backend(extensionFolder(), () => "python3");
   assert.equal(await backend.checkPython(), "");
   const { status, error } = await backend.status(["--done-hours", "24", "--recent", "5"]);
   assert.equal(error, undefined);
@@ -90,7 +91,7 @@ test("a chat that mentions the answer's marker can't break the answer", { skip: 
     status: "idle",
     name: "Why does @@talpy-den@@ break the view?",
   });
-  const backend = new Backend(path.resolve("."), () => "python3");
+  const backend = new Backend(extensionFolder(), () => "python3");
   const { status, error } = await backend.status([]);
   assert.equal(error, undefined);
   assert.equal(status?.groups[0].sessions[0].name, "Why does @@talpy-den@@ break the view?");
@@ -106,7 +107,7 @@ test("a custom CLAUDE_CONFIG_DIR is found when passed along", { skip: !linux && 
     waitingFor: "permission prompt",
     name: "Release notes",
   });
-  const backend = new Backend(path.resolve("."), () => "python3");
+  const backend = new Backend(extensionFolder(), () => "python3");
   const without = await backend.status([]);
   assert.equal(without.status?.groups.flatMap((g) => g.sessions).length ?? 0, 0);
   const { status } = await backend.status(["--config-dir", custom]);
@@ -131,7 +132,7 @@ test("a chat is shared between a stock ~/.claude and ~/.claude-work", async () =
     path.join(home, ".claude-work", ".claude.json"),
     JSON.stringify({ oauthAccount: { accountUuid: "00000000-0000-4000-8000-000000000002" } }),
   );
-  const backend = new Backend(path.resolve("."), () => "python3");
+  const backend = new Backend(extensionFolder(), () => "python3");
   const answer = await backend.action("jump.py", ["--share", id, "--profile", ".claude"]);
   assert.equal(answer.ok, true, answer.message);
   const there = path.join(home, ".claude-work", "projects", key, `${id}.jsonl`);
@@ -182,14 +183,14 @@ test("an action's answer keeps a folder's trust, what to ask first, and a go-on 
 });
 
 test("a missing Python is explained", async () => {
-  const backend = new Backend(path.resolve("."), () => "python3-that-does-not-exist");
+  const backend = new Backend(extensionFolder(), () => "python3-that-does-not-exist");
   assert.match(await backend.checkPython(), /Install Python 3\.7 or newer/);
 });
 
 // What Find a Chat finds on an SSH host whose clock is 2 minutes behind:
 // its chats', folders', plans' and memories' times on this computer's clock
 test("an SSH host's search results come onto this computer's clock", async () => {
-  const backend = new Backend(path.resolve("."), () => "python3");
+  const backend = new Backend(extensionFolder(), () => "python3");
   const t = Date.now() - 3600000;
   (backend as unknown as { json: unknown }).json = async () => ({
     ok: true, generatedAt: Date.now() - 120000, more: false,

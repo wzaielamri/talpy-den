@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { useSettingsHost } from "../src/settings";
 import { FakeHost } from "./fakeHost";
+import { repoPath } from "./support/repo";
 import { findJobRef, jobIdOk, JOB_ID, openDir, OpenWatch, pendingOpens, takeOpen } from "../src/openRequests";
 import { demoState } from "../src/shared/demo";
 
@@ -45,7 +46,7 @@ test("a jobs file id's shape, and nothing else", () => {
 });
 
 test("the id rule is the backend's (live.py's JOB_ID)", () => {
-  const py = fs.readFileSync(path.join(process.cwd(), "..", "package", "contents", "code", "live.py"), "utf8");
+  const py = fs.readFileSync(repoPath("package", "contents", "code", "live.py"), "utf8");
   const m = /^JOB_ID = re\.compile\(r"(.*)"\)$/m.exec(py);
   assert.ok(m, "live.py's JOB_ID");
   assert.equal(JOB_ID.source.replace(/^\^/, "").replace(/\$$/, "").replace(/\\\//g, "/"), m![1]);

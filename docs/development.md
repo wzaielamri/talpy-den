@@ -21,8 +21,15 @@ VS Code extension (in `vscode/`; [In VS Code](vscode.md#development) says more):
 
 ```bash
 cd vscode && npm ci                             # once
-npm run check && npm test                       # type check (the extension, its webview and ../core), all the tests
+npm run check && npm test                       # type check (the extension and its webview), the extension's tests
 npm run package                                 # build talpy-den-<version>.vsix
+```
+
+The core (in `core/`, a package of its own; it needs no VS Code and no `vscode/vendor`):
+
+```bash
+cd core && npm ci                               # once
+npm run check && npm test                       # type check (it fails on any vscode or electron import), the core's tests
 ```
 
 ```
@@ -53,7 +60,7 @@ tools/                    render_popup.sh (offscreen screenshots), talpy_icons.m
                           check_public.py (nothing private gets committed), bench/ (Talpy Chat's timings, before and after a change)
 ```
 
-`npm test` builds the tests and runs `node --test "out/test/**/*.test.js"`: the extension's tests are in `vscode/test` (built to `out/test`), the core's in `core/test` (built to `out/test/core`). The quoted glob is expanded by Node's test runner, which needs Node 21 or newer (CI uses 22).
+`npm test` builds the tests and runs `node --test "out/test/**/*.test.js"`: the extension's tests are in `vscode/test`; the core's, in `core/test`, run with `npm test` in `core/` (both build to their own `out/test`). The quoted glob is expanded by Node's test runner, which needs Node 21 or newer (CI uses 22).
 
 The tests build Claude Code's files (sessions, background jobs, transcripts, shared-chat links, a switched `~/.claude` link) in temporary folders. `tests/test_remote.py` drives the SSH code through a stand-in `ssh` that runs the command locally.
 

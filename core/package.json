@@ -1,0 +1,16 @@
+{
+  "name": "talpy-den-core",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Talpy Den's core: the host logic behind HostServices and ports, with no vscode or electron import",
+  "scripts": {
+    "check": "tsc -p .",
+    "test": "node esbuild.mjs --tests && node --test \"out/test/**/*.test.js\"",
+    "build": "node esbuild.mjs --service"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}

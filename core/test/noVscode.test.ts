@@ -2,11 +2,12 @@ import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { repoPath } from "./support/repo";
 
 // core/ runs outside VS Code (in the desktop app), so no file in it may import
-// vscode or electron. `tsc -p ../core` (npm run check) fails on any import of
+// vscode or electron. `tsc -p .` in core/ (npm run check) fails on any import of
 // them tsc reads (core/tsconfig.json); this also catches a plain require(…).
-// `npm test` runs in vscode/, so core/src is ../core/src.
+// The test finds core/src from the repository root.
 function tsFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? tsFiles(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
@@ -40,7 +41,7 @@ test("each way of importing vscode or electron is caught", () => {
 });
 
 test("nothing under core/src imports vscode or electron", () => {
-  const files = tsFiles(path.resolve(process.cwd(), "../core/src"));
+  const files = tsFiles(repoPath("core", "src"));
   assert.ok(files.length > 0, "found no files under core/src");
   for (const f of files) assert.ok(!IMPORTS_HOST.test(fs.readFileSync(f, "utf8")), `${f} imports vscode or electron`);
 });

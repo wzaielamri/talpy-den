@@ -116,6 +116,27 @@ jobs:
           python -m json.tool package/metadata.json > /dev/null
           python -c "import sys, xml.dom.minidom; [xml.dom.minidom.parse(f) for f in sys.argv[1:]]" package/contents/config/main.xml
 
+  # The core (core/): type check (it also fails on a vscode or electron
+  # import), its tests; no VS Code, no vendor/ folder
+  core:
+    name: Core
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+
   # The VS Code extension (vscode/): type check, tests, and that it packs
   vscode:
     name: VS Code extension

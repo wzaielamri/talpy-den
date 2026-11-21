@@ -31,3 +31,8 @@ gnome/build/
 
 # Plan execution scratch (superpowers subagent-driven development: ledger, briefs, reviews)
 .superpowers/
+
+# The core (core/): installed packages and build output
+core/node_modules
+core/out
+core/dist

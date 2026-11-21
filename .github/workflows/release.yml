@@ -65,6 +65,13 @@ jobs:
         run: python3 tools/check_public.py --all --history
       - name: Tests
         run: python3 -m unittest discover -s tests
+      - name: The core's checks and tests
+        working-directory: core
+        run: |
+          # (vscode's checks and tests don't cover core)
+          npm ci --ignore-scripts
+          npm run check
+          npm test
       - name: The VS Code extension's checks and tests
         working-directory: vscode
         run: |

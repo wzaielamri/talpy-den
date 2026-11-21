@@ -12,6 +12,10 @@
 import * as esbuild from "esbuild";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Paths below hold from any cwd
+process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
 const production = process.argv.includes("--production");
 const watch = process.argv.includes("--watch");
@@ -53,6 +57,7 @@ function vendor() {
 }
 
 const common = {
+  absWorkingDir: process.cwd(),   // (esbuild reads the cwd when it loads, before the chdir above)
   bundle: true,
   loader: { ".svg": "dataurl" },   // (an icon the webview imports: media/talpy-chat.svg)
   minify: production,
@@ -76,11 +81,8 @@ const builds = harness
   ? [{
       ...common,
       sourcemap: false,
-      // (core's tests land in out/test/core/, the extension's in out/test/)
-      entryPoints: [
-        ...readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
-        ...readdirSync("../core/test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `../core/test/${f}`, out: `core/${f.replace(/\.ts$/, "")}` })),
-      ],
+      // (core's tests build and run in core/)
+      entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
       outdir: "out/test",
       platform: "node",
       format: "cjs",
