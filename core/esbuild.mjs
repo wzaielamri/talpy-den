@@ -12,10 +12,15 @@ if (!process.argv.includes("--tests")) {
   process.exit(1);
 }
 
+// The build a bundle is (src/protocol/version.ts's BUILD, which the hello compares): "test" for the tests; the
+// service's (--service) will be buildId("..") (build/buildId.mjs), its version and a hash of its sources.
+const buildDefine = (build) => ({ TALPY_DEN_BUILD: JSON.stringify(build) });
+
 // The tests build starts clean: a moved or deleted test's old bundle would keep running.
 rmSync("out/test", { recursive: true, force: true });
 await esbuild.build({
   absWorkingDir: process.cwd(),   // (esbuild reads the cwd when it loads, before the chdir above)
+  define: buildDefine("test"),
   bundle: true,
   logLevel: "info",
   legalComments: "none",
