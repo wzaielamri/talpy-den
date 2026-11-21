@@ -11,10 +11,14 @@ the environment to run them in (the window's). Its answer is {"id": n,
 those would have printed, and its exit code. One request at a time, answered
 in order; the end of input ends it (exit 0).
 
-The wire is on private copies of fds 0 and 1 (not inherited), and fds 0 and 1
-themselves are /dev/null: a program a check starts can neither read a request
-nor write into an answer. Its stderr (fd 2) is the core's, which reads and
-drops it.
+The wire is on private copies of fds 0 and 1, and fds 0 and 1 themselves are
+/dev/null: a program a check starts can neither read a request nor write into
+an answer (the copies aren't inherited across exec; a check's forked copy of
+this process, talpy_den's in_background, keeps them but never writes them).
+Its stderr (fd 2) is the core's, which reads and drops it. Children a check
+left (in_background's forks, detached programs) are waited for once they end,
+after each answer: a check run on its own leaves them to init, but this one
+stays.
 
 talpy_den.py's module-level caches stay between requests; each is safe:
 - _COMPACT_SETTINGS (an account's settings.json): kept by the file's path and
@@ -25,7 +29,11 @@ talpy_den.py's module-level caches stay between requests; each is safe:
   status check takes none);
 - _STATE (state_dir's answers): kept by the cache folder and the HOME,
   XDG_CACHE_HOME and XDG_STATE_HOME it was worked out in, so a request with
-  another environment gets its own.
+  another environment gets its own. So move_to_state's look for .moved runs
+  once per worker, not per check; what writes into the state folder makes it
+  first (private_dir), so one removed meanwhile comes back;
+- _attaching (the terminals attached to background sessions): a scan of this
+  machine's /proc, kept for a second; the same for any HOME or environment.
 
 Python 3.7, as the SSH hosts' scripts.
 """
@@ -34,8 +42,10 @@ import io
 import json
 import os
 import sys
+import threading
 import traceback
 
+sys.dont_write_bytecode = True  # no __pycache__ in the code folder (poll keeps talpy_den's in the data folder)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script's folder off sys.path
 import poll  # noqa: E402  (its compiled-code cache, and talpy_den)
 
@@ -117,6 +127,23 @@ def serve(reader, writer, main=None):
             continue  # (not a request: nothing to answer)
         if isinstance(request, dict):
             send(writer, answer(request, main))
+            reap()
+
+
+def reap():
+    """The children a check left that have ended, waited for, so none stays a
+    zombie (in_background's forks, detached programs; init would have taken
+    them from a check run on its own). Not while a thread a check started
+    still runs: it may be waiting for its own child."""
+    if threading.active_count() > 1:
+        return
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if not pid:
+            return
 
 
 if __name__ == "__main__":

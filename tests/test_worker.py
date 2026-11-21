@@ -51,8 +51,8 @@ class Worker:
     """python3 -I worker.py as the core runs it: requests written to its stdin, answers read from its stdout
     (by a thread, so a read can time out); its stderr into a file."""
 
-    def __init__(self, env, log):
-        self.proc = subprocess.Popen([sys.executable, "-I", str(CODE / "worker.py")], stdin=subprocess.PIPE,
+    def __init__(self, env, log, code=CODE):
+        self.proc = subprocess.Popen([sys.executable, "-I", str(Path(code) / "worker.py")], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=log, env=env)
         self.lines = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -102,14 +102,27 @@ class WorkerTests(unittest.TestCase):
         self.log = open(str(self.root / "worker-stderr.log"), "wb")
         self.addCleanup(self.log.close)
 
-    def worker(self):
-        w = Worker(self.env, self.log)
+    def worker(self, code=CODE):
+        w = Worker(self.env, self.log, code)
         self.addCleanup(w.close)
         return w
 
+    def code(self, stub=None):
+        """A code folder of the test's own: a copy of the backend's, or worker.py and poll.py beside stub as
+        talpy_den.py."""
+        folder = self.root / "code"
+        folder.mkdir()
+        for script in CODE.glob("*.py"):
+            if stub is None or script.name in ("worker.py", "poll.py"):
+                shutil.copy(str(script), str(folder / script.name))
+        if stub is not None:
+            (folder / "talpy_den.py").write_text(stub)
+        return folder
+
     def python(self, script, *args, **kw):
-        """script run by python3 -I with the code folder and args as its arguments, in the test's environment."""
-        return subprocess.run([sys.executable, "-I", "-c", script, str(CODE), *args], env=self.env,
+        """script run by python3 -I -B (no __pycache__ in the code folder) with the code folder and args as its
+        arguments, in the test's environment."""
+        return subprocess.run([sys.executable, "-I", "-B", "-c", script, str(CODE), *args], env=self.env,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, **kw)
 
     def test_a_check_answers_as_talpy_den_does(self):
@@ -226,6 +239,50 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(w.proc.wait(timeout=1), 0)
         with open(str(self.root / "worker-stderr.log"), "rb") as f:
             self.assertEqual(f.read(), b"")
+
+    def test_no_pycache_in_its_code_folder(self):
+        # (an installed widget's or extension's code folder: the compiled code goes to the data folder)
+        code = self.code()
+        w = self.worker(code)
+        self.assertTrue(status(w.ask({"id": 1, "argv": CHECK, "env": self.env})["stdout"])["ok"])
+        w.close()
+        self.assertEqual(sorted(p.name for p in code.iterdir() if not p.name.endswith(".py")), [])
+
+    def test_forked_children_are_reaped(self):
+        # A check's fork that has ended (in_background's) is waited for: no zombie stays behind the worker
+        code = self.code(stub="\n".join([
+            "import os, time",
+            "def main(argv=None):",
+            "    if argv != ['fork']:",
+            "        return",
+            "    pid = os.fork()",
+            "    if not pid:",
+            "        os._exit(0)",
+            "    for _ in range(500):  # (till it has ended)",
+            "        with open('/proc/%d/stat' % pid) as f:",
+            "            if f.read().rsplit(')', 1)[1].split()[0] == 'Z':",
+            "                break",
+            "        time.sleep(0.01)",
+            "    print(pid)",
+        ]) + "\n")
+        w = self.worker(code)
+        forked = int(w.ask({"id": 1, "argv": ["fork"], "env": self.env})["stdout"])
+        self.assertEqual(w.ask({"id": 2, "argv": [], "env": self.env})["code"], 0)  # (the first one's reaping done)
+
+        def zombies():
+            found = []
+            for name in os.listdir("/proc"):
+                try:
+                    with open("/proc/%s/stat" % name) as f:
+                        fields = f.read().rsplit(")", 1)[1].split()
+                except (OSError, IndexError):
+                    continue
+                if fields[1] == str(w.proc.pid) and fields[0] == "Z":
+                    found.append(int(name))
+            return found
+
+        self.assertEqual(zombies(), [])
+        self.assertFalse(os.path.exists("/proc/%d" % forked))
 
 
 if __name__ == "__main__":

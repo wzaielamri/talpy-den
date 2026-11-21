@@ -18,6 +18,7 @@ import { helperEnv, KILL_GRACE_MS, runProcess, type RunResult } from "./backend"
 export interface WorkerRun { argv: string[]; env: NodeJS.ProcessEnv; timeoutMs: number }
 
 const STOPPED = "the Python worker stopped";
+const NOT_STARTED = "the Python worker didn't start";
 const MAX_REQUESTS = 1800; // checks a worker answers before it's replaced (an hour of checks every 2 s)
 const CRASHES = 3; // a pair's workers stopping this many times within CRASH_WINDOW_MS...
 const CRASH_WINDOW_MS = 60000;
@@ -158,13 +159,15 @@ interface Pair {
   stops: number[]; // when its workers stopped on their own or timed out (the last minute's)
   fallbackUntil: number; // till then, a Python per check
   why?: string; // why its next worker is a restart
+  retired: boolean; // its code folder's checks run with another python since: its worker ends once idle
 }
 
 // One worker per (python, code folder), started at its first check; checks in the order they came, one at a
 // time. Identical checks in flight share one answer. A check that times out ends its worker; one that stops
 // mid-check fails that check ("the Python worker stopped"); either way the next check starts a new one. Three
 // such stops within a minute: that pair's checks each start a Python of their own (poll.py, as before the
-// worker) for 10 minutes. After maxRequests checks a worker is replaced.
+// worker) for 10 minutes. After maxRequests checks a worker is replaced. A code folder checked with another
+// python (talpyDen.pythonPath changed): the old python's worker ends once it has nothing left to do.
 export class WorkerPool implements Disposable {
   private readonly pairs = new Map<string, Pair>();
   private readonly inFlight = new Map<string, Promise<RunResult>>();
@@ -185,7 +188,13 @@ export class WorkerPool implements Disposable {
     if (shared) return shared;
     const pairKey = JSON.stringify([python, codeDir]);
     let pair = this.pairs.get(pairKey);
-    if (!pair) this.pairs.set(pairKey, (pair = { python, codeDir, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0 }));
+    if (!pair) this.pairs.set(pairKey, (pair = { python, codeDir, served: 0, queue: [], busy: false, stops: [], fallbackUntil: 0, retired: false }));
+    pair.retired = false;
+    for (const other of this.pairs.values()) {
+      if (other === pair || other.codeDir !== codeDir) continue;
+      other.retired = true;
+      this.prune(other);
+    }
     const answer = new Promise<RunResult>((resolve) => pair.queue.push({ run, resolve }));
     this.inFlight.set(key, answer);
     void answer.then(() => this.inFlight.delete(key));
@@ -194,16 +203,24 @@ export class WorkerPool implements Disposable {
   }
 
   // The pair's waiting checks: the first to its worker (once it's free), or each to a Python of its own while
-  // it falls back
+  // it falls back; then, retired and with nothing left, it goes
   private next(pair: Pair): void {
     while (!this.disposed && !pair.busy && pair.queue.length) {
       const job = pair.queue.shift()!;
       if (Date.now() < pair.fallbackUntil) {
+        // (a python spawn refuses at once rejects: the check gets the spawn error, as runProcess gives one)
         void runProcess(pair.python, ["-I", path.join(pair.codeDir, "poll.py"), ...job.run.argv], { timeoutMs: job.run.timeoutMs, env: job.run.env })
-          .then(job.resolve);
+          .then(job.resolve, (err: NodeJS.ErrnoException) => job.resolve({ code: null, stdout: "", stderr: "", spawnError: err }));
         continue;
       }
-      const worker = this.workerOf(pair);
+      let worker: PythonWorker;
+      try {
+        worker = this.workerOf(pair);
+      } catch {
+        // (spawn refused the python at once, a path it can't take: this check fails, the next tries again)
+        job.resolve({ code: null, stdout: "", stderr: NOT_STARTED });
+        continue;
+      }
       pair.busy = true;
       pair.served++;
       void worker.run(job.run).then((result) => {
@@ -213,6 +230,16 @@ export class WorkerPool implements Disposable {
         this.next(pair);
       });
     }
+    this.prune(pair);
+  }
+
+  // A retired pair with nothing to do: its worker ended, the pair forgotten
+  private prune(pair: Pair): void {
+    if (!pair.retired || pair.busy || pair.queue.length) return;
+    pair.worker?.dispose();
+    pair.worker = undefined;
+    const key = JSON.stringify([pair.python, pair.codeDir]);
+    if (this.pairs.get(key) === pair) this.pairs.delete(key);
   }
 
   // The pair's worker: its own if it's still running and hasn't answered maxRequests checks, else a new one

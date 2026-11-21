@@ -119,6 +119,8 @@ test("the worker starts once for many checks", skip, async () => {
   assert.equal(answers[0].home, process.env.HOME);
   assert.equal(count(log, /worker started/), 1);
   assert.deepEqual(helpers(), [answers[0].pid]);
+  // (nothing written beside the code: the compiled code goes to the data folder)
+  assert.deepEqual(fs.readdirSync(code).sort(), ["poll.py", "talpy_den.py", "worker.py"]);
 });
 
 test("identical checks in flight share one answer", skip, async () => {
@@ -205,6 +207,40 @@ test("after maxRequests the worker is replaced", skip, async () => {
   assert.deepEqual(pids.map((p) => pids.indexOf(p)), [0, 0, 0, 3, 3, 3, 6]);
   assert.equal(count(log, /restarted/), 2, log.join("\n"));
   assert.ok(await until(() => !alive(pids[0]) && !alive(pids[3]), 5000), "the replaced ones ended");
+});
+
+test("a worker that can't be spawned fails its check and holds nothing", skip, async () => {
+  const { pool: workers } = pool();
+  const code = stubCode();
+  // (a path spawn refuses at once, with no process started)
+  const unusable = `${PYTHON}\0`;
+  const notStarted: RunResult = { code: null, stdout: "", stderr: "the Python worker didn't start" };
+  assert.deepEqual(await workers.run(unusable, code, check(["hello"])), notStarted);
+  // the same check again isn't held by the first one's
+  assert.deepEqual(await workers.run(unusable, code, check(["hello"])), notStarted);
+  assert.deepEqual(helpers(true), []);
+  // and the code folder's own Python is fine
+  assert.equal(said(await workers.run(PYTHON, code, check(["hello"]))).via, "worker.py");
+});
+
+test("a worker for a Python no longer used ends once it's idle", skip, async () => {
+  const { pool: workers } = pool();
+  const code = stubCode();
+  // (the same Python by another name: talpyDen.pythonPath changed)
+  const other = spawnSync(PYTHON, ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
+  assert.notEqual(other, PYTHON);
+  const old = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
+  const busy = workers.run(PYTHON, code, check(["sleep", "0.5"]));
+  const now = said(await workers.run(other, code, check(["hello"]))).pid;
+  assert.notEqual(now, old);
+  assert.ok(alive(old), "busy: its check goes on");
+  assert.equal(said(await busy).pid, old);
+  assert.ok(await until(() => !alive(old), 5000), "then it ends");
+  assert.deepEqual(helpers(), [now]);
+  // back to the first: the other one, idle, ends at once
+  const again = said(await workers.run(PYTHON, code, check(["hello"]))).pid;
+  assert.ok(await until(() => !alive(now), 5000));
+  assert.deepEqual(helpers(), [again]);
 });
 
 test("dispose leaves no Python behind", skip, async () => {
