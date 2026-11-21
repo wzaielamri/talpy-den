@@ -85,6 +85,25 @@ for (const mode of MODES) {
     assert.ok(await until(left, 10000), `left over: ${JSON.stringify({ before, after: resources() })}`);
   });
 
+  // (a part that throws as the session is built: what was made before it is undone, in reverse, and the throw
+  // goes on to the caller)
+  test(`${mode}: a session that fails as it starts leaves no timer or watcher behind`, linuxOnly, async () => {
+    const before = resources();
+    const world = newWorld();
+    // (the last thing it does as it starts: show the window's status)
+    Object.defineProperty(world.ports.window, "show", { value: () => {
+      throw new Error("no status bar here");
+    } });
+    assert.throws(() => startSession(world.host, world.ports, OPTIONS), /no status bar here/);
+    await world.settle();
+    world.dispose();
+    const left = () => {
+      const now = resources();
+      return now.timeouts <= before.timeouts && now.fsEvents <= before.fsEvents && now.watches <= before.watches;
+    };
+    assert.ok(await until(left, 10000), `left over: ${JSON.stringify({ before, after: resources() })}`);
+  });
+
   test(`${mode}: a click on a chat the state lists opens its pane and posts its first state`, linuxOnly, async () => {
     const world = newWorld();
     const page = world.fakes.pages.open({ ready: true });

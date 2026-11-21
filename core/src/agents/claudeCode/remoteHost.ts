@@ -6,8 +6,8 @@
 // Talpy Den runs on this computer and reaches that host with its own ssh, like
 // any other picked host.
 
-import { spawnSync } from "node:child_process";
 import { containerOf } from "../../shared/model";
+import { runProcess } from "./backend";
 
 // The host names remote.py accepts (its HOST_NAME)
 export const HOST_NAME = /^[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*$/;
@@ -33,11 +33,24 @@ export function portFromAuthority(authority: string | undefined): number | undef
 
 // The port ssh <host> connects to (ssh -G: ~/.ssh/config applied, nothing
 // connected), or undefined when ssh can't say; env: the window's environment
-// (its PATH, its SSH_AUTH_SOCK: a service's may not be your session's)
-export function sshPort(host: string, env: Readonly<NodeJS.ProcessEnv>): number | undefined {
-  const r = spawnSync("ssh", ["-G", host], { encoding: "utf8", timeout: 5000, env });
-  const m = /^port (\d+)$/m.exec(r.stdout ?? "");
-  return m ? Number(m[1]) : undefined;
+// (its PATH, its SSH_AUTH_SOCK: a service's may not be your session's). A
+// helper of its own (one core serves every window: it never waits for ssh),
+// asked once per host and authority (the window's) while its answer is under
+// a minute old
+const SSH_PORT_FRESH_MS = 60000;
+const sshPorts = new Map<string, { answer: Promise<number | undefined>; at: number }>();
+export function sshPort(host: string, authority: string, env: Readonly<NodeJS.ProcessEnv>): Promise<number | undefined> {
+  const key = JSON.stringify([host, authority]);
+  const now = Date.now();
+  const known = sshPorts.get(key);
+  if (known && now - known.at < SSH_PORT_FRESH_MS) return known.answer;
+  for (const [k, v] of sshPorts) if (now - v.at >= SSH_PORT_FRESH_MS) sshPorts.delete(k);
+  const answer = runProcess("ssh", ["-G", host], { timeoutMs: 5000, env }).then((r) => {
+    const m = /^port (\d+)$/m.exec(r.stdout);
+    return m ? Number(m[1]) : undefined;
+  });
+  sshPorts.set(key, { answer, at: now });
+  return answer;
 }
 
 // The authority's user@host[:port]

@@ -206,8 +206,12 @@ export class Dashboard implements Disposable {
 
   // ... and whether its checks would reach it: a window that got there on a
   // port ssh <host> doesn't use (user@host:2222 typed into Remote-SSH) would
-  // check another sshd, so its host isn't added by itself; that's said once
+  // check another sshd, so its host isn't added by itself; that's said once.
+  // Which port ssh <host> uses is asked of ssh (sshPort, a helper of its own):
+  // until it answers the host isn't added, and once it has, it's looked at again
   private windowHostOff = false;
+  private offSaid?: string; // (the host it was said for)
+  private sshPortsKnown = new Map<string, number | undefined>(); // (sshPort's answers, by host)
   private windowHostNow(): string | undefined {
     const authority = this.host.environment.remoteAuthority;
     // a Dev Containers window: its container (named as its listing names it)
@@ -216,12 +220,32 @@ export class Dashboard implements Disposable {
     if (container !== undefined) return container || undefined;
     const host = hostFromAuthority(authority);
     const port = portFromAuthority(authority);
-    const sshTo = host && port ? sshPort(host, this.host.environment.variables) : undefined;
-    const off = !!host && !!port && sshTo !== port;
-    if (off && (!this.windowHostOff || host !== this.windowHost)) {
-      const why = `this window reached ${host} on port ${port}, and ssh ${host} goes to ${sshTo ? `port ${sshTo}` : "another port"}, so Talpy Den doesn't list its chats. A Host entry for it with Port ${port} in ~/.ssh/config lets it.`;
-      this.host.log.warn(why);
-      void this.host.message("info", noLinks(`Talpy Den: ${why}`));
+    let off = false;
+    if (host && port && authority) {
+      if (!this.sshPortsKnown.has(host)) {
+        off = true; // (till ssh says)
+        void sshPort(host, authority, this.host.environment.variables).then((sshTo) => {
+          if (this.disposed || this.sshPortsKnown.has(host)) return;
+          this.sshPortsKnown.set(host, sshTo);
+          // (looked at again, now that it's known: listed, and checked, if its checks reach it)
+          const wasOff = this.windowHostOff;
+          const now = this.windowHostNow();
+          if (now === this.windowHost && wasOff === this.windowHostOff) return;
+          this.windowHost = now;
+          this.polledWith = { ...this.polledWith, hosts: this.pollSettings().hosts };
+          this.syncHosts();
+          this.scheduleHosts(0);
+        });
+      } else {
+        const sshTo = this.sshPortsKnown.get(host);
+        off = sshTo !== port;
+        if (off && this.offSaid !== host) {
+          this.offSaid = host;
+          const why = `this window reached ${host} on port ${port}, and ssh ${host} goes to ${sshTo ? `port ${sshTo}` : "another port"}, so Talpy Den doesn't list its chats. A Host entry for it with Port ${port} in ~/.ssh/config lets it.`;
+          this.host.log.warn(why);
+          void this.host.message("info", noLinks(`Talpy Den: ${why}`));
+        }
+      }
     }
     this.windowHostOff = off;
     return host;

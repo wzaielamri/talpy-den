@@ -3,6 +3,7 @@
 // window focused last (it notes itself in a small file in the cache folder:
 // its process and its session, as one core process can serve several windows).
 
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Backend } from "./agents/claudeCode/backend";
@@ -98,12 +99,24 @@ export class Notifier implements Disposable {
     }
   }
 
+  // The file taken aside first (renamed to a name of its own), then read there: a lead another window claims
+  // meanwhile is a new file, never the one removed. This window's: removed; another's: put back, unless a newer
+  // lead came meanwhile (link refuses to replace it); one that can't be read: gone, as a missing one (free)
   private release(): void {
+    const aside = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {
-      const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
-      if (pid === process.pid && session === this.session) fs.rmSync(this.leaderFile, { force: true });
+      fs.renameSync(this.leaderFile, aside);
     } catch {
-      // no file, or not one of this window's
+      return; // (no file)
+    }
+    try {
+      const { pid, session } = JSON.parse(fs.readFileSync(aside, "utf8"));
+      if (pid === process.pid && session === this.session) return;
+      fs.linkSync(aside, this.leaderFile);
+    } catch {
+      // (unreadable, or a newer lead is there: it stays)
+    } finally {
+      fs.rmSync(aside, { force: true });
     }
   }
 

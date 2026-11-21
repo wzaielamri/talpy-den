@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "../src/agents/claudeCode/remoteHost";
 
@@ -22,7 +25,35 @@ test("the port a window reached its host on, when one was given", () => {
   assert.equal(portFromAuthority("ssh-remote+" + hex({ hostName: "gpu-box" })), undefined);
   assert.equal(portFromAuthority("ssh-remote+build-server"), undefined);
   assert.equal(portFromAuthority("wsl+Ubuntu"), undefined);
-  assert.equal(sshPort("talpy-den-test.invalid", process.env), 22, "ssh's own port, nothing connected");
+});
+
+// ssh -G (~/.ssh/config applied, nothing connected) runs as a helper of its own, never blocking the core (one core
+// serves every window), and once per host and authority while its answer is fresh
+test("the port ssh <host> uses: asked without blocking, once per host and authority", { skip: process.platform !== "linux" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-ssh-port-"));
+  try {
+    const ran = path.join(dir, "ran");
+    fs.writeFileSync(path.join(dir, "ssh"), `#!/bin/sh\necho "$*" >> '${ran}'\nsleep 0.3\nprintf 'user me\\nport 2222\\n'\n`, { mode: 0o755 });
+    const env = { ...process.env, PATH: [dir, process.env.PATH ?? ""].join(path.delimiter) };
+    const t0 = Date.now();
+    const asked = sshPort("gpu-box", "ssh-remote+gpu-box-a", env);
+    assert.ok(Date.now() - t0 < 100, "it doesn't wait for ssh");
+    const again = sshPort("gpu-box", "ssh-remote+gpu-box-a", env);
+    assert.deepEqual([await asked, await again], [2222, 2222]);
+    assert.equal(fs.readFileSync(ran, "utf8"), "-G gpu-box\n", "one ssh for both");
+    assert.equal(await sshPort("gpu-box", "ssh-remote+gpu-box-a", env), 2222);
+    assert.equal(fs.readFileSync(ran, "utf8").split("\n").filter(Boolean).length, 1, "remembered");
+    assert.equal(await sshPort("gpu-box", "ssh-remote+gpu-box-b", env), 2222);
+    assert.equal(fs.readFileSync(ran, "utf8").split("\n").filter(Boolean).length, 2, "another authority: asked again");
+    // (no ssh: no answer)
+    assert.equal(await sshPort("gpu-box", "ssh-remote+gpu-box-c", { ...env, PATH: dir + "-none" }), undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ssh's own port for a host it knows nothing of", { skip: process.platform !== "linux" }, async () => {
+  assert.equal(await sshPort("talpy-den-test.invalid", "ssh-remote+talpy-den-test.invalid", process.env), 22, "ssh's own port, nothing connected");
 });
 
 test("other remotes and odd names are not SSH hosts", () => {

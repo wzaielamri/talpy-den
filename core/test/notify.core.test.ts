@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
 import { AwayWatch } from "../src/away";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
@@ -98,6 +98,47 @@ test("a leading window's dispose frees the lead, only its own and only once its 
   fs.writeFileSync(three.lead, JSON.stringify({ pid: process.ppid, session: "s3", at: Date.now() }));
   three.notifier.dispose();
   assert.equal(JSON.parse(fs.readFileSync(three.lead, "utf8")).pid, process.ppid);
+});
+
+// Another window (of any process) claims the lead just as this one frees its own: the new lead stays. The file is
+// taken aside before it's read, so a lead written meanwhile is a file of its own, never removed or overwritten
+test("a lead claimed while a window frees its own stays", () => {
+  const [one, two] = windowsOfOneProcess("s1", "s2");
+  // (node:fs itself, as the notifier's code reads it at each call: the bundle's import of it is a copy of getters)
+  const nodeFs = require("node:fs") as typeof fs;
+  const read = nodeFs.readFileSync;
+  // (as the lead's file is read to free it, another window claims the lead: session)
+  const claimingAs = (session: string) => {
+    let claimed = false;
+    const spy = mock.method(nodeFs, "readFileSync", ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      const text = (read as (...a: unknown[]) => unknown)(file, ...rest);
+      if (!claimed && typeof file === "string" && file.startsWith(one.lead)) {
+        claimed = true;
+        fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, session, at: Date.now() }));
+      }
+      return text;
+    }) as typeof fs.readFileSync);
+    return { claimed: () => claimed, restore: () => spy.mock.restore() };
+  };
+  one.fake.setFocused(true); // (s1 leads)
+  let claim = claimingAs("elsewhere");
+  try {
+    one.notifier.dispose();
+  } finally {
+    claim.restore();
+  }
+  assert.equal(claim.claimed(), true, "(the claim came while the lead was being freed)");
+  assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "elsewhere", "the new lead stays");
+  // freeing a lead that isn't this window's: put back, unless a newer one came meanwhile
+  fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, session: "older", at: Date.now() }));
+  claim = claimingAs("newest");
+  try {
+    two.notifier.dispose();
+  } finally {
+    claim.restore();
+  }
+  assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "newest", "the newest lead stays");
+  assert.deepEqual(fs.readdirSync(path.dirname(one.lead)).filter((n) => n.startsWith("vscode-notify.json.")), [], "nothing left aside");
 });
 
 test("a lead file of release 1 ({pid} only) of another live process keeps its lead", () => {

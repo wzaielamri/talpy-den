@@ -274,3 +274,28 @@ test("a leading window closed while a queued task starts: the answer takes no le
   assert.equal(fs.existsSync(leadFile), false, "the closed window didn't take the lead again");
   assert.equal(fake.recorded.messages.length, shown, "nothing shown for a closed window");
 });
+
+// A Remote-SSH window reached on a port typed into its connect box: which port ssh <host> uses is asked of ssh as a
+// helper of its own (one core serves every window, and ssh -G can take seconds), and once it has answered, a port
+// that isn't the window's is said, once
+test("a window reached on a port ssh doesn't use is said once ssh answers, without waiting for it", async () => {
+  const dir = fs.mkdtempSync(path.join(home, "ssh-"));
+  fs.writeFileSync(path.join(dir, "ssh"), "#!/bin/sh\nsleep 0.3\nprintf 'port 22\\n'\n", { mode: 0o755 });
+  const fake = new FakeHost();
+  fake.environment.remoteAuthority = "ssh-remote+" + Buffer.from(JSON.stringify({ hostName: "lab-port-test", port: 2222 })).toString("hex");
+  fake.environment.variables.PATH = [dir, process.env.PATH ?? ""].join(path.delimiter);
+  const t0 = Date.now();
+  const dash = new Dashboard(fake, new FakeEditor(), {} as Backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
+  try {
+    assert.ok(Date.now() - t0 < 200, "made without waiting for ssh");
+    assert.equal(dash.currentHost, "lab-port-test");
+    assert.equal(fake.recorded.messages.length, 0, "nothing said before ssh answers");
+    await until(() => fake.recorded.messages.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const said = fake.recorded.messages.map((m) => m.text);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /reached lab-port-test on port 2222, and ssh lab-port-test goes to port 22/);
+  } finally {
+    dash.dispose();
+  }
+});

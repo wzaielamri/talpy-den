@@ -88,10 +88,26 @@ const MONDAY_FIRST_MS = 60000;
 const MONDAY_EVERY_MS = 30 * 60000;
 
 export function startSession(host: HostServices, ports: SessionPorts, options: SessionOptions): StartedSession {
+  // What the session made, in order, each undone in reverse by dispose; a throw as it's built undoes what was made
+  // before it the same way, then goes on to the caller
+  const held: Disposable[] = [];
+  try {
+    return buildSession(host, ports, options, held);
+  } catch (err) {
+    for (const d of held.reverse()) {
+      try {
+        d.dispose();
+      } catch {
+        // (the first throw is the one told)
+      }
+    }
+    throw err;
+  }
+}
+
+function buildSession(host: HostServices, ports: SessionPorts, options: SessionOptions, held: Disposable[]): StartedSession {
   const { terminals, editor, chats: surfaces, pages: viewSurfaces, window } = ports;
   const settings = settingsOf(host); // (this window's)
-  // What the session made, in order, each undone in reverse by dispose
-  const held: Disposable[] = [];
   const backend = new Backend(options.codeDir, () => settings.python(), host.environment.variables, options.workers);
   // Notifications open chats through the actions, which need the dashboard
   let opener: Actions | undefined;
@@ -181,8 +197,8 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
     if (settings.clickOpensPane()) panes.open(chat, "chat");
     else void actions.open(chat);
   }, () => notifier.isLeader(), host.environment.variables);
-  openWatch.start();
   held.push(openWatch);
+  openWatch.start();
   actions.panes = panes;
   panes.openPermissions = async () => {
     pages.showTab("perms");
