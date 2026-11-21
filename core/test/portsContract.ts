@@ -1,0 +1,315 @@
+// What every window's ports do as the core relies on them (ports.ts), and its session as the window runs it
+// (session.ts run), on the worlds a test file makes: in-process (the fakes themselves, as release 1 runs) and
+// connected (remotePorts in the core, servePorts(fakePorts()) in the window, over connectionPair:
+// remotePorts.test.ts). fakes are what a test drives as the user would, and read what the window was asked; ports
+// are what the core is given; settle() lets what's on its way arrive; serve(session) is the session as the window
+// reaches it. prepare sets the window up before the ports are made from it (a connected window's hello carries
+// its pages, its editor's answers and whether a chat opens later, as they are then).
+
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { Comparison } from "../src/comparisons";
+import type { ChatPage, TerminalHandle, ViewPage, WindowView } from "../src/ports";
+import type { Session, SessionCall, SessionPorts } from "../src/session";
+import { type FakePage, type FakePorts, FakeTerminal } from "./support/fakePorts";
+
+export interface PortsWorld { ports: SessionPorts; fakes: FakePorts; settle(): Promise<void>; serve(session: Session): Session }
+export type MakePortsWorld = (prepare?: (fakes: FakePorts) => void) => PortsWorld;
+
+// A chat's page as ChatPanes makes it
+export const PAGE: ChatPage = {
+  tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "haiku" }, fresh: false,
+};
+
+// What a window shows outside its pages, as windowView.ts makes it
+const VIEW: WindowView = {
+  status: {
+    overall: "waiting", count: 1, tail: "work 42%", warning: true, usageHigh: false, demo: false,
+    lines: ["Fix the parser waits for you"], account: { tip: "VS Code's Claude runs on work", link: "Change the default account…" },
+    label: "Talpy Den: 1 chat needs you",
+  },
+  badge: { waiting: 1, finished: 0 },
+  context: { "talpyDen.needsYou": true, "talpyDen.planFolders": ["/home/u/.claude/plans"] },
+  planFiles: ["/home/u/.claude/plans/fix-the-parser.md"],
+  currentHost: "lab",
+  emptyChat: { folders: [{ uri: "file:///home/u/den", name: "den", path: "~/den" }], account: "work" },
+};
+
+const info = (p: ViewPage) => ({ id: p.id, editorTab: p.editorTab, visible: p.visible, ready: p.ready });
+
+export function portsContract(label: string, make: MakePortsWorld): void {
+  describe(label, () => {
+    test("terminals: find and run give handles that show and type", async () => {
+      const { ports, fakes, settle } = make();
+      const { terminals } = ports;
+      assert.equal(await terminals.find(new Set([700, 701]), false), undefined, "no terminal of the window runs it");
+      const shell = new FakeTerminal();
+      fakes.terminals.found = shell;
+      const found = await terminals.find(new Set([702]), true);
+      assert.ok(found);
+      found.show();
+      found.sendText("y", false);
+      found.sendText("\r", false);
+      const chat = await terminals.run("lab|abc", "Fix the parser", "claude --resume abc", { kind: "ssh", host: "lab" },
+                                       { chatOn: "lab", chatOnCheckedAt: 1_800_000_000_000 });
+      const login = await terminals.run("login", "Log in", "claude /login", { kind: "local" }, { private: true });
+      const plain = await terminals.run("|def", "Write the docs", "claude", { kind: "windowHost" });
+      chat.show();
+      chat.sendText("Go on", true);
+      login.sendText("\x03", false);
+      await settle();
+      assert.deepEqual(fakes.terminals.finds, [{ ancestors: [700, 701], onWindowHost: false }, { ancestors: [702], onWindowHost: true }]);
+      assert.deepEqual([shell.shown, shell.sent], [1, [{ text: "y", addNewLine: false }, { text: "\r", addNewLine: false }]]);
+      assert.deepEqual(fakes.terminals.runs, [
+        { key: "lab|abc", name: "Fix the parser", command: "claude --resume abc", place: { kind: "ssh", host: "lab" },
+          opts: { chatOn: "lab", chatOnCheckedAt: 1_800_000_000_000 } },
+        { key: "login", name: "Log in", command: "claude /login", place: { kind: "local" }, opts: { private: true } },
+        { key: "|def", name: "Write the docs", command: "claude", place: { kind: "windowHost" }, opts: undefined },
+      ]);
+      const [one, two, three] = fakes.terminals.handles;
+      assert.deepEqual([one.shown, one.sent], [1, [{ text: "Go on", addNewLine: true }]]);
+      assert.deepEqual([two.shown, two.sent], [0, [{ text: "\x03", addNewLine: false }]]);
+      assert.deepEqual([three.shown, three.sent], [0, []]);
+      assert.notEqual(chat, plain);
+      // the same terminal found again: the same handle
+      assert.equal(await terminals.find(new Set([702]), true), found);
+      // one closed: told, with the handle the caller has
+      const closed: TerminalHandle[] = [];
+      terminals.onDidClose((t) => closed.push(t));
+      fakes.terminals.close(two);
+      await settle();
+      assert.equal(closed.length, 1);
+      assert.equal(closed[0], login);
+    });
+
+    test("editor: each member answers as the port does, a throw as a rejection", async () => {
+      const { ports, fakes, settle } = make((f) => {
+        Object.assign(f.editor.answers, { codeInstalled: true, panelConfigDir: "/home/u/.claude-work", panelProfileKey: "~/.claude-work" });
+      });
+      const { editor } = ports;
+      const plan = "/home/u/.claude/plans/fix-the-parser.md";
+      const comments = [{ from: 3, to: 4, quote: "Step 2", text: "Split it in two" }];
+      Object.assign(fakes.editor.answers, { comparison: "No changes to show", doc: "", comments, panelAvailable: true });
+      const comparison: Comparison = {
+        title: "Fix the parser: its changes", folder: "/home/u/den",
+        items: [{ label: "parser.ts", path: "/home/u/den/parser.ts", original: "/home/u/.cache/talpy-den/before/parser.ts", created: false, deleted: false }],
+      };
+      assert.equal(await editor.openComparison(comparison), "No changes to show");
+      assert.equal(await editor.showDoc(plan, { onWindowHost: true }), "");
+      await editor.editFile(plan);
+      await editor.saveEdits(plan);
+      assert.deepEqual(await editor.planComments(plan), comments);
+      editor.clearPlanComments(plan);
+      assert.equal(await editor.claudePanelAvailable(), true);
+      await editor.openPanelChat("Review the plan");
+      await editor.openPanelChat();
+      assert.deepEqual([editor.claudeCodeInstalled(), editor.localPanelConfigDir(), editor.localPanelProfileKey()],
+                       [true, "/home/u/.claude-work", "~/.claude-work"]);
+      await settle();
+      assert.deepEqual(fakes.editor.calls, [
+        { name: "openComparison", args: [comparison] },
+        { name: "showDoc", args: [plan, { onWindowHost: true }] },
+        { name: "editFile", args: [plan, undefined] },
+        { name: "saveEdits", args: [plan] },
+        { name: "planComments", args: [plan] },
+        { name: "clearPlanComments", args: [plan] },
+        { name: "openPanelChat", args: ["Review the plan"] },
+        { name: "openPanelChat", args: [undefined] },
+      ]);
+      fakes.editor.answers.panelAvailable = false;
+      assert.equal(await editor.claudePanelAvailable(), false);
+      // one that can't: the caller's promise rejects with its message
+      fakes.editor.editFile = async (path: string) => {
+        throw new Error(`Can't open ${path}`);
+      };
+      await assert.rejects(editor.editFile("/home/u/gone.md", { onWindowHost: true }), { message: "Can't open /home/u/gone.md" });
+    });
+
+    test("editor: the Claude panel's change fires", async () => {
+      const { ports, fakes, settle } = make();
+      const { editor } = ports;
+      assert.deepEqual([editor.claudeCodeInstalled(), editor.localPanelConfigDir(), editor.localPanelProfileKey()], [false, "", ""]);
+      const seen: unknown[][] = [];
+      editor.onDidChangeClaudePanel(() => seen.push([editor.claudeCodeInstalled(), editor.localPanelConfigDir(), editor.localPanelProfileKey()]));
+      Object.assign(fakes.editor.answers, { codeInstalled: true, panelConfigDir: "/home/u/.claude-work", panelProfileKey: "~/.claude-work" });
+      fakes.editor.panelChanged();
+      await settle();
+      assert.deepEqual(seen, [[true, "/home/u/.claude-work", "~/.claude-work"]], "once, the members as they are when it fires");
+      // it came or went with nothing else changed: told all the same
+      fakes.editor.panelChanged();
+      await settle();
+      assert.equal(seen.length, 2);
+    });
+
+    test("chats: open, post, reveal, title, receive, view changes, closed by the user, disposed by the core", async () => {
+      const { ports, fakes, settle } = make();
+      const surface = ports.chats.open("|abc", "Fix the parser", PAGE);
+      const heard: unknown[] = [];
+      let views = 0;
+      let gone = 0;
+      surface.onDidReceive((m) => heard.push(m));
+      surface.onDidChangeView(() => views++);
+      surface.onDidDispose(() => gone++);
+      await settle();
+      assert.equal(fakes.chats.opened.length, 1);
+      const shown = fakes.chats.opened[0];
+      assert.deepEqual([shown.key, shown.title, shown.page], ["|abc", "Fix the parser", PAGE]);
+      assert.deepEqual([surface.visible, surface.active], [true, false], "as the window's: shown, not in front");
+      views = 0;
+      // what the core does with it
+      surface.post({ type: "key", key: "find" });
+      surface.post({ type: "visible", visible: true });
+      surface.reveal();
+      surface.title = "Fix the parser, part 2";
+      assert.equal(surface.title, "Fix the parser, part 2");
+      await settle();
+      assert.deepEqual(shown.posts, [{ type: "key", key: "find" }, { type: "visible", visible: true }]);
+      assert.equal(shown.revealed, 1);
+      assert.equal(shown.title, "Fix the parser, part 2");
+      // what its page says, and the view's changes
+      shown.say({ type: "ready" });
+      shown.say({ type: "send", text: "Go on", how: "auto", afterTurn: false, id: 4 });
+      shown.active = true;
+      await settle();
+      assert.deepEqual(heard, [{ type: "ready" }, { type: "send", text: "Go on", how: "auto", afterTurn: false, id: 4 }]);
+      assert.deepEqual([views, surface.visible, surface.active], [1, true, true]);
+      shown.visible = false;
+      await settle();
+      assert.deepEqual([views, surface.visible, surface.active], [2, false, true]);
+      // closed by the user: told, and nothing more goes to it
+      shown.dispose();
+      await settle();
+      assert.equal(gone, 1);
+      surface.post({ type: "key", key: "find" });
+      await settle();
+      assert.equal(shown.posts.length, 2);
+      // disposed by the core: gone at once, and from the window
+      const other = ports.chats.open("|def", "Write the docs", PAGE);
+      let otherGone = 0;
+      other.onDidDispose(() => otherGone++);
+      await settle();
+      other.dispose();
+      assert.equal(otherGone, 1, "at once");
+      await settle();
+      assert.equal(fakes.chats.opened[1].disposed, true);
+      other.dispose();
+      assert.equal(otherGone, 1, "once");
+    });
+
+    test("chats: openLater runs once the place is made", async () => {
+      const { ports, fakes, settle } = make((f) => { f.chats.openLaterNeeded = true; });
+      const { chats } = ports;
+      assert.equal(chats.opensLater, true);
+      let changes = 0;
+      chats.onDidChangeOpensLater(() => changes++);
+      // as ChatPanes.open does: asked again once the place is made, it opens then
+      let opened = 0;
+      const open = () => {
+        if (chats.openLater(open)) return;
+        opened++;
+      };
+      open();
+      await settle();
+      assert.equal(opened, 0, "it waits");
+      fakes.chats.ready();
+      await settle();
+      assert.deepEqual([opened, changes, chats.opensLater], [1, 1, false], "once the place is made");
+      assert.equal(chats.openLater(() => opened++), false, "made: now");
+      await settle();
+      assert.equal(opened, 1);
+      // gone again (VS Code: the view closed): it waits again
+      fakes.chats.openLaterNeeded = true;
+      await settle();
+      assert.deepEqual([chats.opensLater, changes], [true, 2]);
+      open();
+      await settle();
+      assert.equal(opened, 1);
+      fakes.chats.ready();
+      await settle();
+      assert.equal(opened, 2);
+    });
+
+    test("pages: open, receive, visible, post, close", async () => {
+      let first!: FakePage;
+      const { ports, fakes, settle } = make((f) => { first = f.pages.open({ ready: true }); });
+      assert.deepEqual(ports.pages.pages.map(info), [{ id: first.id, editorTab: false, visible: true, ready: true }], "open before");
+      const opened: ViewPage[] = [];
+      ports.pages.onDidOpen((p) => opened.push(p));
+      const tab = fakes.pages.open({ editorTab: true, visible: false });
+      await settle();
+      assert.deepEqual(opened.map(info), [{ id: tab.id, editorTab: true, visible: false, ready: false }]);
+      assert.deepEqual(ports.pages.pages.map((p) => p.id), [first.id, tab.id]);
+      const page = opened[0];
+      const heard: unknown[] = [];
+      const visibility: boolean[] = [];
+      let closed = 0;
+      page.onDidReceive((m) => heard.push(m));
+      page.onDidChangeVisible((v) => visibility.push(v));
+      page.onDidClose(() => closed++);
+      tab.say({ type: "ready" });
+      tab.say({ type: "open", chat: { key: "|abc" } });
+      tab.show(true);
+      await settle();
+      assert.deepEqual(heard, [{ type: "ready" }, { type: "open", chat: { key: "|abc" } }]);
+      assert.equal(page.ready, true, "its script said so");
+      assert.deepEqual([visibility, page.visible], [[true], true]);
+      page.post({ type: "showTab", tab: "week" });
+      page.post({ type: "gameBest", game: "run", best: 120 });
+      await settle();
+      assert.deepEqual(tab.posts, [{ type: "showTab", tab: "week" }, { type: "gameBest", game: "run", best: 120 }]);
+      assert.deepEqual(first.posts, []);
+      tab.close();
+      await settle();
+      assert.equal(closed, 1);
+      assert.deepEqual(ports.pages.pages.map((p) => p.id), [first.id]);
+      page.post({ type: "showTab", tab: "chats" });
+      await settle();
+      assert.equal(tab.posts.length, 2, "nothing once it's closed");
+    });
+
+    test("window: show and setUpUsageBars", async () => {
+      const { ports, fakes, settle } = make();
+      ports.window.show(VIEW);
+      ports.window.show({ ...VIEW, badge: { waiting: 0, finished: 2 } });
+      ports.window.setUpUsageBars();
+      await settle();
+      assert.deepEqual(fakes.window.shown, [VIEW, { ...VIEW, badge: { waiting: 0, finished: 2 } }]);
+      assert.equal(fakes.window.usageBars, 1);
+    });
+
+    test("session: run reaches the session", async () => {
+      const { serve, settle } = make();
+      const ran: SessionCall[] = [];
+      let disposed = false;
+      let finish = () => undefined as void;
+      const inner: Session = {
+        async run(call) {
+          if (disposed) return;
+          ran.push(call);
+          if (call.call === "refresh") await new Promise<void>((done) => (finish = done));
+          if (call.call === "addAccount") throw new Error("Couldn't add it");
+        },
+        dispose: () => void (disposed = true),
+      };
+      const session = serve(inner);
+      await session.run({ call: "chatKey", key: "find" });
+      await session.run({ call: "sendPlanFeedback", file: "/home/u/.claude/plans/fix-the-parser.md", slug: "fix-the-parser" });
+      assert.deepEqual(ran, [{ call: "chatKey", key: "find" }, { call: "sendPlanFeedback", file: "/home/u/.claude/plans/fix-the-parser.md", slug: "fix-the-parser" }]);
+      // done once the session's run is
+      let done = false;
+      const refreshing = session.run({ call: "refresh" }).then(() => void (done = true));
+      await settle();
+      assert.deepEqual([ran.length, done], [3, false]);
+      finish();
+      await refreshing;
+      assert.equal(done, true);
+      await assert.rejects(session.run({ call: "addAccount" }), { message: "Couldn't add it" });
+      // disposed: a call does nothing
+      session.dispose();
+      assert.equal(disposed, true);
+      await session.run({ call: "nextChat" });
+      await settle();
+      assert.equal(ran.length, 4);
+    });
+  });
+}

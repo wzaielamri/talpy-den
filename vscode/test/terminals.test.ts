@@ -115,6 +115,30 @@ test("the dashboard knows when a check of a host that answered started", async (
   }
 });
 
+// A terminal it gave that closes is told, the terminal itself (a window across the connection forgets its
+// handle then: servePorts), till the listener is disposed
+test("a terminal that closes is told, with the terminal", async (t) => {
+  const window = stub.window as unknown as { onDidCloseTerminal: unknown; createTerminal?: unknown };
+  const listeners = new Set<(t: unknown) => void>();
+  const subscribe = window.onDidCloseTerminal;
+  window.onDidCloseTerminal = (l: (t: unknown) => void) => (listeners.add(l), { dispose: () => void listeners.delete(l) });
+  window.createTerminal = () => ({ processId: Promise.resolve(800), exitStatus: undefined, show() {} });
+  t.after(() => {
+    window.onDidCloseTerminal = subscribe;
+    delete window.createTerminal;
+  });
+  const terminals = new Terminals(host, "/ext/vendor/code");
+  const closed: unknown[] = [];
+  const telling = terminals.onDidClose((terminal) => closed.push(terminal));
+  const made = await terminals.run("|c1", "c1", "claude --resume c1", { kind: "local" });
+  for (const l of [...listeners]) l(made);
+  assert.deepEqual(closed, [made]);
+  telling.dispose();
+  for (const l of [...listeners]) l(made);
+  assert.equal(closed.length, 1);
+  terminals.dispose();
+});
+
 // A plan's line (or a reply) typed into a chat's terminal as a paste can't
 // end the paste and press keys: Ctrl+C, then a !command Talpy Den's Enter runs
 test("text typed into a chat's terminal is one paste, whatever it holds", () => {

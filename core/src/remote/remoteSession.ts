@@ -1,0 +1,29 @@
+// The window's side of its session across the connection (the core's side: serveSession.ts): the Session a
+// window's commands run through when its session is the core's. run is answered once the core's run is done, and
+// rejects as it does. Once the connection has closed, a call does nothing, as one after dispose (the session it
+// reached is gone with the core; Task 11 makes the next one). dispose stops the calls; the connection is its
+// owner's to close (Task 11's CoreLink).
+
+import type { Connection } from "../protocol/connection";
+import type { Session, SessionCall } from "../session";
+import { callCore } from "./methods";
+
+export class RemoteSession implements Session {
+  private disposed = false;
+
+  constructor(private readonly conn: Connection) {}
+
+  async run(call: SessionCall): Promise<void> {
+    if (this.disposed || this.conn.closed) return;
+    try {
+      await callCore(this.conn, "session.run", { call });
+    } catch (err) {
+      if (this.conn.closed) return; // (the core went while it ran)
+      throw err;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+  }
+}

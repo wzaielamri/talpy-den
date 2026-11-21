@@ -22,6 +22,8 @@ export interface WindowHello {
   other: Record<string, unknown>; // OTHER_SETTINGS' values (host.ts), by full key ("editor.fontFamily")
   state: Record<string, unknown>; // what the window keeps (VS Code: globalState)
   variables: Record<string, string>; // helperEnv of its environment
+  // its ports as they are now (servePorts.ts's snapshot): the editor's Claude Code members, whether a chat waits for
+  // its place (PaneSurfaces.openLater), the dashboard's pages open (a session adopts them)
   editor: { claudeCodeInstalled: boolean; localPanelConfigDir: string; localPanelProfileKey: string };
   chats: { openLater: boolean };
   pages: { id: string; editorTab: boolean; visible: boolean; ready: boolean }[];

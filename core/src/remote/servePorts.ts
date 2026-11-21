@@ -1,0 +1,283 @@
+// The window's side of its ports across the connection (the wire: methods.ts; the core's side: remotePorts.ts). It
+// answers the core's requests with the window's own ports (VS Code: Terminals, VsCodeEditor, ChatSurfaces,
+// ViewHost, VsCodeWindow), does what the core's events say, and tells the core what changes in the window, so
+// remotePorts' mirror of it stays current.
+//
+// Order at connect (Task 11), as serveHost's: servePorts is built first and answers requests at once, but holds
+// its events till start(). The window sends its hello with snapshot()'s part (the editor's Claude Code members,
+// whether a chat waits for its place, the pages open) and calls start() on the welcome. What changed between the
+// snapshot and the welcome is sent after the hello, in order; what was held before the snapshot is in it already.
+//
+// What it does:
+// - Terminals: each one handed over gets an id (the same terminal, the same id). One that closes is forgotten and
+//   the core told (terminal.closed); a show or text for an id it no longer holds does nothing.
+// - The editor: editor.changed whenever Claude Code's panel may have come or gone (onDidChangeClaudePanel), and
+//   when the panel's folder changed with its setting (claudeCode.environmentVariables, through the host).
+// - Chats: a surface the core opens is told as it is right after (surface.view), then each view change, what its
+//   page says, and its close. chats.state whenever openLater would answer otherwise; what waits for the place is
+//   told ready once it's made (chats.state first). Before a post, every string that starts with RESOURCE becomes
+//   the surface's own address of that file when it's one in the pictures folder (as the window's environment
+//   places it), else "": so a page never loads any other of this computer's files.
+// - Pages: those open now are in the snapshot, each one that opens after is told (page.open), then what it says,
+//   its visibility and its close.
+// - closeSurfaces(): the chats' surfaces this connection opened, closed (Task 11: the core was lost). They stay
+//   open otherwise, also once the connection closes or this is disposed.
+// Nothing here is logged: what crosses carries chat text and paths.
+
+import * as path from "node:path";
+import { picturesDir } from "../chatPanes";
+import type { Disposable } from "../events";
+import type { HostServices } from "../host";
+import type { PaneSurface, TerminalHandle, ViewPage } from "../ports";
+import type { Connection } from "../protocol/connection";
+import type { WindowHello } from "../protocol/hello";
+import type { SessionPorts } from "../session";
+import type { PaneHostMessage } from "../shared/pane";
+import { type CoreEvents, handle, hear, RESOURCE, tellCore, type WindowEvents, type WireEditor, type WirePage } from "./methods";
+
+export interface ServedPorts extends Disposable {
+  snapshot(): Pick<WindowHello, "editor" | "chats" | "pages">; // the hello's part, as the ports are now
+  start(): void; // send what changed since the snapshot (held until now), then each change as it comes
+  closeSurfaces(): void; // the chat surfaces this connection opened, closed
+}
+
+type Send = <M extends keyof CoreEvents>(m: M, p: CoreEvents[M]) => void;
+
+// The setting the editor's localPanelConfigDir follows (VS Code's claudePanel.ts: its CLAUDE_CONFIG_DIR)
+const PANEL_SETTING = "claudeCode.environmentVariables";
+
+// host: the window's (its environment places the pictures folder; its settings, the panel's folder)
+export function servePorts(conn: Connection, ports: SessionPorts, host: HostServices): ServedPorts {
+  let started = false;
+  let disposed = false;
+  let held: (() => void)[] = [];
+  const send: Send = (m, p) => {
+    if (disposed) return;
+    if (started) tellCore(conn, m, p);
+    else held.push(() => tellCore(conn, m, p));
+  };
+  const pictures = picturesDir(host.environment.variables);
+
+  // ---- terminals: by id, both ways
+  const terminals = new Map<number, TerminalHandle>();
+  const terminalIds = new Map<TerminalHandle, number>();
+  let nextTerminal = 1;
+  const idOf = (terminal: TerminalHandle): number => {
+    let id = terminalIds.get(terminal);
+    if (id === undefined) {
+      id = nextTerminal++;
+      terminalIds.set(terminal, id);
+      terminals.set(id, terminal);
+    }
+    return id;
+  };
+
+  // ---- the editor's Claude Code members, as last told
+  const editorNow = (): WireEditor => ({
+    claudeCodeInstalled: ports.editor.claudeCodeInstalled(),
+    localPanelConfigDir: ports.editor.localPanelConfigDir(),
+    localPanelProfileKey: ports.editor.localPanelProfileKey(),
+  });
+  let toldEditor = editorNow();
+  // (always: the panel may have come or gone with nothing here changed, and the core checks it again)
+  const tellEditor = (always: boolean) => {
+    const now = editorNow();
+    if (!always && Object.entries(now).every(([k, v]) => toldEditor[k as keyof WireEditor] === v)) return;
+    toldEditor = now;
+    send("editor.changed", now);
+  };
+
+  // ---- chats: the surfaces this connection opened, by the core's id
+  interface Served { surface: PaneSurface; subscriptions: Disposable[] }
+  const surfaces = new Map<number, Served>();
+  const forget = (id: number) => {
+    const served = surfaces.get(id);
+    surfaces.delete(id);
+    for (const s of served?.subscriptions.splice(0) ?? []) s.dispose();
+  };
+  let toldLater = ports.chats.opensLater;
+  const tellLater = () => {
+    const now = ports.chats.opensLater;
+    if (now === toldLater) return;
+    toldLater = now;
+    send("chats.state", { openLater: now });
+  };
+  const openSurface = ({ id, key, title, page }: WindowEvents["chats.open"]) => {
+    if (surfaces.has(id)) return;
+    let surface: PaneSurface;
+    try {
+      surface = ports.chats.open(key, title, page);
+    } catch (err) {
+      send("surface.closed", { id }); // (it didn't open: the core's is closed, not left open with nothing behind it)
+      throw err;
+    }
+    const served: Served = { surface, subscriptions: [] };
+    surfaces.set(id, served);
+    const view = () => send("surface.view", { id, visible: surface.visible, active: surface.active });
+    served.subscriptions.push(
+      surface.onDidReceive((message) => send("surface.receive", { id, message })),
+      surface.onDidChangeView(view),
+      surface.onDidDispose(() => {
+        if (surfaces.get(id) !== served) return; // (the core's dispose, or closeSurfaces: forgotten already)
+        forget(id);
+        send("surface.closed", { id });
+      }),
+    );
+    view(); // (the core took it as shown and in front)
+  };
+
+  // ---- pages, by the window's id
+  const pages = new Map<string, { page: ViewPage; subscriptions: Disposable[] }>();
+  const wire = (page: ViewPage): WirePage => ({ id: page.id, editorTab: page.editorTab, visible: page.visible, ready: page.ready });
+  const servePage = (page: ViewPage): boolean => {
+    if (pages.has(page.id)) return false;
+    const served = { page, subscriptions: [] as Disposable[] };
+    pages.set(page.id, served);
+    served.subscriptions.push(
+      page.onDidReceive((message) => send("page.receive", { id: page.id, message })),
+      page.onDidChangeVisible((visible) => send("page.visible", { id: page.id, visible })),
+      page.onDidClose(() => {
+        if (pages.get(page.id) !== served) return;
+        pages.delete(page.id);
+        for (const s of served.subscriptions.splice(0)) s.dispose();
+        send("page.close", { id: page.id });
+      }),
+    );
+    return true;
+  };
+  for (const page of ports.pages.pages) servePage(page);
+
+  const subscriptions: Disposable[] = [
+    // Terminals
+    handle(conn, "terminals.find", async ({ ancestors, onWindowHost }) => {
+      const terminal = await ports.terminals.find(new Set(ancestors), onWindowHost);
+      return terminal ? idOf(terminal) : null;
+    }),
+    handle(conn, "terminals.run", async ({ key, name, command, place, opts }) => idOf(await ports.terminals.run(key, name, command, place, opts))),
+    hear(conn, "terminal.show", ({ handle: id }) => terminals.get(id)?.show()),
+    hear(conn, "terminal.sendText", ({ handle: id, text, addNewLine }) => terminals.get(id)?.sendText(text, addNewLine)),
+    ports.terminals.onDidClose((terminal) => {
+      const id = terminalIds.get(terminal);
+      if (id === undefined) return;
+      terminalIds.delete(terminal);
+      terminals.delete(id);
+      send("terminal.closed", { handle: id });
+    }),
+
+    // The editor
+    handle(conn, "editor.openComparison", ({ comparison }) => ports.editor.openComparison(comparison)),
+    handle(conn, "editor.showDoc", ({ path: file, options }) => ports.editor.showDoc(file, options)),
+    handle(conn, "editor.editFile", ({ path: file, options }) => ports.editor.editFile(file, options)),
+    handle(conn, "editor.saveEdits", ({ path: file }) => ports.editor.saveEdits(file)),
+    handle(conn, "editor.planComments", ({ path: file }) => ports.editor.planComments(file)),
+    handle(conn, "editor.claudePanelAvailable", () => ports.editor.claudePanelAvailable()),
+    handle(conn, "editor.openPanelChat", ({ prompt }) => ports.editor.openPanelChat(prompt)),
+    hear(conn, "editor.clearPlanComments", ({ path: file }) => ports.editor.clearPlanComments(file)),
+    ports.editor.onDidChangeClaudePanel(() => tellEditor(true)),
+    host.settings.watchOther([PANEL_SETTING])(() => tellEditor(false)),
+
+    // Chats
+    hear(conn, "chats.open", openSurface),
+    hear(conn, "chats.openLater", ({ id }) => {
+      const ready = () => {
+        tellLater(); // (made: the core's openLater answers false before what waited goes on)
+        send("chats.ready", { id });
+      };
+      if (!ports.chats.openLater(ready)) ready();
+    }),
+    ports.chats.onDidChangeOpensLater(tellLater),
+    hear(conn, "surface.post", ({ id, message }) => {
+      const served = surfaces.get(id);
+      if (served) served.surface.post(withPictures(message, (file) => addressOf(file, pictures, served.surface)));
+    }),
+    hear(conn, "surface.reveal", ({ id }) => surfaces.get(id)?.surface.reveal()),
+    hear(conn, "surface.title", ({ id, title }) => {
+      const served = surfaces.get(id);
+      if (served) served.surface.title = title;
+    }),
+    hear(conn, "surface.dispose", ({ id }) => {
+      const served = surfaces.get(id);
+      if (!served) return;
+      forget(id); // (first: its close isn't told back)
+      served.surface.dispose();
+    }),
+
+    // Pages
+    ports.pages.onDidOpen((page) => {
+      if (servePage(page)) send("page.open", wire(page));
+    }),
+    hear(conn, "page.post", ({ id, message }) => pages.get(id)?.page.post(message)),
+
+    // The window
+    hear(conn, "window.show", ({ view }) => ports.window.show(view)),
+    hear(conn, "window.setUpUsageBars", () => ports.window.setUpUsageBars()),
+  ];
+
+  return {
+    snapshot() {
+      if (!started) held = []; // (what was held is in the snapshot already)
+      toldEditor = editorNow();
+      toldLater = ports.chats.opensLater;
+      return { editor: { ...toldEditor }, chats: { openLater: toldLater }, pages: [...pages.values()].map(({ page }) => wire(page)) };
+    },
+    start() {
+      if (started) return;
+      started = true;
+      for (const f of held.splice(0)) f();
+    },
+    closeSurfaces() {
+      for (const [id, served] of [...surfaces]) {
+        served.surface.dispose(); // (its close is told, while the connection lasts)
+        forget(id);
+      }
+    },
+    dispose() {
+      disposed = true;
+      for (const s of subscriptions.splice(0)) s.dispose();
+      for (const served of surfaces.values()) for (const s of served.subscriptions.splice(0)) s.dispose();
+      for (const served of pages.values()) for (const s of served.subscriptions.splice(0)) s.dispose();
+      pages.clear();
+      terminals.clear();
+      terminalIds.clear();
+      held = [];
+    },
+  };
+}
+
+// The address a page loads file at: the surface's own, for a file in the pictures folder; else none ("")
+function addressOf(file: string, pictures: string, surface: PaneSurface): string {
+  if (!path.isAbsolute(file)) return "";
+  const resolved = path.resolve(file);
+  return resolved.startsWith(pictures + path.sep) ? surface.resourceUri(resolved) : "";
+}
+
+// message with each string that starts with RESOURCE (anywhere in it) made into address(the rest); the rest as it
+// was (what's unchanged is the same object)
+function withPictures(message: PaneHostMessage, address: (file: string) => string): PaneHostMessage {
+  return rewrite(message, address) as PaneHostMessage;
+}
+
+function rewrite(value: unknown, address: (file: string) => string): unknown {
+  if (typeof value === "string") return value.startsWith(RESOURCE) ? address(value.slice(RESOURCE.length)) : value;
+  if (Array.isArray(value)) {
+    let out: unknown[] | undefined;
+    value.forEach((item, i) => {
+      const now = rewrite(item, address);
+      if (now === item) return;
+      out ??= value.slice();
+      out[i] = now;
+    });
+    return out ?? value;
+  }
+  if (value && typeof value === "object") {
+    let out: Record<string, unknown> | undefined;
+    for (const [key, item] of Object.entries(value)) {
+      const now = rewrite(item, address);
+      if (now === item) continue;
+      out ??= { ...(value as Record<string, unknown>) };
+      Object.defineProperty(out, key, { value: now, writable: true, enumerable: true, configurable: true });
+    }
+    return out ?? value;
+  }
+  return value;
+}

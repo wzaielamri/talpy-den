@@ -61,6 +61,9 @@ export class ChatSurfaces implements PaneSurfaces {
   private side: ChatSurface | undefined; // the chat it shows
   private sideNext: (() => void) | undefined; // (what opens once the view is made)
   private readonly settings: Settings; // (this window's)
+  private readonly laterChanged = new Emitter<void>();
+  // (whether openLater would wait may have changed: the view made or gone, talpyDen.chatPlace changed)
+  readonly onDidChangeOpensLater: Event<void> = this.laterChanged.event;
 
   // window: what the empty view offers, as the window shows it (the folders it has open, the account they start on)
   constructor(private extensionUri: vscode.Uri, private host: HostServices,
@@ -83,7 +86,9 @@ export class ChatSurfaces implements PaneSurfaces {
           view.onDidDispose(() => {
             if (this.sideView === view) this.sideView = undefined;
             this.side?.dispose();
+            this.laterChanged.fire(undefined);
           });
+          this.laterChanged.fire(undefined); // (before what waited for it goes on)
           const next = this.sideNext;
           this.sideNext = undefined;
           next?.();
@@ -94,6 +99,7 @@ export class ChatSurfaces implements PaneSurfaces {
         if (!e.affectsConfiguration("talpyDen.chatPlace")) return;
         context();
         if (!this.inSideBar()) this.side?.dispose(); // (its view goes: the chat opens in a tab the next time)
+        this.laterChanged.fire(undefined);
       }),
       // (the empty view's buttons: the folders this window has open, the account they start on)
       this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
@@ -109,6 +115,11 @@ export class ChatSurfaces implements PaneSurfaces {
   }
   private emptyAgain(): void {
     if (this.sideView && !this.side) this.showEmpty(this.sideView);
+  }
+
+  // Whether openLater would wait now: the side bar its place, the view not made yet (read, nothing made)
+  get opensLater(): boolean {
+    return this.inSideBar() && !this.sideView;
   }
 
   // With the side bar its place and the view not made yet, VS Code makes the view first (its focus

@@ -1,22 +1,33 @@
 // The worlds a session test runs in: a window's host and ports as a test drives them, "in-process" (the session
-// on the fakes themselves, as VS Code runs it in release 1) and, from Task 8, "connected" (the session in a core
-// reached through a socket, the fakes served from this side). In each, fake and fakes are what a test drives and
-// reads, host and ports what startSession is given; settle() lets what's on its way arrive. Every world is a window
-// of its own (its own session id), in the test environment (testEnvironment), made with the first world.
+// on the fakes themselves, as VS Code runs it in release 1) and "connected" (the session in a core that reaches
+// the window through a connection: RemoteHost and remotePorts there, the fakes served from this side by serveHost
+// and servePorts, the session's calls through RemoteSession and serveSession). In each, fake and fakes are what a
+// test drives and reads, host and ports what startSession is given, serve(session) the session as the window
+// reaches it; settle() lets what's on its way arrive. Every world is a window of its own (its own session id), in
+// the test environment (testEnvironment), made with the first world.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { after } from "node:test";
+import type { Disposable } from "../../src/events";
 import type { HostServices } from "../../src/host";
-import type { SessionPorts } from "../../src/session";
+import type { Connection } from "../../src/protocol/connection";
+import { RemoteHost, SharedState } from "../../src/remote/remoteHost";
+import { remotePorts } from "../../src/remote/remotePorts";
+import { RemoteSession } from "../../src/remote/remoteSession";
+import { serveHost } from "../../src/remote/serveHost";
+import { servePorts } from "../../src/remote/servePorts";
+import { serveSession } from "../../src/remote/serveSession";
+import type { Session, SessionPorts } from "../../src/session";
 import { FakeHost } from "../fakeHost";
 import { type FakePorts, fakePorts } from "./fakePorts";
+import { connectionPair } from "./pair";
 import { repoPath } from "./repo";
 
 export type Mode = "in-process" | "connected";
-export const MODES: readonly Mode[] = ["in-process"]; // ("connected": Task 8)
+export const MODES: readonly Mode[] = ["in-process", "connected"];
 
 // (real time, also while a test mocks the timers)
 const realSetTimeout = setTimeout;
@@ -133,27 +144,115 @@ export interface SessionWorld {
   ports: SessionPorts;
   fake: FakeHost;
   fakes: FakePorts;
+  // The session as the window reaches it: in-process, the session itself; connected, a RemoteSession on the
+  // window's end of serveSession(session), whose dispose disposes the core's session too (as the core does when
+  // its window goes)
+  serve(session: Session): Session;
   settle(): Promise<void>;
+  // Connected: the connection closed and both ends' parts disposed (the sessions are the test's own to dispose)
   dispose(): void;
 }
 
+// The talpyDen settings VS Code declares (its package.json), as settings.get takes them: what a connected
+// window's hello carries
+let declared: string[] | undefined;
+function declaredKeys(): string[] {
+  if (declared) return declared;
+  const manifest = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
+  const sections: { properties?: Record<string, unknown> }[] = [manifest.contributes.configuration].flat();
+  const keys = sections.flatMap((s) => Object.keys(s.properties ?? {}));
+  return (declared = keys.filter((k) => k.startsWith("talpyDen.")).map((k) => k.slice("talpyDen.".length)));
+}
+
+// (the helpers the sessions asked have answered, a chat's wait for news aside, and what their answers started has
+// run)
+async function helpersSettled(): Promise<void> {
+  await until(() => !helpers().length, 30000);
+  for (let i = 0; i < 20; i++) await turn();
+}
+
 export function sessionWorld(mode: Mode): SessionWorld {
-  if (mode !== "in-process") throw new Error(`no ${mode} world yet`);
   testEnvironment();
   const fake = new FakeHost();
   fake.environment.sessionId = `window-${++worlds}`;
   const fakes = fakePorts();
+  if (mode === "in-process") return { host: fake, ports: fakes, fake, fakes, serve: (s) => s, settle: helpersSettled, dispose: () => undefined };
+  return connectedWorld(fake, fakes);
+}
+
+// The window and the core of a connected world, joined as Task 11's window and Task 9's core join: serveHost and
+// servePorts first, the hello from their snapshots, RemoteHost and remotePorts from the hello, then start(). Joined
+// the first time host or ports is read (as a session starts), so the hello carries the window as the test set it up
+interface Joined { win: Connection; core: Connection; host: RemoteHost; ports: SessionPorts & Disposable; parts: Disposable[] }
+
+function connectedWorld(fake: FakeHost, fakes: FakePorts): SessionWorld {
+  let joined: Joined | undefined;
+  let disposed = false;
+  const join = (): Joined => {
+    if (joined) return joined;
+    if (disposed) throw new Error("the world is disposed");
+    const [win, core] = connectionPair();
+    const servedHost = serveHost(win, fake, declaredKeys());
+    const servedPorts = servePorts(win, fakes, fake);
+    const hello = { ...servedHost.snapshot(), ...servedPorts.snapshot() };
+    const host = new RemoteHost(core, hello, new SharedState());
+    const ports = remotePorts(core, hello);
+    servedHost.start();
+    servedPorts.start();
+    const parts = [win.handle("test.settle", () => null), core.handle("test.settle", () => null), servedHost, servedPorts];
+    return (joined = { win, core, host, ports, parts });
+  };
+  // (a round trip each way: what either end sent before it has arrived, and what that sent back)
+  const roundTrips = async () => {
+    if (!joined || joined.win.closed) return;
+    try {
+      await joined.core.request("test.settle");
+      await joined.win.request("test.settle");
+    } catch {
+      // (closed meanwhile)
+    }
+  };
   return {
-    host: fake,
-    ports: fakes,
+    get host() {
+      return join().host;
+    },
+    get ports() {
+      return join().ports;
+    },
     fake,
     fakes,
-    // (in-process: the helpers the sessions asked have answered, a chat's wait for news aside, and what their
-    // answers started has run)
-    settle: async () => {
-      await until(() => !helpers().length, 30000);
-      for (let i = 0; i < 20; i++) await turn();
+    serve(session: Session): Session {
+      const { win, core, parts } = join();
+      const served = serveSession(core, session);
+      const remote = new RemoteSession(win);
+      parts.push(served, remote);
+      return {
+        run: (call) => remote.run(call),
+        dispose: () => {
+          remote.dispose();
+          served.dispose();
+          session.dispose();
+        },
+      };
     },
-    dispose: () => undefined,
+    // (connected: the helpers settled and a round trip each way, three times over: what a helper's answer sent
+    // across, and what that started on the other side, has arrived)
+    settle: async () => {
+      for (let i = 0; i < 3; i++) {
+        await helpersSettled();
+        await roundTrips();
+      }
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      if (!joined) return;
+      const { win, core, host, ports, parts } = joined;
+      ports.dispose();
+      host.dispose();
+      for (const part of parts.reverse()) part.dispose();
+      win.dispose();
+      core.dispose();
+    },
   };
 }

@@ -27,12 +27,20 @@ export class FakeTerminal implements TerminalHandle {
 }
 
 // The terminals a click starts, in order (handles: each one's terminal, the same index), and the terminals
-// looked for (finds); found: the one a search finds (none by default: no terminal of the window runs the chat)
+// looked for (finds); found: the one a search finds (none by default: no terminal of the window runs the chat);
+// close(): one closes (onDidClose), as the user closes it (its handle still records what it's asked, as a raw one
+// would: what's asked of it after is the caller's to leave out)
 export class FakeTerminals implements TerminalPort {
   runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } }[] = [];
   finds: { ancestors: number[]; onWindowHost: boolean }[] = [];
   handles: FakeTerminal[] = [];
   found: FakeTerminal | undefined;
+  private closes = new Emitter<TerminalHandle>();
+  readonly onDidClose = this.closes.event;
+
+  close(terminal: FakeTerminal): void {
+    this.closes.fire(terminal);
+  }
 
   async find(ancestors: Set<number>, onWindowHost: boolean): Promise<TerminalHandle | undefined> {
     this.finds.push({ ancestors: [...ancestors], onWindowHost });
@@ -115,12 +123,15 @@ export class FakeEditor implements EditorPort {
 
 // ---------------------------------------------------------------- Talpy Chat's surfaces
 
-// A chat's surface: what it was posted, and a way to say what its page says (say) or to close it
+// A chat's surface: what it was posted, how often it was brought to the front (revealed), and a way to say what
+// its page says (say) or to close it. Shown or hidden, or brought to the front or not (visible, active, set as a
+// test likes), it tells onDidChangeView, as VS Code's panel does
 export class FakeSurface implements PaneSurface {
   posts: PaneHostMessage[] = [];
-  visible = true;
-  active = false;
+  revealed = 0;
   disposed = false;
+  private shown = true;
+  private front = false;
   private received = new Emitter<PaneMessage>();
   private changed = new Emitter<void>();
   private gone = new Emitter<void>();
@@ -130,10 +141,27 @@ export class FakeSurface implements PaneSurface {
 
   constructor(readonly key: string, public title: string, readonly page: ChatPage) {}
 
+  get visible(): boolean {
+    return this.shown;
+  }
+  set visible(on: boolean) {
+    this.shown = on;
+    this.changed.fire(undefined);
+  }
+  get active(): boolean {
+    return this.front;
+  }
+  set active(on: boolean) {
+    this.front = on;
+    this.changed.fire(undefined);
+  }
+
   post(message: PaneHostMessage): void {
     if (!this.disposed) this.posts.push(message);
   }
-  reveal(): void {}
+  reveal(): void {
+    this.revealed++;
+  }
   resourceUri(path: string): string {
     return `page-resource:${path}`;
   }
@@ -151,11 +179,26 @@ export class FakeSurface implements PaneSurface {
 }
 
 // Where chats show: each one opened (opened); openLaterNeeded: the place they show in isn't made yet (VS Code:
-// Talpy Chat's view in the side bar), so a chat waits until ready() makes it
+// Talpy Chat's view in the side bar), so a chat waits until ready() makes it (one at a time, as VS Code's: the
+// last to wait). A change of it is told (onDidChangeOpensLater), before what waited goes on
 export class FakeSurfaces implements PaneSurfaces {
   opened: FakeSurface[] = [];
-  openLaterNeeded = false;
   private waiting: (() => void) | undefined;
+  private later = false;
+  private laterChanged = new Emitter<void>();
+  readonly onDidChangeOpensLater = this.laterChanged.event;
+
+  get openLaterNeeded(): boolean {
+    return this.later;
+  }
+  set openLaterNeeded(needed: boolean) {
+    if (needed === this.later) return;
+    this.later = needed;
+    this.laterChanged.fire(undefined);
+  }
+  get opensLater(): boolean {
+    return this.later;
+  }
 
   open(key: string, title: string, page: ChatPage): PaneSurface {
     const surface = new FakeSurface(key, title, page);

@@ -345,6 +345,32 @@ test("a frame that can't be sent: the request rejects, the connection stays open
   win.close("done");
 });
 
+// (an event the other end keeps what it shows by: methods.ts KEPT_CURRENT. Dropped, the window would go on showing
+// what's no longer so; closed, it reconnects or runs the core itself)
+test("an event that can't be sent: dropped, or with orClose the connection closes, saying which", { timeout: 20000 }, async () => {
+  const { win, core, coreLog } = tappedPair();
+  const heard: unknown[] = [];
+  win.on("surface.post", (p) => heard.push(p));
+  win.on("terminal.sendText", (p) => heard.push(p));
+  core.notify("terminal.sendText", "x".repeat(MAX_FRAME));
+  const loop: Record<string, unknown> = {};
+  loop.self = loop;
+  core.notify("surface.post", loop);
+  core.notify("surface.post", "small");
+  await turns();
+  assert.deepEqual(heard, ["small"]);
+  assert.ok(!core.closed, "dropped: it goes on");
+  assert.deepEqual(coreLog, [`terminal.sendText not sent: ${OVER}`, "surface.post not sent: not JSON"]);
+  const reason = closing(core);
+  core.notify("surface.post", "x".repeat(MAX_FRAME), true);
+  assert.equal(await reason, `surface.post not sent: ${OVER}`);
+  await until(() => win.closed);
+  const [, end] = connectionPair();
+  const ended = closing(end);
+  end.notify("window.show", loop, true);
+  assert.equal(await ended, "window.show not sent: not JSON");
+});
+
 test("the log has reasons and method names, never what the frames carry", async () => {
   const SECRET = "pineapple";
   const { win, core, winLog, coreLog, toCore } = tappedPair();

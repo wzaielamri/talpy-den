@@ -222,6 +222,41 @@ test("Talpy Chat's empty view offers what the window shows, again when that chan
   }
 });
 
+// Whether a chat would wait for its place (openLater), read without making it, and told each time it may have
+// changed (a window across the connection tells its core: servePorts); made, it's told before what waited opens
+test("whether a chat waits for Talpy Chat's view is read without making it, and told as the view comes and goes", () => {
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
+  setVersion("1.110.0");
+  const side = surfaces.sideBar();
+  const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
+  const told: boolean[] = [];
+  const telling = surfaces.onDidChangeOpensLater(() => told.push(surfaces.opensLater));
+  const focused = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "talpyDen.chatView.focus").length;
+  const before = focused();
+  try {
+    assert.equal(surfaces.opensLater, true, "the side bar, its view not made yet");
+    assert.equal(focused(), before, "read: nothing made");
+    const order: string[] = [];
+    surfaces.onDidChangeOpensLater(() => order.push(`told ${surfaces.opensLater}`));
+    assert.equal(surfaces.openLater(() => order.push("went on")), true);
+    const made = fakeView();
+    provider.resolveWebviewView(made.view);
+    assert.deepEqual(order, ["told false", "went on"], "made: told before what waited goes on");
+    assert.equal(surfaces.opensLater, false);
+    made.close();
+    assert.equal(surfaces.opensLater, true, "gone: it waits again");
+    overrides.set("chatPlace", "tab");
+    changeSettings("talpyDen.chatPlace");
+    assert.equal(surfaces.opensLater, false, "a tab of its own: now");
+    assert.deepEqual(told, [false, true, false]);
+  } finally {
+    telling.dispose();
+    overrides.delete("chatPlace");
+    setVersion("1.90.0");
+    side.dispose();
+  }
+});
+
 // The reply box's right-click Paste: what Ctrl+V runs there (a picture on the clipboard comes in as a pasted
 // one), run once by the chat's surface however many listen to it, never passed on to the core; one that
 // fails is logged. The rest of what the page says is passed on, to each listener, until the chat closes

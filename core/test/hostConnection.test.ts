@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, test } from "node:test";
 import type { Disposable } from "../src/events";
-import { OTHER_SETTINGS, type PickItem } from "../src/host";
+import { OTHER_SETTINGS, type PickButton, type PickItem } from "../src/host";
 import type { Connection } from "../src/protocol/connection";
 import { clientHello, coreHello, welcome, type WindowHello } from "../src/protocol/hello";
 import { tellCore } from "../src/remote/methods";
@@ -177,6 +177,32 @@ test("a selection made just before the items changed comes back as the item clic
   assert.equal(ticked.length, 2);
   assert.equal(ticked[1][0], qp.selectedItems[0]);
   assert.equal(qp.selectedItems[0].n, 5);
+});
+
+// (findChat swaps Unfold all for Fold all as its results come in: a press of the old one, crossing the swap on its
+// way, is still the old one. The old button is taken before the swap: a PassThrough may hand the new buttons to the
+// window as they're written)
+test("a button pressed just as the buttons change comes back as the button pressed", async () => {
+  const { host, fake, settle } = connect();
+  const unfold: PickButton = { icon: "unfold", tooltip: "Unfold all" };
+  const fold: PickButton = { icon: "fold", tooltip: "Fold all" };
+  const qp = host.quickPick({ title: "Find a Chat" });
+  const pressed: PickButton[] = [];
+  qp.onDidTriggerButton((b) => pressed.push(b));
+  qp.buttons = [unfold];
+  qp.show();
+  await settle();
+  const shown = fake.recorded.quickPicks[0];
+  const old = shown.buttons[0];
+  qp.buttons = [fold];
+  shown.press(old);
+  await settle();
+  assert.deepEqual(shown.buttons, [{ icon: "fold", tooltip: "Fold all" }], "the window shows the new one");
+  assert.equal(pressed.length, 1);
+  assert.equal(pressed[0], unfold, "the one pressed, the caller's own");
+  shown.press(shown.buttons[0]);
+  await settle();
+  assert.equal(pressed[1], fold);
 });
 
 test("a value one window keeps is read by another", async () => {

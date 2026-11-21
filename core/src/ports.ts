@@ -33,6 +33,9 @@ export interface TerminalPort {
   // counts as running the chat until a check lists it
   run(key: string, name: string, command: string, place: Place,
       opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle>;
+  // A terminal it gave (find, run) closed: by you, or its shell ended (VS Code: window.onDidCloseTerminal). The
+  // core's own code doesn't listen: a window across the connection forgets the handle then (servePorts.ts)
+  readonly onDidClose: Event<TerminalHandle>;
 }
 
 // A comment of yours on a plan's lines, sent with your feedback (jump.py --plan-feedback --comments)
@@ -135,6 +138,12 @@ export interface PaneSurfaces {
   // (VS Code: Talpy Chat's view in the side bar, made once it's shown), run going again once it has; false:
   // open it now
   openLater(run: () => void): boolean;
+  // Whether openLater would wait now, read without making the place (VS Code: the side bar is Talpy Chat's place
+  // and its view isn't made), and each time that may have changed (the view made or gone, talpyDen.chatPlace
+  // changed; made: before what waited goes on). ChatPanes doesn't read them: a window across the connection tells
+  // its core with them (servePorts.ts), so the core's openLater answers as the window's would
+  readonly opensLater: boolean;
+  readonly onDidChangeOpensLater: Event<void>;
 }
 
 // One page of Talpy Den's dashboard, where the host shows it (VS Code: the side bar's view, or an editor tab:

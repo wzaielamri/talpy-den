@@ -1,13 +1,13 @@
 // The methods a window and the core call each other by, and the events they send each other, with what each
 // carries: both ends type their calls through these, so a wrong name or shape is a type error where it's made.
-// Task 7 has the host's (remoteHost.ts in the core, serveHost.ts in the window); Task 8 adds the ports' and the
-// session's.
+// The host's (remoteHost.ts in the core, serveHost.ts in the window), the ports' (remotePorts.ts, servePorts.ts)
+// and the session's (serveSession.ts in the core, remoteSession.ts in the window).
 //
 // What crosses is JSON:
 // - undefined in an object is left out, so "none" in a reply is null;
 // - a function doesn't cross: input's validateInput becomes `validates`, then the window asks input.validate;
 // - identity doesn't cross: actions, pick items and buttons go as data and come back as indices, which
-//   RemoteHost turns into the caller's own.
+//   RemoteHost turns into the caller's own; a terminal, a chat's surface and a dashboard's page go as ids.
 // The other end is of this very build (the hello checks it), so what it sends is taken as typed; an index is
 // still checked against what it indexes before it's used.
 //
@@ -15,11 +15,16 @@
 // - call and tell: a request and an event, core to window; handle and hear: the window answers and hears them;
 // - callCore and tellCore: window to core; handleCore and hearCore: the core answers and hears them.
 
+import type { Comparison } from "../comparisons";
 import type { Disposable } from "../events";
 import type {
   ChooseOptions, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPickOptions, SettingScope, WindowFolder,
 } from "../host";
+import type { ChatPage, Place, PlanComment, WindowView } from "../ports";
 import type { Connection } from "../protocol/connection";
+import type { SessionCall } from "../session";
+import type { PaneHostMessage, PaneMessage } from "../shared/pane";
+import type { HostMessage } from "../shared/types";
 
 // How many versions of a pick list's items its indices may name (qp.selection, qp.active): the one shown and the
 // one before it, so a row clicked just as new items cross it still names the item clicked
@@ -33,6 +38,18 @@ export interface Inspected { global?: unknown; workspace?: unknown; workspaceFol
 export interface WireButton extends PickButton { index: number }
 
 export type LogLevel = "info" | "warn" | "error";
+
+// The address a chat's page loads one of this computer's files at, as the core gives it (PaneSurface.resourceUri):
+// RESOURCE and the file's path. The window turns it into its surface's own address before it posts (servePorts.ts)
+export const RESOURCE = "talpy-resource:";
+
+// What a dashboard's page is, as a window tells the core (its hello's pages, page.open)
+export interface WirePage { id: string; editorTab: boolean; visible: boolean; ready: boolean }
+
+// What a window's own UI says of Claude Code's panel (EditorPort's synchronous members), as it is now
+export interface WireEditor { claudeCodeInstalled: boolean; localPanelConfigDir: string; localPanelProfileKey: string }
+
+type RunOptions = { private?: boolean; chatOn?: string; chatOnCheckedAt?: number };
 
 // Requests the core makes of a window
 export interface ToWindow {
@@ -57,6 +74,17 @@ export interface ToWindow {
   // the answer: the key's value after, as settings.update's
   "host.settings.updateOther": { p: { section: string; key: string; value?: unknown }; r: { value?: unknown } };
   "host.state.update": { p: { key: string; value?: unknown }; r: void };
+  // The ports' (remotePorts.ts): a terminal found or started, as its handle's id (none found: null)
+  "terminals.find": { p: { ancestors: number[]; onWindowHost: boolean }; r: number | null };
+  "terminals.run": { p: { key: string; name: string; command: string; place: Place; opts?: RunOptions }; r: number };
+  // the window's own UI: each answers as EditorPort's member does (editFile's throw, an error reply)
+  "editor.openComparison": { p: { comparison: Comparison }; r: string };
+  "editor.showDoc": { p: { path: string; options?: { onWindowHost?: boolean } }; r: string };
+  "editor.editFile": { p: { path: string; options?: { onWindowHost?: boolean } }; r: void };
+  "editor.saveEdits": { p: { path: string }; r: void };
+  "editor.planComments": { p: { path: string }; r: PlanComment[] };
+  "editor.claudePanelAvailable": { p: Record<string, never>; r: boolean };
+  "editor.openPanelChat": { p: { prompt?: string }; r: void };
 }
 
 // Events the core sends a window
@@ -77,12 +105,30 @@ export interface WindowEvents {
   "qp.show": { id: number };
   "qp.hide": { id: number };
   "qp.dispose": { id: number };
+  // The ports'. A terminal's handle, by the id terminals.find or .run answered
+  "terminal.show": { handle: number };
+  "terminal.sendText": { handle: number; text: string; addNewLine: boolean };
+  "editor.clearPlanComments": { path: string };
+  // A chat's surface the core opened (id: the core's number for it), and what it does with it
+  "chats.open": { id: number; key: string; title: string; page: ChatPage };
+  // what waits for the place chats show in (id: the core's number for it): chats.ready once it's made
+  "chats.openLater": { id: number };
+  "surface.post": { id: number; message: PaneHostMessage };
+  "surface.reveal": { id: number };
+  "surface.dispose": { id: number };
+  "surface.title": { id: number; title: string };
+  // A dashboard's page, by the window's id for it
+  "page.post": { id: string; message: HostMessage };
+  "window.show": { view: WindowView };
+  "window.setUpUsageBars": Record<string, never>;
 }
 
 // Requests a window makes of the core
 export interface ToCore {
   // what the caller's validateInput says of value, for the input box of id (null: no problem)
   "input.validate": { p: { id: number; value: string }; r: string | null };
+  // one of the window's commands, run by its session in the core: answered once it's done
+  "session.run": { p: { call: SessionCall }; r: void };
 }
 
 // Events a window sends the core: what changed in it, each with the values as they were when it changed
@@ -103,6 +149,23 @@ export interface CoreEvents {
   "qp.button": { id: number; index: number };
   "qp.accept": { id: number };
   "qp.hidden": { id: number };
+  // The ports'. A terminal the window handed over closed (its handle's id)
+  "terminal.closed": { handle: number };
+  // Claude Code's panel may have come or gone, or its folder changed: the editor's members as they are now
+  "editor.changed": WireEditor;
+  // whether a chat waits for its place now (PaneSurfaces.openLater), when that changed; one waiting can go on
+  "chats.state": { openLater: boolean };
+  "chats.ready": { id: number };
+  // a chat's surface: shown or in front or not (each change, and once right after it opened), what its page said,
+  // closed by the user or the host
+  "surface.view": { id: number; visible: boolean; active: boolean };
+  "surface.receive": { id: number; message: PaneMessage };
+  "surface.closed": { id: number };
+  // a dashboard's page: opened (one open at the hello is in its pages), what it said, shown or hidden, closed
+  "page.open": WirePage;
+  "page.receive": { id: string; message: unknown };
+  "page.visible": { id: string; visible: boolean };
+  "page.close": { id: string };
 }
 
 type Answer<R> = R | Promise<R>;
@@ -115,8 +178,14 @@ export function callCore<M extends keyof ToCore>(conn: Connection, m: M, p: ToCo
   return conn.request<ToCore[M]["r"]>(m, p);
 }
 
+// The events a window keeps what it shows by: its status bar, badge and menus (window.show), a dashboard's page
+// (page.post) and a chat's tab (surface.post). One that can't be sent (over MAX_FRAME, or not JSON) closes the
+// connection, saying which, so the window reconnects or runs the core itself rather than go on showing what's no
+// longer so; any other is dropped, and logged (Connection.notify)
+export const KEPT_CURRENT: ReadonlySet<keyof WindowEvents> = new Set<keyof WindowEvents>(["window.show", "page.post", "surface.post"]);
+
 export function tell<M extends keyof WindowEvents>(conn: Connection, m: M, p: WindowEvents[M]): void {
-  conn.notify(m, p);
+  conn.notify(m, p, KEPT_CURRENT.has(m));
 }
 
 export function tellCore<M extends keyof CoreEvents>(conn: Connection, m: M, p: CoreEvents[M]): void {

@@ -45,7 +45,8 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 //   connection and coreHello) is held, and the first listener hears what was held, in order, a microtask after it
 //   subscribed; from then on one nobody listens to is dropped.
 // - A frame this end can't send (over MAX_FRAME, not JSON) isn't sent and the connection goes on: a request
-//   rejects, a reply becomes an error reply, an event is dropped (and logged); a hello, welcome or refusal closes.
+//   rejects, a reply becomes an error reply, an event is dropped (and logged). A hello, welcome or refusal closes
+//   it, and so does an event sent orClose (one the other end keeps what it shows by: it mustn't miss it).
 // - Bytes that aren't frames (frames.ts's reasons), the end of the input or an error of the stream close it; the
 //   reason goes to onClose, every pending request rejects with Error("closed: <reason>"), what's queued goes out
 //   and the output ends. After that nothing is sent or read.
@@ -125,11 +126,14 @@ export class Connection implements Disposable {
     });
   }
 
-  notify(method: string, params?: unknown): void {
+  // orClose: an event the other end keeps what it shows by (methods.ts KEPT_CURRENT), which it mustn't miss: one
+  // that can't be sent closes the connection ("<method> not sent: <why>") instead of being dropped
+  notify(method: string, params?: unknown, orClose = false): void {
     if (this.closed) return;
     const bytes = encode({ t: "ev", m: method, p: params });
-    if (typeof bytes === "string") this.log(`${method} not sent: ${bytes}`);
-    else this.write(bytes);
+    if (typeof bytes !== "string") this.write(bytes);
+    else if (orClose) this.close(`${method} not sent: ${bytes}`);
+    else this.log(`${method} not sent: ${bytes}`);
   }
 
   // Answers the other end's requests for method (one handler per method); disposed, method is unknown again

@@ -12,6 +12,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { attachCommandLine } from "../../core/src/agents/claudeCode/backend";
 import { controlOptions } from "../../core/src/agents/claudeCode/sshControl";
+import type { Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { TerminalHandle, TerminalPort } from "../../core/src/ports";
 import { settingsOf } from "../../core/src/settings";
@@ -98,6 +99,9 @@ export class Terminals implements vscode.Disposable, TerminalPort {
   dispose(): void {
     this.subscription.dispose();
   }
+
+  // A terminal closed, by you or as its shell ended (a window across the connection forgets its handle then)
+  readonly onDidClose: Event<TerminalHandle> = (listener) => vscode.window.onDidCloseTerminal((t) => listener(t));
 
   private isLocal(t: vscode.Terminal): boolean {
     return !vscode.env.remoteName || this.local.has(t);
