@@ -36,7 +36,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 | 5 The Python worker | done | fd83db76, 247b04bd | clean after 1 fix round | `worker.py` (JSON lines; stdio isolated; env per request; children reaped; no `__pycache__`) and `WorkerPool` (one worker per python/codeDir; FIFO; dedupe; timeout; fallback; replaced after 1800). CPU of a window's checks on made-up chats: 3.09% → 0.66% of a core. A worker holds about 21 MB (58 MB right after it compiles talpy_den). Core 200, VS Code 345, Python 1678 OK. |
 | 6 The protocol | done | 907d1fdb, 52719022 | clean after 1 fix round | JSON-line frames (40 MiB max), requests, replies and events both ways, and hello/welcome/refused with `subscribe: ["session"]`. `buildId` covers every file the core imports. The outbox is capped at 2×MAX_FRAME; an early hello is held for `coreHello`; names from the other end are cut in logs. Core 224, VS Code 345. |
 | 7 The host across the connection | done | 65b33fd4 | clean | `RemoteHost`, `SharedState`, `serveHost`, the typed catalogue in `methods.ts`, `OTHER_SETTINGS`, `state.keys()`. The 18-test host contract passes in-process and connected. Core 265, VS Code 345. |
-| 8 Ports and the session across the connection | not started | | | |
+| 8 Ports and the session across the connection | done | f798bf9f, 468fc7d5 | clean after 1 fix round | `remotePorts`, `servePorts(conn, ports, host)` (the window's host is a third argument), `RemoteSession`, `serveSession`. The ports contract and all session tests pass in both modes. Oversized state events close the connection. Picture addresses are rewritten only in `thumbs[].src`, so users' text is never touched. Core 304, VS Code 347. |
 | 9 The core service | not started | | | |
 | 10 systemd user units and install.sh | not started | | | |
 | 11 VS Code connects | not started | | | |
@@ -83,6 +83,10 @@ Decisions taken during execution (details in the ledger):
   - Task 9's `main.ts` installs a `process.on("unhandledRejection")` handler. It writes a journal line without the error's message, which can carry paths or chat text.
   - A service test: a window request that rejects with nothing awaiting it doesn't end the core.
   - Closing a session clears its pending timers, e.g. the account switch's reload.
+- P5: the picture rewrite touches only the fields the core fills (`thumbs[].src`), not "every string" as Task 8's text said, because users' text must never change.
+- Carried into Task 11:
+  - after a close for an oversized message (`<method> not sent: …`), the window stays in-process for good, since reconnecting would hit the same limit;
+  - `servePorts` takes the window's host, and `remotePorts` takes the hello's window part.
 
 **Release 1's LATER list:**
 - Done here:
