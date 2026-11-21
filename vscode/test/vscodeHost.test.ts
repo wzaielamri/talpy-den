@@ -478,9 +478,11 @@ test("state reads and writes the Memento it's given (the extension's globalState
   await host.state.update("talpyDen.sideQuestions.open", true);
   assert.equal(kept.get("talpyDen.sideQuestions.open"), true);
   assert.equal(host.state.get("talpyDen.sideQuestions.open", false), true);
+  assert.deepEqual(host.state.keys(), ["talpyDen.sideQuestions.pick", "talpyDen.sideQuestions.open"], "the Memento's keys");
   const none = make();
   await none.state.update("talpyDen.sideQuestions.open", true);
   assert.equal(none.state.get("talpyDen.sideQuestions.open", false), false);
+  assert.deepEqual(none.state.keys(), []);
 });
 
 test("log writes to the output channel", () => {

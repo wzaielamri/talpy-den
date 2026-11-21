@@ -375,8 +375,8 @@ test("the log has reasons and method names, never what the frames carry", async 
 const WINDOW: WindowHello = {
   sessionId: "window-1", remoteName: "ssh-remote", remoteAuthority: "ssh-remote+lab", web: false, focused: true, inUse: true,
   folders: [{ name: "den", path: "/home/u/den", remote: true, uri: "vscode-remote://ssh-remote+lab/home/u/den" }],
-  settings: { "talpyDen.python": "python3" },
-  inspect: { "talpyDen.python": { global: "python3" } },
+  settings: { python: "python3" },
+  inspect: { python: { global: "python3" } },
   other: { "editor.fontFamily": "monospace" },
   state: { "chatPanes.sideOpen": true },
   variables: { HOME: "/home/u", PATH: "/usr/bin" },

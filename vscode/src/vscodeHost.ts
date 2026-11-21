@@ -186,6 +186,7 @@ export class VsCodeHost implements HostServices {
     update: async (key: string, value: unknown): Promise<void> => {
       await this.kept?.update(key, value);
     },
+    keys: (): readonly string[] => (this.kept ? this.kept.keys() : []),
   };
 
   get environment(): HostServices["environment"] {

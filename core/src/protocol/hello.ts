@@ -16,9 +16,10 @@ import { PROTOCOL } from "./version";
 export interface WindowHello {
   sessionId: string; remoteName?: string; remoteAuthority?: string; web: boolean; focused: boolean; inUse: boolean;
   folders: WindowFolder[];
-  settings: Record<string, unknown>; // every talpyDen key the window declares: its value
+  // every talpyDen key the window declares, as settings.get takes it ("reopenIn"): its value, and where it's set
+  settings: Record<string, unknown>;
   inspect: Record<string, { global?: unknown; workspace?: unknown; workspaceFolder?: unknown }>;
-  other: Record<string, unknown>; // OTHER_SETTINGS' values (Task 7)
+  other: Record<string, unknown>; // OTHER_SETTINGS' values (host.ts), by full key ("editor.fontFamily")
   state: Record<string, unknown>; // what the window keeps (VS Code: globalState)
   variables: Record<string, string>; // helperEnv of its environment
   editor: { claudeCodeInstalled: boolean; localPanelConfigDir: string; localPanelProfileKey: string };

@@ -59,9 +59,9 @@ export class FakeQuickPick<T extends PickItem> implements QuickPick<T> {
     this.selectionChanged.fire(items);
   }
 
-  // Enter, on item when given (picked: the selection)
+  // Enter, on item when given: it's the selection, told first (as VS Code tells it, before the accept)
   accept(item?: T): void {
-    if (item) this.selectedItems = [item];
+    if (item) this.select([item]);
     this.accepted.fire(undefined);
   }
 }
@@ -91,7 +91,9 @@ export class FakeHost implements HostServices {
     message?: (text: string, actions: string[]) => string | number | undefined;
     pick?: (items: readonly PickItem[]) => PickItem | undefined;
     pickMany?: (items: readonly PickItem[]) => PickItem[] | undefined;
-    input?: (o: InputOptions) => string | undefined;
+    // (it may call o.validateInput with what's "typed", and await its answer: a window across the connection asks
+    // the core's)
+    input?: (o: InputOptions) => string | undefined | Promise<string | undefined>;
     choose?: (o: ChooseOptions) => string[] | undefined;
   } = {};
 
@@ -113,15 +115,19 @@ export class FakeHost implements HostServices {
   private isFocused = false;
   private isActive: boolean | undefined; // set: the window is in use whatever its focus (VS Code's `active`)
 
-  // Sets a talpyDen setting, as the user would, and tells the listeners
+  // Sets a talpyDen setting, as the user would, and tells the listeners (undefined: set nowhere again, as VS
+  // Code's update(key, undefined) leaves it: read, it's the fallback)
   set(key: string, value: unknown): void {
-    this.values.set(key, value);
+    if (value === undefined) this.values.delete(key);
+    else this.values.set(key, value);
     this.settingsChanged.fire([key]);
   }
 
-  // Sets another section's setting ("editor.fontFamily"), as the user would, and tells its watchers
+  // Sets another section's setting ("editor.fontFamily"), as the user would, and tells its watchers (undefined:
+  // set nowhere again)
   setOther(fullKey: string, value: unknown): void {
-    this.others.set(fullKey, value);
+    if (value === undefined) this.others.delete(fullKey);
+    else this.others.set(fullKey, value);
     for (const w of [...this.watchers]) {
       const touched = w.keys.filter((k) => k === fullKey);
       if (touched.length && this.watchers.has(w)) w.listener(touched);
@@ -260,7 +266,9 @@ export class FakeHost implements HostServices {
 
   readonly state = {
     get: <T>(key: string, fallback: T) => (this.kept.has(key) ? (this.kept.get(key) as T) : fallback),
-    update: async (key: string, value: unknown) => void this.kept.set(key, value),
+    // (undefined: the key is gone, as VS Code's Memento has it)
+    update: async (key: string, value: unknown) => void (value === undefined ? this.kept.delete(key) : this.kept.set(key, value)),
+    keys: (): readonly string[] => [...this.kept.keys()],
   };
 
   readonly log = {

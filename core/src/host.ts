@@ -19,7 +19,9 @@ export interface PickItem {
 export interface PickOptions { title?: string; placeHolder?: string; matchOnDescription?: boolean; matchOnDetail?: boolean; ignoreFocusOut?: boolean }
 export interface InputOptions {
   title?: string; prompt?: string; placeHolder?: string; value?: string; password?: boolean; ignoreFocusOut?: boolean;
-  validateInput?: (value: string) => string | undefined | null;
+  // The problem with what's typed so far (shown under it), or none; a host may take a promise of it (VS Code
+  // does), which is how a window across the connection asks the core's (serveHost)
+  validateInput?: (value: string) => string | undefined | null | Promise<string | undefined | null>;
 }
 // A button in a pick list's title bar; icon: a codicon id
 export interface PickButton { icon: string; tooltip: string }
@@ -70,6 +72,10 @@ export type SettingScope = "global" | "workspace" | "workspaceFolder";
 //   (settings.ts chatFont, CHAT_FONT_KEYS; chatPanes);
 // - dev.containers.dockerPath: read, the docker that lists Dev Containers (dashboard);
 // - claudeCode.environmentVariables: read and written, the account Claude Code's panel runs on (accountSwitch).
+// Those of other sections, as full keys: all a window across the connection tells the core of (its hello and
+// window.other carry these; core/test/hostConnection.test.ts checks every key core/src reads is here)
+export const OTHER_SETTINGS = ["editor.fontFamily", "terminal.integrated.fontFamily", "dev.containers.dockerPath", "claudeCode.environmentVariables"] as const;
+
 export interface HostSettings {
   get<T>(key: string, fallback: T): T;
   update(key: string, value: unknown, scope?: SettingScope): Promise<void>; // scope: global by default
@@ -125,8 +131,9 @@ export interface HostServices {
   workspaceFolders(): readonly WindowFolder[];
   readonly onDidChangeWorkspaceFolders: Event<void>;
   // Values kept for every window, over restarts, by key (VS Code: the extension's globalState); chatPanes keeps
-  // the side questions panel's pick and whether it's open. get: the value kept, else fallback
-  readonly state: { get<T>(key: string, fallback: T): T; update(key: string, value: unknown): Promise<void> };
+  // the side questions panel's pick and whether it's open. get: the value kept, else fallback; update with
+  // undefined: the key is gone (VS Code's Memento); keys: those kept (a window's hello carries them all)
+  readonly state: { get<T>(key: string, fallback: T): T; update(key: string, value: unknown): Promise<void>; keys(): readonly string[] };
   // remoteAuthority: the remote the window has open ("ssh-remote+lab", "dev-container+…"), as it is at
   // each read (dashboard: which host or container the window is on); sessionId: this window's own id, new
   // each time it starts (VS Code's env.sessionId; dashboard: the name its host watchers go by, watchName; the
