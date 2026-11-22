@@ -165,8 +165,8 @@ test("the app's UI words never name VS Code as where you are, nor what only VS C
     ["In tmux, it's typed in for you.", "where it runs in tmux", "The default account: listed first, and plain claude runs on it. Change it with Claude Accounts → Make Default."]);
 });
 
-// (Task 8 gives the app keys of its own: till then a key's is Plasma's; a Mac's Cmd is VS Code's alone)
-test("a key's text for the app is its app key, else Plasma's", () => {
+// (each key's app key is Plasma's, keys.test.ts; a Mac's Cmd is VS Code's alone)
+test("a key's text for the app is its app key, Plasma's", () => {
   assert.equal(keyText("sendNow", "app"), keyText("sendNow", "plasma"));
   assert.equal(keyText("sendNow", "app", true), "Ctrl+Enter");
   assert.equal(withKey("Send now", "sendNow", "app"), "Send now (Ctrl+Enter)");

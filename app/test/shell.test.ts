@@ -1,16 +1,18 @@
 // The app's shell (src/main/shell.ts ElectronShell) under the app's host (core/src/app/appHost.ts AppHost), on the
 // Electron stub: where the host's dialogs go is the host's decision; what the shell must say is which page has the
-// focus. A window of the app focused while its page isn't ready (one still loading) has no page: a toast then waits in
-// the dashboard, not brought up, and a modal dialog brings the dashboard up (appShell.ts).
+// focus, the dashboard's or a Talpy Chat window's. A window of the app focused while its page isn't ready (one still
+// loading) has no page: a toast then waits in the dashboard, not brought up, and a modal dialog brings the dashboard up
+// (appShell.ts).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppHost } from "../../core/src/app/appHost";
 import { Emitter } from "../../core/src/events";
 import type { AppHostMessage } from "../../core/src/shared/app";
-import type { AppPage, AppPages } from "../src/main/dashboard";
+import type { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
-import { ElectronShell } from "../src/main/shell";
+import { type ChatWindows, ElectronShell } from "../src/main/shell";
+import type { AppPage } from "../src/main/windows";
 
 // The dashboard as AppPages has it: focused or not, its page ready or not, and what was asked of it
 function dashboard() {
@@ -34,16 +36,37 @@ function dashboard() {
   return { pages: pages as unknown as AppPages, page, posts, state, focus };
 }
 
+// Talpy Chat's windows as AppChats has them: which one has the focus, and its page (ready or not)
+function chatWindows() {
+  const posts: AppHostMessage[] = [];
+  const page: AppPage = { post: (m) => void posts.push(m), onDidReceive: () => ({ dispose: () => undefined }), onDidClose: new Emitter<void>().event };
+  const focus = new Emitter<void>();
+  const state = { focused: false, ready: false };
+  const chats: ChatWindows = {
+    get focused() {
+      return state.focused;
+    },
+    get targets() {
+      return state.ready ? [page] : [];
+    },
+    focusedTarget: () => (state.focused && state.ready ? page : undefined),
+    focusedWindow: undefined,
+    onDidChangeFocus: focus.event,
+  };
+  return { chats, page, posts, state, focus };
+}
+
 function appHost() {
   const d = dashboard();
-  const shell = new ElectronShell(d.pages, () => [], new Log());
+  const c = chatWindows();
+  const shell = new ElectronShell(d.pages, c.chats, new Log());
   const unshown: string[] = [];
   const host = new AppHost(shell, {
     settings: {} as never, state: {} as never, variables: process.env,
     notifications: { show: async (n) => (unshown.push(n.body), "unshown"), dispose: () => undefined },
     lock: { locked: false, onDidChange: () => ({ dispose: () => undefined }) },
   });
-  return { ...d, shell, host, unshown };
+  return { ...d, chat: c, shell, host, unshown };
 }
 
 const dialogs = (posts: AppHostMessage[]) => posts.flatMap((m) => (m.type === "dialog" ? [m.dialog] : []));
@@ -73,5 +96,30 @@ test("no window of the app focused: no focused page, whatever is ready", () => {
   const { shell, state, host } = appHost();
   state.ready = true;
   assert.deepEqual([shell.focused, shell.focusedTarget()], [false, undefined]);
+  host.dispose();
+});
+
+test("a Talpy Chat window focused: its page is the focused one, where a toast shows; every page gets the app's messages", async () => {
+  const { shell, host, state, page, posts, chat, unshown } = appHost();
+  let changes = 0;
+  shell.onDidChangeFocus(() => void changes++);
+  state.ready = true;
+  chat.state.focused = true; // (its page still loading)
+  chat.focus.fire(undefined);
+  assert.deepEqual([shell.focused, shell.focusedTarget(), changes], [true, undefined, 1]);
+  chat.state.ready = true;
+  assert.equal(shell.focusedTarget(), chat.page);
+  void host.message("info", "fix-auth finished");
+  await turns();
+  assert.deepEqual(dialogs(chat.posts).map((d) => d.kind === "message" && d.text), ["fix-auth finished"]);
+  assert.deepEqual([dialogs(posts), state.shown, unshown], [[], 0, []], "not in the dashboard, nor on the desktop");
+  // the dashboard focused instead: its page
+  chat.state.focused = false;
+  chat.focus.fire(undefined);
+  state.focused = true;
+  assert.equal(shell.focusedTarget(), page);
+  // the app's own messages: to the dashboard's page and each chat window's
+  shell.post({ type: "appShow", what: "log" });
+  assert.deepEqual([posts.at(-1), chat.posts.at(-1)], [{ type: "appShow", what: "log" }, { type: "appShow", what: "log" }]);
   host.dispose();
 });

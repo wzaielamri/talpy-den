@@ -2060,7 +2060,7 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
   const named = new Set<string>();
   for (const k of KEYS) {
     assert.ok(KEY_GROUPS.includes(k.group), k.id);
-    assert.ok(k.what && (k.plasma || k.vscode), k.id);
+    assert.ok(k.what && (k.plasma || k.vscode || k.app), k.id);   // (the app's own two: keys.test.ts)
     for (const [command, key] of k.commands ?? []) {
       named.add(command);
       assert.ok(commands.has(command), `${command} is a command`);
@@ -2090,7 +2090,7 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
   assert.equal(withKey("Your other windows", "chats", "vscode"), "Your other windows");   // (none there: VS Code's own)
   assert.equal(withKey("Bookmark this reply", "bookmark", "vscode", true), "Bookmark this reply (Cmd+D)");
   // (each command of the tab goes to the page as the id its onKey takes)
-  const { CHAT_KEYS } = await import("../src/chatPane");
+  const { CHAT_KEYS } = await import("../../core/src/shared/pane");
   for (const [command, id] of [["toggleBookmark", "bookmark"], ["bookmarks", "bookmarks"], ["previousBookmark", "bookmarkUp"], ["nextBookmark", "bookmarkDown"]])
     assert.equal(CHAT_KEYS["talpyDen.chat." + command], id, command);
 });

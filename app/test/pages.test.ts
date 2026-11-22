@@ -85,6 +85,27 @@ test("the dashboard's page links VS Code's stylesheets and script, and has no in
   assert.match(html, /<title>Talpy Den<\/title>/);
 });
 
+// Talpy Chat's page is VS Code's too (vscode/src/chatPane.ts chatHtml()): its stylesheet, its body's class, its one
+// script, from talpy://ui/ with theme.css first; window.CLAUDE_CHAT, which VS Code sets in an inline script, comes from
+// the preload
+test("Talpy Chat's page links VS Code's stylesheet and script, and has no inline script", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "pages", "chat.html"), "utf8");
+  const pane = fs.readFileSync(path.join(__dirname, "..", "..", "..", "vscode", "src", "chatPane.ts"), "utf8");
+  const vscodeStyles = [...pane.matchAll(/rel="stylesheet" href="\$\{asset\("dist", "([^"]+)"\)\}"/g)].map((m) => m[1]);
+  assert.deepEqual(vscodeStyles, ["webview-style.css"]);
+  const styles = [...html.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(styles.map((l) => /href="([^"]+)"/.exec(l)?.[1]), ["talpy://ui/theme.css", ...vscodeStyles.map((s) => `talpy://ui/${s}`)]);
+  assert.ok(styles.every((l) => l.includes('rel="stylesheet"')));
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.deepEqual(scripts.map((m) => [m[1].trim(), m[2].trim()]), [['src="talpy://ui/chat.js"', ""]]);
+  assert.match(pane, /<body class="chat-page">/);
+  assert.match(html, /<body class="chat-page">/);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "no inline event handler");
+  assert.deepEqual([...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith("talpy://ui/")), []);
+  assert.match(pane, /<title>Talpy Chat<\/title>/);
+  assert.match(html, /<title>Talpy Chat<\/title>/);
+});
+
 // VS Code puts its default webview stylesheet into every webview it shows (src/vs/workbench/contrib/webview/browser/
 // pre/index.html, defaultStyles, in @layer vscode-default): its scrollbars, links, code, kbd, quotes and the body's
 // font. theme.css carries the same rules for a page VS Code doesn't show, and every variable they use, in both palettes

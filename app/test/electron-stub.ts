@@ -132,6 +132,7 @@ export class StubWebContents extends StubContents {
   url = "";
   sent: { channel: string; message: unknown }[] = [];
   reloads = 0;
+  pastes = 0;
   destroyed = false;
 
   send(channel: string, message: unknown): void {
@@ -147,6 +148,11 @@ export class StubWebContents extends StubContents {
     this.reloads++;
   }
 
+  // (a native paste into the page's focused field: Electron's paste editing command)
+  paste(): void {
+    this.pastes++;
+  }
+
   isDestroyed(): boolean {
     return this.destroyed;
   }
@@ -157,25 +163,55 @@ export class StubWebContents extends StubContents {
     this.ipc.emit(channel, event, ...args);
     return event.returnValue;
   }
+
+  // A key pressed in the page, as before-input-event has it before the page does (keyDown, unless type says), and
+  // whether a listener kept it from the page
+  key(key: string, mods: { control?: boolean; shift?: boolean; alt?: boolean; meta?: boolean; type?: "keyDown" | "keyUp" } = {}): boolean {
+    const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key;
+    const input = { type: mods.type ?? "keyDown", key, code, control: !!mods.control, shift: !!mods.shift, alt: !!mods.alt, meta: !!mods.meta, isAutoRepeat: false };
+    return this.prevented("before-input-event", {}, input);
+  }
 }
 
-// A window: what it was made with, its state as its methods change it (and the events they fire, as Electron's do)
+// A window: what it was made with, its state as its methods change it (and the events they fire, as Electron's do;
+// focus() as the window manager does it: the window that had the focus is told it lost it first)
 export class BrowserWindow extends EventEmitter {
   static made: BrowserWindow[] = [];
+  static focused: BrowserWindow | null = null;
   readonly webContents = new StubWebContents();
   shown = false;
   minimized = false;
   destroyed = false;
   background: string | undefined;
+  title: string;
 
-  constructor(readonly options: { width?: number; height?: number; x?: number; y?: number; backgroundColor?: string; [key: string]: unknown } = {}) {
+  constructor(readonly options: { width?: number; height?: number; x?: number; y?: number; backgroundColor?: string; title?: string; [key: string]: unknown } = {}) {
     super();
     this.background = options.backgroundColor;
+    this.title = options.title ?? "";
     BrowserWindow.made.push(this);
   }
 
   static getFocusedWindow(): BrowserWindow | null {
-    return null;
+    return BrowserWindow.focused;
+  }
+
+  setTitle(title: string): void {
+    this.title = title;
+  }
+
+  getTitle(): string {
+    return this.title;
+  }
+
+  isFocused(): boolean {
+    return BrowserWindow.focused === this;
+  }
+
+  // Its size or place changed (by you, or the window manager)
+  setBounds(bounds: { x?: number; y?: number; width?: number; height?: number }): void {
+    Object.assign(this.options, bounds);
+    this.emit("resize");
   }
 
   loadURL(url: string): Promise<void> {
@@ -194,6 +230,9 @@ export class BrowserWindow extends EventEmitter {
   }
 
   focus(): void {
+    const before = BrowserWindow.focused;
+    BrowserWindow.focused = this;
+    if (before && before !== this) before.emit("blur");
     this.emit("focus");
   }
 
@@ -225,7 +264,12 @@ export class BrowserWindow extends EventEmitter {
   }
 
   close(): void {
+    if (this.destroyed) return;
     this.emit("close", { preventDefault: () => undefined });
+    if (BrowserWindow.focused === this) {
+      BrowserWindow.focused = null;
+      this.emit("blur");
+    }
     this.destroyed = true;
     this.webContents.destroyed = true;
     this.emit("closed");

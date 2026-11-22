@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!--
+  Talpy Chat in the app: VS Code's chat page (vscode/src/chatPane.ts chatHtml()), its files from the app's talpy:
+  protocol (src/main/pages.ts, which sends the content security policy with every response: security.ts CSP).
+  theme.css stands in for what VS Code gives its webviews of a theme; the preload (src/preload/preload.ts) gives what
+  VS Code's HTML sets before the script (window.CLAUDE_CHAT, acquireVsCodeApi) and the theme's classes. No inline
+  script.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="talpy://ui/theme.css">
+<link rel="stylesheet" href="talpy://ui/webview-style.css">
+<title>Talpy Chat</title>
+</head>
+<body class="chat-page">
+<script src="talpy://ui/chat.js"></script>
+</body>
+</html>

@@ -1,12 +1,14 @@
 // What only Electron does for the app's host (core/src/app/appShell.ts AppShell; every decision is AppHost's): which of
 // its windows has the focus and their pages, the dashboard brought up, the file dialog, the clipboard, the browser
 // (only on what safeExternal passes) and the file manager, the log.
-// - focused: one of the app's windows has the focus (the dashboard's; Talpy Chat's windows join in Task 8);
+// - focused: one of the app's windows has the focus, the dashboard's or a Talpy Chat window (chats.ts AppChats);
 //   focusedTarget(): that window's page, undefined while it has none ready (one loading): AppHost then shows a toast in
 //   the dashboard, not brought up.
+// - The file dialog over the window with the focus (a chat's attach, in its window), else the dashboard's.
+// - post: the app's messages to every page, the dashboard's and each chat window's.
 // - view: the window's last view (the tray's from Task 9), for the command menu's context (Task 12).
 
-import { clipboard as systemClipboard, dialog, shell } from "electron";
+import { type BrowserWindow, clipboard as systemClipboard, dialog, shell } from "electron";
 import type { AppShell } from "../../../core/src/app/appShell";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import { safeExternal } from "../../../core/src/app/links";
@@ -14,11 +16,21 @@ import { type Disposable, Emitter, type Event } from "../../../core/src/events";
 import type { ChooseOptions } from "../../../core/src/host";
 import type { WindowView } from "../../../core/src/ports";
 import type { AppHostMessage, AppShown } from "../../../core/src/shared/app";
-import type { AppPage, AppPages } from "./dashboard";
+import type { AppPages } from "./dashboard";
 import type { Log, LogLevel } from "./log";
+import type { AppPage } from "./windows";
 
 // What the shell reads the window's view from (main.ts's window port; Task 9: the tray)
 export interface ViewSource { readonly view: WindowView | undefined; readonly onDidChangeView: Event<void> }
+
+// Talpy Chat's windows, as the shell sees them (chats.ts AppChats)
+export interface ChatWindows {
+  readonly targets: AppPage[]; // their pages, those ready
+  readonly focused: boolean; // one of them has the focus
+  focusedTarget(): AppPage | undefined; // its page, once it's ready
+  readonly focusedWindow: BrowserWindow | undefined;
+  readonly onDidChangeFocus: Event<void>;
+}
 
 export class ElectronShell implements AppShell, Disposable {
   private source: ViewSource | undefined;
@@ -26,19 +38,21 @@ export class ElectronShell implements AppShell, Disposable {
   private readonly viewChanged = new Emitter<void>();
   readonly onDidChangeView = this.viewChanged.event;
 
-  // chats: Talpy Chat windows' pages (Task 8)
-  constructor(private readonly pages: AppPages, private readonly chats: () => AppPage[], private readonly appLog: Log) {}
+  constructor(private readonly pages: AppPages, private readonly chats: ChatWindows, private readonly appLog: Log) {}
 
   get focused(): boolean {
-    return this.pages.focused;
+    return this.pages.focused || this.chats.focused;
   }
 
-  get onDidChangeFocus(): Event<void> {
-    return this.pages.onDidChangeFocus;
-  }
+  // (each change of which window has it: the dashboard's or a chat's)
+  readonly onDidChangeFocus: Event<void> = (listener) => {
+    const both = [this.pages.onDidChangeFocus(listener), this.chats.onDidChangeFocus(listener)];
+    return { dispose: () => both.forEach((d) => d.dispose()) };
+  };
 
   focusedTarget(): DialogTarget | undefined {
-    return this.pages.focused ? this.pages.target : undefined;
+    if (this.pages.focused) return this.pages.target;
+    return this.chats.focused ? this.chats.focusedTarget() : undefined;
   }
 
   async dashboardTarget(bringUp: boolean): Promise<DialogTarget> {
@@ -58,7 +72,7 @@ export class ElectronShell implements AppShell, Disposable {
     if (options.many) properties.push("multiSelections");
     const filters = options.filters ? Object.entries(options.filters).map(([name, extensions]) => ({ name, extensions })) : undefined;
     const shape = { title: options.title, buttonLabel: options.openLabel, defaultPath: options.defaultPath, properties, filters };
-    const parent = this.pages.window;
+    const parent = this.chats.focusedWindow ?? this.pages.window;
     const chosen = parent && !parent.isDestroyed() ? await dialog.showOpenDialog(parent, shape) : await dialog.showOpenDialog(shape);
     return chosen.canceled || !chosen.filePaths.length ? undefined : chosen.filePaths;
   }
@@ -95,7 +109,7 @@ export class ElectronShell implements AppShell, Disposable {
 
   post(m: AppHostMessage): void {
     this.pages.target?.post(m);
-    for (const page of this.chats()) page.post(m);
+    for (const page of this.chats.targets) page.post(m);
   }
 
   logLines(): string[] {

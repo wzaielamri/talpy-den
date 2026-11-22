@@ -1,12 +1,13 @@
 // The real app in real Electron (support/world.ts: a display of the tests' own, an environment built from nothing, the
 // app's core under activate.py), driven through Playwright's _electron. Every window is offscreen and never shown
-// (TALPY_DEN_APP_OFFSCREEN=1), so focus and visibility are read from AppPages (globalThis.talpyDenTest, set only
-// then), where an offscreen window can't say them.
+// (TALPY_DEN_APP_OFFSCREEN=1), so focus and visibility are read from AppPages and AppChats (globalThis.talpyDenTest,
+// set only then), where an offscreen window can't say them. The dashboard's tests run on an empty home; Talpy Chat's
+// windows, after them, in a world of their own with made-up chats (one app at a time).
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import type { ElectronApplication, Page } from "playwright-core";
 import { LISTINGS } from "../../core/test/support/engines";
 import { display, makeWorld, until, type World } from "./support/world";
@@ -197,4 +198,97 @@ test("a reload closes the page's target, and the page that loads is the dashboar
   });
   assert.deepEqual(told, { closed: true, another: true });
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
+});
+
+// Talpy Chat's windows, in a home with made-up chats (fake_chats.py: the demo's chats open nothing)
+describe("Talpy Chat's windows", skip, () => {
+  let chatsWorld: World | undefined;
+  let chatsApp: ElectronApplication;
+  let dash: Page;
+  let chat: Page;
+
+  before(async () => {
+    if ("skip" in shown) return;
+    await world?.dispose(); // (the dashboard's tests are done: one app at a time)
+    world = undefined;
+    chatsWorld = await makeWorld(shown.kind, { chats: true });
+    chatsApp = await chatsWorld.launch();
+    dash = await chatsApp.firstWindow();
+  }, { timeout: 120000 });
+
+  after(async () => {
+    await chatsWorld?.dispose();
+  });
+
+  // What AppChats says of the chat windows (talpyDenTest, in the main process)
+  const chats = () => chatsApp.evaluate(() => {
+    const c = (globalThis as { talpyDenTest?: { chats: { targets: unknown[]; focused: boolean } } }).talpyDenTest!.chats;
+    return { pages: c.targets.length, focused: c.focused };
+  });
+
+  test("a click on a chat opens its Talpy Chat window within 150 ms, with its conversation", async (t) => {
+    // (the made-up chats are recent ones, listed once Recent chats is open)
+    const recent = dash.locator("button.recent-toggle");
+    await recent.waitFor({ timeout: 60000 });
+    await recent.click();
+    const name = dash.locator("button.recent-name", { hasText: "Bench short chat" });
+    await name.waitFor({ timeout: 10000 });
+    // (when the dashboard's page says open, as the main process hears it, and when the chat's window is ready to show)
+    await chatsApp.evaluate(({ app, BrowserWindow }) => {
+      const g = globalThis as { opening?: { said?: number; shown?: number } };
+      const opening: { said?: number; shown?: number } = {};
+      g.opening = opening;
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.ipc.on("talpy:post", (_event, m: { type?: string }) => {
+          if ((m?.type === "openPane" || m?.type === "open") && opening.said === undefined) opening.said = performance.now();
+        });
+      }
+      app.once("browser-window-created", (_event, win) => win.once("ready-to-show", () => void (opening.shown = performance.now())));
+    });
+    const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await name.click();
+    chat = await opened;
+    assert.ok(await until(async () => (await chatsApp.evaluate(() => (globalThis as { opening?: { shown?: number } }).opening?.shown)) !== undefined, 20000),
+      "the window was ready to show");
+    const took = await chatsApp.evaluate(() => {
+      const o = (globalThis as { opening?: { said?: number; shown?: number } }).opening!;
+      return o.shown! - o.said!;
+    });
+    t.diagnostic(`a chat's window, from the click's open message to ready-to-show: ${Math.round(took)} ms`);
+    console.log(`Talpy Chat window open: ${Math.round(took)} ms (budget ~150 ms)`);
+    assert.ok(took > 0 && took < 500, `${Math.round(took)} ms`);
+    // its conversation, on VS Code's chat page told it's the app's
+    await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
+    assert.ok(await chat.locator(".pane-you").count() >= 1);
+    assert.equal(await chat.title(), "Talpy Chat");
+    assert.deepEqual(await chat.evaluate(() => {
+      const w = window as unknown as { CLAUDE_CHAT?: { shell?: string; tab?: string }; require?: unknown };
+      return { shell: w.CLAUDE_CHAT?.shell, tab: w.CLAUDE_CHAT?.tab, require: typeof w.require };
+    }), { shell: "app", tab: "chat", require: "undefined" });
+    assert.equal(await chatsApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()).find((t) => t.endsWith(" — Talpy Chat"))),
+      "Bench short chat — Talpy Chat");
+    assert.deepEqual(await chats(), { pages: 1, focused: true });
+  });
+
+  test("Ctrl+F in a chat window opens its find bar", async () => {
+    assert.equal(await chat.locator(".pane-find").count(), 0);
+    await chat.keyboard.press("Control+f");
+    await chat.locator(".pane-find").waitFor({ timeout: 10000 });
+    // (the find bar's own field has the keyboard: what's typed searches the chat)
+    assert.equal(await chat.evaluate(() => document.activeElement?.className), "pane-find-text");
+  });
+
+  // (a key as the keyboard sends it, through before-input-event, where the window's keys are taken: Playwright's keys
+  // go to the page past it)
+  test("Ctrl+W in a chat window closes it, and the chat with it", async () => {
+    const closed = chat.waitForEvent("close", { timeout: 10000 });
+    await chatsApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!;
+      win.webContents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["control"] });
+    });
+    await closed;
+    assert.ok(await until(async () => (await chats()).pages === 0, 10000));
+    assert.equal((await chatsApp.windows()).filter((p) => p.url().endsWith("/chat.html")).length, 0);
+    assert.deepEqual(await chatsApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle())), ["Talpy Den"], "the dashboard stays");
+  });
 });

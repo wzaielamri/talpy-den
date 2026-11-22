@@ -9,7 +9,7 @@
 import { DialogLayer } from "./components/DialogLayer";
 import { type ComponentChildren, Fragment, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle } from "../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../core/src/shared/pane";
 import { AgentTree } from "./components/AgentTree";
 import { AskBox } from "./components/AskBox";
 import { BookmarkList } from "./components/BookmarkList";
@@ -31,7 +31,7 @@ import { shell } from "./util/shell";
 import { words } from "./util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import { DARK, LIGHT, runs as ansiRuns } from "../vendor/ansi.mjs";
-import { escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
+import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
 
 declare global {
   interface Window {
@@ -48,6 +48,11 @@ const config = window.CLAUDE_CHAT;
 // (the keys of the shell showing the page: VS Code's, on a Mac Cmd for Ctrl; the app's)
 const MAC = /Mac/.test(navigator.platform);
 const keyed = (title: string, id: string) => withKey(title, id, shell, MAC);
+// In the app (no VS Code to bind them), the keys VS Code's commands give a chat tab (keys.mjs's commands: package.json
+// binds them while the tab has the focus) are the page's: [binding, the id of what its {type: "key"} message runs]
+const APP_BINDINGS: [string, string][] = shell === "app"
+  ? KEYS.flatMap((k) => k.commands ?? []).flatMap(([command, binding]) => (CHAT_KEYS[command] ? [[binding, CHAT_KEYS[command]]] : []))
+  : [];
 
 // Chat (your messages and Claude's replies), Steps (its tool calls too) and
 // Review; its screen is in its window (Open its window)
@@ -1115,14 +1120,17 @@ function ChatApp() {
     post({ type: "diffLayout", split: next });
   };
 
-  // A− / A+ and Ctrl+wheel: the text size, kept in talpyDen.chatTextScale
+  // A− / A+ and Ctrl+wheel: the text size, kept in talpyDen.chatTextScale (the app's keys too: Plasma's Ctrl+= / Ctrl+-,
+  // and Ctrl+0, as it was: step 0)
   const zoom = (step: number) => {
     const i = TEXT_SCALES.findIndex((v) => v >= scale - 0.001);
     const at = i < 0 ? TEXT_SCALES.length - 1 : i;
-    const next = TEXT_SCALES[Math.max(0, Math.min(TEXT_SCALES.length - 1, at + step))];
+    const next = step === 0 ? textScale(undefined) : TEXT_SCALES[Math.max(0, Math.min(TEXT_SCALES.length - 1, at + step))];   // (undefined: the default)
     setScale(next);
     post({ type: "textSize", scale: next });
   };
+  const zoomNow = useRef(zoom);
+  zoomNow.current = zoom;
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -2464,6 +2472,21 @@ function ChatApp() {
         e.stopPropagation();
         el.scrollTop += (e.key === "PageUp" ? -1 : 1) * Math.max(40, el.clientHeight - 40);
         return;
+      }
+      // In the app, the keys of VS Code's commands run here, each as its {type: "key"} does (the rest are the page's own,
+      // as in VS Code: done again they'd send twice), and Plasma's text size (Ctrl+= or Ctrl++, Ctrl+-, Ctrl+0)
+      if (shell === "app" && !e.isComposing) {
+        const bound = APP_BINDINGS.find(([binding]) => bindingMatches(binding, e, MAC));
+        if (bound) {
+          e.preventDefault();
+          keyNow.current(bound[1]);
+          return;
+        }
+        if (e.ctrlKey && !e.altKey && !e.metaKey && ["=", "+", "-", "0"].includes(e.key)) {
+          e.preventDefault();
+          zoomNow.current(e.key === "-" ? -1 : e.key === "0" ? 0 : 1);
+          return;
+        }
       }
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       // (Option+↑ / ↓ on a Mac, Alt+↑ / ↓'s bookmarks: the caret doesn't move too; VS Code's command still runs)

@@ -16,38 +16,6 @@ import type { PaneHostMessage, PaneMessage } from "../../core/src/shared/pane";
 import { CHAT_VIEW, CHAT_VIEW_CONTEXT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
 import type { VsCodeWindow } from "./vscodeWindow";
 
-// Talpy Chat's keys (keys.mjs): each a command (package.json binds its key while a chat tab has
-// the focus), and what it tells the tab in front to do
-export const CHAT_KEYS: Record<string, string> = {
-  "talpyDen.chat.sendNow": "sendNow",
-  "talpyDen.chat.sendWhenTurnEnds": "sendLater",
-  "talpyDen.chat.sendInBackground": "sendBackground",
-  "talpyDen.chat.clear": "clear",
-  "talpyDen.chat.stop": "stop",
-  "talpyDen.chat.reply1": "chip1",
-  "talpyDen.chat.reply2": "chip2",
-  "talpyDen.chat.reply3": "chip3",
-  "talpyDen.chat.reply4": "chip4",
-  "talpyDen.chat.allow": "allow",
-  "talpyDen.chat.alwaysAllow": "always",
-  "talpyDen.chat.deny": "deny",
-  "talpyDen.chat.previousPrompt": "promptUp",
-  "talpyDen.chat.nextPrompt": "promptDown",
-  "talpyDen.chat.showChat": "tabChat",
-  "talpyDen.chat.showSteps": "tabSteps",
-  "talpyDen.chat.showReview": "tabReview",
-  "talpyDen.chat.toggleTasks": "tasks",
-  "talpyDen.chat.copyLastReply": "copyLast",
-  "talpyDen.chat.find": "find",
-  "talpyDen.chat.foldAll": "fold",
-  "talpyDen.chat.toggleBookmark": "bookmark",
-  "talpyDen.chat.bookmarks": "bookmarks",
-  "talpyDen.chat.previousBookmark": "bookmarkUp",
-  "talpyDen.chat.nextBookmark": "bookmarkDown",
-  "talpyDen.chat.openWindow": "openWindow",
-  "talpyDen.chat.keys": "help",
-};
-
 // Where the core's chats show: an editor tab each, or the side bar's view
 export class ChatSurfaces implements PaneSurfaces {
   // ---------------------------------------------------------------- Talpy Chat in the side bar

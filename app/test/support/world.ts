@@ -11,7 +11,9 @@
 //   notification, a systemctl that knows no unit, each network tool (all of which append to network.log), and the
 //   container engines (podman, docker, nerdctl: core/test/support/engines.ts, which list nothing; engines.log);
 // - the app's core under core/test/support/activate.py (a stand-in for systemd's socket activation) on that runtime
-//   folder, the app's own bundle (dist/core/talpy-den-core.js).
+//   folder, the app's own bundle (dist/core/talpy-den-core.js);
+// - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
+//   work), which a click opens (the demo's chats open nothing).
 // The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()), then the
 // folder is removed.
 
@@ -25,6 +27,7 @@ import { engineStubs } from "../../../core/test/support/engines";
 export const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 export const ELECTRON: string = require("electron"); // (the npm module: the binary's path)
 const ACTIVATE = path.resolve(APP, "..", "core", "test", "support", "activate.py");
+const FAKE_CHATS = path.resolve(APP, "..", "tools", "bench", "fake_chats.py");
 const CORE = path.join(APP, "dist", "core", "talpy-den-core.js");
 const NETWORK_TOOLS = ["curl", "wget", "ssh", "scp", "sftp", "nc", "ncat", "telnet", "ftp", "rsync", "git", "ping", "dig", "host", "nslookup"];
 const OTHER_TOOLS = ["kdeconnect-cli", "code", "okular", "xdg-open", "konsole", "gnome-terminal", "notify-send", "gsettings", "qdbus", "kioclient5", "kioclient"];
@@ -82,7 +85,7 @@ export interface World {
   dispose(): Promise<void>;
 }
 
-export async function makeWorld(kind: "xvfb" | "headless"): Promise<World> {
+export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean } = {}): Promise<World> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -92,6 +95,13 @@ export async function makeWorld(kind: "xvfb" | "headless"): Promise<World> {
   const ranLog = path.join(root, "ran.log");
   const enginesLog = path.join(root, "engines.log");
   for (const dir of [home, bin, tmp]) fs.mkdirSync(dir, { recursive: true });
+  if (o.chats) {
+    const made = spawnSync("python3", ["-I", FAKE_CHATS, home], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
+    if (made.status !== 0) {
+      fs.rmSync(root, { recursive: true, force: true });
+      throw new Error(`fake_chats.py: ${made.stderr}`);
+    }
+  }
   fs.mkdirSync(runtime, { mode: 0o700 });
   fs.writeFileSync(networkLog, "");
   fs.writeFileSync(ranLog, "");

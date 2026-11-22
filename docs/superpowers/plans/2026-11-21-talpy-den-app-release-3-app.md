@@ -1524,6 +1524,13 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 7: closing the dashboard quits the app, until Task 9's tray: there's no tray yet.
 - Task 7: a chat clicked opens nowhere (the log says Talpy Chat windows come with the next step), until Task 8: there are no chat windows yet.
 - Task 7: no Open in Editor Tab (`editorTab` is always false): the dashboard is its own window.
+- Task 8: each chat opens in a window of its own ("<chat> — Talpy Chat", at the last chat window's size, 760×860 the first time, placed by the window manager), never an editor tab or the side bar's view, and never in another chat's place: the app has no editor area and no side bar.
+- Task 8: the keys VS Code's `talpyDen.chat.*` commands bind are the chat page's own, on their default keys, and can't be changed: the app has no keybinding service and no Keyboard Shortcuts editor.
+- Task 8: Ctrl+W closes the chat's window, and Ctrl+Tab / Ctrl+Shift+Tab bring up the next / previous chat window in the order they opened (Plasma's keys; VS Code's Ctrl+W closes the editor tab and Ctrl+Tab goes through its editors): the app's chats are windows, not tabs.
+- Task 8: Ctrl+= (or Ctrl++), Ctrl+- and Ctrl+0 change the chat's text size (Plasma's keys); in VS Code they zoom the whole window: the app has no window zoom (none of Electron's keys: the security rules).
+- Task 8: the ? list in a chat window shows the app's keys: Plasma's (so Ctrl+= / Ctrl+- / Ctrl+0 for the text size where VS Code says Ctrl+wheel, and Ctrl+Tab and Ctrl+W, which VS Code's list leaves out) and the app's own Ctrl+Shift+P and Ctrl+, (they act from Task 12): those are the keys the app has.
+- Task 8: a chat window counts as not visible while the screen is locked (its beat and blinking dot hold still; unlocked, it's as a tab shown again, with what happened meanwhile), where VS Code's tab counts as visible: the performance rule (nothing drawn while the screen is locked).
+- Task 8: closing the dashboard leaves the chat windows open; the app quits with its last window, until Task 9's tray: there's no tray yet.
 
 ## Release 3b: what only Plasma has, and the chat area (outline)
 

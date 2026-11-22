@@ -1,8 +1,8 @@
-// Talpy Den's app: Electron's main process. Here only what Electron does: its windows (the dashboard's, dashboard.ts),
-// the talpy: protocol (pages.ts), the lockdown (security.ts) and what the app's host asks of the shell (shell.ts);
-// every decision is the core's (core/src: the app's host, its settings and state files, the desktop's terminals,
-// hand-offs and notifications), and the session is the core's process's when its socket is there, else run here
-// (session.ts).
+// Talpy Den's app: Electron's main process. Here only what Electron does: its windows (the dashboard's, dashboard.ts;
+// a Talpy Chat window for each chat, chats.ts), the talpy: protocol (pages.ts), the lockdown (security.ts) and what the
+// app's host asks of the shell (shell.ts); every decision is the core's (core/src: the app's host, its settings and state
+// files, the desktop's terminals, hand-offs and notifications), and the session is the core's process's when its socket
+// is there, else run here (session.ts).
 //
 // In this order:
 // 1. No menu (no menu bar, and none of Electron's keys: reload, devtools, zoom), the sandbox for every page, and talpy:
@@ -13,7 +13,8 @@
 // 4. Once ready: the session's protocol and lockdown; the settings, the state, the screen's lock, the desktop's
 //    notifications, the shell and the host; the ports; the session; the dashboard shown.
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started and nothing
-// checks for updates (the rpm updates through the system). Until the tray (Task 9), closing the dashboard quits.
+// checks for updates (the rpm updates through the system). Until the tray (Task 9), closing the app's last window (the
+// dashboard's, or a chat's) quits.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, cancelled }.
 
@@ -26,23 +27,22 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { picturesDir } from "../../../core/src/chatPanes";
-import { type Disposable, Emitter, type Event } from "../../../core/src/events";
+import { type Disposable, Emitter } from "../../../core/src/events";
 import { DesktopEditor } from "../../../core/src/platform/linux/handoff";
 import { LockWatch } from "../../../core/src/platform/linux/lock";
 import { DesktopNotifications } from "../../../core/src/platform/linux/notifications";
 import { DesktopTerminals } from "../../../core/src/platform/linux/terminals";
-import type { ChatPage, PaneSurface, PaneSurfaces, WindowPort, WindowView } from "../../../core/src/ports";
+import type { WindowPort, WindowView } from "../../../core/src/ports";
 import { cacheDir, settingsOf, type Settings } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
+import { AppChats } from "./chats";
 import { AppPages } from "./dashboard";
 import { Log, type LogLevel } from "./log";
-import { registerScheme, SCHEME, servePages } from "./pages";
+import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
 import { OFFSCREEN, useTheme } from "./windows";
-
-const NEVER: Event<never> = () => ({ dispose: () => undefined });
 
 // The window outside its pages (core/src/ports.ts WindowPort): its last view (the shell's, and Task 9's tray's), and
 // Set Up Usage Bars with the snippet the app carries (dist/core/statusline-snippet.sh)
@@ -65,29 +65,6 @@ class AppWindow implements WindowPort, Disposable {
   dispose(): void {
     this.changed.dispose();
   }
-}
-
-// Talpy Chat's windows come with Task 8: until then a chat opens nowhere (its surface closed at once), as the log says
-function noChats(log: (m: string) => void): PaneSurfaces {
-  return {
-    openLater: () => false,
-    opensLater: false,
-    place: { sideBar: false, sideShown: true, sideMade: false },
-    onDidChangePlace: NEVER,
-    open(_key: string, title: string, _page: ChatPage): PaneSurface {
-      log("Talpy Chat windows come with the next step");
-      const closed = new Emitter<void>();
-      setImmediate(() => {
-        closed.fire(undefined);
-        closed.dispose();
-      });
-      return {
-        post: () => undefined, reveal: () => undefined, visible: false, active: false, title,
-        resourceUri: (file: string) => `${SCHEME}://pictures/${encodeURIComponent(file)}`,
-        onDidReceive: NEVER, onDidChangeView: NEVER, onDidDispose: closed.event, dispose: () => undefined,
-      };
-    },
-  };
 }
 
 // ---------------------------------------------------------------- 1. before anything
@@ -139,7 +116,8 @@ if (!app.requestSingleInstanceLock()) {
     const notifications = new DesktopNotifications(env, say("info"));
     let host: AppHost | undefined;
     pages = new AppPages(stateFile, (m, from) => host?.receive(m, from), say("warn"));
-    const shellPort = new ElectronShell(pages, () => [], log);
+    const chats = new AppChats(stateFile, (m, from) => host?.receive(m, from), lock, say("warn"));
+    const shellPort = new ElectronShell(pages, chats, log);
     host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env });
     const settings = settingsOf(host);
     const backend = new Backend(codeDir, () => settings.python(), env);
@@ -147,12 +125,11 @@ if (!app.requestSingleInstanceLock()) {
     const editor = new DesktopEditor(host, backend);
     const window = new AppWindow(host, settings, path.join(codeDir, "..", "statusline-snippet.sh"));
     shellPort.followView(window);
-    const chats = noChats(say("info"));
     const session = startAppSession({ env, host, ports: { terminals, editor, chats, pages, window }, codeDir, lock, log: say("info") });
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray: undefined, pages, chats, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [session, pages, shellPort, window, host, terminals, notifications, lock, settingsFile];
+    const made: Disposable[] = [session, pages, chats, shellPort, window, host, terminals, notifications, lock, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {

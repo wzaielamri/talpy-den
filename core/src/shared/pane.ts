@@ -490,6 +490,38 @@ export type PaneMessage =
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
   | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the chat's)
 
+// Talpy Chat's keys (keys.mjs): each a command (VS Code: package.json binds its key while a chat tab has the focus; the
+// app: the page takes the key itself), and what it tells the tab in front to do (its onKey's id: {type: "key"})
+export const CHAT_KEYS: Record<string, string> = {
+  "talpyDen.chat.sendNow": "sendNow",
+  "talpyDen.chat.sendWhenTurnEnds": "sendLater",
+  "talpyDen.chat.sendInBackground": "sendBackground",
+  "talpyDen.chat.clear": "clear",
+  "talpyDen.chat.stop": "stop",
+  "talpyDen.chat.reply1": "chip1",
+  "talpyDen.chat.reply2": "chip2",
+  "talpyDen.chat.reply3": "chip3",
+  "talpyDen.chat.reply4": "chip4",
+  "talpyDen.chat.allow": "allow",
+  "talpyDen.chat.alwaysAllow": "always",
+  "talpyDen.chat.deny": "deny",
+  "talpyDen.chat.previousPrompt": "promptUp",
+  "talpyDen.chat.nextPrompt": "promptDown",
+  "talpyDen.chat.showChat": "tabChat",
+  "talpyDen.chat.showSteps": "tabSteps",
+  "talpyDen.chat.showReview": "tabReview",
+  "talpyDen.chat.toggleTasks": "tasks",
+  "talpyDen.chat.copyLastReply": "copyLast",
+  "talpyDen.chat.find": "find",
+  "talpyDen.chat.foldAll": "fold",
+  "talpyDen.chat.toggleBookmark": "bookmark",
+  "talpyDen.chat.bookmarks": "bookmarks",
+  "talpyDen.chat.previousBookmark": "bookmarkUp",
+  "talpyDen.chat.nextBookmark": "bookmarkDown",
+  "talpyDen.chat.openWindow": "openWindow",
+  "talpyDen.chat.keys": "help",
+};
+
 // What the reply box offers as you type (pane.py --complete): / at the start
 // Claude's commands, yours and the project's, and skills; @ the project's
 // files; ↑ / ↓ your past prompts in its folder (newest first)
