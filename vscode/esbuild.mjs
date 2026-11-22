@@ -1,7 +1,8 @@
 // Builds the extension (Node, for VS Code's local extension host) and the
 // webview (browser). --production minifies and leaves out source maps;
 // --webview builds only the webview's bundles (the app's build takes them:
-// app/esbuild.mjs); --tests bundles test/*.test.ts into out/test for `node --test`; --harness
+// app/esbuild.mjs, into a folder of its own with --outdir <absolute path>, so
+// dist/ stays VS Code's); --tests bundles test/*.test.ts into out/test for `node --test`; --harness
 // bundles the dev pages' scripts (dev/*.tsx) into dev/out, to look at the
 // webview with demo data in a browser.
 //
@@ -32,6 +33,12 @@ if (tests) rmSync("out/test", { recursive: true, force: true });
 const harness = process.argv.includes("--harness");
 const onlyVendor = process.argv.includes("--vendor");
 const onlyWebview = process.argv.includes("--webview");
+const outdirAt = process.argv.indexOf("--outdir");
+const webviewOut = onlyWebview && outdirAt >= 0 ? process.argv[outdirAt + 1] : "dist";
+if (!webviewOut || (webviewOut !== "dist" && !path.isAbsolute(webviewOut))) {
+  console.error("vscode/esbuild.mjs: --outdir takes an absolute path");
+  process.exit(1);
+}
 
 // [folder in the repository, folder in vendor/, which of its files]
 const VENDOR = [
@@ -82,7 +89,7 @@ const common = {
 const webview = {
   ...common,
   entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", doc: "webview/doc.tsx", "webview-style": "webview/styles.css" },
-  outdir: "dist",
+  outdir: webviewOut,
   platform: "browser",
   format: "iife",
   target: "chrome114",

@@ -66,18 +66,33 @@ test("webPreferences keep context isolation and the sandbox on and Node off", ()
   }
 });
 
+// A link clicked on a page goes to the browser, as VS Code's webview hands a clicked link to its opener: the page itself
+// never navigates. Only what safeExternal passes goes (http:, https:; VS Code also opens mailto: and vscode: links,
+// which the app's rule doesn't). A middle click opens nothing, as VS Code's webview prevents it
 test("navigation away and new windows are refused, an http link goes to the browser", () => {
   const contents = new StubContents();
   const opened: string[] = [];
   hardenContents(contents as never, (url) => void opened.push(url));
-  for (const event of ["will-navigate", "will-frame-navigate", "will-redirect"]) {
-    assert.equal(contents.prevented(event, "https://example.com/"), true, event);
+  // a link the page follows: refused, and the browser gets it once. Electron says will-frame-navigate first, for every
+  // frame; for the main frame, will-navigate after it, unless will-frame-navigate was prevented: that's where it's
+  // refused. A frame's (none loads: frame-src 'none') is refused at once
+  assert.equal(contents.prevented("will-frame-navigate", { url: "https://example.com/plan", isMainFrame: true }), false);
+  assert.equal(contents.prevented("will-navigate", { url: "https://example.com/plan" }, "https://example.com/plan"), true);
+  assert.equal(contents.prevented("will-frame-navigate", { url: "https://example.com/frame", isMainFrame: false }), true);
+  assert.deepEqual(opened.splice(0), ["https://example.com/plan"]);
+  for (const url of ["mailto:me@example.com", "file:///etc/passwd", "vscode://file/x", "talpy://ui/dashboard.html", "javascript:void 0"]) {
+    assert.equal(contents.prevented("will-navigate", { url }, url), true, url);
   }
+  assert.deepEqual(opened.splice(0), [], "only http and https go to the browser");
+  assert.equal(contents.prevented("will-redirect", { url: "https://example.com/" }, "https://example.com/"), true);
   assert.equal(contents.prevented("will-attach-webview", {}, {}), true, "no <webview>");
-  const open = (url: string) => contents.windowOpen!({ url }).action;
+  // a window a link opens (target=_blank, a script's window.open): none opens; the browser gets what safeExternal passes
+  const open = (url: string, disposition = "foreground-tab") => contents.windowOpen!({ url, disposition }).action;
   assert.deepEqual(["https://example.com/a?b=c", "http://localhost:8080/", "file:///etc/passwd", "javascript:alert(1)", "talpy://ui/dashboard.html",
-    "https:/no-host", "  https://example.com/"].map(open), Array(7).fill("deny"), "no window opens");
-  assert.deepEqual(opened, ["https://example.com/a?b=c", "http://localhost:8080/"], "only what safeExternal passes goes to the browser");
+    "https:/no-host", "  https://example.com/"].map((url) => open(url)), Array(7).fill("deny"), "no window opens");
+  assert.deepEqual(opened.splice(0), ["https://example.com/a?b=c", "http://localhost:8080/"], "only what safeExternal passes goes to the browser");
+  assert.equal(open("https://example.com/middle", "background-tab"), "deny");
+  assert.deepEqual(opened, [], "a middle click opens nothing");
 });
 
 test("every permission is denied and other schemes are cancelled", () => {

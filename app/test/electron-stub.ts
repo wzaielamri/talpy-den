@@ -60,15 +60,16 @@ export class StubSession {
 
 // A page's web contents: its events (navigation, a webview attached) and its window-open handler
 export class StubContents extends EventEmitter {
-  windowOpen: ((details: { url: string }) => { action: "allow" | "deny" }) | undefined;
+  windowOpen: ((details: { url: string; disposition?: string }) => { action: "allow" | "deny" }) | undefined;
   setWindowOpenHandler(handler: StubContents["windowOpen"]): void {
     this.windowOpen = handler;
   }
 
-  // An event of Electron's on it, as a page would cause it: whether a listener prevented it
-  prevented(event: string, ...args: unknown[]): boolean {
+  // An event of Electron's on it, as a page would cause it (details: what Electron puts on the event object itself,
+  // a navigation's url), and what comes after the event: whether a listener prevented it
+  prevented(event: string, details: object = {}, ...args: unknown[]): boolean {
     let prevented = false;
-    this.emit(event, { preventDefault: () => void (prevented = true) }, ...args);
+    this.emit(event, { ...details, preventDefault: () => void (prevented = true) }, ...args);
     return prevented;
   }
 }
@@ -124,12 +125,116 @@ export const dialog = {
 
 export const ipcMain = new EventEmitter();
 
+// A window's web contents (BrowserWindow.webContents): its IPC (what its page's preload sends: fromPage), what it was
+// sent, its reloads, and whether it's gone
+export class StubWebContents extends StubContents {
+  readonly ipc = new EventEmitter();
+  url = "";
+  sent: { channel: string; message: unknown }[] = [];
+  reloads = 0;
+  destroyed = false;
+
+  send(channel: string, message: unknown): void {
+    this.sent.push({ channel, message });
+  }
+
+  // What was sent on channel, in order
+  of(channel: string): unknown[] {
+    return this.sent.filter((s) => s.channel === channel).map((s) => s.message);
+  }
+
+  reload(): void {
+    this.reloads++;
+  }
+
+  isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  // A message from the page loaded in it (its main frame, at url), as its preload sends it; a synchronous one's answer
+  fromPage(channel: string, ...args: unknown[]): unknown {
+    const event: { senderFrame: { url: string; parent: null }; returnValue?: unknown } = { senderFrame: { url: this.url, parent: null } };
+    this.ipc.emit(channel, event, ...args);
+    return event.returnValue;
+  }
+}
+
+// A window: what it was made with, its state as its methods change it (and the events they fire, as Electron's do)
 export class BrowserWindow extends EventEmitter {
+  static made: BrowserWindow[] = [];
+  readonly webContents = new StubWebContents();
+  shown = false;
+  minimized = false;
+  destroyed = false;
+  background: string | undefined;
+
+  constructor(readonly options: { width?: number; height?: number; x?: number; y?: number; backgroundColor?: string; [key: string]: unknown } = {}) {
+    super();
+    this.background = options.backgroundColor;
+    BrowserWindow.made.push(this);
+  }
+
   static getFocusedWindow(): BrowserWindow | null {
     return null;
+  }
+
+  loadURL(url: string): Promise<void> {
+    this.webContents.url = url;
+    return Promise.resolve();
+  }
+
+  show(): void {
+    this.shown = true;
+    this.emit("show");
+  }
+
+  hide(): void {
+    this.shown = false;
+    this.emit("hide");
+  }
+
+  focus(): void {
+    this.emit("focus");
+  }
+
+  minimize(): void {
+    this.minimized = true;
+    this.emit("minimize");
+  }
+
+  restore(): void {
+    this.minimized = false;
+    this.emit("restore");
+  }
+
+  isMinimized(): boolean {
+    return this.minimized;
+  }
+
+  isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  setBackgroundColor(color: string): void {
+    this.background = color;
+  }
+
+  getNormalBounds(): { x: number; y: number; width: number; height: number } {
+    const { x = 0, y = 0, width = 800, height = 600 } = this.options;
+    return { x, y, width, height };
+  }
+
+  close(): void {
+    this.emit("close", { preventDefault: () => undefined });
+    this.destroyed = true;
+    this.webContents.destroyed = true;
+    this.emit("closed");
   }
 }
 
 export const screen = {
-  getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
+  displays: [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
+  getAllDisplays(): { workArea: { x: number; y: number; width: number; height: number } }[] {
+    return this.displays;
+  },
 };

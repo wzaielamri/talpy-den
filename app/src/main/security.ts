@@ -5,9 +5,11 @@
 //   nothing else at all: no connection (connect-src 'none'), no frame, worker, object or form.
 // - Every window has context isolation, the sandbox and web security on, Node off (in its workers and frames too), no
 //   <webview>, no spellchecker, nothing navigated to by a drop, and devtools only out of the package (webPreferences).
-// - Every web contents refuses to navigate, be redirected, attach a <webview> or open a window; a link a page opens
-//   in a new window goes to the browser when it's one safeExternal passes (http:, https:), else nowhere
-//   (hardenContents).
+// - Every web contents refuses to navigate, be redirected, attach a <webview> or open a window. A link clicked on a
+//   page goes to the browser instead, as VS Code's webview hands a clicked link to its opener: one the page follows
+//   (will-navigate) or opens in a new window, when it's one safeExternal passes (http:, https:; VS Code also opens
+//   mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click opens nothing, as VS Code's webview
+//   prevents it (hardenContents).
 // - The session denies every permission a page asks for or checks (camera, microphone, notifications, the clipboard,
 //   the screen, devices…), has no spellchecker (so its dictionaries are never fetched), and cancels every request
 //   whose scheme isn't talpy:, data: or devtools: (a page's, or the main process's own), counting them
@@ -66,16 +68,23 @@ export function hardenSession(session: Session): void {
   });
 }
 
-// openExternal: what a page opens in a new window, when safeExternal passes it (the browser's)
+// openExternal: a link the page follows or opens in a new window, when safeExternal passes it (the browser's)
 export function hardenContents(contents: WebContents, openExternal: (url: string) => void): void {
   const refuse = (event: { preventDefault(): void }) => event.preventDefault();
-  contents.on("will-navigate", refuse);
-  contents.on("will-frame-navigate", refuse);
+  // (the main frame's comes again as will-navigate, where it goes to the browser: prevented here, it wouldn't)
+  contents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame) event.preventDefault();
+  });
+  contents.on("will-navigate", (event) => {
+    event.preventDefault();
+    const safe = safeExternal(event.url);
+    if (safe !== null) openExternal(safe);
+  });
   contents.on("will-redirect", refuse);
   contents.on("will-attach-webview", refuse);
-  contents.setWindowOpenHandler(({ url }) => {
+  contents.setWindowOpenHandler(({ url, disposition }) => {
     const safe = safeExternal(url);
-    if (safe !== null) openExternal(safe);
+    if (safe !== null && disposition !== "background-tab") openExternal(safe);
     return { action: "deny" };
   });
 }

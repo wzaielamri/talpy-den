@@ -38,7 +38,7 @@ import { registerScheme, SCHEME, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
-import { OFFSCREEN } from "./windows";
+import { OFFSCREEN, useTheme } from "./windows";
 
 const NEVER: Event<never> = () => ({ dispose: () => undefined });
 
@@ -129,13 +129,14 @@ if (!app.requestSingleInstanceLock()) {
     const defaultSession = sessions.defaultSession;
     hardenSession(defaultSession);
     servePages(defaultSession, path.join(__dirname, "ui"), () => picturesDir(env));
+    useTheme(path.join(__dirname, "ui", "theme.css")); // (the windows' backgrounds, as their pages have them)
     const codeDir = app.isPackaged ? path.join(process.resourcesPath, "core", "code") : path.join(__dirname, "core", "code");
     const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
     const stateFile = new StateFile(statePath(env), say("warn"));
     const lock = new LockWatch(say("info"));
     const notifications = new DesktopNotifications(env, say("info"));
     let host: AppHost | undefined;
-    pages = new AppPages(stateFile, (m, from) => host?.receive(m, from));
+    pages = new AppPages(stateFile, (m, from) => host?.receive(m, from), say("warn"));
     const shellPort = new ElectronShell(pages, () => [], log);
     host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env });
     const settings = settingsOf(host);

@@ -3,11 +3,17 @@
 // dashboard's window.TALPY_DEN, a chat's window.CLAUDE_CHAT), the state the page set last (VS Code's getState across a
 // reload) and the theme; the theme again whenever the system's changes (nativeTheme). The window keeps its own title
 // (not the page's). Every message from a page is taken only from the main frame of one of the app's pages
-// (fromPage); one that isn't is dropped (a synchronous one answered null).
+// (fromPage); one that isn't is dropped (a synchronous one answered null). Its background is its page's, as theme.css
+// has it for the system's theme (useTheme), from before the page paints and on each change of the theme.
+//
+// For a window's owner (AppPages; Talpy Chat's windows): a page's document begins as its preload asks for its config
+// (talpy:config). A navigation that starts (did-start-navigation) isn't one: a link the page follows comes first as
+// that, then will-navigate cancels it (security.ts hands it to the browser) and the document stays.
 //
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): every window is offscreen and never shown (its owner, AppPages,
 // says whether it would be), so nothing shows on the tests' display.
 
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { BrowserWindow, type IpcMainEvent, nativeTheme, type WebContents } from "electron";
 import { SCHEME } from "./pages";
@@ -40,8 +46,10 @@ export function onPage(contents: WebContents, channel: string, listener: (event:
 }
 
 export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown; state: unknown }): BrowserWindow {
+  const shade = background(o.page, nativeTheme.shouldUseDarkColors);
   const win = new BrowserWindow({
     ...o.bounds,
+    ...(shade ? { backgroundColor: shade } : {}),
     title: o.title,
     show: false,
     minWidth: 280,
@@ -60,10 +68,40 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
   });
   win.on("page-title-updated", (event) => event.preventDefault());
   const theme = () => {
+    const now = background(o.page, nativeTheme.shouldUseDarkColors);
+    if (now && !win.isDestroyed()) win.setBackgroundColor(now);
     if (!contents.isDestroyed()) contents.send("talpy:theme", nativeTheme.shouldUseDarkColors);
   };
   nativeTheme.on("updated", theme);
   win.once("closed", () => nativeTheme.off("updated", theme));
   void win.loadURL(`${PAGES}${o.page}.html`).catch(() => undefined); // (a load that fails: did-fail-load; the window stays)
   return win;
+}
+
+// The background VS Code paints behind each page, by theme (theme.css: the side bar's behind the dashboard, an editor
+// tab's behind Talpy Chat's page), read once from the ui folder's theme.css (useTheme)
+type Backgrounds = Record<"dark" | "light", { sideBar?: string; editor?: string }>;
+let backgrounds: Backgrounds | undefined;
+
+export function themeBackgrounds(css: string): Backgrounds {
+  const of = (theme: "dark" | "light") => {
+    const block = new RegExp(`html\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    const value = (name: string) => new RegExp(`--vscode-${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
+    return { sideBar: value("sideBar-background"), editor: value("editor-background") };
+  };
+  return { dark: of("dark"), light: of("light") };
+}
+
+// The pages' theme.css (main.ts: the ui folder's), whose backgrounds the windows take
+export function useTheme(file: string): void {
+  try {
+    backgrounds = themeBackgrounds(fs.readFileSync(file, "utf8"));
+  } catch {
+    backgrounds = undefined; // (none: Electron's own background)
+  }
+}
+
+function background(page: PageName, dark: boolean): string | undefined {
+  const theme = backgrounds?.[dark ? "dark" : "light"];
+  return page === "chat" ? theme?.editor : theme?.sideBar;
 }

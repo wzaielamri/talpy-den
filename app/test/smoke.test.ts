@@ -133,6 +133,53 @@ test("the theme follows the system", skip, async () => {
   // VS Code's Dark Modern, from theme.css: the side bar's background behind the page, its foreground on it
   assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).color]),
     ["rgb(24, 24, 24)", "rgb(204, 204, 204)"]);
+  // and VS Code's default webview stylesheet with Dark Modern's colours: the scrollbars, a link, inline code
+  assert.deepEqual(await page.evaluate(() => {
+    const link = document.createElement("a");
+    link.href = "#";
+    const code = document.createElement("code");
+    document.body.append(link, code);
+    const shown = [getComputedStyle(document.documentElement).scrollbarColor, getComputedStyle(link).color, getComputedStyle(code).color];
+    link.remove();
+    code.remove();
+    return shown;
+  }), ["rgba(121, 121, 121, 0.4) rgb(31, 31, 31)", "rgb(77, 170, 252)", "rgb(208, 208, 208)"]);
+});
+
+// A link on the page (a plan's text, webview/util/markdown.tsx) goes to the browser, as VS Code's webview hands a
+// clicked link to its opener; the page doesn't navigate, and stays the dashboard's: its target, what's posted to it
+test("a link clicked on the page goes to the browser, and the page stays", skip, async () => {
+  type Test = { talpyDenTest: { pages: { target: unknown; pages: unknown[]; hide(): void; show(): Promise<void> } }; kept?: unknown };
+  await app.evaluate(() => {
+    const g = globalThis as unknown as Test;
+    g.kept = g.talpyDenTest.pages.target;
+  });
+  await page.evaluate(() => {
+    const w = window as unknown as { told: number };
+    w.told = 0;
+    window.addEventListener("message", (e: MessageEvent) => void (e.data?.type === "visible" && w.told++));
+    const link = document.createElement("a");
+    link.href = "https://example.com/plan";
+    link.textContent = "the plan";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  });
+  const ran = () => fs.readFileSync(world!.ranLog, "utf8");
+  assert.ok(await until(() => ran().includes("xdg-open https://example.com/plan"), 10000), ran());
+  assert.equal(ran().split("\n").filter((l) => l.startsWith("xdg-open ")).length, 1, "once");
+  assert.deepEqual(await app.evaluate(() => {
+    const g = globalThis as unknown as Test;
+    return { same: g.talpyDenTest.pages.target === g.kept, pages: g.talpyDenTest.pages.pages.length };
+  }), { same: true, pages: 1 });
+  // what the session posts still reaches it: hidden and shown, it's told both
+  await app.evaluate(async () => {
+    const pages = (globalThis as unknown as Test).talpyDenTest.pages;
+    pages.hide();
+    await pages.show();
+  });
+  assert.ok(await until(async () => (await page.evaluate(() => (window as unknown as { told: number }).told)) >= 2, 10000), "visible, twice");
+  assert.equal(page.url(), "talpy://ui/dashboard.html");
 });
 
 // A page that loads again (a reload) is a new page: the old one's target closes (its dialogs answer as Escape: the

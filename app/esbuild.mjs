@@ -5,7 +5,8 @@
 //   code/ (package/contents/code/*.py, never a __pycache__) and statusline-snippet.sh beside it (main.ts reads it at
 //   path.join(codeDir, "..", "statusline-snippet.sh")): what the app runs in-process and what its core unit runs;
 // - dist/ui/: the pages' files, served at talpy://ui/ (pages.ts): VS Code's bundles of the dashboard and Talpy Chat,
-//   byte for byte (vscode/esbuild.mjs --webview --production; the pets are bundled into webview.js), their styles,
+//   byte for byte (vscode/esbuild.mjs --webview --production, into out/vscode-ui: vscode/dist stays VS Code's own;
+//   the pets are bundled into webview.js), their styles,
 //   VS Code's theme as its webviews get it (vscode/webview/theme.css) and the app's pages (pages/*.html).
 // All three bundles are of one build (core/src/protocol/version.ts's BUILD, which the hello compares): buildId("..")
 // (core/build/buildId.mjs), so the app and its core always match.
@@ -17,7 +18,7 @@
 import * as esbuild from "esbuild";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildId } from "../core/build/buildId.mjs";
 
@@ -58,12 +59,14 @@ if (!tests) {
   ]);
   backend("dist/core");
   copyFileSync(join("..", "statusline-snippet.sh"), join("dist", "core", "statusline-snippet.sh"));
-  // VS Code's pages, built as its package builds them
-  const vscode = spawnSync(process.execPath, [join("..", "vscode", "esbuild.mjs"), "--webview", "--production"], { stdio: "inherit" });
+  // VS Code's pages, built as its package builds them, in a folder of the app's
+  const built = resolve("out", "vscode-ui");
+  rmSync(built, { recursive: true, force: true });
+  const vscode = spawnSync(process.execPath, [join("..", "vscode", "esbuild.mjs"), "--webview", "--production", "--outdir", built], { stdio: "inherit" });
   if (vscode.status !== 0) process.exit(vscode.status ?? 1);
   rmSync("dist/ui", { recursive: true, force: true });
   mkdirSync("dist/ui", { recursive: true });
-  for (const name of ["webview.js", "chat.js", "webview-style.css"]) copyFileSync(join("..", "vscode", "dist", name), join("dist", "ui", name));
+  for (const name of ["webview.js", "chat.js", "webview-style.css"]) copyFileSync(join(built, name), join("dist", "ui", name));
   copyFileSync(join("..", "vscode", "webview", "theme.css"), join("dist", "ui", "theme.css"));
   for (const name of readdirSync("pages").filter((f) => f.endsWith(".html"))) copyFileSync(join("pages", name), join("dist", "ui", name));
 }

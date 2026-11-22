@@ -2,11 +2,15 @@
 // ViewHost), as the session's ViewSurfaces and, for the app's host, as a DialogTarget.
 // - Made once (show: shown and focused, as VS Code's talpyDen.view.focus; ready: made but not shown, its page loaded:
 //   where a toast waits for you); closed, it's made again next time.
-// - Its page: one per load. A load that starts (a reload, the renderer gone and the page loaded again) closes the one
-//   before (onDidClose: its dialogs answer as Escape, the core forgets the page); the next one opens as its preload
-//   asks for its config (talpy:config: its document began), and is the dialogs' target once its script said "ready".
-//   What's posted to it before it's ready waits for it, in order, as VS Code's webview holds what's posted before it
-//   loads.
+// - Its page: one per document. The next document's (a reload) begins as its preload asks for its config
+//   (talpy:config), which closes the one before (onDidClose: its dialogs answer as Escape, the core forgets the page);
+//   the new one is the dialogs' target once its script said "ready". A navigation that starts isn't one: a link the
+//   page follows comes as did-start-navigation before will-navigate cancels it (security.ts hands it to the browser),
+//   and the page stays. What's posted to a page before it's ready waits for it, in order, as VS Code's webview holds
+//   what's posted before it loads.
+// - The renderer gone (it crashed or was killed): the page goes, and loads again, RELOADS_MAX times a minute at most.
+//   Past that the window stays as Chromium leaves it, its background and nothing on it, and the log says so once; the
+//   page loads again when you open the dashboard (show), the count started over.
 // - What the page says: the app's (isAppPageMessage: its dialogs' answers, the app's own) goes to route (the
 //   AppHost), never to the session, with the page's target; the rest is the session's, and while the app has no session
 //   (holdMessages) it waits, in order, for the one that comes, but "ready" (VS Code's ViewHost.holdMessages).
@@ -30,6 +34,8 @@ const STATE_KEY = "ui.dashboard";
 const BOUNDS_KEY = "ui.dashboardBounds";
 const WRITE_MS = 1000; // (the page's state: written at most this often; the bounds, this long after the last move)
 const WAITING_MAX = 1000; // (posts kept for a page that isn't ready yet)
+const RELOADS_MAX = 3; // (the renderer gone: loaded again this many times a minute at most)
+const RELOADS_MS = 60000;
 
 const NEVER: Event<never> = () => ({ dispose: () => undefined });
 
@@ -130,6 +136,8 @@ export class AppPages implements ViewSurfaces, Disposable {
   private lastWrite = 0;
   private stateTimer: ReturnType<typeof setTimeout> | undefined;
   private boundsTimer: ReturnType<typeof setTimeout> | undefined;
+  private gone: number[] = []; // (when the renderer went, the last minute's)
+  private stopped = false; // (gone too often: not loaded again till it's shown)
   private disposed = false;
   private readonly opened = new Emitter<ViewPage>();
   private readonly focusChanged = new Emitter<void>();
@@ -137,8 +145,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   readonly onDidOpen = this.opened.event;
   readonly onDidChangeFocus = this.focusChanged.event; // (focused changed)
 
-  // route: what a page says that's the app's host's (AppHost.receive), with the page it came from
-  constructor(private readonly state: StateFile, private readonly route: (m: AppPageMessage, from: DialogTarget) => void) {
+  // route: what a page says that's the app's host's (AppHost.receive), with the page it came from; log: the app's
+  constructor(private readonly state: StateFile, private readonly route: (m: AppPageMessage, from: DialogTarget) => void,
+              private readonly log: (m: string) => void = () => undefined) {
     this.saved = state.get<unknown>(STATE_KEY, undefined);
   }
 
@@ -163,10 +172,15 @@ export class AppPages implements ViewSurfaces, Disposable {
     return !!this.win && this.hasFocus;
   }
 
-  // Made once, then shown and focused
+  // Made once, then shown and focused (its page loaded again if the renderer went too often)
   async show(): Promise<void> {
     if (this.disposed) return;
     const win = this.make();
+    if (this.stopped) {
+      this.stopped = false;
+      this.gone = [];
+      if (!win.webContents.isDestroyed()) win.webContents.reload();
+    }
     if (OFFSCREEN) return this.viewed({ shown: true, minimized: false, focus: true });
     if (win.isMinimized()) win.restore();
     win.show();
@@ -213,13 +227,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     const win = makeWindow({ page: "dashboard", title: "Talpy Den", bounds: this.bounds(), config: { editorTab: false, shell: "app" }, state: this.saved });
     this.win = win;
     const contents = win.webContents;
-    contents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.unload();
-    });
-    contents.on("render-process-gone", () => {
-      this.unload();
-      if (!contents.isDestroyed()) contents.reload();
-    });
+    contents.on("render-process-gone", () => this.rendererGone(contents));
     onPage(contents, "talpy:config", () => this.load(contents));
     onPage(contents, "talpy:post", (_event, m) => this.said(m));
     onPage(contents, "talpy:state", (_event, s) => this.keep(s));
@@ -250,7 +258,21 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.opened.fire(page);
   }
 
-  // The page there is goes (a load started, the renderer's gone, the window closed)
+  // The renderer gone: its page with it; loaded again, RELOADS_MAX times a minute at most
+  private rendererGone(contents: WebContents): void {
+    this.unload();
+    const now = Date.now();
+    this.gone = [...this.gone.filter((at) => now - at < RELOADS_MS), now];
+    if (!this.stopped && this.gone.length <= RELOADS_MAX) {
+      if (!contents.isDestroyed()) contents.reload();
+      return;
+    }
+    if (this.stopped) return;
+    this.stopped = true;
+    this.log(`The dashboard's page stopped ${this.gone.length} times within a minute; it isn't loaded again till you open the dashboard`);
+  }
+
+  // The page there is goes (the next document began, the renderer's gone, the window closed)
   private unload(): void {
     const page = this.current;
     this.current = undefined;
