@@ -209,6 +209,65 @@ test("keepSession: afterMiss true tries once more; retry connects a session that
   assert.equal(p.log.filter((l) => l === CONNECTED).length, 1);
 });
 
+// With afterMiss (the app's), the log says what happens as it happens: connecting first; a miss afterMiss turns into
+// another try says why it missed, and then how that try went; "runs the core in this window" only once it does
+test("keepSession with afterMiss: the log says it connects first, and that it runs the core in the window only when it does", skip, async (t) => {
+  const runtime = newRuntime();
+  const w = newWindow("app");
+  const missed = keepSession({ ...options(w, runtime), inProcess: () => recording(), afterMiss: async () => false });
+  t.after(() => missed.dispose());
+  await missed.run({ call: "refresh" });
+  assert.deepEqual(w.log, ["Connecting to Talpy Den's core", `${OWN}no core socket (${path.join(runtime, "talpy-den")} isn't there)`]);
+  // afterMiss starts the core and says try again: connected, never "runs … in this window"
+  const later = newRuntime();
+  const joined = newWindow("app");
+  const kept = keepSession({
+    ...options(joined, later), inProcess: () => recording(), afterMiss: async () => (await realCore(t, later), true),
+  });
+  t.after(() => kept.dispose());
+  await kept.run({ call: "refresh" });
+  assert.deepEqual(joined.log, [
+    "Connecting to Talpy Den's core",
+    `Couldn't join Talpy Den's core (no core socket (${path.join(later, "talpy-den")} isn't there)): trying once more`,
+    CONNECTED,
+  ]);
+  // VS Code's window (no afterMiss) says what it said in release 2
+  const code = newWindow("vscode");
+  const alone = keepSession({ ...options(code, newRuntime()), inProcess: () => recording() });
+  t.after(() => alone.dispose());
+  await alone.run({ call: "refresh" });
+  assert.equal(code.log.length, 1);
+  assert.match(code.log[0], /^Runs Talpy Den's core in this window: no core socket \(/);
+});
+
+// afterMiss isn't asked where starting the core's unit can't help: no XDG_RUNTIME_DIR, or a runtime folder (or its
+// talpy-den folder) that isn't private, which no core and no window ever uses
+test("keepSession: afterMiss isn't asked with no XDG_RUNTIME_DIR, nor where the core's folder isn't private", async () => {
+  let asked = 0;
+  const afterMiss = async () => (asked++, true);
+  const unset = newWindow("app");
+  const env = { ...process.env };
+  delete env.XDG_RUNTIME_DIR;
+  const none = keepSession({ ...options(unset, newRuntime()), env, inProcess: () => recording(), afterMiss });
+  await none.run({ call: "refresh" });
+  none.dispose();
+  assert.deepEqual([asked, unset.log], [0, [`${OWN}no XDG_RUNTIME_DIR (unset, or not an absolute path)`]]);
+  for (const [runtimeMode, folderMode] of [[0o755, undefined], [0o755, 0o700], [0o700, 0o755]] as const) {
+    const runtime = newRuntime(runtimeMode);
+    if (folderMode !== undefined) {
+      fs.mkdirSync(path.join(runtime, "talpy-den"));
+      fs.chmodSync(path.join(runtime, "talpy-den"), folderMode);
+    }
+    const w = newWindow("app");
+    const open = keepSession({ ...options(w, runtime), inProcess: () => recording(), afterMiss });
+    await open.run({ call: "refresh" });
+    open.dispose();
+    assert.equal(asked, 0, `runtime ${runtimeMode.toString(8)}, its talpy-den folder ${folderMode?.toString(8) ?? "not there"}`);
+    assert.equal(w.log.length, 1, w.log.join("\n"));
+    assert.ok(w.log[0].startsWith(OWN), w.log[0]);
+  }
+});
+
 // TALPY_DEN_CORE=off: no core, without trying. retry() then has nothing to try (the window's own goes on as it is), and
 // afterMiss is never asked: neither at the start nor on a drop's miss (the environment is read at each try, as VS
 // Code's is process.env)

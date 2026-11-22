@@ -12,9 +12,9 @@
 // dashboard's page, not brought up, and a dialog to the dashboard brought up.
 //
 // The app's session tells VS Code's windows it's there (notify.ts, app-notify.json), and they leave the notifications to
-// it while it is. Connected to the core, that note carries the core's pid and the core's Notifier keeps it fresh: an app
-// that hangs with its connection still open would keep VS Code's windows quiet for as long as it hangs. Task 7: the core
-// pings the app, and stops keeping the note fresh when the app doesn't answer.
+// it while it is. Connected to the core, that note carries the core's pid and the core's Notifier keeps it fresh, only
+// while the app answers the core's pings (remoteHost.ts, every 20 s) and with when it last did: an app that hangs with
+// its connection still open is left out within a minute, and VS Code's windows notify again.
 
 import type { Event } from "../events";
 import type { ChooseOptions } from "../host";

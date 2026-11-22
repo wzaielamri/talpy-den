@@ -90,6 +90,11 @@ export interface HostSettings {
   readonly onDidChange: Event<string[]>; // the talpyDen keys that changed
 }
 
+// Whether a window answers, as the core sees one across the connection (it pings an app's: remote/remoteHost.ts):
+// answering, and when it last did (Date.now()); onDidChange: answering changed. A window that runs in this process has
+// none: it answers as long as the process runs
+export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
+
 export interface HostServices {
   // Resolves to the action clicked, or undefined when dismissed; an action is its text or an item with a
   // title, and the caller's own one comes back (the same object), so buttons of one title stay apart
@@ -150,4 +155,8 @@ export interface HostServices {
     readonly client: ClientKind;
   };
   readonly log: { info(m: string): void; warn(m: string): void; error(m: string): void };
+  // The app's across the connection (RemoteHost): whether it answers the core's pings. The Notifier keeps the app's note
+  // that it's there (app-notify.json) fresh only while it does, saying when it last did: an app that hangs with its
+  // connection open (a frozen main process) leaves VS Code's windows to notify, as an app whose process ended does
+  readonly answers?: HostAnswers;
 }

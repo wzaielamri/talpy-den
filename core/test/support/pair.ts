@@ -30,3 +30,39 @@ export function connectionPair(): [Connection, Connection] {
   const twoToOne = oneWay();
   return [new Connection(twoToOne.input, oneToTwo.output), new Connection(oneToTwo.input, twoToOne.output)];
 }
+
+// A connection pair whose window doesn't hear the core while held: what the core writes waits, in order, and arrives
+// once it's let go. The window then answers nothing either, and both ends stay open, as an app that hangs with its
+// socket open (a frozen main process reads nothing)
+export function holdablePair(): { win: Connection; core: Connection; hold(on: boolean): void } {
+  const toWindow = new PassThrough();
+  let held: Buffer[] | undefined;
+  const coreOut = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      setImmediate(() => {
+        if (held) held.push(chunk);
+        else toWindow.write(chunk);
+        done();
+      });
+    },
+    final(done) {
+      setImmediate(() => {
+        toWindow.end();
+        done();
+      });
+    },
+  });
+  const twoToOne = oneWay();
+  const win = new Connection(toWindow, twoToOne.output);
+  const core = new Connection(twoToOne.input, coreOut);
+  const hold = (on: boolean) => {
+    if (on) {
+      held ??= [];
+      return;
+    }
+    const waiting = held ?? [];
+    held = undefined;
+    for (const chunk of waiting) toWindow.write(chunk);
+  };
+  return { win, core, hold };
+}

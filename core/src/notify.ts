@@ -74,7 +74,9 @@ const sessionsHere = new Map<string, number>();
 interface Lead { pid?: unknown; session?: unknown; client?: unknown; focused?: unknown; at?: unknown }
 
 // The app's session says it's there (app-notify.json: {pid, session, at}), written anew this often while it runs; a
-// note older than PRESENT_MS (an app that hangs), or of a process that's gone, isn't the app
+// note older than PRESENT_MS (an app that hangs), or of a process that's gone, isn't the app. In the core (the app's
+// window across the connection, which the core pings: HostServices.answers), at is when the app last answered, and the
+// note is written only while it answers: an app that hangs with its connection open goes stale as one in-process does
 const PRESENT_EVERY_MS = 15000;
 const PRESENT_MS = 60000;
 
@@ -86,6 +88,7 @@ export class Notifier implements Disposable {
   private disposed = false;
   private readonly presentFile: string;
   private present?: NodeJS.Timeout; // (the app's: its note that it's there, kept fresh)
+  private answering?: Disposable; // (the app's across the connection: written again as soon as it answers again)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
 
   constructor(
@@ -102,6 +105,7 @@ export class Notifier implements Disposable {
       this.notePresent();
       this.present = setInterval(() => this.notePresent(), PRESENT_EVERY_MS);
       this.present.unref?.();
+      this.answering = host.answers?.onDidChange(() => this.notePresent());
     }
     if (host.focus.focused) this.claim();
     // (a window that loses the focus notes it at once, the lead staying its own: the app, there now or starting any
@@ -122,6 +126,7 @@ export class Notifier implements Disposable {
   dispose(): void {
     this.subscription.dispose();
     clearInterval(this.present);
+    this.answering?.dispose();
     if (this.disposed) return;
     this.disposed = true;
     if (this.isApp) this.noteGone();
@@ -262,13 +267,16 @@ export class Notifier implements Disposable {
     }
   }
 
-  // The app's session notes it's there (written aside and renamed over, as the lead)
+  // The app's session notes it's there (written aside and renamed over, as the lead): now, or across the connection
+  // when the app last answered, and nothing while it doesn't
   private notePresent(): void {
     if (this.disposed) return;
+    const answers = this.host.answers;
+    if (answers && !answers.answering) return;
     const written = `${this.presentFile}.${process.pid}.${randomUUID()}`;
     try {
       fs.mkdirSync(path.dirname(this.presentFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(written, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
+      fs.writeFileSync(written, JSON.stringify({ pid: process.pid, session: this.session, at: answers?.lastHeard ?? Date.now() }), { mode: 0o600 });
       fs.renameSync(written, this.presentFile);
     } catch {
       try {

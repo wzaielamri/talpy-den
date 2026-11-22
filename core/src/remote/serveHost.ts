@@ -99,6 +99,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       send("window.folders", { folders: [...host.workspaceFolders()], remoteAuthority: tellAuthority(host.environment.remoteAuthority) })),
 
     // The core's requests
+    handle(conn, "host.ping", () => null),
     handle(conn, "host.message", async ({ level, text, options, actions }) => {
       const items = actions.map((title) => ({ title })); // (objects: two of one title stay apart)
       const chosen = await host.message(level, text, options, ...items);

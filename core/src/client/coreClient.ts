@@ -13,7 +13,8 @@
 //   once where it can be, and one line in the log says why.
 // - keepSession is the session the window's commands run through: the core's, once it's joined (a command that
 //   comes first waits for it), else the window's own. A miss (no core joined) with afterMiss: asked whether to try
-//   once more (the app may have started the core meanwhile). The core lost (CoreLink.onDidDrop): the Talpy Chat
+//   once more (the app may have restarted its core meanwhile), unless that can't help (no XDG_RUNTIME_DIR, a folder
+//   that isn't private: coreSocket's fixable). The core lost (CoreLink.onDidDrop): the Talpy Chat
 //   tabs it opened close, and the window connects once more, else runs its own. The window closing
 //   (CoreLink.dispose): they close too, as the window's own session closes its own when it ends. Lost again within a
 //   minute of the first loss, or lost because the core closed the connection itself, saying why last (Connection's
@@ -23,7 +24,9 @@
 //   TALPY_DEN_CORE=off: neither afterMiss nor retry tries anything. A command on its way as the core goes isn't run
 //   again (the log says so).
 // The log is the window's own (its output channel): why it runs its own core, that it joined one (its build), that
-// it lost it and why, and the connection's own lines (reasons and method names). Never what crosses: chat text.
+// it lost it and why, and the connection's own lines (reasons and method names). Never what crosses: chat text. With
+// afterMiss (the app), it says it connects as it starts, and that it runs the core itself only once it does: a miss
+// afterMiss turns into another try is said as such, with its why.
 
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -72,17 +75,19 @@ export interface ConnectOptions {
   environmentChanged?: Event<unknown>;
 }
 
-// The core's socket in env, when the window may try it; else why not, known without trying
-export function coreSocket(env: NodeJS.ProcessEnv): { socket: string } | { why: string } {
-  if (env.TALPY_DEN_CORE === "off") return { why: "TALPY_DEN_CORE=off" };
+// The core's socket in env, when the window may try it; else why not, known without trying, and whether starting the
+// core's unit could change that (fixable: no socket yet in a private runtime folder; never with no XDG_RUNTIME_DIR, nor
+// in a folder that isn't private, which no core listens in and no window uses, nor under TALPY_DEN_CORE=off)
+export function coreSocket(env: NodeJS.ProcessEnv): { socket: string } | { why: string; fixable: boolean } {
+  if (env.TALPY_DEN_CORE === "off") return { why: "TALPY_DEN_CORE=off", fixable: false };
   const socket = coreSocketPath(env);
-  if (socket === null) return { why: "no XDG_RUNTIME_DIR (unset, or not an absolute path)" };
+  if (socket === null) return { why: "no XDG_RUNTIME_DIR (unset, or not an absolute path)", fixable: false };
   const folder = path.dirname(socket);
-  if (!fs.existsSync(folder)) return { why: `no core socket (${folder} isn't there)` };
+  if (!fs.existsSync(folder)) return { why: `no core socket (${folder} isn't there)`, fixable: privateDir(path.dirname(folder)) };
   if (!coreFolderPrivate(env)) {
     // (which one, for the log line)
     const open = [path.dirname(folder), folder].find((dir) => !privateDir(dir)) ?? folder;
-    return { why: `${open} isn't a private folder of yours (no group or other bits), so its socket is never used` };
+    return { why: `${open} isn't a private folder of yours (no group or other bits), so its socket is never used`, fixable: false };
   }
   return { socket };
 }
@@ -123,12 +128,13 @@ function helloFailed(err: unknown, ms: number): string {
   return `the connection closed (${message.startsWith("closed: ") ? message.slice("closed: ".length) : message})`;
 }
 
-// The window joined to the core, or null (and why, in the log)
-export async function connectCore(options: ConnectOptions): Promise<CoreLink | null> {
-  const { log } = options;
+// The window joined to the core, or null and why: in the log (it runs the core itself then), or to missed when given
+// (its caller says what happens next: keepSession, when afterMiss may try once more)
+export async function connectCore(options: ConnectOptions, missed?: (why: string) => void): Promise<CoreLink | null> {
+  const miss = missed ?? ((why: string) => options.log(OWN + why));
   const at = coreSocket(options.env);
   if ("why" in at) {
-    log(OWN + at.why);
+    miss(at.why);
     return null;
   }
   const timeoutMs = options.timeoutMs ?? CONNECT_TIMEOUT_MS;
@@ -137,13 +143,13 @@ export async function connectCore(options: ConnectOptions): Promise<CoreLink | n
   try {
     socket = await opened(at.socket, timeoutMs);
   } catch (err) {
-    log(OWN + unreachable(err, at.socket, timeoutMs));
+    miss(unreachable(err, at.socket, timeoutMs));
     return null;
   }
-  return join(socket, options, timeoutMs, Math.max(1, timeoutMs - (Date.now() - started)));
+  return join(socket, options, timeoutMs, Math.max(1, timeoutMs - (Date.now() - started)), miss);
 }
 
-async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: number, leftMs: number): Promise<CoreLink | null> {
+async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: number, leftMs: number, miss: (why: string) => void): Promise<CoreLink | null> {
   const { log, host } = options;
   let joined = false; // (till the welcome, the one line that says why it failed is enough)
   const conn = new Connection(socket, socket, (m) => joined && log(`Talpy Den's core connection: ${m}`));
@@ -168,14 +174,14 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
     end();
     conn.close("no welcome");
     socket.destroy();
-    log(OWN + helloFailed(err, timeoutMs));
+    miss(helloFailed(err, timeoutMs));
     return null;
   }
   if (conn.closed) {
     // (closed right after its welcome)
     end();
     socket.destroy();
-    log(`${OWN}the connection closed as it began`);
+    miss("the connection closed as it began");
     return null;
   }
   joined = true;
@@ -196,7 +202,7 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
   if (conn.closed) {
     // (closed as it started: no link to hand out)
     socket.destroy();
-    log(`${OWN}the connection closed as it began`);
+    miss("the connection closed as it began");
     return null;
   }
   // (a command on its way as the core goes isn't run again, as it may have run: said, by its name only)
@@ -231,9 +237,11 @@ export interface KeptSession extends Session {
 
 export interface KeepOptions extends ConnectOptions {
   inProcess: () => StartedSession; // the window's own session, as release 1 started it
-  // A miss (no core joined, also no socket to try): whether to try once more, once (the app: it started the core's
-  // socket unit); never asked under TALPY_DEN_CORE=off (env is read at each try). None: a miss is the window's own
-  // at once, and with no socket to try, before keepSession returns (as VS Code's window has it)
+  // A miss (no core joined, also no socket to try): whether to try once more, once (the app: it restarted its core's
+  // unit); never asked where that can't help (coreSocket's fixable: TALPY_DEN_CORE=off, no XDG_RUNTIME_DIR, a folder
+  // that isn't private; env is read at each try). None: a miss is the window's own at once, and with no socket to try,
+  // before keepSession returns (as VS Code's window has it). With it, the log says "connecting" as it starts, why a
+  // miss it turned into another try missed, and that the window runs the core itself only once it does
   afterMiss?: () => Promise<boolean>;
   // whether the window has no session now (until the first, and between a lost core and the next): what its pages
   // say meanwhile waits for the session that comes (VS Code: ViewHost.holdMessages)
@@ -255,17 +263,21 @@ class Kept implements KeptSession {
   private link: CoreLink | undefined;
   private own: StartedSession | undefined;
   private firstLoss: number | undefined; // (the loss the minute counts from)
+  private missed: string | undefined; // (why the last try missed, while afterMiss may still try once more)
   private disposed = false;
   private readonly changed = new Emitter<void>();
   readonly onDidChange = this.changed.event;
 
   constructor(private readonly options: KeepOptions) {
     const at = coreSocket(options.env);
-    if ("why" in at && (!options.afterMiss || this.off)) {
+    if ("why" in at && (!options.afterMiss || !at.fixable)) {
       // nothing to try: the window's own at once, as release 1 started it
       options.log(OWN + at.why);
       this.current = Promise.resolve(this.startOwn());
-    } else this.current = this.connect();
+    } else {
+      if (options.afterMiss) options.log("Connecting to Talpy Den's core");
+      this.current = this.connect();
+    }
   }
 
   get connected(): boolean {
@@ -301,6 +313,13 @@ class Kept implements KeptSession {
     return this.options.env.TALPY_DEN_CORE === "off";
   }
 
+  // Whether afterMiss may be asked now: given, and of use (coreSocket's fixable, as the environment is now)
+  private get mayAskAfterMiss(): boolean {
+    if (!this.options.afterMiss) return false;
+    const at = coreSocket(this.options.env);
+    return !("why" in at) || at.fixable;
+  }
+
   // The session there is once it's there (one lost meanwhile: the next); none once disposed
   private async session(): Promise<Session | undefined> {
     for (;;) {
@@ -315,8 +334,9 @@ class Kept implements KeptSession {
   // window's own (retried: a retry asked for it, and joined, the minute a second loss counts in starts again)
   private connect(ended?: () => Promise<void>, retried = false): Promise<Session> {
     this.options.waiting?.(true);
-    const tried = ended ? ended().catch(() => undefined).then(() => this.tryCore()) : this.tryCore();
-    return tried.then((link) => (link || !this.options.afterMiss || this.off ? link : this.afterMiss())).then((link) => {
+    const ask = this.mayAskAfterMiss; // (decided as it starts: its miss is logged now, or once afterMiss answers)
+    const tried = ended ? ended().catch(() => undefined).then(() => this.tryCore(ask)) : this.tryCore(ask);
+    return tried.then((link) => (link || !ask ? link : this.afterMiss())).then((link) => {
       if (this.disposed) {
         link?.dispose();
         return NONE;
@@ -334,24 +354,38 @@ class Kept implements KeptSession {
     });
   }
 
-  private tryCore(): Promise<CoreLink | null> {
-    const connect = this.options.connect ?? (() => connectCore(this.options));
+  // The core joined, or null. Why it missed: in the log as the window's own (it runs the core itself then), unless
+  // quiet (afterMiss may still try once more): kept then (missed), for the line that says what happens next
+  private tryCore(quiet: boolean): Promise<CoreLink | null> {
+    this.missed = undefined;
+    const miss = (why: string) => (quiet ? void (this.missed = why) : this.options.log(OWN + why));
+    const connect = this.options.connect ?? (() => connectCore(this.options, miss));
     return connect().catch((err: unknown) => {
-      this.options.log(`${OWN}the connection failed (${err instanceof Error ? err.name : typeof err})`);
+      miss(`the connection failed (${err instanceof Error ? err.name : typeof err})`);
       return null;
     });
   }
 
-  // (a miss: once more if afterMiss says so)
+  // (a miss: once more if afterMiss says so; else, or missed again, the window's own, saying why)
   private async afterMiss(): Promise<CoreLink | null> {
     if (this.disposed) return null;
+    const why = this.missed ?? "no core joined";
     let again = false;
     try {
       again = await this.options.afterMiss!();
     } catch (err) {
       this.options.log(`${OWN}trying again failed (${err instanceof Error ? err.name : typeof err})`);
+      return null;
     }
-    return again && !this.disposed ? this.tryCore() : null;
+    if (this.disposed) return null;
+    if (!again) {
+      this.options.log(OWN + why);
+      return null;
+    }
+    this.options.log(`Couldn't join Talpy Den's core (${why}): trying once more`);
+    const link = await this.tryCore(true);
+    if (!link && !this.disposed) this.options.log(OWN + (this.missed ?? "no core joined"));
+    return link;
   }
 
   private startOwn(): Session {

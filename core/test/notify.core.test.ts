@@ -7,9 +7,12 @@ import { afterEach, mock, test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { AwayWatch } from "../src/away";
 import { Notifier } from "../src/notify";
+import { RemoteHost, SharedState } from "../src/remote/remoteHost";
+import { serveHost } from "../src/remote/serveHost";
 import { demoState } from "../src/shared/demo";
 import type { Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
+import { holdablePair } from "./support/pair";
 
 // (each test's cache, where the lead's file and away's mark go, is its own: gone after it, XDG_CACHE_HOME
 // as it was)
@@ -560,6 +563,62 @@ test("the app's away is its own: VS Code unused for 45 min holds for its digest 
   } finally {
     codeWatch.dispose();
     appWatch.dispose();
+    mock.timers.reset();
+    dispose();
+  }
+});
+
+// Connected to the core, the app's note (app-notify.json) is the core's to keep fresh, and a hung app keeps its socket
+// open: the core pings it (remoteHost.ts, every 20 s), its note says when it last answered, and isn't kept fresh while
+// it doesn't (no answer in 10 s). So VS Code takes the notifications back within a minute of the app's last answer,
+// as from an app whose process ended; once the app answers again, they're the app's again
+test("an app that stops answering, its connection still open: VS Code notifies again within a minute, and leaves it to the app once it answers", async () => {
+  mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: Date.now() });
+  const { code, dispose } = appAndVsCode({ app: false });
+  const { win, core, hold } = holdablePair();
+  const fake = new FakeHost({ client: "app" });
+  fake.environment.sessionId = "app-session";
+  fake.environment.variables.XDG_CACHE_HOME = code.fake.environment.variables.XDG_CACHE_HOME;
+  const served = serveHost(win, fake, []);
+  const host = new RemoteHost(core, { ...served.snapshot(), editor: { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" },
+    chats: { openLater: false, sideBar: false, sideShown: false, sideMade: false }, pages: [] }, new SharedState(), "app");
+  served.start();
+  const app = new Notifier(host, { sound() {} } as never, () => undefined);
+  // (mocked seconds, what crosses the connection arriving after each: it goes by real turns)
+  const seconds = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      mock.timers.tick(1000);
+      for (let turn = 0; turn < 6; turn++) await new Promise<void>((done) => setImmediate(done));
+    }
+  };
+  try {
+    code.fake.setFocused(true);
+    code.fake.setFocused(false);
+    assert.equal(code.notifier.isLeader(), false, "the app is there: VS Code leaves it the notifications");
+    await seconds(25); // (a ping answered)
+    assert.equal(code.notifier.isLeader(), false);
+    hold(true); // (the app hangs, its connection open)
+    await seconds(30);
+    assert.equal(code.notifier.isLeader(), false, "a silence of half a minute changes nothing");
+    let silent = 30;
+    while (!code.notifier.isLeader() && silent < 180) {
+      await seconds(1);
+      silent++;
+    }
+    assert.ok(silent <= 60, `VS Code leads again ${silent} s after the app went silent`);
+    hold(false); // (it answers again)
+    let back = 0;
+    while (code.notifier.isLeader() && back < 60) {
+      await seconds(1);
+      back++;
+    }
+    assert.ok(back <= 20, `the app's again ${back} s after it answers`);
+  } finally {
+    app.dispose();
+    host.dispose();
+    served.dispose();
+    win.close("the test is done");
+    core.close("the test is done");
     mock.timers.reset();
     dispose();
   }

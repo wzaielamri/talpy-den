@@ -57,6 +57,8 @@ type RunOptions = { private?: boolean; chatOn?: string; chatOnCheckedAt?: number
 
 // Requests the core makes of a window
 export interface ToWindow {
+  // whether the window answers (the core pings an app's: RemoteHost's answers); any answer will do
+  "host.ping": { p: Record<string, never>; r: null };
   // actions: their titles; the answer: the index of the one clicked
   "host.message": { p: { level: MessageLevel; text: string; options?: MessageOptions; actions: string[] }; r: number | null };
   // the answer: the index (pickMany: the indices) of the items picked
@@ -181,8 +183,9 @@ export interface CoreEvents {
 
 type Answer<R> = R | Promise<R>;
 
-export function call<M extends keyof ToWindow>(conn: Connection, m: M, p: ToWindow[M]["p"]): Promise<ToWindow[M]["r"]> {
-  return conn.request<ToWindow[M]["r"]>(m, p);
+// (timeoutMs: rejects once it passes, as Connection.request does)
+export function call<M extends keyof ToWindow>(conn: Connection, m: M, p: ToWindow[M]["p"], timeoutMs?: number): Promise<ToWindow[M]["r"]> {
+  return conn.request<ToWindow[M]["r"]>(m, p, timeoutMs);
 }
 
 export function callCore<M extends keyof ToCore>(conn: Connection, m: M, p: ToCore[M]["p"]): Promise<ToCore[M]["r"]> {

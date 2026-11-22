@@ -31,12 +31,57 @@
 
 import { type Disposable, Emitter, type Event } from "../events";
 import {
-  type ChooseOptions, type HostServices, type HostSettings, type InputOptions, type MessageLevel, type MessageOptions, OTHER_SETTINGS,
+  type ChooseOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel, type MessageOptions, OTHER_SETTINGS,
   type PickButton, type PickItem, type PickOptions, type QuickPick, type QuickPickOptions, type WindowFolder,
 } from "../host";
 import type { Connection } from "../protocol/connection";
 import type { ClientKind, WindowHello } from "../protocol/hello";
 import { call, type CoreEvents, handleCore, hearCore, type Inspected, KEPT_VERSIONS, tell, type WindowEvents } from "./methods";
+
+// An app's window is pinged this often, and is answering while each ping is answered within PING_ANSWER_MS (its note
+// that it's there, notify.ts, is kept fresh only then: app-notify.json goes stale PRESENT_MS after its last answer)
+export const PING_EVERY_MS = 20000;
+export const PING_ANSWER_MS = 10000;
+
+// The window pinged (an app's: VS Code's windows leave it the notifications while it's there, notify.ts): one request
+// every everyMs, answered within answerMs or not. Any answer counts, an error reply too (the window read the request);
+// none in time: not answering, till a later ping is answered. Nothing is logged
+class Pings implements HostAnswers, Disposable {
+  answering = true;
+  lastHeard = Date.now(); // (its hello, just heard)
+  private readonly changed = new Emitter<void>();
+  readonly onDidChange = this.changed.event;
+  private readonly timer: ReturnType<typeof setInterval>;
+
+  constructor(private readonly conn: Connection, everyMs: number, private readonly answerMs: number) {
+    this.timer = setInterval(() => this.ping(), everyMs);
+    this.timer.unref?.();
+  }
+
+  dispose(): void {
+    clearInterval(this.timer);
+    this.changed.dispose();
+  }
+
+  private ping(): void {
+    if (this.conn.closed) return;
+    call(this.conn, "host.ping", {}, this.answerMs).then(() => this.heard(), (err: Error) => {
+      if (err.message.startsWith("no answer to ")) this.told(false);
+      else if (!this.conn.closed) this.heard();
+    });
+  }
+
+  private heard(): void {
+    this.lastHeard = Date.now();
+    this.told(true);
+  }
+
+  private told(answering: boolean): void {
+    if (answering === this.answering) return;
+    this.answering = answering;
+    this.changed.fire(undefined);
+  }
+}
 
 // What the window keeps for every window (VS Code: globalState), as a core's sessions of one kind of client share it
 export class SharedState {
@@ -111,8 +156,12 @@ export class RemoteHost implements HostServices, Disposable {
   private readonly subscriptions: Disposable[];
 
   readonly environment: HostServices["environment"];
+  readonly answers?: HostAnswers; // (an app's window: pinged)
+  private readonly pings?: Pings;
 
-  constructor(private readonly conn: Connection, hello: WindowHello, private readonly shared: SharedState, client: ClientKind) {
+  // pings: how often an app's window is pinged, and how long its answer may take (PING_EVERY_MS, PING_ANSWER_MS)
+  constructor(private readonly conn: Connection, hello: WindowHello, private readonly shared: SharedState, client: ClientKind,
+              pings: { everyMs: number; answerMs: number } = { everyMs: PING_EVERY_MS, answerMs: PING_ANSWER_MS }) {
     this.values = mapOf(hello.settings);
     this.inspected = mapOf(hello.inspect);
     this.others = mapOf(hello.other);
@@ -166,9 +215,11 @@ export class RemoteHost implements HostServices, Disposable {
         for (const list of [...this.pickLists.values()]) list.lost();
       }),
     ];
+    if (client === "app") this.answers = this.pings = new Pings(conn, pings.everyMs, pings.answerMs);
   }
 
   dispose(): void {
+    this.pings?.dispose();
     for (const s of this.subscriptions.splice(0)) s.dispose();
     for (const list of [...this.pickLists.values()]) list.dispose();
     this.validators.clear();
