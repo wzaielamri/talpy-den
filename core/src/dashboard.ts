@@ -16,6 +16,7 @@ import type { Backend, HostContainers, SshHost } from "./agents/claudeCode/backe
 import { Emitter, type Disposable } from "./events";
 import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
+import type { ClientKind } from "./protocol/hello";
 import type { EditorPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { HostWatch, watchName, type WatchAnswer } from "./agents/claudeCode/hostWatch";
@@ -52,9 +53,10 @@ export function demoStepMs(env: Readonly<NodeJS.ProcessEnv>): number {
 // env.sessionId, as hostWatch's watchName), so it's the same window run in-process, connected to Talpy Den's core
 // (one process for every window, each with its own settings and cap), or connected again after the core restarted
 // or after a fall back in-process: a hold it set stays its own, and a cap it changes still releases it. A window
-// with no session id goes by its process (vscode:<pid>, as before the core)
-export function keeperName(session: string, pid: number): string {
-  return session ? `vscode:${session}` : `vscode:${pid}`;
+// with no session id goes by its process (vscode:<pid>, as before the core). The app's session is named the same
+// way after its kind of window (app:<session>: HostServices.environment.client)
+export function keeperName(session: string, pid: number, client: ClientKind = "vscode"): string {
+  return session ? `${client}:${session}` : `${client}:${pid}`;
 }
 
 export class Dashboard implements Disposable {
@@ -602,7 +604,7 @@ export class Dashboard implements Disposable {
     // (--keeper: this window, so it and the Plasma widget's copy don't both look after them: look_after_kept;
     // by its session, the same in-process and connected: keeperName)
     return [...(cap > 0 ? ["--usage-cap", String(Math.round(cap))] : []),
-      ...(this.notifier.isLeader() ? ["--keep-going", "--keeper", keeperName(this.host.environment.sessionId, process.pid)] : [])];
+      ...(this.notifier.isLeader() ? ["--keep-going", "--keeper", keeperName(this.host.environment.sessionId, process.pid, this.host.environment.client)] : [])];
   }
 
   // Check this computer now (a check still running isn't doubled; changed:

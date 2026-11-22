@@ -82,18 +82,21 @@ test("demo mode's story moves on every 8 s, or as the window's TALPY_DEN_DEMO_ST
 test("the window that notifies names itself as the copy that looks after kept chats: by its session", async () => {
   assert.equal(keeperName("", 4242), "vscode:4242", "no session id: its process, as before the core");
   assert.equal(keeperName("w1", 4242), "vscode:w1", "never its process's pid, which a core restart changes");
+  assert.equal(keeperName("a1", 4242, "app"), "app:a1", "the app's session, named as VS Code's windows are");
   const { editor, notifier } = setup();
   const calls: string[][] = [];
   const backend = { status: async (args: string[]) => (calls.push(args), { status: structuredClone(demoState(NOW).status!) }) } as unknown as Backend;
   const one = new FakeHost();
   const two = new FakeHost();
+  const app = new FakeHost({ client: "app" });
   one.environment.sessionId = "window-one";
   two.environment.sessionId = "window-two";
-  const dashes = [new Dashboard(one, editor, backend, notifier), new Dashboard(two, editor, backend, notifier)];
+  app.environment.sessionId = "app-session";
+  const dashes = [new Dashboard(one, editor, backend, notifier), new Dashboard(two, editor, backend, notifier), new Dashboard(app, editor, backend, notifier)];
   try {
     for (const dash of dashes) await dash.refresh();
     const keepers = calls.map((args) => args[args.indexOf("--keeper") + 1]);
-    assert.deepEqual(keepers, ["vscode:window-one", "vscode:window-two"]);
+    assert.deepEqual(keepers, ["vscode:window-one", "vscode:window-two", "app:app-session"]);
     assert.ok(calls.every((args) => args.includes("--keep-going")));
   } finally {
     for (const dash of dashes) dash.dispose();

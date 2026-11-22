@@ -2,10 +2,10 @@
 // settings file's reading and the tests agree. The first 47 are VS Code's (vscode/package.json's order, which a test
 // checks), then the app's own. The page's text is plain; the VS Code editor shows the same from package.json.
 
-import type { ClientKind } from "../protocol/hello";
+// (No import: the app's pages read SettingSpec too, through shared/app.ts, and their type-check has no Node.)
 
 export type SettingType = "boolean" | "integer" | "number" | "string" | "array";
-export type SettingClient = ClientKind;   // "vscode" | "app"
+export type SettingClient = "vscode" | "app";   // protocol/hello.ts's ClientKind (schema.test.ts keeps them the same)
 
 export interface SettingSpec {
   key: string;                // as settings.get takes it: "reopenIn"

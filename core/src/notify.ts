@@ -2,6 +2,11 @@
 // extension and sees the same changes, so only one of them speaks up: the
 // window focused last (it notes itself in a small file in the cache folder:
 // its process and its session, as one core process can serve several windows).
+// The app's session shares that lead (Ruling R3-P2): the file also says which
+// kind of window leads and whether it is focused now, and the app takes the
+// lead from a VS Code window that isn't, whose toast nobody would see (the
+// app's notification goes to the desktop when none of its windows has the
+// focus: AppHost.message).
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
@@ -61,12 +66,23 @@ type Shower = <A extends string | { title: string }>(text: string, ...actions: A
 // of each (two hosts can share an id), each counted from its notifier's start until it's disposed
 const sessionsHere = new Map<string, number>();
 
+// The lead file (vscode-notify.json): the window that leads, by its process and session; client and focused (from
+// release 3): which kind of window it is, and whether it has the focus now (it keeps the lead when it loses it). A
+// file of release 1 names the process alone ({pid}); one of release 2 has no client or focused (a VS Code window's)
+interface Lead { pid?: unknown; session?: unknown; client?: unknown; focused?: unknown; at?: unknown }
+
+// A window that lost the focus notes it this long after (unless it has it again by then): the window the focus went
+// to has claimed the lead by then, and the note, which only a lead that's still this window's gets, never writes
+// over that claim (the windows of other processes hear the focus change at the same moment)
+const UNFOCUSED_NOTE_MS = 200;
+
 export class Notifier implements Disposable {
   private leaderFile: string;
   private subscription: Disposable;
   private readonly settings: Settings; // (this window's)
   private readonly session: string; // (this window's)
   private disposed = false;
+  private unfocusedNote?: NodeJS.Timeout;
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
 
   constructor(
@@ -80,7 +96,13 @@ export class Notifier implements Disposable {
     this.leaderFile = path.join(cacheDir(host.environment.variables), "vscode-notify.json");
     if (host.focus.focused) this.claim();
     this.subscription = host.focus.onDidChange((focused) => {
+      clearTimeout(this.unfocusedNote);
+      this.unfocusedNote = undefined;
       if (focused) this.claim();
+      else {
+        this.unfocusedNote = setTimeout(() => this.noteUnfocused(), UNFOCUSED_NOTE_MS);
+        this.unfocusedNote.unref?.();
+      }
     });
   }
 
@@ -89,6 +111,7 @@ export class Notifier implements Disposable {
   // whose process lives on) takes it at its next check, as it would from a window whose process ended
   dispose(): void {
     this.subscription.dispose();
+    clearTimeout(this.unfocusedNote);
     if (this.disposed) return;
     this.disposed = true;
     const left = (sessionsHere.get(this.session) ?? 1) - 1;
@@ -140,7 +163,8 @@ export class Notifier implements Disposable {
     const written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {
       fs.mkdirSync(path.dirname(this.leaderFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(written, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
+      const lead = { pid: process.pid, session: this.session, at: Date.now(), client: this.host.environment.client, focused: this.host.focus.focused };
+      fs.writeFileSync(written, JSON.stringify(lead), { mode: 0o600 });
       fs.renameSync(written, this.leaderFile);
     } catch {
       // without the file every window notifies; still better than none
@@ -154,20 +178,58 @@ export class Notifier implements Disposable {
 
   // This window speaks for all: it was focused last, or the one that was is gone. The file names a process
   // and, in it, a window (its session); a file of release 1 names the process alone ({pid}), its one window
-  // (a closed window's never: a check of it that answers after it closed takes no lead for it)
+  // (a closed window's never: a check of it that answers after it closed takes no lead for it). The app's session
+  // also takes the lead from a VS Code window that isn't focused (Ruling R3-P2)
   isLeader(): boolean {
     if (this.disposed) return false;
     try {
-      const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      const { pid, session } = lead;
       if (pid === process.pid) {
         if (typeof session !== "string" || session === this.session) return true;
-        if (sessionsHere.has(session)) return false; // (another window of this process, still open)
-      } else if (typeof pid === "number" && pidAlive(pid)) return false;
+        // (another window of this process, still open)
+        if (sessionsHere.has(session) && !this.takesOver(lead)) return false;
+      } else if (typeof pid === "number" && pidAlive(pid) && !this.takesOver(lead)) return false;
     } catch {
       // no file yet
     }
     this.claim();
     return true;
+  }
+
+  // Whether this window takes the lead from the live window the file names: only the app's session does, from a VS
+  // Code window that says it isn't focused (a lead file before release 3 never says so: VS Code's windows keep it)
+  private takesOver(lead: Lead): boolean {
+    return this.host.environment.client === "app" && lead.client !== "app" && lead.focused === false;
+  }
+
+  // This window lost the focus a moment ago and still doesn't have it: a lead that's still its own says so (the lead
+  // stays its own). Read just before it's renamed over, so a claim another window made meanwhile is never written over
+  private noteUnfocused(): void {
+    this.unfocusedNote = undefined;
+    if (this.disposed || this.host.focus.focused) return;
+    let before: string;
+    let lead: Lead;
+    try {
+      before = fs.readFileSync(this.leaderFile, "utf8");
+      lead = JSON.parse(before);
+    } catch {
+      return; // (none: nobody leads, and the next check takes it)
+    }
+    if (!lead || typeof lead !== "object" || lead.pid !== process.pid || lead.session !== this.session || lead.focused === false) return;
+    const written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
+    try {
+      fs.writeFileSync(written, JSON.stringify({ ...lead, client: this.host.environment.client, focused: false }), { mode: 0o600 });
+      if (fs.readFileSync(this.leaderFile, "utf8") === before) fs.renameSync(written, this.leaderFile);
+    } catch {
+      // (gone meanwhile, or it can't be written: it stays as it was)
+    } finally {
+      try {
+        fs.rmSync(written, { force: true });
+      } catch {
+        // (nothing more to do)
+      }
+    }
   }
 
   // holdDone: you're away; finished (and stopped) chats wait for the digest (away.ts)

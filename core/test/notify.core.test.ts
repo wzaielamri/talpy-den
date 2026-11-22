@@ -277,3 +277,95 @@ test("a question with an option named Open: its own Open button opens the chat, 
   assert.deepEqual([opened.length, answers], [1, [["answer", { [q.question]: ["Open"] }]]], "the option answered");
   notifier.dispose();
 });
+
+// The app and VS Code share one lead (Ruling R3-P2): the lead file says which kind of window leads and whether it's
+// focused, so a VS Code window nobody looks at doesn't keep it from the app, whose notification goes to the desktop
+// (a toast in an unfocused VS Code window is one nobody sees). Each session asks whether it leads as its check starts
+// (Dashboard's --keep-going) and before it notifies. Setups of VS Code alone behave as before.
+const appAndVsCode = () => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
+  caches.push(cache);
+  const window = (client: "vscode" | "app", sessionId: string) => {
+    const fake = new FakeHost({ client });
+    fake.environment.sessionId = sessionId;
+    fake.environment.variables.XDG_CACHE_HOME = cache;
+    return { fake, notifier: new Notifier(fake, { sound() {} } as never, () => undefined) };
+  };
+  const file = path.join(cache, "talpy-den", "vscode-notify.json");
+  const lead = (): { session?: string; client?: string; focused?: boolean } => {
+    const { session, client, focused } = JSON.parse(fs.readFileSync(file, "utf8"));
+    return { session, client, focused };
+  };
+  return { code: window("vscode", "code-window"), app: window("app", "app-session"), lead };
+};
+
+// A chat that waits for you, as the dashboard hands it to the notifier
+const waitingChat = (name: string) => ({
+  notices: [{ key: name, kind: "waiting" as const, title: `${name} needs your input`, body: "", session: { ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name, permission: null } as unknown as Session }],
+  petEvents: [], sound: "" as const, finished: [],
+});
+
+// (real time, at most ms)
+const waitFor = async (what: () => boolean, ms = 5000): Promise<boolean> => {
+  for (const end = Date.now() + ms; !what(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() > end) return false;
+  return true;
+};
+
+test("VS Code focused: VS Code's toast", () => {
+  const { code, app, lead } = appAndVsCode();
+  try {
+    code.fake.setFocused(true);
+    assert.deepEqual(lead(), { session: "code-window", client: "vscode", focused: true });
+    assert.equal(app.notifier.isLeader(), false, "the app doesn't take the lead from the window you look at");
+    for (const w of [app, code]) w.notifier.handle(waitingChat("fix-auth"));
+    assert.equal(code.fake.recorded.messages.length, 1, "VS Code's toast, in the window you look at");
+    assert.equal(app.fake.recorded.messages.length, 0, "not the app's");
+  } finally {
+    code.notifier.dispose();
+    app.notifier.dispose();
+  }
+});
+
+test("VS Code focused last, then nothing focused: the app's desktop notification, not VS Code's toast", async () => {
+  const { code, app, lead } = appAndVsCode();
+  try {
+    code.fake.setFocused(true);
+    code.fake.setFocused(false);
+    assert.ok(await waitFor(() => lead().focused === false), "the window that lost the focus says so");
+    assert.equal(lead().session, "code-window", "and keeps the lead");
+    assert.equal(code.notifier.isLeader(), true, "among VS Code's windows it still leads, as before");
+    // (the app's session asks as its check starts, before either notifies)
+    assert.equal(app.notifier.isLeader(), true, "the app takes the lead from a VS Code window nobody looks at");
+    assert.deepEqual(lead(), { session: "app-session", client: "app", focused: false });
+    for (const w of [code, app]) w.notifier.handle(waitingChat("fix-auth"));
+    assert.equal(app.fake.recorded.messages.length, 1, "the app's notification (with no app window focused: on the desktop)");
+    assert.equal(code.fake.recorded.messages.length, 0, "not VS Code's toast, which nobody would see");
+    // VS Code focused again: its toast again
+    code.fake.setFocused(true);
+    assert.equal(app.notifier.isLeader(), false);
+    for (const w of [code, app]) w.notifier.handle(waitingChat("fix-tests"));
+    assert.deepEqual([code.fake.recorded.messages.length, app.fake.recorded.messages.length], [1, 1]);
+  } finally {
+    code.notifier.dispose();
+    app.notifier.dispose();
+  }
+});
+
+test("a window that loses the focus keeps a lead it no longer has to itself: another's claim meanwhile stays", async () => {
+  const [one, two] = windowsOfOneProcess("s1", "s2");
+  try {
+    one.fake.setFocused(true);
+    one.fake.setFocused(false);
+    two.fake.setFocused(true); // (the focus went to another window: it claims the lead at once)
+    await new Promise((r) => setTimeout(r, 600));
+    const { session, focused } = JSON.parse(fs.readFileSync(one.lead, "utf8"));
+    assert.deepEqual({ session, focused }, { session: "s2", focused: true }, "s1's unfocused note never writes over s2's lead");
+    // VS Code's windows alone: the one focused last leads, focused or not
+    two.fake.setFocused(false);
+    assert.ok(await waitFor(() => JSON.parse(fs.readFileSync(one.lead, "utf8")).focused === false));
+    assert.deepEqual([one.notifier.isLeader(), two.notifier.isLeader()], [false, true]);
+  } finally {
+    one.notifier.dispose();
+    two.notifier.dispose();
+  }
+});

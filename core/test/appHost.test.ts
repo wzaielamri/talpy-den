@@ -1,0 +1,413 @@
+// The app's host (core/src/app/appHost.ts): HostServices for the app, on a FakeShell and a desktop's notifications a
+// test answers. Where each dialog and notification goes: the window you look at, else the desktop, else the dashboard;
+// what an app page asks of it; its focus and use; what it says of itself. Nothing here starts a process: the files it
+// writes are in the test environment.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+import { AppHost } from "../src/app/appHost";
+import { SettingsFile } from "../src/app/settingsFile";
+import { StateFile } from "../src/app/stateFile";
+import { Notifier } from "../src/notify";
+import { type AppPageMessage, isAppPageMessage } from "../src/shared/app";
+import { demoState } from "../src/shared/demo";
+import type { DialogPageMessage } from "../src/shared/dialogs";
+import type { PaneMessage } from "../src/shared/pane";
+import type { Session, WebviewMessage } from "../src/shared/types";
+import { FakeLock, FakeNotices, FakeShell } from "./support/fakeShell";
+import { testEnvironment, until } from "./support/modes";
+
+const turns = async (n = 5) => {
+  for (let i = 0; i < n; i++) await new Promise<void>((done) => setImmediate(done));
+};
+
+function setup() {
+  const root = fs.mkdtempSync(path.join(testEnvironment().root, "app-"));
+  const shell = new FakeShell();
+  const notices = new FakeNotices();
+  const lock = new FakeLock();
+  const logs: string[] = [];
+  const settingsFile = path.join(root, "settings.json");
+  const settings = new SettingsFile(settingsFile, "app", (m) => void logs.push(m));
+  const state = new StateFile(path.join(root, "app-state.json"), (m) => void logs.push(m));
+  const variables = { ...process.env };
+  const host = new AppHost(shell, { settings, state, notifications: notices, lock, variables });
+  shell.route = (m, from) => host.receive(m, from);
+  const dispose = () => {
+    host.dispose();
+    settings.dispose();
+  };
+  return { shell, notices, lock, host, settings, settingsFile, variables, dispose };
+}
+
+const action = (title: string) => ({ title });
+
+test("with a window focused, a notification shows in it and its button answers", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    shell.focus(shell.chat);
+    const reply = action("Reply…");
+    const open = action("Open");
+    const answer = host.message("info", "fix-auth finished — 2m 10s", undefined, reply, open);
+    await turns();
+    const toast = shell.chat.last("message");
+    assert.deepEqual(toast, { kind: "message", id: toast.id, level: "info", text: "fix-auth finished — 2m 10s", modal: false, actions: ["Reply…", "Open"] });
+    shell.chat.say({ type: "dialogAnswer", id: toast.id, index: 1 });
+    assert.equal(await answer, open, "the caller's own action");
+    assert.deepEqual(notices.shown, [], "nothing on the desktop");
+    assert.deepEqual([shell.dashboard.posts, shell.recorded.dashboardTargets], [[], []]);
+  } finally {
+    dispose();
+  }
+});
+
+test("with none focused, it goes to the desktop and its action answers", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    const [allow, deny, open] = ["Allow once", "Deny", "Open"].map(action);
+    notices.answer = () => 1;
+    assert.equal(await host.message("warning", "fix-auth needs your input — Bash: npm test", undefined, allow, deny, open), deny);
+    assert.deepEqual(notices.shown, [{ summary: "fix-auth needs your input", body: "Bash: npm test", actions: ["Allow once", "Deny", "Open"], urgent: true }]);
+    // (no ` — `: Talpy Den's own; info isn't urgent, an error is)
+    notices.answer = () => 0;
+    assert.equal(await host.message("info", "The Recap of your week is ready", undefined, "Open the Recap"), "Open the Recap");
+    assert.deepEqual(notices.shown[1], { summary: "Talpy Den", body: "The Recap of your week is ready", actions: ["Open the Recap"], urgent: false });
+    notices.answer = () => 5; // (an index no action has: none)
+    assert.equal(await host.message("error", "Talpy Den: couldn't answer fix-auth: gone", undefined, "Open"), undefined);
+    assert.equal(notices.shown[2].urgent, true);
+    assert.deepEqual([shell.chat.posts, shell.dashboard.posts, shell.recorded.dashboardTargets], [[], [], []], "no page asked");
+  } finally {
+    dispose();
+  }
+});
+
+// A Notifier's flow on AppHost: its notification answered Reply… on the desktop, then its input box, which shows in
+// the dashboard brought up (no window had the focus)
+test("Reply… from the desktop: the input shows in the dashboard, brought up", async () => {
+  const { shell, notices, host, dispose } = setup();
+  const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
+  try {
+    const replies: string[] = [];
+    notifier.panes = { reply: async (_chat: unknown, text: string) => (replies.push(text), { ok: true, message: "" }) } as never;
+    notices.answer = (n) => n.actions.indexOf("Reply…");
+    const s = { ...demoState(Date.now()).status!.groups[0].sessions[0], state: "idle", name: "fix-auth", permission: null } as unknown as Session;
+    notifier.handle({ notices: [{ key: s.key, kind: "done", title: "fix-auth finished", body: "2m 10s", session: s }], petEvents: [], sound: "", finished: [] });
+    assert.ok(await until(() => shell.dashboard.dialogs("input").length === 1, 5000), "the input box shows");
+    assert.deepEqual(notices.shown, [{ summary: "fix-auth finished", body: "2m 10s", actions: ["Reply…", "Open"], urgent: false }]);
+    assert.deepEqual(shell.recorded.dashboardTargets, [true], "the dashboard, brought up");
+    const input = shell.dashboard.last("input");
+    assert.equal(input.title, "Reply to fix-auth");
+    shell.dashboard.say({ type: "dialogAnswer", id: input.id, value: "go on" });
+    assert.ok(await until(() => replies.length === 1, 5000));
+    assert.deepEqual(replies, ["go on"]);
+  } finally {
+    notifier.dispose();
+    dispose();
+  }
+});
+
+test('no notification server ("unshown"): a toast in the dashboard, which isn\'t brought up', async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    notices.answer = () => "unshown";
+    const answer = host.message("warning", "fix-auth needs your input — Bash: npm test", undefined, "Allow once", "Deny");
+    await turns();
+    assert.equal(notices.shown.length, 1, "the desktop was tried first");
+    const toast = shell.dashboard.last("message");
+    assert.deepEqual(toast, { kind: "message", id: toast.id, level: "warning", text: "fix-auth needs your input — Bash: npm test", modal: false, actions: ["Allow once", "Deny"] });
+    assert.deepEqual(shell.recorded.dashboardTargets, [false], "not brought up: it's there when the dashboard is opened");
+    assert.equal(shell.focused, false);
+    shell.dashboard.say({ type: "dialogAnswer", id: toast.id, index: 0 });
+    assert.equal(await answer, "Allow once");
+  } finally {
+    dispose();
+  }
+});
+
+test("closed or expired: null, and AppHost shows no toast for it", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    notices.answer = () => null;
+    const answer = host.message("info", "fix-auth finished — 2m 10s", undefined, "Reply…", "Open");
+    await turns();
+    assert.deepEqual([shell.dashboard.posts, shell.chat.posts, shell.recorded.dashboardTargets], [[], [], []]);
+    assert.equal(await answer, undefined);
+  } finally {
+    dispose();
+  }
+});
+
+test("a modal message always shows in a window", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    // none focused: the dashboard's, brought up
+    const answer = host.message("warning", "Delete fix-auth?", { modal: true, detail: "It goes to the Trash" }, "Delete");
+    await turns();
+    const modal = shell.dashboard.last("message");
+    assert.deepEqual(modal, { kind: "message", id: modal.id, level: "warning", text: "Delete fix-auth?", detail: "It goes to the Trash", modal: true, actions: ["Delete"] });
+    assert.deepEqual(shell.recorded.dashboardTargets, [true]);
+    shell.dashboard.say({ type: "dialogAnswer", id: modal.id, index: null });
+    assert.equal(await answer, undefined, "Escape");
+    // a chat window focused: there
+    shell.focus(shell.chat);
+    const again = host.message("info", "Move fix-auth to Claude Code?", { modal: true }, "Move");
+    await turns();
+    const there = shell.chat.last("message");
+    assert.equal(there.modal, true);
+    shell.chat.say({ type: "dialogAnswer", id: there.id, index: 0 });
+    assert.equal(await again, "Move");
+    assert.deepEqual(notices.shown, [], "never the desktop");
+  } finally {
+    dispose();
+  }
+});
+
+test("picks, inputs and quick picks show in the focused window, else the dashboard brought up", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.focus(shell.chat);
+    const items = [{ label: "One" }, { label: "Two" }];
+    const picked = host.pick(items, { title: "Pick" });
+    await turns();
+    const pick = shell.chat.last("pick");
+    shell.chat.say({ type: "dialogAnswer", id: pick.id, index: 1 });
+    assert.equal(await picked, items[1]);
+    shell.focus(undefined);
+    const many = host.pickMany(items);
+    await turns();
+    const ticks = shell.dashboard.last("pick");
+    assert.equal(ticks.many, true);
+    // (an answer from a page the dialog isn't on: not its answer)
+    shell.chat.say({ type: "dialogAnswer", id: ticks.id, indices: [0] });
+    shell.dashboard.say({ type: "dialogAnswer", id: ticks.id, indices: [0, 1] });
+    assert.deepEqual(await many, items);
+    shell.focus(undefined);
+    const list = host.quickPick<{ label: string }>({ title: "Find a Chat" });
+    list.items = items;
+    let accepted = 0;
+    list.onDidAccept(() => void accepted++);
+    list.show();
+    await turns();
+    const live = shell.dashboard.last("pick");
+    assert.equal(live.live, true);
+    shell.dashboard.say({ type: "dialogAnswer", id: live.id, indices: [0] });
+    assert.equal(accepted, 1);
+    list.dispose();
+    assert.deepEqual(shell.recorded.dashboardTargets, [true, true]);
+  } finally {
+    dispose();
+  }
+});
+
+test("a page that reloads: its open dialogs are answered as Escape would, and it takes new ones", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.focus(shell.chat);
+    const typed = host.input({ title: "Reply to fix-auth" });
+    const picked = host.pick([{ label: "One" }]);
+    const list = host.quickPick({ title: "Find a Chat" });
+    let hidden = 0;
+    list.onDidHide(() => void hidden++);
+    list.show();
+    await turns();
+    shell.chat.reload();
+    assert.deepEqual([await typed, await picked, hidden], [undefined, undefined, 1]);
+    const again = host.input({ title: "Reply to fix-auth" });
+    await turns();
+    const input = shell.chat.last("input");
+    shell.chat.say({ type: "dialogAnswer", id: input.id, value: "go on" });
+    assert.equal(await again, "go on", "the page reloaded takes new dialogs");
+    list.dispose();
+  } finally {
+    dispose();
+  }
+});
+
+test("statusMessage and progress show in the focused window; with none, the status is only logged and the task runs", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    host.statusMessage("$(check) The card is copied", 3000);
+    let ran = false;
+    assert.equal(await host.progress({ where: "notification", title: "Moving fix-auth" }, async () => ((ran = true), 7)), 7);
+    await turns();
+    assert.equal(ran, true);
+    assert.deepEqual([shell.dashboard.posts, shell.recorded.dashboardTargets], [[], []], "nothing shown");
+    assert.deepEqual(shell.recorded.logs, ["info: $(check) The card is copied"]);
+    shell.focus(shell.chat);
+    host.statusMessage("Copied", 3000);
+    await turns();
+    assert.equal(shell.chat.last("status").text, "Copied");
+  } finally {
+    dispose();
+  }
+});
+
+test("openExternal opens http and https only", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    assert.equal(await host.openExternal("https://claude.ai/settings/usage"), true);
+    for (const url of ["javascript:alert(1)", "file:///etc/passwd", "vscode://x", "/rel"]) assert.equal(await host.openExternal(url), false, url);
+    assert.deepEqual(shell.recorded.urls, ["https://claude.ai/settings/usage"]);
+    const said = shell.recorded.logs.join("\n");
+    assert.match(said, /javascript:/);
+    assert.match(said, /file:/);
+    assert.doesNotMatch(said, /alert|passwd|\/\/x|rel/, "by its scheme only");
+  } finally {
+    dispose();
+  }
+});
+
+test("the shell's: the clipboard, files, the file dialog; the dashboard's: settings and the view; no window to reload", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    await host.clipboard.write("npm test");
+    assert.equal(await host.clipboard.read(), "npm test");
+    await host.openFile("/tmp/picture.png");
+    await host.revealFile("/tmp/plan.md");
+    assert.deepEqual([shell.recorded.paths, shell.recorded.revealed], [["/tmp/picture.png"], ["/tmp/plan.md"]]);
+    shell.answer.choose = () => ["/tmp/a"];
+    assert.deepEqual(await host.choose({ kind: "folder" }), ["/tmp/a"]);
+    await host.openSettings("talpyDen.oldChats");
+    await host.showView();
+    assert.deepEqual(shell.recorded.shown, [{ what: "settings", key: "talpyDen.oldChats" }, undefined]);
+    await host.reloadWindow();
+    assert.ok(shell.recorded.logs.some((l) => l.includes("nothing to reload in the app")));
+  } finally {
+    dispose();
+  }
+});
+
+test("focus: onDidChange before onDidChangeUse, and the screen locked makes it not in use", () => {
+  const { shell, lock, host, dispose } = setup();
+  try {
+    const told: string[] = [];
+    host.focus.onDidChange((focused) => void told.push(`focus ${focused}`));
+    host.focus.onDidChangeUse((inUse) => void told.push(`use ${inUse}`));
+    assert.deepEqual([host.focus.focused, host.focus.inUse], [false, true], "in the tray, unlocked: you're there");
+    shell.focus(shell.dashboard);
+    assert.deepEqual(told, ["focus true", "use true"]);
+    shell.focus(shell.chat); // (from one of its windows to another: still focused)
+    assert.deepEqual(told.slice(2), ["use true"]);
+    shell.focus(undefined);
+    assert.deepEqual(told.slice(3), ["focus false", "use true"]);
+    lock.set(true);
+    assert.deepEqual([host.focus.inUse, told.slice(5)], [false, ["use false"]], "locked: away");
+    lock.set(false);
+    assert.deepEqual([host.focus.inUse, told.slice(6)], [true, ["use true"]]);
+  } finally {
+    dispose();
+  }
+});
+
+test("an app page's setting reaches the settings file; an invalid one is refused with why", async () => {
+  const { shell, settings, settingsFile, dispose } = setup();
+  try {
+    shell.dashboard.say({ type: "appSetting", key: "recentChats", value: 7 });
+    assert.ok(await until(() => fs.existsSync(settingsFile), 5000));
+    assert.equal(settings.get("recentChats", 5), 7);
+    shell.dashboard.say({ type: "appSetting", key: "recentChats", value: 99 });
+    await turns();
+    assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), { recentChats: 7 }, "nothing written");
+    const told = shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
+    assert.equal(told.length, 1);
+    assert.deepEqual(told[0].problems, { recentChats: "recentChats must be at most 20" });
+    assert.equal(told[0].values.recentChats, 7);
+    assert.deepEqual(told[0].set, ["recentChats"]);
+    assert.equal(told[0].broken, null);
+    assert.ok(told[0].settings.every((s) => !s.clients || s.clients.includes("app")), "the app's settings");
+    // undefined: back to the default
+    shell.dashboard.say({ type: "appSetting", key: "recentChats", value: undefined });
+    assert.ok(await until(() => !("recentChats" in JSON.parse(fs.readFileSync(settingsFile, "utf8"))), 5000));
+    // a key that isn't one of the app's settings: refused
+    shell.dashboard.say({ type: "appSetting", key: "chatPlace", value: "tab" });
+    shell.dashboard.say({ type: "appSetting", key: "noSuchSetting", value: 1 });
+    await turns();
+    const refused = shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m.problems] : [])).slice(1);
+    assert.deepEqual(refused.map((p) => Object.keys(p)), [["chatPlace"], ["noSuchSetting"]]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), {});
+  } finally {
+    dispose();
+  }
+});
+
+test("an app page's command and show reach the app", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    const ran: string[] = [];
+    host.runCommand = (id) => void ran.push(id);
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.refresh" });
+    shell.chat.say({ type: "appShow", what: "log" });
+    await turns();
+    assert.deepEqual(ran, ["talpyDen.refresh"]);
+    assert.deepEqual(shell.recorded.shown, [{ what: "log" }]);
+  } finally {
+    dispose();
+  }
+});
+
+// What a page posts that is AppHost's: its dialogs' answers and the app's own messages, never the session's; every
+// other message of the dashboard's (WebviewMessage) and a chat's (PaneMessage) is the session's
+test("a dialog answer from a page never reaches the session", () => {
+  const dialogKinds: Record<DialogPageMessage["type"], DialogPageMessage> = {
+    dialogAnswer: { type: "dialogAnswer", id: 1, index: 0 },
+    dialogValue: { type: "dialogValue", id: 1, value: "a" },
+    dialogActive: { type: "dialogActive", id: 1, version: 1, indices: [0] },
+    dialogSelection: { type: "dialogSelection", id: 1, version: 1, indices: [0] },
+    dialogButton: { type: "dialogButton", id: 1, index: 0 },
+  };
+  const appKinds: AppPageMessage[] = [
+    { type: "appSetting", key: "recentChats", value: 7 },
+    { type: "appSetting", key: "recentChats", value: undefined },
+    { type: "appCommand", id: "talpyDen.refresh" },
+    { type: "appShow", what: "settings" },
+    { type: "appShow", what: "commands" },
+    { type: "appShow", what: "log" },
+  ];
+  for (const m of [...Object.values(dialogKinds), ...appKinds]) assert.equal(isAppPageMessage(m), true, JSON.stringify(m));
+  const webview: Record<Exclude<WebviewMessage["type"], DialogPageMessage["type"]>, true> = {
+    ready: true, shareCard: true, open: true, openPane: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
+    moveToClaudeCode: true, setReopenIn: true, stop: true, dismiss: true, hide: true, delete: true, deleteDescribe: true, moveDescribe: true,
+    movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, openSettings: true, handOver: true,
+    openPlan: true, sendPlanFeedback: true, openMemory: true, carryOutPlan: true, continuePlanChat: true, sharePlan: true, findChat: true,
+    startQueued: true, openOverlap: true, unqueue: true, queueContinue: true, keepGoing: true, remoteControl: true, openRemoteControl: true,
+    star: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
+    hideHost: true, showHost: true, keepOff: true, pickHosts: true, setupUsageBars: true, openUsagePage: true, week: true, limits: true,
+    openWeekChat: true, weekRule: true, weekRevoke: true, perms: true, projects: true, recentMore: true, newChatIn: true, copy: true, gameBest: true,
+  };
+  const pane: Record<Exclude<PaneMessage["type"], DialogPageMessage["type"]>, true> = {
+    ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,
+    commit: true, reviewed: true, openWindow: true, handoff: true, stop: true, remoteControl: true, openRemoteControl: true, chatOptions: true,
+    openPlan: true, openAgentRun: true, moveToClaudeCode: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, latest: true,
+    sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, openPicture: true, made: true, openMade: true, textSize: true,
+    diffLayout: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
+    setOptions: true, replies: true, hideReply: true, dictate: true,
+  };
+  for (const type of new Set([...Object.keys(webview), ...Object.keys(pane)])) {
+    // (with the fields an app message has, too: its kind decides)
+    for (const m of [{ type }, { type, id: 1, key: "recentChats", what: "log", value: 1 }]) assert.equal(isAppPageMessage(m), false, JSON.stringify(m));
+  }
+  for (const odd of [null, undefined, "appShow", { type: "appShow", what: "everything" }, { type: "appCommand" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }])
+    assert.equal(isAppPageMessage(odd), false, JSON.stringify(odd));
+});
+
+test("environment says the app, with no folders and no remote", () => {
+  const { host, variables, settings, dispose } = setup();
+  try {
+    const env = host.environment;
+    assert.equal(env.client, "app");
+    assert.equal(env.web, false);
+    assert.match(env.sessionId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.equal(host.environment.sessionId, env.sessionId, "made once");
+    assert.equal(env.variables, variables);
+    assert.deepEqual([env.remoteName, env.remoteAuthority], [undefined, undefined]);
+    assert.deepEqual(host.workspaceFolders(), []);
+    assert.equal(host.settings, settings);
+    const other = new AppHost(new FakeShell(), { settings, state: host.state as StateFile, notifications: new FakeNotices(), lock: new FakeLock(), variables });
+    assert.notEqual(other.environment.sessionId, env.sessionId, "each app session its own");
+    other.dispose();
+  } finally {
+    dispose();
+  }
+});

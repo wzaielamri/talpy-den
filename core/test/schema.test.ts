@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { PLASMA_KEYS } from "../src/app/plasmaKeys";
 import { defaultFor, descriptionFor, problemWith, SETTINGS, specOf, type SettingClient } from "../src/app/schema";
 import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
+import type { ClientKind } from "../src/protocol/hello";
 import { SIDE_OPEN_KEY, SIDE_PICK_KEY } from "../src/chatPanes";
 import { repoPath } from "./support/repo";
 
@@ -134,3 +135,8 @@ test("a description is the words of VS Code's own, so the two can't drift", () =
     }
   }
 });
+
+// (checked by tsc: a setting's clients are the kinds of window the hello names, no more and no fewer)
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const settingClientsAreClientKinds: Same<SettingClient, ClientKind> = true;
+void settingClientsAreClientKinds;

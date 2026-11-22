@@ -1,0 +1,221 @@
+// The desktop's notifications (core/src/platform/linux/notifications.ts): org.freedesktop.Notifications through
+// gdbus, as the app shows a notification while none of its windows has the focus. A gdbus of the test's own is first
+// on PATH: its call logs its arguments and answers with an id, and its monitor prints what gdbus monitor prints, then
+// each line a test writes into a file it follows. Nothing here reaches the session bus (the test environment's points
+// nowhere) or shows anything on the desktop.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { mock, test } from "node:test";
+import { DesktopNotifications, gvariantString, type Notice } from "../src/platform/linux/notifications";
+import { helpers, sleep, testEnvironment, until } from "./support/modes";
+
+const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
+
+const SIGNALS = "/org/freedesktop/Notifications: org.freedesktop.Notifications";
+const invoked = (id: number, key: string) => `${SIGNALS}.ActionInvoked (uint32 ${id}, '${key}')\n`;
+const closed = (id: number, reason: number) => `${SIGNALS}.NotificationClosed (uint32 ${id}, uint32 ${reason})\n`;
+
+interface Stub { bin: string; signals: string; calls(): string[][]; env: NodeJS.ProcessEnv }
+
+// A gdbus that notes each run's arguments (one line each, \x1f between them); its calls answer ids 7, 8, 9…, unless
+// the test wrote a failure; its monitor notes its pid, says what gdbus monitor says first, then follows signals (and
+// ends with its parent). env: the test environment with this bin first on PATH
+function stubGdbus(): Stub {
+  const bin = fs.mkdtempSync(path.join(testEnvironment().root, "gdbus-"));
+  const signals = path.join(bin, "signals");
+  const argv = path.join(bin, "argv");
+  fs.writeFileSync(signals, "");
+  fs.writeFileSync(argv, "");
+  fs.writeFileSync(path.join(bin, "gdbus"), [
+    "#!/bin/sh",
+    `{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> '${argv}'`,
+    'case "$1" in',
+    `  call) if [ -f '${bin}/fail' ]; then echo 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable' >&2; exit 1; fi`,
+    `        n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; echo "(uint32 $n,)" ;;`,
+    `  monitor) echo $$ > '${bin}/monitor-pid'`,
+    "           echo 'Monitoring signals on object /org/freedesktop/Notifications owned by org.freedesktop.Notifications'",
+    "           echo 'The name org.freedesktop.Notifications is owned by :1.42'",
+    `           exec tail --pid="$PPID" -n +1 -f '${signals}' ;;`,
+    "  *) exit 1 ;;",
+    "esac",
+  ].join("\n") + "\n", { mode: 0o755 });
+  const calls = () => fs.readFileSync(argv, "utf8").split("\n").filter(Boolean).map((line) => line.split("\x1f").slice(0, -1));
+  return { bin, signals, calls, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } };
+}
+
+const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], urgent: true, ...o });
+const notifyCalls = (stub: Stub) => stub.calls().filter((args) => args[0] === "call");
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const monitorPid = (stub: Stub): number => Number(fs.readFileSync(path.join(stub.bin, "monitor-pid"), "utf8"));
+
+test("a notification's action comes back as its index", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const logs: string[] = [];
+  const notes = new DesktopNotifications(stub.env, (m) => void logs.push(m));
+  try {
+    const answer = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "Notify called");
+    assert.deepEqual(stub.calls().map((args) => args[0]), ["monitor", "call"], "the monitor first, then Notify");
+    // (the click can come before Notify's answer is read: it still counts)
+    fs.appendFileSync(stub.signals, invoked(7, "1") + closed(7, 2));
+    assert.equal(await answer, 1, "Deny");
+    assert.deepEqual(logs, []);
+  } finally {
+    notes.dispose();
+  }
+});
+
+test("the default action is Open's", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const answer = notes.show(notice({ actions: ["Reply…", "Open"], urgent: false }));
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    assert.equal(notifyCalls(stub)[0][13], "['0', 'Reply…', '1', 'Open', 'default', '']", "Open is also the notification's own click");
+    fs.appendFileSync(stub.signals, invoked(7, "default") + closed(7, 2));
+    assert.equal(await answer, 1, "Open");
+    // with no action called Open, no default action
+    const other = notes.show(notice({ actions: ["Show Chats"] }));
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    assert.equal(notifyCalls(stub)[1][13], "['0', 'Show Chats']");
+    fs.appendFileSync(stub.signals, invoked(8, "0"));
+    assert.equal(await other, 0);
+  } finally {
+    notes.dispose();
+  }
+});
+
+test("the body is escaped and the strings quoted for gdbus", linuxOnly, async () => {
+  assert.equal(gvariantString("it's <b>\\x"), "'it\\'s <b>\\\\x'");
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const answer = notes.show({ summary: "it's <b>\\x", body: "it's <b>\\x & more", actions: [], urgent: false });
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    assert.deepEqual(notifyCalls(stub)[0], [
+      "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+      "--method", "org.freedesktop.Notifications.Notify",
+      "'Talpy Den'", "uint32 0", "'org.wzaielamri.talpyden.app'",
+      "'it\\'s <b>\\\\x'", // (the summary is plain text)
+      "'it\\'s &lt;b&gt;\\\\x &amp; more'", // (the body is markup)
+      "@as []",
+      "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 1>}",
+      "int32 -1",
+    ]);
+    fs.appendFileSync(stub.signals, closed(7, 1));
+    assert.equal(await answer, null);
+    const urgent = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    assert.equal(notifyCalls(stub)[1][14], "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 2>}");
+    fs.appendFileSync(stub.signals, closed(8, 1));
+    await urgent;
+  } finally {
+    notes.dispose();
+  }
+});
+
+test("closed or expired: null", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const answer = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    // (another program's notification, and a signal that isn't an answer: not this one's answer)
+    fs.appendFileSync(stub.signals, invoked(3, "0") + closed(3, 2) + `${SIGNALS}.ActivationToken (uint32 7, 'x')\n`);
+    await sleep(300);
+    fs.appendFileSync(stub.signals, closed(7, 1));
+    assert.equal(await answer, null, "expired");
+  } finally {
+    notes.dispose();
+  }
+});
+
+test("the monitor ending (the session bus gone): what's open answers null, and the next one starts it again", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const answer = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    process.kill(monitorPid(stub), "SIGTERM");
+    assert.equal(await answer, null);
+    const next = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    fs.appendFileSync(stub.signals, invoked(8, "2"));
+    assert.equal(await next, 2);
+    assert.deepEqual(stub.calls().map((args) => args[0]), ["monitor", "call", "monitor", "call"]);
+  } finally {
+    notes.dispose();
+  }
+});
+
+test('no gdbus: "unshown", said once', linuxOnly, async () => {
+  const empty = fs.mkdtempSync(path.join(testEnvironment().root, "no-gdbus-"));
+  const logs: string[] = [];
+  const notes = new DesktopNotifications({ ...process.env, PATH: empty }, (m) => void logs.push(m));
+  try {
+    assert.equal(await notes.show(notice()), "unshown");
+    assert.equal(await notes.show(notice()), "unshown");
+    assert.equal(logs.length, 1, logs.join("\n"));
+    assert.match(logs[0], /gdbus/);
+  } finally {
+    notes.dispose();
+  }
+  // a call that fails (no notification server): "unshown" too
+  const stub = stubGdbus();
+  fs.writeFileSync(path.join(stub.bin, "fail"), "");
+  const failing = new DesktopNotifications(stub.env, (m) => void logs.push(m));
+  try {
+    assert.equal(await failing.show(notice()), "unshown");
+    assert.equal(logs.length, 2, "said once for this one");
+    assert.doesNotMatch(logs[1], /fix-auth|needs your input/, "never what it would have said");
+  } finally {
+    failing.dispose();
+  }
+});
+
+test("the monitor ends when nothing is open, and dispose leaves no child", linuxOnly, async () => {
+  const kinds = ["ProcessWrap", "PipeWrap", "Timeout"];
+  const resources = () => kinds.map((kind) => process.getActiveResourcesInfo().filter((r) => r === kind).length);
+  // (counted once the earlier tests' monitors have gone)
+  assert.ok(await until(() => !helpers(true).length, 5000));
+  await sleep(50);
+  const before = resources();
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const first = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    const monitor = monitorPid(stub);
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await first, 0);
+    mock.timers.tick(59000);
+    await sleep(200);
+    assert.equal(alive(monitor), true, "it stays a while, for the next one");
+    mock.timers.tick(1000);
+    assert.ok(await until(() => !alive(monitor), 5000), "a minute after the last one closed, it ends");
+    // the next one starts it again; dispose with one open: it ends, the open one answers null
+    const second = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    assert.deepEqual(stub.calls().map((args) => args[0]), ["monitor", "call", "monitor", "call"]);
+    const again = monitorPid(stub);
+    assert.notEqual(again, monitor);
+    notes.dispose();
+    assert.equal(await second, null);
+    assert.ok(await until(() => !alive(again) && !helpers(true).length, 5000), "no child left");
+  } finally {
+    mock.timers.reset();
+    notes.dispose();
+  }
+  await sleep(50);
+  assert.deepEqual(resources(), before, "no process, pipe or timer of its own left");
+});

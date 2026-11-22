@@ -1,0 +1,300 @@
+// The app's HostServices: what the core asks of the app, decided here and done through its shell (appShell.ts). It
+// behaves as VS Code's window does, with differences only where the app has no VS Code:
+// - Dialogs (picks, input boxes, message boxes, toasts) are drawn by the app's pages (dialogs.ts), in the window you
+//   look at, else in the dashboard, brought up: a dialog asks for an answer, so it goes where you'll see it.
+// - A toast (a message that isn't modal) shows in the window you look at, as VS Code's shows in its focused window.
+//   With no window of the app focused, it's a desktop notification, its buttons the notification's actions (the app
+//   lives in the tray: a toast there is one nobody sees). With no notification server, a toast in the dashboard, not
+//   brought up: it's there when you open it. A notification closed or gone by is no answer, as a toast closed is.
+// - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
+//   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
+// - The app has no folders open, no remote, no Claude Code panel to reload.
+// What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
+
+import { randomUUID } from "node:crypto";
+import { Emitter, type Disposable } from "../events";
+import type {
+  ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, WindowFolder,
+} from "../host";
+import type { LockState } from "../platform/linux/lock";
+import type { Notices } from "../platform/linux/notifications";
+import type { AppHostMessage, AppPageMessage } from "../shared/app";
+import { isDialogPageMessage, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
+import type { AppShell } from "./appShell";
+import { Dialogs, type DialogTarget } from "./dialogs";
+import { safeExternal } from "./links";
+import { problemWith, SETTINGS, specOf, type SettingSpec } from "./schema";
+import type { SettingsFile } from "./settingsFile";
+import type { StateFile } from "./stateFile";
+
+export interface AppHostOptions {
+  settings: SettingsFile;
+  state: StateFile;
+  notifications: Notices;
+  lock: LockState;
+  variables: NodeJS.ProcessEnv;
+  runCommand?: (id: string) => void;
+}
+
+const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`: the chat's title is the notification's summary)
+const APP_NAME = "Talpy Den";
+
+// The settings the app's settings page shows
+const shownInApp = (spec: SettingSpec): boolean => !spec.clients || spec.clients.includes("app");
+
+// A notification's summary and body from a toast's text: the text before the first ` — ` and the rest, else the app's
+// name and all of it
+function noticeText(text: string): { summary: string; body: string } {
+  const at = text.indexOf(SEPARATOR);
+  return at < 0 ? { summary: APP_NAME, body: text } : { summary: text.slice(0, at), body: text.slice(at + SEPARATOR.length) };
+}
+
+// A scheme to name a refused link by in the log (never the rest of it)
+function schemeOf(url: string): string {
+  const scheme = /^([a-z][a-z0-9+.-]{0,31}):/i.exec(url);
+  return scheme ? `a ${scheme[1].toLowerCase()}: link` : "a link with no scheme";
+}
+
+// A shell's page as the host's dialogs see it: what they post goes to the page (silent once it's gone), and its
+// answers are what the shell routed to receive from it
+class Page implements DialogTarget {
+  private readonly received = new Emitter<DialogPageMessage>();
+  private readonly closed = new Emitter<void>();
+  private gone = false;
+  readonly onDidReceive = this.received.event;
+  readonly onDidClose = this.closed.event;
+
+  constructor(private readonly target: DialogTarget) {}
+
+  post(m: DialogHostMessage): void {
+    if (!this.gone) this.target.post(m);
+  }
+
+  hear(m: DialogPageMessage): void {
+    if (!this.gone) this.received.fire(m);
+  }
+
+  close(): void {
+    if (this.gone) return;
+    this.gone = true;
+    this.closed.fire(undefined);
+    this.received.dispose();
+    this.closed.dispose();
+  }
+}
+
+export class AppHost implements HostServices, Disposable {
+  runCommand?: (id: string) => void; // set by the app once its session is there
+  readonly settings: SettingsFile;
+  readonly state: StateFile;
+  readonly environment: HostServices["environment"];
+  readonly focus: HostServices["focus"];
+  readonly log: HostServices["log"];
+  readonly clipboard: HostServices["clipboard"];
+  readonly onDidChangeWorkspaceFolders = (() => ({ dispose: () => undefined })) as HostServices["onDidChangeWorkspaceFolders"];
+
+  private readonly pages = new Map<DialogTarget, { page: Page; closing: Disposable }>();
+  private readonly here: Dialogs; // (the window you look at, else the dashboard, brought up)
+  private readonly quiet: Dialogs; // (the dashboard, not brought up)
+  private readonly notifications: Notices;
+  private readonly focusChanged = new Emitter<boolean>();
+  private readonly useChanged = new Emitter<boolean>();
+  private readonly subscriptions: Disposable[];
+  private disposed = false;
+
+  constructor(private readonly shell: AppShell, o: AppHostOptions) {
+    this.settings = o.settings;
+    this.state = o.state;
+    this.notifications = o.notifications;
+    this.runCommand = o.runCommand;
+    this.environment = { client: "app", web: false, sessionId: randomUUID(), variables: o.variables };
+    const lock = o.lock;
+    this.focus = {
+      get focused() {
+        return shell.focused;
+      },
+      get inUse() {
+        return !lock.locked;
+      },
+      onDidChange: this.focusChanged.event,
+      onDidChangeUse: this.useChanged.event,
+    };
+    this.log = {
+      info: (m) => shell.log("info", m),
+      warn: (m) => shell.log("warn", m),
+      error: (m) => shell.log("error", m),
+    };
+    this.clipboard = { read: () => shell.clipboard.read(), write: (text) => shell.clipboard.write(text) };
+    this.here = new Dialogs(async (modal) => {
+      const focused = this.focusedPage();
+      if (focused || !modal) return focused;
+      return this.page(await shell.dashboardTarget(true));
+    });
+    this.quiet = new Dialogs(async () => this.page(await shell.dashboardTarget(false)));
+    // (for one change of the focus, onDidChange before onDidChangeUse, as host.ts says; a lock change, the use alone)
+    let focused = shell.focused;
+    this.subscriptions = [
+      shell.onDidChangeFocus(() => {
+        if (shell.focused !== focused) {
+          focused = shell.focused;
+          this.focusChanged.fire(focused);
+        }
+        this.useChanged.fire(this.focus.inUse);
+      }),
+      lock.onDidChange(() => this.useChanged.fire(this.focus.inUse)),
+    ];
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const s of this.subscriptions) s.dispose();
+    this.here.dispose();
+    this.quiet.dispose();
+    for (const { page, closing } of this.pages.values()) {
+      closing.dispose();
+      page.close();
+    }
+    this.pages.clear();
+    this.focusChanged.dispose();
+    this.useChanged.dispose();
+  }
+
+  // A page's app message: a dialog's answer to its dialogs, the rest to what the app does with it
+  receive(m: AppPageMessage, from: DialogTarget): void {
+    if (this.disposed) return;
+    if (isDialogPageMessage(m)) {
+      this.pages.get(from)?.page.hear(m); // (none: no dialog of the host's is open there)
+      return;
+    }
+    switch (m.type) {
+      case "appSetting":
+        void this.setting(m.key, m.value);
+        break;
+      case "appCommand":
+        if (this.runCommand) this.runCommand(m.id);
+        else this.shell.log("warn", "A command came before the app's session was there");
+        break;
+      case "appShow":
+        void this.shell.showDashboard({ what: m.what });
+        break;
+    }
+  }
+
+  async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {
+    if (options?.modal || this.focusedPage()) return this.here.message(level, text, options, ...actions);
+    const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
+    const answer = await this.notifications.show({ ...noticeText(text), actions: titles, urgent: level !== "info" });
+    if (answer === "unshown") return this.quiet.message(level, text, options, ...actions);
+    if (answer === null || !Number.isInteger(answer) || answer < 0 || answer >= actions.length) return undefined;
+    return actions[answer];
+  }
+
+  pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {
+    return this.here.pick(items, options);
+  }
+
+  pickMany<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T[] | undefined> {
+    return this.here.pickMany(items, options);
+  }
+
+  quickPick<T extends PickItem>(options: QuickPickOptions): QuickPick<T> {
+    return this.here.quickPick(options);
+  }
+
+  input(options?: InputOptions): Promise<string | undefined> {
+    return this.here.input(options);
+  }
+
+  choose(options: ChooseOptions): Promise<string[] | undefined> {
+    return this.shell.choose(options);
+  }
+
+  // In the window you look at (VS Code: its status bar, or a toast); with none, the task runs and nothing shows
+  progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R> {
+    return this.here.progress(options, task);
+  }
+
+  // In the window you look at (VS Code: its status bar); with none, only the log
+  statusMessage(text: string, ms: number): void {
+    if (this.focusedPage()) this.here.statusMessage(text, ms);
+    else this.shell.log("info", text);
+  }
+
+  async openExternal(url: string): Promise<boolean> {
+    const safe = safeExternal(url);
+    if (safe !== null) return this.shell.openUrl(safe);
+    this.shell.log("warn", `Not opened in the browser: ${schemeOf(url)} (only http and https open there)`);
+    return false;
+  }
+
+  openFile(path: string): Promise<void> {
+    return this.shell.openPath(path);
+  }
+
+  revealFile(path: string): Promise<void> {
+    return this.shell.showItemInFolder(path);
+  }
+
+  openSettings(query: string): Promise<void> {
+    return this.shell.showDashboard({ what: "settings", key: query });
+  }
+
+  showView(): Promise<void> {
+    return this.shell.showDashboard();
+  }
+
+  // (the app has no Claude Code panel: the account switched to is read as its chats run)
+  async reloadWindow(): Promise<void> {
+    this.shell.log("info", "nothing to reload in the app");
+  }
+
+  workspaceFolders(): readonly WindowFolder[] {
+    return [];
+  }
+
+  // The page of the window with the focus, as the host's dialogs see it (none: no window of the app has it)
+  private focusedPage(): Page | undefined {
+    const target = this.shell.focused ? this.shell.focusedTarget() : undefined;
+    return target && this.page(target);
+  }
+
+  // A shell's page as the host's dialogs see it: one for each page, until the page goes (closed, or reloaded: the next
+  // dialog there gets a new one)
+  private page(target: DialogTarget): Page {
+    const known = this.pages.get(target);
+    if (known) return known.page;
+    const page = new Page(target);
+    const closing = target.onDidClose(() => {
+      if (this.pages.get(target)?.page !== page) return;
+      this.pages.delete(target);
+      closing.dispose();
+      page.close();
+    });
+    this.pages.set(target, { page, closing });
+    return page;
+  }
+
+  // An app page's value for a setting: written when it's one the setting takes, else refused with why, and nothing
+  // written (undefined: back to the default)
+  private async setting(key: string, value: unknown): Promise<void> {
+    const spec = specOf(key);
+    let problem = !spec || !shownInApp(spec) ? `${key} isn't a setting of the app` : value === undefined ? null : problemWith(spec, value);
+    if (problem === null) {
+      try {
+        await this.settings.update(key, value);
+      } catch (error) {
+        problem = (error as Error).message;
+      }
+    }
+    if (problem !== null && !this.disposed) this.shell.post(this.appSettings({ [key]: problem }));
+  }
+
+  // The settings page's rows as they are now, with problems: why a value a page set was refused, by key
+  private appSettings(problems: Record<string, string>): AppHostMessage {
+    const settings = SETTINGS.filter(shownInApp);
+    const values = Object.fromEntries(settings.map((spec) => [spec.key, this.settings.get<unknown>(spec.key, undefined)]));
+    const set = settings.filter((spec) => this.settings.inspect(spec.key) !== undefined).map((spec) => spec.key);
+    return { type: "appSettings", settings: [...settings], values, set, broken: this.settings.broken, problems };
+  }
+}
