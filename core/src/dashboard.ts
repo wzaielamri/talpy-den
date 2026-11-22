@@ -23,7 +23,7 @@ import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { allGroups, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
@@ -31,6 +31,9 @@ import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 
 const HIDDEN_POLL_MS = 10000;
+// An SSH host or a container that isn't shown, whose chats that keep going are all idle there, with nothing
+// queued for it: checked this often (nothing of it can hit a limit meanwhile; unseenQuiet)
+const UNSEEN_QUIET_MS = 5 * 60_000;
 const LIVE_WORKING_MS = 6000; // watched, a chat works, live mode (or the window isn't focused)
 const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless closed
 const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
@@ -42,6 +45,16 @@ const MESSAGE_MS = { error: 10000, info: 12000 };
 export function demoStepMs(env: Readonly<NodeJS.ProcessEnv>): number {
   const ms = Number(env.TALPY_DEN_DEMO_STEP_MS);
   return Number.isInteger(ms) && ms >= 1000 ? ms : DEMO_STEP_MS;
+}
+
+// Which copy looks after the chats that keep going, for talpy_den.py --keeper (look_after_kept: one copy at a
+// time, and a usage cap's hold is its setter's, hold_over): a VS Code window, by its session (VS Code's
+// env.sessionId, as hostWatch's watchName), so it's the same window run in-process, connected to Talpy Den's core
+// (one process for every window, each with its own settings and cap), or connected again after the core restarted
+// or after a fall back in-process: a hold it set stays its own, and a cap it changes still releases it. A window
+// with no session id goes by its process (vscode:<pid>, as before the core)
+export function keeperName(session: string, pid: number): string {
+  return session ? `vscode:${session}` : `vscode:${pid}`;
 }
 
 export class Dashboard implements Disposable {
@@ -65,6 +78,7 @@ export class Dashboard implements Disposable {
   private hostAnswered = new Map<string, number>(); // host -> when its last check that answered started
   private unseenBusy = new Set<string>(); // (checkUnseen)
   private unseenIdle = new Set<string>(); // a host not shown that's stopped or gone: not checked again (as a shown one)
+  private unseenQuietUntil = new Map<string, number>(); // a host not shown with only idle chats that keep going: not before then
   private localTimer?: NodeJS.Timeout;
   private hostTimer?: NodeJS.Timeout;
   private retryTimer?: NodeJS.Timeout; // Python didn't work: try again (its own timer: polls mustn't cancel it)
@@ -565,10 +579,15 @@ export class Dashboard implements Disposable {
 
   private async checkUnseen(host: string): Promise<void> {
     if (this.unseenBusy.has(host) || this.unseenIdle.has(host) || this.disposed) return;
+    // (its chats that keep going were all idle there, and still nothing's queued for it: not yet)
+    const queued = (this.status?.queue ?? []).some((t) => (t.host || "") === host);
+    if (!queued && (this.unseenQuietUntil.get(host) ?? 0) > Date.now()) return;
     this.unseenBusy.add(host);
     try {
       const answer = await this.backend.hostStatus(host, this.settings.statusArgs());
       if (!answer.ok && (answer.stopped || answer.gone)) this.unseenIdle.add(host);
+      if (answer.ok && answer.result && unseenQuiet(answer.result, this.status, host)) this.unseenQuietUntil.set(host, Date.now() + UNSEEN_QUIET_MS);
+      else this.unseenQuietUntil.delete(host);
     } catch (e) {
       this.host.log.warn(`${host}: ${(e as Error).message}`);
     } finally {
@@ -580,7 +599,10 @@ export class Dashboard implements Disposable {
   // notifies) looking after the chats that keep going
   private localArgs(): string[] {
     const cap = this.settings.usageCap();
-    return [...(cap > 0 ? ["--usage-cap", String(Math.round(cap))] : []), ...(this.notifier.isLeader() ? ["--keep-going"] : [])];
+    // (--keeper: this window, so it and the Plasma widget's copy don't both look after them: look_after_kept;
+    // by its session, the same in-process and connected: keeperName)
+    return [...(cap > 0 ? ["--usage-cap", String(Math.round(cap))] : []),
+      ...(this.notifier.isLeader() ? ["--keep-going", "--keeper", keeperName(this.host.environment.sessionId, process.pid)] : [])];
   }
 
   // Check this computer now (a check still running isn't doubled; changed:
@@ -803,18 +825,38 @@ export class Dashboard implements Disposable {
       shared ??= shareUsage(status, this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h), this.settings.sshUsage());
       return (host ? shared.hosts.find((h) => h.name === host)?.result?.groups : shared.status?.groups) ?? groupsOf(host);
     };
+    // (a reply put back that's gone from the queue since, sent or cancelled: nothing of it kept)
+    const queued = new Set((status.queue ?? []).map((t) => t.id));
+    for (const id of [...this.heldBack.keys()]) if (!queued.has(id)) this.heldBack.delete(id);
+    const firsts = new Set<string>();
     for (const t of status.queue ?? []) {
       if (t.afterTurn) {
-        // a reply for when the chat's turn ends: now it has (or the chat isn't
-        // listed); a host not heard from yet, or whose last check failed, waits
+        // (only the first reply a chat has in the queue, a pass: they go in their order, one put
+        // back where it was before one queued meanwhile. One with an error waits for you, Start it
+        // now or Cancel: it doesn't hold the chat's others)
+        if (t.error) continue;
+        const chatKey = `${t.host || ""}|${t.chat}`;
+        if (firsts.has(chatKey)) continue;
+        firsts.add(chatKey);
+        // (one of the chat's out being sent isn't in the queue the status lists meanwhile: none of its
+        // others go till it's back or gone)
+        if (this.startingChats.has(chatKey)) continue;
+        // a reply for when the chat's turn ends: now it has, though what it runs in
+        // the background may go on (or the chat isn't listed: afterTurnWaits); a host
+        // not heard from yet, or whose last check failed, waits
         const h = t.host ? this.hosts.get(t.host) : undefined;
         if (t.host && (!h?.result || h.error)) continue;
+        // (put back as its turn ran after all: a host's goes again once a check of it asked after
+        // that has answered, not on the row it was sent by, an ssh run each pass till then)
+        const held = this.heldBack.get(t.id);
+        if (held !== undefined && t.host && (this.hostAnswered.get(t.host) ?? 0) <= held) continue;
+        this.heldBack.delete(t.id);
         // (the chat's row on the task's account first, as the widget's listedRow)
         const rows = groupsOf(t.host || "").flatMap((g) =>
           g.sessions.filter((s) => s.chatId === t.chat || s.sessionId === t.chat).map((s) => ({ s, own: (g.profileKeys ?? []).includes(t.profile) })));
         const row = (rows.find((r) => r.own) ?? rows[0])?.s;
-        if (t.error || this.starting.has(t.id) || (row && (row.state === "working" || row.state === "waiting"))) continue;
-        if (t.startAt > Date.now()) continue; // (it waits for a usage limit to reset, as below)
+        if (t.error || this.starting.has(t.id) || afterTurnWaits(row)) continue;
+        if (t.startAt > Date.now()) continue; // (it waits for a usage limit to reset, as below, or its refused try's next)
       } else if (!t.due || this.starting.has(t.id)) continue;
       // (a reply too: on an account at its usage limit it would stop at once)
       const group = usageGroupsOf(t.host || "").find((g) => (g.profileKeys ?? []).includes(t.profile));
@@ -837,14 +879,25 @@ export class Dashboard implements Disposable {
   }
 
   private starting = new Set<string>();
+  private startingChats = new Set<string>(); // "<host>|<chat>" of a reply out being sent
+  private heldBack = new Map<string, number>(); // a reply put back as its chat's turn ran after all -> when
 
-  // now: Start it now (a chat's go-on ends the background commands it waits for at once, and says so)
+  // now: Start it now (a chat's go-on ends the background commands it waits for at once, and says so;
+  // a reply for when a turn ends goes as it is, and never ends what the chat runs in the background).
+  // A reply whose chat's turn goes on after all is back in the queue where it was ("turnRuns"; one its
+  // chat's service refused, "refused", too, tried again later): its answer's message is empty, nothing
+  // to say (jump.py start_queued); a host's waits for the host's next answer (startDueTasks). While a
+  // reply is out being sent, none of its chat's others start (startingChats)
   async startQueued(t: QueuedTask, now = false): Promise<void> {
     if (this.starting.has(t.id)) return;
     this.starting.add(t.id);
+    const chatKey = t.afterTurn ? `${t.host || ""}|${t.chat}` : "";
+    if (chatKey) this.startingChats.add(chatKey);
     this.emit();
     try {
       const answer = await this.backend.action("jump.py", ["--start-queued", t.id, ...(now ? ["--now"] : []), ...this.settings.configDirArgs()], 120000);
+      if (t.afterTurn && t.host && answer.turnRuns) this.heldBack.set(t.id, Date.now());
+      else this.heldBack.delete(t.id); // (sent, or whatever came of it: nothing of an earlier put-back kept)
       if (this.disposed) return; // (the window closed while it started: nothing to tell it)
       const what = queuedWhat(t, machineStatus(this.state(), t.host)).split("\n")[0];
       if (t.afterTurn) {
@@ -878,6 +931,7 @@ export class Dashboard implements Disposable {
       }
     } finally {
       this.starting.delete(t.id);
+      if (chatKey) this.startingChats.delete(chatKey);
       void this.refresh();
       if (t.host) void this.pollHost(t.host);
     }

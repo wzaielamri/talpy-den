@@ -8,6 +8,9 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import type { Backend } from "../src/agents/claudeCode/backend";
+import { Dashboard } from "../src/dashboard";
+import type { Notifier } from "../src/notify";
 import { startSession, type Session, type SessionOptions } from "../src/session";
 import { demoState } from "../src/shared/demo";
 import { allGroups, countStates, duration } from "../src/shared/model";
@@ -47,6 +50,32 @@ function resources(): { timeouts: number; fsEvents: number; watches: number } {
   }
   return { timeouts: active.filter((r) => r === "Timeout").length, fsEvents: active.filter((r) => r.startsWith("FSEvent")).length, watches };
 }
+
+// The window that notifies names itself to talpy_den.py as the copy that looks after the chats that keep going
+// (--keeper): by its session alone, so it's the same name in-process, connected, and connected again after the core
+// restarted (another core, another pid) or after a fall back in-process: a usage cap's hold it set stays its own
+// (talpy_den.py hold_over), and a cap it changes still releases it
+test("the keeper's name is the window's own: in-process, connected, after a core restart and a fall back", async () => {
+  const first = sessionWorld("in-process");
+  const window = { fake: first.fake, fakes: first.fakes };
+  const keepers: string[] = [];
+  for (const world of [first, sessionWorld("connected", window), sessionWorld("connected", window), sessionWorld("in-process", window)]) {
+    const calls: string[][] = [];
+    const backend = { status: async (args: string[]) => (calls.push(args), { status: demoState(Date.now()).status! }) } as unknown as Backend;
+    const dash = new Dashboard(world.host, world.ports.editor, backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
+    try {
+      await dash.refresh();
+      assert.equal(calls.length, 1);
+      keepers.push(calls[0][calls[0].indexOf("--keeper") + 1]);
+    } finally {
+      dash.dispose();
+      world.dispose();
+    }
+  }
+  const name = `vscode:${first.fake.environment.sessionId}`;
+  assert.match(name, /^vscode:window-\d+$/);
+  assert.deepEqual(keepers, [name, name, name, name]);
+});
 
 for (const mode of MODES) {
   // (each test's sessions, disposed once it's done, the helpers they started ended, then its worlds: nothing of one

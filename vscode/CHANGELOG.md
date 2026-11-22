@@ -26,6 +26,36 @@
 
 ### Better
 
+- **A line where new begins in Talpy Chat.** Coming back to a chat that went
+  on without you, "Since you last looked" says what it did and its click goes
+  to where you left; now a thin line in the accent colour, "New since 14:32"
+  (the time you left), marks that place in the conversation, just above the
+  first item that came in meanwhile (on Steps, the first step), and the click
+  lands with it in view. Once you've seen it (in view for a moment with the
+  conversation at rest: a glimpse while scrolling doesn't count), it goes
+  when you've been at the newest part for about 10 seconds with the tab in
+  front; till then it stays. It goes at once when you send a message (not
+  with Recap's /recap) or another tab comes in front; back with new items,
+  it's at the new point. It takes no room: nothing you read moves.
+
+- **Talpy Chat's text as it scrolls.** Text that looks soft and shimmers while
+  the conversation scrolls was not reproduced in a headless browser: there
+  every band of text moved by the same whole pixels, as sharp as at rest, at
+  display scales 1, 1.25 and 1.5. Two likely causes are changed. The
+  conversation and the side questions scroll on an opaque background (the
+  page's own: nothing looks different), so Chromium can scroll them on the GPU
+  and keep the text's subpixel edges; at scale 1.5, where it already scrolled
+  the see-through conversation on the GPU, 36% of the text's edge pixels kept
+  them, now 80%. And the blinking dot of a tool call still going has no layer
+  of its own inside the scrolling conversation any more (it steps on the
+  page's beat). Whether it helps on a real screen still needs the eye of
+  someone who saw it.
+
+- **The Reply to this / Explain this bar in Talpy Chat goes with the
+  selection.** Scrolling with text selected closed the bar. Now it stays under
+  the selection's last line, hides while that line is out of view and comes
+  back with it, and stays inside the list (not over the reply box).
+
 - **↓ Latest in Talpy Chat, and a chat read far back stays quick.** Whenever
   the conversation isn't at its newest part (after going to a bookmark, a
   search's match, or scrolling up), a floating ↓ Latest over its bottom takes
@@ -82,6 +112,62 @@
   within a minute, the checks start Python each time again for 10 minutes.
   Measured with made-up chats, a check every 2 s for a minute (% of one
   core): 3.1 → 0.7.
+
+### Fixed
+
+- **A message or /compact for when the turn ends goes once Claude's turn is
+  over.** It waited while the chat counted as at work, and Claude Code counts
+  a chat as at work while a background subagent or shell it started runs: a
+  chat waiting on its subagents, with watch loops running for hours, kept
+  *Sent when this turn ends: /compact* for hours, where Claude Code's own
+  queue runs it as soon as the turn is over. Now it goes then, into the
+  chat's prompt or through Claude's background service, and what runs in the
+  background goes on. A message never stops a background chat that runs
+  commands or subagents in the background: when Claude's service doesn't
+  take it, one for when the turn ends is tried again a minute later, and
+  from the third refusal on every ten minutes (*Tries again at 14:31*, the
+  service's reason on hover); a plain Send isn't sent, with the service's
+  reason. A chat's replies go in their order (one that failed
+  waits for you and doesn't hold the others), and one for an SSH host's chat
+  whose turn ran after all is tried again after the host's next check, not
+  at each refresh.
+
+- **Keep going stays on until you switch it off.** A chat that kept going
+  was let go as soon as a turn of it ended by itself, so a chat that ends its
+  turn while its subagents work stopped keeping going after one go-on. Now it
+  goes on after every usage limit that stops it, until you switch it off: its
+  ↻ Keeps going tag, the row's ↻ button (shown pressed while it keeps going),
+  Stop and turn Keep going off, or cancelling its queued go-on. Hiding or
+  deleting the chat switches it off too. The usage cap still stops kept chats
+  at work. Stopping or interrupting a kept chat is you taking over: it goes
+  on again only after its next usage limit (Stop made it go on again a few
+  minutes later): each Stop, Interrupt or Talpy Chat Stop of it is noted,
+  and a try again queued before it doesn't run. A turn that broke off on an
+  API error, or whose process ended with no stop of yours (a crash), still
+  tries again. A window read after a stop counts as reset early only below
+  50%. Hiding a kept chat cancels its queued go-on too. One window or widget
+  looks after kept chats at a time, the lower usage cap first, and the window
+  that cap holds shows as the account's cap everywhere, so queued tasks and
+  go-ons wait for it. A host's chat stopped by its stop command is noted once
+  the command ran there. A go-on after the usage cap stays through a Stop;
+  a refused reply for when the turn ends waits for you after a Stop instead
+  of trying again by itself.
+  A host
+  that isn't shown, with only idle kept chats, is checked every 5 minutes.
+  The one-off Go on at … says it goes on once.
+
+- **Keep going goes on when the limit is really gone.** A chat that keeps
+  going and that Claude's weekly limit stopped waited three days for the
+  reset Claude named, though the account's weekly window was reset within
+  the hour; and when it later stopped on a 5-hour limit that reset at 02:00,
+  it still waited for the weekly one (one go-on per chat, and the old one
+  won). Now the window that notifies checks each queued go-on against the
+  account's usage and the chat's newest stop at every check: it goes on now
+  once that limit is over, or a minute after a limit that resets sooner,
+  never into an account still at its limit, and `go-on.log` says each time
+  it was brought forward and why. A chat's limit is over in its row too once
+  its window, read since, is below its limit. As in Plasma; SSH hosts' and
+  containers' chats too.
 
 ## 1.23.0
 

@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -176,6 +177,35 @@ class LimitStopTests(unittest.TestCase):
         s = td.limit_stop(self.stop(at, window=None, text="resets 5:10am"), None,
                           int(datetime(2026, 10, 21, 6, 0).timestamp() * 1000))
         self.assertTrue(s["over"])
+
+    def test_a_window_that_reset_early(self):
+        # (2026-11-22) a weekly limit Claude noted as resetting in three days; the account's
+        # weekly window, read an hour after the stop, is at 46%: that limit is over
+        week = self.NOW + 3 * 86400_000
+        stop = dict(self.stop(self.NOW - 7200_000, window="seven_day"), resets=week)
+        limits = {"updatedAt": self.NOW - 3600_000,
+                  "windows": [{"key": "seven_day", "pct": 46.0, "reset": False, "resetsAt": week + 1000}]}
+        self.assertTrue(td.limit_stop(stop, limits, self.NOW)["over"])
+        self.assertTrue(td.limit_stop(dict(stop, resets=None), limits, self.NOW)["over"])  # (none noted: its window)
+        # still at its limit, read before the stop, or another account's window (a shared chat): it waits
+        for pct, read, resets in ((97.0, self.NOW - 3600_000, week), (46.0, self.NOW - 7300_000, week),
+                                  (46.0, self.NOW - 3600_000, week + 86400_000)):
+            s = td.limit_stop(dict(stop, resets=resets), dict(limits, updatedAt=read,
+                              windows=[dict(limits["windows"][0], pct=pct)]), self.NOW)
+            self.assertEqual((s["over"], s["resetsAt"]), (False, resets), (pct, read))
+
+    def test_a_new_window_that_started_after_the_stop(self):
+        # (2026-11-22, the review) an early reset can start a new window, whose reset isn't the one
+        # Claude noted: it's over then, for a chat that runs on this account only
+        week = self.NOW + 3 * 86400_000
+        stop = dict(self.stop(self.NOW - 7200_000, window="seven_day"), resets=week)
+        limits = {"updatedAt": self.NOW - 3600_000,
+                  "windows": [{"key": "seven_day", "pct": 70.0, "reset": False, "resetsAt": self.NOW + 7 * 86400_000 - 3600_000}]}
+        self.assertTrue(td.limit_stop(stop, limits, self.NOW, shared=False)["over"])
+        self.assertFalse(td.limit_stop(stop, limits, self.NOW)["over"])   # (shared, or not known: the reset Claude noted)
+        # and a window read after the stop counts as reset early only below half (93%: it's still at its limit)
+        same = {"updatedAt": self.NOW - 3600_000, "windows": [{"key": "seven_day", "pct": 93.0, "reset": False, "resetsAt": week}]}
+        self.assertFalse(td.limit_stop(stop, same, self.NOW, shared=False)["over"])
 
     def test_login_and_unknown_limits_dont_reset(self):
         s = td.limit_stop({"kind": "login", "window": None, "text": "Login expired", "at": 1}, None, self.NOW)
@@ -814,6 +844,21 @@ class HandoverTests(Fixture):
         self.assertEqual(td.end_for_handover(self.home, td.discover_profiles(self.home), "nobody"),
                          (True, "Nothing had it open"))
 
+    def test_a_background_chat_running_things_in_the_background_stays(self):
+        # Idle by its session file, but its job still has tasks in flight (a watch loop, a subagent):
+        # stopping it to move the chat would end them. Idle with nothing of it running: stopped
+        w = self.home / ".claude-work"
+        write(w / "sessions/41.json", session("bgtasks", kind="bg", jobId="job9"))
+        for job, stops in (({"state": "working", "tempo": "idle", "inFlight": {"tasks": 2, "kinds": ["local_bash"]}}, False),
+                           ({"state": "done", "tempo": "idle", "fan": [{"id": "b1", "kind": "shell", "label": "watch 600"}]}, False),
+                           ({"state": "done", "tempo": "idle"}, True)):
+            write(w / "jobs/job9/state.json", dict(job, sessionId="bgtasks"))
+            with mock.patch.object(td, "stop_background", return_value=(True, "Stopped")) as stopped:
+                ok, message = td.end_for_handover(self.home, td.discover_profiles(self.home), "bgtasks")
+            self.assertEqual((ok, stopped.call_count), (stops, int(stops)), job["state"])
+            if not stops:
+                self.assertEqual(message, "It runs something in the background, so it stays where it is")
+
     def test_an_idle_chat_in_a_terminal_quits(self):
         proc = subprocess.Popen([sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(60)"],
                                 stdout=subprocess.PIPE, text=True)
@@ -1142,12 +1187,12 @@ class ContinueAfterResetTests(TaskFixture):
         answer = self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(at),
                             "--name", "Fix it", "--account", "work · Team")
         self.assertTrue(answer["ok"], answer)
-        self.assertRegex(answer["message"], r"^Queued: it goes on (tomorrow )?at \d\d:\d\d, when the limit resets$")
+        self.assertRegex(answer["message"], r"^Queued: it goes on once, (tomorrow )?at \d\d:\d\d, when the limit resets$")
         self.assertEqual(td.kept_chats(self.cache_root()), [], "once: it doesn't keep going")
         answer = self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(at),
                             "--name", "Fix it", "--account", "work · Team", "--keep")  # (twice: queued once)
         self.assertRegex(answer["message"], r"^Queued: it goes on (tomorrow )?at \d\d:\d\d, when the limit resets, "
-                                            r"and after later limits too until it's done$")
+                                            r"and after every later limit too, until you switch Keep going off$")
         (task,) = td.queued_tasks(self.cache_root(), int(time.time() * 1000))
         self.assertEqual((task["chat"], task["name"], task["folder"], task["prompt"], task["account"]),
                          (self.SID, "Fix it", str(self.folder), "", "work · Team"))
@@ -1593,7 +1638,7 @@ class MovedChatTests(TaskFixture):
 class KeptChatListedTests(TaskFixture):
     """A kept chat whose terminal was closed vanished from its account's
     list, its Keeps going and Goes on at with it, while its go-on waited
-    in the queue (2026-11-01): it stays listed until it's let go."""
+    in the queue (2026-11-01): it stays listed while it keeps going."""
 
     SID = ContinueAfterResetTests.SID
     cache_root = QueueTests.cache_root
@@ -2006,8 +2051,10 @@ class BackgroundServiceTests(TaskFixture):
 
 
 class KeepGoingTests(TaskFixture):
-    """A chat that keeps going until it's done: after each usage limit that
-    stops it, it goes on by itself (look_after_kept queues each go-on)."""
+    """A chat that keeps going: after every usage limit that stops it, it
+    goes on by itself (look_after_kept queues each go-on), until you switch
+    Keep going off (2026-11-22, the user: it resets every time, not only
+    once)."""
 
     SID = ContinueAfterResetTests.SID
     queue, cache_root = QueueTests.queue, QueueTests.cache_root
@@ -2036,10 +2083,11 @@ class KeepGoingTests(TaskFixture):
     def kept(self):
         return td.kept_chats(self.cache_root())
 
-    def test_it_goes_on_after_each_limit_until_its_done(self):
+    def test_it_goes_on_after_every_limit_until_you_switch_it_off(self):
         self.say(self.limit(self.now - 60))
         self.assertEqual(self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")["message"],
-                         "It keeps going: when a usage limit stops it, it goes on by itself after the reset, until it's done")
+                         "It keeps going: after every usage limit that stops it, it goes on by itself once the limit "
+                         "resets, until you switch Keep going off")
         (task,) = self.look(self.now_ms)
         self.assertEqual((task["chat"], task["name"], task["startAt"], task["why"], task["prompt"]),
                          (self.SID, "Fix it", self.reset + 60_000, "", ""))
@@ -2065,11 +2113,59 @@ class KeepGoingTests(TaskFixture):
         (task,) = self.look(int((after + 660) * 1000))
         self.assertEqual(task["startAt"], self.reset + 60_000)
         self.queue("--start-queued", task["id"])
-        # and once a turn of it ends by itself, it's done
+        # a turn of it that ends by itself doesn't end it: it stays kept, with nothing queued
         went = self.kept()[0]["wentOnAt"] / 1000
         self.say(prompt(td.CONTINUE_PROMPT, went + 5), reply("All done.", went + 10, msg_id="m3"))
-        self.assertEqual(self.look(int((went + 20) * 1000)), [])
-        self.assertEqual((self.kept(), len(self.calls())), ([], 2))
+        self.assertEqual((self.look(int((went + 20) * 1000)), len(self.kept()), len(self.calls())), ([], 1, 2))
+        # nor days of nothing new: you go on with it a week later, a limit stops it, it goes on after that one too
+        later = went + 8 * 86400
+        self.say(prompt("and the docs", later), self.limit(later + 60))
+        self.reset = int((later + 3600) * 1000)
+        (task,) = self.look(int((later + 120) * 1000))
+        self.assertEqual(task["startAt"], self.reset + 60_000)
+        # switching it off ends it (its go-on that's queued stays, said so)
+        self.assertRegex(self.queue("--keep-off", self.SID)["message"], r"as queued, but not after later limits$")
+        self.assertEqual(self.kept(), [])
+
+    def test_a_turn_that_ends_while_its_subagents_run_doesnt_end_it(self):
+        # (an orchestrating chat ends its turn while its subagents work, and their results wake it)
+        self.say(self.limit(self.now - 3000))
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 3_000_000)
+        (task,) = self.look(self.now_ms - 2_900_000)
+        self.queue("--start-queued", task["id"])
+        went = self.kept()[0]["wentOnAt"] / 1000
+        self.say(prompt(td.CONTINUE_PROMPT, went + 5),
+                 tool_use("a1", "Task", {"description": "Review", "prompt": "Review it", "run_in_background": True}, went + 10),
+                 tool_result("a1", went + 11),
+                 reply("Two agents are on it; I'll go on when they're done.", went + 20, msg_id="m3"),
+                 dict(reply("Reading src/", went + 30, msg_id="s1"), isSidechain=True))
+        row = {"sessionId": self.SID, "chatId": self.SID, "pid": 4242, "state": "idle", "kind": "bg", "entrypoint": "cli"}
+        self.assertEqual((self.look(int((went + 60) * 1000), [row]), len(self.kept())), ([], 1))
+        self.assertEqual((self.look(int((went + 9 * 86400) * 1000), [row]), len(self.kept())), ([], 1), "nor days later")
+        # woken by their results, a second limit stops it: a second go-on
+        self.say(prompt("The agents are done.", went + 600), self.limit(went + 610))
+        (task,) = self.look(int((went + 620) * 1000), [row])
+        self.assertEqual((task["chat"], task["why"], len(self.kept())), (self.SID, "", 1))
+
+    def test_hiding_it_ends_it(self):
+        # (a chat you hid is out of sight: it doesn't go on by itself any more, its queued go-on neither)
+        for args in (("--dismiss", self.SID), ("--hide", "chats", self.SID)):
+            td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
+            td.change_queue(self.cache_root(), add=td.queue_entry(".claude-work", str(self.folder), "", self.reset,
+                                                                  chat=self.SID, name="Fix it"))
+            answer = self.queue(*args)
+            self.assertTrue(answer["ok"])
+            self.assertEqual((self.kept(), td.load_queue(self.cache_root())), ([], []), args)
+            self.assertTrue(answer["message"].endswith("It won't go on by itself any more: its queued go-on is cancelled"),
+                            answer["message"])
+        # (in a session it was resumed in: hidden by the session's id, the front end names the chat that keeps going)
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
+        self.assertTrue(self.queue("--dismiss", "0a1b2c3d-0000-4000-8000-000000000001", "--kept", self.SID)["ok"])
+        self.assertEqual(self.kept(), [])
+        # (another chat that keeps going stays)
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
+        self.queue("--dismiss", "0a1b2c3d-4e5f-4061-8a7b-9c0d1e2f3a4b")
+        self.assertEqual(len(self.kept()), 1)
 
     def test_a_go_on_that_didnt_take_is_tried_again_then_given_up(self):
         self.say(self.limit(self.now - 60))
@@ -2122,17 +2218,30 @@ class KeepGoingTests(TaskFixture):
         login = dict(k)
         self.assertIsNone(td.kept_step(login, dict(limit, kind="login"), None, False, limits, self.now_ms))
         self.assertIn("log in again", login["note"])
-        # kept while it works: done once that turn ends by itself, not before
+        # a turn that ends by itself doesn't end it, nor does a month with nothing new
         ended = {"kind": "reply", "at": at, "ended": True}
         self.assertIsNone(td.kept_step(dict(k, since=at + 1000), ended, row, False, limits, self.now_ms), "nothing new since")
-        self.assertEqual(td.kept_step(dict(k), ended, row, False, limits, self.now_ms), "done")
-        # a turn with no process to finish it broke off: on again
+        self.assertIsNone(td.kept_step(dict(k), ended, row, False, limits, self.now_ms))
+        self.assertIsNone(td.kept_step(dict(k), ended, row, False, limits, self.now_ms + 30 * 86400_000))
+        # a turn with no process to finish it: one that ended in it (Claude crashed, the machine went
+        # down) goes on again; one you stopped (■ Stop ends its process: stoppedAt, note_user_stop) doesn't
         open_turn = {"kind": "reply", "at": self.now_ms - td.KEEP_TAKE_MS - 1000, "ended": False}
         self.assertIsNone(td.kept_step(dict(k), dict(open_turn, at=self.now_ms - 1000), None, False, limits, self.now_ms))
         self.assertEqual(td.kept_step(dict(k), open_turn, None, False, limits, self.now_ms)[2], "retry")
+        stopped = dict(k, stoppedAt=open_turn["at"] + 500)
+        self.assertIsNone(td.kept_step(dict(stopped), open_turn, None, False, limits, self.now_ms))
+        self.assertIsNone(td.kept_step(dict(stopped), open_turn, None, False, limits, self.now_ms + 86400_000))
+        # a go-on with nothing new after it didn't take: tried again, unless you stopped it since it went on
+        later = self.now_ms + td.KEEP_TAKE_MS + 60_000
+        self.assertEqual(td.kept_step(dict(k, wentOnAt=at + 1000), limit, None, False, limits, later)[2], "retry")
+        self.assertIsNone(td.kept_step(dict(k, wentOnAt=at + 1000, stoppedAt=at + 2000), limit, None, False, limits, later))
+        # an API error tries again, unless you stopped it after it
+        error = {"kind": "error", "at": at + 3000, "ended": True, "text": "API Error: Connection lost"}
+        self.assertEqual(td.kept_step(dict(k), error, None, False, limits, later)[3], td.RETRY_PROMPT)
+        self.assertIsNone(td.kept_step(dict(k, stoppedAt=at + 4000), error, None, False, limits, later))
 
-    def test_a_chat_you_interrupted_is_let_go(self):
-        # (Esc while it works, then the chat closed: you took over)
+    def test_a_chat_you_interrupted_stays_kept(self):
+        # (Esc while it works, then the chat closed: you took over; it goes on after its next limit all the same)
         note = "[Request interrupted by user for tool use]"
         cut = tool_result("b", self.now - 589)
         cut["message"]["content"][0]["content"] = note
@@ -2141,10 +2250,148 @@ class KeepGoingTests(TaskFixture):
         self.assertEqual(td.last_turn(self.path), {"kind": "interrupted", "at": int((self.now - 589) * 1000), "ended": True})
         td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 700_000)
         self.assertEqual(self.look(self.now_ms + td.KEEP_TAKE_MS + 60_000), [])
-        self.assertEqual(self.kept(), [])
+        self.assertEqual(len(self.kept()), 1)
         # a prompt after it: a turn of its own again
         self.say(prompt("go on", self.now - 500))
         self.assertEqual(td.last_turn(self.path)["kind"], "prompt")
+
+    def test_a_chat_you_stopped_doesnt_go_on_until_its_next_limit(self):
+        # (2026-11-22) ■ Stop on a chat that keeps going ends its process mid-turn: no "interrupted"
+        # note, a turn nothing finishes. That was read as a turn that broke off, and it went on again
+        # a few minutes later. Stop alone leaves Keep going on: it goes on after its next limit
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 700_000)
+        self.say(tool_use("b", "Bash", {"command": "make"}, self.now - 600))
+        self.assertEqual(td.last_turn(self.path)["ended"], False)
+        # (a front end that stopped it another way says so: a host's stop command, Ctrl+C typed in a terminal)
+        self.assertTrue(self.queue("--user-stopped", self.SID)["ok"])
+        self.assertTrue(td.load_keep(self.cache_root())["chats"][0]["stoppedAt"] >= self.now_ms)
+        for later in (td.KEEP_TAKE_MS + 60_000, 3600_000, 3 * 86400_000):
+            self.assertEqual(self.look(self.now_ms + later), [], later)
+        self.assertEqual((len(self.kept()), self.kept()[0]["tries"]), (1, 0))
+        # its next limit: on after that one, as ever
+        self.say(prompt("go on", self.now - 100), self.limit(self.now - 60))
+        (task,) = self.look(self.now_ms)
+        self.assertEqual((task["startAt"], task["why"]), (self.reset + 60_000, ""))
+        # (a turn that broke off on an API error still goes on again: test_a_turn_that_broke_off_on_an_api_error_goes_on_again)
+
+    def test_a_turn_that_crashed_still_goes_on_again(self):
+        # (no Stop of yours: its process ended in it, Claude crashed or the machine went down)
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 700_000)
+        self.say(tool_use("b", "Bash", {"command": "make"}, self.now - 600))
+        (task,) = self.look(self.now_ms + 60_000)
+        self.assertEqual((task["why"], task["startAt"]), ("retry", self.now_ms + 60_000 + 2 * 60_000))
+
+    def test_a_stop_right_after_a_go_on_started_isnt_a_go_on_that_didnt_take(self):
+        # (its wentOnAt is noted before Claude writes the go-on's prompt: over ssh, a while)
+        self.say(self.limit(self.now - 60))
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 120_000)
+        (task,) = self.look(self.now_ms)
+        self.queue("--start-queued", task["id"])   # (the fake claude writes nothing in the chat)
+        self.queue("--user-stopped", self.SID)
+        self.assertEqual(self.look(int(time.time() * 1000) + td.KEEP_TAKE_MS + 60_000), [])
+        self.assertEqual(self.kept()[0]["tries"], 0)
+
+    def test_a_stop_takes_out_a_try_again_that_waits(self):
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 700_000)
+        self.say(tool_use("b", "Bash", {"command": "make"}, self.now - 600))
+        (task,) = self.look(self.now_ms + 60_000)   # (it crashed: tried again in 2 minutes)
+        self.assertEqual(task["why"], "retry")
+        self.queue("--user-stopped", self.SID)
+        self.assertEqual(td.load_queue(self.cache_root()), [])
+        # and one queued before the stop that a copy reads after it (a race) doesn't go on either: --start-queued
+        # drops a forced go-on queued before a stop of yours, and says so in go-on.log
+        old = td.queue_entry(".claude-work", str(self.folder), "", self.now_ms, chat=self.SID, name="Fix it", why="retry",
+                             now_ms=self.now_ms - 60_000)
+        td.change_queue(self.cache_root(), add=old)
+        self.assertEqual(self.queue("--start-queued", old["id"]), {"ok": True, "message": ""})
+        self.assertEqual((td.load_queue(self.cache_root()), len(self.calls())), ([], 0))
+        log = (self.cache_root() / "go-on.log").read_text().splitlines()
+        self.assertEqual(len(log), 1)
+        self.assertTrue(log[0].endswith("“Fix it” didn't try again: you stopped it since"), log[0])
+        # one queued after the stop does
+        new = td.queue_entry(".claude-work", str(self.folder), "", self.now_ms, chat=self.SID, name="Fix it", why="retry",
+                             now_ms=int(time.time() * 1000) + 1000)
+        td.change_queue(self.cache_root(), add=new)
+        self.assertTrue(self.queue("--start-queued", new["id"])["message"])
+        # a go-on after the usage cap queued before the stop goes on all the same: the cap paused it, as a
+        # limit does, and a limit's go-on stays through a stop (it says "Goes on at …" meanwhile)
+        cap = td.queue_entry(".claude-work", str(self.folder), "", self.now_ms, chat=self.SID, name="Fix it", why="cap",
+                             now_ms=self.now_ms - 60_000)
+        td.change_queue(self.cache_root(), add=cap)
+        self.queue("--user-stopped", self.SID)
+        self.assertEqual(len(td.load_queue(self.cache_root())), 1, "a stop takes out tries again only")
+        self.assertTrue(self.queue("--start-queued", cap["id"])["message"])
+        self.assertEqual(len((self.cache_root() / "go-on.log").read_text().splitlines()), 1)
+
+    def test_a_reading_that_isnt_far_below_the_limit_doesnt_start_it(self):
+        # (2026-11-22, the review: four stops at 93%, each read after its stop, each went on at once into the
+        # limit) a window counts as reset early only below half; and a go-on that one started that hits
+        # that window again within KEEP_TAKE_MS waits for the reset Claude noted
+        reset = self.now_ms + 3600_000
+        for n in range(4):
+            at = self.now_ms - 600_000 + n * 1000
+            k = {"chat": self.SID, "profile": ".claude-work", "since": at - 60_000, "wentOnAt": None, "tries": 0}
+            stop = {"kind": "limit", "window": "five_hour", "at": at, "resets": reset, "ended": True, "text": "limit"}
+            limits = {"updatedAt": at + 30_000, "windows": [{"key": "five_hour", "pct": 93.0, "resetsAt": reset}]}
+            self.assertEqual(td.kept_step(k, stop, None, False, limits, self.now_ms)[1], reset + 60_000, n)
+        # a stale reading at 30%: on at once, and when that hits the window again a minute later, the reset
+        k = {"chat": self.SID, "profile": ".claude-work", "since": 1, "wentOnAt": None, "tries": 0}
+        stop = {"kind": "limit", "window": "five_hour", "at": self.now_ms - 600_000, "resets": reset, "ended": True, "text": "limit"}
+        limits = {"updatedAt": self.now_ms - 500_000, "windows": [{"key": "five_hour", "pct": 30.0, "resetsAt": reset}]}
+        self.assertEqual(td.kept_step(k, stop, None, False, limits, self.now_ms)[1], self.now_ms)
+        k["wentOnAt"] = self.now_ms + 1000
+        again = dict(stop, at=self.now_ms + 60_000)
+        limits = dict(limits, updatedAt=self.now_ms + 90_000)
+        self.assertEqual(td.kept_step(k, again, None, False, limits, self.now_ms + 120_000)[1], reset + 60_000)
+        # (a later hit, after KEEP_TAKE_MS: read as it is again)
+        later = dict(stop, at=self.now_ms + td.KEEP_TAKE_MS + 120_000)
+        limits = dict(limits, updatedAt=self.now_ms + td.KEEP_TAKE_MS + 180_000)
+        self.assertEqual(td.kept_step(dict(k), later, None, False, limits, self.now_ms + td.KEEP_TAKE_MS + 200_000)[1],
+                         self.now_ms + td.KEEP_TAKE_MS + 200_000)
+
+    def test_one_copy_looks_after_them_at_a_time_and_the_lower_cap_wins(self):
+        # (2026-11-22, the review: Plasma's copy and VS Code's window both looked after them) a copy that
+        # looked within 20 s keeps it; a copy with a lower usage cap takes over, and what its cap holds stays held
+        self.say(self.limit(self.now - 60))
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 120_000)
+
+        def look(now_ms, keeper, cap=0, pct=50, read=None):
+            limits = {"windows": [{"key": "five_hour", "label": "5h", "pct": pct, "resetsAt": self.reset}]}
+            if read:
+                limits["updatedAt"] = read
+            groups = [{"profileKeys": [".claude-work"], "sessions": [], "limits": limits}]
+            td.note_caps(groups, cap, now_ms)
+            with mock.patch.object(td, "in_background", side_effect=lambda task: None):
+                td.look_after_kept(self.home, self.cache_root(), [], groups, now_ms, cap, keeper=keeper)
+            return td.load_queue(self.cache_root())
+
+        def took(tasks):
+            for t in tasks:
+                td.change_queue(self.cache_root(), take=t["id"])
+            return len(tasks)
+
+        self.assertEqual(took(look(self.now_ms, "plasma:a")), 1)
+        self.assertEqual(took(look(self.now_ms + 5000, "vscode:b")), 0, "another copy looked 5 s ago")
+        self.assertEqual(took(look(self.now_ms + 6000, "plasma:a")), 1, "the one that looks goes on looking")
+        self.assertEqual(took(look(self.now_ms + 30_000, "vscode:b")), 1, "20 s later the other one does")
+        # a copy with a lower cap looks at once (no cap counts as 100%), and its cap holds the window
+        (task,) = look(self.now_ms + 31_000, "plasma:a", cap=40)
+        self.assertEqual((task["startAt"], td.load_keep(self.cache_root())["looked"]["cap"]), (self.reset + 60_000, 40))
+        self.assertEqual(look(self.now_ms + 32_000, "vscode:b", pct=10, read=self.now_ms)[0]["startAt"], self.reset + 60_000)
+        # 20 s on, the copy with no cap looks: the window, read since, is at 10%, but what the cap holds stays held
+        self.assertEqual(look(self.now_ms + 60_000, "vscode:b", pct=10, read=self.now_ms)[0]["startAt"], self.reset + 60_000)
+        self.assertEqual(td.load_keep(self.cache_root())["looked"]["by"], "vscode:b")
+        # the status says the account is at the cap while it's held, so both front ends wait for it
+        # (Plasma's startOrWait, VS Code's startDueTasks: limitReset), whichever copy asks
+        groups = [{"profileKeys": [".claude-work"], "cap": None}, {"profileKeys": [".claude"], "cap": None}]
+        td.note_held_caps(groups, self.cache_root(), self.now_ms + 61_000)
+        self.assertEqual((groups[0]["cap"]["resetsAt"], groups[0]["cap"]["pct"], groups[0]["cap"]["held"], groups[1]["cap"]),
+                         (self.reset, 40, True, None))
+        # the copy that set it switches its cap off: released, and the other one brings the go-on forward
+        self.assertEqual(len(look(self.now_ms + 90_000, "plasma:a")), 1)
+        self.assertEqual(td.load_keep(self.cache_root())["capped"], {})
+        (task,) = look(self.now_ms + 120_000, "vscode:b", pct=10, read=self.now_ms)
+        self.assertEqual(task["startAt"], self.now_ms + 120_000)
 
     def test_a_limit_with_no_known_reset_waits_longer_each_time(self):
         at = self.now_ms - 60_000
@@ -2166,6 +2413,58 @@ class KeepGoingTests(TaskFixture):
         reset = int(day.replace(hour=19, minute=0, second=0, microsecond=0).timestamp() * 1000)
         self.assertEqual(td.kept_step(k, sonnet, row, False, limits, self.now_ms), ("go on", reset + 60_000, "", ""))
         self.assertEqual(k["tries"], 0)
+
+    def capped_look(self, now_ms, keeper, cap, pct, read=None, resets=None, rows=(), stopped=None):
+        limits = {"windows": [{"key": "five_hour", "label": "5h", "pct": pct, "resetsAt": resets or self.reset,
+                               "reset": False}]}
+        if read:
+            limits["updatedAt"] = read
+        groups = [{"profileKeys": [".claude-work"], "sessions": list(rows), "limits": limits}]
+        td.note_caps(groups, cap, now_ms)
+        with mock.patch.object(td, "in_background", side_effect=lambda task: task()), \
+                mock.patch.object(td, "stop_all", side_effect=lambda home, extra, sessions: (stopped if stopped is not None else []).extend(
+                    s["sessionId"] for s in sessions)):
+            td.look_after_kept(self.home, self.cache_root(), [], groups, now_ms, cap, keeper=keeper)
+        return td.load_keep(self.cache_root())["capped"]
+
+    def test_a_noisy_reading_doesnt_release_the_cap(self):
+        # (2026-11-22, the final check: readings went 88, 83, 88 within 5 s; with a cap of 85 the 83 released
+        # the hold, and the next 88 stopped the chat again, one you had started after the cap)
+        rows = [{"sessionId": "busy1", "chatId": "busy1", "pid": 4242, "state": "working", "kind": "interactive"}]
+        stopped = []
+        for n, pct in enumerate((88, 83, 88)):
+            self.assertEqual(len(self.capped_look(self.now_ms + n * 2000, "plasma:a", 85, pct, read=self.now_ms + n * 2000,
+                                                  rows=rows, stopped=stopped)), 1, pct)
+        self.assertEqual(stopped, ["busy1"], "stopped once")
+
+    def test_a_hold_ends_when_its_window_really_reset_or_its_cap_changed(self):
+        # (2026-11-22, the final check) any copy that looks releases a hold once its window has really reset:
+        # read as reset, another window (another resetsAt), or below half in a reading newer than the hold
+        self.assertEqual(len(self.capped_look(self.now_ms, "vscode:b", 40, 60, read=self.now_ms)), 1)
+        # the copy that set it is gone (VS Code closed): Plasma's, with no cap, looks 30 s later
+        self.assertEqual(len(self.capped_look(self.now_ms + 30_000, "plasma:a", 0, 60, read=self.now_ms + 20_000)), 1,
+                         "still at 60%: held")
+        self.assertEqual(len(self.capped_look(self.now_ms + 31_000, "plasma:a", 0, 2, read=self.now_ms - 1000)), 1,
+                         "an older reading says nothing")
+        self.assertEqual(self.capped_look(self.now_ms + 32_000, "plasma:a", 0, 2, read=self.now_ms + 31_000), {},
+                         "reset early to 2%")
+        for later in ({"resets": self.reset + 3 * 3600_000}, {"pct": 0}):
+            self.capped_look(self.now_ms + 33_000, "vscode:b", 40, 60, read=self.now_ms + 33_000)
+            self.assertEqual(len(td.load_keep(self.cache_root())["capped"]), 1)
+            if "pct" in later:   # (a window past its reset reads as reset)
+                groups = [{"profileKeys": [".claude-work"], "sessions": [], "limits": {"windows": [
+                    {"key": "five_hour", "label": "5h", "pct": 0.0, "resetsAt": None, "reset": True, "endedAt": self.now_ms}]}}]
+                td.note_caps(groups, 0, self.now_ms + 60_000)
+                td.look_after_kept(self.home, self.cache_root(), [], groups, self.now_ms + 60_000, 0, keeper="plasma:a")
+                self.assertEqual(td.load_keep(self.cache_root())["capped"], {}, later)
+            else:
+                self.assertEqual(self.capped_look(self.now_ms + 60_000, "plasma:a", 0, 60, resets=later["resets"]), {}, later)
+        # its own copy changes the cap (to another value, or off): released; the other copy's change doesn't
+        self.capped_look(self.now_ms + 70_000, "vscode:b", 40, 60, read=self.now_ms + 70_000)
+        self.assertEqual(len(self.capped_look(self.now_ms + 100_000, "plasma:a", 30, 60)), 1, "another copy's cap")
+        self.assertEqual(self.capped_look(self.now_ms + 130_000, "vscode:b", 70, 60), {}, "its own: 40 → 70")
+        self.capped_look(self.now_ms + 131_000, "vscode:b", 40, 60)
+        self.assertEqual(self.capped_look(self.now_ms + 132_000, "vscode:b", 0, 60), {}, "its own: off")
 
     def test_the_usage_cap_stops_what_works_once_and_kept_chats_go_on_after(self):
         self.say(reply("On it.", self.now - 30, msg_id="m2"))
@@ -2272,10 +2571,11 @@ class KeepGoingOnHostsTests(TaskFixture):
         return self.queue("--keep-going", self.SID, "--profile", ".claude", "--cwd", "/srv/app", "--name", "Fix it",
                           "--host", host or self.HOST)
 
-    def test_it_goes_on_from_here_after_each_limit_until_its_done(self):
+    def test_it_goes_on_from_here_after_every_limit_until_you_switch_it_off(self):
         import remote
         self.assertEqual(self.keep()["message"],
-                         "It keeps going: when a usage limit stops it, it goes on by itself after the reset, until it's done")
+                         "It keeps going: after every usage limit that stops it, it goes on by itself once the limit "
+                         "resets, until you switch Keep going off")
         self.assertEqual([(k["chat"], k["host"], k["profile"]) for k in self.kept()], [(self.SID, "lab", ".claude")])
         self.answer(self.limit(self.now_ms - 60_000))
         (task,) = self.look(self.now_ms)
@@ -2293,9 +2593,15 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.answer(self.limit(self.now_ms - 60_000), at=went - 1000)
         self.assertEqual(self.look(went + td.KEEP_TAKE_MS * 2), [])
         self.assertEqual((self.kept()[0]["tries"], self.kept()[0]["error"]), (0, ""))
-        # the next one: a turn of it ended by itself after the go-on: it's done
+        # the next one: a turn of it ended by itself after the go-on: it stays kept
         self.answer({"kind": "reply", "at": went + 60_000, "ended": True}, at=went + 120_000)
-        self.assertEqual(self.look(went + 125_000), [])
+        self.assertEqual((self.look(went + 125_000), len(self.kept())), ([], 1))
+        # and a second limit there: a second go-on
+        self.answer(self.limit(went + 3600_000), at=went + 3660_000)
+        (task,) = self.look(went + 3660_000)
+        self.assertEqual((task["host"], task["chat"], task["why"]), ("lab", self.SID, ""))
+        # switched off, it ends
+        self.queue("--keep-off", self.SID, "--host", "lab")
         self.assertEqual(self.kept(), [])
 
     def test_its_times_are_put_on_this_computers_clock(self):
@@ -2304,13 +2610,12 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.answer(self.limit(self.now_ms - 60_000, offset=7200_000), offset=7200_000)
         (task,) = self.look(self.now_ms)
         self.assertEqual(task["startAt"], self.reset + 60_000)
-        # and a turn there that ended after it was kept ended after it, though the host's clock says 2 hours before
+        # and a limit there after it went on is a new one, though the host's clock says 2 hours before
         td.change_queue(self.cache_root(), take=task["id"])
-        td.keep_chat(self.cache_root(), ".claude", self.SID, host="lab", on=False)
-        td.keep_chat(self.cache_root(), ".claude", self.SID, "Fix it", "/srv/app", now_ms=self.now_ms, host="lab")
-        self.answer({"kind": "reply", "at": self.now_ms + 60_000 - 7200_000, "ended": True}, at=self.now_ms + 120_000,
-                    offset=7200_000)
-        self.assertEqual((self.look(self.now_ms + 125_000), self.kept()), ([], []))
+        td.note_went_on(self.cache_root(), self.SID, self.now_ms, host="lab")
+        self.answer(self.limit(self.now_ms + 60_000, offset=7200_000), at=self.now_ms + 120_000, offset=7200_000)
+        (task,) = self.look(self.now_ms + 125_000)
+        self.assertEqual(task["why"], "")
 
     def test_a_go_on_that_didnt_take_there_is_tried_again_whatever_its_newest_turn(self):
         import remote
@@ -2396,11 +2701,125 @@ class KeepGoingOnHostsTests(TaskFixture):
         with self.assertRaises(ValueError):
             td.keep_chat(self.cache_root(), ".claude", self.SID, host="lab; rm -rf /")
 
+    def end_there(self, *args, ok=True):
+        import remote
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(remote.Path, "home", return_value=self.home), \
+                mock.patch.object(remote, "run_status_script", return_value=(ok, "Stopped" if ok else "It's busy")):
+            remote.main(list(args))
+        return json.loads(out.getvalue())
+
+    def test_a_stop_command_there_is_noted_once_it_landed(self):
+        # (2026-11-22, the final check) Plasma noted the stop beside the stop command (jump.py --user-stopped),
+        # before it landed there: a step written meanwhile read as a turn that broke off, tried again 5 minutes
+        # later; and a stop that failed was noted too. remote.py --run --kept notes it once the command ran
+        import remote
+        self.keep()
+        seen = []
+        for ok in (False, True):
+            def run(host, command, ok=ok):
+                seen.append(td.load_keep(self.cache_root())["chats"][0].get("stoppedAt"))
+                return ok, "Stopped" if ok else "lab: Connection timed out"
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(remote.Path, "home", return_value=self.home), \
+                    mock.patch.object(remote, "run", side_effect=run):
+                remote.main(["--run", "lab", "claude stop 1a2b3c4d", "--kept", self.SID])
+            self.assertEqual(json.loads(out.getvalue())["ok"], ok)
+            self.assertEqual(td.load_keep(self.cache_root())["chats"][0].get("stoppedAt") is not None, ok, ok)
+        self.assertEqual(seen, [None, None])   # (nothing noted before the command ran there)
+        main = (Path(__file__).resolve().parent.parent / "package/contents/ui/main.qml").read_text()
+        stop = main[main.index("    function remoteStop(host, command, keptChat) {"):][:400]
+        self.assertTrue('"--run " + shellQuote(host) + " " + shellQuote(command) + keptArg(keptChat)' in stop)
+        self.assertFalse("--user-stopped" in stop)
+
+    def test_gnome_names_the_chat_that_keeps_going_when_it_stops_one(self):
+        # (2026-11-22, the final check: GNOME's stops weren't noted) its logic.js keptArgs: gnome/tests/test_logic.js
+        ext = Path(__file__).resolve().parent.parent / "gnome/extension"
+        indicator, row = (ext / "indicator.js").read_text(), (ext / "ui/sessionRow.js").read_text()
+        for name in ("async stopSession(", "async interruptSession(", "remoteStop(", "remoteEnd(", "remoteInterrupt(",
+                     "remoteDismiss(", "dismissSession("):
+            body = indicator[indicator.index("    " + name):][:700]
+            self.assertTrue("L.keptArgs(this._status, " in body, name)
+        for call in ("ctx.remoteDismiss(remoteHost, s.sessionId, s.chatId || s.sessionId)",
+                     "ctx.dismissSession(s.sessionId, s.chatId || s.sessionId)",
+                     "ctx.remoteEnd(remoteHost, s.sessionId, s.profileDir, busy, s.chatId || s.sessionId)",
+                     "ctx.remoteStop(remoteHost, s.stopCommand, s.chatId || s.sessionId)",
+                     "ctx.stopSession(s.sessionId, s.profileDir, busy, s.chatId || s.sessionId)",
+                     "ctx.remoteInterrupt(remoteHost, s.sessionId, s.profileDir, s.chatId || s.sessionId)",
+                     "ctx.interruptSession(s.sessionId, s.profileDir, s.chatId || s.sessionId)"):
+            self.assertTrue(call in row, call)
+
+    def test_a_host_s_step_just_after_a_stop_is_before_it(self):
+        # (its times put on this computer's clock are a few seconds off at worst: a step up to 5 s after the
+        # stop noted here was written before it there)
+        self.keep()
+        t = self.now_ms
+        td.note_user_stop(self.cache_root(), [self.SID], "lab", now_ms=t)
+        self.answer({"kind": "reply", "at": t + 3000, "ended": False}, at=t + td.KEEP_TAKE_MS + 60_000)
+        self.assertEqual(self.look(t + td.KEEP_TAKE_MS + 60_000), [])
+        self.answer({"kind": "reply", "at": t + 8000, "ended": False}, at=t + td.KEEP_TAKE_MS + 70_000)
+        (task,) = self.look(t + td.KEEP_TAKE_MS + 70_000)
+        self.assertEqual(task["why"], "retry")
+
+    def test_a_crash_there_still_goes_on_again(self):
+        self.keep()
+        self.answer({"kind": "reply", "at": self.now_ms - 600_000, "ended": False}, at=self.now_ms)
+        (task,) = self.look(self.now_ms)
+        self.assertEqual((task["host"], task["why"]), ("lab", "retry"))
+        # stopped there meanwhile (--end, --interrupt: the front ends name the chat that keeps going): it's taken out
+        self.assertTrue(self.end_there("--interrupt", "lab", self.SID, ".claude", "--kept", self.SID)["ok"])
+        self.assertEqual(td.load_queue(self.cache_root()), [])
+
+    def test_stopped_or_interrupted_there_it_waits_for_its_next_limit(self):
+        # (2026-11-22) a chat there you stopped (its turn unfinished, no process) or interrupted doesn't
+        # go on by itself; its next limit does, and an API error still tries again
+        self.keep()
+        self.assertTrue(self.end_there("--end", "lab", self.SID, ".claude", "--busy", "--kept", self.SID)["ok"])
+        self.assertEqual(self.end_there("--end", "lab", "0a1b2c3d-0000-4000-8000-000000000002", "--kept", self.SID,
+                                        ok=False)["ok"], False)   # (not stopped: nothing noted)
+        t = int(time.time() * 1000)
+        for turn in ({"kind": "reply", "at": t - 600_000, "ended": False}, {"kind": "interrupted", "at": t - 600_000, "ended": True}):
+            for later in (td.KEEP_TAKE_MS + 60_000, 86400_000):
+                self.answer(turn, at=t + later)
+                self.assertEqual(self.look(t + later), [], (turn["kind"], later))
+        self.assertEqual((len(self.kept()), self.kept()[0]["tries"]), (1, 0))
+        self.answer(self.limit(t + 86400_000 + 60_000), at=t + 86400_000 + 120_000)
+        (task,) = self.look(t + 86400_000 + 120_000)
+        self.assertEqual((task["host"], task["why"]), ("lab", ""))
+        td.change_queue(self.cache_root(), take=task["id"])
+        td.note_went_on(self.cache_root(), self.SID, t + 86400_000 + 200_000, host="lab")
+        api = {"kind": "error", "at": t + 86400_000 + 300_000, "ended": True, "text": "API Error: Connection lost"}
+        self.answer(api, at=t + 86400_000 + 360_000)
+        (task,) = self.look(t + 86400_000 + 360_000)
+        self.assertEqual((task["why"], task["prompt"]), ("retry", td.RETRY_PROMPT))
+
+    def test_hiding_it_there_ends_it_here(self):
+        import remote
+        for args in (["--dismiss", "lab", self.SID], ["--hide", "lab", "chats", self.SID]):
+            self.keep()
+            self.keep("docker:web@lab")
+            td.change_queue(self.cache_root(), add=td.queue_entry(".claude", "/srv/app", "", self.reset, host="lab",
+                                                                  chat=self.SID))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(remote.Path, "home", return_value=self.home), \
+                    mock.patch.object(remote, "run_status_script", return_value=(True, "Hid this chat")):
+                remote.main(args)
+            self.assertTrue(json.loads(out.getvalue())["message"].endswith("its queued go-on is cancelled"))
+            self.assertEqual([k["host"] for k in self.kept()], ["docker:web@lab"], args)  # (lab's only)
+            self.assertEqual(td.load_queue(self.cache_root()), [])
+        # one the host couldn't hide keeps going
+        self.keep()
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(remote.Path, "home", return_value=self.home), \
+                mock.patch.object(remote, "run_status_script", return_value=(False, "lab: Connection timed out")):
+            remote.main(["--dismiss", "lab", self.SID])
+        self.assertEqual(sorted(k["host"] for k in self.kept()), ["docker:web@lab", "lab"])
+
     def test_queued_with_keep_on_a_host(self):
         at = str(self.reset + 60_000)
         self.assertEqual(self.queue("--queue-continue", self.SID, "--profile", ".claude", "--at", at, "--host", "lab",
                                     "--name", "Fix it", "--keep")["message"],
-                         f"Queued: it goes on {jump.start_time(int(at))}, when the limit resets, and after later limits too until it's done")
+                         f"Queued: it goes on {jump.start_time(int(at))}, when the limit resets, and after every later limit "
+                         "too, until you switch Keep going off")
         self.assertEqual([(k["chat"], k["host"]) for k in self.kept()], [(self.SID, "lab")])
 
     def test_a_go_on_that_couldnt_reach_its_host_starts_once_that_answers_again(self):
@@ -2440,23 +2859,69 @@ class KeepGoingOnHostsTests(TaskFixture):
         main, row = (ui / "main.qml").read_text(), (ui / "SessionRow.qml").read_text()
         recent, group = (ui / "RecentLine.qml").read_text(), (ui / "GroupSection.qml").read_text()
         can = main[main.index("function canKeepGoing("):][:300]
-        self.assertNotIn("!host", can)
-        self.assertIn('k.chat === chatId && (k.host || "") === (host || "")', main)
-        self.assertIn('(host ? " --host " + shellQuote(host) : "")\n                             + configDirArgs', main)  # keepGoing
-        self.assertIn('+ (keep ? " --keep" : "")', main)
-        self.assertIn('keptChat(s.chatId || s.sessionId, host)', main)  # (its notification says it goes on by itself)
-        self.assertIn('(keepOffChat ? " --keep-off " + shellQuote(keepOffChat) : "")', main)  # remoteEnd
-        self.assertIn("readonly property var kept: root.keptChat(session.chatId || session.sessionId, remoteHost)", row)
-        self.assertIn("visible: row.goOnAt > 0 && row.goingOn === null && row.kept === null\n", row)
-        self.assertNotRegex(row, r"remoteHost \? null : root\.keptChat|row\.kept === null && !row\.remoteHost|kept !== null && !row\.remoteHost")
-        self.assertIn("root.remoteEnd(remoteHost, session.sessionId, session.profileDir, busy, keepOff && kept ? kept.chat : \"\")", row)
+        self.assertFalse("!host" in can)
+        # (booleans on whole files: a failure's message never carries main.qml, 300 KB)
+        for snippet in ('k.chat === chatId && (k.host || "") === (host || "")',
+                        '(host ? " --host " + shellQuote(host) : "")\n                             + configDirArgs',  # keepGoing
+                        '+ (keep ? " --keep" : "")',
+                        'keptChat(s.chatId || s.sessionId, host)',  # (its notification says it goes on by itself)
+                        '(keepOffChat ? " --keep-off " + shellQuote(keepOffChat) : keptArg(keptChat))'):  # remoteEnd (or --kept)
+            self.assertTrue(snippet in main, snippet[:60])
+        for snippet in ("readonly property var kept: root.keptChat(session.chatId || session.sessionId, remoteHost)",
+                        "visible: row.goOnAt > 0 && row.goingOn === null && row.kept === null\n",
+                        'root.remoteEnd(remoteHost, session.sessionId, session.profileDir, busy, keepOff && kept ? kept.chat : "", keptChat)',
+                        # (the row's switch among its actions, on while it keeps going; its tag switches it off)
+                        "root.keepGoing(row.session, row.kept === null, row.remoteHost)"):
+            self.assertTrue(snippet in row, snippet[:60])
+        self.assertFalse(re.search(r"remoteHost \? null : root\.keptChat|row\.kept === null && !row\.remoteHost"
+                                   r"|kept !== null && !row\.remoteHost", row))
         self.assertEqual(row.count("root.keepGoing(row.session, "), 2)
-        self.assertEqual(row.count("root.keepGoing(row.session, true, row.remoteHost)") + row.count("root.keepGoing(row.session, false, row.remoteHost)"), 2)
-        self.assertNotIn('i18n("This happens once.")', row)
-        self.assertNotRegex(recent, r"!recentLine\.remoteHost && \(root\.keptChat|kept === null && !recentLine\.remoteHost"
-                                    r"|recentLine\.remoteHost \? null : root\.keptChat|recentLine\.remoteHost \? \"\" : \" \" \+ i18n\(\"Keep going")
-        self.assertIn("root.keptChat(recentLine.chat.sessionId, recentLine.remoteHost)", recent)
-        self.assertIn("root.keptChat(queuedLine.task.chat, queuedLine.task.host) !== null", group)
+        self.assertEqual(row.count("root.keepGoing(row.session, false, row.remoteHost)"), 1)
+        self.assertFalse('i18n("This happens once.")' in row)
+        self.assertFalse(re.search(r"!recentLine\.remoteHost && \(root\.keptChat|kept === null && !recentLine\.remoteHost"
+                                   r"|recentLine\.remoteHost \? null : root\.keptChat|recentLine\.remoteHost \? \"\" : \" \" \+ i18n\(\"Keep going", recent))
+        self.assertTrue("root.keptChat(recentLine.chat.sessionId, recentLine.remoteHost)" in recent)
+        self.assertTrue("root.keptChat(queuedLine.task.chat, queuedLine.task.host) !== null" in group)
+
+    def test_both_uis_say_it_goes_on_after_every_limit_until_you_switch_it_off(self):
+        # (2026-11-22, the user: it resets every time, not only once) Nothing says a turn that ends by
+        # itself ends it, the row's actions show it keeps going (a switch that's on), and the one-off
+        # go-on says it's once
+        top = Path(__file__).resolve().parent.parent
+        files = {name: (top / name).read_text() for name in (
+            "package/contents/ui/main.qml", "package/contents/ui/SessionRow.qml", "package/contents/ui/RecentLine.qml",
+            "package/contents/ui/WeekView.qml", "core/src/shared/model.ts", "vscode/webview/components/SessionRow.tsx",
+            "vscode/webview/components/RecentLine.tsx", "vscode/webview/components/WeekView.tsx")}
+        # (booleans, never whole files in a failure's message: main.qml is 300 KB)
+        for name, text in files.items():
+            self.assertFalse("until a turn of it ends by itself" in text, name)
+            self.assertFalse("until it's done" in text, name)
+            self.assertTrue("until you switch Keep going off" in text or "until you switch it off" in text, name)
+        row, tsx = files["package/contents/ui/SessionRow.qml"], files["vscode/webview/components/SessionRow.tsx"]
+        for snippet in ("visible: row.kept !== null || root.canKeepGoing(row.session, row.remoteHost)\n"
+                        "                        checked: row.kept !== null",
+                        'i18n("Go on once, when the limit resets")',
+                        # (■'s question: Stop alone leaves it on, and it goes on only after its next limit)
+                        'i18n("It keeps going after usage limits. Stop alone leaves that on: it goes on again only after '
+                        'its next usage limit.")'):
+            self.assertTrue(snippet in row, snippet[:60])
+        for snippet in ("pressed={!!kept}", 'onClick={() => post({ type: "keepGoing", chat, on: !kept })}',
+                        "`Go on once, when the limit resets\\n"):
+            self.assertTrue(snippet in tsx, snippet[:60])
+
+    def test_plasma_checks_an_unseen_host_with_only_idle_kept_chats_less_often(self):
+        # (2026-11-22, the review; as VS Code's unseenQuiet) every 5 minutes, until something is queued for it
+        # or one of its chats that keep going works there
+        main = (Path(__file__).resolve().parent.parent / "package/contents/ui/main.qml").read_text()
+        want = main[main.index("    function wantHosts() {"):][:2400]
+        self.assertTrue('Hub.want(instanceId, "unseen:" + host, unseen[host], idle[host] ? 86400000\n'
+                        '                     : unseenQuiet[host] && unseenQueued.indexOf(host) < 0 ? 300000 : interval, false)' in want)
+        quiet = main[main.index("    function unseenQuietOf(host, result) {"):][:900]
+        self.assertTrue('(s.state === "working" || s.state === "waiting")' in quiet)
+        handle = main[main.index("    function handleRemote(host, data) {"):][:1200]
+        self.assertTrue("const quiet = answer.ok && !!answer.result && unseenQuietOf(host, answer.result)" in handle)
+        wish = main[main.index("    readonly property string hostWish:"):][:400]
+        self.assertTrue("unseenQueued" in wish)
 
     def test_plasma_says_what_keeps_going_on_hosts_that_arent_shown(self):
         # (unpicked, or a container while Show containers is off: it goes on all the same, so the list
@@ -2521,6 +2986,136 @@ class KeepGoingOnHostsTests(TaskFixture):
             self.assertEqual(end.call_args[0], ("lab", ["--end", self.SID, "--profile", ".claude", "--busy"]))
             self.assertEqual(sorted(k["host"] for k in self.kept()), left)
         self.assertIn("It won't go on by itself any more", json.loads(out.getvalue())["message"])
+
+
+class GoOnSoonerTests(TaskFixture):
+    """(2026-11-22, the user: keep going is somehow not working) A chat that
+    keeps going waited for a weekly limit that Claude said reset in three
+    days. The account's weekly window reset within the hour, and a later stop
+    on a 5-hour limit that reset at 02:00 didn't move its go-on either: one
+    go-on per chat, and the old one won. Each status run of the copy that
+    notifies checks a queued go-on against the account's usage now and the
+    chat's newest stop: it's brought forward (and said in go-on.log), never
+    into an account still at its limit."""
+
+    SID = ContinueAfterResetTests.SID
+    queue, cache_root = QueueTests.queue, QueueTests.cache_root
+    OFF = 7200_000  # (a host's clock, 2 hours behind this one)
+
+    def setUp(self):
+        super().setUp()
+        self.now_ms = int(self.now) * 1000
+        self.week = self.now_ms + 3 * 86400_000  # when the weekly window resets
+        self.five = self.now_ms + 1800_000  # when the 5-hour one does
+        self.stop_ms = self.now_ms - 3600_000  # the weekly limit stopped it an hour ago
+        self.path = self.home / f".claude-work/projects/-repos-app/{self.SID}.jsonl"
+
+    def stop(self, at_ms, window, resets_ms, msg_id="err"):
+        text = {"seven_day": "You've hit your weekly limit", "five_hour": "You've hit your 5-hour limit"}[window]
+        e = dict(limit_error(text, at_ms / 1000),
+                 quotaLimits={"status": "rejected", "resetsAt": resets_ms // 1000, "rateLimitType": window})
+        e["message"]["id"] = msg_id
+        return e
+
+    def say(self, *entries):
+        write(self.path, lines(prompt("fix it", self.stop_ms / 1000 - 60, cwd=str(self.folder)), *entries))
+
+    def limits(self, read_ms, week_pct, five_pct=10, off=0):
+        return {"updatedAt": read_ms - off, "windows": [
+            {"key": "five_hour", "label": "5h", "pct": five_pct, "resetsAt": self.five - off, "reset": False},
+            {"key": "seven_day", "label": "7d", "pct": week_pct, "resetsAt": self.week - off, "reset": False}]}
+
+    def look(self, now_ms, read_ms, week_pct, five_pct=10):
+        groups = [{"profileKeys": [".claude-work"], "title": "work", "sessions": [],
+                   "limits": self.limits(read_ms, week_pct, five_pct)}]
+        td.note_caps(groups, 0, now_ms)
+        td.look_after_kept(self.home, self.cache_root(), [], groups, now_ms)
+        return td.load_queue(self.cache_root())
+
+    def go_on_log(self):
+        path = self.cache_root() / "go-on.log"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def kept_here(self):
+        self.say(self.stop(self.stop_ms, "seven_day", self.week))
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.stop_ms + 1000)
+        (task,) = self.look(self.stop_ms + 120_000, self.stop_ms + 60_000, 100)
+        self.assertEqual(task["startAt"], self.week + 60_000)
+
+    def test_a_weekly_limit_that_reset_early_goes_on_now(self):
+        self.kept_here()
+        # still at its limit, read since: it stays
+        (task,) = self.look(self.now_ms - 300_000, self.now_ms - 400_000, 100)
+        self.assertEqual((task["startAt"], len(self.go_on_log())), (self.week + 60_000, 0))
+        # the weekly window, read since it stopped, is below its limit: it goes now (said once)
+        (task,) = self.look(self.now_ms, self.now_ms - 60_000, 46)
+        self.assertTrue(td.queued_tasks(self.cache_root(), self.now_ms)[0]["due"])
+        self.assertEqual(len(self.go_on_log()), 1)
+        self.assertIn("“Fix it” goes on now instead of on ", self.go_on_log()[0])
+        self.assertTrue(self.go_on_log()[0].endswith(": the 7d limit that stopped it is over"), self.go_on_log()[0])
+        self.look(self.now_ms + 1000, self.now_ms - 60_000, 46)
+        self.assertEqual(len(self.go_on_log()), 1)
+        # (the row says that limit is over, so the widget's limitReset doesn't send it back to the old reset)
+        stopped = td.limit_stop(td.last_turn(self.path), self.limits(self.now_ms - 60_000, 46), self.now_ms)
+        self.assertTrue(stopped["over"])
+        self.assertEqual(self.queue("--start-queued", task["id"])["message"], "Went on in the background on work (1a2b3c4d)")
+
+    def test_a_later_stop_on_a_limit_that_resets_sooner_moves_it_earlier(self):
+        self.kept_here()
+        # you went on with it yourself; a 5-hour limit stopped it a minute ago, which resets in half an hour
+        t = self.now_ms / 1000
+        self.say(self.stop(self.stop_ms, "seven_day", self.week), prompt("go on", t - 600),
+                 reply("On it.", t - 590, msg_id="m2"), self.stop(self.now_ms - 60_000, "five_hour", self.five, "err2"))
+        # while the account is at its weekly limit too, it stays
+        (task,) = self.look(self.now_ms, self.now_ms - 30_000, 100, five_pct=100)
+        self.assertEqual((task["startAt"], len(self.go_on_log())), (self.week + 60_000, 0))
+        (task,) = self.look(self.now_ms + 1000, self.now_ms - 30_000, 40, five_pct=100)
+        self.assertEqual((task["startAt"], len(self.go_on_log())), (self.five + 60_000, 1))
+        self.assertTrue(self.go_on_log()[0].endswith(": the 5h limit that stopped it resets then"), self.go_on_log()[0])
+
+    def test_numbers_older_than_a_front_ends_requeue_dont_bring_it_back(self):
+        # (the widget found the account at its limit by another machine's newer numbers: no back and forth)
+        self.kept_here()
+        (task,) = self.look(self.now_ms, self.now_ms - 60_000, 46)
+        self.assertEqual(task["startAt"], self.now_ms)
+        self.assertTrue(self.queue("--requeue", task["id"], "--at", str(self.week + 60_000))["ok"])
+        (task,) = self.look(self.now_ms + 5000, self.now_ms - 60_000, 46)
+        self.assertEqual((task["startAt"], len(self.go_on_log())), (self.week + 60_000, 1))
+        later = int(time.time() * 1000) + 60_000  # (numbers read since)
+        (task,) = self.look(later + 1000, later, 46)
+        self.assertEqual((task["startAt"], len(self.go_on_log())), (later + 1000, 2))
+
+    def answer(self, turn, read_ms, week_pct, five_pct=10, at=None):
+        """lab's last answer, its times on its own clock (OFF behind this one's)."""
+        result = {"ok": True, "generatedAt": (at or self.now_ms) - self.OFF, "moved": {},
+                  "groups": [{"title": "lab · Max", "profileKeys": [".claude"], "sessions": [],
+                              "limits": self.limits(read_ms, week_pct, five_pct, self.OFF)}],
+                  "keptTurns": {self.SID: {"turn": dict(turn, at=turn["at"] - self.OFF, resets=turn["resets"] - self.OFF)}}}
+        write(self.cache_root() / "hosts/lab.json",
+              {"at": at or self.now_ms, "offset": self.OFF, "answer": {"ok": True, "host": "lab", "result": result}})
+
+    def test_a_hosts_chat_that_keeps_going_too(self):
+        self.queue("--keep-going", self.SID, "--profile", ".claude", "--cwd", "/srv/app", "--name", "Fix it", "--host", "lab")
+        weekly = {"kind": "limit", "window": "seven_day", "text": "You've hit your weekly limit", "at": self.stop_ms,
+                  "resets": self.week, "ended": True}
+        self.answer(weekly, self.stop_ms + 60_000, 100, at=self.stop_ms + 120_000)
+        td.look_after_kept(self.home, self.cache_root(), [], [], self.stop_ms + 120_000)
+        (task,) = td.load_queue(self.cache_root())
+        self.assertEqual((task["host"], task["startAt"]), ("lab", self.week + 60_000))
+        self.answer(weekly, self.now_ms - 400_000, 100)  # (still at its limit)
+        td.look_after_kept(self.home, self.cache_root(), [], [], self.now_ms)
+        self.assertEqual((td.load_queue(self.cache_root())[0]["startAt"], len(self.go_on_log())), (self.week + 60_000, 0))
+        # a later stop there on the 5-hour limit, which resets sooner
+        five = dict(weekly, window="five_hour", text="You've hit your 5-hour limit", at=self.now_ms - 60_000, resets=self.five)
+        self.answer(five, self.now_ms - 30_000, 40, five_pct=100)
+        td.look_after_kept(self.home, self.cache_root(), [], [], self.now_ms)
+        self.assertEqual((td.load_queue(self.cache_root())[0]["startAt"], len(self.go_on_log())), (self.five + 60_000, 1))
+        self.assertTrue(self.go_on_log()[0].endswith(": the 5h limit that stopped it resets then · lab"), self.go_on_log()[0])
+        # then that window reset early too: it goes now
+        self.answer(five, self.now_ms + 60_000, 40, five_pct=3, at=self.now_ms + 90_000)
+        td.look_after_kept(self.home, self.cache_root(), [], [], self.now_ms + 90_000)
+        self.assertEqual((td.load_queue(self.cache_root())[0]["startAt"], len(self.go_on_log())), (self.now_ms + 90_000, 2))
+        self.assertTrue(self.go_on_log()[1].endswith(": the 5h limit that stopped it is over · lab"), self.go_on_log()[1])
 
 
 class PlanFeedbackTests(TaskFixture):

@@ -7,6 +7,8 @@ a new chat (used by the Talpy Den widget).
                                                   programs, e.g. Talpy Den Display)
     python3 -I jump.py --stop SESSION_ID [--profile PROFILE] [--busy] [--and-keep-off CHAT_ID] [--config-dir DIR]...
     python3 -I jump.py --interrupt SESSION_ID [--profile PROFILE]   (Ctrl+C in its tmux pane, Esc in a background chat)
+                     (--stop, --interrupt, --dismiss, --hide chats: [--kept CHAT_ID], the chat that keeps going it
+                      is, which then waits for its next usage limit, or, hidden, doesn't keep going any more)
     python3 -I jump.py --save-settings JSON --by WIDGET [--unless-default]   (settings the widgets share)
     python3 -I jump.py --new-chat PROFILE_DIRNAME [--cwd FOLDER] [--config-dir DIR]...
     python3 -I jump.py --new-chat PROFILE_DIRNAME --choose-folder   (ask for the folder first)
@@ -84,7 +86,6 @@ D-Bus). Prints one JSON line, {"ok": bool, "message": str}.
 
 import ast
 import base64
-import datetime
 import json
 import os
 import re
@@ -1878,17 +1879,7 @@ def queue_task(home, extra_dirs, dirname, folder, task, start_at, host="", accou
     return True, f"Queued: it starts {start_time(start_at)}, when the limit resets"  # (a weekly one: days away)
 
 
-def start_time(at_ms, now=None):
-    """When a queued task starts, in words: "at 14:30" today, "tomorrow at
-    09:00", else its day ("on Fri 24 Oct at 09:00")."""
-    at = datetime.datetime.fromtimestamp(at_ms / 1000)
-    days = (at.date() - datetime.datetime.fromtimestamp(time.time() if now is None else now).date()).days
-    clock = at.strftime("%H:%M")
-    if days <= 0:
-        return f"at {clock}"
-    if days == 1:
-        return f"tomorrow at {clock}"
-    return f"on {at.strftime('%a %d %b')} at {clock}"
+start_time = td.start_time  # when a queued task starts, in words
 
 
 def chat_goes_on_where(home, extra_dirs, chat_id, profile_dir, folder):
@@ -1914,7 +1905,7 @@ def queue_continue(home, extra_dirs, chat_id, profile_dir, folder, text, start_a
     """Queue going on with a chat a usage limit stopped, on the profile
     profile_dir (an SSH host's or a container's with host), to start at
     start_at (ms): then it goes on in the background, in its folder
-    (td.continue_chat). keep: it keeps going from then on, until it's done
+    (td.continue_chat). keep: it keeps going from then on, after every limit, until you switch it off
     (keep_going)."""
     if not host:
         folder, why = chat_goes_on_where(home, extra_dirs, chat_id, profile_dir, folder)
@@ -1928,13 +1919,14 @@ def queue_continue(home, extra_dirs, chat_id, profile_dir, folder, text, start_a
     td.change_queue(cache_root, add=entry)
     if keep:
         td.keep_chat(cache_root, profile_dir, chat_id, name, folder, host=host)
-        return True, f"Queued: it goes on {start_time(start_at)}, when the limit resets, and after later limits too until it's done"
-    return True, f"Queued: it goes on {start_time(start_at)}, when the limit resets"
+        return True, (f"Queued: it goes on {start_time(start_at)}, when the limit resets, and after every later limit too, "
+                      "until you switch Keep going off")
+    return True, f"Queued: it goes on once, {start_time(start_at)}, when the limit resets"
 
 
 def keep_going(home, extra_dirs, chat_id, profile_dir, folder, name="", host=""):
     """Have a chat (of this computer, or of host: an SSH host or a
-    container) keep going until it's done: after each usage limit that stops
+    container) keep going: after every usage limit that stops
     it, it goes on by itself when that resets. (Whether a host's folder is
     one Claude trusts there is checked as it goes on, td.continue_chat.)"""
     if not td.valid_id(chat_id):
@@ -1944,7 +1936,8 @@ def keep_going(home, extra_dirs, chat_id, profile_dir, folder, name="", host="")
         if folder is None:
             return False, why
     td.keep_chat(td.cache_dir(home), profile_dir, chat_id, name, folder or "", host=host)
-    return True, "It keeps going: when a usage limit stops it, it goes on by itself after the reset, until it's done"
+    return True, ("It keeps going: after every usage limit that stops it, it goes on by itself once the limit "
+                  "resets, until you switch Keep going off")
 
 
 def keep_off(home, extra_dirs, chat_id, host=""):
@@ -1970,15 +1963,28 @@ def star(home, kind, item_id, host="", on=True):
 
 def requeue(home, extra_dirs, task_id, start_at):
     """A queued task waits on, until start_at (its account is at its usage
-    limit when its time came: it starts after that resets instead)."""
+    limit when its time came: it starts after that resets instead). Noted
+    when ("requeuedAt"): a chat's go-on is brought forward again only by
+    newer usage or a newer stop (td.sooner_go_on), not by the numbers the
+    front end had already weighed."""
     cache_root = td.cache_dir(home)
     entry = td.change_queue(cache_root, take=task_id)
     if entry is None:
         return True, ""
     # (a go-on that waited for its chat's background commands waits for the limit now: from its new time on)
     entry = {k: v for k, v in entry.items() if k not in ("dueAt", "waits")}
-    td.change_queue(cache_root, put_back=dict(entry, startAt=start_at, error=""))
+    td.change_queue(cache_root, put_back=dict(entry, startAt=start_at, error="", requeuedAt=int(time.time() * 1000)))
     return True, f"It waits for the usage limit: it starts {start_time(start_at)}"
+
+
+def user_stopped(home, extra_dirs, chat_id, host=""):
+    """A front end stopped or interrupted a chat that keeps going (of host)
+    another way than --stop or --interrupt (a host's stop command, Ctrl+C
+    typed in its terminal): you took over, td.note_user_stop."""
+    if not td.valid_id(chat_id):
+        return False, f"Not a chat: {chat_id}"
+    td.note_user_stop(td.cache_dir(home), [chat_id], host)
+    return True, ""
 
 
 def unqueue(home, extra_dirs, task_id):
@@ -2004,21 +2010,65 @@ def background_named(commands):
     return f"its background command{'s' if len(commands) > 1 else ''} {words}", "them" if len(commands) > 1 else "it"
 
 
-def go_on_waits(cache_root, entry, answer, due, now_ms, out):
+def go_on_waits(cache_root, entry, answer, due, now_ms, out, at=None):
     """A chat's go-on waits for its background commands (td.continue_chat's
-    "waits" answer): back in the queue, tried again in a minute, saying so
-    ("waits": the queue shows it, no error). The first time it's said
-    ("notify": a notification) and logged (td.log_go_on)."""
+    "waits" answer): back in the queue (at: the ids of the tasks before it there), tried again in
+    a minute, saying so ("waits": the queue shows it, no error). The first
+    time it's said ("notify": a notification) and logged (td.log_go_on)."""
     what, it = background_named(answer.get("commands") or [])
     ends = answer.get("endsAt") or due + td.GO_ON_WAIT_MS
     note = f"Waits for {what} to finish before it goes on; {start_time(ends)} it ends {it}"
     first = not entry.get("waits")
-    td.change_queue(cache_root, put_back=dict(entry, startAt=now_ms + 60_000, dueAt=due, waits=note, error=""))
+    td.change_queue(cache_root, put_back=dict(entry, startAt=now_ms + 60_000, dueAt=due, waits=note, error=""), after=at)
     message = f"“{entry.get('name') or entry['chat'][:8]}” " + note[0].lower() + note[1:]
     if first:
         td.log_go_on(cache_root, message + (f" · {entry['host']}" if entry.get("host") else ""))
     out.update(waits=note, notify=first)
     return True, message
+
+
+REFUSED_AGAIN_MS = 60_000      # a reply its chat's background service refused is tried again this much later
+REFUSALS_BEFORE_LATER = 3      # and from this many refusals in a row on,
+REFUSED_LATER_MS = 10 * 60_000  # this much later
+
+
+def stopped_since(cache_root, entry):
+    """Whether a try again of a chat that keeps going (why "retry": forced,
+    it goes on whatever its newest turn) was queued before a stop of yours
+    (td.note_user_stop: you took over): then it doesn't go on, and
+    go-on.log says so. (The stop takes out the tries again that are queued;
+    one a copy read before it can reach --start-queued after it.) Not a
+    go-on after the usage cap: the cap paused the chat, as a limit does,
+    and a limit's go-on stays through a stop (it says "Goes on at …")."""
+    if not entry.get("chat") or entry.get("why") != "retry" or entry.get("afterTurn"):
+        return False
+    host = entry.get("host") or ""
+    k = next((k for k in td.load_keep(cache_root)["chats"] if k["chat"] == entry["chat"] and k["host"] == host), None)
+    if k is None or (td.number(k.get("stoppedAt")) or 0) <= (td.number(entry.get("createdAt")) or 0):
+        return False
+    td.log_go_on(cache_root, f"“{entry.get('name') or entry['chat'][:8]}” didn't try again: you stopped it since"
+                             + (f" · {host}" if host else ""))
+    return True
+
+
+def refused_reply_stopped(cache_root, entry, at):
+    """A reply for when its chat's turn ends that the chat's background
+    service refused, so tried again by itself later (a try again, as a
+    go-on's): a stop of yours since it was queued (a chat that keeps going,
+    td.note_user_stop: you took over) means it isn't sent by itself any
+    more. It carries your text, so it isn't dropped: it goes back where it
+    was (at), waiting for you, Start it now or Cancel, and says why.
+    (td.note_user_stop does that to the ones queued; this one a copy took
+    out meanwhile.)"""
+    if not entry.get("afterTurn") or not entry.get("refusals"):
+        return False
+    host = entry.get("host") or ""
+    k = next((k for k in td.load_keep(cache_root)["chats"] if k["chat"] == entry.get("chat") and k["host"] == host), None)
+    if k is None or (td.number(k.get("stoppedAt")) or 0) <= (td.number(entry.get("createdAt")) or 0):
+        return False
+    td.change_queue(cache_root, put_back=dict({k: v for k, v in entry.items() if k not in td.REFUSED_KEYS},
+                                              error=td.STOPPED_REPLY), after=at)
+    return True
 
 
 def start_queued(home, extra_dirs, task_id, out=None, now=False):
@@ -2030,11 +2080,28 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     commands (go_on_waits) goes back too, and out (a dict) gets "waits" and
     "notify"; one that ended them to go on gets "ended" and "notify".
     now (Start it now, --now): a chat's go-on doesn't wait for its
-    background commands, it ends them at once (and says so)."""
+    background commands, it ends them at once (and says so). A message for
+    when a chat's turn ends goes only once Claude's own turn is over there
+    (pane.send's if_turn_over: what the chat runs in the background goes on,
+    never ended for it); while its turn goes on after all it's back in the
+    queue as it was, the message is empty and out gets "turnRuns" (a host's
+    is tried again once the host has answered a newer check). One whose chat's
+    background service refused it while the chat runs something in the
+    background ("refused": why, in it and in out) is tried again a minute
+    later by the same rule, and from REFUSALS_BEFORE_LATER refusals on every
+    REFUSED_LATER_MS; one put back with an error waits for you, not for
+    that. A task put back keeps its
+    place (a chat's replies go in their order: change_queue). now: it goes
+    as it is."""
     out = {} if out is None else out
     cache_root = td.cache_dir(home)
-    entry = td.change_queue(cache_root, take=task_id)
+    where = []
+    entry = td.change_queue(cache_root, take=task_id, where=where)
     if entry is None:
+        return True, ""
+    at = where   # (the ids of the tasks before it: one put back goes right after them, where it was)
+    # (a try again, or a refused reply's next try, queued before a stop of yours: you took over)
+    if stopped_since(cache_root, entry) or refused_reply_stopped(cache_root, entry, at):
         return True, ""
     now_ms = int(time.time() * 1000)
     # (its go-on's time, kept while it waits: it ends what keeps the chat busy this long after it)
@@ -2050,6 +2117,10 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             args = ["--send", entry["chat"], "--profile", entry["profile"], "--text", task.text, "--how", how]
             if entry.get("session"):
                 args += ["--session", entry["session"]]
+            # (only once Claude's own turn is over, there and then: the status it was sent by is a moment
+            # old; what it runs in the background goes on. Start it now: as it is)
+            if not now:
+                args.append("--if-turn-over")
             import pane
             if entry.get("host"):
                 import remote
@@ -2057,7 +2128,23 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                                                (entry.get("session"), entry["chat"]), task.text)
             else:
                 answer = pane.send(home, extra_dirs, entry["profile"], entry["chat"], task.text, entry.get("session"),
-                                   how, claude_path(home))
+                                   how, claude_path(home), if_turn_over=not now)
+            if answer.get("turnRuns"):  # (its turn goes on after all, or it asks you: it waits on, as it was, but no
+                # "Tries again at" from a refusal before: not what happened now; the count stays, for the backoff)
+                td.change_queue(cache_root, put_back={k: v for k, v in entry.items() if k != "refused"}, after=at)
+                out.update(turnRuns=True)
+                return True, ""
+            if answer.get("refused") and not now:
+                # (its service refused it while the chat runs something in the background: never ended for it.
+                # Tried again later by the same rule, its turn over: a minute later, from the third refusal on
+                # every REFUSED_LATER_MS; never held until all it runs has ended, hours with a watch loop)
+                why = answer.get("message") or "Claude's background service didn't take it"
+                refusals = (entry.get("refusals") or 0) + 1
+                wait = REFUSED_AGAIN_MS if refusals < REFUSALS_BEFORE_LATER else REFUSED_LATER_MS
+                td.change_queue(cache_root, put_back=dict(entry, refusals=refusals, refused=why, startAt=now_ms + wait,
+                                                          error=""), after=at)
+                out.update(refused=why)
+                return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
             if answer.get("how") == "vscode" and isinstance(answer.get("link"), str):
                 open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer["link"])
@@ -2071,7 +2158,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             if answer.get("waits") or not ok or not message:  # (it didn't go on: see this computer's, below)
                 td.went_on_undone(cache_root, entry["chat"], now_ms, was, entry["host"])
                 if answer.get("waits"):
-                    return go_on_waits(cache_root, entry, answer, due, now_ms, out)
+                    return go_on_waits(cache_root, entry, answer, due, now_ms, out, at)
         elif entry.get("chat"):
             # (at once, before it starts: a status meanwhile mustn't queue it again, see keep_going)
             was = td.note_went_on(cache_root, entry["chat"], now_ms)
@@ -2091,7 +2178,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             if answer.get("waits") or (ok and not message):
                 # (it didn't go on: it waits, back in the queue, or went on by itself already; a
                 # go-on noted would count as one that didn't take, and be tried again)
-                waits = go_on_waits(cache_root, entry, answer, due, now_ms, out) if answer.get("waits") else None
+                waits = go_on_waits(cache_root, entry, answer, due, now_ms, out, at) if answer.get("waits") else None
                 td.went_on_undone(cache_root, entry["chat"], now_ms, was)
                 if waits:
                     return waits
@@ -2111,9 +2198,12 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
         import remote
         td.change_queue(cache_root, put_back=dict(
             entry, unreachable=now_ms,
-            error=f"{(message or 'It could not be reached').rstrip('.')}. It starts once {remote.label(entry['host'])} answers again"))
+            error=f"{(message or 'It could not be reached').rstrip('.')}. It starts once {remote.label(entry['host'])} answers again"),
+            after=at)
     elif not ok:
-        td.change_queue(cache_root, put_back=dict(entry, error=message or "It didn't start"))
+        # (it waits for you now, Start it now or Cancel: not to be tried again, as a refused one was)
+        entry = {k: v for k, v in entry.items() if k not in ("refused", "refusals", "untilIdle")}
+        td.change_queue(cache_root, put_back=dict(entry, error=message or "It didn't start"), after=at)
     elif entry.get("chat") and not message:
         return True, ""  # it went on already: nothing to start
     elif entry.get("chat") and "ended" in answer:  # (it waited for its background commands, then ended them)
@@ -2995,9 +3085,11 @@ def unshare(home, extra_dirs, session_id, profile_dir):
                                 sharing.store_root(home))
 
 
-def dismiss(home, extra_dirs, session_id):
-    """Hide a finished chat from its list. Nothing of Claude's is touched."""
-    return td.hide_item(td.cache_dir(home), "chats", session_id)
+def dismiss(home, extra_dirs, session_id, kept=None):
+    """Hide a finished chat from its list. Nothing of Claude's is touched.
+    kept: the chat that keeps going it is (its row's session may be another
+    one it was resumed in): it doesn't any more (td.hide_item)."""
+    return td.hide_item(td.cache_dir(home), "chats", session_id, kept)
 
 
 def undismiss_all(home, extra_dirs, _session_id=None):
@@ -3063,11 +3155,13 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "               (a background task that starts at MS: a limit's reset, or --scheduled: a time you picked)\n"
          "       jump.py --queue-continue CHAT_ID --profile PROFILE --at MS [--cwd FOLDER] [--prompt TEXT] [--name NAME]\n"
          "               [--host HOST] [--account TITLE] [--keep]\n"
-         "               (go on with a chat a usage limit stopped, at MS; --keep: and after later limits, until it's done)\n"
+         "               (go on with a chat a usage limit stopped, at MS; --keep: and after every later limit, until --keep-off)\n"
          "       jump.py --keep-going CHAT_ID --profile PROFILE [--cwd FOLDER] [--name NAME] [--host HOST]\n"
-         "               | --keep-off CHAT_ID [--host HOST]\n"
+         "               | --keep-off CHAT_ID [--host HOST] | --user-stopped CHAT_ID [--host HOST]\n"
+         "               (--user-stopped: you stopped it another way: it goes on after its next limit only)\n"
          "       jump.py --stop SESSION_ID [--profile PROFILE] [--busy] --and-keep-off CHAT_ID   (and Keep going off)\n"
-         "               (a chat goes on by itself after each usage limit, until it's done)\n"
+         "       jump.py --stop|--interrupt|--dismiss SESSION_ID ... --kept CHAT_ID   (of a chat that keeps going)\n"
+         "               (a chat goes on by itself after every usage limit, until --keep-off)\n"
          "       jump.py --unqueue|--start-queued TASK_ID [--now]\n"
          "               (--now: Start it now; a chat's go-on ends the background commands it waits for at once)\n"
          "       jump.py --star|--unstar CHAT_ID [--host HOST]   (starred: listed under the account's Starred)\n"
@@ -3134,6 +3228,7 @@ def main(argv=None):
     start_now = False
     feedback_plan, comments, extra_out, hide_kind, describe = None, [], {}, None, False
     keep_off_chat = None
+    kept_chat = None  # (--kept: the chat that keeps going a stop, an interrupt or a hide is of, td.note_user_stop)
     into, back, setting, if_exists = None, False, True, None
     allow_vscode = False
     while args:
@@ -3160,6 +3255,10 @@ def main(argv=None):
             action, session_id = queue_continue, args.pop(0)  # the chat
         elif arg in ("--keep-going", "--keep-off") and args:
             action, session_id = (keep_going if arg == "--keep-going" else keep_off), args.pop(0)  # the chat
+        elif arg == "--user-stopped" and args:
+            action, session_id = user_stopped, args.pop(0)  # the chat that keeps going
+        elif arg == "--kept" and args:
+            kept_chat = args.pop(0)
         elif arg == "--requeue" and args:
             action, session_id = requeue, args.pop(0)  # the task's id
         elif arg in ("--star", "--unstar", "--star-plan", "--unstar-plan") and args:
@@ -3314,8 +3413,8 @@ def main(argv=None):
     if (task or background) and action not in (new_chat, "--remote-new-vscode", queue_task, queue_continue):
         sys.exit(USAGE)
     if (action in (queue_task, queue_continue, requeue)) != (start_at is not None) \
-            or (queue_host and action not in (queue_task, queue_continue, keep_going, keep_off, "--star", "--unstar",
-                                              "--star-plan", "--unstar-plan")):
+            or (queue_host and action not in (queue_task, queue_continue, keep_going, keep_off, user_stopped, "--star",
+                                              "--unstar", "--star-plan", "--unstar-plan")):
         sys.exit(USAGE)
     if action is queue_continue and (task.plan or background):
         sys.exit(USAGE)
@@ -3336,6 +3435,8 @@ def main(argv=None):
     if (into is not None or back or not setting or if_exists is not None) and action is not move_plan or (into and back):
         sys.exit(USAGE)
     if keep_off_chat is not None and action is not stop:
+        sys.exit(USAGE)
+    if kept_chat is not None and (action not in (stop, interrupt, dismiss, "--hide") or not td.valid_id(kept_chat)):
         sys.exit(USAGE)
     command, comparison = None, None
     try:
@@ -3366,6 +3467,8 @@ def main(argv=None):
             ok, message = keep_going(Path.home(), extra, session_id, profile_dir, folder, name_arg, queue_host)
         elif action is keep_off:
             ok, message = keep_off(Path.home(), extra, session_id, queue_host)
+        elif action is user_stopped:
+            ok, message = user_stopped(Path.home(), extra, session_id, queue_host)
         elif action is start_queued:
             ok, message = start_queued(Path.home(), extra, session_id, extra_out, now=start_now)
         elif action is unqueue:
@@ -3384,7 +3487,9 @@ def main(argv=None):
             ok, message, extra_out = move_plan(Path.home(), extra, session_id, profile_dir, into, back, setting,
                                                if_exists, describe)
         elif action == "--hide":
-            ok, message = td.hide_item(td.cache_dir(Path.home()), hide_kind, session_id)
+            ok, message = td.hide_item(td.cache_dir(Path.home()), hide_kind, session_id, kept_chat)
+        elif action is dismiss:
+            ok, message = dismiss(Path.home(), extra, session_id, kept_chat)
         elif action == "--show-hidden":
             ok, message = td.show_hidden(td.cache_dir(Path.home()), hide_kind)
         elif action == "--remote-edit":
@@ -3407,6 +3512,8 @@ def main(argv=None):
             ok, message = stop_keep_off(Path.home(), extra, session_id, keep_off_chat, profile_dir, busy)
         elif action is stop:
             ok, message = stop(Path.home(), extra, session_id, profile_dir, busy)
+            if ok:   # (you took over: it goes on after its next limit only, td.note_user_stop)
+                td.note_user_stop(td.cache_dir(Path.home()), [session_id, kept_chat])
         elif action is send_to_phone:
             ok, message = send_to_phone(session_id, device)
         elif action is phone_devices:
@@ -3441,6 +3548,8 @@ def main(argv=None):
                            else start(Path.home(), extra, session_id, folder, task))
         elif action in (jump, interrupt, resume, continue_on, share, unshare):
             ok, message = action(Path.home(), extra, session_id, profile_dir)
+            if ok and action is interrupt:   # (as a stop: you took over)
+                td.note_user_stop(td.cache_dir(Path.home()), [session_id, kept_chat])
         else:
             ok, message = action(Path.home(), extra, session_id)
     except ValueError as exc:  # e.g. a task's plan that's gone: says why

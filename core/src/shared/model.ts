@@ -987,6 +987,26 @@ export function queuedChat(status: Pick<Status, "queue"> | null, chatId: string,
   return (status?.queue ?? []).find((t) => !!t.chat && t.chat === chatId && !t.afterTurn && (t.host || "") === (host || "")) ?? null;
 }
 
+// Whether a reply queued for when a chat's turn ends still waits (s: the chat's row; none: not
+// listed, it goes): while Claude's turn goes on, or it asks you something. Not while only what it
+// runs in the background goes on after its turn (turnOver: commands, subagents, monitors,
+// talpy_den.turn_over): Claude takes a message in at its prompt then, as Claude Code's own queue
+// does in a terminal, and they go on. A terminal that takes no text waits for them too: it goes on
+// in the background with your message only once its Claude is idle, and ending it sooner would end
+// them. jump.py --start-queued looks again where the chat runs (pane.py turn_runs, the same rule).
+// When a reply its chat's background service refused is tried again (its startAt), for Talpy Chat's
+// "Tries again at 14:31": only while that's to come and it has no error (it waits for you then);
+// else 0, and the line says "Sent when this turn ends". Plasma's main.qml queuedRetryAt: the same
+// (both tested with tests/after_turn_cases.json's "retry")
+export function queuedRetryAt(t: Pick<QueuedTask, "refused" | "error" | "startAt">, now: number): number {
+  return t.refused && !t.error && t.startAt > now ? t.startAt : 0;
+}
+
+// Plasma's main.qml afterTurnWaits: the same (both tested with tests/after_turn_cases.json).
+export function afterTurnWaits(s: Pick<Session, "state" | "turnOver" | "reply"> | null | undefined): boolean {
+  return !!s && (s.state === "waiting" || (s.state === "working" && !(s.turnOver && s.reply !== "terminal")));
+}
+
 // Whether a queued task's line would only repeat a row: a chat's go-on whose
 // chat is one of the account's rows, which says Goes on at … (SessionRow's
 // goingOn); not one that failed (its line says why) nor a reply for when a
@@ -1100,12 +1120,22 @@ export function unseenHostItems(status: Pick<Status, "keep" | "queue"> | null | 
   return out;
 }
 
+// Whether an SSH host or a container that isn't shown can be checked at a quieter pace: by its answer
+// (result), none of its chats that keep going works or waits for you there, and nothing is queued for it
+// here; nothing of it can hit a limit meanwhile (Plasma's main.qml: unseenQuietOf)
+export function unseenQuiet(result: Pick<Status, "groups"> | null | undefined, status: Pick<Status, "keep" | "queue"> | null | undefined, host: string): boolean {
+  if ((status?.queue ?? []).some((t) => (t.host || "") === host)) return false;
+  const kept = new Set((status?.keep ?? []).filter((k) => (k.host || "") === host).map((k) => k.chat));
+  return !(result?.groups ?? []).some((g) =>
+    (g.sessions ?? []).some((s) => (kept.has(s.chatId || s.sessionId) || kept.has(s.sessionId)) && (s.state === "working" || s.state === "waiting")));
+}
+
 // What a chat that keeps going does, for its tag's title
 export function keptTitle(kept: KeptChat): string {
   return [
-    "Keeps going until it's done: when a usage limit stops it, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after each later one, until a turn of it ends by itself. When a go-on doesn't take or its turn breaks off (the connection lost), it tries again a few times.",
+    "Keeps going after every usage limit, until you switch it off: when a usage limit stops it, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one; a turn of it that ends by itself doesn't end it. When a go-on doesn't take or its turn breaks off (the connection lost), it tries again a few times.",
     kept.error || kept.note,
-    "Click to stop it keeping going (a go-on that's queued already stays).",
+    "Click to switch Keep going off (a go-on that's queued already stays).",
   ]
     .filter(Boolean)
     .join("\n\n");
