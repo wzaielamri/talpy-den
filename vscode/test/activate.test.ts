@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test, type TestContext } from "node:test";
 import * as vscode from "vscode";
+import { engineStubs } from "../../core/test/support/engines";
 import { activate } from "../src/extension";
 
 const stub = vscode as unknown as typeof import("./vscode-stub");
@@ -54,6 +55,8 @@ function madeUpHome(accounts: string[] = [".claude"]): string {
   const bin = path.join(home, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "a test ran claude (activate.test.ts)" >&2\nexit 97\n', { mode: 0o755 });
+  // (the extension's dashboard lists containers as it starts: never the real podman, docker or nerdctl)
+  engineStubs(bin, path.join(home, "engines.log"));
   process.env.PATH = [bin, process.env.PATH ?? ""].join(path.delimiter);
   for (const account of accounts) {
     fs.mkdirSync(path.join(home, account, "sessions"), { recursive: true });

@@ -7,7 +7,8 @@
 //   dashboard is the empty one), its own XDG folders and TMPDIR, a runtime folder (0700), a session bus that isn't
 //   there, no CLAUDE_CONFIG_DIR, TALPY_DEN_APP_OFFSCREEN=1 (every window offscreen and never shown), and first on PATH
 //   stubs that note what they're asked: a claude that fails, a gdbus that answers "not locked" and never shows a
-//   notification, a systemctl that knows no unit, and each network tool (all of which append to network.log);
+//   notification, a systemctl that knows no unit, each network tool (all of which append to network.log), and the
+//   container engines (podman, docker, nerdctl: core/test/support/engines.ts, which list nothing; engines.log);
 // - the app's core under core/test/support/activate.py (a stand-in for systemd's socket activation) on that runtime
 //   folder, the app's own bundle (dist/core/talpy-den-core.js).
 // The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()), then the
@@ -18,6 +19,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { _electron, type ElectronApplication } from "playwright-core";
+import { engineStubs } from "../../../core/test/support/engines";
 
 export const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 export const ELECTRON: string = require("electron"); // (the npm module: the binary's path)
@@ -71,6 +73,7 @@ export interface World {
   env: NodeJS.ProcessEnv; // the app's environment (and its core's)
   args: string[]; // the app's command line after Electron: the app's folder and the display's switches
   networkLog: string; // what the network tools were asked (nothing, ever)
+  enginesLog: string; // what the container engines' stand-ins were asked (only to list)
   ranLog: string; // what claude and the desktop's tools were asked
   core: { out: string[]; journal: string[] };
   launch(): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose)
@@ -86,6 +89,7 @@ export async function makeWorld(kind: "xvfb" | "headless"): Promise<World> {
   const tmp = path.join(root, "tmp");
   const networkLog = path.join(root, "network.log");
   const ranLog = path.join(root, "ran.log");
+  const enginesLog = path.join(root, "engines.log");
   for (const dir of [home, bin, tmp]) fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(runtime, { mode: 0o700 });
   fs.writeFileSync(networkLog, "");
@@ -94,6 +98,7 @@ export async function makeWorld(kind: "xvfb" | "headless"): Promise<World> {
   stub("claude", [`printf 'claude %s\\n' "$*" >> '${ranLog}'`, "exit 97"]);
   for (const tool of NETWORK_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${networkLog}'`, "exit 1"]);
   for (const tool of OTHER_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${ranLog}'`, "exit 1"]);
+  engineStubs(bin, enginesLog);
   stub("systemctl", [`printf 'systemctl %s\\n' "$*" >> '${ranLog}'`, 'case "$*" in *"show -p FragmentPath"*) echo "FragmentPath=" ;; *) exit 1 ;; esac']);
   stub("gdbus", [
     'case "$1" in',
@@ -161,7 +166,7 @@ export async function makeWorld(kind: "xvfb" | "headless"): Promise<World> {
   const apps: ElectronApplication[] = [];
   const started: ChildProcess[] = [];
   return {
-    kind, root, env, args, networkLog, ranLog, core: { out, journal },
+    kind, root, env, args, networkLog, ranLog, enginesLog, core: { out, journal },
     async launch() {
       // (chromiumSandbox: Playwright otherwise adds --no-sandbox on Linux; the app runs sandboxed, its tests too)
       const app = await _electron.launch({ executablePath: ELECTRON, args, env: env as Record<string, string>, cwd: APP, timeout: 60000, chromiumSandbox: true });

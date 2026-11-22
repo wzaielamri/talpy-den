@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
 import type { ElectronApplication, Page } from "playwright-core";
+import { LISTINGS } from "../../core/test/support/engines";
 import { display, makeWorld, until, type World } from "./support/world";
 
 const shown = display();
@@ -113,6 +114,10 @@ test("no request leaves for the network", skip, async () => {
   assert.match(loaded.failed, /ERR_BLOCKED_BY_CLIENT/);
   // and no tool that reaches the network ran
   assert.equal(fs.readFileSync(world!.networkLog, "utf8"), "");
+  // the container engines the dashboard lists (as it starts) were the stand-ins, asked only to list
+  const engines = () => fs.readFileSync(world!.enginesLog, "utf8").split("\n").filter(Boolean);
+  assert.ok(await until(() => engines().length > 0, 10000), "the dashboard listed containers");
+  assert.deepEqual(engines().filter((l) => !LISTINGS.includes(l)), []);
 });
 
 test("the theme follows the system", skip, async () => {

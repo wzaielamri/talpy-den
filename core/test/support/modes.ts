@@ -23,6 +23,7 @@ import { servePorts } from "../../src/remote/servePorts";
 import { serveSession } from "../../src/remote/serveSession";
 import type { Session, SessionPorts } from "../../src/session";
 import { FakeHost } from "../fakeHost";
+import { engineStubs } from "./engines";
 import { type FakePorts, fakePorts } from "./fakePorts";
 import { connectionPair } from "./pair";
 import { repoPath } from "./repo";
@@ -82,7 +83,8 @@ export async function helpersEnded(): Promise<void> {
 // state and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, a session bus
 // that isn't there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), and first on PATH a claude
 // that fails and notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that knows only that
-// one). Set in process.env, since core code still calls os.homedir() in places, so every FakeHost
+// one), and stand-ins for podman, docker and nerdctl that list no container (engines.ts: every session's dashboard
+// lists containers, and the real rootless podman, given a runtime folder of the tests', would take it for a reboot). Set in process.env, since core code still calls os.homedir() in places, so every FakeHost
 // made after it carries the same. Nothing reaches the owner's ~/.claude*, cache or runtime folder, and no real
 // claude runs. Removed once the file's tests are done, after the helpers they started (ended by pid, if they
 // don't on their own); a test that ran the guard's claude fails the file then.
@@ -111,6 +113,7 @@ export function testEnvironment(): TestEnvironment {
     'echo "a test ran claude (core/test/support/modes.ts)" >&2',
     "exit 97",
   ].join("\n") + "\n", { mode: 0o755 });
+  engineStubs(bin, path.join(root, "engines.log"));
   // (asked for its PATH as find_claude asks, it knows only the guard's claude; anything else gets a plain sh)
   fs.writeFileSync(path.join(root, "login-shell"),
     `#!/bin/sh\n[ "$*" = "-l -i -c env" ] && exec echo "PATH=${bin}:/usr/bin:/bin"\nexec /bin/sh "$@"\n`, { mode: 0o755 });
