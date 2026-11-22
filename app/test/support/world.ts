@@ -7,9 +7,10 @@
 // - an environment of its own, built from nothing (none of the test runner's variables): an empty HOME (so the
 //   dashboard is the empty one), its own XDG folders and TMPDIR, a runtime folder (0700), a session bus that isn't
 //   there, no CLAUDE_CONFIG_DIR, TALPY_DEN_APP_OFFSCREEN=1 (every window offscreen and never shown), and first on PATH
-//   stubs that note what they're asked: a claude that fails, a gdbus that answers "not locked" and never shows a
-//   notification, a systemctl that knows no unit, each network tool (all of which append to network.log), and the
-//   container engines (podman, docker, nerdctl: core/test/support/engines.ts, which list nothing; engines.log);
+//   stubs that note what they're asked: a claude that fails, a gdbus that answers "not locked" (its monitor prints the
+//   screen saver's signals lock() writes) and never shows a notification, a systemctl that knows no unit, each network
+//   tool (all of which append to network.log), and the container engines (podman, docker, nerdctl:
+//   core/test/support/engines.ts, which list nothing; engines.log);
 // - the app's core under core/test/support/activate.py (a stand-in for systemd's socket activation) on that runtime
 //   folder, the app's own bundle (dist/core/talpy-den-core.js);
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
@@ -106,6 +107,7 @@ export interface World {
   ranLog: string; // what claude and the desktop's tools were asked
   core: { out: string[]; journal: string[] };
   processes(): number[]; // the world's own processes that run now, by pid (every one with its HOME)
+  lock(locked: boolean): void; // the screen locked or unlocked: the screen saver's ActiveChanged, as gdbus monitor prints it
   launch(): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose)
   start(): ChildProcess; // the app, started plainly (ended at dispose if it's still there)
   dispose(): Promise<void>;
@@ -120,6 +122,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
   const networkLog = path.join(root, "network.log");
   const ranLog = path.join(root, "ran.log");
   const enginesLog = path.join(root, "engines.log");
+  const screenSaver = path.join(root, "screensaver.signals");
   for (const dir of [home, bin, tmp]) fs.mkdirSync(dir, { recursive: true });
   if (o.chats) {
     const made = spawnSync("python3", ["-I", FAKE_CHATS, home], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
@@ -137,11 +140,14 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
   for (const tool of OTHER_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${ranLog}'`, "exit 1"]);
   engineStubs(bin, enginesLog);
   stub("systemctl", [`printf 'systemctl %s\\n' "$*" >> '${ranLog}'`, 'case "$*" in *"show -p FragmentPath"*) echo "FragmentPath=" ;; *) exit 1 ;; esac']);
+  // (the screen saver's signals: what lock() wrote, from the start, as each LockWatch's monitor (the app's, its
+  // core's) hears them)
+  fs.writeFileSync(screenSaver, "");
   stub("gdbus", [
     'case "$1" in',
     '  call) echo "(false,)" ;;',
     "  monitor) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
-    '           exec tail --pid="$PPID" -f /dev/null ;;',
+    `           exec tail --pid="$PPID" -n +1 -f '${screenSaver}' ;;`,
     "  *) exit 1 ;;",
     "esac",
   ]);
@@ -205,6 +211,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
   return {
     kind, root, env, args, networkLog, ranLog, enginesLog, core: { out, journal },
     processes: () => processesOf(home),
+    lock: (locked) => fs.appendFileSync(screenSaver, `/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (${locked},)\n`),
     async launch() {
       // (chromiumSandbox: Playwright otherwise adds --no-sandbox on Linux; the app runs sandboxed, its tests too)
       const app = await _electron.launch({ executablePath: ELECTRON, args, env: env as Record<string, string>, cwd: APP, timeout: 60000, chromiumSandbox: true });

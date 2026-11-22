@@ -3,6 +3,7 @@
 // do (a request, a permission asked, a link clicked). smoke.test.ts runs real Electron instead.
 
 import { EventEmitter } from "node:events";
+import * as fs from "node:fs";
 
 // A Web request as protocol.handle gives one (only its url is read)
 export interface StubRequest { url: string }
@@ -76,16 +77,38 @@ export class StubContents extends EventEmitter {
 
 export const session = { defaultSession: new StubSession() };
 
-export const app = {
-  isPackaged: false,
-  paths: new Map<string, string>(),
+// The app: its paths, and quit() as Electron's begins it (before-quit, then each window closed: one kept open stops it)
+class StubApp extends EventEmitter {
+  isPackaged = false;
+  readonly paths = new Map<string, string>();
+  quits = 0; // (quit() called)
+  readonly commandLine = {
+    switches: new Map<string, string>(), // (as the app was started with: --name=value)
+    getSwitchValue(name: string): string {
+      return this.switches.get(name) ?? "";
+    },
+  };
+
   setPath(name: string, value: string): void {
     this.paths.set(name, value);
-  },
+  }
+
   getPath(name: string): string {
     return this.paths.get(name) ?? "";
-  },
-};
+  }
+
+  quit(): void {
+    this.quits++;
+    this.emit("before-quit", { preventDefault: () => undefined });
+    for (const win of BrowserWindow.made.filter((w) => !w.isDestroyed())) {
+      win.close();
+      if (!win.isDestroyed()) return; // (a "close" listener kept it: the quit stops there)
+    }
+    this.emit("will-quit", { preventDefault: () => undefined });
+  }
+}
+
+export const app = new StubApp();
 
 export const protocol = {
   privileged: [] as { scheme: string; privileges?: Record<string, boolean> }[],
@@ -292,3 +315,96 @@ export const screen = {
     return this.displays;
   },
 };
+
+// An image as nativeImage reads it from a file: its path, empty when there's no file there, and the representations
+// added for other scales (from: the file of the image whose data URL it was given)
+export class StubImage {
+  readonly representations: { scaleFactor: number; from: string }[] = [];
+  constructor(readonly path: string, private readonly empty: boolean) {}
+  isEmpty(): boolean {
+    return this.empty;
+  }
+  toDataURL(): string {
+    return `data:image/png;stub,${this.path}`;
+  }
+  addRepresentation(o: { scaleFactor?: number; dataURL?: string }): void {
+    this.representations.push({ scaleFactor: o.scaleFactor ?? 1, from: (o.dataURL ?? "").replace(/^data:image\/png;stub,/, "") });
+  }
+}
+
+export const nativeImage = {
+  createFromPath(file: string): StubImage {
+    let empty = true;
+    try {
+      empty = !fs.statSync(file).isFile();
+    } catch {
+      // (no file: an empty image, as Electron's)
+    }
+    return new StubImage(file, empty);
+  },
+};
+
+// A menu as Menu.buildFromTemplate makes it: its items, as given
+export interface StubMenuItem { label?: string; type?: string; click?: () => void; [key: string]: unknown }
+export class StubMenu {
+  constructor(readonly items: StubMenuItem[]) {}
+  // The labels of its items, a separator as "-"
+  labels(): string[] {
+    return this.items.map((i) => (i.type === "separator" ? "-" : i.label ?? ""));
+  }
+  // Its item labelled label, clicked
+  click(label: string): void {
+    const item = this.items.find((i) => i.label === label);
+    if (!item?.click) throw new Error(`no item ${label}`);
+    item.click();
+  }
+}
+
+export const Menu = {
+  application: undefined as StubMenu | null | undefined,
+  buildFromTemplate(template: StubMenuItem[]): StubMenu {
+    return new StubMenu(template.map((i) => ({ ...i })));
+  },
+  setApplicationMenu(menu: StubMenu | null): void {
+    this.application = menu;
+  },
+};
+
+// A tray icon: its image, tooltip and menu as set (each setContextMenu counted), clicked as the panel would
+export class Tray extends EventEmitter {
+  static made: Tray[] = [];
+  image: StubImage;
+  tooltip = "";
+  menu: StubMenu | null = null;
+  menus = 0; // (setContextMenu called)
+  images = 0; // (setImage called)
+  destroyed = false;
+
+  constructor(image: StubImage) {
+    super();
+    this.image = image;
+    Tray.made.push(this);
+  }
+
+  setImage(image: StubImage): void {
+    this.image = image;
+    this.images++;
+  }
+
+  setToolTip(text: string): void {
+    this.tooltip = text;
+  }
+
+  setContextMenu(menu: StubMenu | null): void {
+    this.menu = menu;
+    this.menus++;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+  }
+
+  isDestroyed(): boolean {
+    return this.destroyed;
+  }
+}

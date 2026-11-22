@@ -76,6 +76,29 @@ test("the status bar item names VS Code's Claude's account, with its usage, and 
   assert.equal(statusBarText(statusBarView(state, null, false)), "$(talpy-den-waiting) 1");
 });
 
+// The account the item names and the usage next to it are one account's, whenever that account has numbers: the
+// app names plain claude's account, which can be another than the one VS Code's Claude runs on (~/.claude a folder,
+// VS Code on work); the usage is then plain claude's account's, not VS Code's. In VS Code the two are one account, and
+// its words stay as they were (the test above)
+test("the status item's usage is the named account's own, also where VS Code's Claude runs on another", () => {
+  const state = withStates(demoState(NOW), ["waiting", "working"]);
+  const vscodes = state.status!.groups.find((g) => g.profileKeys.includes(".claude") && g.limits?.windows.length)!;
+  assert.equal(state.claudeCode.profileKey, ".claude", "VS Code's Claude runs on the demo's own account");
+  const plain: Group = {
+    ...vscodes, id: "work", name: "work", title: "work · Team", profileKeys: [".claude-work"], sessions: [],
+    limits: { ...vscodes.limits!, windows: vscodes.limits!.windows.map((w) => ({ ...w, pct: 17 })) },
+  };
+  state.status!.groups.push(plain);
+  const named: AccountShown = { name: plain.name, group: plain, tip: `Plain claude runs on ${plain.title} (~/.claude), the default account.`, link: "Change the default account…" };
+  const view = statusBarView(state, named, true);
+  assert.equal(statusBarText(view), "$(talpy-den-waiting) 1 · work 17%");
+  assert.equal(view.label, `Talpy Den: ${view.lines[0]}. ${named.tip}`);
+  // (with no numbers of its own, the usage is another account's, and says whose: as before)
+  plain.limits = null;
+  const bare = statusBarView(state, named, true);
+  assert.equal(statusBarText(bare), `$(talpy-den-waiting) 1 · work · ${vscodes.name} ${Math.round(vscodes.limits!.windows[0].pct)}%`);
+});
+
 // A chat that needs you: the item on the warning colour; otherwise a 5-hour usage of 90% or more in the error
 // colour. The hover: the summary and each account's limits, or why there's no status; the demo says it's one
 test("the status bar's colours, and its hover's lines", () => {

@@ -7,7 +7,9 @@
 // - dist/ui/: the pages' files, served at talpy://ui/ (pages.ts): VS Code's bundles of the dashboard and Talpy Chat,
 //   byte for byte (vscode/esbuild.mjs --webview --production, into out/vscode-ui: vscode/dist stays VS Code's own;
 //   the pets are bundled into webview.js), their styles,
-//   VS Code's theme as its webviews get it (vscode/webview/theme.css) and the app's pages (pages/*.html).
+//   VS Code's theme as its webviews get it (vscode/webview/theme.css) and the app's pages (pages/*.html);
+// - dist/tray/: the tray's icons, as build/trayIcons.mjs drew them (build/tray, made anew: an icon gone from there
+//   doesn't stay).
 // All three bundles are of one build (core/src/protocol/version.ts's BUILD, which the hello compares): buildId("..")
 // (core/build/buildId.mjs), so the app and its core always match.
 //
@@ -69,6 +71,9 @@ if (!tests) {
   for (const name of ["webview.js", "chat.js", "webview-style.css"]) copyFileSync(join(built, name), join("dist", "ui", name));
   copyFileSync(join("..", "vscode", "webview", "theme.css"), join("dist", "ui", "theme.css"));
   for (const name of readdirSync("pages").filter((f) => f.endsWith(".html"))) copyFileSync(join("pages", name), join("dist", "ui", name));
+  rmSync("dist/tray", { recursive: true, force: true });
+  mkdirSync("dist/tray", { recursive: true });
+  for (const name of readdirSync(join("build", "tray")).filter((f) => f.endsWith(".png"))) copyFileSync(join("build", "tray", name), join("dist", "tray", name));
 }
 
 if (tests) {

@@ -12,7 +12,18 @@ import { gotMoveAsk } from "./components/MoveAsk";
 import { isDark, post } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
+import { HeldView } from "./util/heldView";
 import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
+
+// (while nobody sees the page, the state and the live views are kept, not drawn: nothing on it changes)
+const held = new HeldView({
+  state: (state) => {
+    liveViews.set(state.live ?? {});
+    followMovedRows(state);
+    viewState.set(state);
+  },
+  live: (live) => liveViews.set(live),
+});
 
 // Listen before saying "ready": the first state comes right after it
 window.addEventListener("message", (event: MessageEvent) => {
@@ -20,12 +31,10 @@ window.addEventListener("message", (event: MessageEvent) => {
   if (!msg || typeof msg !== "object") return;
   switch (msg.type) {
     case "state":
-      liveViews.set(msg.state.live ?? {});
-      followMovedRows(msg.state);
-      viewState.set(msg.state);
+      held.gotState(msg.state);
       break;
     case "live":
-      liveViews.set(msg.live ?? {});
+      held.gotLive(msg.live ?? {});
       break;
     case "petEvent":
       pets.dispatchPetEvent(msg.kind, msg.text, msg.key);
@@ -38,6 +47,7 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     case "visible":
       hostVisible.set(!!msg.visible);
+      held.visible(!!msg.visible); // (seen again: the newest state drawn)
       beatShown(!!msg.visible); // (nothing moves while another view is in front)
       break;
     case "showTab":

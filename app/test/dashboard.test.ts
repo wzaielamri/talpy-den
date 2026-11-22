@@ -193,6 +193,7 @@ test("visible is shown and not minimized, focused follows the window, and each c
   assert.deepEqual(now(), [false, false, false]);
   assert.deepEqual(told, [false, true, false]);
   assert.equal(focusChanges, 2);
+  d.pages.quitting(); // (as the app quits: till then closing it only hides it, tray.test.ts)
   d.win().close();
   assert.deepEqual([d.pages.visible, d.pages.focused, d.pages.pages.length], [false, false, 0]);
 });

@@ -1,8 +1,9 @@
 // The real app in real Electron (support/world.ts: a display of the tests' own, an environment built from nothing, the
 // app's core under activate.py), driven through Playwright's _electron. Every window is offscreen and never shown
 // (TALPY_DEN_APP_OFFSCREEN=1), so focus and visibility are read from AppPages and AppChats (globalThis.talpyDenTest,
-// set only then), where an offscreen window can't say them. The dashboard's tests run on an empty home; Talpy Chat's
-// windows, after them, in a world of their own with made-up chats (one app at a time).
+// set only then), where an offscreen window can't say them; what a page draws is its window's paint events. The
+// dashboard's tests run on an empty home; Talpy Chat's windows, after them, in a world of their own with made-up chats
+// (one app at a time).
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -50,6 +51,9 @@ test("the dashboard window opens and draws the state", skip, async () => {
   assert.equal(await app.evaluate(() => (globalThis as { talpyDenTest?: { session: { connected: boolean } } }).talpyDenTest!.session.connected), true,
     "a client of the world's core");
   assert.equal(world!.core.out.filter((l) => l.startsWith("started ")).length, 1);
+  // the window's view is the tray's (an empty home: Talpy asleep), and the app runs with it (on the headless platform
+  // no icon is made: tray.ts)
+  assert.equal(await app.evaluate(() => (globalThis as { talpyDenTest?: { tray: { view?: { status: { overall: string } } } } }).talpyDenTest!.tray.view?.status.overall), "none");
   // sandboxed: nothing turned Chromium's sandbox off (Playwright adds --no-sandbox unless told not to; Electron's
   // app.commandLine doesn't show it, its argv does)
   assert.deepEqual(await app.evaluate(() => process.argv.filter((a) => /sandbox/.test(a))), []);
@@ -274,8 +278,9 @@ describe("Talpy Chat's windows", skip, () => {
     assert.equal(await chat.locator(".pane-find").count(), 0);
     await chat.keyboard.press("Control+f");
     await chat.locator(".pane-find").waitFor({ timeout: 10000 });
-    // (the find bar's own field has the keyboard: what's typed searches the chat)
-    assert.equal(await chat.evaluate(() => document.activeElement?.className), "pane-find-text");
+    // (the find bar's own field has the keyboard: what's typed searches the chat; it takes it on the next frame)
+    const active = () => chat.evaluate(() => document.activeElement?.className);
+    assert.ok(await until(async () => (await active()) === "pane-find-text", 5000), `the keyboard is in ${await active()}`);
   });
 
   // A key VS Code's commands bind comes to the page's own handlers first, then runs as its {type: "key"} message does
@@ -352,6 +357,104 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(await until(async () => (await chats()).pages === 0, 10000));
     assert.equal((await chatsApp.windows()).filter((p) => p.url().endsWith("/chat.html")).length, 0);
     assert.deepEqual(await chatsApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle())), ["Talpy Den"], "the dashboard stays");
+  });
+
+  // Nothing drawn that nobody sees (the plan's performance rule). Offscreen, each frame Chromium draws of a page is a
+  // paint event of its window. With the demo's pets moving the dashboard's page draws all the time; hidden or
+  // minimized (AppPages) or with the screen locked (the screen saver's ActiveChanged, which the core's DashboardPages
+  // hears), it's told it isn't visible, its beat stops, and it draws nothing once a moment's gone by; a chat window's
+  // page neither while the screen is locked (AppChats). Minimized and restored as the window manager would say it (an
+  // offscreen window is never shown), and AppPages asked what it makes of it
+  test("nothing is drawn while the dashboard is hidden, minimized or the screen is locked", async (t) => {
+    type Test = { talpyDenTest: { pages: { visible: boolean; window: { emit(e: string): void }; hide(): void; show(): Promise<void> }; session: { run(c: unknown): Promise<void> } }; paints: Record<string, number> };
+    // a chat's window again (the test before closed it)
+    const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await dash.locator("button.recent-name", { hasText: "Bench short chat" }).click();
+    chat = await opened;
+    await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
+    // (Playwright emulates the focus for every page it drives, so a focused field's caret blinks in each, as on no
+    // desktop: off for the chat's page, its focus is its window's, and an offscreen window has none. A real one has
+    // its reply box's caret blinking while it has the focus, which the lock screen takes)
+    await (await chatsApp.context().newCDPSession(chat)).send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    // (each page's last word on whether it's visible)
+    for (const p of [dash, chat]) {
+      await p.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
+        if (e.data?.type === "visible") document.documentElement.dataset.told = String(e.data.visible);
+      }));
+    }
+    const told = (p: Page) => p.evaluate(() => document.documentElement.dataset.told ?? "nothing");
+    // each window's paints, counted in the main process
+    await chatsApp.evaluate(({ BrowserWindow }) => {
+      const g = globalThis as unknown as Test;
+      g.paints = { dashboard: 0, chat: 0 };
+      for (const win of BrowserWindow.getAllWindows()) {
+        const name = win.getTitle().endsWith(" — Talpy Chat") ? "chat" : "dashboard";
+        win.webContents.on("paint", () => void g.paints[name]++);
+      }
+    });
+    // the paints over 2 s, from 100 ms on
+    const paints = async () => {
+      await new Promise((done) => setTimeout(done, 100));
+      await chatsApp.evaluate(() => void ((globalThis as unknown as Test).paints = { dashboard: 0, chat: 0 }));
+      await new Promise((done) => setTimeout(done, 2000));
+      return chatsApp.evaluate(() => ({ ...(globalThis as unknown as Test).paints }));
+    };
+    const visible = () => chatsApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.visible);
+    const seen: Record<string, number> = {};
+
+    // the demo on, its pets moving
+    await chatsApp.evaluate(() => void (globalThis as unknown as Test).talpyDenTest.session.run({ call: "toggleDemo" }));
+    try {
+      await dash.getByText("Demo data", { exact: false }).first().waitFor({ timeout: 30000 });
+      await dash.locator(".td-pet-sheet").first().waitFor({ timeout: 30000 });
+      assert.equal(await visible(), true, "the dashboard is shown (the chat window has the focus)");
+      const shown = await paints();
+      seen.shown = shown.dashboard;
+      seen.chatShown = shown.chat;
+      assert.ok(seen.shown > 20, `shown: ${seen.shown} paints in 2 s`);
+
+      // hidden
+      await chatsApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.hide());
+      assert.equal(await visible(), false);
+      assert.ok(await until(async () => (await told(dash)) === "false", 5000), "the page told it's hidden");
+      seen.hidden = (await paints()).dashboard;
+      assert.equal(seen.hidden, 0, `hidden: ${seen.hidden} paints`);
+      await chatsApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.show());
+      assert.ok(await until(async () => (await told(dash)) === "true", 5000));
+      seen.shownAgain = (await paints()).dashboard;
+      assert.ok(seen.shownAgain > 20, `shown again: ${seen.shownAgain} paints`);
+
+      // minimized
+      await chatsApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.window.emit("minimize"));
+      assert.equal(await visible(), false);
+      assert.ok(await until(async () => (await told(dash)) === "false", 5000), "the page told it's minimized");
+      seen.minimized = (await paints()).dashboard;
+      assert.equal(seen.minimized, 0, `minimized: ${seen.minimized} paints`);
+      await chatsApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.window.emit("restore"));
+      assert.equal(await visible(), true);
+      assert.ok(await until(async () => (await told(dash)) === "true", 5000));
+
+      // locked: the dashboard's window still shows, its page is told it doesn't; the chat window's too
+      chatsWorld!.lock(true);
+      assert.ok(await until(async () => (await told(dash)) === "false" && (await told(chat)) === "false", 10000),
+        `told it's locked: the dashboard ${await told(dash)}, the chat ${await told(chat)}`);
+      assert.equal(await visible(), true, "the window itself shows");
+      const locked = await paints();
+      seen.locked = locked.dashboard;
+      seen.chatLocked = locked.chat;
+      assert.deepEqual(locked, { dashboard: 0, chat: 0 }, "locked: nothing drawn");
+
+      // unlocked: drawn again
+      chatsWorld!.lock(false);
+      assert.ok(await until(async () => (await told(dash)) === "true" && (await told(chat)) === "true", 10000), "told it's unlocked");
+      seen.unlocked = (await paints()).dashboard;
+      assert.ok(seen.unlocked > 20, `unlocked: ${seen.unlocked} paints`);
+    } finally {
+      chatsWorld!.lock(false);
+      t.diagnostic(`paints in 2 s (the dashboard's; the chat window's shown and locked): ${JSON.stringify(seen)}`);
+      console.log(`paints in 2 s: ${JSON.stringify(seen)}`);
+      await chatsApp.evaluate(() => void (globalThis as unknown as Test).talpyDenTest.session.run({ call: "toggleDemo" }));
+    }
   });
 });
 

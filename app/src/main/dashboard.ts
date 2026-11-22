@@ -1,7 +1,8 @@
 // The dashboard's window: VS Code's dashboard page in a window of its own (VS Code: its side bar's view, view.ts
 // ViewHost), as the session's ViewSurfaces and, for the app's host, as a DialogTarget.
 // - Made once (show: shown and focused, as VS Code's talpyDen.view.focus; ready: made but not shown, its page loaded:
-//   where a toast waits for you); closed, it's made again next time.
+//   where a toast waits for you). Closing it hides it (the app lives on in its tray, tray.ts), its page as it was; it
+//   closes only as the app quits (quitting), or once AppPages is disposed.
 // - Its page: one per document, as every window of the app has it (pageWindow.ts PageWindow: a reload is a new page, the
 //   one before closed; a link the page follows leaves it as it is; what's posted before it's ready waits for it; the
 //   renderer gone, it loads again, three times a minute at most, then not till you open the dashboard (show)). The new
@@ -12,9 +13,11 @@
 // - The page's state (VS Code's setState) is kept in the app's state file (ui.dashboard), written at most once a
 //   second; the window's bounds in ui.dashboardBounds (440×780 the first time; where it was when it's on a screen
 //   still).
-// - visible: shown and not minimized (show, hide, minimize, restore); focused: the window has the focus. In the smoke
-//   tests (OFFSCREEN) the window is never shown: show() and hide() say what the window manager would (shown and
-//   focused, or neither).
+// - visible: shown and not minimized (show, hide, minimize, restore); focused: the window has the focus. Its page is
+//   told when it isn't visible (and, by the session's DashboardPages, while the screen is locked): its beat stops and
+//   what it's sent waits till it's seen (vscode/webview/util/heldView.ts), so it draws nothing. In the smoke tests
+//   (OFFSCREEN) the window is never shown: show() and hide() say what the window manager would (shown and focused, or
+//   neither).
 
 import type { BrowserWindow, WebContents } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
@@ -90,6 +93,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   private open: PageWindow<DashboardPage> | undefined; // (the window, while it's open)
   private made = 0; // (the pages' ids)
   private holding = false;
+  private ending = false; // (the app quits: closing the window closes it)
   private wasVisible = false;
   private wasFocused = false;
   private saved: unknown; // (the page's state, as it set it last)
@@ -161,6 +165,11 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.open?.page?.hold(on);
   }
 
+  // The app quits (before-quit): its window closes when it's closed, as every window of the app
+  quitting(): void {
+    this.ending = true;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.writeBounds();
@@ -192,7 +201,12 @@ export class AppPages implements ViewSurfaces, Disposable {
     onPage(win.webContents, "talpy:state", (_event, s) => this.keep(s));
     win.on("resize", () => this.boundsLater());
     win.on("move", () => this.boundsLater());
-    win.on("close", () => this.writeBounds());
+    win.on("close", (event) => {
+      this.writeBounds();
+      if (this.ending || this.disposed) return;
+      event.preventDefault(); // (closed by you or the window manager: only hidden)
+      this.hide();
+    });
     open.onDidClose(() => {
       this.open = undefined;
       this.viewed();

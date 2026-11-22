@@ -606,7 +606,10 @@ export interface Counts {
   limit: number; // a usage limit stopped them (idle or done): they wait for it, not for you
 }
 
-export type Overall = "waiting" | "working" | "idle" | "none";
+// The state the whole window shows (the status bar item's Talpy, the tray's icon: model.ts overallState); a value too,
+// so a test can go through them all (the app's tray icons, one for each)
+export const OVERALLS = ["waiting", "working", "idle", "none"] as const;
+export type Overall = typeof OVERALLS[number];
 
 // One SSH host as the extension sees it
 export interface HostState {

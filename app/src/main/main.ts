@@ -13,8 +13,9 @@
 // 4. Once ready: the session's protocol and lockdown; the settings, the state, the screen's lock, the desktop's
 //    notifications, the shell and the host; the ports; the session; the dashboard shown.
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started and nothing
-// checks for updates (the rpm updates through the system). Until the tray (Task 9), closing the app's last window (the
-// dashboard's, or a chat's) quits.
+// checks for updates (the rpm updates through the system).
+// The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
+// (the tray's) ends the session first (its connection closed), then the app, its windows with it.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, cancelled }.
 
@@ -27,13 +28,13 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { picturesDir } from "../../../core/src/chatPanes";
-import { type Disposable, Emitter } from "../../../core/src/events";
+import type { KeptSession } from "../../../core/src/client/coreClient";
+import type { Disposable } from "../../../core/src/events";
 import { DesktopEditor } from "../../../core/src/platform/linux/handoff";
 import { LockWatch } from "../../../core/src/platform/linux/lock";
 import { DesktopNotifications } from "../../../core/src/platform/linux/notifications";
 import { DesktopTerminals } from "../../../core/src/platform/linux/terminals";
-import type { WindowPort, WindowView } from "../../../core/src/ports";
-import { cacheDir, settingsOf, type Settings } from "../../../core/src/settings";
+import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
 import { AppChats } from "./chats";
 import { AppPages } from "./dashboard";
@@ -42,30 +43,8 @@ import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
+import { AppTray, quitApp } from "./tray";
 import { OFFSCREEN, useTheme } from "./windows";
-
-// The window outside its pages (core/src/ports.ts WindowPort): its last view (the shell's, and Task 9's tray's), and
-// Set Up Usage Bars with the snippet the app carries (dist/core/statusline-snippet.sh)
-class AppWindow implements WindowPort, Disposable {
-  view: WindowView | undefined;
-  private readonly changed = new Emitter<void>();
-  readonly onDidChangeView = this.changed.event;
-
-  constructor(private readonly host: AppHost, private readonly settings: Settings, private readonly snippet: string) {}
-
-  show(view: WindowView): void {
-    this.view = view;
-    this.changed.fire(undefined);
-  }
-
-  setUpUsageBars(): void {
-    void setUpUsageBars(this.host, () => fs.readFileSync(this.snippet, "utf8"), this.settings);
-  }
-
-  dispose(): void {
-    this.changed.dispose();
-  }
-}
 
 // ---------------------------------------------------------------- 1. before anything
 
@@ -97,8 +76,8 @@ if (!app.requestSingleInstanceLock()) {
 
   // ---------------------------------------------------------------- 5. every web contents locked down
   app.on("web-contents-created", (_event, contents) => hardenContents(contents, (url) => void shell.openExternal(url)));
-  // (6. until the tray: closing the dashboard quits)
-  app.on("window-all-closed", () => app.quit());
+  // (6. the app lives on in its tray: no window left quits nothing)
+  app.on("window-all-closed", () => undefined);
 
   let pages: AppPages | undefined;
   app.on("second-instance", () => void pages?.show());
@@ -114,24 +93,41 @@ if (!app.requestSingleInstanceLock()) {
     const stateFile = new StateFile(statePath(env), say("warn"));
     const lock = new LockWatch(say("info"));
     const notifications = new DesktopNotifications(env, say("info"));
-    let host: AppHost | undefined;
-    pages = new AppPages(stateFile, (m, from) => host?.receive(m, from), say("warn"));
-    const chats = new AppChats(stateFile, (m, from) => host?.receive(m, from), lock,
-      { modal: (page) => host?.modalOpen(page) ?? false, log: say("warn") });
-    app.once("before-quit", () => chats.quitting()); // (Quit closes a chat window with a modal box open, as any)
-    const shellPort = new ElectronShell(pages, chats, log);
-    host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env });
+    let route: AppHost | undefined; // (the host, once it's made: what the pages say that's the app's)
+    const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"));
+    pages = dashboard;
+    const chats = new AppChats(stateFile, (m, from) => route?.receive(m, from), lock,
+      { modal: (page) => route?.modalOpen(page) ?? false, log: say("warn") });
+    // (the app quits: its windows close, the dashboard's, and a chat's with a modal box open, as any)
+    app.once("before-quit", () => {
+      dashboard.quitting();
+      chats.quitting();
+    });
+    const shellPort = new ElectronShell(dashboard, chats, log);
+    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env });
+    route = host;
     const settings = settingsOf(host);
     const backend = new Backend(codeDir, () => settings.python(), env);
     const terminals = new DesktopTerminals(host, backend, codeDir);
     const editor = new DesktopEditor(host, backend);
-    const window = new AppWindow(host, settings, path.join(codeDir, "..", "statusline-snippet.sh"));
-    shellPort.followView(window);
-    const session = startAppSession({ env, host, ports: { terminals, editor, chats, pages, window }, codeDir, lock, log: say("info") });
+    const snippet = path.join(codeDir, "..", "statusline-snippet.sh");
+    let session: KeptSession | undefined; // (the tray's commands: once it's started)
+    // (the window outside its pages: the tray, with Set Up Usage Bars on the snippet the app carries)
+    const tray = new AppTray({
+      pages: dashboard,
+      run: (call) => void session?.run(call),
+      quit: () => quitApp(session ?? { dispose: () => undefined }),
+      setUpUsageBars: () => void setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings),
+      openSettings: () => void host.openSettings(""),
+      iconDir: path.join(__dirname, "tray"),
+      log: say("warn"),
+    });
+    shellPort.followView(tray);
+    session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
     if (OFFSCREEN) {
-      (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray: undefined, pages, chats, cancelled: () => cancelledRequests(defaultSession) };
+      (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [session, pages, chats, shellPort, window, host, terminals, notifications, lock, settingsFile];
+    const made: Disposable[] = [session, tray, dashboard, chats, shellPort, host, terminals, notifications, lock, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {
@@ -141,6 +137,6 @@ if (!app.requestSingleInstanceLock()) {
         }
       }
     });
-    if (!hidden) void pages.show();
+    if (!hidden) void dashboard.show();
   });
 }

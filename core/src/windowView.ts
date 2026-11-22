@@ -3,8 +3,8 @@
 // - the status bar item: Talpy, held still in the panel icon's pose for the state (the extension's icon font:
 //   a spinner had VS Code redraw its window 60 times a second while a chat worked, about 8% of a core, under
 //   other windows too); then the count of chats that need you (with the warning colour) or that work; then, with
-//   two or more accounts, the one VS Code's Claude runs on (accountSwitch.ts), then the 5-hour usage: of that
-//   account, when it has numbers. Its hover links to changing the default account;
+//   two or more accounts, the one VS Code's Claude runs on (accountSwitch.ts; the app's: plain claude's), then the
+//   5-hour usage: of that account, when it has numbers. Its hover links to changing the default account;
 // - the Activity Bar badge: chats that need you, else chats that finished since you last looked;
 // - the context keys the menus show by, the plans folders Send Feedback's button shows in, the plan files that
 //   take comments;
@@ -27,8 +27,10 @@ export function statusBarView(state: ViewState, account: AccountShown | null, sh
   const counts = countStates(groups);
   const overall = overallState(groups, counts);
   const count = overall === "waiting" ? counts.waiting : overall === "working" ? counts.working : 0;
-  // (the account VS Code's Claude runs on first: its chats are the ones here)
-  const usage = showUsage ? panelWindow(groups, claudeCodeGroup(groups, state.hosts, state.claudeCode)?.id) : null;
+  // (the account named first, so the usage next to it is its own: the app names plain claude's, which can be another
+  // than VS Code's Claude's; else the account VS Code's Claude runs on: its chats are the ones here)
+  const named = account?.group ?? claudeCodeGroup(groups, state.hosts, state.claudeCode);
+  const usage = showUsage ? panelWindow(groups, named?.id) : null;
   let tail = account ? account.name : ""; // "work 42%"
   if (usage) {
     const pct = `${Math.round(usage.window.pct)}%`;
