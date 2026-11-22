@@ -172,7 +172,39 @@ test("the monitor runs under setpriv --pdeathsig when there's one, else gdbus it
     assert.ok(await until(() => watch.locked, 10000));
     fs.appendFileSync(signals, activeChanged(false));
     assert.ok(await until(() => !watch.locked, 10000), "the monitor under setpriv follows");
-    assert.deepEqual(fs.readFileSync(ran, "utf8").split("\n").filter(Boolean), [`--pdeathsig TERM ${path.join(bin, "gdbus")} ${watched.join(" ")}`]);
+    // (its check, once: whether it takes --pdeathsig; then the monitor)
+    assert.deepEqual(fs.readFileSync(ran, "utf8").split("\n").filter(Boolean),
+      ["--pdeathsig TERM true", `--pdeathsig TERM ${path.join(bin, "gdbus")} ${watched.join(" ")}`]);
+  } finally {
+    watch.dispose();
+  }
+});
+
+// util-linux before 2.33 has a setpriv without --pdeathsig: it's tried once (setpriv --pdeathsig TERM true), and
+// one that can't is never used
+test("a setpriv without --pdeathsig isn't used", linuxOnly, () => {
+  const { bin } = fakeGdbus();
+  const old = fs.mkdtempSync(path.join(root, "old-setpriv-"));
+  fs.writeFileSync(path.join(old, "setpriv"), "#!/bin/sh\necho \"setpriv: unrecognized option '--pdeathsig'\" >&2\nexit 1\n", { mode: 0o755 });
+  const watched = ["monitor", "--session", "--dest", "org.freedesktop.ScreenSaver", "--object-path", "/ScreenSaver"];
+  assert.deepEqual(monitorCommand("gdbus", `${old}:${bin}`), ["gdbus", ...watched]);
+});
+
+// A monitor under setpriv that ends before it said anything (setpriv couldn't run it so): gdbus itself instead, so the
+// lock is still followed, and an unlock is seen
+test("a monitor under setpriv that ends before a word: gdbus itself instead", linuxOnly, async () => {
+  const { bin, signals } = fakeGdbus();
+  const odd = fs.mkdtempSync(path.join(root, "odd-setpriv-"));
+  // (its own check passes: "true" runs; anything else it refuses at once, saying nothing on stdout)
+  fs.writeFileSync(path.join(odd, "setpriv"), '#!/bin/sh\nfor last; do :; done\n[ "$last" = true ] && exit 0\necho "setpriv: refused" >&2\nexit 1\n', { mode: 0o755 });
+  const logs: string[] = [];
+  const watch = watchWith(`${odd}:${bin}:${process.env.PATH}`, (m) => void logs.push(m));
+  try {
+    assert.ok(await until(() => watch.locked, 10000), "GetActive: locked");
+    await sleep(300); // (the wrapped monitor has ended by now, and gdbus itself took its place)
+    fs.appendFileSync(signals, activeChanged(false));
+    assert.ok(await until(() => !watch.locked, 10000), "the unlock is seen");
+    assert.deepEqual(logs, [], "nothing to say: the lock is followed");
   } finally {
     watch.dispose();
   }

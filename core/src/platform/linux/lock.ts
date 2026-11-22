@@ -10,7 +10,7 @@
 //   worse than ones that move).
 // - Only lifecycle notes are logged (no gdbus, it ended), never what gdbus printed.
 
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type Disposable, Emitter, type Event } from "../../events";
@@ -44,13 +44,25 @@ function onPath(name: string, searchPath: string): string | undefined {
   return undefined;
 }
 
-// The monitor's command line: gdbus monitor, under util-linux's setpriv --pdeathsig TERM when both are on PATH, so it
-// ends with the core even when the core is killed (systemd leaves it be: KillMode=process); else gdbus itself
+// Whether a setpriv takes --pdeathsig (util-linux 2.33 and later): setpriv --pdeathsig TERM true, run once per setpriv
+const pdeathsigWorks = new Map<string, boolean>();
+function takesPdeathsig(setpriv: string): boolean {
+  let works = pdeathsigWorks.get(setpriv);
+  if (works === undefined) {
+    const r = spawnSync(setpriv, ["--pdeathsig", "TERM", "true"], { stdio: "ignore", timeout: 2000 });
+    pdeathsigWorks.set(setpriv, (works = r.status === 0));
+  }
+  return works;
+}
+
+// The monitor's command line: gdbus monitor, under util-linux's setpriv --pdeathsig TERM when both are on PATH and
+// that setpriv takes it, so it ends with the core even when the core is killed (systemd leaves it be:
+// KillMode=process); else gdbus itself
 export function monitorCommand(gdbus: string, searchPath: string): string[] {
   const watched = ["monitor", ...SCREENSAVER];
   const setpriv = onPath("setpriv", searchPath);
   const found = gdbus.includes("/") ? gdbus : onPath(gdbus, searchPath);
-  return setpriv && found ? [setpriv, "--pdeathsig", "TERM", found, ...watched] : [gdbus, ...watched];
+  return setpriv && found && takesPdeathsig(setpriv) ? [setpriv, "--pdeathsig", "TERM", found, ...watched] : [gdbus, ...watched];
 }
 
 export class LockWatch implements LockState, Disposable {
@@ -59,15 +71,34 @@ export class LockWatch implements LockState, Disposable {
   private said = false; // (that the lock isn't followed: said once)
   private disposed = false;
   private readonly changes = new Emitter<boolean>();
-  private readonly monitor: ChildProcess;
+  private monitor!: ChildProcess;
   private readonly asking: ChildProcess;
   readonly onDidChange: Event<boolean> = this.changes.event;
 
   constructor(private readonly log: (m: string) => void, gdbus = "gdbus") {
-    const [command, ...args] = monitorCommand(gdbus, process.env.PATH ?? "");
-    this.monitor = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"] });
+    // (wrapped: under setpriv, gdbus found where PATH says now, which the bare one falls back to)
+    const command = monitorCommand(gdbus, process.env.PATH ?? "");
+    this.watch(command, command[0] === gdbus ? undefined : command.slice(3));
+    this.asking = execFile(gdbus, GET_ACTIVE, { timeout: ASK_MS }, (err, stdout) => {
+      if (this.disposed) return;
+      const answer = ANSWER.exec(String(stdout).trim());
+      if (err || !answer) {
+        const missing = (err as NodeJS.ErrnoException | null)?.code === "ENOENT";
+        return this.unknown(missing ? "no gdbus" : "org.freedesktop.ScreenSaver didn't answer");
+      }
+      if (!this.told) this.set(answer[1] === "true");
+    });
+  }
+
+  // The monitor, its signals followed. bare: given, it runs under setpriv, and if it ends before it printed anything
+  // (setpriv couldn't run it so), gdbus itself (bare, its command) takes its place
+  private watch([command, ...args]: string[], bare?: string[]): void {
+    const monitor = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"] });
+    this.monitor = monitor;
+    let printed = false;
     let line = "";
-    this.monitor.stdout!.setEncoding("utf8").on("data", (data: string) => {
+    monitor.stdout!.setEncoding("utf8").on("data", (data: string) => {
+      printed = true;
       line += data;
       for (let nl = line.indexOf("\n"); nl >= 0; nl = line.indexOf("\n")) {
         const signal = ACTIVE_CHANGED.exec(line.slice(0, nl));
@@ -79,20 +110,21 @@ export class LockWatch implements LockState, Disposable {
       }
       if (line.length > LINE_MAX) line = "";
     });
-    this.monitor.on("error", (err: NodeJS.ErrnoException) => this.unknown(err.code === "ENOENT" ? "no gdbus" : "gdbus didn't start"));
-    this.monitor.on("exit", () => {
-      if (this.disposed) return;
+    let replaced = false;
+    const instead = (): boolean => {
+      if (!bare || printed || replaced || this.disposed) return false;
+      replaced = true;
+      this.watch(bare);
+      return true;
+    };
+    monitor.on("error", (err: NodeJS.ErrnoException) => {
+      if (instead()) return;
+      this.unknown(err.code === "ENOENT" ? "no gdbus" : "gdbus didn't start");
+    });
+    monitor.on("exit", () => {
+      if (this.disposed || monitor !== this.monitor || instead()) return;
       this.unknown("gdbus monitor ended");
       this.set(false);
-    });
-    this.asking = execFile(gdbus, GET_ACTIVE, { timeout: ASK_MS }, (err, stdout) => {
-      if (this.disposed) return;
-      const answer = ANSWER.exec(String(stdout).trim());
-      if (err || !answer) {
-        const missing = (err as NodeJS.ErrnoException | null)?.code === "ENOENT";
-        return this.unknown(missing ? "no gdbus" : "org.freedesktop.ScreenSaver didn't answer");
-      }
-      if (!this.told) this.set(answer[1] === "true");
     });
   }
 

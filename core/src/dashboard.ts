@@ -589,7 +589,8 @@ export class Dashboard implements Disposable {
   // window's) that has just come; any other is asked for a reason (a chat changed, an action, Refresh, the
   // check again after one that ran as a chat changed) and never takes one of a check that started before it
   async refresh(changed = false, paced = false): Promise<void> {
-    if (this.localBusy && changed) this.again = true;
+    // (asked for a reason while a check runs: once it's done, a check of its own; the pace's own: dropped)
+    if (this.localBusy && (changed || !paced)) this.again = true;
     if (this.localBusy || this.demo || this.disposed) return;
     const notBefore = paced ? 0 : Date.now();
     // Claude Code starts alongside this extension and can register its commands

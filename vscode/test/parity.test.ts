@@ -316,7 +316,12 @@ function recorder(base: number, views: Record<string, ReturnType<typeof fakeView
         terminals: terminals.slice(at.terminals),
         terminalsUsed: used.slice(at.used),
       }));
-      ends.push(Date.now());
+      const end = Date.now();
+      ends.push(end);
+      // (what the next step does is made a millisecond later at least: a time is never on two steps' edge)
+      while (Date.now() <= end) {
+        // (at most a millisecond)
+      }
       at.messages = stub.recorded.messages.length;
       at.terminals = terminals.length;
       at.used = used.length;

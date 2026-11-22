@@ -327,6 +327,9 @@ function workerBackend() {
   const make = () => {
     const fake = new FakeHost();
     fake.environment.variables = { ...env };
+    // (the checks at their pace a minute apart and more, after the first: what a test asks is all that runs)
+    fake.values.set("pollInterval", 60000);
+    fake.values.set("idlePollInterval", 300000);
     const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;
     return new Dashboard(fake, new FakeEditor(), new Backend(code, () => "python3", env, workers), notifier);
   };
@@ -358,6 +361,18 @@ test("checks asked for a reason get a fresh answer; paced ones within a second s
     await running;
     await until(() => runs() === ran + 2 && !busy(one), 10000);
     assert.equal(runs(), ran + 2, "the check again: a fresh answer, not the one just made");
+    // Refresh (and the check after a send) while a check runs: a check of its own once that one's done
+    const before = runs();
+    const checking = one.refresh();
+    await until(() => runs() === before + 1, 10000);
+    one.refreshAll(); // (the Refresh button: as it runs)
+    await checking;
+    try {
+      await until(() => runs() === before + 2 && !busy(one), 5000);
+    } catch {
+      // (none came: said below)
+    }
+    assert.equal(runs(), before + 2, "Refresh during a check: a fresh check after it");
   } finally {
     one.dispose();
     two.dispose();
