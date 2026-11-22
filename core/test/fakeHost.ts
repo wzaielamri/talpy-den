@@ -6,6 +6,7 @@ import type {
   ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
   QuickPickOptions, SettingScope, WindowFolder,
 } from "../src/host";
+import type { ClientKind } from "../src/protocol/hello";
 
 // A pick list a test drives as a user would: types in it, presses a title bar button, ticks items, accepts or
 // closes it; what the caller set on it stays readable (items, buttons, busy…)
@@ -103,9 +104,9 @@ export class FakeHost implements HostServices {
   folders: WindowFolder[] = [];
   kept = new Map<string, unknown>(); // what state keeps, by key
   // variables: a copy of the process's environment as the host is made, which a test changes as it likes
-  // (another window's XDG_CACHE_HOME, CLAUDE_CONFIG_DIR) without touching the process's
-  environment: { remoteName?: string; remoteAuthority?: string; web: boolean; sessionId: string; variables: NodeJS.ProcessEnv } =
-    { web: false, sessionId: "fake-window", variables: { ...process.env } };
+  // (another window's XDG_CACHE_HOME, CLAUDE_CONFIG_DIR) without touching the process's; client: the options' (VS
+  // Code's window unless said)
+  environment: { remoteName?: string; remoteAuthority?: string; web: boolean; sessionId: string; variables: NodeJS.ProcessEnv; client: ClientKind };
 
   private settingsChanged = new Emitter<string[]>();
   private focusChanged = new Emitter<boolean>();
@@ -114,6 +115,10 @@ export class FakeHost implements HostServices {
   private watchers = new Set<{ keys: readonly string[]; listener: (keys: string[]) => void }>(); // (settings.watchOther's, until disposed)
   private isFocused = false;
   private isActive: boolean | undefined; // set: the window is in use whatever its focus (VS Code's `active`)
+
+  constructor(options: { client?: ClientKind } = {}) {
+    this.environment = { web: false, sessionId: "fake-window", variables: { ...process.env }, client: options.client ?? "vscode" };
+  }
 
   // Sets a talpyDen setting, as the user would, and tells the listeners (undefined: set nowhere again, as VS
   // Code's update(key, undefined) leaves it: read, it's the fallback)

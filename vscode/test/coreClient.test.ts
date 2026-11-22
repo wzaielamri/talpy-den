@@ -1,6 +1,7 @@
-// A VS Code window and Talpy Den's core (src/coreClient.ts). connectCore finds the core's socket and joins it, or
-// says why it can't: null, and the window runs the core itself, as release 1 did. WindowSession is the session the
-// window's commands run through (the core's or the window's own), and it decides what happens when the core goes.
+// A VS Code window and Talpy Den's core (core/src/client/coreClient.ts). connectCore finds the core's socket and
+// joins it, or says why it can't: null, and the window runs the core itself, as release 1 did. keepSession is the
+// session the window's commands run through (the core's or the window's own), and it decides what happens when the
+// core goes. (The same code for any kind of client, the app's too: core/test/coreClient.test.ts.)
 //
 // - Where a core is needed, it's the real one, under activate.py, in the test environment (./realCore.ts: a
 //   made-up home with three made-up chats, its own XDG folders, a claude that fails, a gdbus and an ssh of the
@@ -15,6 +16,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { test, type TestContext } from "node:test";
 import * as vscode from "vscode";
+import { type CoreLink, connectCore, keepSession, type LinkDrop, LOST_AGAIN_MS } from "../../core/src/client/coreClient";
 import { Emitter } from "../../core/src/events";
 import { Notifier } from "../../core/src/notify";
 import { Connection } from "../../core/src/protocol/connection";
@@ -22,14 +24,14 @@ import { hearCore, tell } from "../../core/src/remote/methods";
 import { MAX_FRAME } from "../../core/src/protocol/frames";
 import { coreHello, welcome } from "../../core/src/protocol/hello";
 import { BUILD } from "../../core/src/protocol/version";
-import type { Session, SessionCall } from "../../core/src/session";
+import type { SessionCall, StartedSession } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
 import type { HostMessage, RecentChat, Session as Chat, SessionState } from "../../core/src/shared/types";
 import { FakeHost } from "../../core/test/fakeHost";
+import { fakePorts } from "../../core/test/support/fakePorts";
 import { sleep, until } from "../../core/test/support/modes";
 import { repoPath } from "../../core/test/support/repo";
 import { ChatSurfaces } from "../src/chatPane";
-import { type CoreLink, connectCore, type LinkDrop, LOST_AGAIN_MS, WindowSession } from "../src/coreClient";
 import { deactivate } from "../src/extension";
 import { settingNames } from "../src/legacySettings";
 import { PlanReview } from "../src/planReview";
@@ -120,8 +122,17 @@ function vscodeWindow(t: TestContext, sessionId: string): Win {
 
 // connectCore's options for the window w, in env (the test environment, with what's given)
 function options(w: Win, env: NodeJS.ProcessEnv, more: { build?: string; timeoutMs?: number } = {}) {
-  return { env, build: BUILD, host: w.host, ports: w.ports, settingKeys: SETTING_KEYS, settingsQuery: "@ext:test.talpy-den", log: (m: string) => void w.log.push(m), ...more };
+  return {
+    env, build: BUILD, client: "vscode" as const, host: w.host, ports: w.ports, settingKeys: SETTING_KEYS, settingsQuery: "@ext:test.talpy-den",
+    log: (m: string) => void w.log.push(m),
+    environmentChanged: vscode.window.onDidChangeVisibleTextEditors, ...more,
+  };
 }
+
+// connectCore's options for a test whose links are its own (keepSession's connect): a window that's never joined
+const linksOnly = (env: NodeJS.ProcessEnv, log: (m: string) => void) => ({
+  env, build: BUILD, client: "vscode" as const, host: new FakeHost(), ports: fakePorts(), settingKeys: SETTING_KEYS, settingsQuery: "@ext:test.talpy-den", log,
+});
 
 const envWith = (runtime: string | undefined, more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env, ...more };
@@ -161,8 +172,8 @@ function chatState(sent: unknown[], name: string): SessionState | undefined {
 }
 
 // A session that records what it ran
-function recording(): Session & { runs: SessionCall[]; disposed: boolean } {
-  const s = { runs: [] as SessionCall[], disposed: false, run: async (call: SessionCall) => void s.runs.push(call), dispose: () => void (s.disposed = true) };
+function recording(): StartedSession & { runs: SessionCall[]; disposed: boolean } {
+  const s = { runs: [] as SessionCall[], disposed: false, run: async (call: SessionCall) => void s.runs.push(call), dispose: async () => void (s.disposed = true) };
   return s;
 }
 
@@ -176,7 +187,7 @@ test("no socket: the window runs the core itself", async (t) => {
   const own = recording();
   let tried = 0;
   let owns = 0;
-  const session = new WindowSession({ env: envWith(runtime), connect: async () => (tried++, null), inProcess: () => (owns++, own), log: (m) => void w.log.push(m) });
+  const session = keepSession({ ...options(w, envWith(runtime)), connect: async () => (tried++, null), inProcess: () => (owns++, own) });
   t.after(() => session.dispose());
   assert.deepEqual([tried, owns], [0, 1], "started at once, nothing tried");
   await session.run({ call: "refresh" });
@@ -264,7 +275,7 @@ test("TALPY_DEN_CORE=off: in-process without trying", async (t) => {
   assert.equal(await connectCore(options(w, env)), null);
   const own = recording();
   let connects = 0;
-  const session = new WindowSession({ env, connect: async () => (connects++, null), inProcess: () => own, log: (m) => void w.log.push(m) });
+  const session = keepSession({ ...options(w, env), connect: async () => (connects++, null), inProcess: () => own });
   t.after(() => session.dispose());
   await session.run({ call: "refresh" });
   assert.deepEqual([connects, tried.length, listener.connections.length], [0, 0, 0]);
@@ -695,11 +706,10 @@ test("a close for what the core couldn't send: the window's own core for good, w
   const own = recording();
   let connects = 0;
   let owns = 0;
-  const session = new WindowSession({
-    env: envWith(runtime),
+  const session = keepSession({
+    ...options(w, envWith(runtime)),
     connect: () => (connects++, connectCore(options(w, envWith(runtime)))),
     inProcess: () => (owns++, own),
-    log: (m) => void w.log.push(m),
   });
   t.after(() => session.dispose());
   assert.ok(await until(() => owns === 1, 20000), w.log.join("\n"));
@@ -738,11 +748,10 @@ test("the core lost: once more, else the window's own; lost again within a minut
   const log: string[] = [];
   // (each connect answers a moment later, as the core does: the window's commands wait for it)
   let answer: () => void = () => undefined;
-  const session = new WindowSession({
-    env: envWith(runtime),
+  const session = keepSession({
+    ...linksOnly(envWith(runtime), (m) => void log.push(m)),
     connect: () => new Promise<CoreLink | null>((done) => (answer = () => done(links[connects++]))),
     inProcess: () => own,
-    log: (m) => void log.push(m),
     waiting: (on) => void waiting.push(on),
     now: () => clock,
   });
@@ -793,8 +802,8 @@ test("the window's own for good when the core said why it closed, not by the rea
     let connects = 0;
     let owns = 0;
     const log: string[] = [];
-    const session = new WindowSession({
-      env: envWith(runtime), connect: async () => links[connects++] ?? null, inProcess: () => (owns++, recording()), log: (m) => void log.push(m),
+    const session = keepSession({
+      ...linksOnly(envWith(runtime), (m) => void log.push(m)), connect: async () => links[connects++] ?? null, inProcess: () => (owns++, recording()),
     });
     await session.run({ call: "refresh" });
     links[0].drop(reason, said);
@@ -810,8 +819,8 @@ test("a reconnect that finds no core: the window's own; dispose closes the link 
   const [first, second] = [fakeLink(), fakeLink()];
   const own = recording();
   let connects = 0;
-  const session = new WindowSession({
-    env: envWith(runtime), connect: async () => (connects++ === 0 ? first : null), inProcess: () => own, log: () => undefined,
+  const session = keepSession({
+    ...linksOnly(envWith(runtime), () => undefined), connect: async () => (connects++ === 0 ? first : null), inProcess: () => own,
   });
   t.after(() => session.dispose());
   await session.run({ call: "refresh" });
@@ -819,7 +828,7 @@ test("a reconnect that finds no core: the window's own; dispose closes the link 
   await session.run({ call: "oldChats" });
   assert.deepEqual([first.session.runs, own.runs, connects], [[{ call: "refresh" }], [{ call: "oldChats" }], 2]);
   // (a window that closes while connected: its link closed, nothing run after)
-  const connected = new WindowSession({ env: envWith(runtime), connect: async () => second, inProcess: () => own, log: () => undefined });
+  const connected = keepSession({ ...linksOnly(envWith(runtime), () => undefined), connect: async () => second, inProcess: () => own });
   await connected.run({ call: "refresh" });
   connected.dispose();
   await connected.run({ call: "oldChats" });

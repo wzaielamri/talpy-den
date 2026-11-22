@@ -275,7 +275,7 @@ node esbuild.mjs --harness   # dev pages: look at the view with demo data in a b
 
 The core has checks and tests of its own (`core/test`): `cd core && npm ci && npm run check && npm test`.
 
-The tests also run a window against the real core as a process (`test/coreClient.test.ts`), and `test/parity.test.ts` runs one scenario twice, in the window and connected to the core, and checks a user would see the same; `TALPY_DEN_CORE=off` in VS Code's environment keeps its windows (the F5 test window too) from using an installed core. The [development notes](development.md) say how to run the core by hand.
+The tests also run a window against the real core as a process (`test/coreClient.test.ts`, the window's side of `core/src/client/coreClient.ts`), and `test/parity.test.ts` runs one scenario twice, in the window and connected to the core, and checks a user would see the same; `TALPY_DEN_CORE=off` in VS Code's environment keeps its windows (the F5 test window too) from using an installed core. The [development notes](development.md) say how to run the core by hand.
 
 `vendor/` is what the extension takes from the rest of the repository: its Python backend (`package/contents/code`), Talpy (the pet's drawing, moods and actions, `package/contents/ui/talpy`), `codeview.mjs` and the status-line snippet. Every build copies them there from the rest of the repository (`node esbuild.mjs --vendor` only copies), so change them where they are: `vendor/` isn't committed.
 

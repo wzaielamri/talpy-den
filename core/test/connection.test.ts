@@ -526,11 +526,32 @@ test("hello: another build → refused, naming both builds", async () => {
   assert.ok(win.closed && core.closed);
 });
 
-test("hello: another protocol, an unknown client or subscription, or a frame before it → refused", async () => {
+// (the app, release 3's, is the second kind of client: the same protocol, its own client)
+test("hello: an app client is welcomed", async () => {
+  const [win, core] = connectionPair();
+  const heard = coreHello(core, "b1", 5000);
+  const answered = clientHello(win, { ...HELLO, client: "app" }, "b1", 5000);
+  const hello = await heard;
+  assert.deepEqual([hello.client, hello.protocol, core.closed], ["app", PROTOCOL, false]);
+  welcome(core, "b1", "session-1");
+  assert.equal((await answered).session, "session-1");
+  assert.ok(!win.closed && !core.closed);
+  win.close("done");
+});
+
+test("hello: an unknown client is still refused", async () => {
+  const [win, core] = connectionPair();
+  const heard = coreHello(core, "b1", 5000);
+  const answered = clientHello(win, { ...HELLO, client: "phone" as never }, "b1", 5000);
+  const refusal = 'refused: an unknown client "phone"';
+  await Promise.all([assert.rejects(answered, { message: refusal }), assert.rejects(heard, { message: refusal })]);
+  assert.ok(win.closed && core.closed);
+});
+
+test("hello: another protocol, an unknown subscription, or a frame before it → refused", async () => {
   const good: Hello = { t: "hello", protocol: PROTOCOL, build: "b1", subscribe: ["session"], ...HELLO };
   const cases: [unknown, string][] = [
     [{ ...good, protocol: PROTOCOL + 1 }, `protocol ${PROTOCOL + 1} (the core's is ${PROTOCOL})`],
-    [{ ...good, client: "app" }, 'an unknown client "app"'],
     [{ ...good, subscribe: ["session", "summary"] }, 'an unknown subscription "summary"'],
     [{ ...good, subscribe: [] }, 'a hello that doesn\'t subscribe to ["session"]'],
     [{ ...good, subscribe: "session" }, 'a hello that doesn\'t subscribe to ["session"]'],

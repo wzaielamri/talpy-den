@@ -16,9 +16,9 @@ export const streamFailed = (why: string) => `the stream failed: ${why}`;
 // The event an end sends last before it closes for an event it couldn't send orClose, saying why (that close's
 // reason: "<method> not sent: <why>", <why> being frames.ts's overLimit or "not JSON", never what the event carried):
 // the other end otherwise sees only the stream end, as at a crash, and would reconnect to the same state
-// (methods.ts WindowEvents; the window's coreClient.ts runs the core itself then). Sent too before it closes for
-// bytes from the other end that aren't frames (frames.ts's reason): that end then knows this one lives on (the
-// core: the window that said it isn't closing, so the session it ends is cut off, session.ts SessionEnd)
+// (methods.ts WindowEvents; the window's client/coreClient.ts keepSession runs the core itself then). Sent too before
+// it closes for bytes from the other end that aren't frames (frames.ts's reason): that end then knows this one lives
+// on (the core: the window that said it isn't closing, so the session it ends is cut off, session.ts SessionEnd)
 export const CLOSING = "closing";
 
 type Handshake = Hello | Welcome | Refused;

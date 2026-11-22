@@ -17,9 +17,10 @@
 //   (which the hello and window.other don't carry) is its fallback, and a warning in the log, once per key.
 // - Focus: one window.focus fires focus.onDidChange (only when focused changed), then focus.onDidChangeUse
 //   (always), the order host.ts states.
-// - State: one SharedState for all of a core's VS Code sessions (VS Code's windows share globalState). Each
-//   hello seeds it, a later one's values winning. A write goes into it at once, and through to the window that
-//   made it.
+// - State: one SharedState for all of a core's sessions of one kind of client (VS Code's windows share
+//   globalState; the app's state is its own and never mixes with theirs). Each hello seeds it, a later one's values
+//   winning. A write goes into it at once, and through to the window that made it.
+// - Environment: what kind of window it is (environment.client) is its hello's client.
 // - No timeouts: a dialog may stay open for hours.
 // - The connection closed: an open message, pick, pickMany, input or choose resolves undefined (as Escape), an
 //   open pick list hides (onDidHide, as Escape), clipboard.read resolves "", and any other request rejects with
@@ -34,10 +35,10 @@ import {
   type PickButton, type PickItem, type PickOptions, type QuickPick, type QuickPickOptions, type WindowFolder,
 } from "../host";
 import type { Connection } from "../protocol/connection";
-import type { WindowHello } from "../protocol/hello";
+import type { ClientKind, WindowHello } from "../protocol/hello";
 import { call, type CoreEvents, handleCore, hearCore, type Inspected, KEPT_VERSIONS, tell, type WindowEvents } from "./methods";
 
-// What the window keeps for every window (VS Code: globalState), as a core's VS Code sessions share it
+// What the window keeps for every window (VS Code: globalState), as a core's sessions of one kind of client share it
 export class SharedState {
   private readonly values = new Map<string, unknown>();
 
@@ -111,7 +112,7 @@ export class RemoteHost implements HostServices, Disposable {
 
   readonly environment: HostServices["environment"];
 
-  constructor(private readonly conn: Connection, hello: WindowHello, private readonly shared: SharedState) {
+  constructor(private readonly conn: Connection, hello: WindowHello, private readonly shared: SharedState, client: ClientKind) {
     this.values = mapOf(hello.settings);
     this.inspected = mapOf(hello.inspect);
     this.others = mapOf(hello.other);
@@ -122,7 +123,7 @@ export class RemoteHost implements HostServices, Disposable {
     shared.seed(hello.state);
     const authority = () => this.remoteAuthority;
     this.environment = {
-      remoteName: hello.remoteName, web: hello.web === true, sessionId: hello.sessionId, variables: { ...hello.variables },
+      remoteName: hello.remoteName, web: hello.web === true, sessionId: hello.sessionId, variables: { ...hello.variables }, client,
       get remoteAuthority() { return authority(); },
     };
     const pickList = <M extends keyof CoreEvents>(m: M, told: (list: RemotePickList<PickItem>, p: CoreEvents[M]) => void) =>

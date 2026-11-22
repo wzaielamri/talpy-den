@@ -2,10 +2,10 @@
 // window speaks, the kind of client it is and what it subscribes to, and carries the window as it is now. The
 // core answers welcome (its session for the window) or refused (why), then closes.
 //
-// What a client subscribes to: release 2 has one client kind, "vscode", and it gets a session: the whole state
-// through its pages, then the changes. Its hello says so with subscribe: ["session"], so release 3's other
-// subscriptions aren't a PROTOCOL bump; client is where the app (release 3) and the summary-only desktop parts
-// (release 4) come in.
+// What a client subscribes to: each kind of client gets a session, the whole state through its pages, then the
+// changes. Its hello says so with subscribe: ["session"], so later subscriptions aren't a PROTOCOL bump. client is
+// the kind of window: "vscode" (release 2's one kind) or "app" (release 3's, the desktop app), the protocol the same
+// for both; the summary-only desktop parts (release 4) come in there too.
 
 import type { Disposable } from "../events";
 import type { WindowFolder } from "../host";
@@ -31,11 +31,14 @@ export interface WindowHello {
   pages: { id: string; editorTab: boolean; visible: boolean; ready: boolean }[];
 }
 
-export interface Hello { t: "hello"; protocol: number; build: string; client: "vscode"; subscribe: ["session"]; settingsQuery: string; window: WindowHello }
+// The kinds of client a core knows: a window of VS Code's, or of the app's
+export type ClientKind = "vscode" | "app";
+
+export interface Hello { t: "hello"; protocol: number; build: string; client: ClientKind; subscribe: ["session"]; settingsQuery: string; window: WindowHello }
 export interface Welcome { t: "welcome"; protocol: number; build: string; session: string }
 export interface Refused { t: "refused"; reason: string }
 
-const CLIENTS: readonly string[] = ["vscode"];
+const CLIENTS: readonly string[] = ["vscode", "app"] satisfies readonly ClientKind[];
 const SUBSCRIPTIONS: readonly string[] = ["session"];
 
 // Waits on conn's handshake for one answer: settle's, or Error("closed: <reason>") if conn closes first, or

@@ -238,7 +238,9 @@ export function hostContract(label: string, make: MakeHostWorld): void {
     test("environment: remoteName, remoteAuthority, web, sessionId, variables", async () => {
       const variables = { HOME: "/home/me", CLAUDE_CONFIG_DIR: "/home/me/.claude-work", XDG_CACHE_HOME: "/home/me/.cache" };
       const { host, fake, settle } = make((f) => {
-        f.environment = { remoteName: "ssh-remote", remoteAuthority: "ssh-remote+lab", web: true, sessionId: "window-7", variables: { ...variables, VSCODE_PID: "4242" } };
+        f.environment = {
+          ...f.environment, remoteName: "ssh-remote", remoteAuthority: "ssh-remote+lab", web: true, sessionId: "window-7", variables: { ...variables, VSCODE_PID: "4242" },
+        };
       });
       const env = host.environment;
       assert.deepEqual([env.remoteName, env.remoteAuthority, env.web, env.sessionId], ["ssh-remote", "ssh-remote+lab", true, "window-7"]);

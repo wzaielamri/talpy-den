@@ -1,11 +1,11 @@
 // Talpy Den's core as a background process (main.ts runs it under systemd's socket activation): each window that
-// connects (VS Code's, Task 11) gets a session of its own, release 1's object graph as it is (startSession),
-// reaching its window across the connection (RemoteHost, remotePorts; the window's commands through
+// connects (VS Code's, Task 11; the app's, release 3) gets a session of its own, release 1's object graph as it is
+// (startSession), reaching its window across the connection (RemoteHost, remotePorts; the window's commands through
 // serveSession). What the sessions share: one WorkerPool (the Python workers of the status check), one SharedState
-// (what VS Code keeps for every window: globalState) and one LockWatch (whether the screen is locked). The pool
-// and the lock watch start with the first session and stop idleGraceMs (30 s) after the last one closed, so a
-// window that reloads (a VS Code reload, the one after an account switch) finds them running, and a core with no
-// window for longer runs no Python and no gdbus.
+// per kind of client (what VS Code keeps for every window, globalState; the app's own, never mixed with VS Code's)
+// and one LockWatch (whether the screen is locked). The pool and the lock watch start with the first session and
+// stop idleGraceMs (30 s) after the last one closed, so a window that reloads (a VS Code reload, the one after an
+// account switch) finds them running, and a core with no window for longer runs no Python and no gdbus.
 //
 // A connection:
 // - says hello within helloTimeoutMs, else it's closed; a hello of another build, protocol or client is refused,
@@ -28,7 +28,7 @@ import { WorkerPool } from "../agents/claudeCode/worker";
 import type { Disposable } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
 import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED, streamFailed } from "../protocol/connection";
-import { coreHello, type Hello, welcome } from "../protocol/hello";
+import { type ClientKind, coreHello, type Hello, welcome } from "../protocol/hello";
 import { hearCore } from "../remote/methods";
 import { RemoteHost, SharedState } from "../remote/remoteHost";
 import { remotePorts } from "../remote/remotePorts";
@@ -91,7 +91,7 @@ export class CoreService implements Disposable {
   private readonly connections = new Set<Connection>(); // (open: said hello or not yet)
   private readonly windows = new Set<Connection>(); // (those with a session)
   private readonly unawaited = new Map<Connection, number>(); // (a window's requests that failed with nothing waiting)
-  private readonly shared = new SharedState();
+  private readonly shared = new Map<ClientKind, SharedState>(); // (by the hello's client)
   private pool?: WorkerPool;
   private lockWatch?: LockWatch;
   private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool and the lock watch end when it fires)
@@ -177,7 +177,7 @@ export class CoreService implements Disposable {
       let host: RemoteHost;
       let ports: ReturnType<typeof remotePorts>;
       try {
-        parts.push((host = new RemoteHost(conn, hello.window, this.shared)));
+        parts.push((host = new RemoteHost(conn, hello.window, this.sharedOf(hello.client), hello.client)));
         parts.push((ports = remotePorts(conn, hello.window)));
       } catch {
         disposeParts();
@@ -226,6 +226,13 @@ export class CoreService implements Disposable {
       });
       this.idle();
     });
+  }
+
+  // What the windows of a kind of client keep, shared by them (made with the first of them)
+  private sharedOf(client: ClientKind): SharedState {
+    let shared = this.shared.get(client);
+    if (!shared) this.shared.set(client, (shared = new SharedState()));
+    return shared;
   }
 
   // No window left: the pool's workers and the lock watch end idleGraceMs on, unless a window comes meanwhile (at

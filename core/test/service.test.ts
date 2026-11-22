@@ -16,7 +16,7 @@ import * as path from "node:path";
 import { test, type TestContext } from "node:test";
 import { crashed, stopService } from "../src/service/core";
 import { Connection } from "../src/protocol/connection";
-import { clientHello, type Welcome } from "../src/protocol/hello";
+import { type ClientKind, clientHello, type Welcome } from "../src/protocol/hello";
 import { BUILD } from "../src/protocol/version";
 import { RemoteSession } from "../src/remote/remoteSession";
 import { serveHost } from "../src/remote/serveHost";
@@ -200,9 +200,10 @@ interface Window {
 
 // A window of its own (a FakeHost and fake ports, as setup leaves them) connected to the core at socket, as
 // Task 11's window connects: serveHost and servePorts first, the hello from their snapshots, start() on the welcome
+// (client: the kind of window it is, VS Code's unless said)
 let windows = 0;
-async function windowOn(socket: string, setup: (fake: FakeHost, fakes: FakePorts) => void = () => undefined): Promise<Window> {
-  const fake = new FakeHost();
+async function windowOn(socket: string, setup: (fake: FakeHost, fakes: FakePorts) => void = () => undefined, client: ClientKind = "vscode"): Promise<Window> {
+  const fake = new FakeHost({ client });
   fake.environment.sessionId = `window-${++windows}`;
   const fakes = fakePorts();
   setup(fake, fakes);
@@ -210,7 +211,7 @@ async function windowOn(socket: string, setup: (fake: FakeHost, fakes: FakePorts
   const conn = new Connection(s, s);
   const host = serveHost(conn, fake, declaredKeys());
   const ports = servePorts(conn, fakes, fake);
-  const welcome = await clientHello(conn, { client: "vscode", settingsQuery: SETTINGS_QUERY, window: { ...host.snapshot(), ...ports.snapshot() } }, BUILD, 20000);
+  const welcome = await clientHello(conn, { client, settingsQuery: SETTINGS_QUERY, window: { ...host.snapshot(), ...ports.snapshot() } }, BUILD, 20000);
   host.start();
   ports.start();
   const session = new RemoteSession(conn);
@@ -273,6 +274,39 @@ test("another build is refused, naming both builds", skip, async (t) => {
     { message: `refused: another build (the core's ${BUILD}, the client's 0.0.1+other)` });
   assert.ok(await until(() => core.journal.includes(`Connection #1: closed: refused: another build (the core's ${BUILD}, the client's 0.0.1+other)`)),
     core.journal.join("\n"));
+});
+
+// What a window keeps (VS Code: globalState) is shared by VS Code's windows, and the app's is its own: k, here the
+// run's best, which a session reads as a page of it comes ready (gameBest) and writes when a page's game beats it
+test("an app and a VS Code window keep their state apart", skip, async (t) => {
+  const K = "talpyDen.runBest";
+  const core = await activator(t);
+  const app = await windowOn(core.socket, (fake, fakes) => (fake.kept.set(K, 1), withPage(fake, fakes)), "app");
+  const vscode = await windowOn(core.socket, withPage);
+  const other = await windowOn(core.socket); // (a second VS Code window, without a page)
+  try {
+    // (the bests a page of the window was sent last, as its session read them)
+    const best = (w: Window, game: "run" | "dig", page = w.fakes.pages.pages[0]) => page.of("gameBest").filter((m) => m.game === game).at(-1)?.best;
+    assert.ok(await until(() => best(app, "run") !== undefined && best(vscode, "run") !== undefined, 20000), "both pages were sent the bests");
+    assert.deepEqual([best(app, "run"), best(vscode, "run")], [1, 0], "the VS Code session's host.state.get(k, 0) is 0");
+    // a write by one isn't read by the other: VS Code's game beats the run's best, the app's the dig's
+    vscode.fakes.pages.pages[0].say({ type: "gameBest", game: "run", best: 5 });
+    app.fakes.pages.pages[0].say({ type: "gameBest", game: "dig", best: 7 });
+    assert.ok(await until(() => vscode.fake.kept.get(K) === 5 && app.fake.kept.get("talpyDen.digBest") === 7, 20000), "each kept by the window that wrote it");
+    const readNow = async (w: Window) => {
+      const page = w.fakes.pages.open();
+      page.say({ type: "ready" });
+      assert.ok(await until(() => best(w, "dig", page) !== undefined, 20000), "a page that comes ready is sent the bests");
+      return [best(w, "run", page), best(w, "dig", page)];
+    };
+    assert.deepEqual(await readNow(app), [1, 7], "the app's session reads its own");
+    assert.deepEqual(await readNow(vscode), [5, 0], "VS Code's reads its own");
+    assert.deepEqual(await readNow(other), [5, 0], "which VS Code's windows share");
+    assert.equal(app.fake.kept.get(K), 1, "nothing of VS Code's reached the app");
+    assert.equal(vscode.fake.kept.has("talpyDen.digBest"), false, "nor the other way");
+  } finally {
+    for (const w of [other, vscode, app]) w.close();
+  }
 });
 
 test("without socket activation the core exits 78 and says how to start it", skip, () => {

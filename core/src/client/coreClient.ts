@@ -1,40 +1,42 @@
-// The window's session (core/src/session.ts): Talpy Den's core's when its socket is there (release 2: the core
-// runs as a background process, core/src/service, started by its systemd socket), else the window's own, run in
-// this process exactly as release 1 ran it (none installed, not running, refused, unreachable). Users see no
-// difference: the same views, messages, commands, settings, notifications and terminals either way.
+// The window's session (core/src/session.ts), for any kind of client (VS Code's window, the app's): Talpy Den's
+// core's when its socket is there (release 2: the core runs as a background process, core/src/service, started by
+// its systemd socket), else the window's own, run in this process exactly as release 1 ran it (none installed, not
+// running, refused, unreachable). Users see no difference: the same views, messages, commands, settings,
+// notifications and terminals either way.
 //
 // - The socket is $XDG_RUNTIME_DIR/talpy-den/core.sock (core/src/platform/linux/runtime.ts), only ever reached in
 //   a folder that's the user's own with no group or other bits. There's no other place: no XDG_RUNTIME_DIR, no
 //   core (never one in /tmp). TALPY_DEN_CORE=off in the window's environment: no core, without trying.
 // - connectCore joins the core in Task 7's order: the window's host and ports served first (serveHost,
-//   servePorts: they answer at once and hold their events), the hello from their snapshots, start() on the
-//   welcome. No welcome within timeoutMs, a refusal, a socket missing or refusing: null, at once where it can be,
-//   and one line in the log says why.
-// - WindowSession is the session the window's commands run through: the core's, once it's joined (a command
-//   that comes first waits for it), else the window's own. The core lost (CoreLink.onDidDrop): the Talpy Chat tabs
-//   it opened close, and the window connects once more, else runs its own. The window closing (CoreLink.dispose):
-//   they close too, as the window's own session closes its own when it ends. Lost again within a minute of the first
-//   loss, or lost because the core closed the connection itself, saying why last (Connection's CLOSING: it couldn't
-//   send what the window shows, "<method> not sent: …", or read what the window sent; the same would happen again),
-//   it runs its own for the rest of its life. A command on its way as the core goes isn't run again (the log says so).
+//   servePorts: they answer at once and hold their events), the hello from their snapshots (naming the kind of
+//   client), start() on the welcome. No welcome within timeoutMs, a refusal, a socket missing or refusing: null, at
+//   once where it can be, and one line in the log says why.
+// - keepSession is the session the window's commands run through: the core's, once it's joined (a command that
+//   comes first waits for it), else the window's own. A miss (no core joined) with afterMiss: asked whether to try
+//   once more (the app may have started the core meanwhile). The core lost (CoreLink.onDidDrop): the Talpy Chat
+//   tabs it opened close, and the window connects once more, else runs its own. The window closing
+//   (CoreLink.dispose): they close too, as the window's own session closes its own when it ends. Lost again within a
+//   minute of the first loss, or lost because the core closed the connection itself, saying why last (Connection's
+//   CLOSING: it couldn't send what the window shows, "<method> not sent: …", or read what the window sent; the same
+//   would happen again), it runs its own from then on, unless retry() is asked (its own session ends as cut off,
+//   then the core is tried once more). A command on its way as the core goes isn't run again (the log says so).
 // The log is the window's own (its output channel): why it runs its own core, that it joined one (its build), that
 // it lost it and why, and the connection's own lines (reasons and method names). Never what crosses: chat text.
 
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import * as vscode from "vscode";
-import { type Disposable, Emitter, type Event } from "../../core/src/events";
-import type { HostServices } from "../../core/src/host";
-import { coreFolderPrivate, coreSocketPath, privateDir } from "../../core/src/platform/linux/runtime";
-import { CLOSING, Connection } from "../../core/src/protocol/connection";
-import { shown } from "../../core/src/protocol/frames";
-import { clientHello, type Welcome } from "../../core/src/protocol/hello";
-import { hear } from "../../core/src/remote/methods";
-import { RemoteSession } from "../../core/src/remote/remoteSession";
-import { serveHost } from "../../core/src/remote/serveHost";
-import { servePorts } from "../../core/src/remote/servePorts";
-import type { Session, SessionCall, SessionPorts } from "../../core/src/session";
+import { type Disposable, Emitter, type Event } from "../events";
+import type { HostServices } from "../host";
+import { coreFolderPrivate, coreSocketPath, privateDir } from "../platform/linux/runtime";
+import { CLOSING, Connection } from "../protocol/connection";
+import { shown } from "../protocol/frames";
+import { type ClientKind, clientHello, type Welcome } from "../protocol/hello";
+import { hear } from "../remote/methods";
+import { RemoteSession } from "../remote/remoteSession";
+import { serveHost } from "../remote/serveHost";
+import { servePorts } from "../remote/servePorts";
+import type { Session, SessionCall, SessionPorts, StartedSession } from "../session";
 
 export const CONNECT_TIMEOUT_MS = 3000; // the most the window waits for the core's welcome
 export const LOST_AGAIN_MS = 60000; // lost again this soon after the first loss: the window's own core for good
@@ -56,12 +58,16 @@ export interface CoreLink extends Disposable {
 export interface ConnectOptions {
   env: NodeJS.ProcessEnv; // the window's environment
   build: string; // the window's build (BUILD): the core must be of the same
+  client: ClientKind; // the kind of window it is, as its hello says
   host: HostServices;
   ports: SessionPorts;
   settingKeys: readonly string[]; // the talpyDen settings the window declares
   settingsQuery: string; // what Open Settings shows ("@ext:<extension id>")
   timeoutMs?: number; // (CONNECT_TIMEOUT_MS)
   log: (m: string) => void;
+  // the window's remote authority may have changed (VS Code: window.onDidChangeVisibleTextEditors, whatever it
+  // carries): the core is told it again (servedHost.refreshEnvironment) on each
+  environmentChanged?: Event<unknown>;
 }
 
 // The core's socket in env, when the window may try it; else why not, known without trying
@@ -155,7 +161,7 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
   let welcomed: Welcome;
   try {
     const window = { ...servedHost.snapshot(), ...servedPorts.snapshot() };
-    welcomed = await clientHello(conn, { client: "vscode", settingsQuery: options.settingsQuery, window }, options.build, leftMs);
+    welcomed = await clientHello(conn, { client: options.client, settingsQuery: options.settingsQuery, window }, options.build, leftMs);
   } catch (err) {
     end();
     conn.close("no welcome");
@@ -193,7 +199,7 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
   }
   // (a command on its way as the core goes isn't run again, as it may have run: said, by its name only)
   const session = new RemoteSession(conn, (call) => log(`Talpy Den's core went while a command ran (${call.call}); it isn't run again`));
-  parts.unshift(session, vscode.window.onDidChangeVisibleTextEditors(() => servedHost.refreshEnvironment()));
+  parts.unshift(session, ...(options.environmentChanged ? [options.environmentChanged(() => servedHost.refreshEnvironment())] : []));
   log(`Connected to Talpy Den's core (build ${welcomed.build})`);
   return {
     session,
@@ -209,34 +215,57 @@ async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: numb
   };
 }
 
-export interface WindowSessionOptions {
-  env: NodeJS.ProcessEnv; // the window's environment (coreSocket: whether there's a core to try)
-  connect: () => Promise<CoreLink | null>; // (connectCore)
-  inProcess: () => Session; // the window's own session, as release 1 started it
-  log: (m: string) => void;
-  // whether the window has no session now (until the first, and between a lost core and the next): what its
-  // pages say meanwhile waits for the session that comes
+// The session a window's commands run through (see the top): the core's or the window's own, and which it is now
+export interface KeptSession extends Session {
+  readonly connected: boolean; // the core's session (else the window's own, or none yet: a command waits for one)
+  readonly onDidChange: Event<void>; // connected changed
+  // The window's own now: it ends (cut off: what its chats' tabs held a moment is sent at once), then the core is
+  // tried once more (afterMiss asked on a miss, as at the start), else the window's own again. Connected, or
+  // connecting: nothing. Done once there's a session again
+  retry(): Promise<void>;
+}
+
+export interface KeepOptions extends ConnectOptions {
+  inProcess: () => StartedSession; // the window's own session, as release 1 started it
+  // A miss (no core joined, also no socket to try): whether to try once more, once (the app: it started the core's
+  // socket unit); never asked under TALPY_DEN_CORE=off. None: a miss is the window's own at once, and with no socket
+  // to try, before keepSession returns (as VS Code's window has it)
+  afterMiss?: () => Promise<boolean>;
+  // whether the window has no session now (until the first, and between a lost core and the next): what its pages
+  // say meanwhile waits for the session that comes (VS Code: ViewHost.holdMessages)
   waiting?: (on: boolean) => void;
   now?: () => number;
+  connect?: () => Promise<CoreLink | null>; // (connectCore with these options; a test's own links)
+}
+
+// The window's session whatever happens: connected when it can be, else in-process; one reconnect on a drop, a second
+// drop within LOST_AGAIN_MS of the first (or one the core said why it made) in-process for good, unless retry()
+export function keepSession(options: KeepOptions): KeptSession {
+  return new Kept(options);
 }
 
 const NONE: Session = { run: async () => undefined, dispose: () => undefined };
 
-// The session a window's commands run through (see the top)
-export class WindowSession implements Session {
+class Kept implements KeptSession {
   private current: Promise<Session>;
   private link: CoreLink | undefined;
-  private own: Session | undefined;
+  private own: StartedSession | undefined;
   private firstLoss: number | undefined; // (the loss the minute counts from)
   private disposed = false;
+  private readonly changed = new Emitter<void>();
+  readonly onDidChange = this.changed.event;
 
-  constructor(private readonly options: WindowSessionOptions) {
+  constructor(private readonly options: KeepOptions) {
     const at = coreSocket(options.env);
-    if ("why" in at) {
+    if ("why" in at && (!options.afterMiss || options.env.TALPY_DEN_CORE === "off")) {
       // nothing to try: the window's own at once, as release 1 started it
       options.log(OWN + at.why);
       this.current = Promise.resolve(this.startOwn());
     } else this.current = this.connect();
+  }
+
+  get connected(): boolean {
+    return this.link !== undefined;
   }
 
   // Once there's a session: run by it (one lost meanwhile, by the next)
@@ -249,20 +278,29 @@ export class WindowSession implements Session {
     }
   }
 
+  async retry(): Promise<void> {
+    const own = this.own;
+    if (this.disposed || !own) return;
+    this.own = undefined;
+    this.current = this.connect(() => own.dispose("cut off"));
+    await this.current;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.link?.dispose();
     this.link = undefined;
-    this.own?.dispose();
+    void this.own?.dispose(); // (its window closed)
+    this.changed.dispose();
   }
 
-  private connect(): Promise<Session> {
+  // A session: the core's when it joins (ended first: the window's own ending, once the pages wait), else the
+  // window's own
+  private connect(ended?: () => Promise<void>): Promise<Session> {
     this.options.waiting?.(true);
-    return this.options.connect().catch((err: unknown) => {
-      this.options.log(`${OWN}the connection failed (${err instanceof Error ? err.name : typeof err})`);
-      return null;
-    }).then((link) => {
+    const tried = ended ? ended().catch(() => undefined).then(() => this.tryCore()) : this.tryCore();
+    return tried.then((link) => (link || !this.options.afterMiss ? link : this.afterMiss())).then((link) => {
       if (this.disposed) {
         link?.dispose();
         return NONE;
@@ -274,8 +312,29 @@ export class WindowSession implements Session {
         session = link.session;
       } else session = this.startOwn();
       this.options.waiting?.(false);
+      if (link) this.changed.fire(undefined);
       return session;
     });
+  }
+
+  private tryCore(): Promise<CoreLink | null> {
+    const connect = this.options.connect ?? (() => connectCore(this.options));
+    return connect().catch((err: unknown) => {
+      this.options.log(`${OWN}the connection failed (${err instanceof Error ? err.name : typeof err})`);
+      return null;
+    });
+  }
+
+  // (a miss: once more if afterMiss says so)
+  private async afterMiss(): Promise<CoreLink | null> {
+    if (this.disposed) return null;
+    let again = false;
+    try {
+      again = await this.options.afterMiss!();
+    } catch (err) {
+      this.options.log(`${OWN}trying again failed (${err instanceof Error ? err.name : typeof err})`);
+    }
+    return again && !this.disposed ? this.tryCore() : null;
   }
 
   private startOwn(): Session {
@@ -289,6 +348,7 @@ export class WindowSession implements Session {
     link.dispose();
     const now = (this.options.now ?? Date.now)();
     const { log } = this.options;
+    let again = false;
     if (said) {
       log(`Lost Talpy Den's core: it closed the connection (${reason}); runs the core in this window from now on`);
     } else if (this.firstLoss !== undefined && now - this.firstLoss < LOST_AGAIN_MS) {
@@ -296,9 +356,9 @@ export class WindowSession implements Session {
     } else {
       this.firstLoss = now;
       log(`Lost Talpy Den's core (${reason}): connecting again`);
-      this.current = this.connect();
-      return;
+      again = true;
     }
-    this.current = Promise.resolve(this.startOwn());
+    this.current = again ? this.connect() : Promise.resolve(this.startOwn());
+    this.changed.fire(undefined); // (last: the session after it is in place)
   }
 }

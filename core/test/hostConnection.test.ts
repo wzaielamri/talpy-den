@@ -1,8 +1,8 @@
 // A window's host across the connection (core/src/remote): RemoteHost in the core, serveHost in the window. The
 // contract (hostContract.ts) runs twice: on FakeHost itself, and on RemoteHost <-> serveHost(FakeHost) over
 // connectionPair. Then what only a connection has: a drop with dialogs open, a selection crossing new items on
-// the way, the state VS Code's windows share, the keys of other sections a hello must carry, and the order at
-// connect.
+// the way, the kind of window the hello names, the state VS Code's windows share, the keys of other sections a
+// hello must carry, and the order at connect.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -56,7 +56,7 @@ function connect(options: { prepare?: (fake: FakeHost) => void; shared?: SharedS
   made.push(win, core);
   const settle = settler(win, core);
   const served = serveHost(win, fake, CONTRACT_KEYS);
-  const host = new RemoteHost(core, { ...served.snapshot(), ...PORTS_PART }, options.shared ?? new SharedState());
+  const host = new RemoteHost(core, { ...served.snapshot(), ...PORTS_PART }, options.shared ?? new SharedState(), fake.environment.client);
   made.push(served, host);
   if (options.started !== false) served.start();
   return { host, fake, served, win, core, settle };
@@ -221,6 +221,24 @@ test("a value one window keeps is read by another", async () => {
   assert.equal(two.host.state.get("talpyDen.sideQuestions.open", false), true);
 });
 
+// Which kind of window it is (VS Code's, or the app's) is the hello's client, not part of the window's snapshot
+test("environment.client crosses from the hello", async () => {
+  for (const client of ["app", "vscode"] as const) {
+    const fake = new FakeHost({ client });
+    const [win, core] = connectionPair();
+    made.push(win, core);
+    const served = serveHost(win, fake, CONTRACT_KEYS);
+    made.push(served);
+    const answered = clientHello(win, { client, settingsQuery: "@ext:talpy-den.talpy-den", window: { ...served.snapshot(), ...PORTS_PART } }, "b1", 5000);
+    const heard = await coreHello(core, "b1", 5000);
+    const host = new RemoteHost(core, heard.window, new SharedState(), heard.client);
+    made.push(host);
+    welcome(core, "b1", "session-1");
+    await answered;
+    assert.equal(host.environment.client, client);
+  }
+});
+
 // A value written that the window refuses to keep (its handler failed, or the connection closed first): the shared
 // state holds what it held before, unless another write changed it since
 test("a value the window couldn't keep is put back as it was", async () => {
@@ -303,7 +321,7 @@ test("a setting changed between the snapshot and the welcome still arrives", asy
   fake.setFocused(true);
   // the core: RemoteHost from the hello, then the welcome
   const heard = await coreHello(core, "b1", 5000);
-  const host = new RemoteHost(core, heard.window, new SharedState());
+  const host = new RemoteHost(core, heard.window, new SharedState(), heard.client);
   made.push(host);
   assert.deepEqual([host.settings.get("reopenIn", ""), host.focus.focused], ["terminal", false], "as the hello had it");
   const changed: string[][] = [];

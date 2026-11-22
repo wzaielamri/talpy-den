@@ -101,8 +101,9 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     return [...this.open];
   }
 
-  // Whether the window has no session now (coreClient.ts WindowSession: till its first, and between a lost core and
-  // the next): what the pages say meanwhile, also a page opened meanwhile, waits for the session that comes
+  // Whether the window has no session now (core/src/client/coreClient.ts keepSession: till its first, and between a
+  // lost core and the next): what the pages say meanwhile, also a page opened meanwhile, waits for the session that
+  // comes
   holdMessages(on: boolean): void {
     this.holding = on;
     for (const page of [...this.open]) page.hold(on);

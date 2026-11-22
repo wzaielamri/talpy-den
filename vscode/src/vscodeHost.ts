@@ -195,6 +195,7 @@ export class VsCodeHost implements HostServices {
       web: vscode.env.uiKind === vscode.UIKind.Web,
       sessionId: vscode.env.sessionId ?? "",
       variables: process.env, // (one window to an extension host process: the process's own)
+      client: "vscode",
       // (looked up only when asked: it walks the open folders and editors)
       get remoteAuthority() { return currentRemoteAuthority(vscode); },
     };

@@ -7,13 +7,15 @@
 // links the widgets hand over); everything else is the window's session, the
 // core's (core/src/session.ts), which every command reaches through run. That
 // session is Talpy Den's core's, a process of its own, when its socket is there,
-// else this window's own, run here as release 1 did (coreClient.ts): the parts
-// register at once, and what comes before the session waits for it.
+// else this window's own, run here as release 1 did (core/src/client/coreClient.ts
+// keepSession): the parts register at once, and what comes before the session
+// waits for it.
 
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { agentRunsRoot, markdownLinkFile } from "../../core/src/agentRun";
 import { WorkerPool } from "../../core/src/agents/claudeCode/worker";
+import { type KeptSession, keepSession } from "../../core/src/client/coreClient";
 import { noLinks } from "../../core/src/notify";
 import { BUILD } from "../../core/src/protocol/version";
 import { startSession } from "../../core/src/session";
@@ -21,7 +23,6 @@ import { cacheDir, settingsOf } from "../../core/src/settings";
 import { openChangesLink } from "./changes";
 import { CHAT_KEYS, ChatSurfaces } from "./chatPane";
 import { NEW_CHAT_HERE } from "./chatSurface";
-import { connectCore, WindowSession } from "./coreClient";
 import { initDocs } from "./doc";
 import { carryOverSettings, settingNames } from "./legacySettings";
 import { PlanReview, planFileOf } from "./planReview";
@@ -51,7 +52,7 @@ async function carryOverOldSettings(context: vscode.ExtensionContext, log: vscod
 }
 
 // The window's session (deactivate closes its connection to the core)
-let windowSession: WindowSession | undefined;
+let windowSession: KeptSession | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel("Talpy Den", { log: true });
@@ -82,12 +83,11 @@ export function activate(context: vscode.ExtensionContext): void {
   // Den's own). Until it's there, what the dashboard's pages say waits for it
   const ports = { terminals, editor, chats: surfaces, pages: viewHost, window };
   const settingsQuery = `@ext:${context.extension.id}`;
-  const session = new WindowSession({
-    env: process.env,
-    connect: () => connectCore({ env: process.env, build: BUILD, host, ports, settingKeys, settingsQuery, log: (m) => log.info(m) }),
+  const session = keepSession({
+    env: process.env, build: BUILD, client: "vscode", host, ports, settingKeys, settingsQuery, log: (m) => log.info(m),
+    environmentChanged: vscode.window.onDidChangeVisibleTextEditors,
     inProcess: () => startSession(host, ports, { codeDir, settingsQuery, workers }),
     waiting: (on) => viewHost.holdMessages(on),
-    log: (m) => log.info(m),
   });
   windowSession = session;
 

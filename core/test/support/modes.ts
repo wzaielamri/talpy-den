@@ -195,7 +195,7 @@ function connectedWorld(fake: FakeHost, fakes: FakePorts): SessionWorld {
     const servedHost = serveHost(win, fake, declaredKeys());
     const servedPorts = servePorts(win, fakes, fake);
     const hello = { ...servedHost.snapshot(), ...servedPorts.snapshot() };
-    const host = new RemoteHost(core, hello, new SharedState());
+    const host = new RemoteHost(core, hello, new SharedState(), fake.environment.client);
     const ports = remotePorts(core, hello);
     servedHost.start();
     servedPorts.start();
