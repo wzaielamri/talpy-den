@@ -4,12 +4,12 @@
 // sources: base/common/filters.ts matchesFuzzy, quickInputList.ts filter and compareEntries, comparers.ts
 // compareAnything, dialog.ts rearrangeButtons, mainThreadMessageService.ts, quickInput.ts InputBox).
 
-import type { Dialog, DialogItem } from "../../../core/src/shared/dialogs";
+import { type Dialog, type DialogItem, toastSticky } from "../../../core/src/shared/dialogs";
 import type { IconName } from "./icons";
 
-// How long a toast shows before it goes, by its level, as VS Code's (NotificationsToasts.PURGE_TIMEOUT), counted from
-// when it came while its page is visible (toastExpires: which ones go)
-export const TOAST_MS: Readonly<Record<"info" | "warning" | "error", number>> = { info: 15000, warning: 18000, error: 20000 };
+// How long a toast shows before it goes, by its level (core's, which the app's desktop notifications go by too),
+// counted from when it came while its page is visible (toastExpires: which ones go)
+export { TOAST_MS } from "../../../core/src/shared/dialogs";
 // The toasts shown at once, the newest on top; older ones wait for room
 export const TOASTS_SHOWN = 3;
 
@@ -273,11 +273,11 @@ export function modalButtons(actions: readonly string[]): ModalButton[] {
 // ---------------------------------------------------------------- a toast's time
 
 // Whether a toast goes once its time is up. As VS Code's: one that's sticky never does (unfolded, until it's folded
-// again; an error with actions; a task's progress, till it ends); an info or warning with actions goes into VS
-// Code's notification centre then, which the app hasn't, so it stays till it's answered or closed. What goes: a
-// message with no action, folded
+// again; core's toastSticky: an error with actions, a task's progress, till it ends); an info or warning with actions
+// goes into VS Code's notification centre then, which the app hasn't, so it stays till it's answered or closed. What
+// goes: a message with no action, folded
 export function toastExpires(d: Extract<Dialog, { kind: "message" | "progress" }>, expanded: boolean): boolean {
-  return d.kind === "message" && d.actions.length === 0 && !expanded;
+  return !expanded && !toastSticky(d) && d.kind === "message" && d.actions.length === 0;
 }
 
 // How long a toast has been seen: its time (ms, TOAST_MS's) counts from when it came, only while its page is visible

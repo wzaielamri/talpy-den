@@ -113,15 +113,20 @@ export class AwayTracker {
   }
 }
 
-// Follows this window's use and tells onBack when you come back to it
+// Follows this window's use and tells onBack when you come back to it. VS Code's windows share their marks of use
+// (vscode-active.json); the app's session neither writes one nor reads theirs (the Task 4 review's ruling 3): its
+// away is the screen locked, theirs no VS Code window in use, and the app in use (unlocked) mustn't keep VS Code from
+// holding finished chats for its digest
 export class AwayWatch implements Disposable {
   readonly tracker = new AwayTracker();
   private markFile: string;
+  private readonly shared: boolean; // (VS Code's: its marks are shared with its other windows)
   private timer?: NodeJS.Timeout;
   private subscription: Disposable;
 
   constructor(host: HostServices, private onBack: (now: number, lastUse: number) => void) {
     this.markFile = path.join(cacheDir(host.environment.variables), "vscode-active.json");
+    this.shared = host.environment.client !== "app";
     // Started in the background (unfocused) isn't being away from it: you
     // haven't used this window yet, so there's nothing to sum up later
     if (host.focus.inUse) this.inUse();
@@ -160,6 +165,7 @@ export class AwayWatch implements Disposable {
   }
 
   private mark(): void {
+    if (!this.shared) return;
     try {
       fs.mkdirSync(path.dirname(this.markFile), { recursive: true, mode: 0o700 });
       fs.writeFileSync(this.markFile, JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 });
@@ -168,8 +174,9 @@ export class AwayWatch implements Disposable {
     }
   }
 
-  // When any VS Code window was last in use (0 when unknown)
+  // When any VS Code window was last in use (0 when unknown; the app's session: none but its own, which since counts)
   private lastUse(): number {
+    if (!this.shared) return 0;
     try {
       const { at } = JSON.parse(fs.readFileSync(this.markFile, "utf8"));
       return typeof at === "number" ? at : 0;

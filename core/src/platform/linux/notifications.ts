@@ -4,13 +4,16 @@
 // show, its buttons the notification's actions, in the same order and with the same words.
 //
 // - Notify: gdbus call, its arguments in GVariant's text format with their types, so it needs no introspection. The
-//   summary is plain text; the body is markup, so &, < and > are escaped.
+//   summary is plain text; the body is markup, so &, < and > are escaped. Normal urgency, as the Plasma widget's
+//   notifications: none goes over Do Not Disturb. It expires after the time its toast would have (expireMs; 0 never).
 // - Answers: one gdbus monitor follows the server's ActionInvoked and NotificationClosed while any notification is
 //   open (and a minute after the last one closed, for the next). It's started, and its first line read, before Notify
 //   is called, so a click in the first instant isn't missed; a signal heard before Notify's answer gave the id is kept
-//   for it. The servers this targets (Plasma, GNOME) send those signals to every listener; one that sends them only to
-//   the program that called Notify (gdbus call, gone by then) never answers: such a notification answers null once the
-//   monitor ends.
+//   for it. Closed by you or by a program: null. Expired (reason 1, or 4): not dismissed, as VS Code's toast goes into
+//   its notification centre: it stays open, its actions answer from the desktop's history, till QUIET_MS after it.
+//   The servers this targets (Plasma, GNOME) send those signals to every listener; one that sends them only to the
+//   program that called Notify (gdbus call, gone by then) never answers: with no signal for QUIET_MS, a notification
+//   answers null, that's said once, and the monitor ends once nothing is open.
 // - No gdbus, no session bus, no notification server, or a call that fails: "unshown", and the log says why once.
 // - Only lifecycle notes are logged, never a notification's words or what gdbus printed.
 
@@ -18,7 +21,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import type { Disposable } from "../../events";
 import { helperEnv, runProcess } from "../../agents/claudeCode/backend";
 
-export interface Notice { summary: string; body: string; actions: string[]; urgent: boolean }
+// expireMs: how long it shows (0: till it's answered or closed)
+export interface Notice { summary: string; body: string; actions: string[]; expireMs: number }
 
 // show: the action clicked (its index); null: closed or expired; "unshown": no notification server, no gdbus, or the
 // call failed
@@ -31,11 +35,12 @@ const NOTIFY = ["call", ...SERVER, "--method", "org.freedesktop.Notifications.No
 const MONITOR = ["monitor", ...SERVER];
 const ID = /^\(uint32 (\d+),\)$/;
 const ACTION_INVOKED = /\borg\.freedesktop\.Notifications\.ActionInvoked \(uint32 (\d+), '([^'\\]*)'\)/;
-const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 \d+\)/;
+const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)/;
 const OPEN = "Open"; // (the action a click on the notification itself is: the default one)
 const CALL_MS = 10000; // (Notify that doesn't answer in this long: unshown)
 const START_MS = 5000; // (a monitor that says nothing in this long: unshown)
 const LINGER_MS = 60000; // (the monitor ends this long after the last notification closed)
+const QUIET_MS = 10 * 60000; // (a notification open this long with no signal, or this long after it expired: null)
 const LINE_MAX = 64 * 1024; // (a monitor's line longer than this isn't a signal of ours: dropped)
 const EARLY_MAX = 64; // (signals of ids not known yet, kept while a Notify is on its way)
 
@@ -52,22 +57,27 @@ function notifyArgs(n: Notice): string[] {
   const keys = n.actions.flatMap((title, i) => [String(i), title]);
   if (n.actions.includes(OPEN)) keys.push("default", "");
   const actions = keys.length ? `[${keys.map(gvariantString).join(", ")}]` : "@as []";
-  const hints = `{'desktop-entry': <${gvariantString(APP_ID)}>, 'urgency': <byte ${n.urgent ? 2 : 1}>}`;
-  return [gvariantString(APP_NAME), "uint32 0", gvariantString(APP_ID), gvariantString(n.summary), gvariantString(markup(n.body)), actions, hints, "int32 -1"];
+  const hints = `{'desktop-entry': <${gvariantString(APP_ID)}>, 'urgency': <byte 1>}`;
+  const expire = Number.isInteger(n.expireMs) && n.expireMs > 0 ? Math.min(n.expireMs, 2 ** 31 - 1) : 0;
+  return [gvariantString(APP_NAME), "uint32 0", gvariantString(APP_ID), gvariantString(n.summary), gvariantString(markup(n.body)), actions, hints, `int32 ${expire}`];
 }
 
 type Answer = number | null;
+
+// A notification shown: its answer (an action's key, or null: closed), and how long it waits for a signal
+interface Open { answer: (key: string | null) => void; quiet: NodeJS.Timeout; heard: boolean }
 
 interface Monitor { child: ChildProcess; ready: Promise<string | null> } // (ready: null once it said its first line, else why not)
 
 export class DesktopNotifications implements Notices {
   private monitor: Monitor | undefined;
-  private readonly open = new Map<number, (key: string | null) => void>(); // (each notification shown, by id: its answer)
-  private readonly early = new Map<number, string | null>(); // (heard for an id not known yet, while a Notify is on its way)
+  private readonly open = new Map<number, Open>(); // (each notification shown, by id)
+  private readonly early = new Map<number, string | null>(); // (an answer heard for an id not known yet, while a Notify is on its way)
   private calling = 0; // (Notify calls on their way)
   private linger: NodeJS.Timeout | undefined;
   private readonly aborts = new Set<AbortController>();
   private said = false;
+  private saidQuiet = false;
   private disposed = false;
 
   constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, private readonly log: (m: string) => void, private readonly gdbus = "gdbus") {}
@@ -93,15 +103,34 @@ export class DesktopNotifications implements Notices {
     const shown = id;
     return new Promise<Answer>((resolve) => {
       const answered = (key: string | null) => {
+        const open = this.open.get(shown);
+        if (open) clearTimeout(open.quiet);
         this.open.delete(shown);
         resolve(this.answerOf(n, key));
         this.idle();
       };
       if (this.early.has(shown)) answered(this.early.get(shown)!);
       else if (!this.monitor) answered(null); // (the monitor ended while Notify was on its way: no answer can come)
-      else this.open.set(shown, answered);
+      else this.open.set(shown, { answer: answered, quiet: this.quietTimer(shown), heard: false });
       if (!this.calling) this.early.clear();
     });
+  }
+
+  // QUIET_MS with no signal for it (or after it expired): it answers null; with none ever heard, that's said once (the
+  // server sends its signals elsewhere), and the monitor ends now if nothing else is open
+  private quietTimer(id: number): NodeJS.Timeout {
+    return setTimeout(() => {
+      const open = this.open.get(id);
+      if (!open || this.disposed) return;
+      if (!open.heard && !this.saidQuiet) {
+        this.saidQuiet = true;
+        this.log("The notification server sent nothing back for 10 minutes: a desktop notification's buttons may not answer here");
+      }
+      open.answer(null);
+      clearTimeout(this.linger);
+      this.linger = undefined;
+      if (!this.calling && !this.open.size) this.stop();
+    }, QUIET_MS);
   }
 
   // Notify called once the monitor follows the answers: the notification's id, "unshown", or null (disposed meanwhile)
@@ -128,16 +157,17 @@ export class DesktopNotifications implements Notices {
     for (const abort of this.aborts) abort.abort();
     this.aborts.clear();
     this.stop();
-    for (const answered of [...this.open.values()]) answered(null);
+    for (const open of [...this.open.values()]) open.answer(null);
     this.open.clear();
     this.early.clear();
   }
 
-  // What an action's key answers: its index (default: Open's), or null (closed, or a key it doesn't have)
+  // What an action's key answers: its index (default: Open's, the last one so called: the Notifier's own Open comes
+  // after a question's options, one of which may be called Open too), or null (closed, or a key it doesn't have)
   private answerOf(n: Notice, key: string | null): Answer {
     if (key === null) return null;
     if (key === "default") {
-      const open = n.actions.indexOf(OPEN);
+      const open = n.actions.lastIndexOf(OPEN);
       return open < 0 ? null : open;
     }
     const index = /^\d+$/.test(key) ? Number(key) : -1;
@@ -188,16 +218,22 @@ export class DesktopNotifications implements Notices {
     return monitor.ready;
   }
 
-  // A line of the monitor's: an answer to a notification shown, or to one whose id Notify hasn't given yet
+  // A line of the monitor's: an answer to a notification shown, or to one whose id Notify hasn't given yet. Closed by
+  // you (2) or by a program (3): null; expired (1, or an undefined reason, 4): still open
   private heard(text: string): void {
     const invoked = ACTION_INVOKED.exec(text);
     const closed = invoked ? null : CLOSED.exec(text);
     if (!invoked && !closed) return;
     const id = Number((invoked ?? closed)![1]);
+    const expired = !!closed && closed[2] !== "2" && closed[2] !== "3";
     const key = invoked ? invoked[2] : null;
-    const answered = this.open.get(id);
-    if (answered) answered(key);
-    else if (this.calling && !this.early.has(id) && this.early.size < EARLY_MAX) this.early.set(id, key);
+    const open = this.open.get(id);
+    if (open && expired) {
+      open.heard = true;
+      clearTimeout(open.quiet);
+      open.quiet = this.quietTimer(id);
+    } else if (open) open.answer(key);
+    else if (!expired && this.calling && !this.early.has(id) && this.early.size < EARLY_MAX) this.early.set(id, key);
   }
 
   // Nothing open and nothing on its way: the monitor ends in a while, unless another notification comes
@@ -220,6 +256,6 @@ export class DesktopNotifications implements Notices {
   private ended(monitor: Monitor): void {
     if (this.monitor !== monitor) return;
     this.stop();
-    for (const answered of [...this.open.values()]) answered(null);
+    for (const open of [...this.open.values()]) open.answer(null);
   }
 }

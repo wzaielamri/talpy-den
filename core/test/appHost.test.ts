@@ -68,15 +68,21 @@ test("with none focused, it goes to the desktop and its action answers", async (
   try {
     const [allow, deny, open] = ["Allow once", "Deny", "Open"].map(action);
     notices.answer = () => 1;
-    assert.equal(await host.message("warning", "fix-auth needs your input — Bash: npm test", undefined, allow, deny, open), deny);
-    assert.deepEqual(notices.shown, [{ summary: "fix-auth needs your input", body: "Bash: npm test", actions: ["Allow once", "Deny", "Open"], urgent: true }]);
-    // (no ` — `: Talpy Den's own; info isn't urgent, an error is)
+    // (the chat's title, given apart: the summary, whatever it holds)
+    const text = "fix — auth needs your input — Bash: npm test";
+    assert.equal(await host.message("warning", text, { title: "fix — auth needs your input" }, allow, deny, open), deny);
+    assert.deepEqual(notices.shown, [{ summary: "fix — auth needs your input", body: "Bash: npm test", actions: ["Allow once", "Deny", "Open"], expireMs: 18000 }],
+      "gone after VS Code's time for a warning's toast");
+    // (no title: Talpy Den's, and all of the text, never cut at a ` — ` it holds)
     notices.answer = () => 0;
-    assert.equal(await host.message("info", "The Recap of your week is ready", undefined, "Open the Recap"), "Open the Recap");
-    assert.deepEqual(notices.shown[1], { summary: "Talpy Den", body: "The Recap of your week is ready", actions: ["Open the Recap"], urgent: false });
+    assert.equal(await host.message("info", "The Recap — your week", undefined, "Open the Recap"), "Open the Recap");
+    assert.deepEqual(notices.shown[1], { summary: "Talpy Den", body: "The Recap — your week", actions: ["Open the Recap"], expireMs: 15000 });
     notices.answer = () => 5; // (an index no action has: none)
     assert.equal(await host.message("error", "Talpy Den: couldn't answer fix-auth: gone", undefined, "Open"), undefined);
-    assert.equal(notices.shown[2].urgent, true);
+    assert.equal(notices.shown[2].expireMs, 0, "an error with actions is sticky, as VS Code's toast");
+    notices.answer = () => null;
+    await host.message("error", "fix-auth failed");
+    assert.equal(notices.shown[3].expireMs, 20000, "an error with no action goes after its time");
     assert.deepEqual([shell.chat.posts, shell.dashboard.posts, shell.recorded.dashboardTargets], [[], [], []], "no page asked");
   } finally {
     dispose();
@@ -95,7 +101,7 @@ test("Reply… from the desktop: the input shows in the dashboard, brought up", 
     const s = { ...demoState(Date.now()).status!.groups[0].sessions[0], state: "idle", name: "fix-auth", permission: null } as unknown as Session;
     notifier.handle({ notices: [{ key: s.key, kind: "done", title: "fix-auth finished", body: "2m 10s", session: s }], petEvents: [], sound: "", finished: [] });
     assert.ok(await until(() => shell.dashboard.dialogs("input").length === 1, 5000), "the input box shows");
-    assert.deepEqual(notices.shown, [{ summary: "fix-auth finished", body: "2m 10s", actions: ["Reply…", "Open"], urgent: false }]);
+    assert.deepEqual(notices.shown, [{ summary: "fix-auth finished", body: "2m 10s", actions: ["Reply…", "Open"], expireMs: 15000 }]);
     assert.deepEqual(shell.recorded.dashboardTargets, [true], "the dashboard, brought up");
     const input = shell.dashboard.last("input");
     assert.equal(input.title, "Reply to fix-auth");
@@ -104,6 +110,22 @@ test("Reply… from the desktop: the input shows in the dashboard, brought up", 
     assert.deepEqual(replies, ["go on"]);
   } finally {
     notifier.dispose();
+    dispose();
+  }
+});
+
+test("a window of the app focused with no page (one still loading): the toast goes to the dashboard, not brought up", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    shell.focus("no page");
+    const answer = host.message("info", "fix-auth finished — 2m 10s", undefined, "Open");
+    await turns();
+    const toast = shell.dashboard.last("message");
+    assert.equal(toast.modal, false);
+    assert.deepEqual([shell.recorded.dashboardTargets, notices.shown], [[false], []], "the app has the focus: not the desktop");
+    shell.dashboard.say({ type: "dialogAnswer", id: toast.id, index: 0 });
+    assert.equal(await answer, "Open");
+  } finally {
     dispose();
   }
 });

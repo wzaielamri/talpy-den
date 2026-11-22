@@ -10,7 +10,9 @@ import type { Event } from "./events";
 import type { ClientKind } from "./protocol/hello";
 
 export type MessageLevel = "info" | "warning" | "error";
-export interface MessageOptions { modal?: boolean; detail?: string }
+// title: what the text starts with that names its subject (a chat's title, then " — " and the rest), for a host that
+// shows a title apart (the app's desktop notification: its summary, the rest its body); VS Code shows the text alone
+export interface MessageOptions { modal?: boolean; detail?: string; title?: string }
 
 // A row of a pick list; separator: a heading line, not a choice; icon: a codicon id
 export interface PickItem {

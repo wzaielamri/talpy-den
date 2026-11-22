@@ -279,10 +279,10 @@ test("a question with an option named Open: its own Open button opens the chat, 
 });
 
 // The app and VS Code share one lead (Ruling R3-P2): the lead file says which kind of window leads and whether it's
-// focused, so a VS Code window nobody looks at doesn't keep it from the app, whose notification goes to the desktop
-// (a toast in an unfocused VS Code window is one nobody sees). Each session asks whether it leads as its check starts
-// (Dashboard's --keep-going) and before it notifies. Setups of VS Code alone behave as before.
-const appAndVsCode = () => {
+// focused, and the app's session says it's there (app-notify.json, kept fresh while it runs). A VS Code window nobody
+// looks at leaves the notifications to the app while the app is there (a toast in it is one nobody sees), whichever
+// session hears a change first; the app takes the lead from it. Setups of VS Code alone behave as before.
+const appAndVsCode = (o: { app?: boolean; windows?: string[] } = {}) => {
   const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
   caches.push(cache);
   const window = (client: "vscode" | "app", sessionId: string) => {
@@ -296,7 +296,18 @@ const appAndVsCode = () => {
     const { session, client, focused } = JSON.parse(fs.readFileSync(file, "utf8"));
     return { session, client, focused };
   };
-  return { code: window("vscode", "code-window"), app: window("app", "app-session"), lead };
+  const windows = (o.windows ?? ["code-window"]).map((id) => window("vscode", id));
+  const app = o.app === false ? undefined : window("app", "app-session");
+  const all = [...windows, ...(app ? [app] : [])];
+  // (each window's notifier handles the same change, in this order; how many notifications each showed)
+  const notify = (name: string, order = all) => {
+    for (const w of order) w.notifier.handle(waitingChat(name));
+    return all.map((w) => w.fake.recorded.messages.filter((m) => m.text.includes(name)).length);
+  };
+  const dispose = () => {
+    for (const w of all) w.notifier.dispose();
+  };
+  return { code: windows[0], windows, app: app!, lead, file, present: path.join(cache, "talpy-den", "app-notify.json"), notify, dispose };
 };
 
 // A chat that waits for you, as the dashboard hands it to the notifier
@@ -312,42 +323,120 @@ const waitFor = async (what: () => boolean, ms = 5000): Promise<boolean> => {
 };
 
 test("VS Code focused: VS Code's toast", () => {
-  const { code, app, lead } = appAndVsCode();
+  const { code, app, lead, notify, dispose } = appAndVsCode();
   try {
     code.fake.setFocused(true);
     assert.deepEqual(lead(), { session: "code-window", client: "vscode", focused: true });
     assert.equal(app.notifier.isLeader(), false, "the app doesn't take the lead from the window you look at");
-    for (const w of [app, code]) w.notifier.handle(waitingChat("fix-auth"));
-    assert.equal(code.fake.recorded.messages.length, 1, "VS Code's toast, in the window you look at");
-    assert.equal(app.fake.recorded.messages.length, 0, "not the app's");
+    assert.deepEqual(notify("fix-auth", [app, code]), [1, 0], "VS Code's toast, in the window you look at; not the app's");
+    assert.deepEqual(notify("fix-tests", [code, app]), [1, 0]);
   } finally {
-    code.notifier.dispose();
-    app.notifier.dispose();
+    dispose();
   }
 });
 
-test("VS Code focused last, then nothing focused: the app's desktop notification, not VS Code's toast", async () => {
-  const { code, app, lead } = appAndVsCode();
+test("VS Code focused last, then nothing focused: the app's desktop notification, not VS Code's toast", () => {
+  const { code, app, lead, present, notify, dispose } = appAndVsCode();
+  try {
+    assert.deepEqual(JSON.parse(fs.readFileSync(present, "utf8")).session, "app-session", "the app says it's there");
+    code.fake.setFocused(true);
+    code.fake.setFocused(false);
+    assert.deepEqual(lead(), { session: "code-window", client: "vscode", focused: false }, "noted at once, the app being there");
+    // whichever session handles the change first (VS Code's hears an SSH host's first: it watches them)
+    assert.deepEqual(notify("fix-auth", [code, app]), [0, 1], "the app's notification (with no app window focused: on the desktop)");
+    assert.deepEqual(lead(), { session: "app-session", client: "app", focused: false });
+    assert.deepEqual(notify("fix-tests", [app, code]), [0, 1]);
+    // VS Code focused again: its toast again
+    code.fake.setFocused(true);
+    assert.deepEqual(notify("fix-docs", [app, code]), [1, 0]);
+    assert.deepEqual(notify("fix-lint", [code, app]), [1, 0]);
+  } finally {
+    dispose();
+  }
+});
+
+test("two VS Code windows and the app: the focused window notifies, else the app", () => {
+  const { windows: [one, two], app, notify, dispose } = appAndVsCode({ windows: ["one", "two"] });
+  try {
+    one.fake.setFocused(true);
+    assert.deepEqual(notify("chat-a"), [1, 0, 0]);
+    one.fake.setFocused(false);
+    two.fake.setFocused(true);
+    assert.deepEqual(notify("chat-b", [app, one, two]), [0, 1, 0]);
+    two.fake.setFocused(false);
+    assert.deepEqual(notify("chat-c", [one, two, app]), [0, 0, 1], "none focused: the app");
+    assert.deepEqual(notify("chat-d", [two, app, one]), [0, 0, 1]);
+    one.fake.setFocused(true);
+    assert.deepEqual(notify("chat-e", [app, two, one]), [1, 0, 0]);
+  } finally {
+    dispose();
+  }
+});
+
+test("an app that's gone (its process ended, or its note gone stale): VS Code behaves as without it", () => {
+  const { code, present, notify, dispose } = appAndVsCode({ app: false });
   try {
     code.fake.setFocused(true);
     code.fake.setFocused(false);
-    assert.ok(await waitFor(() => lead().focused === false), "the window that lost the focus says so");
-    assert.equal(lead().session, "code-window", "and keeps the lead");
-    assert.equal(code.notifier.isLeader(), true, "among VS Code's windows it still leads, as before");
-    // (the app's session asks as its check starts, before either notifies)
-    assert.equal(app.notifier.isLeader(), true, "the app takes the lead from a VS Code window nobody looks at");
-    assert.deepEqual(lead(), { session: "app-session", client: "app", focused: false });
-    for (const w of [code, app]) w.notifier.handle(waitingChat("fix-auth"));
-    assert.equal(app.fake.recorded.messages.length, 1, "the app's notification (with no app window focused: on the desktop)");
-    assert.equal(code.fake.recorded.messages.length, 0, "not VS Code's toast, which nobody would see");
-    // VS Code focused again: its toast again
-    code.fake.setFocused(true);
-    assert.equal(app.notifier.isLeader(), false);
-    for (const w of [code, app]) w.notifier.handle(waitingChat("fix-tests"));
-    assert.deepEqual([code.fake.recorded.messages.length, app.fake.recorded.messages.length], [1, 1]);
+    fs.writeFileSync(present, JSON.stringify({ pid: spawnSync("true").pid, session: "app-session", at: Date.now() }));
+    assert.equal(code.notifier.isLeader(), true, "a dead app's note is ignored");
+    assert.deepEqual(notify("chat-a"), [1]);
+    fs.writeFileSync(present, JSON.stringify({ pid: process.ppid, session: "app-session", at: Date.now() - 10 * 60000 }));
+    assert.equal(code.notifier.isLeader(), true, "a stale one too (an app that hangs)");
+    fs.writeFileSync(present, JSON.stringify({ pid: process.ppid, session: "app-session", at: Date.now() }));
+    assert.equal(code.notifier.isLeader(), false, "a live one: the app notifies");
   } finally {
-    code.notifier.dispose();
-    app.notifier.dispose();
+    dispose();
+  }
+});
+
+test("the app starting while an unfocused VS Code window leads: it takes the lead once that window asks", () => {
+  const { code, file, dispose } = appAndVsCode({ app: false });
+  const fake = new FakeHost({ client: "app" });
+  fake.environment.sessionId = "late-app";
+  fake.environment.variables.XDG_CACHE_HOME = path.dirname(path.dirname(file));
+  let app: Notifier | undefined;
+  try {
+    code.fake.setFocused(true);
+    code.fake.setFocused(false);
+    // (its lead says it's focused still: taken before the app came, its note not written yet)
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, session: "code-window", at: Date.now(), client: "vscode", focused: true }));
+    app = new Notifier(fake, { sound() {} } as never, () => undefined);
+    assert.equal(app.isLeader(), false, "the lead says VS Code's window is focused");
+    assert.equal(code.notifier.isLeader(), false, "VS Code's window, unfocused, leaves it to the app and notes it");
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).focused, false);
+    assert.equal(app.isLeader(), true);
+  } finally {
+    app?.dispose();
+    dispose();
+  }
+});
+
+test("a live lead of release 2 ({pid, session}) beside the app: it keeps the lead, as before", () => {
+  const { code, app, file, dispose } = appAndVsCode();
+  try {
+    fs.writeFileSync(file, JSON.stringify({ pid: process.ppid, session: "older-window", at: Date.now() }));
+    assert.equal(app.notifier.isLeader(), false, "not known to be unfocused: the app leaves it be");
+    assert.equal(code.notifier.isLeader(), false);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).session, "older-window");
+  } finally {
+    dispose();
+  }
+});
+
+test("VS Code alone: the window focused last leads, focused or not, as before", async () => {
+  const { windows: [one, two], lead, present, notify, dispose } = appAndVsCode({ app: false, windows: ["one", "two"] });
+  try {
+    one.fake.setFocused(true);
+    one.fake.setFocused(false);
+    assert.ok(await waitFor(() => lead().focused === false), "noted a moment later");
+    assert.equal(fs.existsSync(present), false, "no app");
+    assert.deepEqual(notify("chat-a", [two, one]), [1, 0]);
+    two.fake.setFocused(true);
+    two.fake.setFocused(false);
+    assert.deepEqual(notify("chat-b", [one, two]), [0, 1]);
+  } finally {
+    dispose();
   }
 });
 
@@ -360,12 +449,67 @@ test("a window that loses the focus keeps a lead it no longer has to itself: ano
     await new Promise((r) => setTimeout(r, 600));
     const { session, focused } = JSON.parse(fs.readFileSync(one.lead, "utf8"));
     assert.deepEqual({ session, focused }, { session: "s2", focused: true }, "s1's unfocused note never writes over s2's lead");
-    // VS Code's windows alone: the one focused last leads, focused or not
     two.fake.setFocused(false);
     assert.ok(await waitFor(() => JSON.parse(fs.readFileSync(one.lead, "utf8")).focused === false));
     assert.deepEqual([one.notifier.isLeader(), two.notifier.isLeader()], [false, true]);
   } finally {
     one.notifier.dispose();
     two.notifier.dispose();
+  }
+});
+
+// The note is taken aside and read there, as release() frees a lead: a claim another window (of any process) makes
+// while it's written is a file of its own, never written over
+test("a window's unfocused note never writes over a claim made while it's written", async () => {
+  const [one] = windowsOfOneProcess("s1");
+  const nodeFs = require("node:fs") as typeof fs;
+  const read = nodeFs.readFileSync;
+  let claimed = false;
+  one.fake.setFocused(true);
+  const spy = mock.method(nodeFs, "readFileSync", ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const text = (read as (...a: unknown[]) => unknown)(file, ...rest);
+    if (!claimed && typeof file === "string" && file.startsWith(`${one.lead}.`)) {
+      claimed = true;
+      fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, session: "elsewhere", at: Date.now(), client: "vscode", focused: true }));
+    }
+    return text;
+  }) as typeof fs.readFileSync);
+  try {
+    one.fake.setFocused(false);
+    assert.ok(await waitFor(() => claimed, 2000), "(the claim came while the note was written)");
+  } finally {
+    spy.mock.restore();
+  }
+  const { session, focused } = JSON.parse(fs.readFileSync(one.lead, "utf8"));
+  assert.deepEqual({ session, focused }, { session: "elsewhere", focused: true }, "the claim stays");
+  assert.deepEqual(fs.readdirSync(path.dirname(one.lead)).filter((n) => n.startsWith("vscode-notify.json.")), [], "nothing left aside");
+  one.notifier.dispose();
+});
+
+// The app's away is the screen locked, VS Code's a window in use (the Task 4 review's ruling 3): the app writes no mark
+// of use that VS Code's windows read (vscode-active.json), and reads none of theirs
+test("the app's away is its own: VS Code unused for 45 min holds for its digest while the app runs unlocked, and back", () => {
+  const { code, app, dispose } = appAndVsCode();
+  mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.now() });
+  const codeWatch = new AwayWatch(code.fake, () => undefined);
+  const appWatch = new AwayWatch(app.fake, () => undefined);
+  const mark = path.join(code.fake.environment.variables.XDG_CACHE_HOME!, "talpy-den", "vscode-active.json");
+  try {
+    app.fake.setActive(true); // (the app in use: the screen unlocked)
+    assert.equal(fs.existsSync(mark), false, "the app marks nothing VS Code reads");
+    code.fake.setActive(true);
+    code.fake.setActive(false); // (VS Code left)
+    mock.timers.tick(45 * 60000);
+    assert.equal(codeWatch.holding(Date.now(), 30 * 60000), true, "away from VS Code 45 min: finished chats wait for its digest");
+    // the other way: the app away (locked) while VS Code is in use
+    code.fake.setActive(true);
+    app.fake.setActive(false);
+    mock.timers.tick(45 * 60000);
+    assert.equal(appWatch.holding(Date.now(), 30 * 60000), true, "locked 45 min: VS Code's use doesn't count for the app");
+  } finally {
+    codeWatch.dispose();
+    appWatch.dispose();
+    mock.timers.reset();
+    dispose();
   }
 });

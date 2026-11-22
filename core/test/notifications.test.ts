@@ -45,7 +45,7 @@ function stubGdbus(): Stub {
   return { bin, signals, calls, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } };
 }
 
-const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], urgent: true, ...o });
+const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], expireMs: 18000, ...o });
 const notifyCalls = (stub: Stub) => stub.calls().filter((args) => args[0] === "call");
 const alive = (pid: number): boolean => {
   try {
@@ -78,7 +78,7 @@ test("the default action is Open's", linuxOnly, async () => {
   const stub = stubGdbus();
   const notes = new DesktopNotifications(stub.env, () => undefined);
   try {
-    const answer = notes.show(notice({ actions: ["Reply…", "Open"], urgent: false }));
+    const answer = notes.show(notice({ actions: ["Reply…", "Open"] }));
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     assert.equal(notifyCalls(stub)[0][13], "['0', 'Reply…', '1', 'Open', 'default', '']", "Open is also the notification's own click");
     fs.appendFileSync(stub.signals, invoked(7, "default") + closed(7, 2));
@@ -89,6 +89,11 @@ test("the default action is Open's", linuxOnly, async () => {
     assert.equal(notifyCalls(stub)[1][13], "['0', 'Show Chats']");
     fs.appendFileSync(stub.signals, invoked(8, "0"));
     assert.equal(await other, 0);
+    // a question with an option named Open: the click on the notification is the Notifier's own Open, which comes last
+    const question = notes.show(notice({ actions: ["Open", "Draft", "Other…", "Open"] }));
+    assert.ok(await until(() => notifyCalls(stub).length === 3, 10000));
+    fs.appendFileSync(stub.signals, invoked(9, "default"));
+    assert.equal(await question, 3);
   } finally {
     notes.dispose();
   }
@@ -99,7 +104,7 @@ test("the body is escaped and the strings quoted for gdbus", linuxOnly, async ()
   const stub = stubGdbus();
   const notes = new DesktopNotifications(stub.env, () => undefined);
   try {
-    const answer = notes.show({ summary: "it's <b>\\x", body: "it's <b>\\x & more", actions: [], urgent: false });
+    const answer = notes.show({ summary: "it's <b>\\x", body: "it's <b>\\x & more", actions: [], expireMs: 15000 });
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     assert.deepEqual(notifyCalls(stub)[0], [
       "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
@@ -108,33 +113,70 @@ test("the body is escaped and the strings quoted for gdbus", linuxOnly, async ()
       "'it\\'s <b>\\\\x'", // (the summary is plain text)
       "'it\\'s &lt;b&gt;\\\\x &amp; more'", // (the body is markup)
       "@as []",
-      "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 1>}",
-      "int32 -1",
+      "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 1>}", // (normal, as the widget's: never over Do Not Disturb)
+      "int32 15000",
     ]);
-    fs.appendFileSync(stub.signals, closed(7, 1));
+    fs.appendFileSync(stub.signals, closed(7, 2));
     assert.equal(await answer, null);
-    const urgent = notes.show(notice());
+    // one that stays till it's answered (an error with actions: sticky): no expiry, the same urgency
+    const sticky = notes.show(notice({ expireMs: 0 }));
     assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
-    assert.equal(notifyCalls(stub)[1][14], "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 2>}");
-    fs.appendFileSync(stub.signals, closed(8, 1));
-    await urgent;
+    assert.deepEqual(notifyCalls(stub)[1].slice(14), ["{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 1>}", "int32 0"]);
+    fs.appendFileSync(stub.signals, closed(8, 2));
+    await sticky;
   } finally {
     notes.dispose();
   }
 });
 
-test("closed or expired: null", linuxOnly, async () => {
+// Expired isn't dismissed (the Task 4 review's ruling 2): it stays open, as VS Code's toast goes into its notification
+// centre, and its action still answers (the desktop's history); closed by the user or by a program: null
+test("closed: null; expired: still open, and its action still answers", linuxOnly, async () => {
   const stub = stubGdbus();
   const notes = new DesktopNotifications(stub.env, () => undefined);
+  const pending = Symbol("pending");
+  const settled = (p: Promise<unknown>) => Promise.race([p, sleep(300).then(() => pending)]);
   try {
-    const answer = notes.show(notice());
+    const expiring = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     // (another program's notification, and a signal that isn't an answer: not this one's answer)
     fs.appendFileSync(stub.signals, invoked(3, "0") + closed(3, 2) + `${SIGNALS}.ActivationToken (uint32 7, 'x')\n`);
-    await sleep(300);
     fs.appendFileSync(stub.signals, closed(7, 1));
-    assert.equal(await answer, null, "expired");
+    assert.equal(await settled(expiring), pending, "expired: still open");
+    fs.appendFileSync(stub.signals, invoked(7, "1"));
+    assert.equal(await expiring, 1, "its action, from the desktop's history");
+    for (const [id, reason] of [[8, 2], [9, 3]]) {
+      const closing = notes.show(notice());
+      assert.ok(await until(() => notifyCalls(stub).length === id - 6, 10000));
+      fs.appendFileSync(stub.signals, closed(id, reason));
+      assert.equal(await closing, null, `closed (reason ${reason})`);
+    }
   } finally {
+    notes.dispose();
+  }
+});
+
+// A notification server that sends no signal (one that sends them only to the program that called Notify): its
+// notifications would never answer; after 10 minutes with none they answer null, it's said once, and the monitor ends
+test("a server that sends nothing back: null after 10 minutes, said once, and the monitor ends", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const logs: string[] = [];
+  const notes = new DesktopNotifications(stub.env, (m) => void logs.push(m));
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const answer = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    const monitor = monitorPid(stub);
+    await sleep(100);
+    mock.timers.tick(9 * 60000);
+    assert.equal(await Promise.race([answer, sleep(200).then(() => "pending")]), "pending");
+    mock.timers.tick(60000);
+    assert.equal(await answer, null);
+    assert.equal(logs.length, 1);
+    assert.doesNotMatch(logs[0], /fix-auth|needs your input|Deny/, "never what it said");
+    assert.ok(await until(() => !alive(monitor), 5000), "nothing open: the monitor ends");
+  } finally {
+    mock.timers.reset();
     notes.dispose();
   }
 });

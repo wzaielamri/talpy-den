@@ -7,7 +7,9 @@
 // session, with the page's target as from (the same object focusedTarget and dashboardTarget give for that page); so a
 // target's onDidReceive isn't listened to. A target's onDidClose fires when its page goes: its window
 // closed, or the page loaded again (a reload: the dialogs it drew are gone with it); a reloaded page's target may be
-// given again after, and its post is silent while it has no page.
+// given again after, and its post is silent while it has no page. focusedTarget() is undefined while focused is true
+// when the window with the focus has no page (one still loading, or none of the app's own): a toast then goes to the
+// dashboard's page, not brought up, and a dialog to the dashboard brought up.
 
 import type { Event } from "../events";
 import type { ChooseOptions } from "../host";

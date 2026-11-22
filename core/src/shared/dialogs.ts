@@ -54,6 +54,17 @@ export type DialogPageMessage =
   // a title bar button pressed: its index
   | { type: "dialogButton"; id: number; index: number };
 
+// How long a toast shows before it goes, by its level, as VS Code's (NotificationsToasts.PURGE_TIMEOUT): a page's toast
+// counted from when it came while the page is visible (vscode/webview/util/dialogs.ts toastExpires), the app's desktop
+// notification as its expiry (AppHost)
+export const TOAST_MS: Readonly<Record<"info" | "warning" | "error", number>> = { info: 15000, warning: 18000, error: 20000 };
+
+// Whether a toast is sticky, as VS Code's: it never goes by itself; an error with actions, a task's progress (till it
+// ends). (A page's toast unfolded is sticky too, till it's folded again: the page's own)
+export function toastSticky(d: { kind: "message"; level: "info" | "warning" | "error"; actions: readonly string[] } | { kind: "progress" }): boolean {
+  return d.kind === "progress" || (d.level === "error" && d.actions.length > 0);
+}
+
 const PAGE_TYPES: ReadonlySet<string> = new Set<DialogPageMessage["type"]>(["dialogAnswer", "dialogValue", "dialogActive", "dialogSelection", "dialogButton"]);
 
 // Whether a page's message is one of these: its host's to answer, never the dashboard's or a chat's

@@ -78,7 +78,7 @@ export class FakeShell implements AppShell {
   answer: { choose?: (o: ChooseOptions) => string[] | undefined } = {};
   clip = "";
   view: WindowView | undefined = undefined;
-  private focusedPage: FakePage | undefined;
+  private focusedPage: FakePage | "no page" | undefined;
   private readonly focusChanged = new Emitter<void>();
   private readonly logged = new Emitter<string>();
   private readonly viewChanged = new Emitter<void>();
@@ -90,14 +90,15 @@ export class FakeShell implements AppShell {
     return this.focusedPage !== undefined;
   }
 
-  // The window of page gets the focus (none: no window of the app has it)
-  focus(page: FakePage | undefined): void {
+  // The window of page gets the focus (none: no window of the app has it; "no page": a window of the app whose page
+  // isn't there, as one still loading)
+  focus(page: FakePage | "no page" | undefined): void {
     this.focusedPage = page;
     this.focusChanged.fire(undefined);
   }
 
   focusedTarget(): DialogTarget | undefined {
-    return this.focusedPage;
+    return this.focusedPage === "no page" ? undefined : this.focusedPage;
   }
 
   // (brought up: shown, and focused)

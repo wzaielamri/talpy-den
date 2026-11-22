@@ -2,10 +2,12 @@
 // behaves as VS Code's window does, with differences only where the app has no VS Code:
 // - Dialogs (picks, input boxes, message boxes, toasts) are drawn by the app's pages (dialogs.ts), in the window you
 //   look at, else in the dashboard, brought up: a dialog asks for an answer, so it goes where you'll see it.
-// - A toast (a message that isn't modal) shows in the window you look at, as VS Code's shows in its focused window.
-//   With no window of the app focused, it's a desktop notification, its buttons the notification's actions (the app
-//   lives in the tray: a toast there is one nobody sees). With no notification server, a toast in the dashboard, not
-//   brought up: it's there when you open it. A notification closed or gone by is no answer, as a toast closed is.
+// - A toast (a message that isn't modal) shows in the window you look at, as VS Code's shows in its focused window
+//   (a window of the app focused with no page yet: in the dashboard, not brought up). With no window of the app
+//   focused, it's a desktop notification, its buttons the notification's actions (the app lives in the tray: a toast
+//   there is one nobody sees), gone after the time its toast would show (TOAST_MS; a sticky one stays). With no
+//   notification server, a toast in the dashboard, not brought up: it's there when you open it. A notification you
+//   closed is no answer, as a toast closed is; one that expired stays open (DesktopNotifications).
 // - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
 //   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
 // - The app has no folders open, no remote, no Claude Code panel to reload.
@@ -19,7 +21,7 @@ import type {
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
 import type { AppHostMessage, AppPageMessage } from "../shared/app";
-import { isDialogPageMessage, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
+import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
 import type { AppShell } from "./appShell";
 import { Dialogs, type DialogTarget } from "./dialogs";
 import { safeExternal } from "./links";
@@ -36,17 +38,21 @@ export interface AppHostOptions {
   runCommand?: (id: string) => void;
 }
 
-const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`: the chat's title is the notification's summary)
+const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
 const APP_NAME = "Talpy Den";
 
 // The settings the app's settings page shows
 const shownInApp = (spec: SettingSpec): boolean => !spec.clients || spec.clients.includes("app");
 
-// A notification's summary and body from a toast's text: the text before the first ` — ` and the rest, else the app's
-// name and all of it
-function noticeText(text: string): { summary: string; body: string } {
-  const at = text.indexOf(SEPARATOR);
-  return at < 0 ? { summary: APP_NAME, body: text } : { summary: text.slice(0, at), body: text.slice(at + SEPARATOR.length) };
+// A notification's summary and body from a toast's text: its title (MessageOptions.title, which the text starts with)
+// and the rest after ` — `; with none, the app's name and all of the text (never cut where it holds a ` — `: a chat's
+// name may)
+function noticeText(text: string, title: string | undefined): { summary: string; body: string } {
+  if (title && text.startsWith(title)) {
+    const rest = text.slice(title.length);
+    return { summary: title, body: rest.startsWith(SEPARATOR) ? rest.slice(SEPARATOR.length) : rest.trimStart() };
+  }
+  return { summary: APP_NAME, body: text };
 }
 
 // A scheme to name a refused link by in the log (never the rest of it)
@@ -183,8 +189,11 @@ export class AppHost implements HostServices, Disposable {
 
   async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {
     if (options?.modal || this.focusedPage()) return this.here.message(level, text, options, ...actions);
+    // (a window of the app has the focus, with no page to show it: the dashboard's, where it waits)
+    if (this.shell.focused) return this.quiet.message(level, text, options, ...actions);
     const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
-    const answer = await this.notifications.show({ ...noticeText(text), actions: titles, urgent: level !== "info" });
+    const expireMs = toastSticky({ kind: "message", level, actions: titles }) ? 0 : TOAST_MS[level];
+    const answer = await this.notifications.show({ ...noticeText(text, options?.title), actions: titles, expireMs });
     if (answer === "unshown") return this.quiet.message(level, text, options, ...actions);
     if (answer === null || !Number.isInteger(answer) || answer < 0 || answer >= actions.length) return undefined;
     return actions[answer];

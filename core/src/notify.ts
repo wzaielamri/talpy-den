@@ -3,10 +3,12 @@
 // window focused last (it notes itself in a small file in the cache folder:
 // its process and its session, as one core process can serve several windows).
 // The app's session shares that lead (Ruling R3-P2): the file also says which
-// kind of window leads and whether it is focused now, and the app takes the
-// lead from a VS Code window that isn't, whose toast nobody would see (the
-// app's notification goes to the desktop when none of its windows has the
-// focus: AppHost.message).
+// kind of window leads and whether it is focused now, and the app notes that
+// it's there (app-notify.json, kept fresh). While it is, a VS Code window
+// nobody looks at leaves the notifications to it, and the app takes the lead
+// from such a window: a toast there is one nobody sees, and the app's
+// notification goes to the desktop when none of its windows has the focus
+// (AppHost.message).
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
@@ -71,10 +73,15 @@ const sessionsHere = new Map<string, number>();
 // file of release 1 names the process alone ({pid}); one of release 2 has no client or focused (a VS Code window's)
 interface Lead { pid?: unknown; session?: unknown; client?: unknown; focused?: unknown; at?: unknown }
 
-// A window that lost the focus notes it this long after (unless it has it again by then): the window the focus went
-// to has claimed the lead by then, and the note, which only a lead that's still this window's gets, never writes
-// over that claim (the windows of other processes hear the focus change at the same moment)
+// A window that lost the focus notes it this long after (unless it has it again by then), when the app isn't there:
+// what it notes matters to the app only (one that starts later), and a focus that moves on at once writes nothing.
+// With the app there it notes it at once, so the app takes the lead with no gap between the two
 const UNFOCUSED_NOTE_MS = 200;
+
+// The app's session says it's there (app-notify.json: {pid, session, at}), written anew this often while it runs; a
+// note older than PRESENT_MS (an app that hangs), or of a process that's gone, isn't the app
+const PRESENT_EVERY_MS = 15000;
+const PRESENT_MS = 60000;
 
 export class Notifier implements Disposable {
   private leaderFile: string;
@@ -83,6 +90,8 @@ export class Notifier implements Disposable {
   private readonly session: string; // (this window's)
   private disposed = false;
   private unfocusedNote?: NodeJS.Timeout;
+  private readonly presentFile: string;
+  private present?: NodeJS.Timeout; // (the app's: its note that it's there, kept fresh)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
 
   constructor(
@@ -94,16 +103,27 @@ export class Notifier implements Disposable {
     this.session = host.environment.sessionId;
     sessionsHere.set(this.session, (sessionsHere.get(this.session) ?? 0) + 1);
     this.leaderFile = path.join(cacheDir(host.environment.variables), "vscode-notify.json");
+    this.presentFile = path.join(cacheDir(host.environment.variables), "app-notify.json");
+    if (this.isApp) {
+      this.notePresent();
+      this.present = setInterval(() => this.notePresent(), PRESENT_EVERY_MS);
+      this.present.unref?.();
+    }
     if (host.focus.focused) this.claim();
     this.subscription = host.focus.onDidChange((focused) => {
       clearTimeout(this.unfocusedNote);
       this.unfocusedNote = undefined;
       if (focused) this.claim();
+      else if (this.appPresent()) this.noteUnfocused();
       else {
         this.unfocusedNote = setTimeout(() => this.noteUnfocused(), UNFOCUSED_NOTE_MS);
         this.unfocusedNote.unref?.();
       }
     });
+  }
+
+  private get isApp(): boolean {
+    return this.host.environment.client === "app";
   }
 
   // Its window closed (or its core went): once no window of its session is left in this process, a lead the file
@@ -112,8 +132,10 @@ export class Notifier implements Disposable {
   dispose(): void {
     this.subscription.dispose();
     clearTimeout(this.unfocusedNote);
+    clearInterval(this.present);
     if (this.disposed) return;
     this.disposed = true;
+    if (this.isApp) this.noteGone();
     const left = (sessionsHere.get(this.session) ?? 1) - 1;
     if (left > 0) sessionsHere.set(this.session, left);
     else {
@@ -145,11 +167,11 @@ export class Notifier implements Disposable {
     }
   }
 
-  // Whether the lead file names this window (no file, or one that can't be read: not)
-  private mine(): boolean {
+  // Whether the lead file names this window (no file, or one that can't be read: not); focused: and says it's focused
+  private mine(focused = false): boolean {
     try {
-      const { pid, session } = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
-      return pid === process.pid && session === this.session;
+      const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      return lead.pid === process.pid && lead.session === this.session && (!focused || lead.focused !== false);
     } catch {
       return false;
     }
@@ -182,6 +204,13 @@ export class Notifier implements Disposable {
   // also takes the lead from a VS Code window that isn't focused (Ruling R3-P2)
   isLeader(): boolean {
     if (this.disposed) return false;
+    // (a VS Code window nobody looks at, with the app there: the app notifies, on the desktop, and takes the lead
+    // from it; this one never claims it meanwhile. A lead of its own that still says it's focused, as one taken before
+    // the app came: noted now, so the app takes it)
+    if (!this.isApp && !this.host.focus.focused && this.appPresent()) {
+      this.noteUnfocused();
+      return false;
+    }
     try {
       const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
       const { pid, session } = lead;
@@ -203,32 +232,82 @@ export class Notifier implements Disposable {
     return this.host.environment.client === "app" && lead.client !== "app" && lead.focused === false;
   }
 
-  // This window lost the focus a moment ago and still doesn't have it: a lead that's still its own says so (the lead
-  // stays its own). Read just before it's renamed over, so a claim another window made meanwhile is never written over
+  // This window lost the focus and still doesn't have it: a lead that's still its own says so (the lead stays its own).
+  // As release() frees a lead: read first (another's is left alone), then taken aside and read there; still this
+  // window's, the note is linked in its place, which a lead another window claimed meanwhile (a new file) refuses, so
+  // that claim stays; another's by then, put back unless a newer one came
   private noteUnfocused(): void {
     this.unfocusedNote = undefined;
-    if (this.disposed || this.host.focus.focused) return;
-    let before: string;
-    let lead: Lead;
+    if (this.disposed || this.host.focus.focused || !this.mine(true)) return;
+    const aside = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {
-      before = fs.readFileSync(this.leaderFile, "utf8");
-      lead = JSON.parse(before);
+      fs.renameSync(this.leaderFile, aside);
     } catch {
-      return; // (none: nobody leads, and the next check takes it)
+      return; // (gone meanwhile)
     }
-    if (!lead || typeof lead !== "object" || lead.pid !== process.pid || lead.session !== this.session || lead.focused === false) return;
-    const written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
+    let written: string | undefined;
     try {
-      fs.writeFileSync(written, JSON.stringify({ ...lead, client: this.host.environment.client, focused: false }), { mode: 0o600 });
-      if (fs.readFileSync(this.leaderFile, "utf8") === before) fs.renameSync(written, this.leaderFile);
+      const lead: Lead = JSON.parse(fs.readFileSync(aside, "utf8"));
+      let back = aside;
+      if (lead && typeof lead === "object" && lead.pid === process.pid && lead.session === this.session && lead.focused !== false) {
+        written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
+        fs.writeFileSync(written, JSON.stringify({ ...lead, client: this.host.environment.client, focused: false }), { mode: 0o600 });
+        back = written;
+      }
+      fs.linkSync(back, this.leaderFile);
     } catch {
-      // (gone meanwhile, or it can't be written: it stays as it was)
+      // (a newer lead is there: it stays; or the note couldn't be written: the lead as it was, unless one came)
+      try {
+        if (!fs.existsSync(this.leaderFile)) fs.linkSync(aside, this.leaderFile);
+      } catch {
+        // (a newer one came just now)
+      }
     } finally {
+      for (const file of [aside, written]) {
+        try {
+          if (file) fs.rmSync(file, { force: true });
+        } catch {
+          // (nothing more to do)
+        }
+      }
+    }
+  }
+
+  // The app's session notes it's there (written aside and renamed over, as the lead)
+  private notePresent(): void {
+    if (this.disposed) return;
+    const written = `${this.presentFile}.${process.pid}.${randomUUID()}`;
+    try {
+      fs.mkdirSync(path.dirname(this.presentFile), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(written, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
+      fs.renameSync(written, this.presentFile);
+    } catch {
       try {
         fs.rmSync(written, { force: true });
       } catch {
         // (nothing more to do)
       }
+    }
+  }
+
+  // The app's session closed: its note goes, if it's still its own
+  private noteGone(): void {
+    try {
+      const { pid, session } = JSON.parse(fs.readFileSync(this.presentFile, "utf8"));
+      if (pid === process.pid && session === this.session) fs.rmSync(this.presentFile, { force: true });
+    } catch {
+      // (none, or not its own)
+    }
+  }
+
+  // Whether the app's session is there: its note fresh, its process alive (in this one: its session still open)
+  private appPresent(): boolean {
+    try {
+      const { pid, session, at } = JSON.parse(fs.readFileSync(this.presentFile, "utf8"));
+      if (typeof pid !== "number" || typeof at !== "number" || Math.abs(Date.now() - at) > PRESENT_MS) return false;
+      return pid === process.pid ? sessionsHere.has(session) : pidAlive(pid);
+    } catch {
+      return false;
     }
   }
 
@@ -238,7 +317,9 @@ export class Notifier implements Disposable {
     if (!notices.length || !this.isLeader()) return;
     for (const n of notices) {
       const text = noLinks(`${n.title} — ${n.body}`);
-      const show = this.shower(n.kind === "done" || n.kind === "reset" ? "info" : "warning");
+      const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
+      // (the chat's title, given apart too: the app's desktop notification shows it as its title)
+      const show = this.shower(level, noLinks(n.title));
       const chat = chatRef(n.session, n.host);
       const p = n.kind === "waiting" ? n.session.permission : null;
       const asks = !!p && (p.answer === "hook" || p.answer === "keys") && !!this.panes;
@@ -251,7 +332,7 @@ export class Notifier implements Disposable {
       // a plan: approve it (accepting edits or not), or plan on with a note
       if (asks && p!.plan) {
         const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${p!.plan.title}` : ""}`;
-        void show(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
+        void this.shower(level)(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
           const panes = this.panes;
           if (!panes) return;
           if (choice === "Approve, accept edits") this.told(chat, await panes.answer(chat, "approve-edits", shown));
@@ -374,9 +455,10 @@ export class Notifier implements Disposable {
     return answers;
   }
 
-  // The host's message at a level, as a function of the text and its buttons
-  private shower(level: "info" | "warning"): Shower {
-    return (text, ...actions) => this.host.message(level, text, undefined, ...actions);
+  // The host's message at a level, as a function of the text and its buttons; title: what the text starts with that
+  // names the chat (MessageOptions.title)
+  private shower(level: "info" | "warning", title?: string): Shower {
+    return (text, ...actions) => this.host.message(level, text, title === undefined ? undefined : { title }, ...actions);
   }
 
   // A notification's Open: the chat's tab when clicks open it (as a row's
