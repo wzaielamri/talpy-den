@@ -67,6 +67,11 @@ These would change what gets built.
 - **Why:** installing `xorg-x11-server-Xvfb` lets the smoke tests run on a private X server here (`sudo dnf install xorg-x11-server-Xvfb`), as CI runs them (`--ozone-platform=x11`), so a local run tests what CI tests. The tests start their own Xvfb (`-displayfd`, no TCP port) whenever one is installed.
 - **The other way:** keep headless Ozone locally; CI keeps Xvfb.
 
+**Q10. Which VS Code colours should the app copy? (Task 11)**
+- **Default:** VS Code's own default themes, Dark Modern and Light Modern, following the desktop's dark or light setting. Their values are read from VS Code 1.147's theme files.
+- **Why:** your VS Code uses Dark+ (`workbench.colorTheme`), so the app's dark colours differ a little from what you see in VS Code: the background, the side bar and some borders.
+- **The other way:** the app copies Dark+ (and Light+) instead, or follows whichever built-in VS Code theme your VS Code uses.
+
 ## Design gaps I settled myself (my calls)
 
 1. **Core code, and a thin shell.**
