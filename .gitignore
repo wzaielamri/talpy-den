@@ -36,3 +36,9 @@ gnome/build/
 core/node_modules
 core/out
 core/dist
+
+# The app (app/): installed packages and build output
+app/node_modules
+app/dist
+app/out
+app/release

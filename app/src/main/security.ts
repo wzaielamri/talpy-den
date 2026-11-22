@@ -1,0 +1,81 @@
+// The app's lockdown (the plan's privacy rules): its pages are VS Code's, from its own talpy: protocol, and nothing on
+// them reaches the network, Node or the system but through the preload's messages, which the main process checks.
+// - Every response of the protocol carries CSP (pages.ts servePages): scripts, styles, pictures and fonts only from
+//   talpy: (inline styles too: the pets move by element styles, as in VS Code's webview; pictures also as data:), and
+//   nothing else at all: no connection (connect-src 'none'), no frame, worker, object or form.
+// - Every window has context isolation, the sandbox and web security on, Node off (in its workers and frames too), no
+//   <webview>, no spellchecker, nothing navigated to by a drop, and devtools only out of the package (webPreferences).
+// - Every web contents refuses to navigate, be redirected, attach a <webview> or open a window; a link a page opens
+//   in a new window goes to the browser when it's one safeExternal passes (http:, https:), else nowhere
+//   (hardenContents).
+// - The session denies every permission a page asks for or checks (camera, microphone, notifications, the clipboard,
+//   the screen, devices…), has no spellchecker (so its dictionaries are never fetched), and cancels every request
+//   whose scheme isn't talpy:, data: or devtools: (a page's, or the main process's own), counting them
+//   (hardenSession).
+
+import { app, type Session, type WebContents, type WebPreferences } from "electron";
+import { safeExternal } from "../../../core/src/app/links";
+
+export const CSP = "default-src 'none'; script-src talpy:; style-src talpy: 'unsafe-inline'; img-src talpy: data:; font-src talpy:; "
+  + "connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
+
+// The schemes a request may have; any other is cancelled
+const ALLOWED = new Set(["talpy:", "data:", "devtools:"]);
+
+// A request's scheme, lower case with its colon ("" when it has none)
+function schemeOf(url: string): string {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url);
+  return scheme ? `${scheme[1].toLowerCase()}:` : "";
+}
+
+export function webPreferences(preload: string, offscreen: boolean): WebPreferences {
+  return {
+    preload,
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+    nodeIntegrationInWorker: false,
+    nodeIntegrationInSubFrames: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    webviewTag: false,
+    spellcheck: false,
+    navigateOnDragDrop: false,
+    safeDialogs: true,
+    devTools: !app.isPackaged,
+    offscreen,
+  };
+}
+
+// The requests a session cancelled, by session
+const cancelled = new WeakMap<Session, number>();
+
+export function cancelledRequests(session: Session): number {
+  return cancelled.get(session) ?? 0;
+}
+
+export function hardenSession(session: Session): void {
+  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.setPermissionCheckHandler(() => false);
+  session.setDevicePermissionHandler(() => false);
+  session.setSpellCheckerEnabled(false);
+  session.webRequest.onBeforeRequest((details, callback) => {
+    const allowed = ALLOWED.has(schemeOf(details.url));
+    if (!allowed) cancelled.set(session, cancelledRequests(session) + 1);
+    callback({ cancel: !allowed });
+  });
+}
+
+// openExternal: what a page opens in a new window, when safeExternal passes it (the browser's)
+export function hardenContents(contents: WebContents, openExternal: (url: string) => void): void {
+  const refuse = (event: { preventDefault(): void }) => event.preventDefault();
+  contents.on("will-navigate", refuse);
+  contents.on("will-frame-navigate", refuse);
+  contents.on("will-redirect", refuse);
+  contents.on("will-attach-webview", refuse);
+  contents.setWindowOpenHandler(({ url }) => {
+    const safe = safeExternal(url);
+    if (safe !== null) openExternal(safe);
+    return { action: "deny" };
+  });
+}

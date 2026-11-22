@@ -62,6 +62,11 @@ These would change what gets built.
 - **Why:** VS Code and the app share one lead file. Without this, if VS Code was focused last and you then look elsewhere, the next waiting chat notifies as VS Code's in-window toast, which nobody sees, and not on the desktop. That is the daily case when both run (Q6 makes VS Code connect when the builds match; in-process it also shares the file). Q2 covers only the old widget.
 - **The other way:** the lead stays with the window focused last, whatever kind it is, and a waiting chat can be missed until you return to VS Code.
 
+**Q9. Will you install `xorg-x11-server-Xvfb` on the laptop? (Task 7)**
+- **Default:** not needed. Without it, the app's smoke tests run on Chromium's headless Ozone platform (`--ozone-platform=headless`, which Electron 45.4.1 has), never on your display.
+- **Why:** installing `xorg-x11-server-Xvfb` lets the smoke tests run on a private X server here (`sudo dnf install xorg-x11-server-Xvfb`), as CI runs them (`--ozone-platform=x11`), so a local run tests what CI tests. The tests start their own Xvfb (`-displayfd`, no TCP port) whenever one is installed.
+- **The other way:** keep headless Ozone locally; CI keeps Xvfb.
+
 ## Design gaps I settled myself (my calls)
 
 1. **Core code, and a thin shell.**
@@ -119,7 +124,7 @@ These would change what gets built.
     - Send Feedback to Claude and the plan comments: the spec keeps plan comments VS Code's.
     A test lists them with why.
 19. **Chats you click open in Talpy Chat windows the window manager places.** Plasma's placement through a KWin script is 3b.
-20. **Tests run Electron with offscreen windows on X11** (`--ozone-platform=x11`, `WAYLAND_DISPLAY` unset), on a private Xvfb (`xvfb-run -a` in CI), never on the owner's X server. A temp `XDG_RUNTIME_DIR` has no Wayland socket, and the owner's session bus is pointed nowhere.
+20. **Tests run Electron with offscreen windows on X11** (`--ozone-platform=x11`, `WAYLAND_DISPLAY` unset), on a private Xvfb the tests start (`-displayfd`, no TCP; `xvfb-run -a` in CI), never on the owner's X server. With no Xvfb installed (this laptop: Q9), on Chromium's headless Ozone platform instead (`--ozone-platform=headless`). The app gets an environment built from nothing: no `DISPLAY` but the private Xvfb's, no `WAYLAND_DISPLAY` or `XAUTHORITY`, a temp `XDG_RUNTIME_DIR` with no Wayland socket, and the owner's session bus pointed nowhere.
 
 ## Where the spec and the code disagree
 
