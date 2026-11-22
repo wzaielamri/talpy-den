@@ -25,8 +25,8 @@ const TIP_COMMAND = /^\/[a-z][a-z-]{0,30}( [a-z0-9-]{1,30})?$/; // what a Recap 
 const REFUSED = "that isn't something Talpy Den can change";
 // Where the big Talpy's best run (Talpy's Run, metres) is kept: the host's state, every window's (VS Code: the
 // extension's globalState, under the keys it always had)
-const RUN_BEST_KEY = "talpyDen.runBest";
-const DIG_BEST_KEY = "talpyDen.digBest";
+export const RUN_BEST_KEY = "talpyDen.runBest";
+export const DIG_BEST_KEY = "talpyDen.digBest";
 // a scored game's best, by its name (the Run's key as it always was)
 const BEST_KEYS: Record<ScoredGame, string> = { run: RUN_BEST_KEY, dig: DIG_BEST_KEY };
 // (the page's link to Claude's usage page)

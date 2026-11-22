@@ -1,0 +1,66 @@
+// Each key of the Plasma widget's main.xml, and where the app keeps it: a setting of the settings file (renamed or
+// converted where VS Code's differs), a value of the app's state, a 3b feature's, or not the app's. The import
+// (a later task) reads the widget's values through this; a test checks it covers every key of main.xml.
+
+export type PlasmaKey =
+  | { setting: string; convert?: "percentToScale" | "commas" | "paneFont" | "openChatsIn" }   // into the settings file
+  | { state: string }                     // into the app's state, under VS Code's key
+  | { later: "3b"; why: string }          // a 3b feature's
+  | { not: string };                      // not the app's, and why
+
+export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
+  pollInterval: { setting: "pollInterval" },
+  idlePollInterval: { setting: "idlePollInterval" },
+  extraConfigDirs: { setting: "extraConfigDirs", convert: "commas" },
+  notifyWaiting: { setting: "notifyWaiting" },
+  notifyDone: { setting: "notifyDone" },
+  notifyDoneMinSeconds: { setting: "notifyDoneMinSeconds" },
+  notifySound: { setting: "notifySound" },
+  soundVolume: { setting: "soundVolume" },
+  soundWaiting: { setting: "soundWaiting" },
+  soundDone: { setting: "soundDone" },
+  soundFailed: { setting: "soundFailed" },
+  recentChats: { setting: "recentChats" },
+  sshHosts: { setting: "sshHosts", convert: "commas" },
+  remotePollSeconds: { setting: "remotePollSeconds" },
+  showContainers: { setting: "showContainers" },
+  containerDays: { setting: "containerDays" },
+  markdownApp: { setting: "markdownApp" },
+  sshUsage: { setting: "sshUsage" },
+  keepDoneHours: { setting: "keepDoneHours" },
+  showUsageInPanel: { setting: "showUsageInStatusBar" },
+  iconBlink: { not: "the panel icon's, release 4" },
+  mondayRecap: { setting: "mondayRecap" },
+  dictateLanguage: { setting: "dictateLanguage" },
+  focusView: { not: "the page's own saved state, as in VS Code" },
+  showPet: { setting: "showPet" },
+  playful: { setting: "playfulTalpy" },
+  chatPets: { setting: "chatPets" },
+  showTokens: { setting: "showTokens" },
+  awayDigest: { setting: "awayDigest" },
+  awayMinutes: { setting: "awayMinutes" },
+  phoneWhileAway: { later: "3b", why: "the phone's notifications are a 3b feature" },
+  phoneFinished: { later: "3b", why: "the phone's notifications are a 3b feature" },
+  phoneDevice: { later: "3b", why: "the phone's notifications are a 3b feature" },
+  shortcutGoesToChat: { later: "3b", why: "the global shortcut is a 3b feature" },
+  shortcutTalpyChat: { later: "3b", why: "the global shortcut is a 3b feature" },
+  clickOpensPane: { setting: "clickOpensPane" },
+  diffSideBySide: { setting: "diffSideBySide" },
+  paneTextPercent: { setting: "chatTextScale", convert: "percentToScale" },
+  paneFont: { setting: "chatFont", convert: "paneFont" },
+  suggestReplies: { setting: "suggestReplies" },
+  sideQuestionModel: { state: "talpyDen.sideQuestions.pick" },
+  sideQuestionsOpen: { state: "talpyDen.sideQuestions.open" },
+  paneTerminalFont: { later: "3b", why: "the terminal font's own setting is a 3b feature" },
+  openChatsIn: { setting: "reopenIn", convert: "openChatsIn" },
+  newChatInVscode: { not: "folded into openChatsIn by the widget" },
+  newChatModel: { setting: "newChatModel" },
+  newChatEffort: { setting: "newChatEffort" },
+  recapRules: { setting: "recapRules" },
+  recapCurrency: { setting: "recapCurrency" },
+  newChatMode: { setting: "newChatMode" },
+  usageCap: { setting: "usageCap" },
+  usageRefreshMinutes: { setting: "usageRefreshMinutes" },
+  runBest: { state: "talpyDen.runBest" },
+  digBest: { state: "talpyDen.digBest" },
+};

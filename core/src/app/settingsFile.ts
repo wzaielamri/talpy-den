@@ -1,0 +1,151 @@
+// The app's settings ($XDG_CONFIG_HOME/talpy-den/settings.json): HostSettings over one JSON file, the schema's keys
+// as VS Code names them. A value that isn't one its setting takes reads as the default; a file that isn't JSON is
+// left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the folder.
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { Emitter, type Disposable, type Event } from "../events";
+import type { HostSettings, SettingScope } from "../host";
+import { defaultFor, problemWith, SETTINGS, type SettingClient, specOf } from "./schema";
+import { writeFileWhole } from "./stateFile";
+
+export function settingsPath(env: Readonly<NodeJS.ProcessEnv>): string {
+  const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(os.homedir(), ".config");
+  return path.join(base, "talpy-den", "settings.json");
+}
+
+const DEBOUNCE_MS = 100;
+
+export class SettingsFile implements HostSettings, Disposable {
+  private values: Record<string, unknown> = {};
+  private problem: string | null = null;
+  private seen = "";   // (the file's stat as last read)
+  private readonly changed = new Emitter<string[]>();
+  private watcher: fs.FSWatcher | undefined;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(private readonly file: string, private readonly client: SettingClient, private readonly log: (m: string) => void) {
+    this.load();
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      this.watcher = fs.watch(path.dirname(file), () => {
+        if (this.timer) clearTimeout(this.timer);
+        this.timer = setTimeout(() => { this.timer = undefined; this.refresh(); }, DEBOUNCE_MS);
+        this.timer.unref();
+      });
+      this.watcher.on("error", (e) => log(`settings: watching ${path.dirname(file)} failed: ${e.message}`));
+      this.watcher.unref();
+    } catch (error) {
+      log(`settings: can't watch ${path.dirname(file)}: ${(error as Error).message}`);
+    }
+  }
+
+  get broken(): string | null {
+    this.refresh();
+    return this.problem;
+  }
+
+  readonly onDidChange: Event<string[]> = (listener) => this.changed.event(listener);
+
+  get<T>(key: string, fallback: T): T {
+    this.refresh();
+    const v = this.effective(key);
+    return (v === undefined ? fallback : v) as T;
+  }
+
+  async update(key: string, value: unknown, _scope?: SettingScope): Promise<void> {
+    this.refresh();
+    if (this.problem !== null) throw new Error(this.problem);
+    const next = { ...this.values };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    const ordered: Record<string, unknown> = {};
+    for (const spec of SETTINGS) if (spec.key in next) ordered[spec.key] = next[spec.key];
+    for (const k of Object.keys(next)) if (!(k in ordered)) ordered[k] = next[k];
+    writeFileWhole(this.file, JSON.stringify(ordered, null, 2) + "\n");
+    const before = this.snapshot();
+    this.values = ordered;
+    this.seen = this.stat();
+    this.announce(before);
+  }
+
+  inspect(key: string): { global?: unknown } | undefined {
+    this.refresh();
+    return Object.prototype.hasOwnProperty.call(this.values, key) && this.problem === null ? { global: this.values[key] } : undefined;
+  }
+
+  other<T>(_section: string, _key: string, fallback: T): T { return fallback; }
+  async updateOther(_section: string, _key: string, _value: unknown): Promise<void> { /* (another program's setting: none here) */ }
+  watchOther(_keys: readonly string[]): Event<string[]> { return () => ({ dispose() { /* (never fires) */ } }); }
+
+  dispose(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.watcher?.close();
+    this.watcher = undefined;
+  }
+
+  // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set
+  private effective(key: string): unknown {
+    const set = this.problem === null && Object.prototype.hasOwnProperty.call(this.values, key) ? this.values[key] : undefined;
+    const spec = specOf(key);
+    if (!spec) return set;
+    return set !== undefined && problemWith(spec, set) === null ? set : defaultFor(spec, this.client);
+  }
+
+  private snapshot(): Map<string, string> {
+    const keys = new Set<string>([...SETTINGS.map((s) => s.key), ...Object.keys(this.values)]);
+    return new Map([...keys].map((k) => [k, JSON.stringify(this.effective(k)) ?? "undefined"] as const));
+  }
+
+  private announce(before: Map<string, string>): void {
+    const after = this.snapshot();
+    const keys = [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k));
+    if (keys.length) this.changed.fire(keys);
+  }
+
+  private stat(): string {
+    try {
+      const s = fs.statSync(this.file);
+      return `${s.ino}:${s.size}:${s.mtimeMs}`;
+    } catch {
+      return "";
+    }
+  }
+
+  // Reads the file again when it changed since the last read, telling who listens which keys that changed
+  private refresh(): void {
+    if (this.stat() === this.seen) return;
+    const before = this.snapshot();
+    this.load();
+    this.announce(before);
+  }
+
+  private load(): void {
+    this.seen = this.stat();
+    this.values = {};
+    const was = this.problem;
+    this.problem = null;
+    let text: string;
+    try {
+      text = fs.readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.problem = `${this.file} can't be read: ${(error as Error).message}`;
+      this.report(was);
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.values = parsed as Record<string, unknown>;
+      else this.problem = `${this.file} isn't a JSON object`;
+    } catch (error) {
+      this.problem = `${this.file} isn't JSON: ${(error as Error).message}`;
+    }
+    this.report(was);
+  }
+
+  private report(was: string | null): void {
+    if (this.problem !== null && this.problem !== was) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
+  }
+}

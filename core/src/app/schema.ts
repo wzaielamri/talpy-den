@@ -1,0 +1,109 @@
+// One schema for every setting Talpy Den has: what each is, its default, bounds and words, so the settings page, the
+// settings file's reading and the tests agree. The first 47 are VS Code's (vscode/package.json's order, which a test
+// checks), then the app's own. The page's text is plain; the VS Code editor shows the same from package.json.
+
+import type { ClientKind } from "../protocol/hello";
+
+export type SettingType = "boolean" | "integer" | "number" | "string" | "array";
+export type SettingClient = ClientKind;   // "vscode" | "app"
+
+export interface SettingSpec {
+  key: string;                // as settings.get takes it: "reopenIn"
+  section: string;            // VS Code's configuration title (General, Chats, Notifications, Usage & limits, Talpy, Recap, Hosts, Advanced); the app's own: App
+  type: SettingType;
+  default: unknown;           // VS Code's default; appDefault where the app's differs
+  appDefault?: unknown;
+  title: string;              // the page's label, sentence case
+  description: string;        // plain text
+  enum?: readonly string[];
+  enumLabels?: readonly string[];   // the page's words for each value
+  minimum?: number;
+  maximum?: number;
+  clients?: readonly SettingClient[];   // where it shows; none: both
+}
+
+export const SETTINGS: readonly SettingSpec[] = [
+  { key: "recentChats", section: "General", type: "integer", default: 5, title: "Recent chats", description: "How many recent chats each account lists at a time: Show N more under them lists the next ones (0: none). ★ Starred chats and plans, and an opened project's chats, plans and memories, show as many at a time (5 with 0).", minimum: 0, maximum: 20 },
+  { key: "keepDoneHours", section: "General", type: "integer", default: 24, title: "Keep done hours", description: "Keep finished background chats listed for this many hours (0 = drop them right away).", minimum: 0, maximum: 168 },
+  { key: "showTokens", section: "General", type: "boolean", default: true, title: "Show tokens", description: "Show today's and this week's token totals per account." },
+  { key: "showUsageInStatusBar", section: "General", type: "boolean", default: true, title: "Show usage in status bar", description: "Show the 5-hour plan usage next to the status bar item." },
+  { key: "openIn", section: "Chats", type: "string", default: "vscode", title: "Open in", description: "Where chats open when you click them.", enum: ["vscode", "system"], enumLabels: ["VS Code's terminal", "The desktop's terminal"], clients: ["vscode"] },
+  { key: "reopenIn", section: "Chats", type: "string", default: "terminal", title: "Reopen in", description: "Where chats open: the Talpy Chat | Terminal | Claude Code panel switch above Recent chats. It holds for chats that aren't running (from their row, their tab's Open its window and Find a Chat) and, with Talpy Chat, for a background chat no terminal shows (its pet, its row, its notifications). New Chat… lists In a Talpy Chat tab first. Without a claude command they reopen in Claude Code.", enum: ["talpyChat", "terminal", "claudeCode"], enumLabels: ["Talpy Chat", "Terminal", "Claude Code panel"] },
+  { key: "clickOpensPane", section: "Chats", type: "boolean", default: true, title: "Click opens pane", description: "A click on a chat opens it in Talpy Chat (its view in the side bar, or an editor tab: \"Chat place\"): its conversation as it goes, a box to reply, what it asks for (Allow / Deny), and what it changed (Undo, Commit, Mark reviewed). Off: a click opens the chat itself, as \"Open in\" says (the tab is then a button beside it)." },
+  { key: "chatPlace", section: "Chats", type: "string", default: "sideBar", title: "Chat place", description: "Where Talpy Chat shows a chat: in its view in the secondary side bar, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor tab of its own for each chat. You can drag that view to another place, as any view.", enum: ["sideBar", "tab"], enumLabels: ["Side bar", "Editor tab"], clients: ["vscode"] },
+  { key: "newChatModel", section: "Chats", type: "string", default: "opus", title: "New chat model", description: "The model new chats in a terminal or in the background start with (claude --model; New Chat… changes it). Not for a Claude Code panel: that has its own model setting.", enum: ["opus", "sonnet", "fable", "haiku", ""], enumLabels: ["Opus", "Sonnet", "Fable", "Haiku", "Claude's default"] },
+  { key: "newChatEffort", section: "Chats", type: "string", default: "xhigh", title: "New chat effort", description: "The reasoning effort new chats in a terminal or in the background start with (claude --effort; New Chat… changes it).", enum: ["low", "medium", "high", "xhigh", "max", ""], enumLabels: ["Low", "Medium", "High", "Extra high", "Max", "Claude's default"] },
+  { key: "newChatMode", section: "Chats", type: "string", default: "", title: "New chat mode", description: "The permission mode new chats in a terminal or in the background start in (claude --permission-mode; New Chat… changes it, Shift+Tab in the chat too). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.", enum: ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions", ""], enumLabels: ["Manual", "Accept edits", "Plan mode", "Auto mode", "Don't ask", "Bypass permissions", "Claude's default"] },
+  { key: "diffSideBySide", section: "Chats", type: "boolean", default: true, title: "Diff side by side", description: "Show a change in Talpy Chat side by side (before | after) where its tab is wide enough, else removed and added lines one after the other. The switch in a change's corner sets it too." },
+  { key: "chatTextScale", section: "Chats", type: "number", default: 1.15, title: "Chat text scale", description: "Text size in Talpy Chat, times VS Code's font size. Its A− / A+ buttons and Ctrl+wheel change it.", minimum: 0.8, maximum: 2 },
+  { key: "chatFont", section: "Chats", type: "string", default: "terminal", title: "Chat font", description: "The font of Talpy Chat: the conversation and your reply.", enum: ["terminal", "editor", "ui"], enumLabels: ["Terminal font", "Editor font", "Interface font"] },
+  { key: "suggestReplies", section: "Chats", type: "boolean", default: true, title: "Suggest replies", description: "Suggest replies in Talpy Chat: once Claude's turn is over, small chips above the box answer the question it ended with (its options, Yes or No…) or offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in grey (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from your own chats on the chat's account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; Talpy Den: Suggest Hidden Replies Again brings them back." },
+  { key: "dictateLanguage", section: "Chats", type: "string", default: "auto", title: "Dictate language", description: "The language you dictate replies in, as a code (en, de, fr…), or auto to let whisper tell. Dictating (the microphone in Talpy Chat) runs on this computer: the first click offers to set it up (faster-whisper, no sudo), and Talpy Den: Dictation Models… downloads, deletes or picks the speech model. What you say never leaves the computer." },
+  { key: "oldChats", section: "Chats", type: "string", default: "claude", title: "Old chats", description: "Who deletes old chats and plans. Choosing Talpy Den first says what its first run deletes and asks. One choice for Talpy Den here and on Plasma or GNOME; Talpy Den: Old Chats shows its last runs and what its next one would delete.", enum: ["claude", "talpyDen"], enumLabels: ["Claude Code's own cleanup", "Talpy Den, keeping what you starred"] },
+  { key: "oldChatsDays", section: "Chats", type: "integer", default: 30, title: "Old chats days", description: "With Old Chats set to Talpy Den: the days a chat you haven't used stays. Fewer days are asked first, with what the next run deletes.", minimum: 1, maximum: 3649 },
+  { key: "notifyWaiting", section: "Notifications", type: "boolean", default: true, title: "Notify waiting", description: "Notify when a chat needs your input. (If Talpy Den runs on Plasma or GNOME too, turn this off in one of them.)" },
+  { key: "notifyDone", section: "Notifications", type: "boolean", default: true, title: "Notify done", description: "Notify when a chat finishes a turn that took at least \"Notify done min seconds\" seconds." },
+  { key: "notifyDoneMinSeconds", section: "Notifications", type: "integer", default: 30, title: "Notify done min seconds", description: "Shortest turn, in seconds, that gets a \"finished\" notification.", minimum: 0, maximum: 3600 },
+  { key: "notifySound", section: "Notifications", type: "boolean", default: true, title: "Notify sound", description: "Play a sound with notifications (Linux: PipeWire, PulseAudio or ALSA; nothing plays while Do Not Disturb is on)." },
+  { key: "soundVolume", section: "Notifications", type: "integer", default: 70, title: "Sound volume", description: "Notification sound volume, in percent.", minimum: 0, maximum: 100 },
+  { key: "soundWaiting", section: "Notifications", type: "string", default: "message-new-instant", title: "Sound waiting", description: "Sound when a chat needs you: sound-theme names (comma-separated, the first one found plays) or a sound file." },
+  { key: "soundDone", section: "Notifications", type: "string", default: "outcome-success,complete", title: "Sound done", description: "Sound when a chat finishes." },
+  { key: "soundFailed", section: "Notifications", type: "string", default: "dialog-error", title: "Sound failed", description: "Sound when a chat fails, or a usage limit or an expired login stops it." },
+  { key: "awayDigest", section: "Notifications", type: "boolean", default: true, title: "Away digest", description: "When you come back to VS Code after \"Away minutes\" minutes or more, one notification sums up what happened meanwhile (chats that finished, failed or need you, limits that reset). While you're away, notifications of finished chats wait for it." },
+  { key: "awayMinutes", section: "Notifications", type: "integer", default: 5, title: "Away minutes", description: "How long, in minutes, no VS Code window has to be in use to count as away (\"Away digest\").", minimum: 1, maximum: 240 },
+  { key: "usageCap", section: "Usage & limits", type: "integer", default: 0, title: "Usage cap", description: "A usage cap, in percent (0 = none): once one of an account's plan windows (5 hours, a week) reaches it, the account's chats at work on this computer are stopped, once in that window (in tmux and in a Claude Code panel the turn is interrupted, the chat stays open). Queued tasks wait until the window resets, and chats that keep going go on then. Chats you start or answer yourself afterwards aren't stopped again.", minimum: 0, maximum: 100 },
+  { key: "usageRefreshMinutes", section: "Usage & limits", type: "integer", default: 5, title: "Usage refresh minutes", description: "Claude's own VS Code panel runs no status line, so its chats don't bring an account's plan usage up to date. While one of an account's chats works and its numbers are this many minutes old, Claude Code fetches them, as its /usage does (no tokens, no chat saved), at most this often; also on SSH hosts. 0: never.", minimum: 0, maximum: 60 },
+  { key: "showPet", section: "Talpy", type: "boolean", default: true, title: "Show pet", description: "Show Talpy, the animated pet." },
+  { key: "playfulTalpy", section: "Talpy", type: "boolean", default: true, title: "Playful Talpy", description: "Playful Talpy: his tricks and props, jokes, cookies and games. Off, he only shows what your chats do: his moods, his lamp and quiet moves (looking around, typing, thinking, sleeping). Notifications and the badge stay as they are." },
+  { key: "chatPets", section: "Talpy", type: "integer", default: 5, title: "Chat pets", description: "Pets for each account's chats, one for each running chat, at most this many (0: only the big Talpy).", minimum: 0, maximum: 8 },
+  { key: "mondayRecap", section: "Recap", type: "boolean", default: true, title: "Monday recap", description: "On Mondays (from 9 o'clock, or the first time VS Code runs after that), a notification sums up the last 7 days; Open the Recap shows them. It comes once a week, here or on Plasma." },
+  { key: "recapCurrency", section: "Recap", type: "string", default: "USD", title: "Recap currency", description: "The currency of the Recap tab's amounts. Claude's API prices are in US dollars; for another currency the Recap tab downloads the European Central Bank's reference rates of the day from ecb.europa.eu, at most every 6 hours and only while the tab is open (offline it uses the last rates it has). Nothing about your chats is sent.", enum: ["USD", "EUR", "GBP", "CHF", "JPY", "CNY", "INR", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "ISK", "TRY", "BRL", "MXN", "ZAR", "KRW", "SGD", "HKD", "ILS", "IDR", "MYR", "PHP", "THB"], enumLabels: ["US dollars (USD)", "Euros (EUR)", "Pounds sterling (GBP)", "Swiss francs (CHF)", "Japanese yen (JPY)", "Chinese yuan (CNY)", "Indian rupees (INR)", "Canadian dollars (CAD)", "Australian dollars (AUD)", "New Zealand dollars (NZD)", "Swedish kronor (SEK)", "Norwegian kroner (NOK)", "Danish kroner (DKK)", "Polish złoty (PLN)", "Czech koruny (CZK)", "Hungarian forints (HUF)", "Romanian lei (RON)", "Icelandic krónur (ISK)", "Turkish lira (TRY)", "Brazilian reais (BRL)", "Mexican pesos (MXN)", "South African rand (ZAR)", "South Korean won (KRW)", "Singapore dollars (SGD)", "Hong Kong dollars (HKD)", "Israeli shekels (ILS)", "Indonesian rupiah (IDR)", "Malaysian ringgit (MYR)", "Philippine pesos (PHP)", "Thai baht (THB)"] },
+  { key: "recapHistory", section: "Recap", type: "boolean", default: true, title: "Recap history", description: "Claude Code deletes chats after 30 days (its cleanupPeriodDays setting). The Recap tab's Overall keeps their numbers past that, in ~/.cache/talpy-den: times, tokens, costs, folders and chat names; and your plan's windows that ended, for 90 days. Off, it keeps only what Claude still has. One choice for Talpy Den here and on Plasma or GNOME. Talpy Den: Delete the Recap's Saved History… deletes it." },
+  { key: "recapRules", section: "Recap", type: "boolean", default: true, title: "Recap rules", description: "The Permissions tab suggests rules that would have let the permission prompts you answered go without asking, each with an Allow button. Off, it only counts the prompts, and there's nothing to allow by mistake. Either way it lists the permissions you gave, to revoke them." },
+  { key: "sshHosts", section: "Hosts", type: "array", default: [], title: "SSH hosts", description: "SSH hosts (names from ~/.ssh/config) whose Claude Code chats are shown too. Use Talpy Den: Show Claude on SSH Hosts and Containers… to pick them (and containers: docker:NAME, podman:NAME, nerdctl:NAME, or ENGINE:NAME@HOST for one on an SSH host). Needs key-based login, or Log in… where the host wants a password (Talpy Den never sees it), and python3 3.7+ on the host; nothing is installed there." },
+  { key: "includeCurrentRemote", section: "Hosts", type: "boolean", default: true, title: "Include current remote", description: "In a Remote-SSH window, also show the chats of the host the window is connected to.", clients: ["vscode"] },
+  { key: "remotePollSeconds", section: "Hosts", type: "integer", default: 30, title: "Remote poll seconds", description: "How often SSH hosts are checked, in seconds.", minimum: 10, maximum: 600 },
+  { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
+  { key: "showContainers", section: "Hosts", type: "boolean", default: true, title: "Show containers", description: "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in Talpy Den: Show Claude on SSH Hosts and Containers…. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs python3 there. Off, Talpy Den never runs docker, podman or nerdctl." },
+  { key: "containerDays", section: "Hosts", type: "integer", default: 30, title: "Container days", description: "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.", minimum: 0, maximum: 365 },
+  { key: "pollInterval", section: "Advanced", type: "integer", default: 2000, title: "Poll interval", description: "While a chat works, how often this computer's chats are checked while the view is open, in milliseconds: how often a working chat's line (what it's doing) is brought up to date (every 10 s while the view is hidden, 6 s at most often in a window that isn't focused). No effect with Live Mode… on: a working chat's steps show as they happen then, and it's checked every 6 s. A chat that starts, ends, starts working, asks for something or finishes its turn is checked the moment it does, either way.", minimum: 1000, maximum: 60000 },
+  { key: "idlePollInterval", section: "Advanced", type: "integer", default: 20000, title: "Idle poll interval", description: "While no chat works, how often this computer's chats are checked, in milliseconds: for what changes while no chat does anything (plan usage and its forecast, a usage limit resetting, a queued task coming due, a Claude that crashed). Without Live Mode, never more often than \"Poll interval\". A chat that changes is checked at once anyway.", minimum: 1000, maximum: 300000 },
+  { key: "extraConfigDirs", section: "Advanced", type: "array", default: [], title: "Extra config dirs", description: "More Claude Code config folders to read. ~/.claude, every ~/.claude-* folder and $CLAUDE_CONFIG_DIR are found without this." },
+  { key: "pythonPath", section: "Advanced", type: "string", default: "python3", title: "Python path", description: "Python 3.7+ used to read Claude Code's files on this computer." },
+  { key: "markdownApp", section: "Advanced", type: "string", default: "auto", title: "Markdown app", description: "The app that opens a Markdown file (a plan or a memory). Automatic picks the first one found: Okular, else the browser.", enum: ["auto", "okular", "browser", "vscode", "default"], enumLabels: ["Automatic", "Okular", "Browser", "VS Code", "System default"], clients: ["app"] },
+  { key: "startAtLogin", section: "App", type: "boolean", default: true, title: "Start at login", description: "Start Talpy Den when you log in to the desktop, in the tray.", clients: ["app"] },
+];
+
+const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s] as const));
+
+export function specOf(key: string): SettingSpec | undefined {
+  return BY_KEY.get(key);
+}
+
+export function defaultFor(spec: SettingSpec, client: SettingClient): unknown {
+  return client === "app" && "appDefault" in spec ? spec.appDefault : spec.default;
+}
+
+// Why a value isn't one this setting takes, or null
+export function problemWith(spec: SettingSpec, value: unknown): string | null {
+  switch (spec.type) {
+    case "boolean":
+      if (typeof value !== "boolean") return `${spec.key} must be true or false`;
+      return null;
+    case "array":
+      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) return `${spec.key} must be a list of text`;
+      return null;
+    case "string":
+      if (typeof value !== "string") return `${spec.key} must be text`;
+      if (spec.enum && !spec.enum.includes(value)) return `${spec.key} must be one of ${spec.enum.map((v) => `"${v}"`).join(", ")}`;
+      return null;
+    case "integer":
+    case "number": {
+      if (typeof value !== "number" || !Number.isFinite(value)) return `${spec.key} must be a number`;
+      if (spec.type === "integer" && !Number.isInteger(value)) return `${spec.key} must be a whole number`;
+      if (spec.minimum !== undefined && value < spec.minimum) return `${spec.key} must be at least ${spec.minimum}`;
+      if (spec.maximum !== undefined && value > spec.maximum) return `${spec.key} must be at most ${spec.maximum}`;
+      return null;
+    }
+  }
+}

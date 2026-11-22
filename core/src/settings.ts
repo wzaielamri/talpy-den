@@ -40,6 +40,13 @@ export class Settings {
   includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
   clickOpensPane(): boolean { return this.values.get<boolean>("clickOpensPane", true) !== false; }
   // Where Talpy Chat shows: its view in the secondary side bar (one chat at a time; the default), or an editor tab for each chat
+  // The app's own: the app that opens a Markdown file (Plasma's setting too)
+  markdownApp(): "auto" | "okular" | "browser" | "vscode" | "default" {
+    const v = this.values.get<string>("markdownApp", "auto");
+    return v === "okular" || v === "browser" || v === "vscode" || v === "default" ? v : "auto";
+  }
+  // The app's own: whether it starts when the user logs in
+  startAtLogin(): boolean { return this.values.get<boolean>("startAtLogin", true) !== false; }
   chatPlace(): "tab" | "sideBar" { return this.values.get<string>("chatPlace", "sideBar") === "tab" ? "tab" : "sideBar"; }
   openIn(): "system" | "vscode" { return this.values.get<string>("openIn", "vscode") === "system" ? "system" : "vscode"; }
   reopenIn(): ReopenIn {

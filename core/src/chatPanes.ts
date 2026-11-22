@@ -43,8 +43,8 @@ const SIDE_TIMEOUT_MS = 300_000;
 const HOST_SIDE_TIMEOUT_MS = 360_000;
 // The side questions panel's pick and whether it's open, kept for every Talpy Chat (the host's state: VS
 // Code's globalState, by these keys)
-const SIDE_OPEN_KEY = "talpyDen.sideQuestions.open";
-const SIDE_PICK_KEY = "talpyDen.sideQuestions.pick";
+export const SIDE_OPEN_KEY = "talpyDen.sideQuestions.open";
+export const SIDE_PICK_KEY = "talpyDen.sideQuestions.pick";
 // What + attaches to an SSH host's chat: pictures (copied there)
 const PICTURE_FILTERS = { Pictures: ["png", "jpg", "jpeg", "webp", "gif"] };
 

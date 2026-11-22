@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+import { SettingsFile, settingsPath } from "../src/app/settingsFile";
+
+const made: SettingsFile[] = [];
+const setup = (client: "app" | "vscode" = "app", initial?: string) => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-settings-")), "talpy-den");
+  const file = path.join(dir, "settings.json");
+  if (initial !== undefined) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(file, initial); }
+  const lines: string[] = [];
+  const settings = new SettingsFile(file, client, (m) => lines.push(m));
+  made.push(settings);
+  return { dir, file, lines, settings };
+};
+test.after(() => made.forEach((s) => s.dispose()));
+
+const nextChange = (settings: SettingsFile) => new Promise<string[]>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("no change in 3 s")), 3000);
+  const sub = settings.onDidChange((keys) => { clearTimeout(timer); sub.dispose(); resolve(keys); });
+});
+
+test("settingsPath is under XDG_CONFIG_HOME, else ~/.config", () => {
+  assert.equal(settingsPath({ XDG_CONFIG_HOME: "/x/config" }), "/x/config/talpy-den/settings.json");
+  assert.equal(settingsPath({}), path.join(os.homedir(), ".config", "talpy-den", "settings.json"));
+  assert.equal(settingsPath({ XDG_CONFIG_HOME: "rel" }), path.join(os.homedir(), ".config", "talpy-den", "settings.json"));
+});
+
+test("a setting never set reads the schema's default for its client", () => {
+  const { settings } = setup("app");
+  assert.equal(settings.get("recentChats", 99), 5);
+  assert.equal(settings.get("startAtLogin", false), true);
+  assert.equal(settings.get("markdownApp", "x"), "auto");
+  assert.equal(settings.get("notASetting", "fallback"), "fallback");
+  assert.equal(settings.broken, null);
+});
+
+test("update writes the file 0600 in a 0700 folder, keys in the schema's order, unknown keys kept", async () => {
+  const { settings, file, dir } = setup("app", JSON.stringify({ zebra: 1, showPet: false }));
+  await settings.update("recentChats", 7);
+  await settings.update("keepDoneHours", 3, "workspace");
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))).join(","), "recentChats,keepDoneHours,showPet,zebra");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(settings.get("recentChats", 0), 7);
+  assert.equal(settings.get("zebra", 0), 1);
+  assert.equal(fs.readdirSync(dir).join(","), "settings.json", "no temp file is left");
+});
+
+test("update with undefined removes the key", async () => {
+  const { settings, file } = setup("app", JSON.stringify({ recentChats: 7, showPet: false }));
+  await settings.update("recentChats", undefined);
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))).join(","), "showPet");
+  assert.equal(settings.get("recentChats", 0), 5);
+});
+
+test("update tells onDidChange its key", async () => {
+  const { settings } = setup();
+  const seen = nextChange(settings);
+  await settings.update("recentChats", 9);
+  assert.equal((await seen).join(","), "recentChats");
+});
+
+test("a change made by another program fires onDidChange with the keys it changed", async () => {
+  const { settings, file } = setup("app", JSON.stringify({ recentChats: 7, showPet: false }));
+  const seen = nextChange(settings);
+  fs.writeFileSync(file + ".other", JSON.stringify({ recentChats: 8, showPet: false, showTokens: false }));
+  fs.renameSync(file + ".other", file);
+  assert.equal((await seen).sort().join(","), "recentChats,showTokens");
+  assert.equal(settings.get("recentChats", 0), 8);
+});
+
+test("a file that isn't JSON: defaults read, broken is true, update rejects and the file is left as it was", async () => {
+  const { settings, file, lines } = setup("app", "{ not json");
+  assert.equal(typeof settings.broken, "string");
+  assert.ok(settings.broken?.includes("isn't JSON"));
+  assert.equal(settings.get("recentChats", 0), 5);
+  await assert.rejects(settings.update("recentChats", 3), /isn't JSON/);
+  assert.equal(fs.readFileSync(file, "utf8"), "{ not json");
+  assert.equal(lines.length, 1);
+  fs.writeFileSync(file, "[1]");
+  assert.ok(settings.broken?.includes("isn't a JSON object"));
+});
+
+test("a file fixed afterwards is read again and broken clears", async () => {
+  const { settings, file } = setup("app", "oops");
+  assert.notEqual(settings.broken, null);
+  const seen = nextChange(settings);
+  fs.writeFileSync(file, JSON.stringify({ recentChats: 12, showPet: true }));
+  assert.equal((await seen).join(","), "recentChats", "the keys that differ from the defaults");
+  assert.equal(settings.broken, null);
+  assert.equal(settings.get("recentChats", 0), 12);
+  await settings.update("recentChats", 13);
+});
+
+test("inspect names a value set as global, none otherwise", () => {
+  const { settings } = setup("app", JSON.stringify({ recentChats: 7 }));
+  assert.equal(settings.inspect("recentChats")?.global, 7);
+  assert.equal(settings.inspect("showPet"), undefined);
+});
+
+test("other() gives the fallback and updateOther changes nothing", async () => {
+  const { settings, file, dir } = setup();
+  assert.equal(settings.other("editor", "fontFamily", "mono"), "mono");
+  await settings.updateOther("editor", "fontFamily", "x");
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.readdirSync(dir).length, 0);
+  let fired = 0;
+  settings.watchOther(["editor.fontFamily"])(() => { fired++; });
+  assert.equal(fired, 0);
+});
+
+test("an invalid value in the file reads as the default", () => {
+  const { settings } = setup("vscode", JSON.stringify({ recentChats: "five", keepDoneHours: 500, showPet: false }));
+  assert.equal(settings.get("recentChats", 0), 5);
+  assert.equal(settings.get("keepDoneHours", 0), 24);
+  assert.equal(settings.get("showPet", true), false);
+  assert.equal(settings.broken, null);
+});

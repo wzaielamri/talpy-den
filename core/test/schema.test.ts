@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import { test } from "node:test";
+import { PLASMA_KEYS } from "../src/app/plasmaKeys";
+import { defaultFor, problemWith, SETTINGS, specOf, type SettingClient } from "../src/app/schema";
+import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
+import { SIDE_OPEN_KEY, SIDE_PICK_KEY } from "../src/chatPanes";
+import { repoPath } from "./support/repo";
+
+interface Prop { type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number }
+const vscodeSettings = (): [string, string, Prop][] => {
+  const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
+  const out: [string, string, Prop][] = [];
+  for (const section of pkg.contributes.configuration) {
+    for (const [key, prop] of Object.entries<Prop>(section.properties)) out.push([key.replace(/^talpyDen\./, ""), section.title, prop]);
+  }
+  return out;
+};
+
+const plasmaEntries = (): { name: string; type: string; def: string }[] => {
+  const xml = fs.readFileSync(repoPath("package", "contents", "config", "main.xml"), "utf8");
+  return [...xml.matchAll(/<entry name="(\w+)" type="(\w+)">([\s\S]*?)<\/entry>/g)].map((m) => ({
+    name: m[1], type: m[2], def: /<default>([^<]*)<\/default>/.exec(m[3])?.[1] ?? "",
+  }));
+};
+
+test("every VS Code setting is in the schema with its type, default, enum, bounds and order", () => {
+  const mine = vscodeSettings();
+  assert.equal(mine.length, 47);
+  mine.forEach(([key, section, prop], i) => {
+    const spec = SETTINGS[i];
+    assert.equal(spec.key, key, `#${i} is ${key}`);
+    assert.equal(spec.section, section, `${key}'s section`);
+    assert.equal(spec.type, prop.type, `${key}'s type`);
+    assert.equal(JSON.stringify(spec.default), JSON.stringify(prop.default), `${key}'s default`);
+    assert.equal(JSON.stringify(spec.enum), JSON.stringify(prop.enum), `${key}'s enum`);
+    assert.equal(spec.minimum, prop.minimum, `${key}'s minimum`);
+    assert.equal(spec.maximum, prop.maximum, `${key}'s maximum`);
+    assert.equal(spec.enumLabels?.length, spec.enum?.length, `${key}'s labels`);
+    assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
+    assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
+  });
+  assert.deepEqual(SETTINGS.slice(47).map((s) => s.key), ["markdownApp", "startAtLogin"]);
+  assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
+  assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "includeCurrentRemote"]);
+  assert.equal(specOf("markdownApp")?.clients?.[0], "app");
+  assert.equal(specOf("nope"), undefined);
+});
+
+test("every Plasma setting is mapped, and a mapped key names a schema setting or a state key", () => {
+  const entries = plasmaEntries();
+  assert.equal(entries.length, 54);
+  const states = new Set([SIDE_OPEN_KEY, SIDE_PICK_KEY, RUN_BEST_KEY, DIG_BEST_KEY]);
+  assert.deepEqual(Object.keys(PLASMA_KEYS).sort(), entries.map((e) => e.name).sort());
+  const used = new Set<string>();
+  for (const e of entries) {
+    const m = PLASMA_KEYS[e.name];
+    if ("setting" in m) {
+      const spec = specOf(m.setting);
+      assert.ok(spec, `${e.name} -> ${m.setting} is a setting`);
+      used.add(m.setting);
+      if (!m.convert && spec) {
+        // (a key moved as it is has the widget's default, else the schema says its own: appDefault)
+        const plasma = e.type === "Bool" ? e.def === "true" : e.type === "Int" ? Number(e.def) : e.def;
+        assert.equal(JSON.stringify(plasma), JSON.stringify(defaultFor(spec, "app")), `${e.name}'s default`);
+      }
+    } else if ("state" in m) {
+      assert.ok(states.has(m.state), `${e.name} -> ${m.state} is a state key`);
+      used.add(m.state);
+    } else if ("later" in m) {
+      assert.equal(m.later, "3b");
+      assert.ok(m.why.length > 0);
+    } else {
+      assert.ok(m.not.length > 0);
+    }
+  }
+  assert.equal(used.size, 45, "each target once");
+  assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 33 + 1 /* markdownApp */);
+  assert.equal(PLASMA_KEYS.paneTextPercent && "convert" in PLASMA_KEYS.paneTextPercent && PLASMA_KEYS.paneTextPercent.convert, "percentToScale");
+  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "later" in m).length, 6);
+  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 3);
+});
+
+test("each default is valid for its own setting", () => {
+  for (const spec of SETTINGS) {
+    for (const client of ["vscode", "app"] as SettingClient[]) {
+      assert.equal(problemWith(spec, defaultFor(spec, client)), null, `${spec.key} for ${client}`);
+    }
+  }
+});
+
+test("problemWith refuses a wrong type, an enum value not listed, and a number out of bounds, saying which", () => {
+  const spec = (k: string) => specOf(k)!;
+  assert.equal(problemWith(spec("showPet"), "yes"), "showPet must be true or false");
+  assert.equal(problemWith(spec("showPet"), false), null);
+  assert.equal(problemWith(spec("recentChats"), "five"), "recentChats must be a number");
+  assert.equal(problemWith(spec("recentChats"), 2.5), "recentChats must be a whole number");
+  assert.equal(problemWith(spec("recentChats"), 21), "recentChats must be at most 20");
+  assert.equal(problemWith(spec("recentChats"), -1), "recentChats must be at least 0");
+  assert.equal(problemWith(spec("recentChats"), 20), null);
+  assert.equal(problemWith(spec("chatTextScale"), 1.5), null);
+  assert.equal(problemWith(spec("chatTextScale"), 3), "chatTextScale must be at most 2");
+  assert.equal(problemWith(spec("reopenIn"), "tab"), 'reopenIn must be one of "talpyChat", "terminal", "claudeCode"');
+  assert.equal(problemWith(spec("reopenIn"), 5), "reopenIn must be text");
+  assert.equal(problemWith(spec("sshHosts"), "a,b"), "sshHosts must be a list of text");
+  assert.equal(problemWith(spec("sshHosts"), ["a", 1]), "sshHosts must be a list of text");
+  assert.equal(problemWith(spec("sshHosts"), ["a"]), null);
+  assert.equal(problemWith(spec("pythonPath"), "python3"), null);
+  assert.equal(problemWith(spec("recentChats"), NaN), "recentChats must be a number");
+});
