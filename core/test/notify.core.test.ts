@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, mock, test } from "node:test";
+import { Worker } from "node:worker_threads";
 import { AwayWatch } from "../src/away";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
@@ -139,6 +140,56 @@ test("a lead claimed while a window frees its own stays", () => {
   }
   assert.equal(JSON.parse(fs.readFileSync(one.lead, "utf8")).session, "newest", "the newest lead stays");
   assert.deepEqual(fs.readdirSync(path.dirname(one.lead)).filter((n) => n.startsWith("vscode-notify.json.")), [], "nothing left aside");
+});
+
+// Another process reads the lead as this one claims it, again and again (a worker thread here, reading the file on
+// its own as a window of another process does): it sees the lead before or after, never half written or empty,
+// which it would take as no lead (isLeader claims it, release frees a fresh one)
+test("a lead being claimed is never read half written", async () => {
+  const [one] = windowsOfOneProcess("s1");
+  one.fake.setFocused(true); // (s1 leads: the file is there)
+  const stop = new SharedArrayBuffer(4);
+  const reader = new Worker(`
+    const { parentPort, workerData } = require("node:worker_threads");
+    const fs = require("node:fs");
+    const stop = new Int32Array(workerData.stop);
+    let reads = 0, torn = 0, missing = 0;
+    parentPort.postMessage("reading");
+    while (Atomics.load(stop, 0) === 0 && reads < 200000) {
+      let text;
+      try {
+        text = fs.readFileSync(workerData.file, "utf8");
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+        missing++;
+        continue;
+      }
+      reads++;
+      try { JSON.parse(text); } catch { torn++; }
+    }
+    parentPort.postMessage({ reads, torn, missing });
+  `, { eval: true, workerData: { file: one.lead, stop } });
+  try {
+    const said = (): Promise<unknown> => new Promise((resolve, reject) => {
+      reader.once("message", resolve);
+      reader.once("error", reject);
+    });
+    await said(); // ("reading")
+    const counted = said();
+    // (each focus claims the lead: written anew)
+    for (let i = 0; i < 2000; i++) {
+      one.fake.setFocused(false);
+      one.fake.setFocused(true);
+    }
+    Atomics.store(new Int32Array(stop), 0, 1);
+    const { reads, torn, missing } = (await counted) as { reads: number; torn: number; missing: number };
+    assert.ok(reads > 0, "the other process read it meanwhile");
+    assert.deepEqual({ torn, missing }, { torn: 0, missing: 0 }, "always a whole lead");
+    assert.deepEqual(fs.readdirSync(path.dirname(one.lead)).filter((n) => n.startsWith("vscode-notify.json.")), [], "nothing left aside");
+  } finally {
+    await reader.terminate();
+    one.notifier.dispose();
+  }
 });
 
 // A window that doesn't lead leaves the lead's file alone as it closes: not moved, not rewritten

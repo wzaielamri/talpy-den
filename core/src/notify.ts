@@ -132,14 +132,23 @@ export class Notifier implements Disposable {
     }
   }
 
-  // (once disposed, never: the window is gone, and a lead taken for it would keep every other window quiet)
+  // (once disposed, never: the window is gone, and a lead taken for it would keep every other window quiet). Written
+  // whole beside the lead, under a name of its own, then renamed over it: a window reading it meanwhile (of another
+  // process too) sees the lead before or after, never one half written or empty, which it would take as no lead
   private claim(): void {
     if (this.disposed) return;
+    const written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {
       fs.mkdirSync(path.dirname(this.leaderFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(this.leaderFile, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
+      fs.writeFileSync(written, JSON.stringify({ pid: process.pid, session: this.session, at: Date.now() }), { mode: 0o600 });
+      fs.renameSync(written, this.leaderFile);
     } catch {
       // without the file every window notifies; still better than none
+      try {
+        fs.rmSync(written, { force: true });
+      } catch {
+        // (nothing more to do)
+      }
     }
   }
 

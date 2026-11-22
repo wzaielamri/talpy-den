@@ -477,10 +477,16 @@ function inProcessWindow(t: TestContext) {
   return { fake, notify, told };
 }
 
-// The lead's file (the notifier's: who notifies), as it is now (none: nobody leads)
+// The lead's file (the notifier's: who notifies), as it is now (none: nobody leads; it can go between a look and a
+// read, as a lead is freed)
 function lead(): { pid: number; session: string } | undefined {
   const file = path.join(environment.cache, "vscode-notify.json");
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
 }
 
 const toldInWindow = (name: string) => stub.recorded.messages.filter((m) => m.includes(name)).length;
