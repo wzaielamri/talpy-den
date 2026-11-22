@@ -350,6 +350,143 @@ you were away" summary follow the same rule.
 - **The core** runs as a separate process with Electron's own Node
   (`ELECTRON_RUN_AS_NODE`), so no system Node is needed.
 
+### The chat area, colours and the chat menu (owner, 2026-11-22)
+
+**Why.** The owner runs many chats at once and wants to keep several in view
+and work in them side by side, like Konsole's split view, without a window per
+chat. They also want to spot the chats they care about at a glance.
+
+**The chat area.**
+- The app's main window has two parts: the dashboard and the chat area. Either
+  can be hidden, never both. That gives three views: the dashboard alone
+  (today's look), the dashboard with the chat area beside it, and the chat
+  area alone. A button and a shortcut switch between them, and the choice is
+  remembered.
+- You drag a chat from the dashboard into the area:
+  - into an empty area, it fills the area;
+  - onto a tile's edge, it splits that side.
+- Tiles are moved by dragging their frame. Closing a tile makes the others
+  fill its space. The layout is remembered.
+- A tile's frame shows the chat's name, its state (working, waiting for you,
+  done), its host or container, and the time. A chat waiting for you gets a
+  coloured frame, as its row does.
+- Each frame has three buttons:
+  - **full ↔ card**, per tile and remembered;
+  - **maximize**, which keeps the tile inside the area;
+  - **own window**, which opens the normal Talpy Chat window. A chat can be in
+    a tile and in its own window at once.
+- **Full** is the whole Talpy Chat: the conversation and the reply box.
+- **Card** is the dashboard's own row for that chat, the last few lines of the
+  chat (usually Claude's latest reply) and a small reply box.
+- A newly dropped chat starts full. This is the builder's default, open to
+  change.
+
+**Colours.**
+- A chat has a colour only when you give it one, from a palette of about 8
+  colours that read well in light and dark themes. Chats you never colour look
+  as they do today. This is option (a), the owner's choice: the colour stands
+  out because only marked chats carry one.
+- The colour shows everywhere the chat does:
+  - a stripe on its dashboard row's left edge and a dot by its name;
+  - its tile frame and its window header;
+  - a dot in the tray menu;
+  - Plasma's list and VS Code's list.
+
+  It is kept with the chat's other per-chat settings (star, keep going), so
+  every client shows the same colour.
+- The dashboard can be filtered by colour ("only my red chats").
+
+**The chat menu.**
+- One ⋯ button per chat opens a menu with everything you can do to that chat.
+  It opens from the dashboard row, the tile frame and the window header, and
+  also on a right-click on the row. The menu holds:
+  - colour (the palette and "none");
+  - Star, Keep going after limits, and Notify me for this chat, as toggles that
+    switch in place without closing the menu;
+  - Add to the chat area and Open in its own window;
+  - Rename, Share, Move to another account, and Hide.
+- The row keeps only the one button its state calls for: "Keep going" at a
+  limit, "Stop" while it works. Everything else moves into the menu.
+- VS Code's view uses the same UI, so it gets the same menu.
+
+**How it is built** (approach 2 of 3; the owner chose it):
+- The tiles live in the dashboard's own page. The chat page becomes a
+  component that one page can show several times, so there is one renderer
+  process and one beat for everything, and the frames, drag and drop and
+  overlays are plain DOM.
+- The two alternatives were set aside:
+  - a browser view per tile: a process and a beat per tile, and drag previews
+    can't pass over the views;
+  - an iframe per tile: a context and a beat per frame, messages routed
+    between frames, and dragging over frames needs workarounds.
+
+**Fast and smooth** (the owner: "make sure the app and those features are
+really fast and smooth"). These are measured in the release's final check:
+- scrolling, dragging and resizing tiles run at the screen's rate, with text
+  that stays sharp while it moves;
+- a chat opens in a tile or a window in under 150 ms;
+- typing echoes at once;
+- nothing runs while nothing changes;
+- a tile or card nobody can see draws nothing, and cards don't animate;
+- with ten tiles open and idle, the window stays within the dashboard's
+  budget below.
+
+**Release:** 3b. It needs 3a's chat windows and chat component.
+
+**My calls** (settled after the builder check; for the owner to check):
+- **Notify me for this chat** is new. It is a per-chat switch, on by default:
+  - on, the chat follows the global notification rules as today;
+  - off, it never notifies (waiting, done, limits), whatever the global
+    rules say. It still counts in the badge.
+
+  It is kept with the chat's colour and star.
+- **Rename** sends `/rename <name>` to the chat by the same route as any
+  message, once its turn is over. Claude Code keeps the name in the chat
+  itself, so every client and Claude Code agree. Talpy Den keeps no names of
+  its own.
+  - A name is for display only, and it is checked by a test. Talpy Den finds,
+    opens, resumes, queues for, colours, stars and tiles a chat by its session
+    id, never by its name. A renamed chat therefore resumes exactly as before
+    (`claude --resume <id>`), and two chats may share a name.
+  - Where a chat's route can't take a slash command, Rename says so rather
+    than writing a name of Talpy Den's own.
+- **Move to another account** is the existing hand-over (`actions.handOver`).
+  It only moves into the menu.
+- **One chat, one tile:** dropping a chat that is already in the area moves
+  its tile there. It may also be in its own window at the same time. The
+  window and the tile share the chat's draft, but each keeps its own scroll
+  and selection.
+- **A tile's chat:**
+  - it ends: the tile stays and shows it as done;
+  - it is hidden on the dashboard: the tile stays;
+  - it is gone (deleted): the tile says so, with a Close button;
+  - its host or container can't be reached: the tile shows that, as the chat
+    window does.
+
+  On restart, tiles of chats that are gone are dropped.
+- **Layout:** a tree of splits, like Konsole's, not a fixed grid.
+  - Dropping on a tile's edge splits it; dropping on its centre swaps the two
+    chats.
+  - A tile is at least about 280×160 px. Below that the area won't split
+    further, and a drop says so.
+  - There is no hard cap on tiles; ten is the measured case.
+- **Where things are kept:**
+  - The colour and Notify me are per-chat settings in the core's shared state,
+    like the star, so every client sees them.
+  - The layout, which view is shown (dashboard, area, both) and each tile's
+    full or card setting are the app's own window state.
+- **Timing per client:** VS Code gets the colours and the menu in 3b with the
+  app (same UI). Plasma shows the colours in release 4, when its list becomes
+  the thin one.
+- **The card:**
+  - It is the real dashboard row component (its ⋯ menu and its one state
+    button) plus the last lines and a reply box.
+  - The card's reply box is the chat's own reply box in a smaller form, so
+    switching between full and card keeps the draft and any attached
+    pictures.
+- **The tray** draws a small coloured dot icon per menu item. Where a tray
+  menu shows no icons, the item falls back to a `●` glyph before the name.
+
 ### VS Code
 
 On start it looks for the socket. If it's there, VS Code is a client, and its

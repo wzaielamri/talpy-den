@@ -9,7 +9,7 @@ These would change what gets built.
 **Q1. Release 3 in two parts, 3a and 3b?**
 - **Default:** yes.
   - **3a, the app:** Electron with the dashboard and Talpy Chat windows, the tray, notifications, the settings page, dialogs and the command menu, the Markdown app, the first-start setup, the one-time import, and the rpm. It's planned in full (15 tasks).
-  - **3b, what only Plasma has:** phone notifications through KDE Connect, the global shortcuts, the Accounts and Hosts settings pages, the side questions' model, Talpy Chat's own font and the other Plasma-only settings, then the budgets measured on your laptop. It's outlined, and gets its own plan once 3a is done.
+  - **3b, what only Plasma has:** phone notifications through KDE Connect, the global shortcuts, the Accounts and Hosts settings pages, Talpy Chat's own font and the other Plasma-only settings, then the budgets measured on your laptop. It's outlined, and gets its own plan once 3a is done.
 - **Why:** release 3 is about 21 tasks, nearly twice release 2's 12. Split this way, each part ends in a Talpy Den you can use every day.
   - After 3a, the rpm runs next to the old widget, and the widget still does what 3b ports.
   - After 3b, the app has everything the spec's release 3 promises.
@@ -52,6 +52,15 @@ These would change what gets built.
 **Q7. The dashboard's beat: 30 a second, or 15 to meet the 10% budget?**
 - **Default:** 30 (`BEAT_MS` unchanged).
 - **Context:** the spec left this to you. The app runs the same UI code, so Task 15 measures the dashboard with the pets moving in the app. If it's over 10% at 30 beats, as VS Code's webview was (31–36%), that number goes in the plan's notes for you to decide.
+
+**Q8. VS Code was focused last and nothing is focused now: should the app take the notification lead, so a waiting chat shows on the desktop? (Ruling R3-P2)**
+- **Default:** yes.
+  - The lead file (`vscode-notify.json`) gains `client` and `focused`.
+  - A session writes `focused: false` when its window loses the focus (it keeps the lead).
+  - An app session takes the lead when the file's leader is a VS Code window that isn't focused.
+  - Setups with only VS Code behave as today.
+- **Why:** VS Code and the app share one lead file. Without this, if VS Code was focused last and you then look elsewhere, the next waiting chat notifies as VS Code's in-window toast, which nobody sees, and not on the desktop. That is the daily case when both run (Q6 makes VS Code connect when the builds match; in-process it also shares the file). Q2 covers only the old widget.
+- **The other way:** the lead stays with the window focused last, whatever kind it is, and a waiting chat can be missed until you return to VS Code.
 
 ## Design gaps I settled myself (my calls)
 
@@ -110,7 +119,7 @@ These would change what gets built.
     - Send Feedback to Claude and the plan comments: the spec keeps plan comments VS Code's.
     A test lists them with why.
 19. **Chats you click open in Talpy Chat windows the window manager places.** Plasma's placement through a KWin script is 3b.
-20. **Tests run Electron with offscreen windows on X11** (`--ozone-platform=x11`, `WAYLAND_DISPLAY` unset), and under `xvfb-run` in CI. A temp `XDG_RUNTIME_DIR` has no Wayland socket, and the owner's session bus is pointed nowhere.
+20. **Tests run Electron with offscreen windows on X11** (`--ozone-platform=x11`, `WAYLAND_DISPLAY` unset), on a private Xvfb (`xvfb-run -a` in CI), never on the owner's X server. A temp `XDG_RUNTIME_DIR` has no Wayland socket, and the owner's session bus is pointed nowhere.
 
 ## Where the spec and the code disagree
 
