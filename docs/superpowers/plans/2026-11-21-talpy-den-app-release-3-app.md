@@ -71,7 +71,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 
 | Task | Status | Commits | Review | Notes |
 |---|---|---|---|---|
-| 1 Clients of more than one kind | not started | | | |
+| 1 Clients of more than one kind | done | 142b56b0, eb341312 | clean after 1 fix round | `core/src/client/coreClient.ts` (moved by `git mv` from `vscode/src`): `connectCore` takes `environmentChanged` (VS Code passes its visible-editors event), and `keepSession` is `WindowSession` moved, with `waiting`, `run`, `retry()` (it disposes the in-process session "cut off"; a no-op under `TALPY_DEN_CORE=off`; a retry that connects starts a fresh 60 s window), `afterMiss` (never under off) and a `connect?` seam for tests. The hello carries a `ClientKind` (`"vscode"`, `"app"`); state is kept per kind. `environment.client`. Test helpers live in `core/test/support/coreProcess.ts`, and `testEnvironment()` sets `DBUS_SESSION_BUS_ADDRESS` to a missing bus. Core 384, VS Code 382, Python 1735 OK. Deferred to Task 7: the "Runs … in this window" log line before a later connect through `afterMiss`. |
 | 2 The settings file, the state file and the schema | not started | | | |
 | 3 Dialogs in the page | not started | | | |
 | 4 The app's host | not started | | | |
@@ -100,6 +100,17 @@ Decisions taken during execution: none yet.
 
 ## Global Constraints
 
+- **The app looks and behaves as VS Code's extension does** (owner, 2026-11-22: "make sure it looks consistent and behaves the same as VS Code"):
+  - **The same parts.** The dashboard and Talpy Chat are VS Code's own pages and components: the same words, layout, icons, colours (from the same theme variables), keys, menus, dialogs and messages, in the same order of steps.
+  - **No look of the app's own.** Nothing on a page is styled or worded for the app alone. A change any page needs goes into the shared UI, so VS Code gets it too.
+  - **Differences only where the platform forces them.** Examples: the window frame, the tray, desktop notifications in place of VS Code's toasts, and a settings page in place of VS Code's settings editor.
+    - Each difference is listed in the plan's notes as it is made, with its reason.
+    - Each one follows VS Code's flow as closely as the platform allows. For example, a toast's buttons become the notification's actions, in the same order and with the same words.
+  - **Checked, not assumed.** Task 15's end-to-end check compares the app with VS Code side by side:
+    - the dashboard's and a chat's pages, at rest and in each tab, against the VS Code harness's pages with the same demo data, by screenshot;
+    - the same scenario of clicks and keys in both, which must post the same messages and reach the same states (as release 2's parity test).
+
+    Any difference that isn't in the listed ones is a bug of the task that made it.
 - **Privacy** (spec, "Privacy and security rules"; `docs/privacy.md`):
   - No network port, not even on localhost: no TCP anywhere. The app reaches the core only through `$XDG_RUNTIME_DIR/talpy-den/core.sock`, under release 2's rules: the folder 0700 and the user's own, the socket the core's systemd unit made, never a fallback path.
   - Nothing is sent anywhere. No telemetry, no crash reports (Electron's `crashReporter` is never started), no update checks: the rpm updates through the system. The core and the app call no Anthropic API. Users keep their own Claude Code sign-in; the app signs in to nothing.
