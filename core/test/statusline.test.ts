@@ -11,8 +11,9 @@ import { testEnvironment } from "./support/modes";
 import { repoPath } from "./support/repo";
 
 const SNIPPET = fs.readFileSync(repoPath("statusline-snippet.sh"), "utf8");
-// (the profiles are read from the process's HOME as each test makes it up: one host does for all)
-const host = new FakeHost();
+// The window each test plans for, made by fakeHome once the process's environment is the test's (its variables are a
+// copy of it): its HOME and XDG_DATA_HOME are where plan looks
+let host: FakeHost;
 const SCRIPT = '#!/usr/bin/env bash\ninput=$(cat)\necho "$(jq -r .model.display_name <<<"$input")"\n';
 
 // (each made-up home is removed once the file's tests are done)
@@ -31,6 +32,7 @@ function fakeHome(): string {
   process.env.XDG_DATA_HOME = path.join(home, ".local", "share");
   process.env.XDG_CACHE_HOME = path.join(home, ".cache");
   delete process.env.CLAUDE_CONFIG_DIR;
+  host = new FakeHost();
   return home;
 }
 
@@ -70,11 +72,11 @@ test("set up and remove on a machine with three kinds of profiles", () => {
   // a profile whose status line is some other command
   write(path.join(home, ".claude-other", "settings.json"), JSON.stringify({ model: "opus", statusLine: { type: "command", command: "echo other" } }, null, 4));
 
-  const setup = plan(SNIPPET, false, settingsOf(host));
+  const setup = plan(SNIPPET, false, settingsOf(host), host.environment.variables);
   const files = setup.changes.map((c) => path.relative(home, c.file)).sort();
   assert.deepEqual(files, [".claude-other/settings.json", ".claude-work/statusline.sh", ".claude/settings.json", ".local/share/talpy-den/statusline.sh"]);
   apply(setup.changes);
-  assert.equal(plan(SNIPPET, false, settingsOf(host)).changes.length, 0, "a second setup changes nothing");
+  assert.equal(plan(SNIPPET, false, settingsOf(host), host.environment.variables).changes.length, 0, "a second setup changes nothing");
 
   const other = JSON.parse(fs.readFileSync(path.join(home, ".claude-other", "settings.json"), "utf8"));
   assert.equal(other.model, "opus");
@@ -89,7 +91,7 @@ test("set up and remove on a machine with three kinds of profiles", () => {
   const hasJq = spawnSync("jq", ["--version"]).status === 0;
   if (hasJq) assert.ok(fs.existsSync(path.join(home, ".cache", "talpy-den", "statusline", ".claude-other", "abc-123.json")));
 
-  apply(plan(SNIPPET, true, settingsOf(host)).changes);
+  apply(plan(SNIPPET, true, settingsOf(host), host.environment.variables).changes);
   assert.equal(fs.readFileSync(path.join(home, ".claude-work", "statusline.sh"), "utf8"), SCRIPT);
   const restored = JSON.parse(fs.readFileSync(path.join(home, ".claude-other", "settings.json"), "utf8"));
   assert.equal(restored.statusLine.command, "echo other");
@@ -100,16 +102,35 @@ test("set up and remove on a machine with three kinds of profiles", () => {
 test("the wrapper is written first, and put back when it's gone or old", () => {
   const home = fakeHome();
   fs.mkdirSync(path.join(home, ".claude", "projects"), { recursive: true });
-  const setup = plan(SNIPPET, false, settingsOf(host));
+  const setup = plan(SNIPPET, false, settingsOf(host), host.environment.variables);
   assert.equal(setup.changes[0].file, wrapperPath(), "a status line never points at a script not written yet");
   apply(setup.changes);
   assert.equal(fs.statSync(wrapperPath()).mode & 0o777, 0o755);
   fs.rmSync(wrapperPath());
-  const again = plan(SNIPPET, false, settingsOf(host));
+  const again = plan(SNIPPET, false, settingsOf(host), host.environment.variables);
   assert.deepEqual(again.changes.map((c) => c.file), [wrapperPath()], "settings stay, the wrapper comes back");
   apply(again.changes);
   fs.writeFileSync(wrapperPath(), "#!/bin/sh\n# an older wrapper\n");
-  assert.deepEqual(plan(SNIPPET, false, settingsOf(host)).changes.map((c) => c.file), [wrapperPath()]);
+  assert.deepEqual(plan(SNIPPET, false, settingsOf(host), host.environment.variables).changes.map((c) => c.file), [wrapperPath()]);
+});
+
+test("the wrapper is labelled Talpy Den's alone, and one VS Code labelled is up to date", () => {
+  const home = fakeHome();
+  fs.mkdirSync(path.join(home, ".claude", "projects"), { recursive: true });
+  const [wrapper] = plan(SNIPPET, false, settingsOf(host), host.environment.variables).changes;
+  assert.equal(wrapper.file, wrapperPath());
+  assert.equal(wrapper.after.split("\n")[1], "# Talpy Den: keeps a copy of the status-line input for the plan");
+  assert.ok(!wrapper.after.includes("VS Code"), "written by VS Code or the app alike");
+  // one VS Code wrote before the app could (its label "Talpy Den (VS Code)"), the rest the same: nothing to change
+  const before = wrapper.after.replace("# Talpy Den: keeps", "# Talpy Den (VS Code): keeps");
+  write(wrapperPath(), before);
+  write(path.join(home, ".claude", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: wrapperPath() } }));
+  const again = plan(SNIPPET, false, settingsOf(host), host.environment.variables);
+  assert.deepEqual([again.changes, again.notes], [[], ["~/.claude: already set up."]]);
+  // but its body out of date: written again, with the label of now
+  write(wrapperPath(), before.replace("input=$(cat)", "input=$(cat -)"));
+  const [rewritten] = plan(SNIPPET, false, settingsOf(host), host.environment.variables).changes;
+  assert.equal(rewritten.after, wrapper.after);
 });
 
 test("more ways to read the input, a last line without its newline, $HOME in the command", () => {
@@ -121,7 +142,7 @@ test("more ways to read the input, a last line without its newline, $HOME in the
   const home = fakeHome();
   write(path.join(home, ".claude", "statusline.sh"), SCRIPT);
   write(path.join(home, ".claude", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: "bash $HOME/.claude/statusline.sh" } }));
-  const files = plan(SNIPPET, false, settingsOf(host)).changes.map((c) => path.relative(home, c.file));
+  const files = plan(SNIPPET, false, settingsOf(host), host.environment.variables).changes.map((c) => path.relative(home, c.file));
   assert.deepEqual(files, [".claude/statusline.sh"], "the script itself is patched, not wrapped");
 });
 
@@ -133,7 +154,7 @@ test("a settings.json that is a link stays a link, and profiles sharing one file
     fs.mkdirSync(path.join(home, name, "projects"), { recursive: true });
     fs.symlinkSync(shared, path.join(home, name, "settings.json"));
   }
-  const setup = plan(SNIPPET, false, settingsOf(host));
+  const setup = plan(SNIPPET, false, settingsOf(host), host.environment.variables);
   assert.equal(setup.changes.filter((c) => c.file.endsWith("settings.json") || c.file === shared).length, 1);
   assert.equal(setup.changes.find((c) => c.file.endsWith("settings.json") || c.file === shared)!.file, fs.realpathSync(shared));
   apply(setup.changes);
@@ -152,7 +173,7 @@ test("what the first name set up is brought up to date: its snippet block and it
   const oldWrapper = path.join(home, ".local", "share", "claude-status", "statusline.sh");
   write(path.join(home, ".claude-other", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: `${oldWrapper} 'echo other'` } }));
 
-  const setup = plan(SNIPPET, false, settingsOf(host));
+  const setup = plan(SNIPPET, false, settingsOf(host), host.environment.variables);
   const byFile = new Map(setup.changes.map((c) => [path.relative(home, c.file), c]));
   const script = byFile.get(".claude-work/statusline.sh")!;
   assert.ok(!script.after.includes("claude-widget"), "the old block is replaced");
@@ -162,7 +183,7 @@ test("what the first name set up is brought up to date: its snippet block and it
   assert.ok(byFile.has(".local/share/talpy-den/statusline.sh"));
 
   // removing takes the old block out too, and unwraps the old wrapper
-  const removal = plan(SNIPPET, true, settingsOf(host));
+  const removal = plan(SNIPPET, true, settingsOf(host), host.environment.variables);
   const gone = new Map(removal.changes.map((c) => [path.relative(home, c.file), c]));
   assert.equal(gone.get(".claude-work/statusline.sh")!.after, SCRIPT);
   assert.equal(JSON.parse(gone.get(".claude-other/settings.json")!.after).statusLine.command, "echo other");

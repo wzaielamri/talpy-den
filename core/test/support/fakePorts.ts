@@ -29,12 +29,14 @@ export class FakeTerminal implements TerminalHandle {
 // The terminals a click starts, in order (handles: each one's terminal, the same index), and the terminals
 // looked for (finds); found: the one a search finds (none by default: no terminal of the window runs the chat);
 // close(): one closes (onDidClose), as the user closes it (its handle still records what it's asked, as a raw one
-// would: what's asked of it after is the caller's to leave out)
+// would: what's asked of it after is the caller's to leave out); refused: why a run opens nothing (the app's desktop
+// with no terminal app), which it rejects with once recorded (none: each opens)
 export class FakeTerminals implements TerminalPort {
   runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } }[] = [];
   finds: { ancestors: number[]; onWindowHost: boolean }[] = [];
   handles: FakeTerminal[] = [];
   found: FakeTerminal | undefined;
+  refused: string | undefined;
   private closes = new Emitter<TerminalHandle>();
   readonly onDidClose = this.closes.event;
 
@@ -50,6 +52,7 @@ export class FakeTerminals implements TerminalPort {
   async run(key: string, name: string, command: string, place: Place,
             opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle> {
     this.runs.push({ key, name, command, place, opts });
+    if (this.refused !== undefined) throw new Error(this.refused);
     const handle = new FakeTerminal();
     this.handles.push(handle);
     return handle;

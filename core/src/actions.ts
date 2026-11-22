@@ -171,6 +171,20 @@ export class Actions {
     return answer.ok;
   }
 
+  // command in a terminal of the host's (TerminalPort.run); one that didn't open is said as any action that failed
+  // is (the app's: no terminal app on the desktop, in jump.py's words; a window across the connection: it's gone).
+  // Whether it opened
+  private async inTerminal(key: string, name: string, command: string, place: Place,
+                           opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<boolean> {
+    try {
+      await this.terminals.run(key, name, command, place, opts);
+      return true;
+    } catch (e) {
+      this.fail(`Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
+
   private unsentTask = ""; // New Chat…'s task until the chat starts with it
 
   // (also for what the view's tabs do with a chat: its tab, an answer, a queued task)
@@ -230,7 +244,7 @@ export class Actions {
     }
     // A command opens it: a background job attaches, a finished chat resumes
     if (chat.openCommand) {
-      await this.terminals.run(`${host ?? ""}|${chat.key}`, chat.name, chat.openCommand, this.place(host), this.chatOn(host));
+      await this.inTerminal(`${host ?? ""}|${chat.key}`, chat.name, chat.openCommand, this.place(host), this.chatOn(host));
       return;
     }
     // Not running, and no command for it (a chat the Recap names, an older
@@ -242,7 +256,7 @@ export class Actions {
       const profile = chat.profileDir ? ["--profile", chat.profileDir] : [];
       const answer = await this.backend.action("jump.py", ["--resume", chat.chatId || chat.sessionId, ...profile, "--print-command", ...this.settings.configDirArgs()]);
       if (!answer.ok || !answer.command) return this.fail(`Couldn't reopen ${chat.name}: ${answer.message || "no command for it"}`);
-      await this.terminals.run(`|${chat.key}`, chat.name, answer.command, this.place(host));
+      await this.inTerminal(`|${chat.key}`, chat.name, answer.command, this.place(host));
       return;
     }
     // It runs in a terminal outside VS Code (or in another VS Code window)
@@ -273,7 +287,7 @@ export class Actions {
         if (choice === open) return this.openSystem(chat, true);
         if (choice === terminal) {
           if (!chat.terminalCommand) return this.fail(`This chat runs in a terminal on ${hostLabel(host)}; Talpy Den can't bring it here.`);
-          await this.terminals.run(`${host}|${chat.key}`, chat.name, chat.terminalCommand, this.place(host), this.chatOn(host));
+          await this.inTerminal(`${host}|${chat.key}`, chat.name, chat.terminalCommand, this.place(host), this.chatOn(host));
         }
         return;
       }
@@ -633,7 +647,7 @@ export class Actions {
       ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : []), ...print])
       : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...print, ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't share it")) {
-      if (answer.command) await this.terminals.run(`${host ?? ""}|${id}|${pick.group?.shareProfile ?? ""}`, chat.name, answer.command, this.place(host), this.chatOn(host));
+      if (answer.command) await this.inTerminal(`${host ?? ""}|${id}|${pick.group?.shareProfile ?? ""}`, chat.name, answer.command, this.place(host), this.chatOn(host));
       else if (pick.kind2 !== "continue") this.dash.setActionInfo(answer.message);
     }
     this.refresh(host);
@@ -655,7 +669,7 @@ export class Actions {
       ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, ...print])
       : await this.backend.action("jump.py", ["--continue", id, "--profile", profile, ...endFirst, ...print, ...this.settings.configDirArgs()]);
     if (this.report(answer, "Couldn't continue it there") && answer.command)
-      await this.terminals.run(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), this.chatOn(host));
+      await this.inTerminal(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), this.chatOn(host));
     this.refresh(host);
   }
 
@@ -708,7 +722,7 @@ export class Actions {
     this.editor.clearPlanComments(plan.path);
     const text = typeof answer.text === "string" ? answer.text : "";
     if (answer.how === "resumed" && answer.command) {
-      await this.terminals.run(`feedback|${plan.chatId ?? plan.slug}`, plan.title || "plan feedback", answer.command, this.place());
+      await this.inTerminal(`feedback|${plan.chatId ?? plan.slug}`, plan.title || "plan feedback", answer.command, this.place());
     } else if (answer.how === "clipboard" && text) {
       const status = this.dash.state().status;
       const row = (status?.groups ?? []).flatMap((g) => g.sessions).find((s) => s.chatId === plan.chatId && s.pid !== null);
@@ -1297,7 +1311,7 @@ export class Actions {
       command = plain ? plain + opts.map((w) => " " + shellQuote(w)).join("") : undefined;
     }
     if (command && host && system) return void this.report(await this.backend.action("remote.py", ["--open", host, command]), "Couldn't open a new chat");
-    if (command) await this.terminals.run(`new|${Date.now()}`, plan ? plan.title : "new chat", command, this.place(host));
+    if (command) await this.inTerminal(`new|${Date.now()}`, plan ? plan.title : "new chat", command, this.place(host));
   }
 
   // A new chat in a folder this window has open (the empty Talpy Chat view's button, by the folder's URI; the
@@ -1488,7 +1502,7 @@ export class Actions {
     const state = this.dash.state();
     const group = allGroups(state.status, state.hosts).find((g) => g.id === groupId && (g.host ?? "") === (host ?? ""));
     if (!group?.loginCommand) return this.fail(`Can't log in to ${group ? groupLabel(group) : "that account"} from here.`);
-    await this.terminals.run(`login|${host ?? ""}|${group.id}`, `log in to ${group.name}`, group.loginCommand, this.place(host), { private: true });
+    await this.inTerminal(`login|${host ?? ""}|${group.id}`, `log in to ${group.name}`, group.loginCommand, this.place(host), { private: true });
   }
 
   // With Talpy Chat picked in Open in: a chat that isn't running, or a background one no terminal shows
@@ -1559,8 +1573,8 @@ export class Actions {
     if (this.demoOnly()) return;
     const line = [this.settings.python(), "-I", `${this.backend.codeDir}/remote.py`, "--login-here", host].map(shellQuote).join(" ");
     // (closes once you're in; stays when it didn't work)
-    await this.terminals.run(`ssh-login|${host}`, `log in to ${hostLabel(host)}`, `${line} && exit`, { kind: "local" }, { private: true });
-    this.dash.watchLogin(host);
+    if (await this.inTerminal(`ssh-login|${host}`, `log in to ${hostLabel(host)}`, `${line} && exit`, { kind: "local" }, { private: true }))
+      this.dash.watchLogin(host);
   }
 
   async disconnectHost(host: string): Promise<void> {

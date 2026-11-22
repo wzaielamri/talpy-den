@@ -101,6 +101,18 @@ export class Accounts {
     void this.host.message("error", noLinks(message));
   }
 
+  // A login in a terminal of the host's (TerminalPort.run); one that didn't open is said (the app's: no terminal app
+  // on the desktop, in jump.py's words). Whether it opened
+  private async inTerminal(key: string, name: string, command: string, place: Place): Promise<boolean> {
+    try {
+      await this.terminals.run(key, name, command, place, { private: true });
+      return true;
+    } catch (e) {
+      this.fail(`Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
+
   // What accounts.py said, as a message (and the dashboard looks again)
   private said(r: Record<string, any>, failure: string, host?: string): boolean {
     const message = String(r.message ?? "");
@@ -235,7 +247,7 @@ export class Accounts {
       host,
     );
     if (!this.said(r, `Couldn't add ${name}`, host) || typeof r.command !== "string") return;
-    await this.terminals.run(`login|${host ?? ""}|${r.key}`, `log in to ${name}`, r.command, this.place(host), { private: true });
+    if (!(await this.inTerminal(`login|${host ?? ""}|${r.key}`, `log in to ${name}`, r.command, this.place(host)))) return;
     void this.host.message("info",
       noLinks(
         (host
@@ -249,7 +261,7 @@ export class Accounts {
   private async login(key: string, host?: string): Promise<void> {
     const r = await this.call(["--login", key, "--print-command"], host);
     if (!r.ok || typeof r.command !== "string") return this.fail(`Couldn't log in: ${String(r.message ?? "no answer")}`);
-    await this.terminals.run(`login|${host ?? ""}|${key}`, "log in", r.command, this.place(host), { private: true });
+    await this.inTerminal(`login|${host ?? ""}|${key}`, "log in", r.command, this.place(host));
   }
 
   private async logout(a: AccountInfo, host?: string): Promise<void> {

@@ -7,8 +7,14 @@ import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
 import type { ReopenIn, SshUsage, ViewSettings } from "./shared/types";
 
-export function expandHome(p: string): string {
-  return p === "~" ? os.homedir() : p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p;
+// home: the home folder ~ stands for (a window's: homeOf its environment; none: this process's)
+export function expandHome(p: string, home = os.homedir()): string {
+  return p === "~" ? home : p.startsWith("~/") ? path.join(home, p.slice(2)) : p;
+}
+
+// The home folder of a window's environment (HostServices.environment.variables): its HOME, else this process's
+export function homeOf(env: Readonly<NodeJS.ProcessEnv>): string {
+  return env.HOME || os.homedir();
 }
 
 // (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is)
@@ -137,11 +143,13 @@ export class Settings {
 
   // Config dirs beyond ~/.claude and ~/.claude-* (which the backend finds by
   // itself): the one Claude Code itself would use here ($CLAUDE_CONFIG_DIR, in
-  // the window's environment), and any the user added.
+  // the window's environment), and any the user added (~ is the window's home).
   extraConfigDirs(): string[] {
-    const dirs = (this.values.get<string[]>("extraConfigDirs", []) ?? []).map((d) => expandHome(String(d).trim())).filter(Boolean);
-    const own = this.host.environment.variables.CLAUDE_CONFIG_DIR;
-    if (own) dirs.unshift(expandHome(own));
+    const env = this.host.environment.variables;
+    const home = homeOf(env);
+    const dirs = (this.values.get<string[]>("extraConfigDirs", []) ?? []).map((d) => expandHome(String(d).trim(), home)).filter(Boolean);
+    const own = env.CLAUDE_CONFIG_DIR;
+    if (own) dirs.unshift(expandHome(own, home));
     return [...new Set(dirs)];
   }
 

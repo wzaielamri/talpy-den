@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { profileDirs } from "./agents/claudeCode/profiles";
-import { expandHome, type Settings } from "./settings";
+import { expandHome, homeOf, type Settings } from "./settings";
 import { shellQuote } from "./shared/model";
 
 export const MARK_START = "# >>> talpy-den >>>";
@@ -31,11 +31,12 @@ export interface Change {
   mode?: number;
 }
 
-function wrapperIn(folder: string, env: NodeJS.ProcessEnv): string {
-  return path.join(env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), folder, "statusline.sh");
+// (env: the window's environment, HostServices.environment.variables: its XDG_DATA_HOME, else its HOME's)
+function wrapperIn(folder: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  return path.join(env.XDG_DATA_HOME || path.join(homeOf(env), ".local", "share"), folder, "statusline.sh");
 }
 
-export function wrapperPath(env: NodeJS.ProcessEnv = process.env): string {
+export function wrapperPath(env: Readonly<NodeJS.ProcessEnv> = process.env): string {
   return wrapperIn("talpy-den", env);
 }
 
@@ -43,13 +44,23 @@ export function wrapperPath(env: NodeJS.ProcessEnv = process.env): string {
 // XDG_DATA_HOME (set up from a VS Code started another way), or in the folder
 // of the first name (claude-status): a status line that names that one is
 // pointed at this one when the usage bars are set up again
-function wrapperPaths(env: NodeJS.ProcessEnv = process.env): string[] {
-  return [...new Set([wrapperPath(env), wrapperPath({}), wrapperIn("claude-status", env), wrapperIn("claude-status", {})])];
+function wrapperPaths(env: Readonly<NodeJS.ProcessEnv>): string[] {
+  const home = { HOME: homeOf(env) };
+  return [...new Set([wrapperPath(env), wrapperPath(home), wrapperIn("claude-status", env), wrapperIn("claude-status", home)])];
+}
+
+// The wrapper's label line, its first comment: "# Talpy Den: keeps a copy…", which VS Code wrote as "# Talpy Den (VS
+// Code): keeps a copy…" before the app could write it too. Two wrappers that differ only there are the same: one
+// written before is up to date
+const LABEL_LINE = /^# Talpy Den\b[^\n]*\n/m;
+
+function sameWrapper(a: string, b: string): boolean {
+  return a.replace(LABEL_LINE, "") === b.replace(LABEL_LINE, "");
 }
 
 export function wrapperScript(snippet: string): string {
   return `#!/usr/bin/env bash
-# Talpy Den (VS Code): keeps a copy of the status-line input for the plan
+# Talpy Den: keeps a copy of the status-line input for the plan
 # usage bars, then shows the status line this profile had before, if any (its
 # command is the first argument). Remove it with "Talpy Den: Remove the
 # Plan Usage Status-Line Snippet".
@@ -76,9 +87,10 @@ export function unpatchScript(text: string): string {
   return text.replace(BLOCK, "");
 }
 
-// "WRAPPER 'previous command'" -> "previous command"; "WRAPPER" -> ""; else null
-export function unwrapCommand(command: string, wrapper: string | string[]): string | null {
-  const forms = (Array.isArray(wrapper) ? wrapper : [wrapper]).flatMap((w) => [w, shellQuote(w), w.replace(os.homedir(), "~")]);
+// "WRAPPER 'previous command'" -> "previous command"; "WRAPPER" -> ""; else null (home: the window's, which ~
+// stands for)
+export function unwrapCommand(command: string, wrapper: string | string[], home = os.homedir()): string | null {
+  const forms = (Array.isArray(wrapper) ? wrapper : [wrapper]).flatMap((w) => [w, shellQuote(w), w.replace(home, "~")]);
   for (const w of forms) {
     if (command === w) return "";
     if (command.startsWith(w + " ")) {
@@ -90,10 +102,10 @@ export function unwrapCommand(command: string, wrapper: string | string[]): stri
   return null;
 }
 
-// The status line's own script, if its command runs one
-export function scriptOf(command: string): string | null {
+// The status line's own script, if its command runs one (home: the window's, which ~ and $HOME stand for)
+export function scriptOf(command: string, home = os.homedir()): string | null {
   for (const word of command.split(/\s+/)) {
-    const w = expandHome(word.replace(/^["']|["']$/g, "").replace(/^\$\{?HOME\}?(?=\/)/, os.homedir()));
+    const w = expandHome(word.replace(/^["']|["']$/g, "").replace(/^\$\{?HOME\}?(?=\/)/, home), home);
     if (w.endsWith(".sh") && fs.existsSync(w)) return fs.realpathSync(w);
   }
   return null;
@@ -138,22 +150,25 @@ function withStatusLine(file: string, before: string, command: string | null): s
   return JSON.stringify(data, null, indentOf(before)) + "\n";
 }
 
-// What adding (or removing) the snippet would change, profile by profile
-export function plan(snippet: string, remove: boolean, settings: Settings): { changes: Change[]; notes: string[] } {
+// What adding (or removing) the snippet would change, profile by profile; env: the window's environment
+// (HostServices.environment.variables), whose HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR say where its profiles and
+// the wrapper are, also in a core that serves windows of another environment than its own
+export function plan(snippet: string, remove: boolean, settings: Settings, env: Readonly<NodeJS.ProcessEnv>): { changes: Change[]; notes: string[] } {
   const changes = new Map<string, Change>();
   const notes: string[] = [];
-  const wrapper = wrapperPath();
-  const wrappers = wrapperPaths();
+  const home = homeOf(env);
+  const wrapper = wrapperPath(env);
+  const wrappers = wrapperPaths(env);
   const wantWrapper = (): void => {
     // the wrapper that runs: written (or brought up to date) before any
     // status line points at it
     if (changes.has(wrapper)) return;
     const existing = fs.existsSync(wrapper) ? fs.readFileSync(wrapper, "utf8") : "";
     const after = wrapperScript(snippet);
-    if (existing !== after) changes.set(wrapper, { file: wrapper, before: existing, after, why: "the wrapper script", mode: 0o755 });
+    if (!sameWrapper(existing, after)) changes.set(wrapper, { file: wrapper, before: existing, after, why: "the wrapper script", mode: 0o755 });
   };
-  for (const dir of profileDirs(settings)) {
-    const label = dir.replace(os.homedir(), "~");
+  for (const dir of profileDirs(settings, home)) {
+    const label = dir.replace(home, "~");
     const settingsFile = throughLinks(path.join(dir, "settings.json"));
     if (changes.has(settingsFile)) continue; // shared with a profile planned already
     const settings = readJson(settingsFile);
@@ -163,7 +178,7 @@ export function plan(snippet: string, remove: boolean, settings: Settings): { ch
     }
     const before = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, "utf8") : "";
     const command: string = typeof settings.statusLine?.command === "string" ? settings.statusLine.command.trim() : "";
-    const previous = command ? unwrapCommand(command, wrappers) : null;
+    const previous = command ? unwrapCommand(command, wrappers, home) : null;
     if (remove) {
       if (previous !== null) {
         changes.set(settingsFile, {
@@ -174,7 +189,7 @@ export function plan(snippet: string, remove: boolean, settings: Settings): { ch
         });
         continue;
       }
-      const script = command ? scriptOf(command) : null;
+      const script = command ? scriptOf(command, home) : null;
       if (script && !changes.has(script)) {
         const text = fs.readFileSync(script, "utf8");
         if (BLOCK.test(text))
@@ -183,7 +198,7 @@ export function plan(snippet: string, remove: boolean, settings: Settings): { ch
       continue;
     }
     if (previous !== null) {
-      if (unwrapCommand(command, wrapper) === null) {
+      if (unwrapCommand(command, wrapper, home) === null) {
         // set up with the wrapper somewhere else: point it at this one
         changes.set(settingsFile, {
           file: settingsFile,
@@ -195,7 +210,7 @@ export function plan(snippet: string, remove: boolean, settings: Settings): { ch
       wantWrapper(); // gone, or from an older snippet: written again
       continue;
     }
-    const script = command ? scriptOf(command) : null;
+    const script = command ? scriptOf(command, home) : null;
     if (script) {
       if (changes.has(script)) continue; // a script shared by several profiles is patched once
       const text = fs.readFileSync(script, "utf8");

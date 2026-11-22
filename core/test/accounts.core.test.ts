@@ -57,6 +57,27 @@ test("adding an account asks for its name and shows progress in the window", asy
   ]);
 });
 
+// The login's terminal doesn't open (the app's desktop with no terminal app): said, and no "log in in the terminal"
+test("an account added whose login terminal doesn't open says so, and nothing about logging in there", async () => {
+  const fake = new FakeHost();
+  const backend = {
+    accounts: async (args: string[]) => (args[0] === "--list" ? { ok: true, accounts: [main], linked: true }
+      : { ok: true, message: "Added work.", key: ".claude-work", command: "claude-work-login" }),
+  } as unknown as Backend;
+  const dash = { currentHost: undefined, refreshAll: () => undefined, state: () => ({ hosts: [] }) } as unknown as Dashboard;
+  const terminals = new FakeTerminals();
+  terminals.refused = "No terminal found to run it in";
+  fake.answer.input = () => "work";
+  fake.answer.pick = (items) => items.find((i) => i.label === "Claude's defaults, nothing shared" || i.label === "No command");
+  await new Accounts(fake, backend, dash, terminals, {} as AccountSwitch).add();
+  assert.equal(terminals.runs.length, 1);
+  assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
+    ["info", "Added work."],
+    ["error", "Couldn't open a terminal: No terminal found to run it in"],
+  ]);
+  assert.deepEqual(fake.recorded.logs, ["warn Couldn't open a terminal: No terminal found to run it in"]);
+});
+
 // This computer's accounts as the status says them: a group per account, its folder's name its profile key
 const account = (name: string, more: Partial<Group> = {}) =>
   ({ id: name, name, title: name, chatProfile: `.claude-${name}`, profileKeys: [`.claude-${name}`], sessions: [], ...more }) as unknown as Group;

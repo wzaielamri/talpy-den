@@ -4,15 +4,16 @@
 // why: Apply, or Show Changes where the host can show them (VS Code: its diff editor, statuslinePreview.ts), which
 // shows them and asks again. Apply plans again from the files as they are then, and changes them, each backed up.
 
-import * as os from "node:os";
 import { runProcess } from "./agents/claudeCode/backend";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
-import type { Settings } from "./settings";
+import { homeOf, type Settings } from "./settings";
 import { apply, type Change, plan } from "./statusline";
 
 // snippet: statusline-snippet.sh's text; settings: the window's (the profiles' extra folders); remove: take the
-// snippet out again; showChanges: each change shown before and after, where the host can (none: no Show Changes)
+// snippet out again; showChanges: each change shown before and after, where the host can (none: no Show Changes).
+// The profiles, the wrapper and the ~ in what's listed are the window's (its environment's HOME, XDG_DATA_HOME,
+// CLAUDE_CONFIG_DIR), not this process's: a core serves windows of other environments than its own
 export async function setUpUsageBars(
   host: HostServices,
   snippet: string,
@@ -20,8 +21,9 @@ export async function setUpUsageBars(
   o: { remove?: boolean; showChanges?: (changes: Change[]) => Promise<void> } = {},
 ): Promise<void> {
   const remove = o.remove === true;
+  const env = host.environment.variables;
   if (!remove) {
-    const jq = await runProcess("jq", ["--version"], { timeoutMs: 10000, env: host.environment.variables });
+    const jq = await runProcess("jq", ["--version"], { timeoutMs: 10000, env });
     if (jq.spawnError) {
       void host.message(
         "error",
@@ -32,7 +34,7 @@ export async function setUpUsageBars(
   }
   let result: ReturnType<typeof plan>;
   try {
-    result = plan(snippet, remove, settings);
+    result = plan(snippet, remove, settings, env);
   } catch (e) {
     void host.message("error", noLinks(`Couldn't read the Claude Code settings: ${(e as Error).message}`));
     return;
@@ -43,7 +45,7 @@ export async function setUpUsageBars(
     return;
   }
   const detail =
-    changes.map((c) => `• ${c.why}\n   ${c.file.replace(os.homedir(), "~")}`).join("\n") +
+    changes.map((c) => `• ${c.why}\n   ${c.file.replace(homeOf(env), "~")}`).join("\n") +
     (notes.length ? "\n\n" + notes.join("\n") : "") +
     "\n\nEach changed file is backed up next to itself (.bak.<time>).";
   const actions = o.showChanges ? ["Apply", "Show Changes"] : ["Apply"];
@@ -64,7 +66,7 @@ export async function setUpUsageBars(
   try {
     // planned again from the files as they are now: what Claude Code (or you)
     // changed in them while this asked is kept
-    apply(plan(snippet, remove, settings).changes);
+    apply(plan(snippet, remove, settings, env).changes);
   } catch (e) {
     void host.message("error", noLinks(`Couldn't change the files: ${(e as Error).message}`));
     return;

@@ -150,3 +150,31 @@ test("without jq: says so and changes nothing", async () => {
   assert.deepEqual(host.recorded.messages.map((m) => [m.level, m.text, m.options, m.actions]), [["error", NEEDS_JQ, undefined, []]]);
   assert.deepEqual(snapshot(home), before);
 });
+
+// A core serves windows whose environment isn't its own: the profiles, the wrapper and the ~ in the list are the
+// window's (its HOME; its XDG_DATA_HOME, else its HOME's data folder; ~ in its extraConfigDirs), never the process's
+test("the window's home, not the process's: its profiles, its wrapper, its ~", async () => {
+  const { host, home, script } = world();
+  delete host.environment.variables.XDG_DATA_HOME;
+  fs.mkdirSync(path.join(home, "claude-extra", "projects"), { recursive: true });
+  host.set("extraConfigDirs", ["~/claude-extra"]);
+  // the process's own home elsewhere, with a profile that stays as it is
+  const other = fs.mkdtempSync(path.join(testEnvironment().root, "process-home-"));
+  write(path.join(other, ".claude", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: "echo mine" } }));
+  Object.assign(process.env, { HOME: other, XDG_DATA_HOME: path.join(other, ".local", "share") });
+  const untouched = snapshot(other);
+  host.answer.message = () => "Apply";
+  await setUpUsageBars(host, SNIPPET, settingsOf(host));
+  assert.equal(host.recorded.messages[0].options?.detail,
+    `• the wrapper script\n   ~/.local/share/talpy-den/statusline.sh\n` +
+    `• ~/.claude: a status line that only saves the usage (shows nothing)\n   ~/.claude/settings.json\n` +
+    `• ~/.claude-work: snippet added to its status-line script\n   ~/.claude-work/statusline.sh\n` +
+    `• ~/claude-extra: a status line that only saves the usage (shows nothing)\n   ~/claude-extra/settings.json` + BACKED_UP);
+  assert.equal(host.recorded.messages[1].text, DONE);
+  const wrapper = path.join(home, ".local", "share", "talpy-den", "statusline.sh");
+  assert.equal(fs.statSync(wrapper).mode & 0o777, 0o755);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")).statusLine.command, wrapper);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, "claude-extra", "settings.json"), "utf8")).statusLine.command, wrapper);
+  assert.ok(fs.readFileSync(script, "utf8").includes(MARK_START));
+  assert.deepEqual(snapshot(other), untouched, "the process's home is left alone");
+});

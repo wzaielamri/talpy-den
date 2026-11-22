@@ -5,8 +5,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Settings } from "../../settings";
 
-export function profileDirs(settings: Settings): string[] {
-  const home = os.homedir();
+// (home: the window's home folder, homeOf its environment; none: this process's)
+export function profileDirs(settings: Settings, home = os.homedir()): string[] {
   const dirs = [path.join(home, ".claude")];
   try {
     for (const name of fs.readdirSync(home).sort()) if (name.startsWith(".claude-")) dirs.push(path.join(home, name));

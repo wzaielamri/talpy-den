@@ -23,8 +23,8 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // Actions over a FakeHost, with what they ran: the backend's helpers (without the --config-dir of the machine
 // the tests run on) and the terminals. currentHost: the host a Remote-SSH window is connected to; groups: this
 // computer's accounts (work alone, by default), canShare: they can share chats; found: what this computer's
-// search finds (Find a Chat; no SSH host answers)
-const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer } = {}) => {
+// search finds (Find a Chat; no SSH host answers); visible: the dashboard is in view (by default)
+const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; visible?: boolean } = {}) => {
   const fake = new FakeHost();
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -39,7 +39,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const hosts = opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : [];
   const errors: string[] = [];
   const dash = {
-    demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => true, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
+    demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
     refresh: async () => undefined, pollHost: async () => undefined, claudeCodeInfo: () => ({ available: false, profileKey: null }), answeringHosts: () => [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined),
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
@@ -85,6 +85,29 @@ test("opening a terminal chat on this machine runs its open command in a termina
   await actions.open({ ...chat, host: "lab" });
   assert.deepEqual(terminals.runs[1], { key: "lab|.claude-work/c1/recent", name: "Fix the parser", command: chat.openCommand, place: { kind: "ssh", host: "lab" },
                                         opts: { chatOn: "lab", chatOnCheckedAt: LAB_CHECKED_AT } });
+});
+
+// A terminal that doesn't open (the app's desktop with no terminal app: jump.py's words; a window gone across the
+// connection) is said as any action that failed is: in the dashboard's line, and as an error message when the
+// dashboard isn't in view. VS Code's own terminals always open, so it never said one before.
+test("a terminal that doesn't open is said, as an action that failed", async () => {
+  const chat = {
+    key: ".claude-work/c1/recent", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", cwd: "/w/app",
+    kind: "chat", pid: null, openCommand: "cd /w/app 2>/dev/null; claude --resume c1",
+  } as ChatRef;
+  const { fake, terminals, errors, actions } = setup({ groups: [{ ...work(), loginCommand: "claude auth login" } as Group] });
+  terminals.refused = "No terminal found to run it in";
+  await actions.open(chat);
+  await actions.login("w");
+  assert.equal(terminals.runs.length, 2, "both asked for one");
+  assert.deepEqual(errors, ["Couldn't open a terminal: No terminal found to run it in", "Couldn't open a terminal: No terminal found to run it in"]);
+  assert.deepEqual(fake.recorded.logs, ["warn Couldn't open a terminal: No terminal found to run it in", "warn Couldn't open a terminal: No terminal found to run it in"]);
+  assert.equal(fake.recorded.messages.length, 0, "the dashboard in view shows it");
+  // the dashboard out of view: an error message
+  const hidden = setup({ visible: false });
+  hidden.terminals.refused = "No terminal found to run it in";
+  await hidden.actions.open(chat);
+  assert.deepEqual(hidden.fake.recorded.messages.map((m) => [m.level, m.text]), [["error", "Couldn't open a terminal: No terminal found to run it in"]]);
 });
 
 // New Chat…'s Choose folder…: a Remote-SSH window's dialog browses the host it's connected to, starting in
