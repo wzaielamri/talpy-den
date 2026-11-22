@@ -48,8 +48,9 @@ test("the dashboard window opens and draws the state", skip, async () => {
   assert.equal(await app.evaluate(() => (globalThis as { talpyDenTest?: { session: { connected: boolean } } }).talpyDenTest!.session.connected), true,
     "a client of the world's core");
   assert.equal(world!.core.out.filter((l) => l.startsWith("started ")).length, 1);
-  // sandboxed: nothing turned Chromium's sandbox off
-  assert.equal(await app.evaluate(({ app: electron }) => electron.commandLine.hasSwitch("no-sandbox")), false);
+  // sandboxed: nothing turned Chromium's sandbox off (Playwright adds --no-sandbox unless told not to; Electron's
+  // app.commandLine doesn't show it, its argv does)
+  assert.deepEqual(await app.evaluate(() => process.argv.filter((a) => /sandbox/.test(a))), []);
   // the page is VS Code's, told it's the app's (shell "app"), with no Node and no way to it but the preload's API
   assert.deepEqual(await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
