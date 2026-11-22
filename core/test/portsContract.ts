@@ -8,9 +8,17 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { Actions } from "../src/actions";
+import type { Backend } from "../src/agents/claudeCode/backend";
+import { ChatPanes } from "../src/chatPanes";
 import type { Comparison } from "../src/comparisons";
+import type { Dashboard } from "../src/dashboard";
 import type { ChatPage, TerminalHandle, ViewPage, WindowView } from "../src/ports";
 import type { Session, SessionCall, SessionPorts } from "../src/session";
+import { demoState } from "../src/shared/demo";
+import { chatRefOf } from "../src/shared/model";
+import type { QueuedTask } from "../src/shared/types";
+import { FakeHost } from "./fakeHost";
 import { type FakePage, type FakePorts, FakeTerminal } from "./support/fakePorts";
 
 export interface PortsWorld { ports: SessionPorts; fakes: FakePorts; settle(): Promise<void>; serve(session: Session): Session }
@@ -323,6 +331,65 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       page.post({ type: "showTab", tab: "chats" });
       await settle();
       assert.equal(tab.posts.length, 2, "nothing once it's closed");
+    });
+
+    // What the core's Talpy Chat and dashboard tell the window, with what the after-turn replies and Keep going
+    // added (main, 2026-11-22): a reply for when the turn ends that its chat's service refused, with why and when it's
+    // tried again (PaneChat.queued's refused and retryAt, worked out in the core: queuedRetryAt); in the view's state,
+    // the queue's refused and refusals, a row whose turn is over while its background work runs (turnOver) and an
+    // account's held cap. Only the few fields are compared (never the whole state: a failing diff of it is large)
+    test("chats and pages: a refused reply's retry, a turn that's over and a held cap reach the window as the core made them", async () => {
+      let first!: FakePage;
+      const { ports, fakes, settle } = make((f) => { first = f.pages.open({ ready: true }); });
+      const now = Date.now();
+      const state = demoState(now);
+      const group = state.status!.groups[0];
+      const row = group.sessions.find((s) => s.state === "working") ?? group.sessions[0];
+      row.turnOver = true;
+      group.cap = { pct: 85, label: "5h", key: "five_hour", resetsAt: now + 3_600_000, held: true };
+      const retryAt = now + 600_000;
+      const reply: QueuedTask = {
+        id: "q-after-turn", host: "", profile: (group.profileKeys ?? [""])[0], account: group.name, folder: row.cwd, folderShort: row.cwd,
+        prompt: "/compact", plan: null, planProfile: null, planTitle: "", startAt: retryAt, createdAt: now - 60_000, error: "", due: false,
+        chat: row.chatId || row.sessionId, name: row.name, afterTurn: true, how: "auto", session: row.sessionId,
+        refused: "its background service is busy with the chat's tasks", refusals: 3,
+      };
+      state.status!.queue = [...(state.status!.queue ?? []), reply];
+      // the chat's tab: the core's ChatPanes on these ports (the conversation read as empty)
+      const backend = {
+        pane: async (args: string[]) => (args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" }),
+      } as unknown as Backend;
+      const dash = {
+        opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+        onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+      } as unknown as Dashboard;
+      const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
+      const panes = new ChatPanes(new FakeHost(), backend, dash, ports.chats, actions, ports.terminals, ports.editor);
+      try {
+        panes.open(chatRefOf(row));
+        await settle();
+        const tab = fakes.chats.opened[0];
+        assert.ok(tab, "the chat's tab opened in the window");
+        tab.say({ type: "ready" });
+        await settle();
+        await new Promise((done) => setTimeout(done, 20));
+        await settle();
+        const told = tab.of("chat")[0]?.chat;
+        assert.ok(told, "its state came");
+        assert.deepEqual(told.queued, { id: "q-after-turn", prompt: "/compact", error: "", refused: "its background service is busy with the chat's tasks", retryAt });
+      } finally {
+        panes.dispose();
+      }
+      // the dashboard's page: the view's state as the core posts it
+      ports.pages.pages[0].post({ type: "state", state });
+      await settle();
+      const posted = first.of("state")[0]?.state;
+      assert.ok(posted, "the state came");
+      const queued = posted.status?.queue?.find((t) => t.id === "q-after-turn");
+      assert.deepEqual([queued?.afterTurn, queued?.refused, queued?.refusals, queued?.startAt], [true, reply.refused, 3, retryAt]);
+      const shownRow = posted.status?.groups[0].sessions.find((s) => s.key === row.key);
+      assert.equal(shownRow?.turnOver, true);
+      assert.deepEqual(posted.status?.groups[0].cap, { pct: 85, label: "5h", key: "five_hour", resetsAt: now + 3_600_000, held: true });
     });
 
     test("window: show and setUpUsageBars", async () => {

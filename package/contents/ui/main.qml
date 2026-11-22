@@ -1101,6 +1101,7 @@ PlasmoidItem {
                                         && Hub.leaderId !== instanceId && !paneWindows.some(w => w.visible)
     property var heldAnswer: null
     property var heldRemote: ({})   // host -> its answer
+    property var hostRunAt: ({})    // host -> when its check that runs now (or ran last) was started
     onHoldAnswersChanged: if (!holdAnswers) Qt.callLater(applyHeld)
     function applyHeld(force) {
         if (holdAnswers && !force)
@@ -1135,15 +1136,18 @@ PlasmoidItem {
             } else if (command === root.command)
                 root.handleOutput(stdout, stderr)
             const host = root.hostOfCommand(command)
+            // (at: when the check that answers was asked: Hub runs one a command at a time, the one started last)
             if (host && root.holdAnswers && root.remote[host] && root.remote[host].result)
-                root.heldRemote[host] = { stdout: stdout, stderr: stderr }
+                root.heldRemote[host] = { stdout: stdout, stderr: stderr, at: root.hostRunAt[host] || 0 }
             else if (host)
-                root.handleRemote(host, { stdout: stdout, stderr: stderr })
+                root.handleRemote(host, { stdout: stdout, stderr: stderr, at: root.hostRunAt[host] || 0 })
         }
         function onStarted(command) {
             const host = root.hostOfCommand(command)
-            if (host)
+            if (host) {
+                root.hostRunAt[host] = Date.now()
                 root.setRemote(host, { loading: true })
+            }
         }
     }
 
@@ -2691,7 +2695,21 @@ PlasmoidItem {
     readonly property var unseenChecked: notifier ? unseenHostItems.map(x => x.host).filter((h, i, all) => all.indexOf(h) === i).sort() : []
     property var wantedUnseen: ({})   // host -> its check's command
     property var unseenIdle: ({})     // host -> true: stopped or gone, checked once a day (as a shown one)
-    readonly property string hostWish: JSON.stringify([shownHosts, unseenChecked, Plasmoid.configuration.remotePollSeconds,
+    // host -> true: its chats that keep going were all idle there, by its last answer: checked every 5
+    // minutes while nothing is queued for it (nothing of it can hit a limit meanwhile; VS Code: unseenQuiet)
+    property var unseenQuiet: ({})
+    readonly property var unseenQueued: ((status && status.queue) || []).map(t => t.host || "")
+        .filter((h, i, all) => h && all.indexOf(h) === i).sort()
+    function unseenQuietOf(host, result) {
+        const kept = ((status && status.keep) || []).filter(k => (k.host || "") === host).map(k => k.chat)
+        for (const g of (result && result.groups) || [])
+            for (const s of g.sessions || [])
+                if ((kept.indexOf(s.chatId || s.sessionId) >= 0 || kept.indexOf(s.sessionId) >= 0)
+                        && (s.state === "working" || s.state === "waiting"))
+                    return false
+        return true
+    }
+    readonly property string hostWish: JSON.stringify([shownHosts, unseenChecked, unseenQueued, Plasmoid.configuration.remotePollSeconds,
         Plasmoid.configuration.keepDoneHours, Plasmoid.configuration.recentChats, Plasmoid.configuration.showTokens,
         Plasmoid.configuration.usageRefreshMinutes])
     onHostWishChanged: wantHosts()
@@ -2712,7 +2730,8 @@ PlasmoidItem {
                 continue
             unseen[host] = hostCommand(host)
             idle[host] = !!unseenIdle[host]
-            Hub.want(instanceId, "unseen:" + host, unseen[host], idle[host] ? 86400000 : interval, false)
+            Hub.want(instanceId, "unseen:" + host, unseen[host], idle[host] ? 86400000
+                     : unseenQuiet[host] && unseenQueued.indexOf(host) < 0 ? 300000 : interval, false)
         }
         for (const host in wantedHosts)
             if (!(host in next))
@@ -2963,6 +2982,11 @@ PlasmoidItem {
                 unseenIdle = Object.assign({}, unseenIdle, { [host]: idle })
                 Qt.callLater(wantHosts)
             }
+            const quiet = answer.ok && !!answer.result && unseenQuietOf(host, answer.result)
+            if (quiet !== !!unseenQuiet[host]) {
+                unseenQuiet = Object.assign({}, unseenQuiet, { [host]: quiet })
+                Qt.callLater(wantHosts)
+            }
             return
         }
         const answer = helperResult(data)
@@ -2981,7 +3005,8 @@ PlasmoidItem {
             followMovedRows(host, result.groups)
             // clockOffset: what its times were moved by (0: not moved), for
             // the ones left on its clock (reviewPending)
-            setRemote(host, { loading: false, ok: true, error: "", result: result, updatedAt: Date.now(),
+            // (askedAt: when the check that answered was asked, for a reply put back meanwhile: heldBack)
+            setRemote(host, { loading: false, ok: true, error: "", result: result, updatedAt: Date.now(), askedAt: data.at || 0,
                               login: false, loggedIn: !!answer.loggedIn, clockOffset: result === answer.result ? 0 : offset,
                               stopped: false, gone: false, paused: false, cached: false })
             dropHidden(host, result)   // (after: see handleOutput)
@@ -3345,22 +3370,28 @@ PlasmoidItem {
         remoteAction("open", host, "--open " + shellQuote(host) + " " + shellQuote(command))
     }
 
-    function remoteStop(host, command) {
-        remoteAction("stop", host, "--run " + shellQuote(host) + " " + shellQuote(command))
+    // keptChat (here and below): the chat that keeps going it is, if it does: a stop of yours is you
+    // taking over, so it goes on after its next usage limit only (jump.py --kept, --user-stopped)
+    // (a stop command there: remote.py notes the stop once it ran, not before it landed, nor one that failed)
+    function remoteStop(host, command, keptChat) {
+        remoteAction("stop", host, "--run " + shellQuote(host) + " " + shellQuote(command) + keptArg(keptChat))
+    }
+    function keptArg(keptChat) {
+        return keptChat ? " --kept " + shellQuote(keptChat) : ""
     }
 
     // A chat with a process on the host (talpy_den.py --end there; busy:
     // you were told it's working or waiting), or one in tmux interrupted
     // keepOffChat: a chat that keeps going, to turn Keep going off for once it's stopped
-    function remoteEnd(host, sessionId, profileDir, busy, keepOffChat) {
+    function remoteEnd(host, sessionId, profileDir, busy, keepOffChat, keptChat) {
         remoteAction("stop", host, "--end " + shellQuote(host) + " " + shellQuote(sessionId)
                                    + (profileDir ? " " + shellQuote(profileDir) : "") + (busy ? " --busy" : "")
-                                   + (keepOffChat ? " --keep-off " + shellQuote(keepOffChat) : ""))
+                                   + (keepOffChat ? " --keep-off " + shellQuote(keepOffChat) : keptArg(keptChat)))
     }
 
-    function remoteInterrupt(host, sessionId, profileDir) {
+    function remoteInterrupt(host, sessionId, profileDir, keptChat) {
         remoteAction("stop", host, "--interrupt " + shellQuote(host) + " " + shellQuote(sessionId)
-                                   + (profileDir ? " " + shellQuote(profileDir) : ""))
+                                   + (profileDir ? " " + shellQuote(profileDir) : "") + keptArg(keptChat))
     }
 
     // ---------------------------------------------------------------- shared chats
@@ -3509,7 +3540,8 @@ PlasmoidItem {
     }
 
     function dismissSession(sessionId) {
-        hideItem("chats", sessionId, "")
+        const kept = keptChat(sessionId, "")
+        hideItem("chats", sessionId, "", kept ? kept.chat : "")
     }
 
     // ---------------------------------------------------------------- hide and delete
@@ -3563,14 +3595,15 @@ PlasmoidItem {
     function isHiding(kind, host, id) {
         return !!hidingNow[kind + "|" + (host || "") + "|" + id]
     }
-    function hideItem(kind, id, host) {
+    // (keptChat: a chat that keeps going a hidden chat is: it doesn't any more, its queued go-on is cancelled)
+    function hideItem(kind, id, host, keptChat) {
         const key = kind + "|" + (host || "") + "|" + id
         hidingNow = Object.assign({}, hidingNow, { [key]: Date.now() })
         if (hideFailed.key === key)
             hideFailed = noHideFailed
         hidingExpiry.restart()
-        hideRun(host ? "remote.py" : "jump.py", "--hide " + (host ? shellQuote(host) + " " : "") + kind + " " + shellQuote(id),
-                { kind: kind, host: host || "", say: false, key: key })
+        hideRun(host ? "remote.py" : "jump.py", "--hide " + (host ? shellQuote(host) + " " : "") + kind + " " + shellQuote(id)
+                + (kind === "chats" ? keptArg(keptChat) : ""), { kind: kind, host: host || "", say: false, key: key })
     }
     // (what a check of here, or of host, no longer lists is hidden for good: out of hidingNow;
     // and after a minute whatever it is: a check that still lists it shows it again)
@@ -3884,10 +3917,10 @@ PlasmoidItem {
 
     // busy: you were told it's working or waiting (else only an idle one is stopped);
     // keepOffChat: a chat that keeps going, to turn Keep going off for at once (once stopped)
-    function stopSession(sessionId, profileDir, busy, keepOffChat) {
+    function stopSession(sessionId, profileDir, busy, keepOffChat, keptChat) {
         const cmd = "python3 -I " + shellQuote(codeDir + "jump.py") + " --stop " + shellQuote(sessionId)
                     + profileArg(profileDir) + (busy ? " --busy" : "")
-                    + (keepOffChat ? " --and-keep-off " + shellQuote(keepOffChat) : "") + configDirArgs + " # " + Date.now()
+                    + (keepOffChat ? " --and-keep-off " + shellQuote(keepOffChat) : keptArg(keptChat)) + configDirArgs + " # " + Date.now()
         if (keepOffChat)
             stopSays[cmd] = true   // (its answer says what's left: Stopped. It won't go on by itself any more)
         stopper.connectSource(cmd)
@@ -3895,9 +3928,9 @@ PlasmoidItem {
     property var stopSays: ({})
 
     // Esc in the tmux pane of a working chat
-    function interruptSession(sessionId, profileDir) {
+    function interruptSession(sessionId, profileDir, keptChat) {
         stopper.connectSource("python3 -I " + shellQuote(codeDir + "jump.py") + " --interrupt " + shellQuote(sessionId)
-                              + profileArg(profileDir) + configDirArgs + " # " + Date.now())
+                              + profileArg(profileDir) + keptArg(keptChat) + configDirArgs + " # " + Date.now())
     }
 
     // ---------------------------------------------------------------- Remote Control
@@ -4141,7 +4174,7 @@ PlasmoidItem {
         return stop.resetsAt + 60000
     }
 
-    // (keep: and after later limits too, until it's done; an SSH host's or a container's chats too)
+    // (keep: and after every later limit too, until you switch it off; an SSH host's or a container's chats too)
     function queueContinue(session, host, account, keep) {
         const at = goOnAt(session)
         if (!at)
@@ -4155,8 +4188,8 @@ PlasmoidItem {
     }
 
     // ---------------------------------------------------------------- chats that keep going
-    // A chat (of this computer, an SSH host or a container) can keep going
-    // until it's done: after each usage limit that stops it, it goes on by
+    // A chat (of this computer, an SSH host or a container) can keep going:
+    // after every usage limit that stops it, until you switch it off, it goes on by
     // itself when that resets (talpy_den.py: look_after_kept, a host's from
     // its last answer; jump.py --keep-going, --keep-off, with --host). One a limit stopped
     // can start keeping going then (jump.py --queue-continue --keep).
@@ -4186,12 +4219,12 @@ PlasmoidItem {
 
     // What a chat that keeps going does, for its tag's tooltip
     function keptText(kept) {
-        const lines = [i18n("When a usage limit stops it, it goes on by itself in the background a minute after the limit resets, and again after each later one, until a turn of it ends by itself. When a go-on doesn't take or its turn breaks off (the connection lost), it tries again a few times.")]
+        const lines = [i18n("After every usage limit that stops it, it goes on by itself in the background a minute after the limit resets, until you switch Keep going off: a turn of it that ends by itself doesn't end it. When a go-on doesn't take or its turn breaks off (the connection lost), it tries again a few times.")]
         if (kept.error)
             lines.push(kept.error)
         else if (kept.note)
             lines.push(kept.note)
-        lines.push(i18n("Click to stop it keeping going (a go-on that's queued already stays)."))
+        lines.push(i18n("Click to switch Keep going off (a go-on that's queued already stays)."))
         return lines.join("\n\n")
     }
 
@@ -4222,18 +4255,82 @@ PlasmoidItem {
                                                                          && group.profileKeys.indexOf(t.profile) >= 0)
     }
 
+    // Whether a reply queued for when a chat's turn ends still waits (s: the chat's row; none: not
+    // listed, it goes): while Claude's turn goes on, or it asks you something. Not while only what it
+    // runs in the background goes on after its turn (turnOver: commands, subagents, monitors,
+    // talpy_den.turn_over): Claude takes a message in at its prompt then, as Claude Code's own queue
+    // does in a terminal, and they go on. A terminal that takes no text waits for them too: it goes on
+    // in the background with your message only once its Claude is idle, and ending it sooner would end
+    // them. jump.py --start-queued looks again where the chat runs (pane.py turn_runs, the same rule).
+    // When a reply its chat's background service refused is tried again (its startAt), for Talpy Chat's
+    // "Tries again at 14:31": only while that's to come and it has no error (it waits for you then);
+    // else 0, and the line says "Sent when this turn ends". VS Code's shared/model.ts queuedRetryAt:
+    // the same (both tested with tests/after_turn_cases.json's "retry")
+    function queuedRetryAt(t) {
+        return t && t.refused && !t.error && t.startAt > now ? t.startAt : 0
+    }
+
+    // VS Code's shared/model.ts afterTurnWaits: the same (both tested with tests/after_turn_cases.json).
+    function afterTurnWaits(s) {
+        return !!s && (s.state === "waiting" || (s.state === "working" && !(s.turnOver && s.reply !== "terminal")))
+    }
+
+    // Is a reply of t's chat out being sent (startQueued, till its answer)? It isn't in the queue the
+    // status lists meanwhile, so none of the chat's others start then. VS Code's startingChats the same
+    property var startingChats: ({})   // "<host>|<chat>" -> when one of its replies was started
+    function chatStarting(t) {
+        const at = startingChats[(t.host || "") + "|" + t.chat]
+        return !!at && now - at < startStaleMs
+    }
+
+    // A reply put back as its chat's turn ran after all (jump.py --start-queued's "turnRuns"): a host's
+    // goes again only once a check of the host asked after that has answered (its askedAt), not on the
+    // row it was sent by, an ssh run each pass till then (startDueTasks). (One its chat's service refused,
+    // "refused", is tried again at its startAt.) VS Code's dashboard heldBack: the same
+    property var heldBack: ({})   // task id -> when it was put back
+    function noteHeldBack(t, result) {
+        if (t && t.afterTurn && t.host && result && result.turnRuns)
+            heldBack[t.id] = Date.now()
+        else if (t)
+            delete heldBack[t.id]   // (sent, or whatever came of it: nothing of an earlier put-back kept)
+    }
+
     // (the copy that notifies starts them; a task whose account is at its
     // usage limit right now waits on until that resets: jump.py --requeue)
     function startDueTasks(queue) {
         if (!root.notifier)
             return
+        // (a reply put back that's gone from the queue since, sent or cancelled: nothing of it kept)
+        const queued = {}
+        for (const t of queue)
+            queued[t.id] = true
+        for (const id of Object.keys(heldBack))
+            if (!queued[id])
+                delete heldBack[id]
+        const firsts = {}
         for (const t of queue) {
             if (t.afterTurn) {   // a reply for when the chat's turn ends: now it has (or the chat isn't listed)
-                // (an SSH host's: by its last check, which worked; not while it waits for a usage limit)
+                // (only the first reply a chat has in the queue, a pass: they go in their order, one put
+                // back where it was before one queued meanwhile. One with an error waits for you, Start it
+                // now or Cancel: it doesn't hold the chat's others)
+                if (t.error)
+                    continue
+                const chatKey = (t.host || "") + "|" + t.chat
+                if (firsts[chatKey])
+                    continue
+                firsts[chatKey] = true
+                if (chatStarting(t))
+                    continue   // (one of its others is out being sent: not in the queue listed meanwhile)
+                // (an SSH host's: by its last check, which worked; not while it waits for a usage limit;
+                // what the chat runs in the background may go on: afterTurnWaits)
                 const known = !t.host || (remote[t.host] && remote[t.host].result && !remote[t.host].error)
+                if (t.host && heldBack[t.id] !== undefined) {
+                    if (!known || (remote[t.host].askedAt || 0) <= heldBack[t.id])
+                        continue
+                    delete heldBack[t.id]
+                }
                 const s = known ? listedRow(t.chat, t.profile, t.host || "") : null
-                if (known && !t.error && !isStarting(t.id) && !(t.startAt > Date.now())
-                        && (!s || (s.state !== "working" && s.state !== "waiting")))
+                if (known && !t.error && !isStarting(t.id) && !(t.startAt > Date.now()) && !afterTurnWaits(s))
                     startOrWait(t)
                 continue
             }
@@ -4262,9 +4359,14 @@ PlasmoidItem {
         stopper.connectSource(cmd)
     }
 
-    // now: Start it now (a chat's go-on ends the background commands it waits for at once, and says so)
+    // now: Start it now (a chat's go-on ends the background commands it waits for at once, and says so;
+    // a reply for when a turn ends goes as it is, and never ends what the chat runs in the background).
+    // A reply whose chat's turn goes on after all is back in the queue as it was: its answer's message
+    // is empty, nothing to say (jump.py start_queued)
     function startQueued(t, now) {
         startingTasks = Object.assign({}, startingTasks, { [t.id]: Date.now() })
+        if (t.afterTurn)
+            startingChats[(t.host || "") + "|" + t.chat] = Date.now()   // (its chat's others wait: chatStarting)
         const cmd = "python3 -I " + shellQuote(codeDir + "jump.py") + " --start-queued " + shellQuote(t.id) + (now ? " --now" : "") + configDirArgs
                     + " # " + Date.now()
         queueRuns[cmd] = t
@@ -4290,6 +4392,9 @@ PlasmoidItem {
                 const rest = Object.assign({}, root.startingTasks)
                 delete rest[t.id]
                 root.startingTasks = rest
+                root.noteHeldBack(t, result)   // (put back as its turn ran after all: a host's waits for its next answer)
+                if (t.afterTurn)
+                    delete root.startingChats[(t.host || "") + "|" + t.chat]
             }
             if (result.ok && result.message && t && t.afterTurn) {   // your reply, sent as its turn ended
                 if (root.notifier && Plasmoid.configuration.notifyDone && !root.holdingBack() && !root.dashboardShown)

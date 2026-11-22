@@ -138,13 +138,17 @@ export interface QueuedTask {
   model?: string | null; // a new chat's model and effort (claude --model, --effort)
   effort?: string | null;
   // a reply for when the chat's turn ends (pane.py --send --after-turn):
-  // sent once the chat isn't working any more, the way `how` says
+  // sent once Claude's turn is over (afterTurnWaits), the way `how` says
   afterTurn?: boolean;
   how?: string;
   session?: string | null;
+  // a reply whose chat's background service refused it while the chat ran something in the
+  // background: why (and how often in a row); it's tried again at startAt (jump.py start_queued)
+  refused?: string;
+  refusals?: number;
 }
 
-// A chat of this computer that keeps going until it's done: after each usage
+// A chat that keeps going until you switch it off: after every usage
 // limit that stops it, it goes on by itself (talpy_den.py: look_after_kept)
 export interface KeptChat {
   chat: string;
@@ -249,6 +253,9 @@ export interface Session {
   jobId: string | null;
   jobSessionId: string | null;
   tmux?: boolean; // runs in a tmux pane: a working one can be interrupted (Ctrl+C)
+  // working on what it runs in the background alone, Claude's own turn over (talpy_den.turn_over):
+  // a reply queued for when the turn ends goes now (afterTurnWaits); older backends leave it out
+  turnOver?: boolean;
   bgStop?: boolean; // a live background session Talpy Chat's Stop can interrupt (Esc through Claude's background service)
   remoteControl?: string | null; // the claude.ai/code page of a live chat with Remote Control on (talpy_den.remote_control_link)
   remoteSwitch?: boolean; // a live background session Talpy Den can turn Remote Control on and off in
@@ -548,8 +555,10 @@ export interface Group {
   // machines'), for what weighs them (handoverTarget, limitReset)
   accountLimits?: Limits | null;
   // One of its plan windows is at the usage cap (talpyDen.usageCap): until
-  // it resets, queued tasks wait. Older backends leave it out.
-  cap?: { pct: number; label: string; key: string; resetsAt: number } | null;
+  // it resets, queued tasks wait. Older backends leave it out. held: the cap
+  // of the copy that looks after the chats that keep going holds that window
+  // (talpy_den.py note_held_caps), whatever this window's own cap
+  cap?: { pct: number; label: string; key: string; resetsAt: number; held?: boolean } | null;
   // An account you hid (accounts.py --hide) that shows all the same: chats of it are in the list
   hidden?: boolean;
 }
@@ -1231,7 +1240,7 @@ export type WebviewMessage =
   | { type: "startQueued"; id: string; now?: boolean }
   | { type: "openOverlap"; chat: ChatRef } // the first other chat changing the same files
   | { type: "unqueue"; id: string }
-  | { type: "queueContinue"; chat: ChatRef; keep?: boolean } // go on by itself once the limit resets (keep: and after later limits)
+  | { type: "queueContinue"; chat: ChatRef; keep?: boolean } // go on by itself once the limit resets (keep: and after every later limit, until switched off)
   | { type: "keepGoing"; chat: ChatRef; on: boolean } // keep going after each usage limit (or not any more)
   | { type: "remoteControl"; chat: ChatRef; on: boolean } // Remote Control on or off in a background chat
   | { type: "openRemoteControl"; chat: ChatRef } // its page on claude.ai/code

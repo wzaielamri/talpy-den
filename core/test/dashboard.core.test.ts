@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { after, before, mock, test } from "node:test";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { WorkerPool } from "../src/agents/claudeCode/worker";
-import { Dashboard, demoStepMs } from "../src/dashboard";
+import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
@@ -73,6 +73,30 @@ test("demo mode's story moves on every 8 s, or as the window's TALPY_DEN_DEMO_ST
   assert.equal(demoStepMs({}), 8000);
   assert.equal(demoStepMs({ TALPY_DEN_DEMO_STEP_MS: "600000" }), 600000);
   for (const odd of ["", "soon", "999", "1500.5", "-8000", "8e3x"]) assert.equal(demoStepMs({ TALPY_DEN_DEMO_STEP_MS: odd }), 8000, odd);
+});
+
+// The window that notifies looks after the chats that keep going, named to talpy_den.py as one copy (--keeper,
+// look_after_kept: one copy looks at a time, and a usage cap's hold is the copy's that set it). In the core one
+// process serves every window, each with its own settings and cap: each window is a copy of its own there too
+test("the window that notifies names itself as the copy that looks after kept chats: its process and its session", async () => {
+  assert.equal(keeperName(4242, ""), "vscode:4242", "a window alone in its process, as before the core");
+  assert.equal(keeperName(4242, "w1"), "vscode:4242:w1");
+  const { editor, notifier } = setup();
+  const calls: string[][] = [];
+  const backend = { status: async (args: string[]) => (calls.push(args), { status: structuredClone(demoState(NOW).status!) }) } as unknown as Backend;
+  const one = new FakeHost();
+  const two = new FakeHost();
+  one.environment.sessionId = "window-one";
+  two.environment.sessionId = "window-two";
+  const dashes = [new Dashboard(one, editor, backend, notifier), new Dashboard(two, editor, backend, notifier)];
+  try {
+    for (const dash of dashes) await dash.refresh();
+    const keepers = calls.map((args) => args[args.indexOf("--keeper") + 1]);
+    assert.deepEqual(keepers, [`vscode:${process.pid}:window-one`, `vscode:${process.pid}:window-two`]);
+    assert.ok(calls.every((args) => args.includes("--keep-going")));
+  } finally {
+    for (const dash of dashes) dash.dispose();
+  }
 });
 
 test("an unfocused window polls at the working interval", async () => {

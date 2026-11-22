@@ -575,6 +575,104 @@ def session_state(entry, job=None):
     return "working"
 
 
+def turn_over(entry, job=None, ended=False):
+    """Is a live session's own turn over, though it counts as at work
+    (session_state "working") on what it runs in the background alone:
+    shells, subagents, monitors, a recurring job's next runs? Claude takes a
+    message in at its prompt then, as in a terminal, and they go on: a
+    message queued for when the turn ends goes (pane.py turn_runs; the
+    row's "turnOver"). ended: the newest entry of its transcript's main
+    thread ends Claude's turn (turn_ended).
+
+    Claude Code (2.1.330, its MY()) writes "busy" while a turn runs and also
+    while a background subagent works after it (isLoading || delegatedActive),
+    and "shell" when it's otherwise idle but a background shell runs. So a
+    shell, or an idle session (a background job with tasks in flight, a
+    recurring one between runs), says so itself; one just woken (its job's
+    tempo active) only once its transcript says its turn ended too, as
+    "busy" does. Not one that asks you something."""
+    if session_state(entry, job) != "working":
+        return False
+    status = entry.get("status")
+    if status == "shell":
+        return True
+    if status == "idle":
+        return bool(ended) or not (isinstance(job, dict) and job.get("tempo") == "active")
+    return status == "busy" and bool(ended)
+
+
+def turn_ended(e):
+    """Does this transcript entry, the newest of the main thread (user or
+    assistant), end Claude's turn: a finished reply that calls no tool
+    (stop_reason end_turn or stop_sequence), an API error or Claude Code's
+    stand-in reply, or Claude's note that you interrupted it? (turns.py
+    TurnSoFar.over's rule.) Also the output of a local command run after it
+    (/compact, /model: <local-command-stdout>), which starts no turn. A reply
+    that calls a tool or is still streaming, a tool's result, a prompt, a
+    task's notification or the summary Claude compacts to mid-turn goes on
+    with one."""
+    if not isinstance(e, dict):
+        return False
+    msg = e.get("message") if isinstance(e.get("message"), dict) else {}
+    if e.get("type") == "user":
+        return interrupted_note(e) or (not e.get("isMeta") and not e.get("isCompactSummary")
+                                       and message_text(msg).lstrip().startswith("<local-command-stdout>"))
+    if e.get("type") != "assistant":
+        return False
+    if e.get("isApiErrorMessage") is True or msg.get("model") == "<synthetic>":
+        return True
+    content = msg.get("content")
+    return msg.get("stop_reason") in ("end_turn", "stop_sequence") and not (
+        isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_use" for c in content))
+
+
+def transcript_turn_ended(path):
+    """turn_ended of the newest entry of a transcript's main thread (read
+    from its end, more of it while there's none); False without one."""
+    try:
+        size = path.stat().st_size
+    except (OSError, AttributeError):
+        return False
+    nbytes = PEEK_TAIL_BYTES
+    while True:
+        newest = next((e for e in tail_entries(path, size, nbytes)
+                       if e["type"] in ("user", "assistant") and not e.get("isSidechain")), None)
+        if newest is not None or nbytes >= size or nbytes >= PEEK_TAIL_MAX:
+            return turn_ended(newest)
+        nbytes *= 4
+
+
+def runs_in_background(entry, job=None, ended=False):
+    """Does a live session run something in the background that ending it
+    would end: a shell (status "shell"; a shell its job's fan lists), its
+    job's shells, subagents or monitors in flight (inFlight.tasks), or a
+    recurring job's next runs? Also "busy" once its turn ended (ended: its
+    transcript says so, turn_ended): a delegated task works then (Claude
+    Code's MY()), a remote agent too, which its inFlight leaves out (2.1.330:
+    sK's m() filters remote_agent, dream and post_turn_memory). (A message
+    never stops such a session to go on with it: pane.py send_now.)"""
+    if entry.get("status") == "shell" or (entry.get("status") == "busy" and ended):
+        return True
+    if not isinstance(job, dict):
+        return False
+    in_flight = job.get("inFlight") if isinstance(job.get("inFlight"), dict) else {}
+    fan = job.get("fan") if isinstance(job.get("fan"), list) else []
+    return bool(in_flight.get("tasks") or 0) or is_recurring(job) or any(
+        isinstance(f, dict) and f.get("kind") == "shell" and not f.get("doneAt") for f in fan)
+
+
+def live_job(profiles, entry):
+    """A live session's job record (read_job, from the first of profiles
+    with the newest), with the state fields some sessions write into their
+    own entry laid over it; None for a session with neither."""
+    job_id = entry.get("jobId") if valid_id(entry.get("jobId")) else None
+    job = read_job(profiles, job_id) if job_id else None
+    own = {k: entry[k] for k in ("state", "tempo", "needs", "detail") if k in entry}
+    if own:
+        job = {**(job or {}), **own}
+    return job
+
+
 def parked_job_state(job, present, now_ms, keep_done_ms=0):
     """(state, reason) of a job record whose session process is gone, or None to hide it.
 
@@ -904,6 +1002,9 @@ def make_session(profile, home, *, sid, pid, name, cwd, kind, entrypoint, state,
         "agents": None,
         "shared": None,
         "tmux": False,  # runs in a tmux pane: it can be interrupted (Esc)
+        # working on what it runs in the background alone, its own turn over (turn_over): a message
+        # queued for when the turn ends goes now
+        "turnOver": False,
         "bgStop": False,  # a live background session Talpy Chat's Stop can interrupt (interrupt_background)
         "remoteControl": None,  # the claude.ai/code page of a live chat with Remote Control on (remote_control_link)
         "remoteSwitch": False,  # a live background session Talpy Den can turn Remote Control on and off in
@@ -1030,10 +1131,7 @@ def live_row(entry, profile, holder, home, ctx):
     # Background jobs keep their lifecycle (state, tempo, what they need, a
     # one-line detail) in jobs/<jobId>/state.json; some sessions write the same
     # fields into their own entry.
-    job = read_job(dict.fromkeys([profile, holder]), job_id) if job_id else None
-    own = {k: entry[k] for k in ("state", "tempo", "needs", "detail") if k in entry}
-    if own:
-        job = {**(job or {}), **own}
+    job = live_job(list(dict.fromkeys([profile, holder])), entry)
     note_unknown(ctx, job, job=True)
     state = session_state(entry, job)
     waiting_for = entry.get("waitingFor") if entry.get("status") == "waiting" else None
@@ -1062,7 +1160,10 @@ def live_row(entry, profile, holder, home, ctx):
     row["remoteSwitch"] = row["bgStop"] and bool(sid)
     if not row["tmux"] and row["entrypoint"] != "claude-vscode" and row["kind"] != "bg":
         row["terminalApp"] = terminal_name(row["pid"]) or None
-    return finish_row(row, job, job_id, profile, ctx, alive=True)
+    row = finish_row(row, job, job_id, profile, ctx, alive=True)
+    # (its turn over, what it runs in the background going on: by its status, else its transcript's end)
+    row["turnOver"] = row["state"] == "working" and turn_over(entry, job, (row["peek"] or {}).get("turnEnded"))
+    return row
 
 
 def job_dirs(profile):
@@ -2075,7 +2176,7 @@ PEEK_PROMPT_CHARS = 300
 PEEK_LINE = re.compile(rb'"type":\s*"(?:user|assistant|last-prompt)"')
 PEEK_MORE_LINE = re.compile(rb'"type":\s*"(?:user|assistant|last-prompt|system|permission-mode)"')
 ULTRA_LINE = re.compile(rb'"type":\s*"ultra_effort_(?:enter|exit)"')  # (of all attachments, only these are read)
-PEEK_ADDED = ("recap", "mode", "slug", "stopped", "ultracode", "model", "usage")  # a cached peek without them (an older copy's) is read again
+PEEK_ADDED = ("recap", "mode", "slug", "stopped", "ultracode", "model", "usage", "turnEnded")  # a cached peek without them (an older copy's) is read again
 RECAP_NOTE = re.compile(r"\s*\(disable recaps in /config\)\s*$")
 # Claude's names for the plan windows in "You've hit your … limit" (its
 # rate-limit types: five_hour is the session limit, the 5-hour limit since
@@ -2257,6 +2358,7 @@ def peek_from(entries):
         "stopped": stopped_by(turn) if turn is not None else None,
         "model": transcript_model(convo),
         "usage": reply_usage(entries),
+        "turnEnded": turn_ended(convo[0]) if convo else False,   # (its newest entry ends Claude's turn: turn_over)
     }
     return peek, prompt is not None or (bool(parts) and bool(last_prompt))
 
@@ -2353,7 +2455,7 @@ def stopped_by(e):
 
 def chat_peek(path):
     """{"activity", "prompt", "reply", "replyLine", "at", "recap", "mode", "ultracode",
-    "slug", "stopped", "model", "usage"} of a chat, read from the end of its transcript (more
+    "slug", "stopped", "model", "usage", "turnEnded"} of a chat, read from the end of its transcript (more
     of it while that isn't enough)."""
     try:
         size = path.stat().st_size
@@ -4870,18 +4972,62 @@ def reset_from_text(text, at_ms):
     return int(reset.timestamp() * 1000)
 
 
-def limit_stop(stopped, limits, now_ms):
+LIMIT_PCT = 95  # a plan window this full is at its limit (the widget's limitReset, limit_reset)
+# A window read after a chat stopped on its limit counts as reset early only
+# below this: a reading not far below the limit says little (2026-11-22, the
+# review: four stops at 93%, each read after its stop, each went on at once)
+FREED_PCT = 50
+
+
+def freed_early(stopped, limits):
+    """Whether the account's plan window of the limit that stopped a chat
+    (stopped_by's), read after it stopped, is well below its limit
+    (FREED_PCT): it reset before its time (Anthropic resets a window early
+    now and then). With the reset Claude noted ("resets"), only when that's
+    this window's (not another account's of that name: a shared chat that
+    ran there then)."""
+    at, read = stopped.get("at") or 0, number((limits or {}).get("updatedAt"))
+    if not stopped.get("window") or not at or read is None or read <= at:
+        return False
+    w = next((w for w in (limits or {}).get("windows") or []
+              if isinstance(w, dict) and w.get("key") == stopped["window"]), None)
+    if w is None or w.get("reset") or number(w.get("pct")) is None:
+        return False
+    if stopped.get("resets") and not same_window(stopped["resets"], w.get("resetsAt")):
+        return False
+    return w["pct"] < FREED_PCT
+
+
+def new_window_since(stopped, limits):
+    """Whether the account's plan window of the limit that stopped a chat
+    started after it stopped: an early reset can start a new window, with a
+    reset other than the one Claude noted."""
+    w = next((w for w in (limits or {}).get("windows") or []
+              if isinstance(w, dict) and w.get("key") == stopped.get("window")), None) if stopped.get("window") else None
+    hours = window_hours(w["key"]) if w is not None else None
+    return bool(w is not None and not w.get("reset") and number(w.get("resetsAt")) and hours
+                and (stopped.get("at") or 0) < w["resetsAt"] - hours * 3600_000)
+
+
+def limit_stop(stopped, limits, now_ms, shared=True, early=True):
     """A copy of what stopped a chat (stopped_by), with when the usage limit
     it hit resets ("resetsAt") or whether it has since ("over"): from the
     account's plan window of that limit (a window that started after the
-    chat stopped is a new one), else from the time in Claude's message.
+    chat stopped is a new one; one read since below its limit reset early,
+    freed_early, then "freedEarly"), else from the time in Claude's message.
     When it resets as Claude noted it with the stop ("resets") comes first:
-    that is the window of the account the chat ran on then."""
+    that is the window of the account the chat ran on then, unless this
+    account's window of it started since and the chat runs on this account
+    only (shared False: not shared between accounts). early False: a window
+    read below its limit doesn't count (a go-on that did hit it again)."""
     s = dict(stopped, resetsAt=None, over=False)
     if s.get("kind") != "limit":
         return s
     if isinstance(s.get("resets"), int):
-        s["over"] = s["resets"] <= now_ms
+        if s["resets"] <= now_ms or (not shared and new_window_since(s, limits)):
+            s["over"] = True
+        elif early and freed_early(s, limits):
+            s["over"] = s["freedEarly"] = True
         s["resetsAt"] = None if s["over"] else s["resets"]
         return s
     at = s.get("at") or 0
@@ -4896,6 +5042,8 @@ def limit_stop(stopped, limits, now_ms):
         hours = window_hours(w["key"])
         if hours and at < w["resetsAt"] - hours * 3600_000:
             s["over"] = True
+        elif early and freed_early(s, limits):
+            s["over"] = s["freedEarly"] = True
         else:
             s["resetsAt"] = w["resetsAt"]
         known = True
@@ -4911,7 +5059,7 @@ def note_limit_stops(group, now_ms):
     """The account's chats that a usage limit stopped: when it resets."""
     for s in group["sessions"]:
         if s.get("stopped"):
-            s["stopped"] = limit_stop(s["stopped"], group.get("limits"), now_ms)
+            s["stopped"] = limit_stop(s["stopped"], group.get("limits"), now_ms, shared=bool(s.get("shared")))
 
 
 def note_limit_hits(group):
@@ -4993,11 +5141,16 @@ def load_queue(cache_root):
     return [t for t in tasks if isinstance(t, dict) and valid_id(t.get("id"))] if isinstance(tasks, list) else []
 
 
-def change_queue(cache_root, add=None, take=None, put_back=None, once=False, edit=None):
+def change_queue(cache_root, add=None, take=None, put_back=None, once=False, edit=None, where=None, after=None):
     """Change queue.json under a lock: add a task (once: unless a go-on of
     the same chat is queued already), take one out by its id (returned), or
     put one back (e.g. with the error it got); edit(tasks) changes the
-    tasks in place and says whether it did. The task taken out, or None."""
+    tasks in place and says whether it did. The task taken out, or None.
+    where (a list): gets the ids of the tasks before the one taken out;
+    after (those ids): one put back goes right after the last of them still
+    queued, where it was, before any added since (a chat's replies for when
+    its turn ends go in their order: one queued while another was out being
+    sent comes after it, the same moment or not); else at the end."""
     state = state_dir(cache_root)
     private_dir(state)
     with open(state / "queue.lock", "a") as lock:
@@ -5007,10 +5160,18 @@ def change_queue(cache_root, add=None, take=None, put_back=None, once=False, edi
         if edit is not None and edit(tasks):
             write_json_atomic(state / "queue.json", {"tasks": tasks})
         if take is not None:
-            taken = next((t for t in tasks if t["id"] == take), None)
-            tasks = [t for t in tasks if t["id"] != take]
+            place = next((i for i, t in enumerate(tasks) if t["id"] == take), None)
+            if place is not None:
+                if where is not None:
+                    where.extend(t["id"] for t in tasks[:place])
+                taken = tasks.pop(place)
+                tasks = [t for t in tasks if t["id"] != take]
         if put_back is not None:
-            tasks = [t for t in tasks if t["id"] != put_back["id"]] + [put_back]
+            tasks = [t for t in tasks if t["id"] != put_back["id"]]
+            before = set(after) if after is not None else None
+            place = len(tasks) if before is None else max((i + 1 for i, t in enumerate(tasks) if t["id"] in before),
+                                                           default=0)
+            tasks.insert(place, put_back)
         if add is not None and once and add.get("chat") and any(
                 t.get("chat") == add["chat"] and (t.get("host") or "") == (add.get("host") or "") for t in tasks):
             add = None
@@ -5055,6 +5216,19 @@ def queue_entry(profile, folder, prompt, start_at, host="", account="", plan=Non
     }
 
 
+def start_time(at_ms, now=None):
+    """When a queued task starts, in words: "at 14:30" today, "tomorrow at
+    09:00", else its day ("on Fri 24 Oct at 09:00")."""
+    at = datetime.fromtimestamp(at_ms / 1000)
+    days = (at.date() - datetime.fromtimestamp(time.time() if now is None else now).date()).days
+    clock = at.strftime("%H:%M")
+    if days <= 0:
+        return f"at {clock}"
+    if days == 1:
+        return f"tomorrow at {clock}"
+    return f"on {at.strftime('%a %d %b')} at {clock}"
+
+
 def queued_tasks(cache_root, now_ms):
     """The queued tasks as the status lists them: each with "due" (its time
     has come, and it didn't fail to start) and "folderShort"."""
@@ -5071,18 +5245,28 @@ def queued_tasks(cache_root, now_ms):
 
 # ---------------------------------------------------------------- chats that keep going
 #
-# A chat can keep going until it's done: whenever a usage limit stops it, it
-# goes on a minute after the limit resets, as often as that takes. Such chats
+# A chat can keep going: whenever a usage limit stops it, it goes on a minute
+# after the limit resets, after every limit, until you switch Keep going off
+# (jump.py --keep-off; ■'s Stop and turn Keep going off; cancelling its
+# queued go-on), hide the chat, or it's deleted (here or there). Nothing lets
+# it go by itself: a turn that ends by itself (an orchestrating chat ends its
+# turn while its subagents work), one you interrupted and weeks of nothing new
+# leave it kept, and a chat that's idle hits no limit, so that costs nothing
+# (2026-11-22, the user: it resets every time, not only once). Only a usage
+# limit (or the usage cap) stopping it makes it go on: a turn you stopped
+# (■ Stop ends its process mid-turn) or interrupted is you taking over, and it
+# goes on again only after its next limit. Such chats
 # are kept in ~/.cache/talpy-den/keep.json (an SSH host's and a container's
 # too, with their "host": they go on from here, over ssh, as queued tasks
 # there do), and the status run of the copy that notifies looks after them
 # (look_after_kept; a host's chats from its last answer, see
 # look_after_host_kept): it
-# queues each go-on (started like one you queued), tries again after a pause
+# queues each go-on (started like one you queued), brings one queued already
+# forward when what stops the chat is gone sooner (its limit reset early, or a
+# later stop on a limit that resets sooner: sooner_go_on), tries again after a pause
 # when one didn't take (nothing new in the chat a while after it went on) or
 # when the turn broke off on an API error that isn't a limit (the connection
-# lost), a few times with longer pauses, and lets the chat go once a turn of
-# it has ended by itself. One you interrupted has ended too: you took over.
+# lost), a few times with longer pauses.
 #
 # With a usage cap (--usage-cap N), it also stops what an account has at work
 # once one of its plan windows reaches N%, once in that window: the chats
@@ -5090,7 +5274,6 @@ def queued_tasks(cache_root, now_ms):
 
 KEEP_TAKE_MS = 5 * 60_000  # a go-on that leaves nothing new in its chat after this long didn't take
 KEEP_RETRY_MINUTES = (2, 5, 15, 30, 60)  # the pauses before each try again; then it gives up
-KEEP_IDLE_MS = 7 * 86400_000  # a chat kept this long with nothing new is let go
 TURN_ENDS = ("end_turn", "stop_sequence", "max_tokens")  # a reply's stop_reason that ends its turn
 RETRY_PROMPT = "Your last turn broke off (an API error): go on where you stopped."
 # An SSH host's or a container's id (remote.py's HOST_NAME: ENGINE:NAME[@HOST] for a container)
@@ -5101,7 +5284,9 @@ KEEP_HOST_STALE_MS = 15 * 60_000
 
 def load_keep(cache_root):
     """{"chats": the chats that keep going, "capped": {account|window: when
-    that window resets}, for the windows the usage cap stopped chats in}."""
+    that window resets}, for the windows the usage cap stopped chats in
+    ("cappedBy": {account|window: {"by": the copy, "pct": its cap, "at": when}}),
+    "looked": {"at", "by", "cap"}: the copy that last looked after them}."""
     data = read_json(state_dir(cache_root) / "keep.json")
     data = data if isinstance(data, dict) else {}
     chats = data.get("chats") if isinstance(data.get("chats"), list) else []
@@ -5111,8 +5296,18 @@ def load_keep(cache_root):
              and (not k.get("host") or (isinstance(k["host"], str) and HOST_IDENT.match(k["host"])))]
     for k in chats:
         k["host"] = k.get("host") or ""  # (this computer's)
+    looked = data.get("looked") if isinstance(data.get("looked"), dict) else {}
+    capped = {w: at for w, at in capped.items() if isinstance(w, str) and number(at) is not None}
+    by = data.get("cappedBy") if isinstance(data.get("cappedBy"), dict) else {}
     return {"chats": chats,
-            "capped": {w: at for w, at in capped.items() if isinstance(w, str) and number(at) is not None}}
+            "capped": capped,
+            # (the copy whose cap set each, and that cap: it releases its own once its cap doesn't hold it)
+            "cappedBy": {w: {"by": v.get("by") if isinstance(v.get("by"), str) else "", "pct": int(number(v.get("pct")) or 0),
+                             "at": int(number(v.get("at")) or 0)}
+                         for w, v in by.items() if w in capped and isinstance(v, dict)},
+            # (the copy that looked after them last, when, with what usage cap: look_after_kept)
+            "looked": {"at": int(number(looked.get("at")) or 0), "by": looked.get("by") if isinstance(looked.get("by"), str) else "",
+                       "cap": int(number(looked.get("cap")) or 0)}}
 
 
 def change_keep(cache_root, change, wait=True):
@@ -5148,7 +5343,7 @@ def keep_chat(cache_root, profile_key, chat_id, name="", folder="", on=True, now
         if on:
             data["chats"].append({"chat": chat_id, "profile": profile_key, "host": host, "name": clean_text(name, 80),
                                   "folder": folder or "", "since": now_ms, "wentOnAt": None, "tries": 0,
-                                  "note": "", "error": "", "errorAt": None, "cappedUntil": None})
+                                  "note": "", "error": "", "errorAt": None, "cappedUntil": None, "stoppedAt": None})
         return on or had
     change_keep(cache_root, change)
 
@@ -5183,6 +5378,77 @@ def went_on_undone(cache_root, chat_id, noted, was, host=""):
         k["wentOnAt"] = was
         return True
     change_keep(cache_root, change)
+
+
+# A refused reply's keys (jump.py --start-queued: tried again by itself), and what one says once a stop of
+# yours means it waits for you instead (note_user_stop)
+REFUSED_KEYS = ("refused", "refusals", "untilIdle")
+STOPPED_REPLY = "You stopped the chat after its background service refused this: it waits for you, Start it now or Cancel"
+
+
+def note_user_stop(cache_root, chats, host="", now_ms=None):
+    """You stopped or interrupted a chat that keeps going (■ Stop, Interrupt,
+    Talpy Chat's Stop, a host's stop command: chats, the ids it may be kept
+    under, the chat's and the session's that had it open; of host). That's
+    you taking over: its "stoppedAt" is noted, so a turn it broke off, a
+    go-on with nothing new after it or an API error before the stop doesn't
+    go on again (kept_step), and its try again that's queued is taken out
+    (one read before this that starts after it: jump.py --start-queued drops
+    it); a reply of it its background service refused waits for you instead
+    of trying again by itself. It goes on after its next usage limit. Whether one was kept (no
+    write at all for a chat that isn't)."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    ids, host = {c for c in chats if valid_id(c or "")}, host or ""
+    if not ids or not any(k["chat"] in ids and k["host"] == host for k in load_keep(cache_root)["chats"]):
+        return False
+    noted = []
+
+    def change(data):
+        for k in data["chats"]:
+            if k["chat"] in ids and k["host"] == host:
+                k["stoppedAt"] = now_ms
+                noted.append(k["chat"])
+        return bool(noted)
+    change_keep(cache_root, change)
+
+    def edit(tasks):
+        mine = [t for t in tasks if t.get("chat") in noted and (t.get("host") or "") == host]
+        retries = [t for t in mine if t.get("why") == "retry" and not t.get("afterTurn")]
+        for t in retries:
+            tasks.remove(t)
+        # (a reply for when its turn ends that its background service refused, tried again by itself: it
+        # carries your text, so it isn't dropped; it waits for you, Start it now or Cancel)
+        refused = [t for t in mine if t.get("afterTurn") and t.get("refusals") and not t.get("error")]
+        for t in refused:
+            for key in REFUSED_KEYS:
+                t.pop(key, None)
+            t["error"] = STOPPED_REPLY
+        return bool(retries or refused)
+    if noted:
+        change_queue(cache_root, edit=edit)
+    return bool(noted)
+
+
+def stop_keeping_hidden(cache_root, chats, host=""):
+    """Chats you hid (chats: the ids a chat may be kept under; of host)
+    don't keep going any more, and a go-on of theirs that's queued is
+    cancelled: out of sight, nothing of them goes on by itself. In words
+    ("" when none of them kept going)."""
+    ids, host = {c for c in chats if valid_id(c or "")}, host or ""
+    kept = [k["chat"] for k in load_keep(cache_root)["chats"] if k["chat"] in ids and k["host"] == host]
+    if not kept:
+        return ""
+    for chat in kept:
+        keep_chat(cache_root, "", chat, on=False, host=host)
+    taken = []
+
+    def edit(tasks):
+        for t in [t for t in tasks if t.get("chat") in kept and (t.get("host") or "") == host and not t.get("afterTurn")]:
+            tasks.remove(t)
+            taken.append(t)
+        return bool(taken)
+    change_queue(cache_root, edit=edit)
+    return "It won't go on by itself any more" + (": its queued go-on is cancelled" if taken else "")
 
 
 def kept_chats(cache_root, moves=None):
@@ -5304,12 +5570,19 @@ def interrupted_note(e):
             and message_text(e.get("message")).lstrip().startswith("[Request interrupted"))
 
 
-def kept_step(k, turn, row, queued, limits, now_ms):
+KEEP_HOST_CLOCK_MS = 5000  # a host's times on this computer's clock may be this far off (its answer's offset)
+
+
+def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     """What to do now about the chat that keeps going k (keep.json's entry,
     changed in place: tries, note, error), whose newest turn is turn
     (last_turn), whose row in the status (its process) is row, and whose
     account's plan limits are limits: ("go on", when, why, prompt) to queue
-    its go-on, "done" to let it go, or None (nothing for now)."""
+    its go-on, or None (nothing for now). Never that it's done: it keeps
+    going until you switch it off (see above). A stop of yours ("stoppedAt",
+    note_user_stop) is you taking over: nothing before it goes on again
+    (margin: how far after the stop a step still counts as before it, a
+    host's, whose times are put on this computer's clock)."""
     k["note"] = ""
     if queued:
         return None  # its go-on waits (or couldn't start, and says why)
@@ -5341,35 +5614,50 @@ def kept_step(k, turn, row, queued, limits, now_ms):
         return go(max(k["cappedUntil"] + 60_000, now_ms), "cap")
     if turn is None:
         return None
-    at, went = turn["at"], k.get("wentOnAt") or 0
+    at, went, stopped = turn["at"], k.get("wentOnAt") or 0, number(k.get("stoppedAt")) or 0
+    stopped = stopped + margin if stopped else 0
     if k.get("error"):
         if at <= (k.get("errorAt") or 0):
             return None  # it gave up; something new in the chat starts it over
         k.update(error="", errorAt=None, tries=0)
     if turn["kind"] == "limit" and at > went:
-        s = limit_stop(turn, limits, now_ms)
+        s = kept_limit(k, turn, row, limits, now_ms)
         if not s.get("resetsAt") and not s.get("over"):
             # when it resets isn't known (out of usage credits, a limit with no
             # window on record): on after a pause, longer each time it hits it
             return again(turn.get("text") or "a usage limit", retry="")
         k["tries"] = 0
+        k["earlyWindow"] = turn.get("window") if s.get("freedEarly") else None
         return go(s["resetsAt"] + 60_000 if not s["over"] else now_ms)
     if turn["kind"] == "login":
         k["note"] = "Its account's login has expired: log in again, then it can go on"
         return None
     if turn["kind"] == "error" and at > went:
-        return again(turn.get("text") or "an API error", RETRY_PROMPT)
+        # (one before a stop of yours: you took over)
+        return again(turn.get("text") or "an API error", RETRY_PROMPT) if at > stopped else None
     if went and at <= went:
-        # nothing new since it went on: that didn't take
-        return again("it didn't go on") if now_ms - went > KEEP_TAKE_MS else None
-    if not turn["ended"] and not live:
-        # a turn with no process to finish it: it broke off (its process ended in it)
+        # nothing new since it went on: that didn't take (unless you stopped it since: its prompt may
+        # not have been written yet, over ssh a while)
+        return again("it didn't go on") if now_ms - went > KEEP_TAKE_MS and stopped < went else None
+    if not turn["ended"] and not live and stopped < at:
+        # a turn with no process to finish it, and no stop of yours since: its process ended in it
+        # (Claude crashed, it was killed, the machine went down)
         return again("its turn broke off") if now_ms - at > KEEP_TAKE_MS else None
-    if turn["ended"] and at > max(went, k.get("since") or 0):
-        return "done"
-    if now_ms - max(at, went, k.get("since") or 0) > KEEP_IDLE_MS:
-        return "done"  # (nothing new for days: let it go)
+    # A turn that ended by itself, one you interrupted (Esc: Claude's note) or stopped (■ Stop ends its
+    # process mid-turn: stoppedAt), or nothing new: on after its next limit, never before (2026-11-22:
+    # a Stop went on again a few minutes later)
     return None
+
+
+def kept_limit(k, turn, row, limits, now_ms):
+    """limit_stop for the newest stop (turn) of the chat that keeps going k:
+    its window's reset early counts, unless a go-on that started by it
+    ("earlyWindow") hit that window again within KEEP_TAKE_MS (the reading
+    was stale: then the reset Claude noted); a window started since counts
+    for a chat whose row says it isn't shared between accounts."""
+    window, went = turn.get("window") or "", k.get("wentOnAt") or 0
+    early = not (window and k.get("earlyWindow") == window and went and (turn.get("at") or 0) - went < KEEP_TAKE_MS)
+    return limit_stop(turn, limits, now_ms, shared=row is None or bool(row.get("shared")), early=early)
 
 
 def cap_window(group, cap, now_ms):
@@ -5384,6 +5672,55 @@ def cap_window(group, cap, now_ms):
     return best
 
 
+def hold_over(mark, at, by, groups, keeper, cap, now_ms):
+    """Whether the hold of a window a usage cap reached (keep.json's capped
+    mark account|window, held until at; by: who set it, with what cap, when)
+    is over: its time came; the copy that set it (keeper, looking now with
+    cap) has its cap off or set to another value; or that window has really
+    reset, as this copy reads it (groups): read as reset, another window (a
+    reset that isn't the hold's), or below FREED_PCT in a reading newer than
+    the hold. Never on a reading that only dips below the cap (2026-11-22:
+    88, 83, 88 within 5 s; with a cap of 85 the 83 let the next 88 stop a chat
+    you had started again)."""
+    if at <= now_ms:
+        return True
+    if by.get("by") == keeper and (cap or 0) != (by.get("pct") or 0):
+        return True
+    keys, _, key = mark.rpartition("|")
+    g = next((g for g in groups if "|".join(g.get("profileKeys") or []) == keys), None)
+    limits = ((g.get("limits") or g.get("accountLimits")) if g else None) or {}
+    w = next((w for w in limits.get("windows") or [] if isinstance(w, dict) and w.get("key") == key), None)
+    if w is None:
+        return False
+    if w.get("reset") or (number(w.get("resetsAt")) and not same_window(w["resetsAt"], at)):
+        return True
+    read = number(limits.get("updatedAt"))
+    return number(w.get("pct")) is not None and w["pct"] < FREED_PCT and read is not None and read > (by.get("at") or 0)
+
+
+def note_held_caps(groups, cache_root, now_ms):
+    """The windows a usage cap holds (keep.json's "capped": set by the copy
+    that looks after the chats that keep going, the one with the lowest cap,
+    look_skipped): an account whose own cap (note_caps) doesn't hold one
+    until as late is marked at the cap till then (group["cap"], with
+    "held"), so every front end's queued tasks and go-ons wait for it
+    (limitReset), whatever its own cap."""
+    data = load_keep(cache_root)
+    for g in groups:
+        keys = "|".join(g.get("profileKeys") or [])
+        best = None
+        for mark, at in data["capped"].items():
+            if mark.rpartition("|")[0] == keys and at > now_ms and (best is None or at > best[1]):
+                best = (mark, at)
+        mine = g.get("cap")
+        if best is None or (mine and mine["resetsAt"] >= best[1]):
+            continue
+        key = best[0].rpartition("|")[2]
+        g["cap"] = {"pct": (data["cappedBy"].get(best[0]) or {}).get("pct") or 0,
+                    "label": WINDOW_LABELS.get(key, key.replace("_", " ")), "key": key, "resetsAt": int(best[1]),
+                    "held": True}
+
+
 def note_caps(groups, cap, now_ms):
     """Mark each account whose plan window is at the usage cap: group["cap"]
     = {"pct", "label", "key", "resetsAt"} (queued tasks wait for it), else None."""
@@ -5393,13 +5730,39 @@ def note_caps(groups, cap, now_ms):
             if w else None
 
 
-def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=None):
+KEEP_LOOK_MS = 20_000  # a copy that looked after them this recently keeps doing it: the others leave it
+KEEP_LOOK_STAMP_MS = 10_000  # how often the one that looks says so in keep.json
+
+
+def look_skipped(data, keeper, cap, now_ms):
+    """Whether this copy (keeper; with its usage cap) leaves looking after
+    the chats that keep going to another one (keep.json's data, under its
+    lock): the Plasma widget's copy and VS Code's window that notify both
+    run the check. One that looked within KEEP_LOOK_MS keeps it, unless this
+    one has a lower cap (none counts as above 100%): the lower cap wins.
+    Else this one notes itself (data changed in place)."""
+    def level(c):
+        return c if c and c > 0 else 101
+    looked = data.get("looked") or {}
+    if looked.get("by") != keeper and abs(now_ms - (looked.get("at") or 0)) < KEEP_LOOK_MS \
+            and level(looked.get("cap")) <= level(cap):
+        return True
+    if looked.get("by") != keeper or looked.get("cap") != (cap or 0) or now_ms - (looked.get("at") or 0) >= KEEP_LOOK_STAMP_MS:
+        data["looked"] = {"at": now_ms, "by": keeper, "cap": cap or 0}
+    return False
+
+
+def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=None, keeper=""):
     """Look after the chats that keep going, and stop the chats at work at
     the usage cap (see above). groups: this computer's accounts, as the
     status lists them. moves: the chats Claude moved to the background
     under a new id (chat_moves): a kept chat and its queued go-on follow
-    it there, and each keeps the name its chat has now. Nothing when
-    another copy is at it right now."""
+    it there, and each keeps the name its chat has now. keeper: which copy
+    looks (Plasma's widget, VS Code's window): one at a time, look_skipped.
+    A queued go-on
+    that can start sooner than it's queued for is brought forward
+    (sooner_go_on, bring_forward). Nothing when another copy is at it
+    right now."""
     moves = moves or {}
     requeue_reached(cache_root)
     profiles = discover_profiles(home, extra_dirs)
@@ -5411,23 +5774,33 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                     rows[i] = s
     names = {i: s["name"] for i, s in rows.items() if isinstance(s.get("name"), str) and s["name"].strip()}
     follow_queue(cache_root, moves, names)
-    queued = {(t.get("host") or "", t["chat"]) for t in load_queue(cache_root) if t.get("chat")}
+    queued = {}  # {(host, chat): its queued task, a go-on before a reply waiting for its turn's end}
+    for t in load_queue(cache_root):
+        if t.get("chat"):
+            key = (t.get("host") or "", t["chat"])
+            if key not in queued or queued[key].get("afterTurn"):
+                queued[key] = t
     # (each host with chats that keep going: its last answer, read once)
     answers = {k["host"]: host_answer_for_keep(cache_root, k["host"]) for k in load_keep(cache_root)["chats"] if k["host"]}
-    adds, stops = [], []
+    adds, stops, sooner = [], [], []
 
     def change(data):
-        changed = False
+        before_looked = dict(data.get("looked") or {})
+        if look_skipped(data, keeper, cap, now_ms):
+            return False
+        changed = data.get("looked") != before_looked
         for mark, at in list(data["capped"].items()):
-            if at <= now_ms:  # (that window is over)
+            if hold_over(mark, at, data["cappedBy"].get(mark) or {}, groups, keeper, cap, now_ms):
                 del data["capped"][mark]
+                data["cappedBy"].pop(mark, None)
                 changed = True
         for g in groups:
             w = g.get("cap")
             mark = "|".join(g.get("profileKeys") or []) + "|" + (w["key"] if w else "")
-            if not w or mark in data["capped"]:
+            if not w or w.get("held") or mark in data["capped"]:
                 continue
             data["capped"][mark] = w["resetsAt"]
+            data["cappedBy"][mark] = {"by": keeper, "pct": cap or 0, "at": now_ms}
             changed = True
             for s in g.get("sessions", []):
                 if s.get("pid") is not None and s.get("state") == "working":
@@ -5437,7 +5810,7 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                             k["cappedUntil"] = w["resetsAt"]
         for k in list(data["chats"]):
             if k["host"]:  # (an SSH host's or a container's)
-                changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms) or changed
+                changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms, sooner) or changed
                 continue
             before = dict(k)
             chat = moved_chat(k["chat"], moves)
@@ -5452,10 +5825,10 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
             profile = next((p for p in profiles if matches_profile(p, k["profile"])), None)
             path = transcript_path(profile, k["chat"]) if profile is not None else None
             g = next((g for g in groups if k["profile"] in (g.get("profileKeys") or [])), None)
+            turn, row, task = last_turn(path) if path is not None else None, rows.get(k["chat"]), queued.get(("", k["chat"]))
             step = None if path is None else kept_step(
-                k, last_turn(path), rows.get(k["chat"]), ("", k["chat"]) in queued,
-                (g.get("limits") or g.get("accountLimits")) if g else None, now_ms)
-            if path is None or step == "done":
+                k, turn, row, task is not None, (g.get("limits") or g.get("accountLimits")) if g else None, now_ms)
+            if path is None:  # (its transcript is gone: the chat was deleted)
                 data["chats"].remove(k)
                 changed = True
             elif step is not None:
@@ -5464,6 +5837,14 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                                         account=(g.get("title") or "") if g else "", name=k.get("name") or "",
                                         why=why, now_ms=now_ms))
                 k["cappedUntil"] = None
+            elif task is not None:
+                # (what a copy with a lower usage cap holds: its window's reset, keep.json's "capped")
+                mine = "|".join((g or {}).get("profileKeys") or [])
+                held = max((at for mark, at in data["capped"].items() if mark.rpartition("|")[0] == mine and at > now_ms),
+                           default=None)
+                when = sooner_go_on(k, task, turn, row, g, now_ms, held=held)
+                if when is not None:
+                    sooner.append((task, when))
             changed = changed or k != before
         return changed
 
@@ -5471,8 +5852,116 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
         return
     for entry in adds:
         change_queue(cache_root, add=entry, once=True)
+    if sooner:
+        bring_forward(cache_root, sooner, now_ms)
     if stops:
         in_background(lambda: stop_all(home, extra_dirs, stops))
+
+
+GO_ON_SOONER_MS = 120_000  # a queued go-on is brought forward by more than this only (two readings of one reset differ a little)
+
+
+def limit_reset(group, now_ms, offset=0):
+    """When the usage limit an account is at resets, (ms, label of its
+    window), or None: the latest of its plan windows at LIMIT_PCT or more,
+    or of one at the usage cap, else of its chats a limit stopped. As the
+    widget's and VS Code's limitReset, by which a queued task whose time
+    came waits on (jump.py --requeue). offset: what to add to its times
+    for this computer's clock (an SSH host's, a container's)."""
+    best = None
+    limits = group.get("limits") or group.get("accountLimits") or {}
+    for w in limits.get("windows") or []:
+        pct, at = number(w.get("pct")), number(w.get("resetsAt"))
+        if pct is not None and pct >= LIMIT_PCT and at and (best is None or at + offset > best[0]):
+            best = (int(at + offset), w.get("label") or "")
+    cap = group.get("cap") if isinstance(group.get("cap"), dict) else {}
+    if number(cap.get("resetsAt")) and (best is None or cap["resetsAt"] + offset > best[0]):
+        best = (int(cap["resetsAt"] + offset), cap.get("label") or "")
+    if best is None:
+        for s in group.get("sessions") or []:
+            stop = s.get("stopped") if isinstance(s, dict) else None
+            at = number(stop.get("resetsAt")) if isinstance(stop, dict) and stop.get("kind") == "limit" \
+                and not stop.get("over") else None
+            if at and (best is None or at + offset > best[0]):
+                best = (int(at + offset), "")
+    return best if best is not None and best[0] > now_ms else None
+
+
+def sooner_go_on(k, task, turn, row, group, now_ms, offset=0, held=None):
+    """When the queued go-on (task) of the chat that keeps going k can
+    start, if that's sooner than it's queued for: (ms, why in words), or
+    None. What frees the chat is its newest stop (turn: last_turn, on this
+    computer's clock), on a usage limit, newer than its last go-on: a minute
+    after that limit resets, or now that it's over (its window, read since,
+    below its limit: limit_stop), so a later stop on a limit that resets
+    sooner moves it earlier too. Never before its account (group, as the
+    status lists it; offset: what to add to its times) is off its limits
+    (limit_reset): a go-on doesn't start into a limit. Not a go-on that
+    tries again (why "retry") or waits for the usage cap ("cap"), one that
+    failed or waits for the chat's background commands, nor while the
+    chat is at work or waiting for you, or open where it can't go on by
+    itself (kept_step says why). One a front end sent back to wait for its
+    account's limit (jump.py --requeue: "requeuedAt"), only by usage read
+    or a stop since: the numbers it weighed then would bring it back, and
+    it would go back and forth. held: when the usage cap of a copy with a
+    lower one holds the account's window (keep.json's "capped"): not before
+    then either. k (keep.json's entry) notes a window read as reset early
+    that brings it forward ("earlyWindow", kept_limit)."""
+    if not isinstance(task, dict) or task.get("afterTurn") or task.get("why") or task.get("error") \
+            or task.get("waits") or number(task.get("startAt")) is None:
+        return None
+    if row is not None and (row.get("state") in ("working", "waiting") or (row.get("pid") is not None and (
+            row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId")))):
+        return None
+    if not isinstance(turn, dict) or turn.get("kind") != "limit" or (turn.get("at") or 0) <= (k.get("wentOnAt") or 0):
+        return None  # (no limit stops it now: it goes as queued, and finds nothing to do, continue_chat)
+    group = group or {}
+    limits = shifted(group.get("limits") or group.get("accountLimits"), offset)
+    requeued = number(task.get("requeuedAt"))
+    if requeued and requeued >= max(turn["at"], number((limits or {}).get("updatedAt")) or 0):
+        return None
+    s = kept_limit(k, turn, row, limits, now_ms)
+    window = turn.get("window") or ""
+    what = WINDOW_LABELS.get(window, window.replace("_", " ")) + " limit" if window else "usage limit"
+    if s["over"]:
+        start, why = now_ms, f"the {what} that stopped it is over"
+    elif s["resetsAt"]:
+        start, why = s["resetsAt"] + 60_000, f"the {what} that stopped it resets then"
+    else:
+        return None  # (when it resets isn't known)
+    busy = limit_reset(group, now_ms, offset)
+    if busy is not None and busy[0] + 60_000 > start:
+        start = busy[0] + 60_000
+        why = f"its account is at its {busy[1]} limit until then" if busy[1] else "its account is at a usage limit until then"
+    if held and held + 60_000 > start:
+        start, why = held + 60_000, "its account is at the usage cap until then"
+    if start + GO_ON_SOONER_MS >= task["startAt"]:
+        return None
+    k["earlyWindow"] = window if s.get("freedEarly") and start == now_ms else k.get("earlyWindow")
+    return int(start), why
+
+
+def bring_forward(cache_root, sooner, now_ms):
+    """Bring queued go-ons forward (sooner: [(the task as read, (when,
+    why))]), each unless it changed since it was read (it started, or a
+    front end sent it back to wait), and say so in go-on.log, a line each."""
+    said = []
+
+    def edit(tasks):
+        for read, (start, why) in sooner:
+            t = next((t for t in tasks if t["id"] == read["id"]), None)
+            if t is None or t.get("startAt") != read["startAt"] or t.get("requeuedAt") != read.get("requeuedAt"):
+                continue
+            t["startAt"] = start
+            t.pop("requeuedAt", None)
+            said.append(f"“{t.get('name') or t['chat'][:8]}” goes on "
+                        + ("now" if start <= now_ms else start_time(start, now_ms / 1000))
+                        + f" instead of {start_time(read['startAt'], now_ms / 1000)}: {why}"
+                        + (f" · {t['host']}" if t.get("host") else ""))
+        return bool(said)
+    change_queue(cache_root, edit=edit)
+    for line in said:
+        log_go_on(cache_root, line)
 
 
 def requeue_reached(cache_root):
@@ -5527,7 +6016,7 @@ def shifted(turn_or_limits, offset):
     if not isinstance(turn_or_limits, dict) or not offset:
         return turn_or_limits
     out = dict(turn_or_limits)
-    for f in ("at", "resets"):
+    for f in ("at", "resets", "updatedAt"):
         if isinstance(out.get(f), (int, float)) and not isinstance(out.get(f), bool) and out[f]:
             out[f] = int(out[f] + offset)
     if isinstance(out.get("windows"), list):
@@ -5537,15 +6026,17 @@ def shifted(turn_or_limits, offset):
     return out
 
 
-def look_after_host_kept(data, k, seen, queued, adds, now_ms):
+def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None):
     """look_after_kept for k, a chat of an SSH host or a container that
     keeps going: as its last answer (seen: host_answer_for_keep) says it
     stands. The host's status run looks up how each of its chats that keep
     going stands (--kept-chats: "keptTurns", kept_turns) and lists them
     while they keep going; all is judged as of when that answer came, so an
     answer from before a go-on never counts as one that didn't take. A go-on
-    goes in the queue for host (adds), as one you queue there. Changes keep.json's
-    data in place; whether it did."""
+    goes in the queue for host (adds), as one you queue there; one queued
+    already that can start sooner goes in sooner (sooner_go_on). queued:
+    {(host, chat): its queued task}. Changes keep.json's data in place;
+    whether it did."""
     before = dict(k)
     if seen is None or now_ms - seen["at"] > KEEP_HOST_STALE_MS:
         k["note"] = (f"Talpy Den hasn't heard from {host_words(k['host'])} for a while: "
@@ -5576,17 +6067,19 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms):
         k["name"] = clean_text(rows[chat]["name"], 80)  # (as it's called now)
     offset = seen["offset"]
     limits = (g.get("limits") or g.get("accountLimits")) if g else None
+    turn = shifted(turns[chat].get("turn"), offset)
     # (its go-on queued under the id it had counts too, until remote.py's check follows it: follow_host_moves)
-    step = kept_step(k, shifted(turns[chat].get("turn"), offset), rows.get(chat),
-                     (k["host"], chat) in queued or (k["host"], old) in queued, shifted(limits, offset), seen["at"])
-    if step == "done":
-        data["chats"].remove(k)
-        return True
+    task = queued.get((k["host"], chat)) or queued.get((k["host"], old))
+    step = kept_step(k, turn, rows.get(chat), task is not None, shifted(limits, offset), seen["at"], KEEP_HOST_CLOCK_MS)
     if step is not None:
         _, start, why, prompt = step
         adds.append(queue_entry(k["profile"], k.get("folder") or "", prompt, int(start), host=k["host"],
                                 account=(g.get("title") or "") if g else "", chat=chat, name=k.get("name") or "",
                                 why=why, now_ms=now_ms))
+    elif task is not None and sooner is not None:
+        when = sooner_go_on(k, task, turn, rows.get(chat), g, now_ms, offset)
+        if when is not None:
+            sooner.append((task, when))
     return k != before
 
 
@@ -9273,6 +9766,10 @@ def end_for_handover(home, profiles, chat_id, claude=None):
             return False, "It's open in VS Code's Claude: close its tab there first"
         if session_state(entry) != "idle":
             return False, "It's at work again, so it stays where it is"
+        # (idle by its session file, but its job may still have tasks in flight, a shell in its fan: stopping
+        # it would end them)
+        if runs_in_background(entry, live_job(profiles, entry)):
+            return False, "It runs something in the background, so it stays where it is"
         job_id = entry.get("jobId")
         if entry.get("kind") == "bg" and valid_id(job_id):
             return stop_background(runs_on, job_id, read_job([runs_on], job_id), home, claude)
@@ -11578,9 +12075,11 @@ def change_hidden(cache_root, kind, add=None, forget=(), clear=False, now_ms=Non
         return hidden[kind]
 
 
-def hide_item(cache_root, kind, item_id):
+def hide_item(cache_root, kind, item_id, kept=None):
     """Hide a chat, a plan, a memory or a project (kind chats, plans,
-    memories, projects): (ok, message)."""
+    memories, projects): (ok, message). A chat that keeps going (by its id,
+    or kept: the chat its row's session, another one it was resumed in, is)
+    doesn't any more, and its queued go-on is cancelled (stop_keeping_hidden)."""
     if kind not in HIDE_KINDS:
         return False, "Only chats, plans, memories and projects can be hidden"
     one = HIDE_WORDS[kind][0]
@@ -11588,6 +12087,9 @@ def hide_item(cache_root, kind, item_id):
         return False, f"Not a {one}: {item_id}"
     if kind == "chats":
         change_dismissed(cache_root, add=item_id)
+        words = stop_keeping_hidden(cache_root, [item_id, kept])
+        if words:
+            return True, f"Hid this chat. {words}"
     else:
         change_hidden(cache_root, kind, add=item_id)
     return True, f"Hid this {one}"
@@ -12058,6 +12560,11 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         errors.append(f"queued tasks: {exc}")
         queue = []
     note_caps(groups, usage_cap, now_ms)  # (an account at the usage cap: g["cap"])
+    if not remote:   # (or at another copy's lower one, which holds its window: keep.json)
+        try:
+            note_held_caps(groups, cache_root, now_ms)
+        except (OSError, ValueError) as exc:
+            errors.append(f"usage cap: {exc}")
     return {
         "ok": True,
         "generatedAt": now_ms,
@@ -13044,6 +13551,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
                     one that does looks after the chats that keep going (look_after_kept)
   --keep-going      look after the chats that keep going (the VS Code window that notifies); and,
                     as --cleanup-check, start Talpy Den's daily cleanup of old chats once it's due
+  --keeper NAME     (with --keep-going) the copy that asks, for look_after_kept: one copy at a time
   --cleanup-check   (GNOME's copy, which needs no electing) start that cleanup once it's due
   --usage-cap N     stop what an account has at work once one of its plan windows reaches N%
   --usage-refresh N while one of an account's chats works, have Claude Code fetch its plan usage
@@ -13067,6 +13575,7 @@ def main(argv=None):
     continue_id, continue_folder, continue_ends_at = None, None, None
     vscode_account, vscode_server = None, VSCODE_SERVERS["Code"]
     keep_going, usage_cap, model, effort, mode = False, 0, None, None, None
+    keeper = ""
     cleanup_check = False  # (--cleanup-check: GNOME's one copy asks whether Talpy Den's cleanup of old chats is due)
     usage_refresh = USAGE_REFRESH_MINUTES
     fetch_usage = False
@@ -13179,6 +13688,8 @@ def main(argv=None):
             pretty = True
         elif arg == "--keep-going":
             keep_going = True
+        elif arg == "--keeper" and args:
+            keeper = args.pop(0)  # (with --keep-going: which copy looks, look_after_kept)
         elif arg == "--cleanup-check":
             cleanup_check = True
         elif arg == "--usage-cap" and args and args[0].isdigit():
@@ -13295,7 +13806,8 @@ def main(argv=None):
                 try:
                     if keep_going or result.get("notifier") is True:
                         look_after_kept(home, cache_root, config_dirs, result["groups"], int(time.time() * 1000),
-                                        usage_cap, result.get("moved"))
+                                        usage_cap, result.get("moved"),
+                                        keeper=("plasma:" + instance) if instance is not None else keeper)
                     result["keep"] = kept_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats that keep going: {exc}")
