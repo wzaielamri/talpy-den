@@ -1,15 +1,24 @@
-/* What VS Code gives its webviews of a theme (Dark Modern, Light Modern), for a page VS Code doesn't show: the dev pages
-   (dev/harness.html, dev/chat.html: their High Contrast palettes are their own) and the app's (app/pages/, whose preload
-   sets html[data-theme] and body.vscode-dark or body.vscode-light by the system's theme). The --vscode-* variables
-   VS Code puts on <html> for each, so the --cs-* and --td-* tokens resolve the same way, and the background VS Code
-   paints behind a page (the page's own body is transparent, styles.css): its view's in the side bar, an editor tab's
-   behind Talpy Chat's page (body.chat-page) and a dev page shown as a tab (body.tab). */
+/* What VS Code gives its webviews, for a page VS Code doesn't show: the dev pages (dev/harness.html, dev/chat.html:
+   their High Contrast palettes are their own) and the app's (app/pages/, whose preload sets html[data-theme] and
+   body.vscode-dark or body.vscode-light by the system's theme). VS Code's own webviews never load this file: VS Code
+   gives them all of it itself. In it:
+   - the variables VS Code puts on <html> for Dark Modern and Light Modern (the fonts', and each theme's colours: the
+     theme's own, else VS Code's colour registry's default), so the --cs-* and --td-* tokens resolve the same way;
+   - VS Code's default webview stylesheet, word for word as VS Code 1.147.0 (the one the comparison is made with)
+     puts it in every webview, in the same layer: src/vs/workbench/contrib/webview/browser/pre/index.html,
+     defaultStyles (its scrollbars, links, code, kbd and quotes, and the body's font; the pages' own styles come after
+     it and win, as there);
+   - the background VS Code paints behind a page (the page's own body is transparent, styles.css): its view's in the
+     side bar, an editor tab's behind Talpy Chat's page (body.chat-page) and a dev page shown as a tab (body.tab). */
 
 html {
   --vscode-font-family: system-ui, "Ubuntu", "Droid Sans", sans-serif;
   --vscode-font-size: 13px;
   --vscode-font-weight: normal;
   --vscode-editor-font-family: "Droid Sans Mono", "monospace", monospace;
+  --vscode-editor-font-weight: normal;
+  --vscode-editor-font-size: 14px;
+  --text-link-decoration: none;
 }
 
 html[data-theme="dark"] {
@@ -75,6 +84,22 @@ html[data-theme="dark"] {
   --vscode-statusBar-background: #181818;
   --vscode-statusBar-foreground: #cccccc;
   --vscode-statusBar-border: #2b2b2b;
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #cccccc;
+  --vscode-textLink-activeForeground: #4daafc;
+  --vscode-textPreformat-foreground: #d0d0d0;
+  --vscode-textPreformat-background: #3c3c3c;
+  --vscode-textBlockQuote-background: #2b2b2b;
+  --vscode-textBlockQuote-border: #616161;
+  --vscode-keybindingLabel-background: rgba(128, 128, 128, 0.17);
+  --vscode-keybindingLabel-foreground: #cccccc;
+  --vscode-keybindingLabel-border: rgba(51, 51, 51, 0.6);
+  --vscode-keybindingLabel-bottomBorder: rgba(68, 68, 68, 0.6);
+  --vscode-scrollbarSlider-background: rgba(121, 121, 121, 0.4);
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7);
+  --vscode-scrollbarSlider-activeBackground: rgba(191, 191, 191, 0.4);
+  --vscode-editor-findMatchBackground: #9e6a03;
+  --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33);
 }
 
 html[data-theme="light"] {
@@ -140,6 +165,125 @@ html[data-theme="light"] {
   --vscode-statusBar-background: #f8f8f8;
   --vscode-statusBar-foreground: #3b3b3b;
   --vscode-statusBar-border: #e5e5e5;
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #3b3b3b;
+  --vscode-textLink-activeForeground: #005fb8;
+  --vscode-textPreformat-foreground: #3b3b3b;
+  --vscode-textPreformat-background: rgba(0, 0, 0, 0.12);
+  --vscode-textBlockQuote-background: #f8f8f8;
+  --vscode-textBlockQuote-border: #e5e5e5;
+  --vscode-keybindingLabel-background: rgba(221, 221, 221, 0.4);
+  --vscode-keybindingLabel-foreground: #3b3b3b;
+  --vscode-keybindingLabel-border: rgba(204, 204, 204, 0.4);
+  --vscode-keybindingLabel-bottomBorder: rgba(187, 187, 187, 0.4);
+  --vscode-scrollbarSlider-background: rgba(100, 100, 100, 0.4);
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7);
+  --vscode-scrollbarSlider-activeBackground: rgba(0, 0, 0, 0.6);
+  --vscode-editor-findMatchBackground: #a8ac94;
+  --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33);
+}
+
+@layer vscode-default {
+  html {
+    scrollbar-color: var(--vscode-scrollbarSlider-background) var(--vscode-editor-background);
+  }
+
+  body {
+    overscroll-behavior-x: none;
+    background-color: transparent;
+    color: var(--vscode-editor-foreground);
+    font-family: var(--vscode-font-family);
+    font-weight: var(--vscode-font-weight);
+    font-size: var(--vscode-font-size);
+    margin: 0;
+    padding: 0 20px;
+  }
+
+  img, video {
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  a {
+    color: var(--vscode-textLink-foreground);
+  }
+
+  a code {
+    color: var(--vscode-textPreformat-foreground);
+    text-decoration: underline;
+  }
+
+  p > a {
+    text-decoration: var(--text-link-decoration);
+  }
+
+  a:hover {
+    color: var(--vscode-textLink-activeForeground);
+  }
+
+  a:focus,
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: 1px solid -webkit-focus-ring-color;
+    outline-offset: -1px;
+  }
+
+  code {
+    font-family: var(--monaco-monospace-font);
+    color: var(--vscode-textPreformat-foreground);
+    background-color: var(--vscode-textPreformat-background);
+    padding: 1px 3px;
+    border-radius: 4px;
+  }
+
+  pre code {
+    background-color: transparent;
+    padding: 0;
+  }
+
+  blockquote {
+    background: var(--vscode-textBlockQuote-background);
+    border-color: var(--vscode-textBlockQuote-border);
+  }
+
+  kbd {
+    background-color: var(--vscode-keybindingLabel-background);
+    color: var(--vscode-keybindingLabel-foreground);
+    border-style: solid;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: var(--vscode-keybindingLabel-border);
+    border-bottom-color: var(--vscode-keybindingLabel-bottomBorder);
+    box-shadow: inset 0 -1px 0 var(--vscode-widget-shadow);
+    vertical-align: middle;
+    padding: 1px 3px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-corner {
+    background-color: var(--vscode-editor-background);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--vscode-scrollbarSlider-background);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--vscode-scrollbarSlider-hoverBackground);
+  }
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--vscode-scrollbarSlider-activeBackground);
+  }
+  ::highlight(find-highlight) {
+    background-color: var(--vscode-editor-findMatchHighlightBackground);
+  }
+  ::highlight(current-find-highlight) {
+    background-color: var(--vscode-editor-findMatchBackground);
+  }
 }
 
 html {

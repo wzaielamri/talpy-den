@@ -84,3 +84,38 @@ test("the dashboard's page links VS Code's stylesheets and script, and has no in
   assert.deepEqual([...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith("talpy://ui/")), []);
   assert.match(html, /<title>Talpy Den<\/title>/);
 });
+
+// VS Code puts its default webview stylesheet into every webview it shows (src/vs/workbench/contrib/webview/browser/
+// pre/index.html, defaultStyles, in @layer vscode-default): its scrollbars, links, code, kbd, quotes and the body's
+// font. theme.css carries the same rules for a page VS Code doesn't show, and every variable they use, in both palettes
+// (but --monaco-monospace-font, which VS Code doesn't give its webviews either: code falls back alike)
+test("theme.css has VS Code's default webview stylesheet, every variable it uses set in both palettes", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"), "utf8");
+  const layer = /@layer vscode-default \{([\s\S]*?)\n\}/.exec(css)?.[1];
+  assert.ok(layer, "no @layer vscode-default");
+  const rule = (selector: string) => new RegExp(`(^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&")} \\{([^}]*)\\}`).exec(layer)?.[2] ?? "";
+  assert.match(rule("html"), /scrollbar-color: var\(--vscode-scrollbarSlider-background\) var\(--vscode-editor-background\);/);
+  assert.match(rule("::-webkit-scrollbar"), /width: 10px;\s+height: 10px;/);
+  assert.match(rule("::-webkit-scrollbar-thumb:hover"), /background-color: var\(--vscode-scrollbarSlider-hoverBackground\);/);
+  assert.match(rule("::-webkit-scrollbar-thumb:active"), /background-color: var\(--vscode-scrollbarSlider-activeBackground\);/);
+  assert.match(rule("a"), /color: var\(--vscode-textLink-foreground\);/);
+  assert.match(rule("a:hover"), /color: var\(--vscode-textLink-activeForeground\);/);
+  assert.match(rule("code"), /color: var\(--vscode-textPreformat-foreground\);/);
+  assert.match(rule("kbd"), /background-color: var\(--vscode-keybindingLabel-background\);/);
+  const used = new Set([...layer.matchAll(/var\((--[a-zA-Z0-9-]+)\)/g)].map((m) => m[1]));
+  const block = (selector: string) => new RegExp(`\\n${selector.replace(/[[\]"]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+  const defined = (text: string) => new Set([...text.matchAll(/(--[a-zA-Z0-9-]+):/g)].map((m) => m[1]));
+  const always = defined(block("html"));
+  for (const theme of ["dark", "light"]) {
+    const palette = defined(block(`html[data-theme="${theme}"]`));
+    const missing = [...used].filter((v) => !always.has(v) && !palette.has(v) && v !== "--monaco-monospace-font");
+    assert.deepEqual(missing, [], `${theme}: what the default rules use and the palette lacks`);
+  }
+});
+
+// VS Code's own webviews get VS Code's default stylesheet and theme from VS Code: none of its pages loads theme.css
+test("VS Code's own pages never load theme.css", () => {
+  const src = path.join(__dirname, "..", "..", "..", "vscode", "src");
+  const linking = fs.readdirSync(src).filter((f) => f.endsWith(".ts") && fs.readFileSync(path.join(src, f), "utf8").includes("theme.css"));
+  assert.deepEqual(linking, []);
+});
