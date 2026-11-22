@@ -68,7 +68,7 @@ class OpenTerminalTests(unittest.TestCase):
         with Patch(subprocess=type("S", (), {"Popen": lambda *a, **k: started.append((a[0], k["cwd"])),
                                             "DEVNULL": None}),
                    shutil=type("W", (), {"which": staticmethod(which)}), kde_terminal=lambda: list(chosen),
-                   on_gnome=lambda: False):
+                   on_gnome=lambda: False, desktops=lambda: ["kde"]):
             ok = jump.open_terminal("/nonexistent", "claude attach x")
         return ok, started
 
@@ -95,7 +95,8 @@ class OpenTerminalTests(unittest.TestCase):
         started = []
         with Patch(subprocess=type("S", (), {"Popen": lambda *a, **k: started.append(a[0]), "DEVNULL": None}),
                    shutil=type("W", (), {"which": staticmethod(lambda n: f"/usr/bin/{n}" if n == "konsole" else None)}),
-                   kde_terminal=lambda: [], scope_prefix=lambda name: ["systemd-run", "--user", "--scope", f"--unit={name}", "--"]):
+                   kde_terminal=lambda: [], on_gnome=lambda: False, desktops=lambda: ["kde"],
+                   scope_prefix=lambda name: ["systemd-run", "--user", "--scope", f"--unit={name}", "--"]):
             self.assertTrue(jump.open_terminal("/nonexistent", "claude attach x"))
         (args,) = started
         self.assertEqual(args[:6], ["systemd-run", "--user", "--scope", "--unit=konsole", "--", "/usr/bin/konsole"])
@@ -187,7 +188,7 @@ class DesktopTests(unittest.TestCase):
         which = lambda name: f"/usr/bin/{name}" if name in installed else None
         with Patch(subprocess=type("S", (), {"Popen": lambda *a, **k: started.append(a[0]), "DEVNULL": None}),
                    shutil=type("W", (), {"which": staticmethod(which)}), kde_terminal=lambda: [],
-                   on_gnome=lambda: gnome, scope_prefix=lambda name: []):
+                   on_gnome=lambda: gnome, desktops=lambda: ["gnome"] if gnome else ["kde"], scope_prefix=lambda name: []):
             ok = jump.open_terminal("/nonexistent", "claude")
         return started[0] if ok else None
 
@@ -2473,6 +2474,31 @@ class DesktopHandOffTests(unittest.TestCase):
         home = shlex.quote(str(self.home))
         self.assertEqual(self.ran("xdg-terminal-exec"), [["/bin/sh", "-c", f"cd {home} && trap : INT; claude; exec /bin/bash"]])
 
+    def test_run_in_terminal_on_other_desktops(self):
+        """The desktop's own terminal where it's known, then one any desktop may have: xdg-terminal-exec (the one
+        you picked), x-terminal-emulator, Konsole, GNOME's, xterm."""
+        home = shlex.quote(str(self.home))
+        line = ["/bin/sh", "-c", f"cd {home} && trap : INT; claude; exec /bin/bash"]
+        for name in ("xfce4-terminal", "foot", "gnome-terminal", "xdg-terminal-exec", "x-terminal-emulator", "konsole", "xterm"):
+            self.stub(name)
+        for desktop, name, options in (("XFCE", "xfce4-terminal", ["-x"]), ("sway", "foot", []),
+                                       ("X-Cinnamon", "gnome-terminal", ["--window", "--"]),
+                                       ("Hyprland", "xdg-terminal-exec", [])):
+            self.assertTrue(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP=desktop)["ok"], desktop)
+            self.assertEqual(self.ran(name), [[*options, *line]], desktop)
+            (self.notes / name).unlink()
+            (self.bin / name).unlink()  # (the next desktop goes on to the next one)
+        # none of them: Debian's x-terminal-emulator, then Konsole, then xterm
+        self.assertTrue(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP="LXQt")["ok"])
+        self.assertEqual(self.ran("x-terminal-emulator"), [["-e", *line]])
+        (self.bin / "x-terminal-emulator").unlink()
+        self.assertTrue(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP="")["ok"])
+        self.assertEqual(self.ran("konsole"), [["--workdir", str(self.home), "-e", "/bin/sh", "-c",
+                                                "trap : INT; claude; exec /bin/bash"]])
+        (self.bin / "konsole").unlink()
+        self.assertTrue(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP="XFCE")["ok"])
+        self.assertEqual(self.ran("xterm"), [["-e", *line]])
+
     def test_run_in_terminal_without_a_terminal_says_so(self):
         for desktop in ("KDE", "GNOME"):
             self.assertEqual(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP=desktop),
@@ -2563,10 +2589,15 @@ class DesktopHandOffTests(unittest.TestCase):
         (self.bin / "code").unlink()
         self.assertEqual(self.jump("--open-comparison", manifest),
                          {"ok": False, "message": "VS Code isn't installed: a chat's changes open in VS Code's changes view"})
-        # (a file that isn't a comparison: said, nothing opened)
+        # (a file that isn't a comparison, or one outside the cache's changes folder or whose copies are: said,
+        # nothing opened, as VS Code's changes.ts refuses them)
         self.stub("code")
         write(self.home / "nothing.json", {"title": "x", "items": []})
-        for other in (self.home / "nothing.json", self.home / "missing.json"):
+        outside = self.home / "elsewhere/changes.json"
+        write(outside, json.loads(Path(manifest).read_text()))
+        foreign = Path(manifest).with_name("foreign.json")
+        write(foreign, {"title": "x", "folder": "", "items": [dict(items[0], original=str(self.home / "repos/app/parser.py"))]})
+        for other in (self.home / "nothing.json", self.home / "missing.json", outside, foreign):
             self.assertEqual(self.jump("--open-comparison", str(other)),
                              {"ok": False, "message": "That isn't one of Talpy Den's comparisons (they're kept for a day)"})
         time.sleep(0.2)

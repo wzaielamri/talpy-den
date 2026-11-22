@@ -103,7 +103,10 @@ test("the changes are listed in the question, and applied only on Apply", async 
 test("nothing to change: says so and changes nothing", async () => {
   const { host, home } = world();
   host.answer.message = (text) => (text === SET_UP ? "Apply" : undefined);
-  await setUpUsageBars(host, SNIPPET, settingsOf(host));
+  // (the snippet as the host reads it, once jq is there)
+  let reads = 0;
+  await setUpUsageBars(host, () => (reads++, SNIPPET), settingsOf(host));
+  assert.equal(reads, 1, "read once, for both plans");
   const after = snapshot(home);
   host.recorded.messages = [];
   await setUpUsageBars(host, SNIPPET, settingsOf(host));
@@ -146,7 +149,8 @@ test("without jq: says so and changes nothing", async () => {
   const { host, home } = world({ jq: false });
   const before = snapshot(home);
   host.answer.message = () => "Apply";
-  await setUpUsageBars(host, SNIPPET, settingsOf(host));
+  // (the snippet isn't even read: VS Code reads the one it vendors once jq is there)
+  await setUpUsageBars(host, () => assert.fail("the snippet read before jq"), settingsOf(host));
   assert.deepEqual(host.recorded.messages.map((m) => [m.level, m.text, m.options, m.actions]), [["error", NEEDS_JQ, undefined, []]]);
   assert.deepEqual(snapshot(home), before);
 });

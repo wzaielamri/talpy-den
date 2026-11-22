@@ -1077,36 +1077,27 @@ def open_terminal(cwd, command):
     The command goes on the terminal's command line: Konsole refuses to have
     commands typed into its tabs over DBus ("security sensitive DBus API is
     disabled"). The trap keeps Ctrl+C from closing the window, and leaving
-    Claude drops to a normal shell in the same window. Konsole unless another
-    terminal is your default; other terminals get `-e`, as KDE does. The
-    terminal gets a systemd scope of its own (start_app), so restarting
-    plasmashell doesn't kill the chat in it.
+    Claude drops to a normal shell in the same window. The desktop's own
+    terminal where it's known (terminal_args), else one any desktop may
+    have. The terminal gets a systemd scope of its own (start_app), so
+    restarting plasmashell doesn't kill the chat in it.
     """
     cwd = cwd if cwd and os.path.isdir(cwd) else str(Path.home())
     # The commands are POSIX shell: sh runs them whatever your shell is
     # (fish, nushell…), and then your shell takes over the window
     yours = os.environ.get("SHELL") or "/bin/bash"
     script = f"trap : INT; {command}; exec {shlex.quote(yours)}"
-    shell = "/bin/sh"
-    if on_gnome():
-        args = gnome_terminal_args(shell, cwd, script)
-        if not args:
-            return False
-        start_app(args, cwd=cwd)
-        return True
-    chosen = kde_terminal()
-    konsole = shutil.which("konsole")
-    if chosen and shutil.which(chosen[0]):
-        args = chosen + ["-e", shell, "-c", f"cd {shlex.quote(cwd)} && {script}"]
-    elif konsole:
-        args = [konsole, "--workdir", cwd, "-e", shell, "-c", script]
-    else:
-        terminal = shutil.which("x-terminal-emulator") or shutil.which("xterm")
-        if not terminal:
-            return False
-        args = [terminal, "-e", shell, "-c", f"cd {shlex.quote(cwd)} && {script}"]
+    args = terminal_args("/bin/sh", cwd, script)
+    if not args:
+        return False
     start_app(args, cwd=cwd)
     return True
+
+
+def desktops():
+    """The desktops XDG_CURRENT_DESKTOP names, in lower case (Ubuntu's GNOME
+    says "ubuntu:GNOME", Cinnamon "X-Cinnamon")."""
+    return [d.strip().lower() for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if d.strip()]
 
 
 # GNOME's terminals, the default first (xdg-terminal-exec runs the one you
@@ -1114,19 +1105,42 @@ def open_terminal(cwd, command):
 GNOME_TERMINALS = (("xdg-terminal-exec", []), ("ptyxis", ["--new-window", "--"]),
                    ("gnome-terminal", ["--window", "--"]), ("kgx", ["--"]))
 
+# Other desktops' own terminals (by their XDG_CURRENT_DESKTOP name), the same
+# way: Xfce's, Cinnamon's (GNOME's terminal), MATE's, and Sway's default (foot)
+DESKTOP_TERMINALS = {"xfce": (("xfce4-terminal", ["-x"]),), "x-cinnamon": (("gnome-terminal", ["--window", "--"]),),
+                     "mate": (("mate-terminal", ["-x"]),), "sway": (("foot", []),)}
 
-def gnome_terminal_args(shell, cwd, script):
-    """open_terminal's command line on GNOME, or None without a terminal."""
+# The terminals any desktop may have, tried after its own: the one you
+# picked (xdg-terminal-exec; Debian's x-terminal-emulator), then Konsole
+# (None: its own options), GNOME's and xterm
+ANY_TERMINALS = (("xdg-terminal-exec", []), ("x-terminal-emulator", ["-e"]), ("konsole", None),
+                 ("gnome-terminal", ["--window", "--"]), ("xterm", ["-e"]))
+
+
+def terminal_args(shell, cwd, script):
+    """open_terminal's command line, or None without a terminal: the one
+    picked in Plasma's System Settings, else Konsole, on Plasma (any other
+    gets `-e`, as KDE does); GNOME's on GNOME; another desktop's own where
+    it's known (DESKTOP_TERMINALS); then any of ANY_TERMINALS."""
     line = [shell, "-c", f"cd {shlex.quote(cwd)} && {script}"]
-    for name, options in GNOME_TERMINALS:
+    names = desktops()
+    if on_gnome():
+        own = GNOME_TERMINALS
+    elif "kde" in names:
+        chosen = kde_terminal()
+        if chosen and shutil.which(chosen[0]):
+            return chosen + ["-e", *line]
+        own = (("konsole", None),)
+    else:
+        own = next((DESKTOP_TERMINALS[n] for n in names if n in DESKTOP_TERMINALS), ())
+    for name, options in (*own, *ANY_TERMINALS):
         path = shutil.which(name)
-        if path:
-            return [path, *options, *line]
-    konsole = shutil.which("konsole")
-    if konsole:
-        return [konsole, "--workdir", cwd, "-e", shell, "-c", script]
-    terminal = shutil.which("x-terminal-emulator") or shutil.which("xterm")
-    return [terminal, "-e", *line] if terminal else None
+        if not path:
+            continue
+        if options is None:  # (Konsole starts in the folder itself)
+            return [path, "--workdir", cwd, "-e", shell, "-c", script]
+        return [path, *options, *line]
+    return None
 
 
 # ---------------------------------------------------------------- finding claude
@@ -2700,16 +2714,28 @@ def show_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
     return hand_over_comparison(code, comparison, message)
 
 
+def inside(path, folder):
+    """Is path (followed through links) inside folder?"""
+    try:
+        return os.path.realpath(path).startswith(os.path.realpath(folder) + os.sep)
+    except (OSError, ValueError):
+        return False
+
+
 def open_comparison(manifest):
     """Open a comparison the app wrote (its manifest: what --changes --list
-    gave, as changes.json in the comparison's own folder) in VS Code."""
+    gave, as changes.json in the comparison's own folder) in VS Code. The
+    manifest and its copies must be in the cache's changes folder, as the
+    VS Code extension takes them (changes.ts readComparison)."""
     code, _ = td.vscode_app()
     if code is None:
         return False, "VS Code isn't installed: a chat's changes open in VS Code's changes view"
-    comparison = td.read_json(Path(manifest))
+    root = td.cache_dir(Path.home()) / "changes"
+    comparison = td.read_json(Path(manifest)) if inside(manifest, root) else None
     items = comparison.get("items") if isinstance(comparison, dict) else None
     if not (isinstance(items, list) and items and isinstance(comparison.get("title"), str) and all(
-            isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original")) for i in items)):
+            isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original"))
+            and inside(i["original"], root) for i in items)):
         return False, "That isn't one of Talpy Den's comparisons (they're kept for a day)"
     if not isinstance(comparison.get("folder"), str):
         comparison["folder"] = ""

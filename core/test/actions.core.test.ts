@@ -38,14 +38,16 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const editor = new FakeEditor(); // (no Claude Code panel)
   const hosts = opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : [];
   const errors: string[] = [];
+  const watched: string[] = []; // (the hosts whose login is watched)
   const dash = {
     demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
+    watchLogin: (host: string) => void watched.push(host),
     refresh: async () => undefined, pollHost: async () => undefined, claudeCodeInfo: () => ({ available: false, profileKey: null }), answeringHosts: () => [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined),
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
-  return { fake, terminals, helpers, errors, actions };
+  return { fake, terminals, helpers, errors, watched, actions };
 };
 
 // A Delete is asked on its line, in the view: describeDelete gives it the question (the backend's
@@ -108,6 +110,35 @@ test("a terminal that doesn't open is said, as an action that failed", async () 
   hidden.terminals.refused = "No terminal found to run it in";
   await hidden.actions.open(chat);
   assert.deepEqual(hidden.fake.recorded.messages.map((m) => [m.level, m.text]), [["error", "Couldn't open a terminal: No terminal found to run it in"]]);
+});
+
+// A double click that doesn't open a terminal: one run, said once (the second click is the first one's)
+test("a failed double click asks for one terminal and says so once", async () => {
+  const chat = {
+    key: ".claude-work/c1/recent", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", cwd: "/w/app",
+    kind: "chat", pid: null, openCommand: "cd /w/app 2>/dev/null; claude --resume c1",
+  } as ChatRef;
+  const { terminals, errors, actions } = setup();
+  terminals.refused = "No terminal found to run it in";
+  await Promise.all([actions.open(chat), actions.open(chat)]);
+  assert.equal(terminals.runs.length, 1);
+  assert.deepEqual(errors, ["Couldn't open a terminal: No terminal found to run it in"]);
+  // once it's over, a click again tries again
+  await actions.open(chat);
+  assert.equal(terminals.runs.length, 2);
+  assert.equal(errors.length, 2);
+});
+
+// An SSH host's login in a terminal here: its login is watched only once the terminal is there
+test("an SSH host's login is watched only once its terminal opened", async () => {
+  const opened = setup();
+  await opened.actions.loginHost("lab");
+  assert.deepEqual([opened.terminals.runs.length, opened.watched, opened.errors], [1, ["lab"], []]);
+  const refused = setup();
+  refused.terminals.refused = "No terminal found to run it in";
+  await refused.actions.loginHost("lab");
+  assert.deepEqual([refused.terminals.runs.length, refused.watched, refused.errors],
+    [1, [], ["Couldn't open a terminal: No terminal found to run it in"]]);
 });
 
 // New Chat…'s Choose folder…: a Remote-SSH window's dialog browses the host it's connected to, starting in

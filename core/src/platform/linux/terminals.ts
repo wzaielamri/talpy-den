@@ -13,8 +13,11 @@ import { settingsOf } from "../../settings";
 import { type Place, terminalLine } from "../../terminal";
 
 // A second run of one key this soon gives the first one's terminal, not a second one (VS Code's JUST_STARTED_MS:
-// a double click starts a chat once)
+// a double click starts a chat once); a chat's on a host (chatOn), until a check of that host has listed it, at most
+// this long (VS Code's UNLISTED_MS: until then the chat's row doesn't say it runs, and a second click would start it
+// again next to the first)
 const JUST_STARTED_MS = 10000;
+const UNLISTED_MS = 120000;
 
 const NEVER: Event<TerminalHandle> = () => ({ dispose: () => undefined });
 
@@ -40,9 +43,11 @@ class DesktopTerminal implements TerminalHandle {
   }
 }
 
+// A run of the last moments: when it started, the host of the chat it runs (chatOn), its terminal or the run on its way
+interface Recent { at: number; chatOn?: string; terminal: Promise<TerminalHandle> }
+
 export class DesktopTerminals implements TerminalPort, Disposable {
-  // the runs of the last moments, by key: their terminal, or the run on its way
-  private recent = new Map<string, { at: number; terminal: Promise<TerminalHandle> }>();
+  private recent = new Map<string, Recent>(); // (by key)
 
   // host: the app's window (its environment; its settings' Python, which runs the backend's remote.py --attach for
   // a container's terminal); backend: its jump.py opens the terminal; codeDir: the backend's folder
@@ -58,21 +63,27 @@ export class DesktopTerminals implements TerminalPort, Disposable {
     return undefined;
   }
 
-  // command in a new terminal window of the desktop's, in your home (as VS Code's starts there), for place; a run
-  // of the same key just before gives that one's terminal. Rejects with jump.py's message when none opened (no
-  // terminal app). (private, chatOn: VS Code's terminal list and a host's checks; the desktop keeps neither)
+  // command in a new terminal window of the desktop's, in your home (as VS Code's starts there), for place. A run of
+  // the same key gives that one's terminal, as VS Code's run does: one just started (its command may not have
+  // started yet), or one of a chat on a host (chatOn) that no check of that host has listed yet, a check that started
+  // once the chat had its time to start (chatOnCheckedAt: when the host's last check that answered started, as this
+  // click came). Rejects with jump.py's message when none opened (no terminal app). (private: VS Code's terminal
+  // list, which the desktop doesn't keep)
   run(key: string, name: string, command: string, place: Place,
-      _opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle> {
+      opts: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } = {}): Promise<TerminalHandle> {
     const now = Date.now();
-    for (const [k, r] of this.recent) if (now - r.at >= JUST_STARTED_MS) this.recent.delete(k);
+    for (const [k, r] of this.recent) if (now - r.at >= (r.chatOn ? UNLISTED_MS : JUST_STARTED_MS)) this.recent.delete(k);
     const just = this.recent.get(key);
-    if (just) return just.terminal;
+    if (just) {
+      const unlisted = !!just.chatOn && !((opts.chatOnCheckedAt ?? -1) >= just.at + JUST_STARTED_MS);
+      if (now - just.at < JUST_STARTED_MS || unlisted) return just.terminal;
+    }
     const line = terminalLine(place, command, settingsOf(this.host).python(), this.codeDir, this.host.environment.variables);
     const terminal = this.backend.action("jump.py", ["--run-in-terminal", line]).then((answer) => {
       if (!answer.ok) throw new Error(answer.message || "No terminal found to run it in");
       return new DesktopTerminal(this.host, name) as TerminalHandle;
     });
-    const run = { at: now, terminal };
+    const run: Recent = { at: now, chatOn: opts.chatOn, terminal };
     this.recent.set(key, run);
     // (one that didn't open isn't one: a click again tries again)
     terminal.catch(() => {

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import { attachCommandLine, Backend } from "../src/agents/claudeCode/backend";
 import { type Comparison, inside, isComparison } from "../src/comparisons";
 import { DesktopEditor } from "../src/platform/linux/handoff";
@@ -14,7 +15,8 @@ import { DesktopTerminals } from "../src/platform/linux/terminals";
 import { cacheDir } from "../src/settings";
 import { sshCommand } from "../src/terminal";
 import { FakeHost } from "./fakeHost";
-import { testEnvironment } from "./support/modes";
+import { testEnvironment, until } from "./support/modes";
+import { repoPath } from "./support/repo";
 
 const STAND_IN = `import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +98,65 @@ test("a second run of one key at once opens no second terminal, as VS Code's sho
   terminals.dispose();
 });
 
+test("a chat's on a host keeps its first terminal until a check of the host lists it, as VS Code's", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+  const w = world();
+  const terminals = new DesktopTerminals(w.host, w.backend, w.codeDir);
+  const lab = { kind: "ssh", host: "lab" } as const;
+  const start = Date.now();
+  const run = (checkedAt?: number) => terminals.run("lab|a", "Fix the parser", COMMAND, lab, { chatOn: "lab", chatOnCheckedAt: checkedAt });
+  const first = await run(start - 5000);
+  // a minute on, no check of lab since: the same terminal (a second claude --resume would run beside the first)
+  t.mock.timers.tick(60_000);
+  assert.equal(await run(start - 5000), first);
+  // a check that started before the chat had its time to start: it can't have listed it yet
+  assert.equal(await run(start + 9_000), first);
+  assert.equal(w.ran().length, 1);
+  // one that started once it had: the chat isn't listed, so it isn't running: a new terminal
+  const second = await run(start + 10_000);
+  assert.notEqual(second, first);
+  assert.equal(w.ran().length, 2);
+  // with no check that answers, two minutes at most
+  t.mock.timers.tick(119_999);
+  assert.equal(await run(), second);
+  t.mock.timers.tick(1);
+  assert.notEqual(await run(), second);
+  assert.equal(w.ran().length, 3);
+  // a run of no chat on a host: ten seconds
+  const plain = await terminals.run("|b", "Other chat", COMMAND, { kind: "local" });
+  t.mock.timers.tick(9_999);
+  assert.equal(await terminals.run("|b", "Other chat", COMMAND, { kind: "local" }), plain);
+  t.mock.timers.tick(1);
+  assert.notEqual(await terminals.run("|b", "Other chat", COMMAND, { kind: "local" }), plain);
+  terminals.dispose();
+});
+
+// The real jump.py, with a stand-in konsole (noting its argv) alone on the window's PATH, on Plasma: an SSH host's line,
+// quotes and all, is what the terminal's sh runs, between the trap and your shell
+test("a line with quotes reaches the desktop's terminal as it is", async () => {
+  const env = testEnvironment();
+  const python = spawnSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
+  const bin = fs.mkdtempSync(path.join(env.root, "bin-"));
+  const log = path.join(bin, "konsole.jsonl");
+  for (const name of ["konsole", "systemd-run", "xdg-open"]) {
+    fs.writeFileSync(path.join(bin, name),
+      `#!${python} -I\nimport json, sys\nwith open(${JSON.stringify(path.join(bin, `${name}.jsonl`))}, "a") as f:\n    f.write(json.dumps(sys.argv[1:]) + "\\n")\n`,
+      { mode: 0o755 });
+  }
+  const host = new FakeHost({ client: "app" });
+  Object.assign(host.environment.variables, { PATH: bin, XDG_CURRENT_DESKTOP: "KDE", SHELL: "/bin/bash" });
+  const codeDir = repoPath("package", "contents", "code");
+  const terminals = new DesktopTerminals(host, new Backend(codeDir, () => python, host.environment.variables), codeDir);
+  const command = `cd '/home/me/my app' 2>/dev/null; claude --resume abc -p "it's \"done\"?"`;
+  await terminals.run("lab|a", "Fix the parser", command, { kind: "ssh", host: "lab" });
+  assert.ok(await until(() => fs.existsSync(log), 10000), "konsole ran");
+  const line = sshCommand("lab", command, host.environment.variables);
+  assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)),
+    [["--workdir", env.home, "-e", "/bin/sh", "-c", `trap : INT; ${line}; exec /bin/bash`]]);
+  assert.ok(!fs.existsSync(path.join(bin, "systemd-run.jsonl")) && !fs.existsSync(path.join(bin, "xdg-open.jsonl")));
+  terminals.dispose();
+});
+
 test("find never finds a terminal, and a handle takes no text", async () => {
   const w = world();
   const terminals = new DesktopTerminals(w.host, w.backend, w.codeDir);
@@ -170,7 +231,7 @@ test("openComparison writes its manifest in the comparison's own folder and hand
   assert.equal(await editor.openComparison(comparison), "VS Code isn't installed: a chat's changes open in VS Code's changes view");
   // copies that aren't Talpy Den's: nothing written, jump.py not asked
   const elsewhere = { ...comparison, items: [{ ...comparison.items[0], original: "/home/me/repos/app/parser.py.orig" }] };
-  assert.notEqual(await editor.openComparison(elsewhere), "");
+  assert.equal(await editor.openComparison(elsewhere), "that isn't one of Talpy Den's comparisons");
   assert.equal(w.ran().length, 3);
 });
 

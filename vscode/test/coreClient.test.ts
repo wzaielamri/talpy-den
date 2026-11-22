@@ -522,7 +522,8 @@ test("an in-process window and a connected window: one notifies", skip, async (t
   stub.setWindowFocused(false);
   own.fake.setFocused(false);
   own.fake.setFocused(true);
-  assert.equal(lead()?.pid, process.pid);
+  // (the blur's note goes aside for a moment before it's the lead file: looked at until it's there)
+  assert.ok(await until(() => lead()?.pid === process.pid, 10000), "the in-process window leads");
   const b = liveChat(t, "Notify two", "44444444-4444-4444-8444-444444444442");
   b("busy");
   assert.ok(await until(() => chatState(page.sent, "Notify two") === "working", 30000), "seen working");
@@ -551,7 +552,7 @@ test("the core's leading window closes: the in-process window takes over", skip,
   assert.ok(core.pid() !== undefined, "the core still runs");
   own.notify("Notify three");
   assert.equal(own.told("Notify three"), 1, "the in-process window notifies");
-  assert.equal(lead()?.pid, process.pid);
+  assert.ok(await until(() => lead()?.pid === process.pid, 10000), "the in-process window leads");
 });
 
 // ---------------------------------------------------------------- Remote-SSH

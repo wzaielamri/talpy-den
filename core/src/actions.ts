@@ -173,16 +173,22 @@ export class Actions {
 
   // command in a terminal of the host's (TerminalPort.run); one that didn't open is said as any action that failed
   // is (the app's: no terminal app on the desktop, in jump.py's words; a window across the connection: it's gone).
-  // Whether it opened
-  private async inTerminal(key: string, name: string, command: string, place: Place,
-                           opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<boolean> {
-    try {
-      await this.terminals.run(key, name, command, place, opts);
-      return true;
-    } catch (e) {
-      this.fail(`Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`);
-      return false;
-    }
+  // A run of a key already on its way is that one (a double click: the host gives the first one's terminal, and a
+  // failure is said once). Whether it opened
+  private opening = new Map<string, Promise<boolean>>();
+  private inTerminal(key: string, name: string, command: string, place: Place,
+                     opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<boolean> {
+    const already = this.opening.get(key);
+    if (already) return already;
+    const opened = this.terminals.run(key, name, command, place, opts).then(
+      () => true,
+      (e: unknown) => {
+        this.fail(`Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      },
+    ).finally(() => this.opening.delete(key));
+    this.opening.set(key, opened);
+    return opened;
   }
 
   private unsentTask = ""; // New Chat…'s task until the chat starts with it
