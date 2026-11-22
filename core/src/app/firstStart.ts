@@ -13,16 +13,22 @@
 //    - install.sh's (under ${XDG_CONFIG_HOME:-~/.config}/systemd/user): asked; Yes removes it as
 //      `install.sh --uninstall --core` does (disable --now, its units and its core folder, daemon-reload), then enables
 //      the app's. With no unit of the app's to put in its place, not asked;
-//    - none (the app run from a checkout), another one, or no systemctl: nothing, the app running the core itself.
+//    - none (the app run from a checkout; or the installed app's, which the user manager doesn't see yet: said what
+//      to do), another one, no systemctl, or a user manager that doesn't answer: nothing, the app running the core
+//      itself.
 //    The app tries its session's core again after "done" (keepSession's retry).
-// 3. Plan usage bars: setUpUsageBars, which shows what changes, asks, and backs each file up.
+// 3. Plan usage bars: setUpUsageBars, which shows what changes, asks, and backs each file up (the snippet read only
+//    then: one that can't be read fails this step alone).
 // 4. The permission hook and 5. live mode: pane.py --relay|--live status; on, `on` again (its copy brought up to date)
 //    and not asked; else asked, and `on` on Yes.
-// 6. Start at login (install.sh has no such step): asked, only for the installed app (execPath, the app's binary;
-//    `electron .` from a checkout isn't); Yes writes the autostart entry and sets the setting startAtLogin, No removes
-//    the entry and sets it off. The app follows the setting from then on (followStartAtLogin).
+// 6. Start at login (install.sh has no such step), only for the installed app (execPath, the app's binary; `electron .`
+//    from a checkout isn't): on already (its entry there and the setting on), its entry written again and not asked;
+//    else asked: Yes writes the autostart entry and sets the setting startAtLogin (off by default: it says whether
+//    the entry is there), No removes the entry and sets it off. The app follows the setting from then on
+//    (followStartAtLogin).
 // 7. The last message: what each step did, and how to undo it (or do it later).
-// A step that fails says so at the end, and the rest goes on.
+// A step that fails says so at the end, and the rest goes on. The app quitting while it asks (quitting) ends it at
+// once: its dialogs end as dismissed, which is no answer; nothing more is changed, and app.setUp stays unset.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -35,6 +41,8 @@ import { setUpUsageBars } from "../usageBars";
 import type { StateFile } from "./stateFile";
 
 export const APP_ID = "org.wzaielamri.talpyden.app";
+// Where the rpm puts the core's units: the app's own core (install.sh's are under ~/.config/systemd/user)
+export const APP_UNITS = "/usr/lib/systemd/user";
 
 export interface SetupDeps {
   host: HostServices; // the app's (AppHost): its dialogs, its settings, its log
@@ -43,10 +51,11 @@ export interface SetupDeps {
   env: Readonly<NodeJS.ProcessEnv>; // the app's environment (its HOME and XDG folders, its PATH)
   python: string;
   codeDir: string; // the Python backend's folder (pane.py)
-  snippet: string; // the status-line snippet's text (dist/core/statusline-snippet.sh)
-  appUnits: string; // where the rpm puts the core's units: "/usr/lib/systemd/user"
+  snippet: string | (() => string); // the status-line snippet's text (dist/core/statusline-snippet.sh), or how to read it
+  appUnits: string; // where the rpm puts the core's units: APP_UNITS
   execPath: string; // the app's binary, for the autostart entry
   imported?: { plasma: number; vscode: number }; // the import's count (Task 13), said in the first message
+  quitting?: AbortSignal; // aborted as the app quits (before its windows close): the flow ends there
 }
 
 export type StepResult = "done" | "already" | "skipped" | "unavailable" | "failed";
@@ -64,6 +73,12 @@ const TURN_OFF_CORE = `systemctl --user disable --now ${SOCKET}`;
 
 // A step's result, and its line in the last message
 interface Step { result: StepResult; line: string }
+
+// The app quit while it asked: the flow ends where it is (thrown past every step to firstStart)
+class Ended extends Error {}
+function stopIfQuit(d: SetupDeps): void {
+  if (d.quitting?.aborted) throw new Ended("the app quit");
+}
 
 // ---------------------------------------------------------------- the folders (install.sh's: ${XDG_…:-…})
 
@@ -140,7 +155,7 @@ export async function setStartAtLogin(env: Readonly<NodeJS.ProcessEnv>, on: bool
 export function followStartAtLogin(settings: HostSettings, env: Readonly<NodeJS.ProcessEnv>, execPath: string, log: (m: string) => void): Disposable {
   return settings.onDidChange((keys) => {
     if (!keys.includes("startAtLogin")) return;
-    const on = settings.get<boolean>("startAtLogin", true) !== false;
+    const on = settings.get<boolean>("startAtLogin", false) === true;
     if (on && !installedApp(execPath)) {
       log("Start at login: only the installed app starts at login (this one runs from a checkout)");
       return;
@@ -154,9 +169,11 @@ export function followStartAtLogin(settings: HostSettings, env: Readonly<NodeJS.
 
 // ---------------------------------------------------------------- the steps
 
-// A question as install.sh asks it: Yes or No (Cancel, Escape: No)
-async function ask(host: HostServices, level: "info" | "warning", text: string, detail: string): Promise<boolean> {
-  return (await host.message(level, text, { modal: true, detail }, YES, NO)) === YES;
+// A question as install.sh asks it: Yes or No (Cancel, Escape: No; the app quitting meanwhile: no answer, Ended)
+async function ask(d: SetupDeps, level: "info" | "warning", text: string, detail: string): Promise<boolean> {
+  const answer = await d.host.message(level, text, { modal: true, detail }, YES, NO);
+  stopIfQuit(d);
+  return answer === YES;
 }
 
 // The first message's detail: what follows, after what the import brought over
@@ -202,7 +219,10 @@ async function coreStep(d: SetupDeps): Promise<Step> {
   const show = ["show", "-p", "FragmentPath", "-p", "UnitFileState", "-p", "ActiveState", SOCKET];
   const shown = await systemctl(...show);
   if (shown.spawnError?.code === "ENOENT") return { result: "unavailable", line: "Talpy Den's core: there's no systemctl here, so the app runs the core itself." };
-  if (shown.code !== 0) return failure(show, shown);
+  if (shown.code !== 0) {
+    failure(show, shown); // (said in the log)
+    return { result: "unavailable", line: "Talpy Den's core: systemd's user manager doesn't answer here, so the app runs the core itself." };
+  }
   const props = new Map(shown.stdout.split("\n").map((l) => l.trim()).filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   const fragment = props.get("FragmentPath") ?? "";
   const enabled = /^enabled(-runtime)?$/.test(props.get("UnitFileState") ?? "");
@@ -221,7 +241,7 @@ async function coreStep(d: SetupDeps): Promise<Step> {
     if (!fs.existsSync(path.join(d.appUnits, SOCKET))) {
       return { result: "unavailable", line: "Talpy Den's core: the one install.sh installed runs it (the app has none of its own)." };
     }
-    const yes = await ask(d.host, "warning", "Use the app's core in place of the one install.sh installed?",
+    const yes = await ask(d, "warning", "Use the app's core in place of the one install.sh installed?",
       `The one install.sh installed is removed as ./install.sh --uninstall --core removes it: its units in ${tilde(userUnits(d.env), d.env)} ` +
       `and its files in ${tilde(userCore(d.env), d.env)}. Then the app's core service is turned on.`);
     if (!yes) return { result: "skipped", line: "Talpy Den's core: the one install.sh installed stays (./install.sh --uninstall --core removes it)." };
@@ -230,9 +250,20 @@ async function coreStep(d: SetupDeps): Promise<Step> {
     for (const unit of [SOCKET, SERVICE]) await fs.promises.rm(path.join(userUnits(d.env), unit), { force: true });
     await fs.promises.rm(userCore(d.env), { recursive: true, force: true });
     d.host.log.info("First start: the core install.sh installed is removed");
-    return (await run(["daemon-reload"], ["enable", "--now", SOCKET])) ?? coreOn(false);
+    // (a daemon-reload that fails goes on, as install.sh's; the log says so)
+    const reloaded = await systemctl("daemon-reload");
+    if (reloaded.code !== 0) failure(["daemon-reload"], reloaded);
+    return (await run(["enable", "--now", SOCKET])) ?? coreOn(false);
   }
 
+  if (!fragment && installedApp(d.execPath)) {
+    // (the rpm's units are there, but the user manager reads them only at a daemon-reload or the next login)
+    return {
+      result: "unavailable",
+      line: "Talpy Den's core: systemd doesn't see the app's core service yet, so the app runs the core itself. Once you've logged out " +
+        "and back in (or run systemctl --user daemon-reload), Set Up Talpy Den Again… turns it on.",
+    };
+  }
   if (!fragment) {
     return { result: "unavailable", line: "Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself." };
   }
@@ -249,7 +280,25 @@ const STATUS_LINE: Record<StepResult, string> = {
 };
 
 async function statusLineStep(d: SetupDeps): Promise<Step> {
-  const result = await setUpUsageBars(d.host, d.snippet, d.settings);
+  const { snippet } = d;
+  let unreadable: string | undefined; // (why the snippet couldn't be read)
+  const read = typeof snippet === "string" ? snippet : () => {
+    try {
+      return snippet();
+    } catch (error) {
+      unreadable = (error as Error).message;
+      throw error;
+    }
+  };
+  let result: Awaited<ReturnType<typeof setUpUsageBars>>;
+  try {
+    result = await setUpUsageBars(d.host, read, d.settings);
+  } catch (error) {
+    if (unreadable === undefined) throw error;
+    d.host.log.warn(`First start: the status-line snippet couldn't be read: ${unreadable}`);
+    return { result: "failed", line: `The status line wasn't changed: the app's status-line snippet couldn't be read (${unreadable}).` };
+  }
+  stopIfQuit(d); // (its question dismissed by the quit: no answer)
   return { result, line: STATUS_LINE[result] };
 }
 
@@ -288,7 +337,7 @@ async function hookStep(d: SetupDeps, kind: "relay" | "live"): Promise<Step> {
     const again = await pane("on"); // (its copy brought up to date)
     return "result" in again ? again : { result: "already", line: words.on(" (the hook is up to date)") };
   }
-  if (!(await ask(d.host, "info", words.question, words.detail))) return { result: "skipped", line: words.skipped };
+  if (!(await ask(d, "info", words.question, words.detail))) return { result: "skipped", line: words.skipped };
   const on = await pane("on");
   return "result" in on ? on : { result: "done", line: words.on("") };
 }
@@ -297,7 +346,18 @@ async function loginStep(d: SetupDeps): Promise<Step> {
   if (!installedApp(d.execPath)) {
     return { result: "unavailable", line: "Start at login: only the installed app starts at login (this one runs from a checkout)." };
   }
-  const yes = await ask(d.host, "info", "Start Talpy Den when you log in?",
+  if (d.settings.startAtLogin() && fs.existsSync(autostartFile(d.env))) {
+    // (on already: not asked, so a No at Set Up Talpy Den Again… can't turn off what you turned on; its entry written
+    // again, brought up to date as the hooks are)
+    try {
+      await setStartAtLogin(d.env, true, d.execPath);
+    } catch (error) {
+      d.host.log.warn(`First start: the autostart entry: ${(error as Error).message}`);
+      return { result: "failed", line: `Start at login wasn't set: ${(error as Error).message}.` };
+    }
+    return { result: "already", line: "Talpy Den starts when you log in (it did already). The setting Start at login turns it off." };
+  }
+  const yes = await ask(d, "info", "Start Talpy Den when you log in?",
     "It starts in the tray (on a desktop with no tray, with its window). The setting Start at login turns it off.");
   try {
     await setStartAtLogin(d.env, yes, d.execPath);
@@ -320,6 +380,7 @@ async function step(d: SetupDeps, name: string, run: () => Promise<Step>): Promi
   try {
     return await run();
   } catch (error) {
+    if (error instanceof Ended) throw error;
     d.host.log.warn(`First start: ${name}: ${(error as Error).message}`);
     return { result: "failed", line: `${name}: ${(error as Error).message}.` };
   }
@@ -330,12 +391,20 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
   const { host, state } = deps;
   if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) return null;
   const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported) }, SET_UP, NOT_NOW);
-  if (go !== SET_UP) return null;
-  const core = await step(deps, "Talpy Den's core", () => coreStep(deps));
-  const statusLine = await step(deps, "The status line", () => statusLineStep(deps));
-  const relay = await step(deps, "The permission hook", () => hookStep(deps, "relay"));
-  const live = await step(deps, "Live mode", () => hookStep(deps, "live"));
-  const login = await step(deps, "Start at login", () => loginStep(deps));
+  if (go !== SET_UP || deps.quitting?.aborted) return null;
+  let core: Step, statusLine: Step, relay: Step, live: Step, login: Step;
+  try {
+    core = await step(deps, "Talpy Den's core", () => coreStep(deps));
+    statusLine = await step(deps, "The status line", () => statusLineStep(deps));
+    relay = await step(deps, "The permission hook", () => hookStep(deps, "relay"));
+    live = await step(deps, "Live mode", () => hookStep(deps, "live"));
+    login = await step(deps, "Start at login", () => loginStep(deps));
+    stopIfQuit(deps);
+  } catch (error) {
+    if (!(error instanceof Ended)) throw error;
+    host.log.info("First start: the app quit while it asked; it asks again at the next start");
+    return null;
+  }
   const report: SetupReport = { core: core.result, statusLine: statusLine.result, relay: relay.result, live: live.result, login: login.result };
   host.log.info(`First start: ${Object.entries(report).map(([k, v]) => `${k} ${v}`).join(", ")}`);
   try {

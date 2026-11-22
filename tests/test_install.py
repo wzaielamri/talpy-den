@@ -157,6 +157,28 @@ class InstallTests(unittest.TestCase):
         self.assertIn("Kept the status-line snippet: the VS Code extension still uses it.", out.stdout)
         self.assertIn("talpy-den", script.read_text())
 
+    # Talpy Den's app (its package's core unit runs its Electron as Node: app_core) reads what the snippet saves and
+    # answers what the hooks hand on, as set up by its first start: uninstalling the widget keeps them all
+    def test_uninstall_keeps_the_snippet_and_hooks_the_app_uses(self):
+        script = self.statusline("~/.claude/statusline.sh", "#!/bin/sh\ninput=$(cat)\n")
+        self.install()  # (the snippet and, on Plasma, the permission and live hooks)
+        self.system_units.mkdir()
+        (self.system_units / "talpy-den-core.service").write_text("[Service]\nEnvironment=ELECTRON_RUN_AS_NODE=1\n")
+        out = self.install("--uninstall")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("Kept the status-line snippet: Talpy Den's app still uses it.", out.stdout)
+        self.assertIn("talpy-den", script.read_text())
+        settings = (self.home / ".claude/settings.json").read_text()
+        self.assertIn("permission-hook.py", settings)
+        self.assertTrue((self.home / ".local/share/talpy-den/permission-hook.py").is_file())
+        # (a unit there that isn't the app's: not a user of them)
+        script = self.statusline("~/.claude/statusline.sh", "#!/bin/sh\ninput=$(cat)\n")
+        self.install()
+        (self.system_units / "talpy-den-core.service").write_text("[Service]\nExecStart=/usr/bin/node /x/talpy-den-core.js\n")
+        out = self.install("--uninstall")
+        self.assertNotIn("Kept the status-line snippet", out.stdout)
+        self.assertNotIn("talpy-den", script.read_text())
+
     def test_the_permission_hook_with_plasma(self):
         self.statusline("~/.claude/statusline.sh", "#!/bin/sh\ninput=$(cat)\n")
         out = self.install()

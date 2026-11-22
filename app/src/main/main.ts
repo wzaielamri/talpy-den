@@ -30,7 +30,7 @@ import { format } from "node:util";
 import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
-import { firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
+import { APP_UNITS, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -53,8 +53,6 @@ import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
 import { AppTray, quitApp } from "./tray";
 import { OFFSCREEN, useTheme } from "./windows";
-
-const APP_UNITS = "/usr/lib/systemd/user"; // (where the rpm puts the core's units: the app's own core)
 
 // ---------------------------------------------------------------- 1. before anything
 
@@ -108,8 +106,11 @@ if (!app.requestSingleInstanceLock()) {
     pages = dashboard;
     const chats = new AppChats(stateFile, (m, from) => route?.receive(m, from), lock,
       { modal: (page) => route?.modalOpen(page) ?? false, log: say("warn") });
-    // (the app quits: its windows close, the dashboard's, and a chat's with a modal box open, as any)
+    // (the app quits: the first start ends where it is, before its windows close, the dashboard's, and a chat's with a
+    // modal box open, as any: what they dismiss is no answer)
+    const quitting = new AbortController();
     app.once("before-quit", () => {
+      quitting.abort();
       dashboard.quitting();
       chats.quitting();
     });
@@ -142,8 +143,8 @@ if (!app.requestSingleInstanceLock()) {
       firstShown.dispose();
       void (async () => {
         const report = await firstStart({
-          host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: fs.readFileSync(snippet, "utf8"),
-          appUnits: APP_UNITS, execPath: process.execPath,
+          host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
+          appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal,
         });
         if (report?.core === "done") await session?.retry(); // (its core turned on: connected to it)
       })().catch((error: unknown) => log.line("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`));

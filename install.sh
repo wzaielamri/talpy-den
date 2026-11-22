@@ -626,6 +626,7 @@ if [ "$uninstall" = 1 ]; then
   [ "$target" != plasma ] && [ -d "$HOME/.local/share/plasma/plasmoids/$id" ] && others+=("the Plasma widget")
   [ "$target" != gnome ] && [ -d "$HOME/.local/share/gnome-shell/extensions/$uuid" ] && others+=("the GNOME extension")
   vscode_has wzaielamri.talpy-den && others+=("the VS Code extension")
+  app_core && others+=("Talpy Den's app")  # (its package's core: the app's first start set them up)
   if [ "${#others[@]}" -gt 0 ]; then
     echo "Kept the status-line snippet: ${others[*]} still uses it."
   else

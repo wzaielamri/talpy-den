@@ -51,6 +51,8 @@ interface World {
   systemctl(): string[]; // what systemctl was asked, a line each
   pane(): string[]; // what pane.py was asked (without --config-dir)
   hook(kind: "relay" | "live", on: boolean): void;
+  hookFails(kind: "relay" | "live"): void; // pane.py's `on` answers not ok from now on
+  quit(): void; // the app quits (its quitting signal aborted)
   answer(answers: Record<string, string | undefined>): void; // each question's button, by its text (none: Escape)
   texts(): string[]; // the messages' texts, in order
   last(): { text: string; detail?: string } | undefined; // the last message
@@ -108,6 +110,8 @@ function world(o: { systemctl?: boolean; checkout?: boolean; imported?: { plasma
     "flag = os.path.join(here, kind + '-on')",
     "if what == 'status':",
     "    print(json.dumps({'ok': True, 'on': os.path.exists(flag)}))",
+    "elif os.path.exists(os.path.join(here, kind + '-fails')):",
+    "    print(json.dumps({'ok': False, 'message': 'the hook could not be written'}))",
     "else:",
     "    open(flag, 'w').close()",
     "    print(json.dumps({'ok': True, 'message': kind + ' on'}))",
@@ -116,18 +120,21 @@ function world(o: { systemctl?: boolean; checkout?: boolean; imported?: { plasma
   const host = new FakeHost({ client: "app" });
   host.environment.variables = env;
   const execPath = o.checkout ? path.join(root, "checkout", "node_modules", "electron", "dist", "electron") : path.join(root, "opt", "talpy-den", "talpy-den");
+  const quitting = new AbortController();
   const deps: SetupDeps = {
     host, settings: settingsOf(host), state: new StateFile(path.join(root, "app-state.json"), () => undefined), env,
     python: PYTHON, codeDir: code, snippet: SNIPPET, appUnits, execPath, ...(o.imported ? { imported: o.imported } : {}),
+    quitting: quitting.signal,
   };
   const lines = (file: string) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
   return {
-    deps, host, root, home, appUnits, userUnits: path.join(home, ".config", "systemd", "user"),
+    deps, host, root, home, appUnits, userUnits: path.join(home, ".config", "systemd", "user"), quit: () => quitting.abort(),
     show: (fragment, unitFileState, activeState) => write(showFile, `ActiveState=${activeState}\nFragmentPath=${fragment}\nUnitFileState=${unitFileState}\n`),
     fails: (command) => fs.appendFileSync(failsFile, `${command}\n`),
     systemctl: () => lines(systemctlLog),
     pane: () => lines(paneLog),
     hook: (kind, on) => (on ? fs.writeFileSync(path.join(code, `${kind}-on`), "") : fs.rmSync(path.join(code, `${kind}-on`), { force: true })),
+    hookFails: (kind) => fs.writeFileSync(path.join(code, `${kind}-fails`), ""),
     answer: (answers) => {
       host.answer.message = (text) => answers[text];
     },
@@ -214,6 +221,15 @@ test("a socket in ActiveState failed is reset and started again, not reported al
     "--user start talpy-den-core.socket",
   ]);
   assert.ok(w.last()?.detail?.split("\n").includes(`• ${CORE_ON}`));
+
+  // failed and not enabled (turned off since): reset, then enabled and started
+  w.show(path.join(w.appUnits, "talpy-den-core.socket"), "disabled", "failed");
+  assert.equal((await firstStart(w.deps, true))?.core, "done");
+  assert.deepEqual(w.systemctl().slice(3), [
+    SHOW,
+    "--user reset-failed talpy-den-core.socket talpy-den-core.service",
+    "--user enable --now talpy-den-core.socket",
+  ]);
 });
 
 test("a core install.sh installed is replaced only on yes, as install.sh --uninstall --core removes it", async () => {
@@ -239,8 +255,10 @@ test("a core install.sh installed is replaced only on yes, as install.sh --unins
   assert.equal(fs.readFileSync(path.join(core, "talpy-den-core.js"), "utf8"), before[".local/share/talpy-den/core/talpy-den-core.js"]);
   assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den's core: the one install.sh installed stays (./install.sh --uninstall --core removes it)."));
 
-  // Yes: removed as install.sh --uninstall --core does, then the app's own turned on
+  // Yes: removed as install.sh --uninstall --core does (a daemon-reload that fails goes on, as there), then the app's
+  // own turned on
   w.answer(setUpAnd({ [REPLACE]: "Yes" }));
+  w.fails("daemon-reload");
   assert.equal((await firstStart(w.deps, true))?.core, "done");
   assert.deepEqual(w.systemctl().slice(1), [
     SHOW,
@@ -294,6 +312,21 @@ test("the status line's change is shown before it's made, and nothing changes on
   assert.ok(w.last()?.detail?.split("\n").includes("• Status line already up to date. Remove the Plan Usage Status-Line Snippet… takes the snippet out."));
 });
 
+// The status-line snippet is read only as its step needs it: one that can't be read fails that step alone
+test("a status-line snippet that can't be read fails the status line's step alone", async () => {
+  const w = world();
+  w.deps.snippet = () => {
+    throw new Error("ENOENT: no such file or directory, open '/opt/talpy-den/resources/core/statusline-snippet.sh'");
+  };
+  w.answer(setUpAnd({ [RELAY]: "Yes" }));
+  const report = await firstStart(w.deps);
+  assert.deepEqual([report?.statusLine, report?.relay], ["failed", "done"], "the rest went on");
+  assert.ok(w.texts().includes(LOGIN));
+  assert.equal(w.last()?.detail?.split("\n")[1],
+    "• The status line wasn't changed: the app's status-line snippet couldn't be read " +
+    "(ENOENT: no such file or directory, open '/opt/talpy-den/resources/core/statusline-snippet.sh').");
+});
+
 test("the hooks are asked as install.sh asks, skipped when already on", async () => {
   const w = world();
   w.answer(setUpAnd({ [RELAY]: "Yes", [LIVE]: "No" }));
@@ -322,6 +355,27 @@ test("the hooks are asked as install.sh asks, skipped when already on", async ()
   const now = w.last()?.detail?.split("\n") ?? [];
   assert.ok(now.includes("• Permission prompts can be answered from Talpy Den (the hook is up to date). Answer Permission Prompts from Talpy Den… turns it off."), now.join("\n"));
   assert.ok(now.includes("• Live mode is on: chats show each step as it happens (the hook is up to date). Live Mode… turns it off."), now.join("\n"));
+
+  // pane.py refusing: failed, said with its message
+  w.hook("live", false);
+  w.hookFails("live");
+  w.answer(setUpAnd({ [LIVE]: "Yes" }));
+  assert.equal((await firstStart(w.deps, true))?.live, "failed");
+  assert.ok(w.last()?.detail?.split("\n").includes("• Live mode wasn't changed: the hook could not be written."), w.last()?.detail);
+});
+
+// A step that throws (here a setting of the wrong type, which the app's own settings file refuses: a host may not):
+// failed, said in its line and the log, and the rest goes on
+test("a step that throws is failed, and the rest goes on", async () => {
+  const w = world();
+  w.host.set("extraConfigDirs", "not a list");
+  w.answer(setUpAnd({ [LOGIN]: "Yes" }));
+  const report = await firstStart(w.deps);
+  assert.deepEqual([report?.relay, report?.live, report?.login], ["failed", "failed", "done"]);
+  const lines = w.last()?.detail?.split("\n") ?? [];
+  assert.match(lines[2], /^• The permission hook: .*map is not a function\.$/);
+  assert.match(lines[3], /^• Live mode: .*map is not a function\.$/);
+  assert.ok(w.host.recorded.logs.some((l) => /^warn First start: The permission hook: .*map is not a function$/.test(l)), w.host.recorded.logs.join("\n"));
 });
 
 test("start at login writes the autostart entry, and the setting off removes it", async () => {
@@ -350,6 +404,16 @@ test("start at login writes the autostart entry, and the setting off removes it"
   ].join("\n"));
   // (a path a desktop entry must quote: in "…", with \, ", ` and $ escaped, and % doubled)
   assert.match(autostartEntry("/home/me/my apps/50%/talpy-den"), /^Exec="\/home\/me\/my apps\/50%%\/talpy-den" --hidden$/m);
+  // ", $, \ and ` escaped by the quoting rule (\" \$ \\ \`), then each \ doubled by the string's own escapes, read
+  // first (the spec: a literal \ in a quoted argument is four), so `"$\`` reads back as typed
+  const exec = (p: string) => autostartEntry(p).split("\n").find((l) => l.startsWith("Exec="));
+  assert.equal(exec('/x/a"b/talpy-den'), 'Exec="/x/a\\\\"b/talpy-den" --hidden');
+  assert.equal(exec("/x/a$b/talpy-den"), 'Exec="/x/a\\\\$b/talpy-den" --hidden');
+  assert.equal(exec("/x/a\\b/talpy-den"), 'Exec="/x/a\\\\\\\\b/talpy-den" --hidden');
+  assert.equal(exec("/x/a`b/talpy-den"), 'Exec="/x/a\\\\`b/talpy-den" --hidden');
+  // (a control character: no entry can run it)
+  assert.throws(() => autostartEntry("/x/a\nb/talpy-den"), /control character/);
+  assert.throws(() => autostartEntry("/x/a\tb/talpy-den"), /control character/);
 
   // the setting followed: off removes the entry, on writes it again
   const logs: string[] = [];
@@ -364,7 +428,20 @@ test("start at login writes the autostart entry, and the setting off removes it"
     following.dispose();
   }
 
+  // on already (its entry there, the setting on): not asked, so Set Up Again's No can't turn it off; the entry written
+  // again (brought up to date: the app's path), as the hooks are
+  fs.writeFileSync(entry, "[Desktop Entry]\nExec=/an/old/path/talpy-den --hidden\n");
+  const asking = w.host.recorded.messages.length;
+  w.answer(setUpAnd({ [LOGIN]: "No" }));
+  assert.equal((await firstStart(w.deps, true))?.login, "already");
+  assert.ok(!w.texts().slice(asking).includes(LOGIN), "not asked");
+  assert.equal(fs.readFileSync(entry, "utf8"), autostartEntry(w.deps.execPath));
+  assert.equal(w.host.settings.get("startAtLogin", undefined), true);
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den starts when you log in (it did already). The setting Start at login turns it off."));
+
+  // the setting off with its entry still there (written by hand, or by an app the setting wasn't followed in): asked;
   // No: the setting off, and no entry
+  w.host.set("startAtLogin", false);
   w.answer(setUpAnd({ [LOGIN]: "No" }));
   assert.equal((await firstStart(w.deps, true))?.login, "skipped");
   assert.equal(fs.existsSync(entry), false);
@@ -466,12 +543,76 @@ test("no systemctl: the core step says so and the rest goes on", async () => {
   const lines = w.last()?.detail?.split("\n") ?? [];
   assert.equal(lines[0], "• Talpy Den's core: there's no systemctl here, so the app runs the core itself.");
 
-  // no unit at all (the app run from a checkout): the same, said as such
-  const checkout = world();
+  // no unit at all, the app run from a checkout: the same, said as such
+  const checkout = world({ checkout: true });
   checkout.answer(setUpAnd());
   assert.equal((await firstStart(checkout.deps))?.core, "unavailable");
   assert.deepEqual(checkout.systemctl(), [SHOW]);
   assert.equal(checkout.last()?.detail?.split("\n")[0], "• Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself.");
+
+  // no unit the user manager sees, the installed app (its units just installed): what to do
+  const installed = world();
+  appUnitsIn(installed);
+  installed.answer(setUpAnd());
+  assert.equal((await firstStart(installed.deps))?.core, "unavailable");
+  assert.equal(installed.last()?.detail?.split("\n")[0],
+    "• Talpy Den's core: systemd doesn't see the app's core service yet, so the app runs the core itself. Once you've " +
+    "logged out and back in (or run systemctl --user daemon-reload), Set Up Talpy Den Again… turns it on.");
+
+  // another one (neither the app's nor install.sh's): left as it is
+  const other = world();
+  appUnitsIn(other);
+  other.show("/etc/systemd/user/talpy-den-core.socket", "enabled", "active");
+  other.answer(setUpAnd());
+  assert.equal((await firstStart(other.deps))?.core, "unavailable");
+  assert.deepEqual(other.systemctl(), [SHOW]);
+  assert.equal(other.last()?.detail?.split("\n")[0], "• Talpy Den's core: another service of it is installed (/etc/systemd/user/talpy-den-core.socket), left as it is.");
+
+  // a systemctl whose user manager doesn't answer (no session bus, no manager): as no systemctl, said plainly
+  const unanswered = world();
+  appUnitsIn(unanswered);
+  unanswered.fails("show");
+  unanswered.answer(setUpAnd({ [RELAY]: "Yes" }));
+  const report2 = await firstStart(unanswered.deps);
+  assert.deepEqual([report2?.core, report2?.relay], ["unavailable", "done"]);
+  assert.equal(unanswered.last()?.detail?.split("\n")[0], "• Talpy Den's core: systemd's user manager doesn't answer here, so the app runs the core itself.");
+  assert.ok(unanswered.host.recorded.logs.some((l) => l.startsWith("warn First start: systemctl --user show")), unanswered.host.recorded.logs.join("\n"));
+});
+
+// The app quitting while it asks (its windows close, its dialogs end as dismissed): that's no answer. The flow ends at
+// once, nothing more is changed or run and app.setUp stays unset: it asks again at the next start
+test("a quit while it asks ends it there, with nothing set, and it asks again next start", async () => {
+  const w = world();
+  const entry = path.join(w.home, ".config", "autostart", `${APP_ID}.desktop`);
+  write(entry, "# an entry of the user's\n"); // (the setting off: the login step asks, and No would remove it)
+  w.answer(setUpAnd());
+  w.host.answer.message = (text) => {
+    if (text === LOGIN) {
+      w.quit(); // (as the app's before-quit does, before its windows close and dismiss what's open)
+      return undefined;
+    }
+    return text === FIRST ? "Set Up…" : undefined;
+  };
+  assert.equal(await firstStart(w.deps), null);
+  assert.equal(w.texts().at(-1), LOGIN, "no last message");
+  assert.equal(fs.readFileSync(entry, "utf8"), "# an entry of the user's\n", "the entry left as it was");
+  assert.equal(w.host.settings.get("startAtLogin", undefined), undefined, "the setting not written");
+  assert.equal(w.deps.state.get("app.setUp", undefined), undefined);
+  assert.ok(w.host.recorded.logs.includes("info First start: the app quit while it asked; it asks again at the next start"), w.host.recorded.logs.join("\n"));
+
+  // a quit at the hooks' question: no hook turned on, nothing after it asked
+  const hooks = world();
+  hooks.host.answer.message = (text) => {
+    if (text === RELAY) {
+      hooks.quit();
+      return "Yes"; // (whatever the box said as it went)
+    }
+    return text === FIRST ? "Set Up…" : undefined;
+  };
+  assert.equal(await firstStart(hooks.deps), null);
+  assert.deepEqual(hooks.pane(), ["--relay status"]);
+  assert.equal(hooks.texts().at(-1), RELAY);
+  assert.equal(hooks.deps.state.get("app.setUp", undefined), undefined);
 });
 
 // Until what is true, in real time (at most ms)

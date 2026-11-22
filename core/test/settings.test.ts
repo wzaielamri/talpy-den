@@ -97,11 +97,11 @@ test("extraConfigDirs reads CLAUDE_CONFIG_DIR from the host's environment", (t) 
 test("markdownApp and startAtLogin: the app's own, with their defaults", () => {
   const { fake, settings } = make();
   assert.equal(settings.markdownApp(), "auto");
-  assert.equal(settings.startAtLogin(), true);
+  assert.equal(settings.startAtLogin(), false, "(on only once the first start's Yes wrote its entry)");
   fake.set("markdownApp", "okular");
-  fake.set("startAtLogin", false);
+  fake.set("startAtLogin", true);
   assert.equal(settings.markdownApp(), "okular");
-  assert.equal(settings.startAtLogin(), false);
+  assert.equal(settings.startAtLogin(), true);
   fake.set("markdownApp", "emacs");
   assert.equal(settings.markdownApp(), "auto");
 });

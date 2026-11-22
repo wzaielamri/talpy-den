@@ -72,7 +72,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "extraConfigDirs", section: "Advanced", type: "array", default: [], title: "Extra config dirs", description: "More Claude Code config folders to read. ~/.claude, every ~/.claude-* folder and $CLAUDE_CONFIG_DIR are found without this." },
   { key: "pythonPath", section: "Advanced", type: "string", default: "python3", title: "Python path", description: "Python 3.7+ used to read Claude Code's files on this computer." },
   { key: "markdownApp", section: "Advanced", type: "string", default: "auto", title: "Markdown app", description: "The app that opens a Markdown file (a plan or a memory). Automatic picks the first one found: Okular, else the browser.", enum: ["auto", "okular", "browser", "vscode", "default"], enumLabels: ["Automatic", "Okular", "Browser", "VS Code", "System default"], clients: ["app"] },
-  { key: "startAtLogin", section: "App", type: "boolean", default: true, title: "Start at login", description: "Start Talpy Den when you log in to the desktop, in the tray.", clients: ["app"] },
+  { key: "startAtLogin", section: "App", type: "boolean", default: false, title: "Start at login", description: "Start Talpy Den when you log in to the desktop, in the tray.", clients: ["app"] },
 ];
 
 const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s] as const));

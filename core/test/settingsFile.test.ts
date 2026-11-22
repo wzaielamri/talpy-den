@@ -31,7 +31,7 @@ test("settingsPath is under XDG_CONFIG_HOME, else ~/.config", () => {
 test("a setting never set reads the schema's default for its client", () => {
   const { settings } = setup("app");
   assert.equal(settings.get("recentChats", 99), 5);
-  assert.equal(settings.get("startAtLogin", false), true);
+  assert.equal(settings.get("startAtLogin", true), false, "(on only once the first start's Yes wrote its entry)");
   assert.equal(settings.get("markdownApp", "x"), "auto");
   assert.equal(settings.get("notASetting", "fallback"), "fallback");
   assert.equal(settings.broken, null);

@@ -6873,8 +6873,7 @@ button.pane-side-from:hover {
   align-items: safe center;
   min-height: 0;
   padding: 0 10px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow-y: auto; /* (a wheel at its ends goes nowhere: DialogLayer holds it, wheelScrolls) */
 }
 
 .dialog-icon {

@@ -16,7 +16,9 @@
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
 //   work), which a click opens (the demo's chats open nothing);
 // - the app's state saying its first start ran (app.setUp), so its first message doesn't ask over the dashboard;
-//   setUp: false, a state with none.
+//   setUp: false, a state with none;
+// - no tray (gdbus says no StatusNotifierWatcher has the bus's name); tray: true, one (the app makes no icon on the
+//   headless platform all the same: tray.ts).
 // The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()); then what's
 // left of the world's own processes (every one with its HOME: the app's, its core's and what the core started, one that
 // outlived the core too, as a check under way when it ended) is waited for a moment and ended by pid; then the folder is
@@ -115,7 +117,7 @@ export interface World {
   dispose(): Promise<void>;
 }
 
-export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; setUp?: boolean } = {}): Promise<World> {
+export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; setUp?: boolean; tray?: boolean } = {}): Promise<World> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -152,7 +154,8 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   fs.writeFileSync(screenSaver, "");
   stub("gdbus", [
     'case "$1" in',
-    '  call) echo "(false,)" ;;',
+    ...(o.tray ? ['  call) case "$*" in *NameHasOwner*org.kde.StatusNotifierWatcher*) echo "(true,)" ;; *) echo "(false,)" ;; esac ;;']
+      : ['  call) echo "(false,)" ;;']),
     "  monitor) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
     `           exec tail --pid="$PPID" -n +1 -f '${screenSaver}' ;;`,
     "  *) exit 1 ;;",

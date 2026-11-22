@@ -405,11 +405,11 @@ app/
     get<T>(key: string, fallback: T): T; update(key: string, value: unknown): Promise<void>; keys(): readonly string[] }  // HostServices.state's shape
   // core/src/settings.ts
   markdownApp(): "auto" | "okular" | "browser" | "vscode" | "default";   // Plasma's, default "auto"
-  startAtLogin(): boolean;                                                 // the app's, default true
+  startAtLogin(): boolean;                                                 // the app's, default false (Task 10)
   ```
 - **The app's settings, after VS Code's 47** (section App unless said):
   - `markdownApp`: Plasma's enum `auto`, `okular`, `browser`, `vscode`, `default`; default `auto`; `clients: ["app"]`; section Advanced.
-  - `startAtLogin`: boolean, default true, `clients: ["app"]`.
+  - `startAtLogin`: boolean, default false, `clients: ["app"]` (Task 10: off until the first start's Yes writes the autostart entry, so the setting always says whether it's there).
 - **VS Code's settings the app doesn't show** (`clients: ["vscode"]`):
   - `openIn`: the app always opens in the desktop's terminal (Task 6);
   - `chatPlace`: the app has a window per chat;
@@ -1164,7 +1164,7 @@ app/
      - `python -I <codeDir>/pane.py --relay status`; on → `already`, after running `--relay on` again, as `install.sh` does ("its copy brought up to date").
      - Else ask with `install.sh`'s words; on yes, `--relay on`.
   5. **Live mode:** the same with `--live` (when on, `live on` runs again and it still reports `already`).
-  6. **Start at login:** asks (Yes is the first button). On yes, `setStartAtLogin(env, true, execPath)` and the setting `startAtLogin` true. Run from a checkout (`electron .`), `execPath` isn't the app, so this step is `unavailable` there.
+  6. **Start at login:** asks (Yes is the first button). On yes, `setStartAtLogin(env, true, execPath)` and the setting `startAtLogin` true (its default is false, so the setting always tells whether the entry is there). On already (the entry there and the setting on): `already`, its entry written again, not asked. Run from a checkout (`electron .`), `execPath` isn't the app, so this step is `unavailable` there.
   7. **Last message:** what was done, and how to undo each:
      - Remove the Plan Usage Status-Line Snippet;
      - the commands Answer Permission Prompts… and Live Mode…;
@@ -1542,7 +1542,7 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 10: install.sh's [y/N] questions are the app's modal messages with Yes and No (the modal's Cancel, or Escape, is No, install.sh's default); where install.sh says "Talpy Den's settings turn it off", the app names its commands, as VS Code has them (Answer Permission Prompts from Talpy Den…, Live Mode…): the app has these as commands, not settings. The last message's lines follow install.sh's ("Patched …", "Status line already up to date", "… (the hook is up to date)", "Skipped the permission hook: … can turn it on").
 - Task 10: the permission hook and live mode are asked on any desktop (install.sh asks them only for Plasma): the app answers permission prompts and shows each step wherever it runs, as the Plasma widget does.
 - Task 10: the core step builds and installs nothing (install.sh --core does): the app's core is its rpm's (its units in /usr/lib/systemd/user), turned on without a question, since the first message names it (`enable --now`; a socket the start limit failed is reset and started; "already" only while it listens). A core install.sh installed is replaced only on Yes, removed as `install.sh --uninstall --core` removes it, and the app then connects to the core again. `install.sh --core`, and a plain install's upgrade of a user core, install nothing where the app's package carries the core.
-- Task 10: a step install.sh hasn't: "Start Talpy Den when you log in?" (Yes first; the installed app only, not `electron .` from a checkout), an autostart entry (`~/.config/autostart/org.wzaielamri.talpyden.app.desktop`, `Exec=… --hidden`) that the setting Start at login follows from then on: an app has to start itself, where the Plasma widget starts with the panel.
+- Task 10: a step install.sh hasn't: "Start Talpy Den when you log in?" (Yes first; the installed app only, not `electron .` from a checkout), an autostart entry (`~/.config/autostart/org.wzaielamri.talpyden.app.desktop`, `Exec=… --hidden`) that the setting Start at login follows from then on (off by default, on with the first start's Yes: it says whether the entry is there; on already, not asked again): an app has to start itself, where the Plasma widget starts with the panel. Uninstalling the widget (`install.sh --uninstall`) keeps the status-line snippet and the hooks while the app is installed.
 - Task 10: started with --hidden (the autostart entry's), the app shows no window only while the desktop has a tray (asked as it starts); with none, it shows the dashboard as a plain start does: an app with no window and no icon would run unseen.
 
 ## Release 3b: what only Plasma has, and the chat area (outline)

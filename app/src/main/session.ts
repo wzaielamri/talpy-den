@@ -14,6 +14,7 @@
 
 import { runProcess } from "../../../core/src/agents/claudeCode/backend";
 import { WorkerPool } from "../../../core/src/agents/claudeCode/worker";
+import { APP_UNITS } from "../../../core/src/app/firstStart";
 import { SETTINGS } from "../../../core/src/app/schema";
 import { type KeptSession, keepSession, type Miss } from "../../../core/src/client/coreClient";
 import type { HostServices } from "../../../core/src/host";
@@ -23,7 +24,6 @@ import { BUILD } from "../../../core/src/protocol/version";
 import { type SessionPorts, startSession } from "../../../core/src/session";
 
 const UNIT = "talpy-den-core.service";
-const APP_UNITS = "/usr/lib/systemd/user/"; // (the rpm's; install.sh's are under ~/.config/systemd/user)
 // A core of another build refused the app (core/src/protocol/hello.ts refusal: another build, or protocol)
 const OTHER_BUILD = /^(another build|protocol) /;
 
@@ -48,7 +48,7 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
     const shown = await runProcess("systemctl", ["--user", "show", "-p", "FragmentPath", UNIT], { timeoutMs: 10000, env });
     const fragment = /^FragmentPath=(.*)$/m.exec(shown.stdout)?.[1].trim() ?? "";
     if (shown.code !== 0 || !fragment) return false; // (no unit: nothing to restart)
-    if (!fragment.startsWith(APP_UNITS)) {
+    if (!fragment.startsWith(`${APP_UNITS}/`)) { // (the rpm's; install.sh's are under ~/.config/systemd/user)
       log(`${UNIT} isn't the app's own (${fragment}): not restarted`);
       return false;
     }

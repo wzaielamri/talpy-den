@@ -524,7 +524,7 @@ describe("a world disposed at once", skip, () => {
 // says what each did (the world has no core service of the app's, and the app runs from a checkout: neither can be set
 // up), and the state keeps that it ran. (Not Now, and "once", are the core's tests': one app per world here.)
 describe("first start", skip, () => {
-  test("the first start asks once the dashboard shows, also started with --hidden and no tray", { timeout: 240000 }, async (t) => {
+  test("the first start asks once the dashboard shows, also started with --hidden and no tray", { timeout: 240000 }, async () => {
     if ("skip" in shown) return;
     const fresh = await makeWorld(shown.kind, { setUp: false });
     const stateFile = path.join(fresh.env.XDG_STATE_HOME!, "talpy-den", "app-state.json");
@@ -578,7 +578,6 @@ describe("first start", skip, () => {
           break;
         }
         asked.push(text);
-        t.diagnostic(`asked: ${text}`);
         await dash.keyboard.press("Escape");
         assert.ok(await until(async () => (await box.count()) === 0 || (await box.locator(".dialog-message").innerText()) !== text, 10000), `${text}: answered`);
       }
@@ -592,12 +591,34 @@ describe("first start", skip, () => {
       assert.ok(fs.readFileSync(fresh.ranLog, "utf8").includes("systemctl --user show -p FragmentPath -p UnitFileState -p ActiveState talpy-den-core.socket"));
       assert.ok(await until(() => typeof setUp() === "string" && setUp() !== "", 10000), `set up: ${String(setUp())}`);
       assert.equal(fs.existsSync(path.join(fresh.env.XDG_CONFIG_HOME!, "autostart")), false, "no autostart entry from a checkout");
-      t.diagnostic("checked; closing the last message");
       await box.getByRole("button", { name: "OK" }).click();
       assert.ok(await until(async () => (await box.count()) === 0, 10000), "the last message closed");
-    } catch (error) {
-      t.diagnostic(`STACK ${error instanceof Error ? error.stack : String(error)}`);
-      throw error;
+    } finally {
+      await fresh.dispose();
+    }
+  });
+
+  // Started with --hidden where the desktop has a tray (the autostart entry's start): no window, and nothing asked till
+  // the dashboard first shows (the tray icon's click shows it: AppPages.show); then the first message, in it
+  test("started with --hidden on a desktop with a tray, it shows nothing, and the first start waits for the first show", { timeout: 240000 }, async () => {
+    if ("skip" in shown) return;
+    const fresh = await makeWorld(shown.kind, { setUp: false, tray: true });
+    type Test = { talpyDenTest: { pages: { visible: boolean; show(): Promise<void> } } };
+    try {
+      const started = await fresh.launch(["--hidden"]);
+      assert.ok(await until(() => fresh.core.out.some((l) => l.startsWith("started ")), 60000), "its session started");
+      await new Promise((done) => setTimeout(done, 2000));
+      assert.equal(await started.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.visible), false, "nothing shown");
+      assert.deepEqual(started.windows().map((p) => p.url()), [], "no window");
+      assert.ok(!fs.readFileSync(fresh.ranLog, "utf8").includes("UnitFileState"), "the first start waits");
+      const shownNow = started.waitForEvent("window", { timeout: 60000 });
+      await started.evaluate(() => void (globalThis as unknown as Test).talpyDenTest.pages.show());
+      const dash = await shownNow;
+      const box = dash.locator(".dialog-box");
+      await box.waitFor({ timeout: 60000 });
+      assert.equal(await box.locator(".dialog-message").innerText(), "Set up Talpy Den");
+      await box.getByRole("button", { name: "Not Now" }).click();
+      assert.ok(await until(async () => (await box.count()) === 0, 10000), "Not Now: gone");
     } finally {
       await fresh.dispose();
     }

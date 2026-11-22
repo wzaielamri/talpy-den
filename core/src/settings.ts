@@ -52,8 +52,9 @@ export class Settings {
     const v = this.values.get<string>("markdownApp", "auto");
     return v === "okular" || v === "browser" || v === "vscode" || v === "default" ? v : "auto";
   }
-  // The app's own: whether it starts when the user logs in
-  startAtLogin(): boolean { return this.values.get<boolean>("startAtLogin", true) !== false; }
+  // The app's own: whether it starts when the user logs in (off till the first start's Yes writes its autostart entry:
+  // it says whether the entry is there, app/firstStart.ts)
+  startAtLogin(): boolean { return this.values.get<boolean>("startAtLogin", false) === true; }
   // Where chats open: VS Code's terminal, or the desktop's (the widget's way: jump.py, remote.py). The app has no
   // terminal of its own, so its chats open in the desktop's whatever the setting says (a file the app may share)
   openIn(): "system" | "vscode" {
