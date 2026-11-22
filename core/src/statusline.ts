@@ -1,23 +1,20 @@
 // Plan usage bars come from Claude Code's status line: the snippet
-// (vendor/statusline-snippet.sh) keeps a copy of what Claude passes it. This
-// adds the snippet to each profile's status line, like the widget's install.sh
-// (same marker block, so the two never add it twice):
+// (statusline-snippet.sh, at the repository's root) keeps a copy of what
+// Claude passes it. This adds the snippet to each profile's status line, like
+// the widget's install.sh (same marker block, so the two never add it twice):
 // - a status-line script (*.sh) that reads its input with input=$(cat) gets
 //   the snippet right after that line;
 // - a profile without a status line, or with another kind of command, gets a
 //   small wrapper script as its status line, which saves the copy and then
 //   runs the previous command, so the status line looks as it did.
-// Every change is shown first, asked for, and backed up.
+// Every change is shown first, asked for (usageBars.ts), and backed up.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as vscode from "vscode";
-import { runProcess } from "../../core/src/agents/claudeCode/backend";
-import { profileDirs } from "../../core/src/agents/claudeCode/profiles";
-import { expandHome, type Settings } from "../../core/src/settings";
-import { noLinks } from "../../core/src/notify";
-import { shellQuote } from "../../core/src/shared/model";
+import { profileDirs } from "./agents/claudeCode/profiles";
+import { expandHome, type Settings } from "./settings";
+import { shellQuote } from "./shared/model";
 
 export const MARK_START = "# >>> talpy-den >>>";
 // (an older copy of it is named claude-widget, after the first name)
@@ -253,92 +250,4 @@ export function apply(changes: Change[]): void {
       throw e;
     }
   }
-}
-
-// ---------------------------------------------------------------- commands
-
-class Preview implements vscode.TextDocumentContentProvider {
-  static scheme = "talpy-den-preview";
-  texts = new Map<string, string>();
-  provideTextDocumentContent(uri: vscode.Uri): string {
-    return this.texts.get(uri.path) ?? "";
-  }
-}
-
-const preview = new Preview();
-
-export function registerPreview(): vscode.Disposable {
-  return vscode.workspace.registerTextDocumentContentProvider(Preview.scheme, preview);
-}
-
-async function showChanges(changes: Change[]): Promise<void> {
-  for (const c of changes) {
-    const name = path.basename(c.file);
-    preview.texts.set(`/before/${c.file}`, c.before);
-    preview.texts.set(`/after/${c.file}`, c.after);
-    await vscode.commands.executeCommand(
-      "vscode.diff",
-      vscode.Uri.from({ scheme: Preview.scheme, path: `/before/${c.file}` }),
-      vscode.Uri.from({ scheme: Preview.scheme, path: `/after/${c.file}` }),
-      `${name} (proposed)`,
-      { preview: false },
-    );
-  }
-}
-
-// (settings: the window's)
-export async function setUpUsageBars(extensionUri: vscode.Uri, settings: Settings, remove = false): Promise<void> {
-  if (!remove) {
-    const jq = await runProcess("jq", ["--version"], { timeoutMs: 10000 });
-    if (jq.spawnError) {
-      void vscode.window.showErrorMessage(
-        "The usage bars need jq (it reads the status line's input). Install it (e.g. `sudo apt install jq`, `sudo dnf install jq`, `brew install jq`) and run this again.",
-      );
-      return;
-    }
-  }
-  const snippet = fs.readFileSync(vscode.Uri.joinPath(extensionUri, "vendor", "statusline-snippet.sh").fsPath, "utf8");
-  let result: ReturnType<typeof plan>;
-  try {
-    result = plan(snippet, remove, settings);
-  } catch (e) {
-    void vscode.window.showErrorMessage(noLinks(`Couldn't read the Claude Code settings: ${(e as Error).message}`));
-    return;
-  }
-  const { changes, notes } = result;
-  if (!changes.length) {
-    void vscode.window.showInformationMessage(
-      noLinks((remove ? "Nothing to remove." : "Plan usage bars are already set up.") + (notes.length ? " " + notes.join(" ") : "")),
-    );
-    return;
-  }
-  const detail =
-    changes.map((c) => `• ${c.why}\n   ${c.file.replace(os.homedir(), "~")}`).join("\n") +
-    (notes.length ? "\n\n" + notes.join("\n") : "") +
-    "\n\nEach changed file is backed up next to itself (.bak.<time>).";
-  for (;;) {
-    const choice = await vscode.window.showInformationMessage(
-      remove ? "Remove the plan-usage snippet from Claude Code's status line?" : "Set up plan usage bars? This changes Claude Code's status line:",
-      { modal: true, detail },
-      "Apply",
-      "Show Changes",
-    );
-    if (choice === "Show Changes") {
-      await showChanges(changes);
-      continue;
-    }
-    if (choice !== "Apply") return;
-    break;
-  }
-  try {
-    // planned again from the files as they are now: what Claude Code (or you)
-    // changed in them while this asked is kept
-    apply(plan(snippet, remove, settings).changes);
-  } catch (e) {
-    void vscode.window.showErrorMessage(noLinks(`Couldn't change the files: ${(e as Error).message}`));
-    return;
-  }
-  void vscode.window.showInformationMessage(
-    remove ? "Removed. Usage bars stop updating." : "Done. Usage bars fill in after the next reply in each account's chats.",
-  );
 }

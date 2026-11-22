@@ -1,10 +1,49 @@
 // What a chat's terminal needs that asks nothing of VS Code: where it runs, the
-// text pasted into it, and the processes here that are its ancestors or show a
-// background job.
+// command line it runs there, the text pasted into it, and the processes here
+// that are its ancestors or show a background job.
 
 import * as fs from "node:fs";
+import { attachCommandLine } from "./agents/claudeCode/backend";
+import { controlOptions } from "./agents/claudeCode/sshControl";
+import { containerOf, shellQuote } from "./shared/model";
 
 export type Place = { kind: "local" } | { kind: "windowHost" } | { kind: "ssh"; host: string };
+
+// The same connection sharing as remote.py, without batch mode: ssh may ask
+// for a password or a host key in the terminal. Like remote.py, it leaves out
+// the host's own RemoteCommand and port forwards, and has sh run the command
+// (it's POSIX shell; the login shell there may be csh or fish). env: the
+// window's environment (where the shared connections are: controlDir)
+export function sshCommand(host: string, command: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  const opts = [...controlOptions(env), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
+  return ["ssh", ...opts, "-t", host, posixCommand(command)].map(shellQuote).join(" ");
+}
+
+// What every login shell (sh, bash, zsh, fish, csh, tcsh) leaves as it is in
+// a single-quoted word, and sh in a double-quoted one
+const POSIX_PLAIN = /^[A-Za-z0-9 +,\-./:;=?@_^~#&|<>()[\]{}*]$/;
+
+// command for the host's login shell, run by sh (remote.py's posix): fish
+// and csh read a single-quoted word their own way (fish: a backslash before
+// another or a '; csh: no newline, !history), so it goes as one word with
+// none of that in it: sh's printf makes the other characters from octal escapes
+export function posixCommand(command: string): string {
+  const bytes = [...Buffer.from(command, "utf8")];
+  const plain = (b: number, i: number) => POSIX_PLAIN.test(String.fromCharCode(b)) && (i > 0 || b !== 0x2d);
+  if (bytes.every(plain)) return "sh -c " + shellQuote(command);
+  const escaped = bytes.map((b, i) => (plain(b, i) ? String.fromCharCode(b) : "\\" + b.toString(8).padStart(3, "0"))).join("");
+  return "sh -c " + shellQuote(`eval "$(printf "${escaped}")"`);
+}
+
+// What a terminal runs for a command at place: the command itself (this
+// computer, or the window's host: its terminal starts there), remote.py
+// --attach for a container (run by python with the backend in codeDir: the
+// engine's exec, over ssh -t for one on an SSH host), ssh -t for an SSH host
+// (sshCommand; env: the window's environment)
+export function terminalLine(place: Place, command: string, python: string, codeDir: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  if (place.kind !== "ssh") return command;
+  return containerOf(place.host) ? attachCommandLine(python, codeDir, place.host, command) : sshCommand(place.host, command, env);
+}
 
 // Text typed into a chat's terminal as one paste (Claude takes it in as
 // one): nothing in it can end the paste early and press keys (an ESC[201~

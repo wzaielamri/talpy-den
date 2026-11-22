@@ -2682,7 +2682,7 @@ def open_diffs(code, items):
     """One `code --diff ORIGINAL FILE` per file (in the window used last)."""
     for item in items[:CHANGES_ONE_BY_ONE]:
         current = item["path"]
-        if item["deleted"]:
+        if item.get("deleted"):
             current = os.path.join(os.path.dirname(item["original"]), "(deleted) " + os.path.basename(item["path"]))
             Path(current).write_bytes(b"")
         subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
@@ -2697,10 +2697,37 @@ def show_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
     ok, message, comparison = chat_comparison(home, extra_dirs, session_id, profile_dir, turn)
     if not ok:
         return False, message
+    return hand_over_comparison(code, comparison, message)
+
+
+def open_comparison(manifest):
+    """Open a comparison the app wrote (its manifest: what --changes --list
+    gave, as changes.json in the comparison's own folder) in VS Code."""
+    code, _ = td.vscode_app()
+    if code is None:
+        return False, "VS Code isn't installed: a chat's changes open in VS Code's changes view"
+    comparison = td.read_json(Path(manifest))
+    items = comparison.get("items") if isinstance(comparison, dict) else None
+    if not (isinstance(items, list) and items and isinstance(comparison.get("title"), str) and all(
+            isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original")) for i in items)):
+        return False, "That isn't one of Talpy Den's comparisons (they're kept for a day)"
+    if not isinstance(comparison.get("folder"), str):
+        comparison["folder"] = ""
+    message = f"{len(items)} changed file{'s' if len(items) != 1 else ''}"
+    return hand_over_comparison(code, comparison, message, Path(manifest))
+
+
+def hand_over_comparison(code, comparison, message, manifest=None):
+    """The comparison in VS Code (code: its command): with the Talpy Den
+    extension (1.8 or newer), one changes view through its link to the
+    comparison's manifest (written beside its copies, unless given), opened
+    in the comparison's folder's window; else a `code --diff` per file, the
+    first CHANGES_ONE_BY_ONE. message: what it compares, said in the answer."""
     folder = comparison["folder"]
     if status_extension_opens_changes(code) and shutil.which("xdg-open"):
-        manifest = Path(comparison["items"][0]["original"]).parent.parent / "changes.json"
-        td.write_json_atomic(manifest, comparison)
+        if manifest is None:
+            manifest = Path(comparison["items"][0]["original"]).parent.parent / "changes.json"
+            td.write_json_atomic(manifest, comparison)
         link = CHANGES_LINK + "?" + link_query({"file": str(manifest)})
         if folder and os.path.isdir(folder):
             start_vscode_chat(code, folder, link)  # the folder's window, then the link there
@@ -2793,10 +2820,11 @@ def markdown_page(home, path):
     return page
 
 
-def open_markdown(path, home=None):
-    """Open a Markdown file to read, as markdown_app says: (ok, message)."""
+def open_markdown(path, home=None, app=None):
+    """Open a Markdown file to read, as markdown_app says (app: one of
+    MARKDOWN_APPS in its place, the app's own setting): (ok, message)."""
     home = home or Path.home()
-    app = markdown_app(home)
+    app = app if app in MARKDOWN_APPS else markdown_app(home)
     okular = shutil.which("okular")
     if app in ("auto", "okular") and okular:
         start_app([okular, str(path)])
@@ -2843,12 +2871,13 @@ def default_app(mime):
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-def edit_markdown(path, home=None):
+def edit_markdown(path, home=None, app=None):
     """Open a Markdown file itself, to change it: in VS Code when the
-    settings pick it for Markdown, else in your app for Markdown files, or
-    your app for text files when that one only shows them (Okular)."""
+    settings pick it for Markdown (app: one of MARKDOWN_APPS in their place,
+    the app's own setting), else in your app for Markdown files, or your app
+    for text files when that one only shows them (Okular)."""
     home = home or Path.home()
-    if markdown_app(home) == "vscode":
+    if (app if app in MARKDOWN_APPS else markdown_app(home)) == "vscode":
         code, _ = td.vscode_app()
         if code:
             start_app([code, str(path)])
@@ -3184,7 +3213,11 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --phone MESSAGE [--device ID]\n"
          "       jump.py --phone-devices\n"
          "       jump.py --paste-image\n"
-         "       jump.py --agent-run AGENT_ID --chat CHAT_ID [--profile PROFILE] [--no-open]")
+         "       jump.py --agent-run AGENT_ID --chat CHAT_ID [--profile PROFILE] [--no-open]\n"
+         "       jump.py --run-in-terminal LINE [--cwd DIR]   (LINE in your terminal app, then your shell; DIR: home)\n"
+         "       jump.py --show-markdown PATH [--markdown-app auto|okular|browser|vscode|default]   (to read)\n"
+         "       jump.py --edit-markdown PATH [--markdown-app auto|okular|browser|vscode|default]   (to change it)\n"
+         "       jump.py --open-comparison MANIFEST   (a comparison --changes --list gave, in VS Code)")
 
 
 def stop_on_term(signum, frame):
@@ -3231,6 +3264,7 @@ def main(argv=None):
     kept_chat = None  # (--kept: the chat that keeps going a stop, an interrupt or a hide is of, td.note_user_stop)
     into, back, setting, if_exists = None, False, True, None
     allow_vscode = False
+    run_line, markdown_choice = None, None  # (--run-in-terminal's line; --markdown-app's app)
     while args:
         arg = args.pop(0)
         if arg == "--config-dir" and args:
@@ -3379,6 +3413,12 @@ def main(argv=None):
             describe = True
         elif arg == "--allow-vscode":
             allow_vscode = True
+        elif arg == "--run-in-terminal" and args:
+            action, run_line, session_id = arg, args.pop(0), "-"
+        elif arg in ("--show-markdown", "--edit-markdown", "--open-comparison") and args:
+            action, session_id = arg, args.pop(0)  # the Markdown file, or the comparison's manifest
+        elif arg == "--markdown-app" and args and args[0] in MARKDOWN_APPS:
+            markdown_choice = args.pop(0)
         elif arg in ("--remote-vscode", "--remote-resume-vscode", "--remote-edit") and len(args) >= 2:
             # (the chat's id, or the file, is the word after HOST: a host's id that is a flag isn't taken for one)
             action, remote_host, session_id = arg, args.pop(0), args.pop(0)
@@ -3438,6 +3478,8 @@ def main(argv=None):
         sys.exit(USAGE)
     if kept_chat is not None and (action not in (stop, interrupt, dismiss, "--hide") or not td.valid_id(kept_chat)):
         sys.exit(USAGE)
+    if markdown_choice is not None and action not in ("--show-markdown", "--edit-markdown"):
+        sys.exit(USAGE)
     command, comparison = None, None
     try:
         if action is send_plan_feedback:
@@ -3494,6 +3536,15 @@ def main(argv=None):
             ok, message = td.show_hidden(td.cache_dir(Path.home()), hide_kind)
         elif action == "--remote-edit":
             ok, message = edit_remote_file(remote_host, session_id)
+        elif action == "--run-in-terminal":
+            ok = open_terminal(folder or str(Path.home()), run_line)
+            message = "" if ok else "No terminal found to run it in"
+        elif action == "--show-markdown":
+            ok, message = open_markdown(session_id, app=markdown_choice)
+        elif action == "--edit-markdown":
+            ok, message = edit_markdown(session_id, app=markdown_choice)
+        elif action == "--open-comparison":
+            ok, message = open_comparison(session_id)
         elif action in ("--open-memory", "--edit-memory"):
             ok, message = open_memory(Path.home(), extra, session_id, action == "--edit-memory")
         elif action == "--remote-vscode":

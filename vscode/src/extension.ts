@@ -26,7 +26,7 @@ import { NEW_CHAT_HERE } from "./chatSurface";
 import { initDocs } from "./doc";
 import { carryOverSettings, settingNames } from "./legacySettings";
 import { PlanReview, planFileOf } from "./planReview";
-import { registerPreview, setUpUsageBars } from "./statusline";
+import { registerPreview, setUpUsageBars } from "./statuslinePreview";
 import { terminalLinkOf, Terminals } from "./terminals";
 import { ViewHost } from "./view";
 import { VsCodeEditor } from "./vscodeEditor";
@@ -160,8 +160,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.showHiddenPlans", () => session.run({ call: "showHidden", kind: "plans" })),
     vscode.commands.registerCommand("talpyDen.showHiddenMemories", () => session.run({ call: "showHidden", kind: "memories" })),
     vscode.commands.registerCommand("talpyDen.showHiddenProjects", () => session.run({ call: "showHidden", kind: "projects" })),
-    vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, settings)),
-    vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, settings, true)),
+    vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, host, settings)),
+    vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, host, settings, true)),
     // a game with the big Talpy, by name (the view's … menu: one entry a game);
     // the old id (before there were two) still starts either, so a keybinding
     // to it goes on working (not in the menus)

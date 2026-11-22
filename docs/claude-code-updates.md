@@ -2022,7 +2022,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   in, which marks a new profile.
   - Used in: talpy_den.py config_dir_value, config_env, Profile.__init__, trusted_folders, account_file,
     usage_refresh_command, start_background, stop_background; core/src/agents/claudeCode/vscodeAccount.ts configDirFor,
-    core/src/accountSwitch.ts switchTo, vscode/src/statusline.ts profileDirs.
+    core/src/accountSwitch.ts switchTo, core/src/statusline.ts profileDirs.
   - Check: `ls -l ~/.claude.json ~/.claude/.claude.json ~/.claude-*/.claude.json 2>&1`.
     `CLAUDE_CONFIG_DIR=$(mktemp -d) claude auth status --json` should say not logged in, because it doesn't
     read `~/.claude.json` (remove the folder after).
@@ -2031,7 +2031,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: AttachCommandTests.test_plain_default_profile_unsets_config_dir (test_jump.py);
     UsageRefreshTests.test_a_plain_claude_folder_runs_without_claude_config_dir (test_talpy_den.py);
     vscode/test/vscodeAccount.test.ts "the folder VS Code's Claude gets for an account";
-    vscode/test/statusline.test.ts "set up and remove on a machine with three kinds of profiles".
+    core/test/statusline.test.ts "set up and remove on a machine with three kinds of profiles".
 - [ ] **Profile layout and what accounts share.** An account is a config folder `~/.claude-NAME`, recognised
   by `sessions/`, `projects/` or `.claude.json`. Sharing links `settings.json`, `CLAUDE.md` and
   `keybindings.json`, and each entry of `skills`, `agents`, `commands` and `output-styles`, and Claude follows
@@ -2143,14 +2143,15 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   Claude runs the command through a shell, so the wrapper's `'wrapper' 'previous command'` quoting works;
   other statusLine keys (padding) are kept. Talpy Den replaces files atomically because Claude may read or run
   them at any moment.
-  - Used in: vscode/src/statusline.ts plan, withStatusLine, wrapperScript, unwrapCommand, scriptOf, apply;
+  - Used in: core/src/statusline.ts plan, withStatusLine, wrapperScript, unwrapCommand, scriptOf, apply;
     install.sh find_statuslines, patched_statusline, apply_statusline.
   - Check: with a throwaway chat open (started without `--setting-sources`), run "Set up plan usage bars" or
     `./install.sh`. After the chat's next reply, `ls -t $SNAP/ | head -1` should be a fresh
     `<sessionId>.json`, and the status line should look as before.
   - Breaks: usage bars stay empty until every chat restarts, or the wrapped status line breaks.
-  - Test: vscode/test/statusline.test.ts (all of it); InstallTests.test_home_variable_and_no_last_newline,
-    test_the_script_vs_codes_wrapper_runs_is_left_alone (test_install.py).
+  - Test: core/test/statusline.test.ts (all of it); core/test/usageBars.test.ts (Set Up Plan Usage Bars on any
+    host); InstallTests.test_home_variable_and_no_last_newline, test_the_script_vs_codes_wrapper_runs_is_left_alone
+    (test_install.py).
 - [ ] **cleanupPeriodDays details.** Undocumented details of a documented setting: 3650 stops Claude's sweep
   in practice (its own hint is "3650 for ~10 years"), and values under 1 are refused. Project
   `.claude/settings(.local).json` and managed settings still make Claude clean, wherever it runs. Recap keeps
@@ -2189,7 +2190,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Which profile a snapshot belongs to.** The snippet takes the profile folder from `transcript_path`'s
   layout `<cfg>/projects/<project>/<session>.jsonl`, else from `$CLAUDE_CONFIG_DIR` in the status line's
   environment, else `~/.claude`. It saves a snapshot only when `session_id` matches `[A-Za-z0-9_-]+`.
-  - Used in: statusline-snippet.sh (added by install.sh apply_statusline and vscode/src/statusline.ts
+  - Used in: statusline-snippet.sh (added by install.sh apply_statusline and core/src/statusline.ts
     patchScript, wrapperScript).
   - Check:
 

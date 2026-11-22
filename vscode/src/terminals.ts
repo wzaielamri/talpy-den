@@ -10,40 +10,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { attachCommandLine } from "../../core/src/agents/claudeCode/backend";
-import { controlOptions } from "../../core/src/agents/claudeCode/sshControl";
 import type { Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { TerminalHandle, TerminalPort } from "../../core/src/ports";
 import { settingsOf } from "../../core/src/settings";
-import { containerOf, shellQuote } from "../../core/src/shared/model";
-import type { Place } from "../../core/src/terminal";
-
-// The same connection sharing as remote.py, without batch mode: ssh may ask
-// for a password or a host key in the terminal. Like remote.py, it leaves out
-// the host's own RemoteCommand and port forwards, and has sh run the command
-// (it's POSIX shell; the login shell there may be csh or fish). env: the
-// window's environment (where the shared connections are: controlDir)
-export function sshCommand(host: string, command: string, env: Readonly<NodeJS.ProcessEnv>): string {
-  const opts = [...controlOptions(env), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
-  return ["ssh", ...opts, "-t", host, posixCommand(command)].map(shellQuote).join(" ");
-}
-
-// What every login shell (sh, bash, zsh, fish, csh, tcsh) leaves as it is in
-// a single-quoted word, and sh in a double-quoted one
-const POSIX_PLAIN = /^[A-Za-z0-9 +,\-./:;=?@_^~#&|<>()[\]{}*]$/;
-
-// command for the host's login shell, run by sh (remote.py's posix): fish
-// and csh read a single-quoted word their own way (fish: a backslash before
-// another or a '; csh: no newline, !history), so it goes as one word with
-// none of that in it: sh's printf makes the other characters from octal escapes
-export function posixCommand(command: string): string {
-  const bytes = [...Buffer.from(command, "utf8")];
-  const plain = (b: number, i: number) => POSIX_PLAIN.test(String.fromCharCode(b)) && (i > 0 || b !== 0x2d);
-  if (bytes.every(plain)) return "sh -c " + shellQuote(command);
-  const escaped = bytes.map((b, i) => (plain(b, i) ? String.fromCharCode(b) : "\\" + b.toString(8).padStart(3, "0"))).join("");
-  return "sh -c " + shellQuote(`eval "$(printf "${escaped}")"`);
-}
+import { type Place, terminalLine } from "../../core/src/terminal";
 
 const JUST_STARTED_MS = 10000; // a second click this soon shows the terminal the first one opened
 const UNLISTED_MS = 120000; // ... a chat's on the window's host at most this long while its checks fail
@@ -158,9 +129,7 @@ export class Terminals implements vscode.Disposable, TerminalPort {
         return existing;
       }
     }
-    const line = place.kind !== "ssh" ? command
-      : containerOf(place.host) ? attachCommandLine(settingsOf(this.host).python(), this.codeDir, place.host, command)
-      : sshCommand(place.host, command, this.host.environment.variables);
+    const line = terminalLine(place, command, settingsOf(this.host).python(), this.codeDir, this.host.environment.variables);
     // Ctrl+C belongs to Claude, not to the wrapper; the shell stays afterwards.
     const script = `trap : INT; ${line}; exec "\${SHELL:-/bin/sh}"`;
     const options: vscode.TerminalOptions = {

@@ -4,11 +4,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { settingsOf } from "../../core/src/settings";
-import { host } from "./useHost";
+import { settingsOf } from "../src/settings";
 import { apply, MARK_START, patchScript, plan, unpatchScript, unwrapCommand, wrapperPath } from "../src/statusline";
+import { FakeHost } from "./fakeHost";
+import { testEnvironment } from "./support/modes";
+import { repoPath } from "./support/repo";
 
-const SNIPPET = fs.readFileSync(path.resolve("vendor/statusline-snippet.sh"), "utf8");
+const SNIPPET = fs.readFileSync(repoPath("statusline-snippet.sh"), "utf8");
+// (the profiles are read from the process's HOME as each test makes it up: one host does for all)
+const host = new FakeHost();
 const SCRIPT = '#!/usr/bin/env bash\ninput=$(cat)\necho "$(jq -r .model.display_name <<<"$input")"\n';
 
 // (each made-up home is removed once the file's tests are done)
@@ -17,7 +21,10 @@ after(() => {
   for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true });
 });
 
+// (in the test environment: its PATH's claude that fails, its own XDG folders, no session bus; HOME, the data and
+// the cache folders then made up for each test)
 function fakeHome(): string {
+  testEnvironment();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-test-"));
   homes.push(home);
   process.env.HOME = home;

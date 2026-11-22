@@ -2397,3 +2397,178 @@ class AgentRunFileTests(Fixture):
         for bad in (["--agent-run", "ab12cd34ef"], ["--no-open", "chat1"]):
             with self.assertRaises(SystemExit):
                 jump.main(bad)
+
+
+class DesktopHandOffTests(unittest.TestCase):
+    """What the app hands the desktop through jump.py, as Plasma does: a command in your terminal app
+    (--run-in-terminal), a Markdown file in the app the app's setting picks (--show-markdown,
+    --edit-markdown), and a chat's changes in VS Code (--open-comparison). jump.py runs as the app runs
+    it, with a PATH of stand-ins alone (each notes its argv): no real terminal, viewer or VS Code opens."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.home, self.bin, self.notes = root / "home", root / "bin", root / "notes"
+        for d in (self.home, self.bin, self.notes):
+            d.mkdir()
+        (root / "run").mkdir(mode=0o700)
+        self.cache = root / "cache"
+        self.env = {"HOME": str(self.home), "PATH": str(self.bin), "SHELL": "/bin/bash", "LANG": "C.UTF-8",
+                    "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(self.cache),
+                    "XDG_DATA_HOME": str(root / "data"), "XDG_STATE_HOME": str(root / "state"),
+                    "XDG_RUNTIME_DIR": str(root / "run"), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={root}/no-bus",
+                    "XDG_CURRENT_DESKTOP": "KDE"}
+        # (systemd-run too, never asked: the runtime folder has no user manager, so nothing gets a scope)
+        for name in ("systemd-run", "xdg-open"):
+            self.stub(name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def stub(self, name):
+        """A stand-in for a program on the PATH, which notes each argv it's run with."""
+        exe = self.bin / name
+        exe.write_text(f"#!{sys.executable} -I\nimport json, sys\n"
+                       f"with open({str(self.notes / name)!r}, 'a') as f:\n"
+                       f"    f.write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        exe.chmod(0o755)
+
+    def ran(self, name, count=1):
+        """The argvs name was run with, once it was run count times (jump.py leaves what it starts running)."""
+        log = self.notes / name
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            lines = log.read_text().splitlines() if log.exists() else []
+            if len(lines) >= count:
+                return [json.loads(line) for line in lines]
+            time.sleep(0.02)
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def jump(self, *args, **env):
+        r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), *args], env=dict(self.env, **env),
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def assert_never_ran(self, *names):
+        time.sleep(0.2)  # (what jump.py started has had its moment)
+        for name in names:
+            self.assertFalse((self.notes / name).exists(), name)
+
+    def test_run_in_terminal_opens_the_line_in_the_desktops_terminal(self):
+        self.stub("konsole")
+        line = "ssh -t lab 'sh -c '\"'\"'claude --resume abc'\"'\"''"
+        self.assertEqual(self.jump("--run-in-terminal", line), {"ok": True, "message": ""})
+        # sh runs it in your home (Ctrl+C is Claude's, not the window's); your shell after it
+        self.assertEqual(self.ran("konsole"), [["--workdir", str(self.home), "-e", "/bin/sh", "-c",
+                                                f"trap : INT; {line}; exec /bin/bash"]])
+        folder = self.home / "repos"
+        folder.mkdir()
+        self.assertTrue(self.jump("--run-in-terminal", "claude", "--cwd", str(folder))["ok"])
+        self.assertEqual(self.ran("konsole", 2)[1][:2], ["--workdir", str(folder)])
+        self.assert_never_ran("systemd-run", "xdg-open")
+        # GNOME's terminal (xdg-terminal-exec: the one you picked), the same command line
+        self.stub("xdg-terminal-exec")
+        self.assertTrue(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP="GNOME")["ok"])
+        home = shlex.quote(str(self.home))
+        self.assertEqual(self.ran("xdg-terminal-exec"), [["/bin/sh", "-c", f"cd {home} && trap : INT; claude; exec /bin/bash"]])
+
+    def test_run_in_terminal_without_a_terminal_says_so(self):
+        for desktop in ("KDE", "GNOME"):
+            self.assertEqual(self.jump("--run-in-terminal", "claude", XDG_CURRENT_DESKTOP=desktop),
+                             {"ok": False, "message": "No terminal found to run it in"})
+        r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), "--run-in-terminal"], env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertIn("--run-in-terminal LINE", r.stderr)  # (no line: how to use it)
+
+    def plan_file(self):
+        plan = self.home / ".claude/plans/fix-the-parser.md"
+        write(plan, "# Fix the parser\n\nFirst the tokens.\n")
+        return str(plan)
+
+    def widget_picks(self, app):
+        """The Plasma widget's markdownApp, which the app's own setting goes past."""
+        write(Path(self.env["XDG_STATE_HOME"]) / "talpy-den/settings.json",
+              {"at": 1, "by": "plasma", "values": {"markdownApp": app}})
+
+    def test_show_markdown_follows_the_app_given(self):
+        for name in ("okular", "code"):
+            self.stub(name)
+        plan = self.plan_file()
+        self.widget_picks("vscode")
+        self.assertEqual(self.jump("--show-markdown", plan, "--markdown-app", "okular"), {"ok": True, "message": ""})
+        self.assertEqual(self.ran("okular"), [[plan]])
+        # a page of it, in your browser (xdg-open opens it there)
+        self.assertTrue(self.jump("--show-markdown", plan, "--markdown-app", "browser")["ok"])
+        ((page,),) = self.ran("xdg-open")
+        self.assertEqual(Path(page).parent, self.cache / "talpy-den/agent-runs")
+        self.assertTrue(page.endswith(".html"), page)
+        self.assertIn("Fix the parser", Path(page).read_text())
+        # your app for Markdown files: the file itself
+        self.assertTrue(self.jump("--show-markdown", plan, "--markdown-app", "default")["ok"])
+        self.assertEqual(self.ran("xdg-open", 2)[1], [plan])
+        self.assertEqual(len(self.ran("okular")), 1)
+        self.assert_never_ran("code")
+        r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), "--show-markdown", plan, "--markdown-app",
+                            "notepad"], env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertIn("usage", r.stderr)  # (only the apps the setting names)
+
+    def test_edit_markdown_follows_the_app_given(self):
+        for name in ("okular", "code"):
+            self.stub(name)
+        plan = self.plan_file()
+        self.widget_picks("okular")
+        self.assertEqual(self.jump("--edit-markdown", plan, "--markdown-app", "vscode"), {"ok": True, "message": ""})
+        self.assertEqual(self.ran("code"), [[plan]])
+        # elsewhere: your app for Markdown files, to change it
+        self.assertTrue(self.jump("--edit-markdown", plan, "--markdown-app", "default")["ok"])
+        self.assertEqual(self.ran("xdg-open"), [[plan]])
+        self.assert_never_ran("okular")
+        r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), "--run-in-terminal", "claude",
+                            "--markdown-app", "okular"], env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertIn("usage", r.stderr)  # (an app for Markdown files goes with those two only)
+
+    def comparison(self):
+        """A comparison as --changes --list gives it (its copies in the cache's changes folder), and its manifest
+        as the app writes it there (core/src/platform/linux/handoff.ts)."""
+        folder = self.cache / "talpy-den/changes/20261122-101500-abc"
+        project = self.home / "repos/app"
+        items = []
+        for i, name in enumerate(("parser.py", "notes.md")):
+            write(folder / str(i) / name, "before\n")
+            write(project / name, "after\n")
+            items.append({"label": name, "path": str(project / name), "original": str(folder / str(i) / name),
+                          "created": False, "deleted": False})
+        manifest = folder / "changes.json"
+        write(manifest, {"title": "Fix the parser: all changes", "folder": "", "items": items})
+        return str(manifest), items
+
+    def test_open_comparison_hands_the_files_to_vscode(self):
+        self.stub("code")
+        manifest, items = self.comparison()
+        # the Talpy Den extension, 1.8 or newer: one changes view, through its link
+        write(self.home / ".vscode/extensions/extensions.json", [{"identifier": {"id": "wzaielamri.talpy-den"}, "version": "1.8.0"}])
+        answer = self.jump("--open-comparison", manifest)
+        self.assertEqual(answer, {"ok": True, "message": "Comparing 2 changed files in VS Code"})
+        ((link,),) = self.ran("xdg-open")
+        self.assertTrue(link.startswith("vscode://wzaielamri.talpy-den/changes?file="), link)
+        self.assertEqual(vscode_link_params(link)["file"], manifest)
+        self.assert_never_ran("code")
+        # an older one, or none: `code --diff` for each file
+        write(self.home / ".vscode/extensions/extensions.json", [{"identifier": {"id": "wzaielamri.talpy-den"}, "version": "1.7.0"}])
+        self.assertTrue(self.jump("--open-comparison", manifest)["ok"])
+        self.assertEqual(self.ran("code", 2), [["--reuse-window", "--diff", i["original"], i["path"]] for i in items])
+        self.assertEqual(len(self.ran("xdg-open")), 1)
+        # no VS Code
+        (self.bin / "code").unlink()
+        self.assertEqual(self.jump("--open-comparison", manifest),
+                         {"ok": False, "message": "VS Code isn't installed: a chat's changes open in VS Code's changes view"})
+        # (a file that isn't a comparison: said, nothing opened)
+        self.stub("code")
+        write(self.home / "nothing.json", {"title": "x", "items": []})
+        for other in (self.home / "nothing.json", self.home / "missing.json"):
+            self.assertEqual(self.jump("--open-comparison", str(other)),
+                             {"ok": False, "message": "That isn't one of Talpy Den's comparisons (they're kept for a day)"})
+        time.sleep(0.2)
+        self.assertEqual(len(self.ran("code")), 2)
+        self.assertEqual(len(self.ran("xdg-open")), 1)

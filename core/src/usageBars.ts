@@ -1,0 +1,73 @@
+// Set Up Plan Usage Bars (and Remove the Plan Usage Status-Line Snippet), on any host: VS Code's flow, word for
+// word, its dialogs through HostServices. jq first (the snippet reads the status line's input with it; removing
+// needs none), then what would change (statusline.ts plan), asked for in a modal message that lists each file and
+// why: Apply, or Show Changes where the host can show them (VS Code: its diff editor, statuslinePreview.ts), which
+// shows them and asks again. Apply plans again from the files as they are then, and changes them, each backed up.
+
+import * as os from "node:os";
+import { runProcess } from "./agents/claudeCode/backend";
+import type { HostServices } from "./host";
+import { noLinks } from "./notify";
+import type { Settings } from "./settings";
+import { apply, type Change, plan } from "./statusline";
+
+// snippet: statusline-snippet.sh's text; settings: the window's (the profiles' extra folders); remove: take the
+// snippet out again; showChanges: each change shown before and after, where the host can (none: no Show Changes)
+export async function setUpUsageBars(
+  host: HostServices,
+  snippet: string,
+  settings: Settings,
+  o: { remove?: boolean; showChanges?: (changes: Change[]) => Promise<void> } = {},
+): Promise<void> {
+  const remove = o.remove === true;
+  if (!remove) {
+    const jq = await runProcess("jq", ["--version"], { timeoutMs: 10000, env: host.environment.variables });
+    if (jq.spawnError) {
+      void host.message(
+        "error",
+        "The usage bars need jq (it reads the status line's input). Install it (e.g. `sudo apt install jq`, `sudo dnf install jq`, `brew install jq`) and run this again.",
+      );
+      return;
+    }
+  }
+  let result: ReturnType<typeof plan>;
+  try {
+    result = plan(snippet, remove, settings);
+  } catch (e) {
+    void host.message("error", noLinks(`Couldn't read the Claude Code settings: ${(e as Error).message}`));
+    return;
+  }
+  const { changes, notes } = result;
+  if (!changes.length) {
+    void host.message("info", noLinks((remove ? "Nothing to remove." : "Plan usage bars are already set up.") + (notes.length ? " " + notes.join(" ") : "")));
+    return;
+  }
+  const detail =
+    changes.map((c) => `• ${c.why}\n   ${c.file.replace(os.homedir(), "~")}`).join("\n") +
+    (notes.length ? "\n\n" + notes.join("\n") : "") +
+    "\n\nEach changed file is backed up next to itself (.bak.<time>).";
+  const actions = o.showChanges ? ["Apply", "Show Changes"] : ["Apply"];
+  for (;;) {
+    const choice = await host.message(
+      "info",
+      remove ? "Remove the plan-usage snippet from Claude Code's status line?" : "Set up plan usage bars? This changes Claude Code's status line:",
+      { modal: true, detail },
+      ...actions,
+    );
+    if (choice === "Show Changes" && o.showChanges) {
+      await o.showChanges(changes);
+      continue;
+    }
+    if (choice !== "Apply") return;
+    break;
+  }
+  try {
+    // planned again from the files as they are now: what Claude Code (or you)
+    // changed in them while this asked is kept
+    apply(plan(snippet, remove, settings).changes);
+  } catch (e) {
+    void host.message("error", noLinks(`Couldn't change the files: ${(e as Error).message}`));
+    return;
+  }
+  void host.message("info", remove ? "Removed. Usage bars stop updating." : "Done. Usage bars fill in after the next reply in each account's chats.");
+}

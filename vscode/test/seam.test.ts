@@ -9,7 +9,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 // What vscode/src may import from core/src, by module ("shared/*": any in that folder): any of its names, or
-// only those listed (worker: from Task 5; remote/*: from Task 8; client/*: release 3's, joining the core, the app's too)
+// only those listed (worker: from Task 5; remote/*: from Task 8; client/*: release 3's, joining the core, the app's too;
+// statusline, usageBars: release 3's, Set Up Plan Usage Bars on any host, VS Code showing the changes in its diff editor)
 const ALLOWED: Record<string, "any" | readonly string[]> = {
   events: "any",
   host: "any",
@@ -18,6 +19,8 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   settings: "any",
   comparisons: "any",
   terminal: "any",
+  statusline: "any",
+  usageBars: "any",
   "shared/*": "any",
   "agents/claudeCode/remoteHost": "any",
   "agents/claudeCode/claudePanel": "any",
