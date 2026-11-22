@@ -95,6 +95,27 @@ test("a file fixed afterwards is read again and broken clears", async () => {
   await settings.update("recentChats", 13);
 });
 
+// (the settings page's banner follows it: a file with no key set that breaks changes no value, so onDidChange says
+// nothing)
+test("a file that breaks, and is fixed, is told (onDidChangeBroken), also with no value changed", async () => {
+  const { settings, file } = setup("app", "{}");
+  let told = 0;
+  settings.onDidChangeBroken(() => void told++);
+  const keys: string[][] = [];
+  settings.onDidChange((k) => void keys.push(k));
+  const broken = new Promise<void>((resolve) => settings.onDidChangeBroken(() => resolve()));
+  fs.writeFileSync(file, "{");
+  await broken; // (the folder's watch)
+  assert.ok(settings.broken?.includes("isn't JSON"));
+  assert.equal(told, 1);
+  fs.writeFileSync(file, "{ still not");
+  assert.ok(settings.broken?.includes("isn't JSON"), "read again");
+  fs.writeFileSync(file, "{}");
+  assert.equal(settings.broken, null);
+  assert.ok(told >= 2, `told ${told}`);
+  assert.deepEqual(keys, [], "no value changed");
+});
+
 test("inspect names a value set as global, none otherwise", () => {
   const { settings } = setup("app", JSON.stringify({ recentChats: 7 }));
   assert.equal(settings.inspect("recentChats")?.global, 7);

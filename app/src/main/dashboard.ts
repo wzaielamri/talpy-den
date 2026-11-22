@@ -20,6 +20,7 @@
 //   what it's sent waits till it's seen (vscode/webview/util/heldView.ts), so it draws nothing. In the smoke tests
 //   (OFFSCREEN) the window is never shown: show() and hide() say what the window manager would (shown and focused, or
 //   neither).
+// - Each page that loads is told (onDidLoadPage, with its target: the shell's onDidOpenPage, for the app's host).
 
 import type { BrowserWindow, WebContents } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
@@ -110,7 +111,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   private readonly readied = new Emitter<AppPage>();
   private readonly closeAsked = new Emitter<void>();
   private readonly shown = new Emitter<void>();
+  private readonly loadedPage = new Emitter<AppPage>();
   readonly onDidOpen = this.opened.event;
+  readonly onDidLoadPage = this.loadedPage.event; // (a page began loading: its target, what's posted to it waiting till it's ready)
   readonly onDidShow = this.shown.event; // (show was asked: by you, the tray, a second start or a dialog of the host's)
   readonly onDidAskClose = this.closeAsked.event; // (the window was closed, by you or the window manager: it's hidden)
   readonly onDidChangeFocus = this.focusChanged.event; // (focused changed)
@@ -197,6 +200,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.readied.dispose();
     this.closeAsked.dispose();
     this.shown.dispose();
+    this.loadedPage.dispose();
   }
 
   private make(): PageWindow<DashboardPage> {
@@ -214,7 +218,10 @@ export class AppPages implements ViewSurfaces, Disposable {
     });
     this.open = open;
     const win = open.win;
-    open.onDidLoad((page) => this.opened.fire(page));
+    open.onDidLoad((page) => {
+      this.opened.fire(page);
+      this.loadedPage.fire(page.target);
+    });
     open.onDidChangeView(() => this.viewed());
     onPage(win.webContents, "talpy:state", (_event, s) => this.keep(s));
     win.on("resize", () => this.boundsLater());

@@ -172,6 +172,8 @@ test("the menu offers the chat that needs you only when one does", async () => {
   const labels = () => t.icon.menu!.labels();
   const plain = ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"];
   assert.deepEqual(labels(), plain);
+  // (its items, as the menu is built from them: the smoke test clicks Open Settings there, where no icon is made)
+  assert.deepEqual(t.tray.menuTemplate(false).map((i) => (i.type === "separator" ? "-" : i.label)), plain);
   t.tray.show(view(withStates("working")));
   assert.deepEqual(labels(), plain);
   const built = t.icon.menus;
@@ -339,7 +341,7 @@ test("the icon is made once the desktop has a tray, one that comes later too, an
 // Bars is the flow given (core/src/usageBars.ts, as main.ts gives it)
 test("the view is the last the tray showed, and Set Up Usage Bars is the given flow", () => {
   const t = tray();
-  const shell = new ElectronShell(t.pages, { targets: [], focused: false, focusedTarget: () => undefined, focusedWindow: undefined, onDidChangeFocus: () => ({ dispose: () => undefined }) }, new Log());
+  const shell = new ElectronShell(t.pages, { targets: [], focused: false, focusedTarget: () => undefined, focusedWindow: undefined, onDidChangeFocus: () => ({ dispose: () => undefined }), onDidLoadPage: () => ({ dispose: () => undefined }) }, new Log());
   let told = 0;
   shell.onDidChangeView(() => void told++);
   shell.followView(t.tray);

@@ -11,6 +11,11 @@
 // - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
 //   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
 // - The app has no folders open, no remote, no Claude Code panel to reload.
+// - Open Settings shows the app's settings page (the dashboard's, vscode/webview/components/SettingsPage.tsx) in place of
+//   VS Code's Settings editor. Its rows (appSettings) go to each page as it opens, and to every page after each change
+//   of the file (a page's, another program's, the file broken or fixed: one post a turn, whatever came in it) and as the
+//   page is shown. A page's value is written as VS Code's Settings editor writes one: refused with why where the setting
+//   doesn't take it, and the setting reset where it's the default (===: a list never is).
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
 import { randomUUID } from "node:crypto";
@@ -25,7 +30,7 @@ import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, typ
 import type { AppShell } from "./appShell";
 import { Dialogs, type DialogTarget } from "./dialogs";
 import { safeExternal } from "./links";
-import { problemWith, SETTINGS, specOf, type SettingSpec } from "./schema";
+import { defaultFor, problemWith, SETTINGS, specOf, type SettingSpec } from "./schema";
 import type { SettingsFile } from "./settingsFile";
 import type { StateFile } from "./stateFile";
 
@@ -106,6 +111,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly focusChanged = new Emitter<boolean>();
   private readonly useChanged = new Emitter<boolean>();
   private readonly subscriptions: Disposable[];
+  private settingsTold: { timer: NodeJS.Immediate; problems: Record<string, string> } | undefined; // (a post of appSettings to come)
   private disposed = false;
 
   constructor(private readonly shell: AppShell, o: AppHostOptions) {
@@ -148,6 +154,10 @@ export class AppHost implements HostServices, Disposable {
         this.useChanged.fire(this.focus.inUse);
       }),
       lock.onDidChange(() => this.useChanged.fire(this.focus.inUse)),
+      // (the settings page's rows: to each page as it opens; to every page after each change of the file)
+      shell.onDidOpenPage((page) => page.post(this.appSettings({}))),
+      o.settings.onDidChange(() => this.tellSettings()),
+      o.settings.onDidChangeBroken(() => this.tellSettings()),
     ];
   }
 
@@ -155,6 +165,8 @@ export class AppHost implements HostServices, Disposable {
     if (this.disposed) return;
     this.disposed = true;
     for (const s of this.subscriptions) s.dispose();
+    if (this.settingsTold) clearImmediate(this.settingsTold.timer);
+    this.settingsTold = undefined;
     this.here.dispose();
     this.quiet.dispose();
     for (const { page, closing } of this.pages.values()) {
@@ -189,6 +201,7 @@ export class AppHost implements HostServices, Disposable {
         else this.shell.log("warn", "A command came before the app's session was there");
         break;
       case "appShow":
+        if (m.what === "settings") this.tellSettings();
         void this.shell.showDashboard({ what: m.what });
         break;
     }
@@ -252,7 +265,9 @@ export class AppHost implements HostServices, Disposable {
     return this.shell.showItemInFolder(path);
   }
 
+  // The settings page, the settings told as they are now first (a change the folder's watch missed is in them)
   openSettings(query: string): Promise<void> {
+    this.tellSettings();
     return this.shell.showDashboard({ what: "settings", key: query });
   }
 
@@ -292,25 +307,43 @@ export class AppHost implements HostServices, Disposable {
   }
 
   // An app page's value for a setting: written when it's one the setting takes, else refused with why, and nothing
-  // written (undefined: back to the default)
+  // written (undefined: back to the default; the default itself, ===, too, as VS Code's Settings editor resets a
+  // setting set back to it). Every page is told what is then, the change done or not (a value set as it was changes
+  // nothing the file says, and the page drew it as you set it)
   private async setting(key: string, value: unknown): Promise<void> {
     const spec = specOf(key);
     let problem = !spec || !shownInApp(spec) ? `${key} isn't a setting of the app` : value === undefined ? null : problemWith(spec, value);
     if (problem === null) {
       try {
-        await this.settings.update(key, value);
+        await this.settings.update(key, spec && value === defaultFor(spec, "app") ? undefined : value);
       } catch (error) {
         problem = (error as Error).message;
       }
     }
-    if (problem !== null && !this.disposed) this.shell.post(this.appSettings({ [key]: problem }));
+    this.tellSettings(problem === null ? {} : { [key]: problem });
+  }
+
+  // Every page told the settings page's rows, once this turn is over (what changed in it, and why each value a page set
+  // in it was refused, in one post)
+  private tellSettings(problems: Record<string, string> = {}): void {
+    if (this.disposed) return;
+    if (this.settingsTold) {
+      Object.assign(this.settingsTold.problems, problems);
+      return;
+    }
+    const told = { problems: { ...problems }, timer: setImmediate(() => {
+      this.settingsTold = undefined;
+      if (!this.disposed) this.shell.post(this.appSettings(told.problems));
+    }) };
+    this.settingsTold = told;
   }
 
   // The settings page's rows as they are now, with problems: why a value a page set was refused, by key
   private appSettings(problems: Record<string, string>): AppHostMessage {
+    const broken = this.settings.broken; // (first: the file read again, if it changed)
     const settings = SETTINGS.filter(shownInApp);
     const values = Object.fromEntries(settings.map((spec) => [spec.key, this.settings.get<unknown>(spec.key, undefined)]));
     const set = settings.filter((spec) => this.settings.inspect(spec.key) !== undefined).map((spec) => spec.key);
-    return { type: "appSettings", settings: [...settings], values, set, broken: this.settings.broken, problems };
+    return { type: "appSettings", settings: [...settings], values, set, broken, problems };
   }
 }

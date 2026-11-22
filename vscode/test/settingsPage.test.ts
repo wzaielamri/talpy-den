@@ -1,0 +1,95 @@
+// The app's settings page (webview/util/settingsPage.ts, which components/SettingsPage.tsx draws): the settings the
+// app's host sends (appSettings) in sections, in the schema's order, the shell's own only; a field's text as the value
+// it sets, refused with VS Code's words where it isn't one the setting takes; VS Code's search; a row the file sets
+// (even to its default) shows as set, its gear's Reset Setting on. Pure: no page.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SETTINGS, specOf, type SettingSpec } from "../../core/src/app/schema";
+import { brokenText, fieldText, fieldValue, foundText, matches, queriedKey, rowTitle, settingMenu, settingSections, type SettingRow } from "../webview/util/settingsPage";
+
+const spec = (key: string): SettingSpec => specOf(key)!;
+const row = (key: string, o: Partial<SettingRow> = {}): SettingRow => ({ spec: spec(key), value: spec(key).default, set: false, ...o });
+
+test("sections follow the schema's order, with the shell's settings only", () => {
+  const app = settingSections(SETTINGS, {}, [], "app");
+  assert.deepEqual(app.map((s) => s.title), ["General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
+  const keys = app.flatMap((s) => s.rows.map((r) => r.spec.key));
+  assert.deepEqual(keys, SETTINGS.filter((s) => !s.clients || s.clients.includes("app")).map((s) => s.key), "the schema's order");
+  for (const key of ["openIn", "chatPlace", "includeCurrentRemote"]) assert.ok(!keys.includes(key), `${key}: VS Code's only`);
+  for (const key of ["markdownApp", "startAtLogin"]) assert.ok(keys.includes(key), `${key}: the app's`);
+  // VS Code's: none of the app's own, so no App section
+  const vscode = settingSections(SETTINGS, {}, [], "vscode");
+  assert.equal(vscode.at(-1)!.title, "Advanced");
+  assert.ok(!vscode.flatMap((s) => s.rows).some((r) => r.spec.key === "markdownApp" || r.spec.key === "startAtLogin"));
+  // each row's value: the host's, else the default; and whether the file sets it
+  const told = settingSections(SETTINGS, { recentChats: 7 }, ["recentChats"], "app");
+  const general = told[0].rows;
+  assert.deepEqual(general.slice(0, 2).map((r) => [r.spec.key, r.value, r.set]), [["recentChats", 7, true], ["keepDoneHours", 24, false]]);
+  // as VS Code's Settings editor shows a setting: "Section: Title", in the section's words
+  assert.deepEqual(rowTitle(general[0]), { category: "General: ", label: "Recent chats" });
+});
+
+test("a number outside its range is refused with why", () => {
+  const recent = spec("recentChats"); // (a whole number, 0 to 20)
+  assert.deepEqual(fieldValue(recent, "21"), { problem: "Value must be less than or equal to 20." });
+  assert.deepEqual(fieldValue(recent, "-1"), { problem: "Value must be greater than or equal to 0." });
+  assert.deepEqual(fieldValue(recent, "2.5"), { problem: "Value must be an integer." });
+  assert.deepEqual(fieldValue(recent, "seven"), { problem: "Value must be a number." });
+  assert.deepEqual(fieldValue(recent, ""), { problem: "Value must be a number." });
+  assert.deepEqual(fieldValue(recent, " 7 "), { value: 7 });
+  assert.deepEqual(fieldValue(spec("chatTextScale"), "1.5"), { value: 1.5 }, "a number that needn't be whole");
+  assert.deepEqual(fieldValue(spec("chatTextScale"), "3"), { problem: "Value must be less than or equal to 2." });
+  assert.equal(fieldText(recent, 7), "7");
+  // a text field: its text, as it is
+  assert.deepEqual(fieldValue(spec("soundDone"), " bell "), { value: " bell " });
+});
+
+test("a list is one item a line, blank lines dropped", () => {
+  const hosts = spec("sshHosts");
+  assert.deepEqual(fieldValue(hosts, "box\n\n  lab  \n\n"), { value: ["box", "lab"] });
+  assert.deepEqual(fieldValue(hosts, ""), { value: [] });
+  assert.deepEqual(fieldValue(hosts, "a\r\nb"), { value: ["a", "b"] });
+  assert.equal(fieldText(hosts, ["box", "lab"]), "box\nlab");
+  assert.equal(fieldText(hosts, []), "");
+});
+
+test("search finds by title, description or key", () => {
+  const tokens = row("showTokens");
+  assert.ok(matches(tokens, ""), "no search: every row");
+  assert.ok(matches(tokens, "tokens"), "its title");
+  assert.ok(matches(tokens, "  TOKEN totals "), "its description's words, in any case");
+  assert.ok(matches(tokens, "talpyDen.showTokens"), "its id, as VS Code names it");
+  assert.ok(matches(tokens, "showtokens"), "its key");
+  assert.ok(matches(tokens, "general"), "its section, which its title shows");
+  assert.ok(matches(tokens, "week tokens"), "each word, wherever it is");
+  assert.ok(!matches(tokens, "tokens hosts"), "a word it hasn't: not it");
+  // the app's own words where they differ (awayMinutes: the screen's lock)
+  assert.ok(matches(row("awayMinutes"), "locked"));
+  // VS Code's count of what it found
+  assert.deepEqual([0, 1, 2].map(foundText), ["No Settings Found", "1 Setting Found", "2 Settings Found"]);
+  // a link to one setting (Open Settings with its id): the search VS Code puts it in, and the setting it names
+  assert.equal(queriedKey("talpyDen.oldChats"), "oldChats");
+  assert.equal(queriedKey(""), undefined);
+  assert.equal(queriedKey("@ext:talpy-den"), undefined);
+  const sections = settingSections(SETTINGS, {}, [], "app");
+  const found = sections.flatMap((s) => s.rows).filter((r) => matches(r, "talpyDen.oldChats")).map((r) => r.spec.key);
+  assert.deepEqual(found, ["oldChats", "oldChatsDays"], "as VS Code's search: every id it starts");
+});
+
+test("a row set to its default shows as set, with Reset", () => {
+  const [general] = settingSections(SETTINGS, { showTokens: true, recentChats: 5 }, ["showTokens"], "app");
+  const tokens = general.rows.find((r) => r.spec.key === "showTokens")!;
+  assert.deepEqual([tokens.value, tokens.set], [true, true], "the file sets it, to its default");
+  assert.deepEqual(settingMenu(tokens), [{ id: "reset", label: "Reset Setting", enabled: true }]);
+  const recent = general.rows.find((r) => r.spec.key === "recentChats")!;
+  assert.deepEqual([recent.value, recent.set], [5, false]);
+  assert.deepEqual(settingMenu(recent), [{ id: "reset", label: "Reset Setting", enabled: false }], "nothing to reset");
+});
+
+test("a broken settings file: the banner says why, and that nothing changes", () => {
+  assert.equal(brokenText("/home/me/.config/talpy-den/settings.json isn't JSON: Unexpected end of JSON input"),
+    "settings.json can't be read: /home/me/.config/talpy-den/settings.json isn't JSON: Unexpected end of JSON input. "
+    + "Talpy Den uses the defaults and changes nothing until it's fixed.");
+  assert.equal(brokenText("it's gone."), "settings.json can't be read: it's gone. Talpy Den uses the defaults and changes nothing until it's fixed.");
+});

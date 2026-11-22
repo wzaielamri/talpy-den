@@ -60,6 +60,7 @@ interface ChatWindowOptions {
   lock: LockState;
   route(m: AppPageMessage, from: AppPage): void;
   log(m: string): void;
+  loaded(page: AppPage): void; // a page began loading in it (its target)
   keep(state: unknown): void; // the page set its state
   held(): boolean; // a modal box of the app's host is open on its page, and the app isn't quitting
   resized(win: BrowserWindow): void;
@@ -98,6 +99,7 @@ class ChatWindow implements PaneSurface {
       const early = this.early ?? [];
       this.early = undefined;
       for (const m of early) page.send(m);
+      o.loaded(page.target);
     });
     let wasActive = false;
     this.window.onDidChangeView(() => {
@@ -198,7 +200,9 @@ export class AppChats implements PaneSurfaces, Disposable {
   private ending = false; // (the app quits: a modal box keeps no window open)
   private disposed = false;
   private readonly focusChanged = new Emitter<void>();
+  private readonly pageLoaded = new Emitter<AppPage>();
   readonly onDidChangeFocus = this.focusChanged.event; // (which chat window has the focus, or none)
+  readonly onDidLoadPage = this.pageLoaded.event; // (a chat window's page began loading: its target, posts to it waiting till it's ready)
 
   // route: what a page says that's the app's host's (AppHost.receive), with the page it came from; lock: the
   // screen's; o.modal: whether a modal box of the app's host is open on a page (AppHost.modalOpen); o.log: the app's
@@ -241,6 +245,9 @@ export class AppChats implements PaneSurfaces, Disposable {
     const chat: ChatWindow = new ChatWindow({
       title, page, bounds: { ...this.size }, state: this.states.get(key), lock: this.lock, route: this.route,
       log: (m) => this.o.log?.(m),
+      loaded: (page) => {
+        if (!this.disposed) this.pageLoaded.fire(page);
+      },
       keep: (s) => void this.states.set(key, s),
       held: () => !this.ending && this.held(chat),
       resized: (win) => this.resized(win),
@@ -259,6 +266,7 @@ export class AppChats implements PaneSurfaces, Disposable {
     this.writeSize();
     for (const chat of [...this.windows]) chat.dispose();
     this.focusChanged.dispose();
+    this.pageLoaded.dispose();
   }
 
   // A modal box of the app's host is open on the chat window's page

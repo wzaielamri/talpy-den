@@ -1,6 +1,7 @@
 // The app's settings ($XDG_CONFIG_HOME/talpy-den/settings.json): HostSettings over one JSON file, the schema's keys
 // as VS Code names them. A value that isn't one its setting takes reads as the default; a file that isn't JSON is
-// left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the folder.
+// left alone (broken says why, onDidChangeBroken each time that changes) and nothing writes over it. A change by another
+// program is noticed by watching the folder.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -22,6 +23,7 @@ export class SettingsFile implements HostSettings, Disposable {
   private problem: string | null = null;
   private seen = "";   // (the file's stat as last read)
   private readonly changed = new Emitter<string[]>();
+  private readonly brokenChanged = new Emitter<void>();
   private watcher: fs.FSWatcher | undefined;
   private timer: NodeJS.Timeout | undefined;
 
@@ -47,6 +49,9 @@ export class SettingsFile implements HostSettings, Disposable {
   }
 
   readonly onDidChange: Event<string[]> = (listener) => this.changed.event(listener);
+  // (broken changed: the file broke, was fixed, or broke otherwise; a file with no key set that breaks changes no value,
+  // so onDidChange says nothing of it: the settings page's banner follows this)
+  readonly onDidChangeBroken: Event<void> = (listener) => this.brokenChanged.event(listener);
 
   get<T>(key: string, fallback: T): T {
     this.refresh();
@@ -88,6 +93,7 @@ export class SettingsFile implements HostSettings, Disposable {
     this.timer = undefined;
     this.watcher?.close();
     this.watcher = undefined;
+    this.brokenChanged.dispose();
   }
 
   // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set
@@ -136,6 +142,8 @@ export class SettingsFile implements HostSettings, Disposable {
   }
 
   private report(was: string | null): void {
-    if (this.problem !== null && this.problem !== was) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
+    if (this.problem === was) return;
+    if (this.problem !== null) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
+    this.brokenChanged.fire(undefined);
   }
 }

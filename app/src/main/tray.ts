@@ -182,8 +182,14 @@ export class AppTray implements WindowPort, Disposable {
     const made = String(needsYou);
     if (!this.tray || made === this.menuItems) return;
     this.menuItems = made;
+    this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(needsYou)));
+  }
+
+  // The menu's items, each doing what VS Code's command of its name does (needsYou: a chat needs you; the smoke test
+  // clicks them here, where no icon is made)
+  menuTemplate(needsYou: boolean): MenuItemConstructorOptions[] {
     const run = (call: SessionCall) => () => this.o.run(call);
-    const items: MenuItemConstructorOptions[] = [
+    return [
       { label: "Open Talpy Den", click: () => void this.o.pages.show() },
       ...(needsYou ? [{ label: "Go to the Chat That Needs You", click: run({ call: "nextChat" }) }] : []),
       { label: "New Chat…", click: run({ call: "newChat" }) },
@@ -192,6 +198,5 @@ export class AppTray implements WindowPort, Disposable {
       { label: "Open Settings", click: () => this.o.openSettings() },
       { label: "Quit Talpy Den", click: () => this.o.quit() },
     ];
-    this.tray.setContextMenu(Menu.buildFromTemplate(items));
   }
 }

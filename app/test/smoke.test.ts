@@ -204,6 +204,119 @@ test("a reload closes the page's target, and the page that loads is the dashboar
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
 });
 
+// The app's settings page (vscode/webview/components/SettingsPage.tsx, in the shared UI; VS Code's page never shows it):
+// the dashboard's gear (Header.tsx's openSettings) and the tray's Open Settings both land on it, through the app's
+// host (openSettings: the dashboard with its settings page, the settings told first). A change goes to settings.json
+// at once, and the session sees it, as VS Code's settings editor's: the dashboard's next state has it
+const settingsJson = () => path.join(world!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json");
+const settingsWritten = (): Record<string, unknown> => {
+  try {
+    return JSON.parse(fs.readFileSync(settingsJson(), "utf8")) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+};
+// (what the dashboard's page shows: its settings page, or the dashboard)
+const pageShows = () => page.evaluate(() => ({
+  settings: document.getElementById("settings")?.hidden === false,
+  dashboard: !document.getElementById("root")!.hidden,
+}));
+// The gear: what Header.tsx's Settings button posts (openSettings), through the page's own API (the preload's
+// acquireVsCodeApi), so the session's DashboardPages takes it as it takes the button's. (The button shows in the app's
+// header with Task 12's toolbar; today Header.tsx draws it in VS Code's editor tab only.)
+const gear = () => page.evaluate(() => (window as unknown as { acquireVsCodeApi(): { postMessage(m: unknown): void } }).acquireVsCodeApi()
+  .postMessage({ type: "openSettings" }));
+const back = () => page.getByRole("button", { name: "Back", exact: true });
+
+test("the gear opens the settings; a change is in settings.json and the dashboard follows it", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  // (the states the page is sent from now on: their showTokens)
+  await page.evaluate(() => {
+    const w = window as unknown as { tokens: unknown[] };
+    w.tokens = [];
+    window.addEventListener("message", (e: MessageEvent) => void (e.data?.type === "state" && w.tokens.push(e.data.state.settings.showTokens)));
+  });
+  const tokensSent = () => page.evaluate(() => (window as unknown as { tokens: unknown[] }).tokens);
+  await gear();
+  await page.locator(".settings-page").waitFor({ timeout: 10000 });
+  assert.deepEqual(await pageShows(), { settings: true, dashboard: false });
+  // as VS Code's Settings editor: its search box's words (and the keyboard there), a row's title with its section,
+  // its description, its control
+  const search = page.locator(".settings-search-input");
+  assert.equal(await search.getAttribute("placeholder"), "Search settings");
+  assert.ok(await until(() => search.evaluate((e) => document.activeElement === e), 5000), "the search box has the keyboard");
+  const row = page.locator('.setting-item[data-key="showTokens"]');
+  assert.equal(await row.locator(".setting-item-title").innerText(), "General: Show tokens");
+  assert.equal(await row.locator(".setting-item-description").innerText(), "Show today's and this week's token totals per account.");
+  assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
+  const box = row.locator('input[type="checkbox"]');
+  assert.equal(await box.isChecked(), true);
+  assert.equal(await row.evaluate((e) => e.classList.contains("is-configured")), false);
+  await box.click();
+  assert.ok(await until(() => settingsWritten().showTokens === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
+  await page.locator('.setting-item.is-configured[data-key="showTokens"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
+  assert.ok(await until(async () => (await tokensSent()).at(-1) === false, 20000), `the states' showTokens: ${JSON.stringify(await tokensSent())}`);
+  // its gear's Reset Setting: back to the default, which the file no longer names
+  await row.hover();
+  await row.getByRole("button", { name: "More Actions..." }).click();
+  await page.getByRole("menuitem", { name: "Reset Setting" }).click();
+  assert.ok(await until(() => !("showTokens" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
+  assert.ok(await until(async () => (await tokensSent()).at(-1) === true, 20000));
+  assert.ok(await until(async () => (await box.isChecked()) && !(await row.evaluate((e) => e.classList.contains("is-configured"))), 10000));
+  // Back: the dashboard, as it was
+  await back().click();
+  assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
+  await page.locator(".empty-title").waitFor({ timeout: 10000 });
+
+  // the tray's Open Settings (its menu's item, as the icon's menu is built from them: no icon is made here) lands on it
+  // too, the dashboard brought up
+  type Test = { talpyDenTest: { pages: { hide(): void; visible: boolean }; tray: { menuTemplate(needsYou: boolean): { label?: string; click?: () => void }[] } } };
+  await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.hide());
+  await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.tray.menuTemplate(false).find((i) => i.label === "Open Settings")!.click!());
+  assert.ok(await until(async () => (await pageShows()).settings, 10000), "the settings page");
+  assert.equal(await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.visible), true, "the dashboard brought up");
+
+  // a link to one setting (Open Settings with its id, as the dashboard's Old Chats' Settings): VS Code's search for it,
+  // and the row highlighted, in view
+  await page.evaluate(() => window.postMessage({ type: "appShow", what: "settings", key: "talpyDen.oldChats" }, "*"));
+  assert.ok(await until(async () => (await search.inputValue()) === "talpyDen.oldChats", 5000));
+  assert.deepEqual(await page.locator(".setting-item").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key)), ["oldChats", "oldChatsDays"]);
+  assert.equal(await page.locator(".settings-count").innerText(), "2 Settings Found");
+  const linked = page.locator('.setting-item[data-key="oldChats"]');
+  assert.equal(await linked.evaluate((e) => e.classList.contains("focused")), true, "highlighted");
+  assert.ok(await linked.isVisible());
+  // Escape in the search box clears it, as VS Code's
+  await search.focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await search.inputValue(), "");
+  assert.ok((await page.locator(".setting-item").count()) > 40);
+  await back().click();
+  assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
+});
+
+test("a broken settings file: the page says so and changes nothing", skip, async () => {
+  fs.mkdirSync(path.dirname(settingsJson()), { recursive: true });
+  fs.writeFileSync(settingsJson(), "{");
+  await gear();
+  const banner = page.locator(".settings-broken");
+  await banner.waitFor({ timeout: 10000 });
+  const said = await banner.innerText();
+  assert.ok(said.startsWith(`settings.json can't be read: ${settingsJson()} isn't JSON`), said);
+  assert.ok(said.endsWith(" Talpy Den uses the defaults and changes nothing until it's fixed."), said);
+  const box = page.locator('.setting-item[data-key="showTokens"] input[type="checkbox"]');
+  assert.equal(await box.isDisabled(), true, "every control disabled");
+  assert.deepEqual(await page.locator(".settings-page :is(input, select, textarea):not(.settings-search-input):not([disabled])").count(), 0);
+  await box.click({ force: true });
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.equal(fs.readFileSync(settingsJson(), "utf8"), "{", "the file left as it is");
+  assert.equal(await box.isChecked(), true, "the default, as it was");
+  // fixed: the banner goes (the folder is watched), and the controls are back
+  fs.writeFileSync(settingsJson(), "{}");
+  await banner.waitFor({ state: "detached", timeout: 10000 });
+  assert.equal(await box.isDisabled(), false);
+  await back().click();
+});
+
 // Talpy Chat's windows, in a home with made-up chats (fake_chats.py: the demo's chats open nothing)
 describe("Talpy Chat's windows", skip, () => {
   let chatsWorld: World | undefined;

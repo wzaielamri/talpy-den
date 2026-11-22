@@ -134,6 +134,23 @@ test("theme.css has VS Code's default webview stylesheet, every variable it uses
   }
 });
 
+// The settings page (SettingsPage.tsx) is drawn in VS Code's Settings editor's colours (--vscode-settings-*) and its
+// gear's menu in VS Code's menus' (--vscode-menu-*): VS Code gives its webviews every theme colour, and theme.css sets
+// those the page uses for the app's pages, in both palettes
+test("theme.css sets the settings editor's and the menus' colours the settings page uses, in both palettes", () => {
+  const ui = path.join(__dirname, "..", "..", "..", "vscode", "webview");
+  const css = fs.readFileSync(path.join(ui, "theme.css"), "utf8");
+  const all = fs.readFileSync(path.join(ui, "styles.css"), "utf8");
+  const styles = all.slice(all.indexOf("The app's settings page (SettingsPage.tsx)")); // (its rules, styles.css's last)
+  const used = new Set([...styles.matchAll(/var\((--vscode-(?:settings|menu)-[a-zA-Z0-9-]+)/g)].map((m) => m[1]));
+  assert.ok(used.has("--vscode-settings-modifiedItemIndicator") && used.has("--vscode-menu-background"), [...used].join(" "));
+  const block = (selector: string) => new RegExp(`\\n${selector.replace(/[[\]"]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+  for (const theme of ["dark", "light"]) {
+    const palette = new Set([...block(`html[data-theme="${theme}"]`).matchAll(/(--[a-zA-Z0-9-]+):/g)].map((m) => m[1]));
+    assert.deepEqual([...used].filter((v) => !palette.has(v)), [], `${theme}: what the pages use and the palette lacks`);
+  }
+});
+
 // VS Code's own webviews get VS Code's default stylesheet and theme from VS Code: none of its pages loads theme.css
 test("VS Code's own pages never load theme.css", () => {
   const src = path.join(__dirname, "..", "..", "..", "vscode", "src");

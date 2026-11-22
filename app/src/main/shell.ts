@@ -5,11 +5,12 @@
 //   focusedTarget(): that window's page, undefined while it has none ready (one loading): AppHost then shows a toast in
 //   the dashboard, not brought up.
 // - The file dialog over the window with the focus (a chat's attach, in its window), else the dashboard's.
-// - post: the app's messages to every page, the dashboard's and each chat window's.
+// - post: the app's messages to every page, the dashboard's and each chat window's; onDidOpenPage: each page that begins
+//   loading, the dashboard's and each chat window's (what the host posts to it waits till it's ready).
 // - view: the window's last view (the tray's from Task 9), for the command menu's context (Task 12).
 
 import { type BrowserWindow, clipboard as systemClipboard, dialog, shell } from "electron";
-import type { AppShell } from "../../../core/src/app/appShell";
+import type { AppShell, AppTarget } from "../../../core/src/app/appShell";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import { safeExternal } from "../../../core/src/app/links";
 import { type Disposable, Emitter, type Event } from "../../../core/src/events";
@@ -30,6 +31,7 @@ export interface ChatWindows {
   focusedTarget(): AppPage | undefined; // its page, once it's ready
   readonly focusedWindow: BrowserWindow | undefined;
   readonly onDidChangeFocus: Event<void>;
+  readonly onDidLoadPage: Event<AppPage>; // a page began loading in one of them
 }
 
 export class ElectronShell implements AppShell, Disposable {
@@ -47,6 +49,12 @@ export class ElectronShell implements AppShell, Disposable {
   // (each change of which window has it: the dashboard's or a chat's)
   readonly onDidChangeFocus: Event<void> = (listener) => {
     const both = [this.pages.onDidChangeFocus(listener), this.chats.onDidChangeFocus(listener)];
+    return { dispose: () => both.forEach((d) => d.dispose()) };
+  };
+
+  // (each page that begins loading: the dashboard's, a chat window's)
+  readonly onDidOpenPage: Event<AppTarget> = (listener) => {
+    const both = [this.pages.onDidLoadPage(listener), this.chats.onDidLoadPage(listener)];
     return { dispose: () => both.forEach((d) => d.dispose()) };
   };
 

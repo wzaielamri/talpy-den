@@ -21,8 +21,10 @@ function dashboard() {
   const closed = new Emitter<void>();
   const page: AppPage = { post: (m) => void posts.push(m), onDidReceive: () => ({ dispose: () => undefined }), onDidClose: closed.event };
   const focus = new Emitter<void>();
+  const loaded = new Emitter<AppPage>();
   const state = { focused: false, ready: false, shown: 0 };
   const pages = {
+    onDidLoadPage: loaded.event,
     get focused() {
       return state.focused;
     },
@@ -34,7 +36,7 @@ function dashboard() {
     show: async () => void state.shown++,
     ready: async () => page,
   };
-  return { pages: pages as unknown as AppPages, page, posts, state, focus };
+  return { pages: pages as unknown as AppPages, page, posts, state, focus, loaded };
 }
 
 // Talpy Chat's windows as AppChats has them: which one has the focus, and its page (ready or not)
@@ -42,9 +44,11 @@ function chatWindows() {
   const posts: AppHostMessage[] = [];
   const page: AppPage = { post: (m) => void posts.push(m), onDidReceive: () => ({ dispose: () => undefined }), onDidClose: new Emitter<void>().event };
   const focus = new Emitter<void>();
+  const loaded = new Emitter<AppPage>();
   const state = { focused: false, ready: false };
   const window = { name: "a chat's window", isDestroyed: () => false };
   const chats: ChatWindows = {
+    onDidLoadPage: loaded.event,
     get focused() {
       return state.focused;
     },
@@ -57,7 +61,7 @@ function chatWindows() {
     },
     onDidChangeFocus: focus.event,
   };
-  return { chats, page, posts, state, focus, window };
+  return { chats, page, posts, state, focus, window, loaded };
 }
 
 function appHost() {
@@ -65,8 +69,11 @@ function appHost() {
   const c = chatWindows();
   const shell = new ElectronShell(d.pages, c.chats, new Log());
   const unshown: string[] = [];
+  // (the settings as a file with none set: its defaults)
+  const never = () => ({ dispose: () => undefined });
+  const settings = { get: <T>(_key: string, fallback: T) => fallback, inspect: () => undefined, broken: null, onDidChange: never, onDidChangeBroken: never };
   const host = new AppHost(shell, {
-    settings: {} as never, state: {} as never, variables: process.env,
+    settings: settings as never, state: {} as never, variables: process.env,
     notifications: { show: async (n) => (unshown.push(n.body), "unshown"), dispose: () => undefined },
     lock: { locked: false, onDidChange: () => ({ dispose: () => undefined }) },
   });
@@ -137,4 +144,16 @@ test("the file dialog opens over the focused chat window, else over the dashboar
   await shell.choose({ kind: "folder" });
   assert.deepEqual(dialog.parents.slice(-2).map((p) => (p as { name?: string } | undefined)?.name), ["a chat's window", "the dashboard's window"]);
   host.dispose();
+});
+
+// A page that opens, the dashboard's or a chat window's, is told the settings page's rows (AppHost, through the shell's
+// onDidOpenPage): what's posted to it waits till it's ready (pageWindow.ts)
+test("each page that opens, the dashboard's or a chat window's, is told the app's settings", () => {
+  const { host, page, posts, chat, loaded } = appHost();
+  loaded.fire(page);
+  chat.loaded.fire(chat.page);
+  assert.deepEqual([posts.map((m) => m.type), chat.posts.map((m) => m.type)], [["appSettings"], ["appSettings"]]);
+  host.dispose();
+  loaded.fire(page);
+  assert.equal(posts.length, 1, "not once the host is gone");
 });

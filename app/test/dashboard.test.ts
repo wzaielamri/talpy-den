@@ -87,6 +87,27 @@ test("a reload is a new page: the old one's target closes, the new one is the ta
   assert.ok(d.pages.target && d.pages.target !== first);
 });
 
+// Each page that loads is told to the app's host (onDidLoadPage, the shell's onDidOpenPage): what the host posts to it
+// (the settings page's rows) waits till it's ready, and goes before the session's first state
+test("each page that loads is told, with its target: what's posted to it goes once it's ready, first", async () => {
+  const d = dashboard();
+  const loaded: unknown[] = [];
+  d.pages.onDidLoadPage((target) => {
+    loaded.push(target);
+    target.post({ type: "appShow", what: "settings" });
+  });
+  await d.pages.show();
+  d.begin();
+  assert.equal(loaded.length, 1);
+  assert.deepEqual(d.win().webContents.of("talpy:message"), [], "not before it's ready");
+  d.ready();
+  assert.equal(loaded[0], d.pages.target, "the page's own target");
+  assert.deepEqual(d.win().webContents.of("talpy:message"), [{ type: "appShow", what: "settings" }]);
+  d.begin(); // (a reload: the next document)
+  assert.equal(loaded.length, 2);
+  assert.notEqual(loaded[1], loaded[0]);
+});
+
 // A link clicked on the page starts a navigation (did-start-navigation comes first), which will-navigate cancels and
 // hands to the browser (security.ts): the page stays, and so does everything that goes to it
 test("a navigation a link starts leaves the page as it is", async () => {

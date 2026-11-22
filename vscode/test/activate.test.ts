@@ -233,6 +233,34 @@ test("a comment added on a plan's line goes with Send Feedback, and is gone once
   assert.equal(disposed, 1, "sent: the comment is gone");
 });
 
+// The dashboard's gear in VS Code opens VS Code's Settings editor on the extension's settings, as before the app had a
+// settings page of its own: the page is never sent the app's messages (appSettings, appShow: the app's host's alone)
+test("VS Code's gear opens VS Code's Settings editor, and its page never gets the app's settings page", linuxOnly, async (t) => {
+  madeUpHome();
+  activated(t);
+  const sent: { type: string }[] = [];
+  let said: (m: unknown) => void = () => undefined;
+  (stub.recorded.viewProviders.get("talpyDen.view") as { resolveWebviewView(view: unknown): void }).resolveWebviewView({
+    badge: undefined, visible: true,
+    webview: { options: {}, html: "", cspSource: "vscode-webview:", asWebviewUri: (u: unknown) => u,
+               postMessage: async (m: { type: string }) => (sent.push(m), true),
+               onDidReceiveMessage: (l: (m: unknown) => void) => ((said = l), { dispose() {} }) },
+    onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }),
+  });
+  said({ type: "ready" });
+  for (let i = 0; i < 100 && !sent.some((m) => m.type === "state"); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(sent.some((m) => m.type === "state"), "the page has its state");
+  const before = stub.calls.length;
+  said({ type: "openSettings" }); // (Header.tsx's gear)
+  const opened = () => stub.calls.slice(before).find((c) => c.method === "executeCommand" && c.args[0] === "workbench.action.openSettings");
+  for (let i = 0; i < 50 && !opened(); i++) await new Promise((r) => setTimeout(r, 100));
+  const call = opened();
+  assert.ok(call, "VS Code's Settings editor");
+  assert.match(String(call.args[1]), /^@ext:/, "on the extension's settings");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(sent.map((m) => m.type).filter((type) => type.startsWith("app")), [], "none of the app's messages");
+});
+
 // (last: it leaves a status bar item of its own; the open-requests watch's folder: in the made-up home's runtime folder, never the owner's)
 test("activated in a made-up home, it uses that home's own runtime folder", linuxOnly, async (t) => {
   const home = madeUpHome();

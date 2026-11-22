@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { AppHost } from "../src/app/appHost";
+import { SETTINGS } from "../src/app/schema";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { Notifier } from "../src/notify";
@@ -16,7 +17,7 @@ import { demoState } from "../src/shared/demo";
 import type { DialogPageMessage } from "../src/shared/dialogs";
 import type { PaneMessage } from "../src/shared/pane";
 import type { Session, WebviewMessage } from "../src/shared/types";
-import { FakeLock, FakeNotices, FakeShell } from "./support/fakeShell";
+import { FakeLock, FakeNotices, type FakePage, FakeShell } from "./support/fakeShell";
 import { testEnvironment, until } from "./support/modes";
 
 const turns = async (n = 5) => {
@@ -346,29 +347,117 @@ test("focus: onDidChange before onDidChangeUse, and the screen locked makes it n
 test("an app page's setting reaches the settings file; an invalid one is refused with why", async () => {
   const { shell, settings, settingsFile, dispose } = setup();
   try {
+    const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
     shell.dashboard.say({ type: "appSetting", key: "recentChats", value: 7 });
     assert.ok(await until(() => fs.existsSync(settingsFile), 5000));
     assert.equal(settings.get("recentChats", 5), 7);
+    await turns();
+    assert.equal(told().length, 1, "every page told the change, once");
     shell.dashboard.say({ type: "appSetting", key: "recentChats", value: 99 });
     await turns();
     assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), { recentChats: 7 }, "nothing written");
-    const told = shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
-    assert.equal(told.length, 1);
-    assert.deepEqual(told[0].problems, { recentChats: "recentChats must be at most 20" });
-    assert.equal(told[0].values.recentChats, 7);
-    assert.deepEqual(told[0].set, ["recentChats"]);
-    assert.equal(told[0].broken, null);
-    assert.ok(told[0].settings.every((s) => !s.clients || s.clients.includes("app")), "the app's settings");
+    assert.equal(told().length, 2);
+    const refusal = told()[1];
+    assert.deepEqual(refusal.problems, { recentChats: "recentChats must be at most 20" });
+    assert.equal(refusal.values.recentChats, 7);
+    assert.deepEqual(refusal.set, ["recentChats"]);
+    assert.equal(refusal.broken, null);
+    assert.ok(refusal.settings.every((s) => !s.clients || s.clients.includes("app")), "the app's settings");
     // undefined: back to the default
     shell.dashboard.say({ type: "appSetting", key: "recentChats", value: undefined });
     assert.ok(await until(() => !("recentChats" in JSON.parse(fs.readFileSync(settingsFile, "utf8"))), 5000));
-    // a key that isn't one of the app's settings: refused
+    await turns();
+    const reset = told().length;
+    // a key that isn't one of the app's settings: refused (both said at once: one post says both)
     shell.dashboard.say({ type: "appSetting", key: "chatPlace", value: "tab" });
     shell.dashboard.say({ type: "appSetting", key: "noSuchSetting", value: 1 });
     await turns();
-    const refused = shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m.problems] : [])).slice(1);
-    assert.deepEqual(refused.map((p) => Object.keys(p)), [["chatPlace"], ["noSuchSetting"]]);
+    const refused = told().slice(reset);
+    assert.deepEqual(refused.map((p) => Object.keys(p.problems).sort()), [["chatPlace", "noSuchSetting"]]);
     assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), {});
+  } finally {
+    dispose();
+  }
+});
+
+// The settings page's rows follow the file: each page of the app's is told them as it opens (what's posted to a page
+// still loading waits for it), and every page again after each change, the file's (another program's edit; the file
+// broken, or fixed) or a page's
+test("appSettings: to each page as it opens, and to every page after each change, the file's or a page's", async () => {
+  const { shell, settingsFile, dispose } = setup();
+  try {
+    const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
+    const pageTold = (page: FakePage) => page.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
+    shell.open(shell.dashboard);
+    shell.open(shell.chat);
+    assert.deepEqual([pageTold(shell.dashboard).length, pageTold(shell.chat).length], [1, 1], "each page, as it opens");
+    const first = pageTold(shell.dashboard)[0];
+    assert.deepEqual([first.values.recentChats, first.set, first.broken, first.problems], [5, [], null, {}]);
+    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => !s.clients || s.clients.includes("app")).map((s) => s.key));
+    // another program's edit
+    fs.writeFileSync(settingsFile, JSON.stringify({ recentChats: 9 }));
+    assert.ok(await until(() => told().some((m) => m.values.recentChats === 9), 5000), "the edit, told");
+    assert.deepEqual(told().at(-1)!.set, ["recentChats"]);
+    fs.writeFileSync(settingsFile, "{}");
+    assert.ok(await until(() => told().at(-1)?.values.recentChats === 5, 5000), "the edit taken back, told");
+    // the file broken (no value of it changes): told why, and a page's change refused, the file left as it is
+    fs.writeFileSync(settingsFile, "{");
+    assert.ok(await until(() => told().at(-1)?.broken != null, 5000), "the file broken, told");
+    assert.match(told().at(-1)!.broken!, /isn't JSON/);
+    assert.equal(told().at(-1)!.values.recentChats, 5, "the defaults, while it is");
+    const before = told().length;
+    shell.dashboard.say({ type: "appSetting", key: "showTokens", value: false });
+    await turns();
+    assert.match(told()[before]?.problems.showTokens ?? "", /isn't JSON/);
+    assert.equal(fs.readFileSync(settingsFile, "utf8"), "{");
+    // fixed
+    fs.writeFileSync(settingsFile, "{}");
+    assert.ok(await until(() => told().at(-1)?.broken === null, 5000), "the file fixed, told");
+  } finally {
+    dispose();
+  }
+});
+
+// As VS Code's Settings editor: a value set back to its default (the same value, ===) resets the setting, so the file
+// doesn't keep it; a list ([] is never === the default []) is written as it is
+test("a value set back to its default resets the setting, as VS Code's Settings editor does", async () => {
+  const { shell, settingsFile, dispose } = setup();
+  try {
+    const file = () => (fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown> : {});
+    shell.dashboard.say({ type: "appSetting", key: "showTokens", value: false });
+    assert.ok(await until(() => file().showTokens === false, 5000));
+    shell.dashboard.say({ type: "appSetting", key: "showTokens", value: true });
+    assert.ok(await until(() => !("showTokens" in file()), 5000), "reset, not written as true");
+    await turns();
+    assert.deepEqual(shell.recorded.posts.filter((m) => m.type === "appSettings").at(-1)!.set, []);
+    shell.dashboard.say({ type: "appSetting", key: "sshHosts", value: [] });
+    assert.ok(await until(() => Array.isArray(file().sshHosts), 5000), "a list, written");
+    // a setting at its default set to it again: nothing changes, and the pages are told all the same (what the page
+    // drew as you set it is what is)
+    await turns();
+    const before = shell.recorded.posts.length;
+    shell.dashboard.say({ type: "appSetting", key: "recentChats", value: 5 });
+    await turns();
+    assert.equal(shell.recorded.posts.slice(before).filter((m) => m.type === "appSettings").length, 1);
+    assert.ok(!("recentChats" in file()));
+  } finally {
+    dispose();
+  }
+});
+
+// Open Settings (the gear, the tray's, a link to one setting) shows the dashboard with its settings page, the
+// settings as they are now told first (a page that missed a change of the file sees it)
+test("Open Settings: the pages told the settings as they are, then the dashboard shows its settings page", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    await host.openSettings("");
+    await turns();
+    assert.equal(shell.recorded.posts.filter((m) => m.type === "appSettings").length, 1);
+    assert.deepEqual(shell.recorded.shown, [{ what: "settings", key: "" }]);
+    shell.dashboard.say({ type: "appShow", what: "settings" });
+    await turns();
+    assert.equal(shell.recorded.posts.filter((m) => m.type === "appSettings").length, 2);
+    assert.deepEqual(shell.recorded.shown.at(-1), { what: "settings" });
   } finally {
     dispose();
   }

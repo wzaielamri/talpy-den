@@ -4,7 +4,7 @@
 // a desktop's notifications (FakeNotices) and a screen lock (FakeLock) a test drives too.
 
 import assert from "node:assert/strict";
-import type { AppShell } from "../../src/app/appShell";
+import type { AppShell, AppTarget } from "../../src/app/appShell";
 import type { DialogTarget } from "../../src/app/dialogs";
 import { Emitter } from "../../src/events";
 import type { ChooseOptions } from "../../src/host";
@@ -12,11 +12,11 @@ import type { LockState } from "../../src/platform/linux/lock";
 import type { Notice, Notices } from "../../src/platform/linux/notifications";
 import type { WindowView } from "../../src/ports";
 import type { AppHostMessage, AppPageMessage } from "../../src/shared/app";
-import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../src/shared/dialogs";
+import type { Dialog, DialogPageMessage } from "../../src/shared/dialogs";
 
 // A page of the app's, as its user would use it: say (a message the page posts), reload, close
-export class FakePage implements DialogTarget {
-  posts: DialogHostMessage[] = [];
+export class FakePage implements AppTarget {
+  posts: AppHostMessage[] = [];
   private readonly received = new Emitter<DialogPageMessage>(); // (never fires: the page's messages go to route)
   private readonly closed = new Emitter<void>();
   readonly onDidReceive = this.received.event;
@@ -24,7 +24,7 @@ export class FakePage implements DialogTarget {
 
   constructor(readonly name: string, private readonly shell: FakeShell) {}
 
-  post(m: DialogHostMessage): void {
+  post(m: AppHostMessage): void {
     this.posts.push(m);
   }
 
@@ -82,7 +82,9 @@ export class FakeShell implements AppShell {
   private readonly focusChanged = new Emitter<void>();
   private readonly logged = new Emitter<string>();
   private readonly viewChanged = new Emitter<void>();
+  private readonly pageOpened = new Emitter<AppTarget>();
   readonly onDidChangeFocus = this.focusChanged.event;
+  readonly onDidOpenPage = this.pageOpened.event;
   readonly onDidLog = this.logged.event;
   readonly onDidChangeView = this.viewChanged.event;
 
@@ -95,6 +97,11 @@ export class FakeShell implements AppShell {
   focus(page: FakePage | "no page" | undefined): void {
     this.focusedPage = page;
     this.focusChanged.fire(undefined);
+  }
+
+  // A page of the app's began loading (its window made, or loaded again)
+  open(page: FakePage): void {
+    this.pageOpened.fire(page);
   }
 
   focusedTarget(): DialogTarget | undefined {

@@ -322,6 +322,26 @@ test("a reload closes its dialogs' target; the page that loads is the target onc
   assert.equal(c.app.focusedTarget(), c.app.targets[0]);
 });
 
+// Each chat window's page that loads is told to the app's host (onDidLoadPage, the shell's onDidOpenPage), as the
+// dashboard's: what the host posts to it waits till it's ready
+test("each chat window's page that loads is told, with its target", () => {
+  const c = chats();
+  const loaded: unknown[] = [];
+  c.app.onDidLoadPage((target) => {
+    loaded.push(target);
+    target.post({ type: "appShow", what: "settings" });
+  });
+  const one = c.open("|r-1");
+  one.begin();
+  assert.equal(loaded.length, 1);
+  assert.deepEqual(one.sent(), [], "not before it's ready");
+  one.say({ type: "ready" });
+  assert.equal(loaded[0], c.app.targets[0]);
+  assert.deepEqual(one.sent().map(type), ["appShow"]);
+  one.begin(); // (a reload)
+  assert.equal(loaded.length, 2);
+});
+
 test("the renderer gone: the page loads again, three times a minute at most; then not till the chat is brought up", () => {
   mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   try {

@@ -7111,3 +7111,357 @@ button.pane-side-from:hover {
 .dialog-spin {
   display: flex;
 }
+
+/* ---------------------------------------------------------------------------
+   The app's settings page (SettingsPage.tsx), in place of VS Code's Settings
+   editor, drawn as that editor draws a setting (settingsEditor2.css), in its
+   theme's colours (--vscode-settings-*): an editor's background, the search
+   box on top, the sections' headings, each row's title with its section in
+   bold, its description and its control, the modified bar at its left, the
+   gear (More Actions...) on its hover or focus. VS Code's page never shows it. */
+
+.settings-page {
+  min-height: 100vh;
+  padding-bottom: 24px;
+  background: var(--vscode-editor-background, var(--td-bg));
+}
+
+.settings-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 10px 38px;
+  border-bottom: 1px solid var(--vscode-settings-headerBorder, transparent);
+  background: var(--vscode-editor-background, var(--td-bg));
+}
+
+.settings-back {
+  flex: none;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--vscode-textLink-foreground, var(--td-link));
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-back:hover {
+  color: var(--vscode-textLink-activeForeground, var(--td-link));
+  text-decoration: underline;
+}
+
+.settings-back:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 1px;
+}
+
+.settings-search {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  outline: none;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, inherit);
+  font: inherit;
+}
+
+.settings-search-input::placeholder {
+  color: var(--vscode-input-placeholderForeground, var(--td-muted));
+}
+
+.settings-search-input:focus {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
+}
+
+/* (VS Code's count of what it found, at the search box's right end) */
+.settings-count {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 3px 6px;
+  border-radius: 2px;
+  background: var(--vscode-badge-background, #616161);
+  color: var(--vscode-badge-foreground, #fff);
+  font-size: 11px;
+  line-height: 11px;
+  pointer-events: none;
+}
+
+.settings-broken {
+  margin: 4px 14px 8px 38px;
+}
+
+.settings-none {
+  padding: 20px 14px 0 38px;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+}
+
+.settings-group-title {
+  margin: 0;
+  padding: 28px 14px 4px 38px;
+  color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.settings-group:first-child .settings-group-title {
+  padding-top: 10px;
+}
+
+.setting-item {
+  position: relative;
+  padding: 12px 14px 18px 38px;
+  overflow-wrap: anywhere;
+}
+
+.setting-item:hover:not(.focused) {
+  background: var(--vscode-settings-rowHoverBackground, transparent);
+}
+
+.setting-item.focused {
+  background: var(--vscode-settings-focusedRowBackground, transparent);
+}
+
+/* (the keyboard in the list: the focused row framed, as VS Code's tree with the focus) */
+.settings-list:focus-within .setting-item.focused {
+  outline: 1px solid var(--vscode-settings-focusedRowBorder, var(--vscode-focusBorder, #0078d4));
+  outline-offset: -1px;
+}
+
+/* The file sets it: VS Code's bar at its left */
+.setting-item-modified-indicator {
+  position: absolute;
+  top: 15px;
+  bottom: 18px;
+  left: 29px;
+  border-left: 2px solid var(--vscode-settings-modifiedItemIndicator, #0c7d9d);
+}
+
+.setting-item-title {
+  color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
+  font-weight: 600;
+  user-select: text;
+}
+
+.setting-item-description {
+  margin-top: 2px;
+  color: var(--vscode-foreground);
+  user-select: text;
+}
+
+.setting-item-value {
+  display: flex;
+  margin-top: 9px;
+}
+
+.setting-text-input,
+.setting-number-input,
+.setting-textarea,
+.setting-select {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  border-radius: 2px;
+  font: inherit;
+}
+
+.setting-text-input,
+.setting-textarea {
+  width: min(100%, 420px);
+  border: 1px solid var(--vscode-settings-textInputBorder, var(--vscode-input-border, transparent));
+  background: var(--vscode-settings-textInputBackground, var(--vscode-input-background, #3c3c3c));
+  color: var(--vscode-settings-textInputForeground, var(--vscode-input-foreground, inherit));
+}
+
+.setting-text-input,
+.setting-number-input {
+  height: 26px;
+  padding: 2px 6px;
+}
+
+.setting-number-input {
+  width: min(100%, 200px);
+  border: 1px solid var(--vscode-settings-numberInputBorder, var(--vscode-input-border, transparent));
+  background: var(--vscode-settings-numberInputBackground, var(--vscode-input-background, #3c3c3c));
+  color: var(--vscode-settings-numberInputForeground, var(--vscode-input-foreground, inherit));
+}
+
+.setting-textarea {
+  padding: 4px 6px;
+  line-height: 18px;
+  resize: vertical;
+}
+
+.setting-select {
+  height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--vscode-settings-dropdownBorder, var(--vscode-dropdown-border, transparent));
+  background: var(--vscode-settings-dropdownBackground, var(--vscode-dropdown-background, #3c3c3c));
+  color: var(--vscode-settings-dropdownForeground, var(--vscode-dropdown-foreground, inherit));
+}
+
+.setting-select option {
+  background: var(--vscode-settings-dropdownBackground, var(--vscode-dropdown-background, #3c3c3c));
+  color: var(--vscode-settings-dropdownForeground, var(--vscode-dropdown-foreground, inherit));
+}
+
+.setting-text-input:focus,
+.setting-number-input:focus,
+.setting-textarea:focus,
+.setting-select:focus {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
+}
+
+.setting-item :is(input, select, textarea):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A value refused: VS Code's validation box under its field */
+.setting-item .invalid-input,
+.setting-item .invalid-input:focus {
+  outline: 1px solid var(--vscode-inputValidation-errorBorder, #be1100);
+  outline-offset: -1px;
+}
+
+.setting-item-validation-message {
+  box-sizing: border-box;
+  width: min(100%, 420px);
+  margin-top: -1px;
+  padding: 5px;
+  border: 1px solid var(--vscode-inputValidation-errorBorder, #be1100);
+  background: var(--vscode-inputValidation-errorBackground, #5a1d1d);
+  color: var(--vscode-inputValidation-errorForeground, inherit);
+}
+
+/* A checkbox with its description beside it (a click on either sets it), as VS Code's */
+.setting-item-value-description {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 5px;
+  cursor: pointer;
+}
+
+.setting-item-value-description .setting-item-description {
+  margin-top: 0;
+}
+
+.setting-checkbox {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.setting-value-checkbox {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid var(--vscode-settings-checkboxBorder, var(--vscode-checkbox-border, #6b6b6b));
+  border-radius: 3px;
+  background: var(--vscode-settings-checkboxBackground, var(--vscode-checkbox-background, #3c3c3c));
+  cursor: pointer;
+  appearance: none;
+}
+
+.setting-value-checkbox:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 1px;
+}
+
+.setting-checkbox .icon {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  color: var(--vscode-settings-checkboxForeground, var(--vscode-checkbox-foreground, inherit));
+  pointer-events: none;
+}
+
+/* The row's gear (VS Code's More Actions...): at its left, shown on its hover or focus, and its menu */
+.setting-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 4px;
+}
+
+.setting-gear {
+  opacity: 0;
+}
+
+.setting-item:hover .setting-gear,
+.setting-item.focused .setting-gear,
+.setting-gear:focus-visible,
+.setting-gear[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.setting-gear:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
+}
+
+.setting-menu {
+  position: absolute;
+  top: 24px;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 10em;
+  padding: 4px 0;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--td-border)));
+  border-radius: 5px;
+  outline: none;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
+  color: var(--vscode-menu-foreground, inherit);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+}
+
+.setting-menu button {
+  margin: 0 4px;
+  padding: 0 2em;
+  border: none;
+  border-radius: 3px;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 2em;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.setting-menu button:hover:not(:disabled),
+.setting-menu button:focus:not(:disabled) {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-menu-selectionForeground, inherit);
+}
+
+.setting-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
