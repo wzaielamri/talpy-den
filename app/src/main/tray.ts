@@ -29,7 +29,7 @@
 // GTK can't start there and would end the app. The view is kept all the same.
 
 import * as path from "node:path";
-import { app, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
+import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
 import type { DashboardClose, LastWindowClose } from "../../../core/src/app/trayHost";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { TrayState } from "../../../core/src/platform/linux/trayWatch";
@@ -137,9 +137,11 @@ export class AppTray implements WindowPort, Disposable {
     if ((await this.o.closing()) === "close" && !this.disposed) this.o.pages.closeWindow();
   }
 
-  // No window of the app's left: it quits when the desktop has no tray to live in (the session first: quit)
+  // No window of the app's left: it quits when the desktop has no tray to live in (the session first: quit). Unless a
+  // window came while the bus was asked (the app started again: its dashboard made again)
   private async lastClosed(): Promise<void> {
-    if ((await this.o.lastClosing()) === "quit" && !this.disposed) this.o.quit();
+    const what = await this.o.lastClosing();
+    if (what === "quit" && !this.disposed && !BrowserWindow.getAllWindows().length && !this.o.pages.window) this.o.quit();
   }
 
   // The dashboard shown and focused: hidden; else brought up (made, restored, shown, focused)

@@ -82,7 +82,8 @@ function trayWatcher(shown = true) {
   return watcher;
 }
 
-function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose } = {}) {
+function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
+                   lastClosing?: () => Promise<LastWindowClose> } = {}) {
   const ran: SessionCall[] = [];
   const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0, lastClosing: 0 };
   const pages = o.pages ?? dashboard();
@@ -97,7 +98,7 @@ function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watche
     },
     lastClosing: async () => {
       asked.lastClosing++;
-      return o.lastCloses ?? "stay";
+      return o.lastClosing ? o.lastClosing() : o.lastCloses ?? "stay";
     },
   });
   return { tray: made, icon: Tray.made.at(-1)!, icons: () => Tray.made.slice(before), ran, asked, pages, watcher };
@@ -274,6 +275,23 @@ test("with no tray, closing the dashboard closes it alone, and the app quits wit
   assert.deepEqual([t.asked.closing, t.asked.lastClosing, order], [2, 1, [`session disposed (quits: ${quits})`]]);
   t.tray.dispose();
   pages.dispose();
+});
+
+// The bus asked as the last window closed (up to 5 s): the app started again meanwhile (second-instance: the dashboard
+// made again) has a window again, and quits nothing
+test("with no tray, a window opened while the bus is asked keeps the app running", async () => {
+  for (const win of BrowserWindow.made) win.destroy();
+  let answer: (a: LastWindowClose) => void = () => undefined;
+  const t = tray({ lastClosing: () => new Promise((resolve) => void (answer = resolve)) });
+  const chat = new BrowserWindow();
+  chat.close();
+  assert.ok(await until(() => t.asked.lastClosing === 1, 2000), "the bus asked");
+  await t.pages.show(); // (started again meanwhile)
+  answer("quit");
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([t.asked.quit, t.pages.visible], [0, true]);
+  t.tray.dispose();
+  t.pages.dispose();
 });
 
 test("with a tray, no window left quits nothing: the app stays in the tray", async () => {

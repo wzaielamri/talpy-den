@@ -225,6 +225,10 @@ export class BrowserWindow extends EventEmitter {
     BrowserWindow.made.push(this);
   }
 
+  static getAllWindows(): BrowserWindow[] {
+    return BrowserWindow.made.filter((w) => !w.isDestroyed());
+  }
+
   static getFocusedWindow(): BrowserWindow | null {
     return BrowserWindow.focused;
   }
