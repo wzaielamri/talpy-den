@@ -1,7 +1,9 @@
-// The pages' words that name the client, by shell (util/shell.ts): VS Code's are today's, word for word, and the
-// app's never name VS Code as where you are (a host's memory names it as the program it's handed to). What VS
-// Code is to both, a program a chat or a comparison is handed to, stays in the pages as it is
-// (vscode/test/words.test.ts lists those). The core's words are core/src/clientWords.ts's.
+// The pages' words that name the client, by shell (util/shell.ts), and what only VS Code has (its status bar, its
+// editor tabs, its terminals): VS Code's are today's, word for word, and the app's never name VS Code as where you
+// are (a host's memory or plan names it as the program it's handed to) nor what only VS Code has. What VS Code is
+// to both, a program a chat or a comparison is handed to, stays in the pages as it is (vscode/test/words.test.ts
+// lists those). The core's words are core/src/clientWords.ts's. (Task 9: the app's status item may bring the
+// default account's usage back into defaultTip and defaultChange.)
 
 import type { Shell } from "./shell";
 
@@ -9,8 +11,13 @@ export type WordKey =
   | "settingsTitle" // the header's Settings button: where the settings are
   | "thisWindow" // a host's "this window" tag: the window connected to it
   | "defaultTip" // the Default tag of this computer's account
-  | "defaultChangeHost" // and of an SSH host's: how it's changed ({host})
+  | "defaultChange" // and how it's changed
+  | "defaultChangeHost" // an SSH host's: how it's changed ({host})
   | "memoryOnHost" // a memory of an SSH host this window isn't connected to ({host})
+  | "editHere" // where a plan's or a memory's file opens to change it ("Its file …")
+  | "editOnHost" // the same, an SSH host's this window isn't connected to ({host}; VS Code offers no edit for one)
+  | "typedIn" // where plan feedback is typed in for you
+  | "interruptWhere" // where a chat can be interrupted as with Ctrl+C
   | "openPicture" // where a picture opens (yours, or one a chat made)
   | "openPlan" // where a plan a chat made opens
   | "dropFiles" // files dropped on a chat that can't be named by their paths
@@ -21,20 +28,32 @@ const WORDS: Record<Shell, Record<WordKey, string>> = {
     settingsTitle: "Settings\nTalpy Den's settings, in VS Code's Settings editor.",
     thisWindow: "this VS Code window",
     defaultTip: "The default account: listed first, its usage is in the status bar, and VS Code's Claude and plain claude run on it.",
+    defaultChange: " Change it with Claude Accounts → Make Default, or with the link in the hover of Talpy Den's item in the status bar.",
     defaultChangeHost: " Change it with Claude Accounts → Make Default, or with the link in the hover of Talpy Den's item in the status bar (in a VS Code window connected to {host}).",
     memoryOnHost: "Open it from a VS Code window connected to {host}.",
+    editHere: "opens in an editor tab",
+    editOnHost: "opens in an editor tab",
+    typedIn: "In one of this window's terminals, or in tmux, it's typed in for you.",
+    interruptWhere: "where it runs in a terminal of this window, or in tmux",
     openPicture: "In VS Code's image viewer",
     openPlan: "In VS Code's editor",
     dropFiles: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere",
     keysNote: "Each is a command, “Talpy Chat: …”: pick other keys for them in Keyboard Shortcuts.",
   },
-  // (Plasma's words where it has them: "In your picture viewer", "In the app for it")
+  // (Plasma's words where it has them: "In your picture viewer", "In the app for it", "in your text editor (VS Code,
+  // if the settings open plans there)"; no status bar, no editor tabs, no terminal of its own: a chat's terminal is
+  // the desktop's, which takes no text from Talpy Den)
   app: {
     settingsTitle: "Settings\nTalpy Den's settings, on its settings page.",
     thisWindow: "this window",
-    defaultTip: "The default account: listed first, its usage is in the status bar, and plain claude runs on it.",
+    defaultTip: "The default account: listed first, and plain claude runs on it.",
+    defaultChange: " Change it with Claude Accounts → Make Default.",
     defaultChangeHost: " Change it with Claude Accounts → Make Default.",
     memoryOnHost: "Click to open it in VS Code, connected to {host}.",
+    editHere: "opens in your text editor (VS Code, if the settings open plans there)",
+    editOnHost: "opens in VS Code, connected to {host}",
+    typedIn: "In tmux, it's typed in for you.",
+    interruptWhere: "where it runs in tmux",
     openPicture: "In your picture viewer",
     openPlan: "In the app for it",
     dropFiles: "Pick files with + to name them; pictures can come from anywhere",

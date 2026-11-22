@@ -1,6 +1,7 @@
 // The words of a client that isn't VS Code. The shared pages name VS Code only as a program the app hands to (a
 // chat to VS Code's Claude Code panel, a comparison to its changes view…); where VS Code names itself as where you
-// are, the page takes words(shell) (vscode/webview/util/words.ts) and the core wordsFor(host) (core/src/clientWords.ts).
+// are, or what only it has (its status bar, editor tabs, terminals, Command Palette, a command by its palette title),
+// the page takes words(shell) (vscode/webview/util/words.ts) and the core wordsFor(host) (core/src/clientWords.ts).
 // (That Talpy Chat's page never loads env.ts, which webview/util/shell.ts is there for, dialogs.test.ts checks.)
 
 import assert from "node:assert/strict";
@@ -13,8 +14,15 @@ import { fill, words, type WordKey } from "../webview/util/words";
 
 const repo = path.resolve(__dirname, "..", "..", "..");
 
-// Each "VS Code" a text of these files may say: a program the app hands to, or one it tells of (by its words in
-// that file; a text is let through when it holds one of them, or is one with "=" before it)
+// What only VS Code has, as a text names it: VS Code itself, its editor tabs, its terminals ("this window's
+// terminals", "a terminal of this window"), its Command Palette, its status bar, a command by its palette title
+// ("Talpy Den: …", quoted)
+const VSCODE_ONLY = /VS\s+Code|editor tab|this window's terminal|a terminal of this window|Command Palette|status bar|[“"'‘]Talpy Den: /i;
+
+// What a text of these files may say all the same, each with why: a program the app hands to or tells of, a command
+// the app has by the same title, or VS Code's own branch of a text that has the app's beside it (by its words in
+// that file; each one found is taken out of the text, and what's left mustn't name any of VSCODE_ONLY; one with "="
+// before it is the whole text)
 const ALLOWED: Record<string, string[]> = {
   "core/src/actions.ts": [
     "a terminal of a VS Code window connected to", // (a host's chat in VS Code's terminal there: the program it runs in)
@@ -24,6 +32,11 @@ const ALLOWED: Record<string, string[]> = {
     "A Claude Code chat tab in VS Code", // (the same, its folder)
     "The folder VS Code opens it in",
     "Couldn't open a new chat in VS Code",
+    // (the command, by the title and category the app's command menu shows it under too: Task 12's, every command of
+    // VS Code's palette)
+    "Run “Talpy Den: Toggle Demo Data” to go back",
+    // (VS Code only: said of the SSH host the window is connected to, Remote-SSH; the app is connected to none)
+    "Turn off “Talpy Den: Include Current Remote”",
   ],
   "core/src/chatPanes.ts": ["its chat's VS Code link"], // (a chat in VS Code's Claude Code panel: its link)
   "core/src/shared/model.ts": [
@@ -32,7 +45,14 @@ const ALLOWED: Record<string, string[]> = {
     "in the VS Code window that has the chat's folder",
     "VS Code isn't installed on this computer", // (the app's: VS Code's panel isn't there)
     "VS Code's changes view", // (a chat's changes, handed to VS Code)
+    // (the reopen hint's VS Code branch: the app's names its toolbar's … menu and command menu, claudeCodeReopenHint)
+    "“Talpy Den: Default Claude Account…” (or the link in the hover of Talpy Den's status bar item)",
   ],
+  // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
+  "core/src/statusline.ts": ['Remove it with "Talpy Den: Remove the'],
+  // (the command, as the app's command menu shows it too: Task 12)
+  "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Permission Prompts from Talpy Den…”"],
+  "vscode/webview/components/Messages.tsx": ["run “Talpy Den: Toggle Demo Data” to go back"],
   "core/src/shared/pane.ts": [
     "=VS Code", // (terminalApp === "VS Code": the terminal a chat runs in, by its name)
     "VS Code terminal", // (the tag of a chat in VS Code's terminal)
@@ -69,8 +89,8 @@ function scanned(): string[] {
   return files;
 }
 
-// Each text of a file that says VS Code: its strings, its template literals' parts and its JSX text (not its
-// comments), by TypeScript's own parser
+// Each text of a file that names what only VS Code has: its strings, its template literals' parts and its JSX text
+// (not its comments), by TypeScript's own parser
 function vsCodeTexts(file: string): string[] {
   const ts = createRequire(__filename)("typescript") as typeof import("typescript"); // (not bundled into this test)
   const source = ts.createSourceFile(file, readFileSync(path.join(repo, file), "utf8"), ts.ScriptTarget.Latest, true,
@@ -78,7 +98,7 @@ function vsCodeTexts(file: string): string[] {
   const texts: string[] = [];
   const visit = (node: import("typescript").Node) => {
     if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
-      || ts.isTemplateTail(node) || ts.isJsxText(node)) && /VS\s+Code/.test(node.text))
+      || ts.isTemplateTail(node) || ts.isJsxText(node)) && VSCODE_ONLY.test(node.text))
       texts.push(node.text.replace(/\s+/g, " ").trim());
     ts.forEachChild(node, visit);
   };
@@ -86,7 +106,7 @@ function vsCodeTexts(file: string): string[] {
   return texts;
 }
 
-test("every \"VS Code\" in the UI and in core's shared text is a program's name or one of words()", () => {
+test("every \"VS Code\" (and what only VS Code has) in the UI and in core's shared text is a program's name or one of words()", () => {
   const files = scanned();
   assert.ok(files.includes("vscode/webview/components/Header.tsx") && files.includes("core/src/accountSwitch.ts")
     && files.includes("core/src/shared/model.ts") && !files.includes("core/src/clientWords.ts"), "(the scan finds them)");
@@ -94,9 +114,14 @@ test("every \"VS Code\" in the UI and in core's shared text is a program's name 
   const named: string[] = [];
   for (const file of files)
     for (const text of vsCodeTexts(file)) {
-      const allowed = (ALLOWED[file] ?? []).filter((phrase) => (phrase.startsWith("=") ? text === phrase.slice(1) : text.includes(phrase)));
-      if (!allowed.length) named.push(`${file}: ${text}`);
-      for (const phrase of allowed) used.add(`${file}: ${phrase}`);
+      let rest = text;
+      for (const phrase of ALLOWED[file] ?? []) {
+        const exact = phrase.startsWith("=");
+        if (exact ? text !== phrase.slice(1) : !text.includes(phrase)) continue;
+        rest = exact ? "" : rest.split(phrase).join(" ");
+        used.add(`${file}: ${phrase}`);
+      }
+      if (VSCODE_ONLY.test(rest)) named.push(`${file}: ${text}`);
     }
   assert.deepEqual(named, [], "a word of words() or wordsFor(), or a program's name listed in ALLOWED");
   const stale = Object.entries(ALLOWED).flatMap(([file, phrases]) => phrases.map((p) => `${file}: ${p}`)).filter((p) => !used.has(p));
@@ -108,8 +133,13 @@ test("the UI's VS Code words are today's", () => {
     settingsTitle: "Settings\nTalpy Den's settings, in VS Code's Settings editor.",
     thisWindow: "this VS Code window",
     defaultTip: "The default account: listed first, its usage is in the status bar, and VS Code's Claude and plain claude run on it.",
+    defaultChange: " Change it with Claude Accounts → Make Default, or with the link in the hover of Talpy Den's item in the status bar.",
     defaultChangeHost: " Change it with Claude Accounts → Make Default, or with the link in the hover of Talpy Den's item in the status bar (in a VS Code window connected to {host}).",
     memoryOnHost: "Open it from a VS Code window connected to {host}.",
+    editHere: "opens in an editor tab",
+    editOnHost: "opens in an editor tab",
+    typedIn: "In one of this window's terminals, or in tmux, it's typed in for you.",
+    interruptWhere: "where it runs in a terminal of this window, or in tmux",
     openPicture: "In VS Code's image viewer",
     openPlan: "In VS Code's editor",
     dropFiles: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere",
@@ -118,13 +148,21 @@ test("the UI's VS Code words are today's", () => {
   assert.equal(fill(words("vscode").memoryOnHost, "lab"), "Open it from a VS Code window connected to lab.");
 });
 
-// (the app's words name VS Code only as the program a host's memory is handed to)
-test("the app's UI words never name VS Code as where you are", () => {
+// (the app's words name VS Code only as the program a file is handed to: a host's memory or plan, or a plan of
+// this computer's when the settings open plans there)
+const HANDED: Partial<Record<WordKey, string>> = {
+  memoryOnHost: "Click to open it in VS Code, connected to {host}.",
+  editHere: "opens in your text editor (VS Code, if the settings open plans there)",
+  editOnHost: "opens in VS Code, connected to {host}",
+};
+test("the app's UI words never name VS Code as where you are, nor what only VS Code has", () => {
   const app = words("app");
   assert.deepEqual(Object.keys(app).sort(), Object.keys(words("vscode")).sort(), "a word for each of VS Code's");
   for (const [key, word] of Object.entries(app))
-    assert.ok(!/VS\s*Code/.test(word) || (key === "memoryOnHost" && word === "Click to open it in VS Code, connected to {host}."), `${key}: ${word}`);
+    assert.ok(!VSCODE_ONLY.test(word) || HANDED[key as WordKey] === word, `${key}: ${word}`);
   assert.equal(fill(app.memoryOnHost, "lab"), "Click to open it in VS Code, connected to lab.");
+  assert.deepEqual([app.typedIn, app.interruptWhere, app.defaultTip + app.defaultChange],
+    ["In tmux, it's typed in for you.", "where it runs in tmux", "The default account: listed first, and plain claude runs on it. Change it with Claude Accounts → Make Default."]);
 });
 
 // (Task 8 gives the app keys of its own: till then a key's is Plasma's; a Mac's Cmd is VS Code's alone)

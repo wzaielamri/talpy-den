@@ -4,6 +4,7 @@ import { post } from "../env";
 import { deleteHint, hideHint } from "../util/chat";
 import { I, Icon, T } from "../util/icons";
 import { shell } from "../util/shell";
+import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
@@ -115,7 +116,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
             <IconButton
               icon={I.edit}
               label="Edit the plan"
-              title={"Edit the plan\nIts Markdown file opens in an editor tab. What you change there is the plan."}
+              title={`Edit the plan\nIts Markdown file ${copy ? fill(words(shell).editOnHost, hostLabel(host ?? "")) : words(shell).editHere}. What you change there is the plan.`}
               onClick={() => post({ type: "openPlan", ...ref(p.key), edit: true })}
             />
           )}

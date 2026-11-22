@@ -44,6 +44,8 @@ import { AgentTree } from "./AgentTree";
 import { AskBox } from "./AskBox";
 import { useView } from "./context";
 import { I, Icon, T } from "../util/icons";
+import { shell } from "../util/shell";
+import { words } from "../util/words";
 import { Elided } from "./Elided";
 import { IconButton } from "./IconButton";
 import { PeekPanel } from "./PeekPanel";
@@ -208,7 +210,7 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
             <Tag
               icon={I.edit}
               text=""
-              title={`Edit the plan: its Markdown file opens in an editor tab. What you change there is the plan.`}
+              title={`Edit the plan: its Markdown file ${words(shell).editHere}. What you change there is the plan.`}
               onClick={() => post({ type: "openPlan", chat, edit: true })}
             />
           ) : null}
@@ -219,7 +221,7 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
               active
               title={
                 "You changed this plan since Claude wrote it. Click to send what you changed (and your comments on it) to this chat: Claude revises the plan, in plan mode.\n\n" +
-                "In one of this window's terminals, or in tmux, it's typed in for you. Else it goes to the clipboard and the chat comes up, to paste it there (if Claude asks whether to go ahead with the plan, choose to keep planning first). A chat that isn't open reopens in plan mode with it."
+                `${words(shell).typedIn} Else it goes to the clipboard and the chat comes up, to paste it there (if Claude asks whether to go ahead with the plan, choose to keep planning first). A chat that isn't open reopens in plan mode with it.`
               }
               onClick={() => post({ type: "sendPlanFeedback", chat })}
             />
@@ -457,7 +459,7 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
                   s.entrypoint === "claude-vscode"
                     ? "Stop this chat…\nAsks first; its Claude Code panel shows it as interrupted and goes on with your next message."
                     : hasTurn(s)
-                      ? "Interrupt or stop this chat…\nAsks first. Interrupting is like Ctrl+C or the stop button of a Claude Code panel (where it runs in a terminal of this window, or in tmux): its subagents stop too and the chat stays open. Stopping cuts off the current step, Claude quits and its terminal stays open."
+                      ? `Interrupt or stop this chat…\nAsks first. Interrupting is like Ctrl+C or the stop button of a Claude Code panel (${words(shell).interruptWhere}): its subagents stop too and the chat stays open. Stopping cuts off the current step, Claude quits and its terminal stays open.`
                       : "Stop this chat…\nAsks first; Claude quits and its terminal stays open. The chat is kept and shows under Recent chats."
                 }
                 onClick={() => post({ type: "stop", chat })}

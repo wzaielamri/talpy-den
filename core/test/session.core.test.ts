@@ -65,8 +65,9 @@ const VSCODE_HERE = /VS Code('s)? Claude|VS Code window|Claude Code extension is
 
 // The app's python in these tests: a stand-in that notes each helper it was asked ($TALPY_ASKED: its words a line,
 // apart by \x1f) and answers jump.py and accounts.py itself, so nothing opens (no terminal, VS Code or viewer) and no
-// account changes, and remote.py for the made-up host ($TALPY_HOST_STATUS: its check; $TALPY_HOST_FIND: its
-// search). The rest runs the repository's backend.
+// account changes (accounts.py runs for real with $TALPY_REAL_ACCOUNTS set: in the made-up home), and remote.py for
+// the made-up host ($TALPY_HOST_STATUS: its check; $TALPY_HOST_FIND: its search). The rest runs the repository's
+// backend.
 let standIn: string | undefined;
 function appPython(): string {
   if (standIn) return standIn;
@@ -75,7 +76,8 @@ function appPython(): string {
     "#!/bin/sh",
     `printf '%s\\037' "$@" >> "$TALPY_ASKED"; printf '\\n' >> "$TALPY_ASKED"`,
     'case "$2" in',
-    `  */jump.py|*/accounts.py) echo '{"ok": true, "message": ""}'; exit 0 ;;`,
+    `  */accounts.py) [ -n "$TALPY_REAL_ACCOUNTS" ] && exec python3 "$@"; echo '{"ok": true, "message": ""}'; exit 0 ;;`,
+    `  */jump.py) echo '{"ok": true, "message": ""}'; exit 0 ;;`,
     '  */remote.py)',
     '    case "$3" in',
     '      --status) cat "$TALPY_HOST_STATUS" ;;',
@@ -552,14 +554,50 @@ for (const mode of MODES) {
       await session.run({ call: "switchAccount" });
       const [pick] = world.fake.recorded.picks;
       assert.deepEqual([pick.options?.title, pick.options?.placeHolder],
-        ["Default Claude account", "Listed first, its usage in the status bar; plain claude (~/.claude, where it's a link) runs on it"]);
+        ["Default Claude account", "Listed first; plain claude (~/.claude, where it's a link) runs on it"]);
       assert.deepEqual(asked("accounts.py").filter((a) => a[0] === "--default"), [["--default", ".claude-work"]]);
       const asks = world.fake.recorded.messages.filter((m) => m.options?.modal);
-      assert.deepEqual(asks.map((m) => [m.text, m.actions]), [["Make work the default account?", ["Make Default"]]]);
+      assert.deepEqual(asks.map((m) => [m.text, m.options?.detail, m.actions]),
+        [["Make work the default account?", "It's listed first. Plain `claude` stays on ~/.claude, a folder.", ["Make Default"]]]);
       assert.deepEqual([world.fake.recorded.reloads, world.fake.recorded.updates], [0, []], "no reload, no setting");
       assert.deepEqual(shownTexts(world.fake, page).filter((t) => VSCODE_HERE.test(t)), []);
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
+      await done();
+    }
+  });
+
+  // What accounts.py --default says, the app shows, as Plasma does: run for real here (the made-up home, with VS Code
+  // on this computer and its settings in the test's own config folder), it moves VS Code's Claude too, a program the
+  // app does change where VS Code is, and says so in its own words
+  test(`${mode}: in the app, Default Claude Account shows what accounts.py did, VS Code's Claude too`, linuxOnly, async () => {
+    const env = testEnvironment();
+    const work = path.join(env.home, ".claude-work");
+    fs.mkdirSync(work);
+    fs.writeFileSync(path.join(work, ".profile-name"), "work\n");
+    const settings = path.join(env.home, ".config", "Code", "User", "settings.json");
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    fs.writeFileSync(settings, JSON.stringify({ "claudeCode.environmentVariables": [{ name: "CLAUDE_CONFIG_DIR", value: path.join(env.home, ".claude") }] }));
+    const { world, asked } = appWorld({ vscode: true });
+    world.fake.environment.variables.TALPY_REAL_ACCOUNTS = "1";
+    world.fake.values.set("sshHosts", []);
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    try {
+      assert.ok(await until(() => (lastState(page.posts)?.status?.groups.length ?? 0) === 2), "both accounts are listed");
+      world.fake.answer.pick = (items) => items.find((i) => /^work\b/.test(i.label));
+      world.fake.answer.message = (text) => (text === "Make work the default account?" ? "Make Default" : undefined);
+      await session.run({ call: "switchAccount" });
+      assert.deepEqual(asked("accounts.py").filter((a) => a[0] === "--default"), [["--default", ".claude-work"]]);
+      assert.deepEqual(world.fake.recorded.messages.filter((m) => m.level === "info").map((m) => m.text), [
+        "work is the default account: VS Code's Claude (new chats there; a window's Claude Code panel once the window reloads) runs on it; "
+          + "plain claude stays on ~/.claude (a folder, not a link): run claude-work for this account",
+      ]);
+      assert.match(fs.readFileSync(settings, "utf8"), /\.claude-work/, "VS Code's setting, in the test's own config folder");
+      assert.deepEqual([world.fake.recorded.reloads, world.fake.recorded.updates], [0, []], "no reload, no setting of the window's");
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+      fs.rmSync(settings, { force: true });
       await done();
     }
   });

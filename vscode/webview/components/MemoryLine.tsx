@@ -26,6 +26,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
   const host = group.host;
   const away = !!host && host !== view.hosts.find((h) => h.current)?.name; // (another machine's)
   const elsewhere = away && shell === "vscode"; // (its window can't open it)
+  const edits = away ? fill(words(shell).editOnHost, hostLabel(host ?? "")) : words(shell).editHere; // (where its file opens to change it)
   const account = m.type === "account";
   const ref = (edit?: boolean) => ({ type: "openMemory" as const, groupId: group.id, memory: m.key, ...(host ? { host } : {}), ...(edit ? { edit } : {}) });
   // (in a project: only the part of its folder below the project's)
@@ -64,14 +65,14 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
             <IconButton
               icon={I.edit}
               label="Edit your instructions"
-              title={"Edit your instructions\nIts CLAUDE.md opens in an editor tab. Claude reads it in every new chat on this account."}
+              title={`Edit your instructions\nIts CLAUDE.md ${edits}. Claude reads it in every new chat on this account.`}
               onClick={() => post(ref(true))}
             />
           ) : (
             <IconButton
               icon={I.edit}
               label="Edit this memory"
-              title={"Edit this memory\nIts file opens in an editor tab. What you change there is what Claude remembers; it reads it in new chats in that folder."}
+              title={`Edit this memory\nIts file ${edits}. What you change there is what Claude remembers; it reads it in new chats in that folder.`}
               onClick={() => post(ref(true))}
             />
           )}

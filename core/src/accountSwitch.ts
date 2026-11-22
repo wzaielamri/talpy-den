@@ -201,7 +201,7 @@ export class AccountSwitch {
       ],
       {
         title: "Default Claude account",
-        placeHolder: "Listed first, its usage in the status bar; " + (this.app
+        placeHolder: `Listed first${words.usage}; ` + (this.app
           ? "plain claude (~/.claude, where it's a link) runs on it"
           : `${words.claude} and plain claude (~/.claude, where it's a link) run on it`),
       },
@@ -252,7 +252,7 @@ export class AccountSwitch {
       {
         modal: true,
         detail:
-          "It's listed first and its usage shows in the status bar. " +
+          `It's listed first${words.usageShows}. ` +
           (onIt ? "" : `${words.claude} runs on it: this window reloads (other windows when they reload). `) +
           (moveLink
             ? "Plain `claude` in a terminal runs on it too (~/.claude is pointed at it); refused while a chat runs through ~/.claude."
@@ -327,7 +327,7 @@ export class AccountSwitch {
       {
         modal: true,
         detail:
-          "It's listed first and its usage shows in the status bar. " +
+          `It's listed first${wordsFor(this.host).usageShows}. ` +
           (linked
             ? "Plain `claude` in a terminal runs on it too (~/.claude is pointed at it); refused while a chat runs through ~/.claude."
             : "Plain `claude` stays on ~/.claude, a folder."),

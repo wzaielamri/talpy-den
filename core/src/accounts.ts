@@ -175,11 +175,11 @@ export class Accounts {
     if (!a.loggedIn)
       items.push({ label: "$(sign-in) Log In…", detail: "A terminal with Claude's own login: sign in in your browser", run: () => this.login(a.key, host) });
     else if (this.canDefault && (!a.default || (this.linked && !a.main))) {
-      const claude = wordsFor(this.host).claude;
+      const { claude, usage } = wordsFor(this.host);
       const app = this.host.environment.client === "app";
       items.push({
         label: "$(star-full) Make Default",
-        detail: "Listed first, its usage in the status bar" + (this.linked
+        detail: `Listed first${usage}` + (this.linked
           ? (app ? "; plain claude (~/.claude) runs on it" : `; ${claude} and plain claude (~/.claude) run on it`)
           : (app ? " (plain claude stays on ~/.claude, a folder)" : `; ${claude} runs on it (plain claude stays on ~/.claude, a folder)`)),
         run: () => this.makeDefault(a, host),
@@ -207,7 +207,7 @@ export class Accounts {
     else if (!a.default && all.length > 1 && all.some((o) => o !== a && !o.hidden))
       items.push({
         label: "$(eye-closed) Hide",
-        detail: "Out of the view, the status bar and Continue on… (in the Plasma widget and GNOME too); Talpy Den stops reading it, and it shows again while one of its chats runs",
+        detail: `Out of ${wordsFor(this.host).hiddenFrom}; Talpy Den stops reading it, and it shows again while one of its chats runs`,
         run: () => this.hide(a, true, host),
       });
     items.push({ label: "$(trash) Remove…", detail: a.notRemovable || "Logs out and moves the folder to the Trash", run: () => this.remove(a, host) });

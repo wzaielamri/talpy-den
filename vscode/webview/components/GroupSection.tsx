@@ -79,7 +79,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
               host
                 ? `The default account on ${hostLabel(host)}: listed first; Claude Code there (its VS Code server) and plain claude there run on it.` +
                   fill(words(shell).defaultChangeHost, hostLabel(host))
-                : words(shell).defaultTip + " Change it with Claude Accounts → Make Default, or with the link in the hover of Talpy Den's item in the status bar."
+                : words(shell).defaultTip + words(shell).defaultChange
             }
           />
         ) : null}
