@@ -11,6 +11,7 @@ import { test } from "node:test";
 import type { Dialog, DialogItem, DialogPageMessage } from "../../core/src/shared/dialogs";
 import {
   CODICONS, fuzzyMatch, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows,
+  wheelScrolls,
 } from "../webview/util/dialogs";
 import { type InputOpen, Shown } from "../webview/util/dialogState";
 
@@ -237,6 +238,20 @@ test("a modal message's buttons go in VS Code's order: Cancel before the first a
   assert.deepEqual(order(["Delete"]), ["Cancel", "Delete#0*"]);
   assert.deepEqual(order(["Open", "Open in a terminal"]), ["Open in a terminal#1", "Cancel", "Open#0*"]);
   assert.deepEqual(order(["A", "B", "C"]), ["C#2", "B#1", "Cancel", "A#0*"]);
+});
+
+// A modal message in a short window: its text scrolls (its buttons stay in the window, app/test/smoke.test.ts), and a
+// wheel over it scrolls it while there's more of it that way; at its end, or with all of it in view (any window of a
+// usual size), the wheel is held, as over the rest of the dimmed page
+test("a wheel over a modal message's text scrolls it while there's more of it that way, else it's held", () => {
+  const box = (scrollTop: number, clientHeight = 100, scrollHeight = 300) => ({ scrollTop, clientHeight, scrollHeight });
+  assert.equal(wheelScrolls(40, box(0)), true, "down from the top");
+  assert.equal(wheelScrolls(-40, box(0)), false, "up at the top: held");
+  assert.equal(wheelScrolls(-40, box(120)), true, "up from the middle");
+  assert.equal(wheelScrolls(40, box(200)), false, "down at the end: held");
+  assert.equal(wheelScrolls(40, box(199.5)), false, "(within a pixel of the end, as a zoomed page rounds it)");
+  assert.equal(wheelScrolls(40, box(0, 300, 300)), false, "all of it in view: held");
+  assert.equal(wheelScrolls(0, box(120)), false, "a sideways wheel: held");
 });
 
 test("an input box says what VS Code's says under it", () => {

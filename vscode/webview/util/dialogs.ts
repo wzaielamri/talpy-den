@@ -270,6 +270,15 @@ export function modalButtons(actions: readonly string[]): ModalButton[] {
   return buttons.reverse();
 }
 
+// Whether a wheel turned over a modal message's text scrolls it (deltaY: the wheel's; box: the text's scroll box, which
+// has more than its room only in a short window): while there's more of it that way. Else the wheel is held, as
+// anywhere over the dimmed page: what's behind never scrolls
+export function wheelScrolls(deltaY: number, box: { scrollTop: number; clientHeight: number; scrollHeight: number }): boolean {
+  if (deltaY < 0) return box.scrollTop > 0;
+  if (deltaY > 0) return box.scrollTop + box.clientHeight < box.scrollHeight - 1;
+  return false;
+}
+
 // ---------------------------------------------------------------- a toast's time
 
 // Whether a toast goes once its time is up. As VS Code's: one that's sticky never does (unfolded, until it's folded

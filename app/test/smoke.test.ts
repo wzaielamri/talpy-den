@@ -544,9 +544,30 @@ describe("first start", skip, () => {
       assert.equal(await started.evaluate(() => (globalThis as { talpyDenTest?: { pages: { visible: boolean } } }).talpyDenTest!.pages.visible), true,
         "--hidden with no tray: the dashboard shows");
       assert.equal(setUp(), undefined, "not set up while it asks");
-      // (a click on the button as the page hears it: the offscreen window is at its smallest here, 280×240, shorter than
-      // the box, whose buttons are outside it, where a mouse can't reach)
-      await box.getByRole("button", { name: "Set Up…" }).dispatchEvent("click");
+      // The box in the window at any size, as VS Code's dialog: at the dashboard's first size all of it shows, its text
+      // whole; at the window's smallest, 280×240, its text scrolls (the wheel over it too) and its buttons stay in the
+      // window, where a click reaches them
+      const sized = async (width: number, height: number) => {
+        await started.evaluate(({ BrowserWindow }, [w, h]) =>
+          BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
+        assert.ok(await until(async () => (await dash.evaluate(() => `${innerWidth}×${innerHeight}`)) === `${width}×${height}`, 10000),
+          `the page at ${width}×${height}: ${await dash.evaluate(() => `${innerWidth}×${innerHeight}`)}`);
+        return dash.evaluate(() => {
+          const inside = (selector: string) => {
+            const r = document.querySelector(selector)!.getBoundingClientRect();
+            return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+          };
+          const text = document.querySelector<HTMLElement>(".dialog-message-row")!;
+          return { box: inside(".dialog-box"), buttons: inside(".dialog-buttons"), scrolls: text.scrollHeight > text.clientHeight };
+        });
+      };
+      assert.deepEqual(await sized(440, 780), { box: true, buttons: true, scrolls: false }, "the dashboard's first size: whole");
+      assert.deepEqual(await sized(280, 240), { box: true, buttons: true, scrolls: true }, "the window's smallest: its text scrolls");
+      const text = box.locator(".dialog-message-row");
+      await text.hover();
+      await dash.mouse.wheel(0, 120);
+      assert.ok(await until(async () => (await text.evaluate((e) => e.scrollTop)) > 0, 5000), "the wheel scrolls the text");
+      await box.getByRole("button", { name: "Set Up…" }).click();
       const asked: string[] = [];
       let last = "";
       for (let i = 0; i < 10; i++) {
@@ -572,7 +593,7 @@ describe("first start", skip, () => {
       assert.ok(await until(() => typeof setUp() === "string" && setUp() !== "", 10000), `set up: ${String(setUp())}`);
       assert.equal(fs.existsSync(path.join(fresh.env.XDG_CONFIG_HOME!, "autostart")), false, "no autostart entry from a checkout");
       t.diagnostic("checked; closing the last message");
-      await box.getByRole("button", { name: "OK" }).dispatchEvent("click");
+      await box.getByRole("button", { name: "OK" }).click();
       assert.ok(await until(async () => (await box.count()) === 0, 10000), "the last message closed");
     } catch (error) {
       t.diagnostic(`STACK ${error instanceof Error ? error.stack : String(error)}`);

@@ -20,7 +20,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
 import { cancelBeat, nextBeat } from "../pets/beat";
-import { CODICONS, fuzzyMatch, inputMessage, modalButtons, progressTransform, shownText, spinTurn, visibleRows, WORDS } from "../util/dialogs";
+import { CODICONS, fuzzyMatch, inputMessage, modalButtons, progressTransform, shownText, spinTurn, visibleRows, wheelScrolls, WORDS } from "../util/dialogs";
 import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from "../util/dialogState";
 import { I, Icon, type IconName } from "../util/icons";
 import { useReducedMotion } from "./BlinkDot";
@@ -390,13 +390,17 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 
 function ModalBox({ d, s }: { d: Of<"message">; s: Shown }) {
   const primary = useRef<HTMLButtonElement>(null);
+  const message = useRef<HTMLDivElement>(null); // (its text, which scrolls in a short window)
   useLayoutEffect(() => primary.current?.focus(), []);
   const answer = (index: number | null) => {
     s.act(d, index);
     s.changed();
   };
   return (
-    <div class="dialog-modal-block" onWheel={(e) => e.preventDefault()}>
+    <div class="dialog-modal-block" onWheel={(e) => {
+      const text = message.current;
+      if (!text || !(e.target instanceof Node) || !text.contains(e.target) || !wheelScrolls(e.deltaY, text)) e.preventDefault();
+    }}>
       <div class="dialog-box" role="alertdialog" aria-modal="true" aria-labelledby={partId(d, "text")}
         aria-describedby={d.detail ? partId(d, "detail") : undefined}>
         <div class="dialog-toolbar-row">
@@ -404,7 +408,7 @@ function ModalBox({ d, s }: { d: Of<"message">; s: Shown }) {
             <Icon name={I.close} />
           </button>
         </div>
-        <div class="dialog-message-row">
+        <div class="dialog-message-row" ref={message}>
           <span class={"dialog-icon " + d.level}><Icon name={LEVEL_ICON[d.level]} /></span>
           <div class="dialog-message-container">
             <div class="dialog-message" id={partId(d, "text")}>{d.text}</div>

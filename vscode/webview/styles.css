@@ -6847,6 +6847,8 @@ button.pane-side-from:hover {
   min-width: min(500px, 90vw);
   max-width: 90vw;
   min-height: 75px;
+  /* (never taller than the page: in a short window its message scrolls and its buttons stay in it, as VS Code's) */
+  max-height: calc(100% - 20px);
   box-sizing: border-box;
   padding: 10px;
   border: 1px solid var(--vscode-contrastBorder, transparent);
@@ -6858,6 +6860,7 @@ button.pane-side-from:hover {
 
 .dialog-toolbar-row {
   display: flex;
+  flex-shrink: 0;
   justify-content: flex-end;
   height: 22px;
   padding-bottom: 4px;
@@ -6866,8 +6869,12 @@ button.pane-side-from:hover {
 .dialog-message-row {
   display: flex;
   flex-grow: 1;
-  align-items: center;
+  /* (safe: a message taller than its room starts at its top, where the scroll starts) */
+  align-items: safe center;
+  min-height: 0;
   padding: 0 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dialog-icon {
@@ -6920,6 +6927,7 @@ button.pane-side-from:hover {
 
 .dialog-buttons-row {
   display: flex;
+  flex-shrink: 0;
   padding: 20px 10px 10px;
   overflow: hidden;
   white-space: nowrap;
