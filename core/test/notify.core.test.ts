@@ -144,9 +144,10 @@ test("a lead claimed while a window frees its own stays", () => {
 
 // Another process reads the lead as this one claims it, again and again (a worker thread here, reading the file on
 // its own as a window of another process does): it sees the lead before or after, never half written or empty,
-// which it would take as no lead (isLeader claims it, release frees a fresh one)
+// which it would take as no lead (isLeader claims it, release frees a fresh one). (Claims alone: a window's unfocused
+// note takes the lead aside for a moment, as release() does: tested below with a window asking meanwhile)
 test("a lead being claimed is never read half written", async () => {
-  const [one] = windowsOfOneProcess("s1");
+  const [one, two] = windowsOfOneProcess("s1", "s2");
   one.fake.setFocused(true); // (s1 leads: the file is there)
   const stop = new SharedArrayBuffer(4);
   const reader = new Worker(`
@@ -176,9 +177,9 @@ test("a lead being claimed is never read half written", async () => {
     });
     await said(); // ("reading")
     const counted = said();
-    // (each focus claims the lead: written anew)
-    for (let i = 0; i < 2000; i++) {
-      one.fake.setFocused(false);
+    // (each focus claims the lead: written anew, by one window and the other)
+    for (let i = 0; i < 1000; i++) {
+      two.fake.setFocused(true);
       one.fake.setFocused(true);
     }
     Atomics.store(new Int32Array(stop), 0, 1);
@@ -189,6 +190,7 @@ test("a lead being claimed is never read half written", async () => {
   } finally {
     await reader.terminate();
     one.notifier.dispose();
+    two.notifier.dispose();
   }
 });
 
@@ -412,6 +414,55 @@ test("the app starting while an unfocused VS Code window leads: it takes the lea
   }
 });
 
+test("the app starting just after VS Code's window lost the focus: exactly one notifies, whichever hears it first", () => {
+  const { code, file, dispose } = appAndVsCode({ app: false });
+  const fake = new FakeHost({ client: "app" });
+  fake.environment.sessionId = "late-app";
+  fake.environment.variables.XDG_CACHE_HOME = path.dirname(path.dirname(file));
+  let app: Notifier | undefined;
+  try {
+    code.fake.setFocused(true);
+    code.fake.setFocused(false); // (noted at once: the app may come at any moment)
+    app = new Notifier(fake, { sound() {} } as never, () => undefined);
+    for (const [name, order] of [["chat-p4a", [app, code.notifier]], ["chat-p4b", [code.notifier, app]]] as const) {
+      for (const n of order) n.handle(waitingChat(name));
+      const told = [code.fake, fake].map((f) => f.recorded.messages.filter((m) => m.text.includes(name)).length);
+      assert.deepEqual(told, [0, 1], `${name}: the app's, on the desktop`);
+    }
+  } finally {
+    app?.dispose();
+    dispose();
+  }
+});
+
+// Another window asks while the unfocused note has the lead aside (VS Code alone): it finds none and claims it, and
+// the note then leaves that claim be. The window focused last no longer leads, but one window does, and only one
+test("a window asking while another's unfocused note is written: exactly one notifies", () => {
+  const { windows: [one, two], file, notify, dispose } = appAndVsCode({ app: false, windows: ["one", "two"] });
+  const nodeFs = require("node:fs") as typeof fs;
+  const read = nodeFs.readFileSync;
+  let asked: boolean | undefined;
+  one.fake.setFocused(true);
+  const spy = mock.method(nodeFs, "readFileSync", ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const text = (read as (...a: unknown[]) => unknown)(f, ...rest);
+    if (asked === undefined && typeof f === "string" && f.startsWith(`${file}.`)) asked = two.notifier.isLeader();
+    return text;
+  }) as typeof fs.readFileSync);
+  try {
+    one.fake.setFocused(false);
+  } finally {
+    spy.mock.restore();
+  }
+  try {
+    assert.equal(asked, true, "(it asked while the lead was aside, found none, and claimed it)");
+    assert.deepEqual(notify("chat-p7a", [one, two]), [0, 1]);
+    assert.deepEqual(notify("chat-p7b", [two, one]), [0, 1]);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((n) => n.startsWith("vscode-notify.json.")), [], "nothing left aside");
+  } finally {
+    dispose();
+  }
+});
+
 test("a live lead of release 2 ({pid, session}) beside the app: it keeps the lead, as before", () => {
   const { code, app, file, dispose } = appAndVsCode();
   try {
@@ -429,7 +480,7 @@ test("VS Code alone: the window focused last leads, focused or not, as before", 
   try {
     one.fake.setFocused(true);
     one.fake.setFocused(false);
-    assert.ok(await waitFor(() => lead().focused === false), "noted a moment later");
+    assert.equal(lead().focused, false, "noted at once");
     assert.equal(fs.existsSync(present), false, "no app");
     assert.deepEqual(notify("chat-a", [two, one]), [1, 0]);
     two.fake.setFocused(true);

@@ -73,11 +73,6 @@ const sessionsHere = new Map<string, number>();
 // file of release 1 names the process alone ({pid}); one of release 2 has no client or focused (a VS Code window's)
 interface Lead { pid?: unknown; session?: unknown; client?: unknown; focused?: unknown; at?: unknown }
 
-// A window that lost the focus notes it this long after (unless it has it again by then), when the app isn't there:
-// what it notes matters to the app only (one that starts later), and a focus that moves on at once writes nothing.
-// With the app there it notes it at once, so the app takes the lead with no gap between the two
-const UNFOCUSED_NOTE_MS = 200;
-
 // The app's session says it's there (app-notify.json: {pid, session, at}), written anew this often while it runs; a
 // note older than PRESENT_MS (an app that hangs), or of a process that's gone, isn't the app
 const PRESENT_EVERY_MS = 15000;
@@ -89,7 +84,6 @@ export class Notifier implements Disposable {
   private readonly settings: Settings; // (this window's)
   private readonly session: string; // (this window's)
   private disposed = false;
-  private unfocusedNote?: NodeJS.Timeout;
   private readonly presentFile: string;
   private present?: NodeJS.Timeout; // (the app's: its note that it's there, kept fresh)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
@@ -110,15 +104,11 @@ export class Notifier implements Disposable {
       this.present.unref?.();
     }
     if (host.focus.focused) this.claim();
+    // (a window that loses the focus notes it at once, the lead staying its own: the app, there now or starting any
+    // moment, takes the lead from it with no gap in which neither notifies)
     this.subscription = host.focus.onDidChange((focused) => {
-      clearTimeout(this.unfocusedNote);
-      this.unfocusedNote = undefined;
       if (focused) this.claim();
-      else if (this.appPresent()) this.noteUnfocused();
-      else {
-        this.unfocusedNote = setTimeout(() => this.noteUnfocused(), UNFOCUSED_NOTE_MS);
-        this.unfocusedNote.unref?.();
-      }
+      else this.noteUnfocused();
     });
   }
 
@@ -131,7 +121,6 @@ export class Notifier implements Disposable {
   // whose process lives on) takes it at its next check, as it would from a window whose process ended
   dispose(): void {
     this.subscription.dispose();
-    clearTimeout(this.unfocusedNote);
     clearInterval(this.present);
     if (this.disposed) return;
     this.disposed = true;
@@ -232,12 +221,12 @@ export class Notifier implements Disposable {
     return this.host.environment.client === "app" && lead.client !== "app" && lead.focused === false;
   }
 
-  // This window lost the focus and still doesn't have it: a lead that's still its own says so (the lead stays its own).
+  // This window lost the focus: a lead that's still its own says so (the lead stays its own).
   // As release() frees a lead: read first (another's is left alone), then taken aside and read there; still this
   // window's, the note is linked in its place, which a lead another window claimed meanwhile (a new file) refuses, so
-  // that claim stays; another's by then, put back unless a newer one came
+  // that claim stays; another's by then, put back unless a newer one came. (A window that asks while it's aside finds
+  // no lead and claims it: one window leads still, though not the one focused last)
   private noteUnfocused(): void {
-    this.unfocusedNote = undefined;
     if (this.disposed || this.host.focus.focused || !this.mine(true)) return;
     const aside = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {

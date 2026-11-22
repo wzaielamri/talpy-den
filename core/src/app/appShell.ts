@@ -10,6 +10,11 @@
 // given again after, and its post is silent while it has no page. focusedTarget() is undefined while focused is true
 // when the window with the focus has no page (one still loading, or none of the app's own): a toast then goes to the
 // dashboard's page, not brought up, and a dialog to the dashboard brought up.
+//
+// The app's session tells VS Code's windows it's there (notify.ts, app-notify.json), and they leave the notifications to
+// it while it is. Connected to the core, that note carries the core's pid and the core's Notifier keeps it fresh: an app
+// that hangs with its connection still open would keep VS Code's windows quiet for as long as it hangs. Task 7: the core
+// pings the app, and stops keeping the note fresh when the app doesn't answer.
 
 import type { Event } from "../events";
 import type { ChooseOptions } from "../host";
