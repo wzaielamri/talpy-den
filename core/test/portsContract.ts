@@ -20,6 +20,7 @@ import { chatRefOf } from "../src/shared/model";
 import type { QueuedTask } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { type FakePage, type FakePorts, FakeTerminal } from "./support/fakePorts";
+import { until } from "./support/modes";
 
 export interface PortsWorld { ports: SessionPorts; fakes: FakePorts; settle(): Promise<void>; serve(session: Session): Session }
 export type MakePortsWorld = (prepare?: (fakes: FakePorts) => void) => PortsWorld;
@@ -371,11 +372,9 @@ export function portsContract(label: string, make: MakePortsWorld): void {
         const tab = fakes.chats.opened[0];
         assert.ok(tab, "the chat's tab opened in the window");
         tab.say({ type: "ready" });
-        await settle();
-        await new Promise((done) => setTimeout(done, 20));
-        await settle();
-        const told = tab.of("chat")[0]?.chat;
-        assert.ok(told, "its state came");
+        // (its state comes once the conversation's first read has answered)
+        assert.ok(await until(() => tab.of("chat").length > 0, 10000), "its state came");
+        const told = tab.of("chat")[0].chat;
         assert.deepEqual(told.queued, { id: "q-after-turn", prompt: "/compact", error: "", refused: "its background service is busy with the chat's tasks", retryAt });
       } finally {
         panes.dispose();

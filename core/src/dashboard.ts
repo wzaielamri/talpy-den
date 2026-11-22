@@ -48,11 +48,13 @@ export function demoStepMs(env: Readonly<NodeJS.ProcessEnv>): number {
 }
 
 // Which copy looks after the chats that keep going, for talpy_den.py --keeper (look_after_kept: one copy at a
-// time, and a usage cap's hold is its setter's): a VS Code window, its process (vscode:<pid>, as before the core)
-// and, with a session id, the window of that process (Talpy Den's core serves every window from one process,
-// each with its own settings and usage cap)
-export function keeperName(pid: number, session: string): string {
-  return session ? `vscode:${pid}:${session}` : `vscode:${pid}`;
+// time, and a usage cap's hold is its setter's, hold_over): a VS Code window, by its session (VS Code's
+// env.sessionId, as hostWatch's watchName), so it's the same window run in-process, connected to Talpy Den's core
+// (one process for every window, each with its own settings and cap), or connected again after the core restarted
+// or after a fall back in-process: a hold it set stays its own, and a cap it changes still releases it. A window
+// with no session id goes by its process (vscode:<pid>, as before the core)
+export function keeperName(session: string, pid: number): string {
+  return session ? `vscode:${session}` : `vscode:${pid}`;
 }
 
 export class Dashboard implements Disposable {
@@ -598,9 +600,9 @@ export class Dashboard implements Disposable {
   private localArgs(): string[] {
     const cap = this.settings.usageCap();
     // (--keeper: this window, so it and the Plasma widget's copy don't both look after them: look_after_kept;
-    // a window is its process and, where one process serves several (Talpy Den's core), its session)
+    // by its session, the same in-process and connected: keeperName)
     return [...(cap > 0 ? ["--usage-cap", String(Math.round(cap))] : []),
-      ...(this.notifier.isLeader() ? ["--keep-going", "--keeper", keeperName(process.pid, this.host.environment.sessionId)] : [])];
+      ...(this.notifier.isLeader() ? ["--keep-going", "--keeper", keeperName(this.host.environment.sessionId, process.pid)] : [])];
   }
 
   // Check this computer now (a check still running isn't doubled; changed:

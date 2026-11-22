@@ -148,12 +148,15 @@ test("this computer's check has the usage cap, and the window that notifies look
   const backend = { status: async (args: string[]) => (calls.push(args), { status: demoState(NOW).status! }) } as unknown as Backend;
   let leader = true;
   const notifier = { handle() {}, isLeader: () => leader } as unknown as Notifier;
+  const stub = await import("./vscode-stub");
+  stub.env.sessionId = "3f9c2b1e-window"; // (VS Code gives every window one: env.sessionId)
   const dash = new Dashboard(host, new VsCodeEditor(host), backend, notifier);
   try {
     await dash.refresh();
     assert.ok(calls[0].includes("--keep-going"));
-    // (which window looks, so Plasma's copy and this one don't both: look_after_kept)
-    assert.deepEqual(calls[0].slice(calls[0].indexOf("--keeper"), calls[0].indexOf("--keeper") + 2), ["--keeper", `vscode:${process.pid}`]);
+    // (which window looks, so Plasma's copy and this one don't both: look_after_kept; by its session, as the core
+    // names it too, never the process, keeperName)
+    assert.deepEqual(calls[0].slice(calls[0].indexOf("--keeper"), calls[0].indexOf("--keeper") + 2), ["--keeper", "vscode:3f9c2b1e-window"]);
     assert.ok(!calls[0].includes("--usage-cap"), "no cap: none asked for");
     overrides.set("usageCap", 90);
     leader = false;
@@ -172,6 +175,7 @@ test("this computer's check has the usage cap, and the window that notifies look
     assert.deepEqual(fetchAfter(calls[3]), ["--usage-refresh", "60"], "(60 at most)");
   } finally {
     overrides.clear();
+    stub.env.sessionId = undefined;
     dash.dispose();
   }
 });

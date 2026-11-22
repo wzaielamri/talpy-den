@@ -77,10 +77,11 @@ test("demo mode's story moves on every 8 s, or as the window's TALPY_DEN_DEMO_ST
 
 // The window that notifies looks after the chats that keep going, named to talpy_den.py as one copy (--keeper,
 // look_after_kept: one copy looks at a time, and a usage cap's hold is the copy's that set it). In the core one
-// process serves every window, each with its own settings and cap: each window is a copy of its own there too
-test("the window that notifies names itself as the copy that looks after kept chats: its process and its session", async () => {
-  assert.equal(keeperName(4242, ""), "vscode:4242", "a window alone in its process, as before the core");
-  assert.equal(keeperName(4242, "w1"), "vscode:4242:w1");
+// process serves every window, each with its own settings and cap: each window is a copy of its own there too, by
+// its session (the same in-process and connected: session.core.test.ts)
+test("the window that notifies names itself as the copy that looks after kept chats: by its session", async () => {
+  assert.equal(keeperName("", 4242), "vscode:4242", "no session id: its process, as before the core");
+  assert.equal(keeperName("w1", 4242), "vscode:w1", "never its process's pid, which a core restart changes");
   const { editor, notifier } = setup();
   const calls: string[][] = [];
   const backend = { status: async (args: string[]) => (calls.push(args), { status: structuredClone(demoState(NOW).status!) }) } as unknown as Backend;
@@ -92,7 +93,7 @@ test("the window that notifies names itself as the copy that looks after kept ch
   try {
     for (const dash of dashes) await dash.refresh();
     const keepers = calls.map((args) => args[args.indexOf("--keeper") + 1]);
-    assert.deepEqual(keepers, [`vscode:${process.pid}:window-one`, `vscode:${process.pid}:window-two`]);
+    assert.deepEqual(keepers, ["vscode:window-one", "vscode:window-two"]);
     assert.ok(calls.every((args) => args.includes("--keep-going")));
   } finally {
     for (const dash of dashes) dash.dispose();

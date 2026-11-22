@@ -171,11 +171,14 @@ async function helpersSettled(): Promise<void> {
   for (let i = 0; i < 20; i++) await turn();
 }
 
-export function sessionWorld(mode: Mode): SessionWorld {
+// window: a world's own window (its fake and fakes) run again in this mode, as the same window connected again
+// after its core restarted, or run in-process after a fall back (the world it came from disposed first); none: a
+// new window
+export function sessionWorld(mode: Mode, window?: { fake: FakeHost; fakes: FakePorts }): SessionWorld {
   testEnvironment();
-  const fake = new FakeHost();
-  fake.environment.sessionId = `window-${++worlds}`;
-  const fakes = fakePorts();
+  const fake = window?.fake ?? new FakeHost();
+  if (!window) fake.environment.sessionId = `window-${++worlds}`;
+  const fakes = window?.fakes ?? fakePorts();
   if (mode === "in-process") return { host: fake, ports: fakes, fake, fakes, serve: (s) => s, settle: helpersSettled, dispose: () => undefined };
   return connectedWorld(fake, fakes);
 }
