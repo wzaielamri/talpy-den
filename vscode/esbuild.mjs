@@ -1,6 +1,7 @@
 // Builds the extension (Node, for VS Code's local extension host) and the
 // webview (browser). --production minifies and leaves out source maps;
-// --tests bundles test/*.test.ts into out/test for `node --test`; --harness
+// --webview builds only the webview's bundles (the app's build takes them:
+// app/esbuild.mjs); --tests bundles test/*.test.ts into out/test for `node --test`; --harness
 // bundles the dev pages' scripts (dev/*.tsx) into dev/out, to look at the
 // webview with demo data in a browser.
 //
@@ -30,6 +31,7 @@ const tests = process.argv.includes("--tests");
 if (tests) rmSync("out/test", { recursive: true, force: true });
 const harness = process.argv.includes("--harness");
 const onlyVendor = process.argv.includes("--vendor");
+const onlyWebview = process.argv.includes("--webview");
 
 // [folder in the repository, folder in vendor/, which of its files]
 const VENDOR = [
@@ -76,7 +78,21 @@ const common = {
   legalComments: "none",
 };
 
-const builds = harness
+// The pages' bundles (browser): the dashboard's (webview), Talpy Chat's tab (chat), the doc tab (doc), and their styles
+const webview = {
+  ...common,
+  entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", doc: "webview/doc.tsx", "webview-style": "webview/styles.css" },
+  outdir: "dist",
+  platform: "browser",
+  format: "iife",
+  target: "chrome114",
+  jsx: "automatic",
+  jsxImportSource: "preact",
+};
+
+const builds = onlyWebview
+  ? [webview]
+  : harness
   ? [{
       ...common,
       entryPoints: readdirSync("dev").filter((f) => f.endsWith(".tsx")).map((f) => `dev/${f}`),
@@ -122,16 +138,7 @@ const builds = harness
         target: "node18",
         external: ["vscode"],
       },
-      {
-        ...common,
-        entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", doc: "webview/doc.tsx", "webview-style": "webview/styles.css" },
-        outdir: "dist",
-        platform: "browser",
-        format: "iife",
-        target: "chrome114",
-        jsx: "automatic",
-        jsxImportSource: "preact",
-      },
+      webview,
     ];
 
 // A watched build whose BUILD is the id of what it's built from now: a rebuild after which the id changed (the core's
