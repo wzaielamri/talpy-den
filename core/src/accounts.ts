@@ -7,10 +7,12 @@
 
 import type { AccountSwitch } from "./accountSwitch";
 import type { Backend } from "./agents/claudeCode/backend";
+import { CLIENT_WORDS, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { Place, TerminalPort } from "./ports";
+import type { ClientKind } from "./protocol/hello";
 import { type Settings, settingsOf } from "./settings";
 import { accountNameProblem, containerOf, hostLabel, machineStatus } from "./shared/model";
 import type { Group } from "./shared/types";
@@ -37,14 +39,15 @@ export interface AccountInfo {
   hidden?: boolean; // left out of what Talpy Den shows (--hide; never the default). Older backends leave it out.
 }
 
-export function accountDetail(a: AccountInfo): string {
+// client: the window's (the app names plain claude alone: VS Code's Claude is the default account's wherever VS Code is)
+export function accountDetail(a: AccountInfo, client: ClientKind = "vscode"): string {
   const parts: string[] = [];
   if (a.default) parts.push("default");
   if (!a.loggedIn) parts.push("not logged in");
   else if (a.method && a.method !== "claude.ai") parts.push(`logged in (${a.method})`);
   else parts.push(...[a.email || a.account || "logged in", a.plan].filter((t): t is string => !!t));
   if (a.main) parts.push("plain claude");
-  if (a.vscode) parts.push("VS Code's Claude");
+  if (a.vscode && client === "vscode") parts.push(CLIENT_WORDS.vscode.claude);
   if (a.chats > 0) parts.push(a.chats === 1 ? "1 chat running" : `${a.chats} chats running`);
   if (a.hidden) parts.push("hidden");
   return parts.join(" · ");
@@ -156,7 +159,7 @@ export class Accounts {
       ...accounts.map((a) => ({
         label: `$(${a.loggedIn ? "account" : "circle-slash"}) ${a.label}`,
         description: a.folder,
-        detail: accountDetail(a),
+        detail: accountDetail(a, this.host.environment.client),
         run: () => this.actionsFor(a, host, accounts),
       })),
     ];
@@ -171,14 +174,17 @@ export class Accounts {
     const items: Item<() => Promise<void>>[] = [];
     if (!a.loggedIn)
       items.push({ label: "$(sign-in) Log In…", detail: "A terminal with Claude's own login: sign in in your browser", run: () => this.login(a.key, host) });
-    else if (this.canDefault && (!a.default || (this.linked && !a.main)))
+    else if (this.canDefault && (!a.default || (this.linked && !a.main))) {
+      const claude = wordsFor(this.host).claude;
+      const app = this.host.environment.client === "app";
       items.push({
         label: "$(star-full) Make Default",
-        detail: this.linked
-          ? "Listed first, its usage in the status bar; VS Code's Claude and plain claude (~/.claude) run on it"
-          : "Listed first, its usage in the status bar; VS Code's Claude runs on it (plain claude stays on ~/.claude, a folder)",
+        detail: "Listed first, its usage in the status bar" + (this.linked
+          ? (app ? "; plain claude (~/.claude) runs on it" : `; ${claude} and plain claude (~/.claude) run on it`)
+          : (app ? " (plain claude stays on ~/.claude, a folder)" : `; ${claude} runs on it (plain claude stays on ~/.claude, a folder)`)),
         run: () => this.makeDefault(a, host),
       });
+    }
     if (a.commandName)
       items.push(
         a.command
@@ -205,7 +211,7 @@ export class Accounts {
         run: () => this.hide(a, true, host),
       });
     items.push({ label: "$(trash) Remove…", detail: a.notRemovable || "Logs out and moves the folder to the Trash", run: () => this.remove(a, host) });
-    const pick = await this.host.pick(items, { title: `${a.label} (${a.folder}${this.where(host)})`, placeHolder: accountDetail(a) });
+    const pick = await this.host.pick(items, { title: `${a.label} (${a.folder}${this.where(host)})`, placeHolder: accountDetail(a, this.host.environment.client) });
     if (pick?.run) await pick.run();
   }
 
@@ -253,7 +259,8 @@ export class Accounts {
         (host
           ? `Log in to ${name} on ${hostLabel(host)} in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back.`
           : `Log in to ${name} in the terminal: sign in in your browser with the other account.`) +
-          ` Afterwards, Claude Accounts → ${name} → Make Default makes it the account VS Code's Claude and plain claude run on.`,
+          ` Afterwards, Claude Accounts → ${name} → Make Default makes it the account ` +
+          (this.host.environment.client === "app" ? "plain claude runs on." : `${wordsFor(this.host).claude} and plain claude run on.`),
       ),
     );
   }
@@ -296,9 +303,9 @@ export class Accounts {
   }
 
   // This computer's default: VS Code's Claude and plain claude (the switch,
-  // which reloads the window). This window's host: Claude Code there (a
-  // machine setting) and the host's ~/.claude. Another host: accounts.py
-  // there does it all, its VS Code server's settings included.
+  // which reloads the window; the app's, accounts.py --default). This window's
+  // host: Claude Code there (a machine setting) and the host's ~/.claude.
+  // Another host: accounts.py there does it all, its VS Code server's settings included.
   private async makeDefault(a: AccountInfo, host?: string): Promise<void> {
     const status = machineStatus(this.dash.state(), host);
     // (a hidden one too: made the default, it shows again)

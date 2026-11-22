@@ -3,9 +3,10 @@
 // name a key. Where Claude's terminal has a key for the same thing, it's that
 // one. plasma / vscode: the key there ("": none; VS Code: the default of its
 // talpyDen.chat.* command, which anyone can change in Keyboard Shortcuts; on a
-// Mac, Cmd for Ctrl); commands: [command, its default keybinding] (package.json
-// has them, a test checks it). No translations: Plasma reads the words through
-// its own i18n, by id (KeysHelp.qml).
+// Mac, Cmd for Ctrl); app: the app's (Talpy Den's own window, the same chat
+// tab), where it has one of its own, else Plasma's; commands: [command, its
+// default keybinding] (package.json has them, a test checks it). No
+// translations: Plasma reads the words through its own i18n, by id (KeysHelp.qml).
 
 export const KEY_GROUPS = ["Sending", "Answering", "Reading", "Moving around", "Help"];
 
@@ -82,10 +83,10 @@ export function keyOf(id) {
     return KEYS.find((k) => k.id === id) || null;
 }
 
-// The key of id in where ("plasma" | "vscode"); a Mac's VS Code: Cmd for Ctrl
+// The key of id in where ("plasma" | "vscode" | "app": the app's, else Plasma's); a Mac's VS Code: Cmd for Ctrl
 export function keyText(id, where, mac = false) {
     const k = keyOf(id);
-    const text = k ? k[where] || "" : "";
+    const text = !k ? "" : where === "app" ? (k.app !== undefined ? k.app : k.plasma) || "" : k[where] || "";
     return mac && where === "vscode" ? text.replace(/Ctrl\+/g, "Cmd+") : text;
 }
 

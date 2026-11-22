@@ -584,6 +584,9 @@ export interface Status {
   // Whether the claude command is on this machine (missing when unsure); hooks: whether a hook
   // given to one chat runs (false where managed settings let only their own run)
   cli?: { installed: boolean; hooks?: boolean };
+  // VS Code on this machine, and the account a new chat in its Claude would be on (its label); an SSH host's says
+  // nothing of it (installed null). Older backends leave it out.
+  vscode?: { installed: boolean | null; on: string | null };
   homeId?: string; // which home folder it is: a container that shares this computer's answers the same
   queue?: QueuedTask[]; // this computer's status only: tasks waiting for a usage limit
   keep?: KeptChat[]; // this computer's status only: the chats that keep going

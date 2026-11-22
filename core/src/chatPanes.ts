@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import type { Backend } from "./agents/claudeCode/backend";
+import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { SessionEnd } from "./session";
 import { Emitter, type Disposable } from "./events";
@@ -1385,7 +1386,7 @@ class Pane implements Disposable {
     const { host: services, backend } = this.owner.ext;
     const tell = (m: Omit<Extract<PaneHostMessage, { type: "dictation" }>, "type">) => this.post({ type: "dictation", ...m });
     if (services.environment.web) {
-      tell({ state: "", message: "Dictating works in VS Code on your computer, not in a browser", ok: false });
+      tell({ state: "", message: `Dictating works in ${wordsFor(services).name} on your computer, not in a browser`, ok: false });
       return;
     }
     if (action === "cancel") {

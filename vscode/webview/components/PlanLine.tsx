@@ -3,6 +3,7 @@ import type { Group, PlanItem } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { deleteHint, hideHint } from "../util/chat";
 import { I, Icon, T } from "../util/icons";
+import { shell } from "../util/shell";
 import { useWoken } from "../util/lazy";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
@@ -110,7 +111,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
               : "Star this plan\nIt stays listed under its account's ★ Starred plans, however old it is."}
             onClick={() => post({ type: "star", ...ref(p.key), on: !p.starred })}
           />
-          {copy ? null : (
+          {copy && shell === "vscode" ? null : (
             <IconButton
               icon={I.edit}
               label="Edit the plan"

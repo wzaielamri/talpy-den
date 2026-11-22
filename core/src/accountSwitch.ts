@@ -6,6 +6,9 @@
 // setting is a machine setting, which VS Code keeps per host (its Remote
 // Settings, written from a window connected to it), so the host's accounts
 // are listed and switched there, and this computer's setting stays as it is.
+// The app has no panel: the Claude it names is plain claude (its folder, as the
+// window's environment has it), and switching makes the account the default
+// as Plasma's Default Account does (accounts.py --default), with no reload.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -14,6 +17,7 @@ import type { Backend } from "./agents/claudeCode/backend";
 import { panelConfigDir, profileKey } from "./agents/claudeCode/claudePanel";
 import { profileDirs } from "./agents/claudeCode/profiles";
 import { configDirFor, withConfigDir } from "./agents/claudeCode/vscodeAccount";
+import { sentence, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
@@ -79,26 +83,43 @@ export class AccountSwitch {
     return panelConfigDir(this.panelVars(), this.host.environment.variables);
   }
 
-  // Which account VS Code's Claude runs on, for the status bar item; and a
-  // window whose panel's account was switched elsewhere offers to reload
+  // The app's window: no Claude Code panel, so no setting of its own to switch nor a window to reload
+  private get app(): boolean {
+    return this.host.environment.client === "app";
+  }
+
+  // The folder of the Claude this window names (wordsFor's claude), and its account's key: VS Code's Claude's
+  // (its panel's); the app's, plain claude's (CLAUDE_CONFIG_DIR in the window's environment, else ~/.claude)
+  private claudeDir(): string {
+    return this.app ? panelConfigDir(undefined, this.host.environment.variables) : this.panelDir();
+  }
+
+  private claudeKey(): string {
+    return this.app ? profileKey(this.claudeDir()) : this.editor.localPanelProfileKey();
+  }
+
+  // Which account VS Code's Claude runs on (the app: plain claude), for the status bar item; and a
+  // VS Code window whose panel's account was switched elsewhere offers to reload
   update(state: ViewState): AccountShown | null {
     if (this.host.environment.remoteName) return this.updateOnHost(state);
     const groups = state.status?.groups ?? [];
     if (state.demo || groups.length < 2) return null;
-    const key = this.editor.localPanelProfileKey();
+    const words = wordsFor(this.host);
+    const key = this.claudeKey();
     const group = groups.find((g) => g.profileKeys.includes(key));
-    const dir = this.panelDir();
+    const dir = this.claudeDir();
     const plain = groups.find((g) => g.plainHere);
     const shown: AccountShown = {
       name: group ? group.name : key,
       group,
       tip:
-        `VS Code's Claude runs on ${group ? group.title : key} (${tildify(dir)})` +
+        `${sentence(words.claude)} runs on ${group ? group.title : key} (${tildify(dir)})` +
         (group?.defaultHere ? ", the default account" : "") +
         (plain && plain !== group ? `; plain claude on ${plain.title}` : "") +
         ".",
       link: "Change the default account…",
     };
+    if (this.app) return shown;
     // Switched elsewhere (another window, or by hand): this window's panel
     // runs on the old account until the window reloads
     const now = realOr(dir);
@@ -107,7 +128,7 @@ export class AccountSwitch {
       void this.host
         .message(
           "info",
-          noLinks(`VS Code's Claude runs on ${group ? group.name : path.basename(now)} now. Reload this window so its Claude Code panel does too.`),
+          noLinks(`${words.claude} runs on ${group ? group.name : path.basename(now)} now. Reload this window so its Claude Code panel does too.`),
           undefined,
           "Reload Window",
         )
@@ -133,8 +154,9 @@ export class AccountSwitch {
 
   async switch(): Promise<void> {
     if (this.host.environment.remoteName) return this.switchOnHost();
-    if (!this.editor.claudeCodeInstalled()) {
-      void this.host.message("info", "The Claude Code extension isn't installed, so there's no VS Code Claude to switch.");
+    const words = wordsFor(this.host);
+    if (!this.app && !this.editor.claudeCodeInstalled()) {
+      void this.host.message("info", noLinks(`The Claude Code extension isn't installed, so there's no ${words.name} Claude to switch.`));
       return;
     }
     const groups = this.dash.state().status?.groups ?? [];
@@ -158,14 +180,15 @@ export class AccountSwitch {
       if (add) await this.accounts.add();
       return;
     }
-    const key = this.editor.localPanelProfileKey();
+    // (VS Code's Claude, its panel's account; the app's Claude is plain claude, named once as plainHere says)
+    const key = this.app ? null : this.editor.localPanelProfileKey();
     const pick = await this.host.pick<PickItem & { group?: Group }>(
       [
         ...groups.map((g) => ({
           label: g.title,
           description: [
             g.defaultHere ? "$(star-full) default" : "",
-            g.profileKeys.includes(key) ? "VS Code's Claude" : "",
+            key !== null && g.profileKeys.includes(key) ? words.claude : "",
             g.plainHere ? "plain claude" : "",
             g.loggedOut ? "not logged in" : "",
           ]
@@ -178,7 +201,9 @@ export class AccountSwitch {
       ],
       {
         title: "Default Claude account",
-        placeHolder: "Listed first, its usage in the status bar; VS Code's Claude and plain claude (~/.claude, where it's a link) run on it",
+        placeHolder: "Listed first, its usage in the status bar; " + (this.app
+          ? "plain claude (~/.claude, where it's a link) runs on it"
+          : `${words.claude} and plain claude (~/.claude, where it's a link) run on it`),
       },
     );
     if (pick && !pick.group) await this.accounts.add();
@@ -192,6 +217,8 @@ export class AccountSwitch {
   // running through ~/.claude (accounts.py refuses: it would go on on the
   // other account).
   async switchTo(group: Group): Promise<void> {
+    if (this.app) return this.makeDefault(group);
+    const words = wordsFor(this.host);
     const onIt = group.profileKeys.includes(this.editor.localPanelProfileKey());
     const link = path.join(os.homedir(), ".claude");
     // ~/.claude a link: plain claude can follow the default (one is only
@@ -216,7 +243,7 @@ export class AccountSwitch {
         .filter((s) => s.entrypoint === "claude-vscode" && s.pid !== null && (s.state === "working" || s.state === "waiting"));
       if (working.length)
         return this.fail(
-          `${working.length === 1 ? `“${working[0].name}” is` : `${working.length} chats are`} working in VS Code's Claude: ` +
+          `${working.length === 1 ? `“${working[0].name}” is` : `${working.length} chats are`} working in ${words.claude}: ` +
             "making another account the default reloads this window, which would stop it. Try again once it's done.",
         );
     }
@@ -226,7 +253,7 @@ export class AccountSwitch {
         modal: true,
         detail:
           "It's listed first and its usage shows in the status bar. " +
-          (onIt ? "" : "VS Code's Claude runs on it: this window reloads (other windows when they reload). ") +
+          (onIt ? "" : `${words.claude} runs on it: this window reloads (other windows when they reload). `) +
           (moveLink
             ? "Plain `claude` in a terminal runs on it too (~/.claude is pointed at it); refused while a chat runs through ~/.claude."
             : linked
@@ -251,8 +278,8 @@ export class AccountSwitch {
       // A plain ~/.claude runs without the variable, but VS Code itself has
       // one: its Claude would stay on that
       return this.fail(
-        `VS Code was started with CLAUDE_CONFIG_DIR=${own}, so its Claude keeps using that. ` +
-          `Start VS Code without it to use ${group.name}.`,
+        `${words.name} was started with CLAUDE_CONFIG_DIR=${own}, so its Claude keeps using that. ` +
+          `Start ${words.name} without it to use ${group.name}.`,
       );
     }
     const next = withConfigDir(this.panelVars(), value);
@@ -273,11 +300,46 @@ export class AccountSwitch {
       await this.host.settings.updateOther("claudeCode", "environmentVariables", next.length ? next : undefined);
     } catch (err) {
       this.switching = false;
-      return this.fail(`Couldn't change VS Code's Claude settings: ${(err as Error).message}`);
+      return this.fail(`Couldn't change ${words.claude} settings: ${(err as Error).message}`);
     }
     this.later(300, () => void this.host.reloadWindow());
     // the reload can be declined (unsaved files): then other switches count again
     this.later(15000, () => (this.switching = false));
+  }
+
+  // The app's switch: group becomes the default account as Plasma's Default Account and Claude Accounts → Make
+  // Default make it (accounts.py --default: plain claude where ~/.claude is a link, and VS Code's Claude where
+  // VS Code is, which the default account is wherever VS Code is), asked first as VS Code asks; accounts.py
+  // refuses what would cut a chat off, and says what moved. Nothing reloads.
+  private async makeDefault(group: Group): Promise<void> {
+    let linked = false;
+    try {
+      linked = fs.lstatSync(path.join(os.homedir(), ".claude")).isSymbolicLink();
+    } catch {
+      // no ~/.claude
+    }
+    if (group.defaultHere && (group.plainHere || !linked)) {
+      void this.host.message("info", noLinks(`${group.name} is the default account already.`));
+      return;
+    }
+    const ok = await this.host.message("warning",
+      `Make ${group.name} the default account?`,
+      {
+        modal: true,
+        detail:
+          "It's listed first and its usage shows in the status bar. " +
+          (linked
+            ? "Plain `claude` in a terminal runs on it too (~/.claude is pointed at it); refused while a chat runs through ~/.claude."
+            : "Plain `claude` stays on ~/.claude, a folder."),
+      },
+      "Make Default",
+    );
+    if (ok !== "Make Default" || !this.backend) return;
+    const r = await this.backend.accounts(["--default", group.chatProfile, ...this.settings.configDirArgs()]);
+    if (!r.ok) return this.fail(String(r.message || `Couldn't make ${group.name} the default`));
+    const message = String(r.message ?? "");
+    if (message) void this.host.message("info", noLinks(message));
+    this.dash.refreshAll();
   }
 
   // Its window's session closed: what it was to do later isn't done (a reload of the window that's gone)

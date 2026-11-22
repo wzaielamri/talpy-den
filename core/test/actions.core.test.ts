@@ -203,3 +203,23 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   assert.equal(qp.disposed, true);
   assert.deepEqual(fake.recorded.messages, []);
 });
+
+// Where the app has words of its own (clientWords.ts), VS Code's stay as they were, word for word: a host's plan or
+// memory opens from a VS Code window connected to it, and a task queued for later starts as soon as VS Code or Talpy
+// Den runs again
+test("VS Code still says a host's plan or memory opens from a window connected to it, and who starts a task later", async () => {
+  const { fake, helpers, errors, actions } = setup();
+  await actions.openPlan({ slug: "p", path: "/home/me/.claude/plans/p.md", profileDir: ".claude" }, "lab", true);
+  await actions.openMemory({ path: "/home/me/.claude/projects/-home-me-app/memory/m.md" }, "lab");
+  await actions.openMemory({ path: "/home/me/.claude/projects/-home-me-app/memory/m.md" }, "lab", true);
+  assert.deepEqual(errors, [
+    "That plan is on lab: change it from a VS Code window connected to lab.",
+    "That memory is on lab: open it from a VS Code window connected to lab.",
+    "That memory is on lab: open it from a VS Code window connected to lab.",
+  ]);
+  assert.deepEqual(helpers, [], "nothing handed on");
+  fake.answer.pick = (items) => items.find((i) => i.label.includes("Later, at a time")) ?? items[0];
+  await actions.newChat("w", undefined, undefined, "Fix the flaky test");
+  assert.equal(fake.recorded.inputs.at(-1)?.prompt,
+    "The time it starts, e.g. 14:30. It starts in the background then (or as soon as VS Code or Talpy Den runs again).");
+});

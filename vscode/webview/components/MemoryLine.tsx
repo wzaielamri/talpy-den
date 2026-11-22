@@ -3,6 +3,8 @@ import type { Group, Memory } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { deleteHint, hideHint } from "../util/chat";
 import { I, Icon, T, memoryIcon } from "../util/icons";
+import { shell } from "../util/shell";
+import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
@@ -15,14 +17,15 @@ import { Tag } from "./Tag";
 // chat on it, its own line under the account): it opens in the Markdown
 // preview, the edit button opens its file; a memory can be deleted or
 // hidden, CLAUDE.md not. An SSH host's opens only in a window connected to
-// that host. In a project (project: its folder) the folder says only the
-// part below the project's, and accountTag the account it's on when the
-// project is on several.
+// that host (the app's: in VS Code connected to it, as Plasma's). In a
+// project (project: its folder) the folder says only the part below the
+// project's, and accountTag the account it's on when the project is on several.
 export function MemoryLine({ memory: m, group, project, accountTag }: { memory: Memory; group: Group; project?: string; accountTag?: string }) {
   const view = useView();
   const [woken, wake] = useWoken(); // (its buttons: made the first time they show)
   const host = group.host;
-  const elsewhere = !!host && host !== view.hosts.find((h) => h.current)?.name;
+  const away = !!host && host !== view.hosts.find((h) => h.current)?.name; // (another machine's)
+  const elsewhere = away && shell === "vscode"; // (its window can't open it)
   const account = m.type === "account";
   const ref = (edit?: boolean) => ({ type: "openMemory" as const, groupId: group.id, memory: m.key, ...(host ? { host } : {}), ...(edit ? { edit } : {}) });
   // (in a project: only the part of its folder below the project's)
@@ -41,7 +44,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
           (m.description ? `${m.description}\n` : "") +
           (m.type ? `\nKind: ${m.type}` : "") +
           (m.folder ? `\nFolder: ${host ? `${hostLabel(host)}:` : ""}${m.folder}${m.folderGone ? " (not there any more)" : ""}` : "") +
-          (elsewhere ? `\n\nOpen it from a VS Code window connected to ${hostLabel(host)}.` : "\n\nClick to read it.")
+          (away ? `\n\n${fill(words(shell).memoryOnHost, hostLabel(host))}` : "\n\nClick to read it.")
         }
         onClick={() => !elsewhere && post(ref())}
       >

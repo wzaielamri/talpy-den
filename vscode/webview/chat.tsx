@@ -27,6 +27,8 @@ import { beatShown, cancelBeat, withNextBeat } from "./pets/beat";
 import { I, Icon, T } from "./util/icons";
 import { Markdown } from "./util/markdown";
 import { ribbonCss } from "./util/ribbons";
+import { shell } from "./util/shell";
+import { words } from "./util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import { DARK, LIGHT, runs as ansiRuns } from "../vendor/ansi.mjs";
 import { escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
@@ -43,9 +45,9 @@ const api = acquireVsCodeApi();
 const post = (m: PaneMessage) => api.postMessage(m);
 const copyCode = (code: string) => post({ type: "copy", text: clipboardCode(code) });
 const config = window.CLAUDE_CHAT;
-// (VS Code's keys on a Mac: Cmd for Ctrl)
+// (the keys of the shell showing the page: VS Code's, on a Mac Cmd for Ctrl; the app's)
 const MAC = /Mac/.test(navigator.platform);
-const keyed = (title: string, id: string) => withKey(title, id, "vscode", MAC);
+const keyed = (title: string, id: string) => withKey(title, id, shell, MAC);
 
 // Chat (your messages and Claude's replies), Steps (its tool calls too) and
 // Review; its screen is in its window (Open its window)
@@ -184,8 +186,8 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { l
   );
 }
 
-// The keys of Talpy Chat (? in an empty box, or Talpy Chat: Keys): keys.mjs's table, VS Code's
-// default keys (a Mac's with Cmd); drawn only while it's open. Esc or a click outside closes it
+// The keys of Talpy Chat (? in an empty box, or Talpy Chat: Keys): keys.mjs's table, the shell's keys (VS Code's
+// defaults, a Mac's with Cmd; the app's); drawn only while it's open. Esc or a click outside closes it
 function KeysHelp({ onClose }: { onClose: () => void }) {
   return (
     <div class="pane-keys-at" onClick={onClose}>
@@ -198,16 +200,16 @@ function KeysHelp({ onClose }: { onClose: () => void }) {
           {KEY_GROUPS.map((g) => (
             <Fragment key={g}>
               <div class="pane-keys-group">{g}</div>
-              {KEYS.filter((k) => k.group === g && k.vscode).map((k) => (
+              {KEYS.filter((k) => k.group === g && keyText(k.id, shell)).map((k) => (
                 <Fragment key={k.id}>
-                  <dt><kbd>{keyText(k.id, "vscode", MAC)}</kbd></dt>
+                  <dt><kbd>{keyText(k.id, shell, MAC)}</kbd></dt>
                   <dd>{k.what}</dd>
                 </Fragment>
               ))}
             </Fragment>
           ))}
         </dl>
-        <div class="muted small">Each is a command, “Talpy Chat: …”: pick other keys for them in Keyboard Shortcuts.</div>
+        {words(shell).keysNote ? <div class="muted small">{words(shell).keysNote}</div> : null}
       </div>
     </div>
   );
@@ -226,7 +228,7 @@ function foldFor(it: PaneItem, text: string, how: "markdown" | "plain" | "ansi",
 function FoldMore({ id, fold, whole, onToggle }: { id: string; fold: Fold; whole: boolean; onToggle: (e: MouseEvent) => void }) {
   return (
     <button type="button" class="pane-fold-more" data-fold={id} aria-expanded={whole} onClick={onToggle}
-      title={`${whole ? "Fold it again" : "Show all of it"} (${keyText("fold", "vscode", MAC)}: unfold or fold every long one)`}>
+      title={`${whole ? "Fold it again" : "Show all of it"} (${keyText("fold", shell, MAC)}: unfold or fold every long one)`}>
       <Icon name={I.folded} class={whole ? "open" : ""} />
       {whole ? "Show less" : `Show more · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
     </button>
@@ -1078,7 +1080,7 @@ function ChatApp() {
     const files = Array.from(dt.files ?? []);
     const picture = files.find((f) => PICTURE_TYPES.includes(f.type));
     if (!picture) {
-      if (files.length) setInfo({ ok: false, message: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere" });
+      if (files.length) setInfo({ ok: false, message: words(shell).dropFiles });
       return;
     }
     const at = reply.current?.selectionStart ?? text.length;
@@ -2584,7 +2586,7 @@ function ChatApp() {
         <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={() => setBig(null)}>
           <img src={big.src} alt="" />
           <div class="pane-big-tools" onClick={(e) => e.stopPropagation()}>
-            <button type="button" class="btn secondary small" title="In VS Code's image viewer" onClick={() => post({ type: "openPicture", path: big.path })}>
+            <button type="button" class="btn secondary small" title={words(shell).openPicture} onClick={() => post({ type: "openPicture", path: big.path })}>
               <Icon name={I.openRun} />Open
             </button>
             <button type="button" class="btn secondary small" title="Close (Esc)" aria-label="Close" onClick={() => setBig(null)}>
@@ -2703,7 +2705,7 @@ function ChatApp() {
         {/* (the chat's bookmarks: on every tab alike, so the row is the same on each) */}
         {marks.list.length || marksOn ? (
           <button type="button" class="pane-tabs-marks" aria-pressed={marksOn} aria-label="Bookmarks"
-            title={`${keyed("Bookmarks in this chat", "bookmarks")}\n${keyText("bookmarkSteps", "vscode", MAC)}: the one before / after what you read`}
+            title={`${keyed("Bookmarks in this chat", "bookmarks")}\n${keyText("bookmarkSteps", shell, MAC)}: the one before / after what you read`}
             onClick={() => onKey("bookmarks")}>
             <Icon name={I.bookmarked} />
             {marks.list.length}
@@ -3103,7 +3105,7 @@ function ChatApp() {
               type="button"
               class="btn"
               title={elsewhere ? undefined : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
-                : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", "vscode", MAC)}: without the 5 s wait while Claude works)` : "Enter"}
+                : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while Claude works)` : "Enter"}
               disabled={!text.trim() || sending || elsewhere === "off" || (terminal && !!chat?.busy && !elsewhere)
                         || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
               onClick={() => send(terminal && !elsewhere ? "background" : "auto", false)}

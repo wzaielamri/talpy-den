@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { stateOf, staysOpen, timeText, type Bookmark, type BookmarkState } from "../../../core/src/shared/pane";
 import { keyText } from "../../vendor/keys.mjs";
 import { I, Icon, T } from "../util/icons";
+import { shell } from "../util/shell";
 import { IconButton } from "./IconButton";
 
 // (beside the chat: its column is 860 px wide at most, centred; a gap, then the card's 260 px)
@@ -75,7 +76,7 @@ export function BookmarkList({ marks, loaded, more, capped, settled, going, curr
   }, []);
   const states = marks.map((m) => stateOf(m, loaded, more, capped, settled));
   const entries = useMemo(() => {
-    const steps = keyText("bookmarkSteps", "vscode", mac);
+    const steps = keyText("bookmarkSteps", shell, mac);
     return (all ? marks : marks.slice(0, FIRST)).map((m, i) => {
       const state = states[i];
       const reading = state === "earlier" && going === m.key;
@@ -111,13 +112,13 @@ Go to it (${steps}: the one before / after)`
         <strong>Bookmarks</strong>
         <span class="pane-bookmarks-count">{marks.length}</span>
         <span class="grow" />
-        <IconButton icon={I.close} label="Close" title={`Close (${keyText("bookmarks", "vscode", mac)}, Esc)`} onClick={onClose} />
+        <IconButton icon={I.close} label="Close" title={`Close (${keyText("bookmarks", shell, mac)}, Esc)`} onClick={onClose} />
       </div>
       {marks.length ? (
         <div class="pane-bookmarks-list">{entries}</div>
       ) : (
         <div class="pane-bookmarks-empty">
-          No bookmarks in this chat yet. Hover a message and click its bookmark, or press {keyText("bookmark", "vscode", mac)}.
+          No bookmarks in this chat yet. Hover a message and click its bookmark, or press {keyText("bookmark", shell, mac)}.
         </div>
       )}
     </div>

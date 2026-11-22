@@ -5,6 +5,8 @@ import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
 import { setFocus, setTab, TAB_ORDER, type Tab, uiState } from "../util/ui";
 import { I, Icon, type IconName } from "../util/icons";
+import { shell } from "../util/shell";
+import { words } from "../util/words";
 import { IconButton } from "./IconButton";
 import { TalpyIcon } from "./TalpyIcon";
 
@@ -91,7 +93,7 @@ export function Header(props: {
             {hosts.length ? <span class="count">{hosts.length}</span> : null}
           </IconButton>
           <IconButton icon={I.refresh} label="Refresh" onClick={() => post({ type: "refresh" })} />
-          <IconButton icon={I.settings} label="Settings" title={"Settings\nTalpy Den's settings, in VS Code's Settings editor."} onClick={() => post({ type: "openSettings" })} />
+          <IconButton icon={I.settings} label="Settings" title={words(shell).settingsTitle} onClick={() => post({ type: "openSettings" })} />
         </div>
       ) : null}
     </header>

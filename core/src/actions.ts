@@ -14,6 +14,7 @@ import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
 import type { Answer, Backend, FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
 import { allShown, foundLines, showAll } from "./agents/claudeCode/found";
+import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickButton, PickItem, WindowFolder } from "./host";
 import { chatRef, noLinks } from "./notify";
@@ -150,6 +151,18 @@ export class Actions {
 
   panes?: ChatPanesPort; // Talpy Chat's tabs (set once they're there)
 
+  // The app's window: no terminal or Claude Code panel of its own, and no window connected to an SSH host; what
+  // VS Code shows there it hands to the desktop's apps and to VS Code, as Plasma does
+  private get app(): boolean {
+    return this.host.environment.client === "app";
+  }
+
+  // A file of an SSH host, to change, in VS Code connected to the host (the app's way, as Plasma's: jump.py
+  // --remote-edit), its failure said as failure's
+  private async remoteEdit(host: string, file: string, failure: string): Promise<void> {
+    this.report(await this.backend.action("jump.py", ["--remote-edit", host, file]), failure);
+  }
+
   private place(host?: string): Place {
     if (!host) return { kind: "local" };
     return host === this.dash.currentHost ? { kind: "windowHost" } : { kind: "ssh", host };
@@ -245,7 +258,7 @@ export class Actions {
       }
       if (clients.length) {
         if (await canRaiseWindows(this.host.environment.variables)) return this.openSystem(chat); // jump.py brings up the terminal it's in
-        return this.fail(`${chat.name} is open in a terminal outside this VS Code window.${noRaiserHint(this.host.environment.variables)}`);
+        return this.fail(`${chat.name} is open in a terminal outside ${wordsFor(this.host).window}.${noRaiserHint(this.host.environment.variables)}`);
       }
     }
     // A command opens it: a background job attaches, a finished chat resumes
@@ -267,7 +280,8 @@ export class Actions {
     }
     // It runs in a terminal outside VS Code (or in another VS Code window)
     if (await canRaiseWindows(this.host.environment.variables)) return this.openSystem(chat);
-    const where = host && chat.vscodeTerminal ? `a terminal of a VS Code window connected to ${hostLabel(host)}` : `a terminal outside this VS Code window${host ? ` ${hostWhere(host)}` : ""}`;
+    const where = host && chat.vscodeTerminal ? `a terminal of a VS Code window connected to ${hostLabel(host)}`
+      : `a terminal outside ${wordsFor(this.host).window}${host ? ` ${hostWhere(host)}` : ""}`;
     this.fail(`${chat.name} runs in ${where}.${noRaiserHint(this.host.environment.variables)}`);
   }
 
@@ -311,13 +325,14 @@ export class Actions {
   // chats). This window does it when it has the chat's folder open, on the
   // chat's machine and account; else VS Code opens that folder (the window
   // that has it, or a new one; a host's through Remote-SSH) and the chat
-  // there (jump.py, which also refuses an account Claude Code isn't on).
+  // there (jump.py, which also refuses an account Claude Code isn't on). The
+  // app has no panel: always VS Code's, as Plasma's openChatsIn "vscode".
   async openInClaudeCode(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
     const id = chat.chatId || chat.sessionId;
     const host = chat.host;
     const here = host ? true : chat.profileDir === this.editor.localPanelProfileKey();
-    if (here && chat.cwd && this.windowHasChat(chat.cwd, id, host)) {
+    if (!this.app && here && chat.cwd && this.windowHasChat(chat.cwd, id, host)) {
       await this.host.openExternal(CHAT_LINK + encodeURIComponent(id));
       return;
     }
@@ -684,11 +699,13 @@ export class Actions {
   // A plan in Talpy Den's tab for Markdown (doc.ts): the file itself (its Open
   // as text edits it), also one of the host this window is connected to; with edit,
   // that file in an editor tab, to change it. Another SSH host's comes over
-  // ssh as a copy (remote.py --plan), to read.
+  // ssh as a copy (remote.py --plan), to read; to change it, it's in VS Code
+  // connected to the host (the app's, jump.py --remote-edit) or from a window of it.
   async openPlan(plan: { slug: string; path: string; profileDir: string }, host?: string, edit = false): Promise<void> {
     if (this.demoOnly()) return;
     if (host && host !== this.dash.currentHost) {
-      if (edit) return this.fail(`That plan is ${hostWhere(host)}: change it from a VS Code window connected to ${hostLabel(host)}.`);
+      if (edit && this.app) return this.remoteEdit(host, plan.path, "Couldn't open the plan");
+      if (edit) return this.fail(`That plan is ${hostWhere(host)}: change it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.`);
       const answer = await this.backend.action("remote.py", ["--plan", host, plan.slug, plan.profileDir, "--no-open"]);
       if (!this.report(answer, "Couldn't open the plan")) return;
       if (!isAgentRunFile(answer.file, agentRunsRoot(cacheDir(this.host.environment.variables)))) return this.fail("Couldn't open the plan: the helper saved it somewhere unexpected");
@@ -756,11 +773,14 @@ export class Actions {
 
   // One of Claude's memories in Talpy Den's tab for Markdown, or (edit) its file in
   // an editor tab, to change it; also one of the host this window is
-  // connected to (another host's isn't offered)
+  // connected to (another host's isn't offered: the app hands it to VS Code
+  // connected to the host, to read and change, as Plasma's jump.py --remote-edit)
   async openMemory(memory: { path: string }, host?: string, edit = false): Promise<void> {
     if (this.demoOnly()) return;
-    if (host && host !== this.dash.currentHost) return this.fail(`That memory is ${hostWhere(host)}: open it from a VS Code window connected to ${hostLabel(host)}.`);
+    const away = !!host && host !== this.dash.currentHost;
+    if (away && !this.app) return this.fail(`That memory is ${hostWhere(host)}: open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.`);
     if (!/(\/projects\/[^/]+\/memory\/[^/]+\.md|\/CLAUDE\.md)$/.test(memory.path)) return this.fail("That isn't one of Claude's memories.");
+    if (away) return this.remoteEdit(host, memory.path, "Couldn't open the memory");
     const where = { onWindowHost: !!host };
     if (!edit) {
       const error = await this.editor.showDoc(memory.path, where);
@@ -900,10 +920,11 @@ export class Actions {
         }
         if (line.kind === "memories") {
           const m = answer.memories[line.index];
-          // (another machine's opens only from a VS Code window connected to it, as the view says: picking it does nothing)
-          const elsewhere = !!host && host !== this.dash.currentHost;
+          // (another machine's opens only from a VS Code window connected to it, as the view says: picking it does
+          // nothing; the app's opens in VS Code connected to it, openMemory)
+          const elsewhere = !!host && host !== this.dash.currentHost && !this.app;
           return { label: `$(note) ${m.description || m.name}`, description: `${m.account} · ${m.folderShort || "every folder"}`,
-                   detail: elsewhere ? `Open it from a VS Code window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host };
+                   detail: elsewhere ? `Open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host };
         }
         const c = answer.results[line.index];
         return {
@@ -959,7 +980,7 @@ export class Actions {
           render(it.fold);
           return;
         }
-        if (it?.memory && it.host && it.host !== this.dash.currentHost) return;
+        if (it?.memory && it.host && it.host !== this.dash.currentHost && !this.app) return;
         resolve(it);
         qp.hide();
       });
@@ -1205,7 +1226,10 @@ export class Actions {
         return this.panes.openNew(group, where, task ?? "", plan);
       }
     }
-    if (pick.start === "panel") return this.panelChat(group, hasTask ? await this.taskText(task ?? "", plan, host) : undefined);
+    if (pick.start === "panel") {
+      if (this.app) return this.newChatInVscode(group, folders, label, task, plan);
+      return this.panelChat(group, hasTask ? await this.taskText(task ?? "", plan, host) : undefined);
+    }
     if (pick.start === "schedule") {
       // when (a day, then a time), then where (a folder Claude trusts)
       const day = await this.host.pick(
@@ -1217,7 +1241,7 @@ export class Actions {
       next.setHours(next.getHours() + 1, 0, 0, 0);
       const clock = await this.host.input({
         title: `Start it later: ${day.label}, at…`,
-        prompt: "The time it starts, e.g. 14:30. It starts in the background then (or as soon as VS Code or Talpy Den runs again).",
+        prompt: `The time it starts, e.g. 14:30. It starts in the background then (or as soon as ${wordsFor(this.host).starters} runs again).`,
         value: day.day === 0 && next.getDate() === new Date().getDate() ? `${String(next.getHours()).padStart(2, "0")}:00` : "09:00",
         validateInput: (v) => (laterAt(day.day, v, new Date()) ? null : "A time still to come, e.g. 14:30"),
       });
@@ -1528,9 +1552,22 @@ export class Actions {
 
   // The Claude Code extension's chat, offered for an account on this window's
   // machine: it starts in the window's folder, on the account its own
-  // settings give it, which the menu names when it isn't the one picked.
+  // settings give it, which the menu names when it isn't the one picked. The
+  // app's is VS Code's (newChatInVscode), offered as Plasma offers it: VS Code
+  // is on this computer and its Claude on the account (an SSH host's also on
+  // another one, which VS Code's Claude there switches to), in a folder you pick.
   private async panelChoice(group: Group): Promise<(PickItem & { panel?: true })[]> {
     const host = group.host;
+    if (this.app) {
+      const info = this.dash.claudeCodeInfo();
+      const switches = !!host && !group.vscodeHere && group.configDir !== undefined;
+      if (!info.available || !(claudeCodeHere(group, info) || switches)) return [];
+      const there = !host ? "" : group.vscodeHere ? ` · the account Claude Code has ${hostWhere(host)}` : ` · switches Claude Code ${hostWhere(host)} to ${group.title}`;
+      return [
+        { label: "In VS Code", separator: true },
+        { label: "$(comment-discussion) Claude Code chat tab", description: `in VS Code, in a folder you pick${there}`, panel: true },
+      ];
+    }
     const sameMachine = host ? host === this.dash.currentHost : !this.host.environment.remoteName;
     if (!sameMachine || !(await this.editor.claudePanelAvailable())) return [];
     const folder = this.host.workspaceFolders()[0]?.name;
@@ -1551,6 +1588,35 @@ export class Actions {
       { label: "In VS Code", separator: true },
       { label: "$(comment-discussion) Claude Code chat tab", description: note, panel: true },
     ];
+  }
+
+  // The app's Claude Code chat tab: VS Code's, in a folder picked here (one of the account's, or the dialog's on this
+  // computer: the app has none open), as Plasma starts a new chat in VS Code (jump.py --new-chat --vscode; an SSH
+  // host's --remote-new-vscode, its Claude first switched to the account when it's on another), the task typed in
+  // there for you to send
+  private async newChatInVscode(group: Group, folders: Project[], label: (f: Project) => string, task?: string, plan?: PlanItem): Promise<void> {
+    const host = group.host;
+    type Where = PickItem & { folder?: Project; choose?: boolean };
+    const where = await this.host.pick<Where>(
+      [...folders.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose folder…", choose: true }])],
+      { title: `A Claude Code chat tab in VS Code, on ${host ? `${group.title} ${hostWhere(host)}` : group.title}, in…`, placeHolder: "The folder VS Code opens it in" },
+    );
+    if (!where) return;
+    let folder = where.folder?.path ?? "";
+    if (where.choose) {
+      const picked = await this.host.choose({ kind: "folder", defaultPath: os.homedir(), openLabel: "Start Chat Here" });
+      if (!picked?.length) return;
+      folder = picked[0];
+    }
+    if (task && task === this.unsentTask) this.unsentTask = ""; // (every question answered: it goes)
+    const taskArgs = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [])];
+    const answer = host
+      ? await this.backend.action("jump.py", ["--remote-new-vscode", host, ...(folder ? ["--cwd", folder] : []),
+                                              ...(group.vscodeHere ? [] : ["--account", group.configDir || "-"]), ...taskArgs], 120000)
+      : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, "--cwd", folder || os.homedir(), "--vscode", ...taskArgs,
+                                              ...this.settings.configDirArgs()], 120000);
+    this.report(answer, "Couldn't open a new chat in VS Code");
+    this.refresh(host);
   }
 
   // prompt: typed into the new chat, for you to send

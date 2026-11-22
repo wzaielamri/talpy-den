@@ -54,7 +54,12 @@ export class Settings {
   }
   // The app's own: whether it starts when the user logs in
   startAtLogin(): boolean { return this.values.get<boolean>("startAtLogin", true) !== false; }
-  openIn(): "system" | "vscode" { return this.values.get<string>("openIn", "vscode") === "system" ? "system" : "vscode"; }
+  // Where chats open: VS Code's terminal, or the desktop's (the widget's way: jump.py, remote.py). The app has no
+  // terminal of its own, so its chats open in the desktop's whatever the setting says (a file the app may share)
+  openIn(): "system" | "vscode" {
+    if (this.host.environment.client === "app") return "system";
+    return this.values.get<string>("openIn", "vscode") === "system" ? "system" : "vscode";
+  }
   reopenIn(): ReopenIn {
     const v = this.values.get<string>("reopenIn", "terminal");
     return v === "claudeCode" || v === "talpyChat" ? v : "terminal";

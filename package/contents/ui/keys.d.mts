@@ -1,11 +1,12 @@
 // Types for keys.mjs, for the VS Code extension (TypeScript)
 
-export type KeyWhere = "plasma" | "vscode";
+export type KeyWhere = "plasma" | "vscode" | "app";
 export interface PaneKey {
     id: string;
     group: string;
     plasma: string;
     vscode: string;
+    app?: string; // the app's own key, where it has one ("": none); else Plasma's
     what: string;
     commands?: [string, string][]; // [command, its default keybinding]
 }

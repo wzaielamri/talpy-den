@@ -10,6 +10,7 @@ import { Elided } from "./Elided";
 import { IconButton } from "./IconButton";
 import { Tag, TestsTag } from "./Tag";
 import { I, Icon, T } from "../util/icons";
+import { shell } from "../util/shell";
 
 // Where an account's chats that no Claude has open reopen: in Talpy Chat, in
 // a terminal, or in a Claude Code panel (the switch above Recent chats, kept
@@ -42,7 +43,7 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
   const inTalpy = where === "talpyChat";
   const talpyHint = talpyChatHint(place, group.host, true);
   const terminalHint = terminalReopenHint(group.host, cliHere);
-  const codeHint = claudeCodeReopenHint(group, view.claudeCode, view.status?.groups ?? []);
+  const codeHint = claudeCodeReopenHint(group, view.claudeCode, view.status?.groups ?? [], shell);
   const canOpen = inCode || cliHere;
   const reopen = !canOpen ? `${terminalHint}\n${codeHint}` : inCode ? codeHint : inTalpy ? talpyHint : terminalHint;
   return { talpyHere: talpyChatHere(place, group.host, true), cliHere, codeHere, inTalpy, inCode, canOpen,

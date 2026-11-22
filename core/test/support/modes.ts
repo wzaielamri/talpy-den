@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { after } from "node:test";
 import type { Disposable } from "../../src/events";
 import type { HostServices } from "../../src/host";
+import type { ClientKind } from "../../src/protocol/hello";
 import type { Connection } from "../../src/protocol/connection";
 import { RemoteHost, SharedState } from "../../src/remote/remoteHost";
 import { remotePorts } from "../../src/remote/remotePorts";
@@ -175,10 +176,10 @@ async function helpersSettled(): Promise<void> {
 
 // window: a world's own window (its fake and fakes) run again in this mode, as the same window connected again
 // after its core restarted, or run in-process after a fall back (the world it came from disposed first); none: a
-// new window
-export function sessionWorld(mode: Mode, window?: { fake: FakeHost; fakes: FakePorts }): SessionWorld {
+// new window, of client's kind (VS Code's unless said)
+export function sessionWorld(mode: Mode, window?: { fake: FakeHost; fakes: FakePorts }, client: ClientKind = "vscode"): SessionWorld {
   testEnvironment();
-  const fake = window?.fake ?? new FakeHost();
+  const fake = window?.fake ?? new FakeHost({ client });
   if (!window) fake.environment.sessionId = `window-${++worlds}`;
   const fakes = window?.fakes ?? fakePorts();
   if (mode === "in-process") return { host: fake, ports: fakes, fake, fakes, serve: (s) => s, settle: helpersSettled, dispose: () => undefined };

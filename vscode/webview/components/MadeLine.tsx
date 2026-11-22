@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { I, Icon } from "../util/icons";
 import { Markdown } from "../util/markdown";
+import { shell } from "../util/shell";
+import { words } from "../util/words";
 
 type Shown = Extract<PaneHostMessage, { type: "made" }>;
 
@@ -57,7 +59,7 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
   }, [wanted, m.path, m.step]);
   const openIt = () => post({ type: "openMade", path: m.path });
   const canOpen = local && !m.gone;
-  const opens = m.type === "picture" ? "In VS Code's image viewer" : m.type === "plan" ? "In VS Code's editor" : "In the app for it";
+  const opens = m.type === "picture" ? words(shell).openPicture : m.type === "plan" ? words(shell).openPlan : "In the app for it";
   return (
     <div data-key={item.key} class={`pane-item pane-made ${gap}`}>
       <span class="pane-gutter" aria-hidden="true" />

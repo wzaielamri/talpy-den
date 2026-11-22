@@ -4,6 +4,7 @@
 // download, delete or use: one choice for the extension and the Plasma widget.
 
 import type { Backend } from "./agents/claudeCode/backend";
+import { wordsFor } from "./clientWords";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 
@@ -12,7 +13,7 @@ type Item = PickItem & { run?: string[]; busy?: string; model?: Model; ask?: str
 
 export async function dictationModels(host: HostServices, backend: Backend): Promise<void> {
   if (host.environment.web) {
-    void host.message("info", "Dictating works in VS Code on your computer, not in a browser");
+    void host.message("info", noLinks(`Dictating works in ${wordsFor(host).name} on your computer, not in a browser`));
     return;
   }
   const st = await backend.dictate(["--status"]);

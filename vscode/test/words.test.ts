@@ -1,0 +1,136 @@
+// The words of a client that isn't VS Code. The shared pages name VS Code only as a program the app hands to (a
+// chat to VS Code's Claude Code panel, a comparison to its changes view…); where VS Code names itself as where you
+// are, the page takes words(shell) (vscode/webview/util/words.ts) and the core wordsFor(host) (core/src/clientWords.ts).
+// (That Talpy Chat's page never loads env.ts, which webview/util/shell.ts is there for, dialogs.test.ts checks.)
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import * as path from "node:path";
+import { test } from "node:test";
+import { keyText, withKey } from "../vendor/keys.mjs";
+import { fill, words, type WordKey } from "../webview/util/words";
+
+const repo = path.resolve(__dirname, "..", "..", "..");
+
+// Each "VS Code" a text of these files may say: a program the app hands to, or one it tells of (by its words in
+// that file; a text is let through when it holds one of them, or is one with "=" before it)
+const ALLOWED: Record<string, string[]> = {
+  "core/src/actions.ts": [
+    "a terminal of a VS Code window connected to", // (a host's chat in VS Code's terminal there: the program it runs in)
+    "Open in VS Code", // (a host's chat in VS Code's Claude Code panel, handed to VS Code connected to it)
+    "In VS Code", // (New Chat…'s Claude Code chat tab: VS Code's panel)
+    "in VS Code, in a folder you pick", // (the app's: VS Code's panel, through jump.py)
+    "A Claude Code chat tab in VS Code", // (the same, its folder)
+    "The folder VS Code opens it in",
+    "Couldn't open a new chat in VS Code",
+  ],
+  "core/src/chatPanes.ts": ["its chat's VS Code link"], // (a chat in VS Code's Claude Code panel: its link)
+  "core/src/shared/model.ts": [
+    "they open in a terminal or in VS Code", // (where else such a host's chats open: VS Code's panel)
+    "in a VS Code window connected to", // (the reopen hint: VS Code's panel, a window of it connected to the host)
+    "in the VS Code window that has the chat's folder",
+    "VS Code isn't installed on this computer", // (the app's: VS Code's panel isn't there)
+    "VS Code's changes view", // (a chat's changes, handed to VS Code)
+  ],
+  "core/src/shared/pane.ts": [
+    "=VS Code", // (terminalApp === "VS Code": the terminal a chat runs in, by its name)
+    "VS Code terminal", // (the tag of a chat in VS Code's terminal)
+    "It runs in a Claude Code panel in VS Code",
+    "It runs in a terminal of VS Code",
+  ],
+  "vscode/webview/chat.tsx": ["In VS Code's diff editor"], // (a file's change, handed to VS Code: jump.py --open-comparison in the app)
+  "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
+  "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)
+  "vscode/webview/components/PeekPanel.tsx": ["VS Code's changes view"],
+  "vscode/webview/util/chat.ts": [
+    "Reopen this chat in a Claude Code panel (VS Code connected to",
+    "Show this conversation in VS Code (connected to",
+    "Open this conversation in VS Code",
+  ],
+};
+
+// The files scanned, by their path in the repository: the pages (vscode/webview), and the core's own files and its
+// shared ones (the words the pages show), the two files of words aside
+const WORD_FILES = new Set(["vscode/webview/util/words.ts", "core/src/clientWords.ts"]);
+function scanned(): string[] {
+  const files: string[] = [];
+  const walk = (dir: string, deep: boolean, ext: RegExp) => {
+    for (const name of readdirSync(path.join(repo, dir))) {
+      const rel = `${dir}/${name}`;
+      if (statSync(path.join(repo, rel)).isDirectory()) {
+        if (deep) walk(rel, deep, ext);
+      } else if (ext.test(name) && !WORD_FILES.has(rel)) files.push(rel);
+    }
+  };
+  walk("vscode/webview", true, /\.tsx?$/);
+  walk("core/src", false, /\.ts$/);
+  walk("core/src/shared", false, /\.ts$/);
+  return files;
+}
+
+// Each text of a file that says VS Code: its strings, its template literals' parts and its JSX text (not its
+// comments), by TypeScript's own parser
+function vsCodeTexts(file: string): string[] {
+  const ts = createRequire(__filename)("typescript") as typeof import("typescript"); // (not bundled into this test)
+  const source = ts.createSourceFile(file, readFileSync(path.join(repo, file), "utf8"), ts.ScriptTarget.Latest, true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const texts: string[] = [];
+  const visit = (node: import("typescript").Node) => {
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
+      || ts.isTemplateTail(node) || ts.isJsxText(node)) && /VS\s+Code/.test(node.text))
+      texts.push(node.text.replace(/\s+/g, " ").trim());
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return texts;
+}
+
+test("every \"VS Code\" in the UI and in core's shared text is a program's name or one of words()", () => {
+  const files = scanned();
+  assert.ok(files.includes("vscode/webview/components/Header.tsx") && files.includes("core/src/accountSwitch.ts")
+    && files.includes("core/src/shared/model.ts") && !files.includes("core/src/clientWords.ts"), "(the scan finds them)");
+  const used = new Set<string>();
+  const named: string[] = [];
+  for (const file of files)
+    for (const text of vsCodeTexts(file)) {
+      const allowed = (ALLOWED[file] ?? []).filter((phrase) => (phrase.startsWith("=") ? text === phrase.slice(1) : text.includes(phrase)));
+      if (!allowed.length) named.push(`${file}: ${text}`);
+      for (const phrase of allowed) used.add(`${file}: ${phrase}`);
+    }
+  assert.deepEqual(named, [], "a word of words() or wordsFor(), or a program's name listed in ALLOWED");
+  const stale = Object.entries(ALLOWED).flatMap(([file, phrases]) => phrases.map((p) => `${file}: ${p}`)).filter((p) => !used.has(p));
+  assert.deepEqual(stale, [], "each one listed is still said");
+});
+
+test("the UI's VS Code words are today's", () => {
+  assert.deepEqual(words("vscode"), {
+    settingsTitle: "Settings\nTalpy Den's settings, in VS Code's Settings editor.",
+    thisWindow: "this VS Code window",
+    defaultTip: "The default account: listed first, its usage is in the status bar, and VS Code's Claude and plain claude run on it.",
+    defaultChangeHost: " Change it with Claude Accounts → Make Default, or with the link in the hover of Talpy Den's item in the status bar (in a VS Code window connected to {host}).",
+    memoryOnHost: "Open it from a VS Code window connected to {host}.",
+    openPicture: "In VS Code's image viewer",
+    openPlan: "In VS Code's editor",
+    dropFiles: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere",
+    keysNote: "Each is a command, “Talpy Chat: …”: pick other keys for them in Keyboard Shortcuts.",
+  } satisfies Record<WordKey, string>);
+  assert.equal(fill(words("vscode").memoryOnHost, "lab"), "Open it from a VS Code window connected to lab.");
+});
+
+// (the app's words name VS Code only as the program a host's memory is handed to)
+test("the app's UI words never name VS Code as where you are", () => {
+  const app = words("app");
+  assert.deepEqual(Object.keys(app).sort(), Object.keys(words("vscode")).sort(), "a word for each of VS Code's");
+  for (const [key, word] of Object.entries(app))
+    assert.ok(!/VS\s*Code/.test(word) || (key === "memoryOnHost" && word === "Click to open it in VS Code, connected to {host}."), `${key}: ${word}`);
+  assert.equal(fill(app.memoryOnHost, "lab"), "Click to open it in VS Code, connected to lab.");
+});
+
+// (Task 8 gives the app keys of its own: till then a key's is Plasma's; a Mac's Cmd is VS Code's alone)
+test("a key's text for the app is its app key, else Plasma's", () => {
+  assert.equal(keyText("sendNow", "app"), keyText("sendNow", "plasma"));
+  assert.equal(keyText("sendNow", "app", true), "Ctrl+Enter");
+  assert.equal(withKey("Send now", "sendNow", "app"), "Send now (Ctrl+Enter)");
+  assert.equal(withKey("Send now", "sendNow", "vscode", true), "Send now (Cmd+Enter)");
+});

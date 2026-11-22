@@ -3,6 +3,8 @@ import type { Group, HostState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { groupKeyOf } from "../util/chat";
 import { I, Icon } from "../util/icons";
+import { shell } from "../util/shell";
+import { words } from "../util/words";
 import { useView } from "./context";
 import { GroupSection } from "./GroupSection";
 import { IconButton } from "./IconButton";
@@ -41,7 +43,7 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
         </h2>
         {machine ? <span class="host-machine small muted">{machine}</span> : null}
         {h.current ? (
-          <Tag text="this window" title={container ? "The container this VS Code window is connected to" : "The host this VS Code window is connected to"} />
+          <Tag text="this window" title={`The ${container ? "container" : "host"} ${words(shell).thisWindow} is connected to`} />
         ) : null}
         <span class="spacer" />
         {h.loading ? <span class="spinner" role="status" aria-label={`Checking ${name}…`} /> : null}

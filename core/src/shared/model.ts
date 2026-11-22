@@ -314,8 +314,10 @@ export function terminalReopenHint(host: string | undefined, cliHere: boolean): 
   return host ? `Reopens the chat on ${host} in a terminal (ssh, claude --resume).` : "Reopens the chat in a terminal (claude --resume).";
 }
 
-export function claudeCodeReopenHint(g: Pick<Group, "host" | "vscodeHere" | "profileKeys" | "title">, info: ClaudeCodeInfo, groups: Group[]): string {
-  if (!info.available) return "The Claude Code extension isn't installed or enabled in this window.";
+// client: the window's (the app's Claude Code panel is VS Code's, on this computer: Plasma's words when it isn't there)
+export function claudeCodeReopenHint(g: Pick<Group, "host" | "vscodeHere" | "profileKeys" | "title">, info: ClaudeCodeInfo, groups: Group[],
+                                     client: "vscode" | "app" = "vscode"): string {
+  if (!info.available) return client === "app" ? "VS Code isn't installed on this computer." : "The Claude Code extension isn't installed or enabled in this window.";
   if (g.host)
     return g.vscodeHere
       ? `Opens the chat in a Claude Code panel, in a VS Code window connected to ${hostLabel(g.host)} (${containerOf(g.host) ? "Dev Containers" : "Remote-SSH"}) on the chat's folder.`
