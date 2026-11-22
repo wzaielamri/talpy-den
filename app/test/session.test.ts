@@ -163,7 +163,21 @@ test("no core: in-process within 3 s, the reason logged", skip, async (t) => {
   await kept.run({ call: "refresh" });
   assert.equal(kept.connected, false);
   assert.deepEqual(w.log, ["Connecting to Talpy Den's core", `${OWN}no core socket (${path.join(runtime, "talpy-den")} isn't there)`]);
-  assert.deepEqual(sys.asked(), [SHOW], "asked whether the app's unit is there; nothing restarted");
+  assert.deepEqual(sys.asked(), [], "no core refused it: nothing to restart, systemctl not asked");
+});
+
+// The app's unit installed, its socket not started (no socket folder): a restart of the service wouldn't start the
+// socket, so none is made, and the once-a-run restart is kept for a core that refuses the app
+test("the app's own unit with its socket not started: no restart, in-process", skip, async (t) => {
+  const runtime = newRuntime();
+  const sys = systemctl(APP_UNIT);
+  const w = appWindow(runtime, sys.env);
+  const kept = w.start();
+  t.after(() => kept.dispose());
+  await kept.run({ call: "refresh" });
+  assert.equal(kept.connected, false);
+  assert.deepEqual(sys.asked(), []);
+  assert.deepEqual(w.log, ["Connecting to Talpy Den's core", `${OWN}no core socket (${path.join(runtime, "talpy-den")} isn't there)`]);
 });
 
 test("the app's own core refused it: restarted once, then connected", skip, async (t) => {

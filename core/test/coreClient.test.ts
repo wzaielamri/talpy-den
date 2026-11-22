@@ -240,6 +240,25 @@ test("keepSession with afterMiss: the log says it connects first, and that it ru
   assert.match(code.log[0], /^Runs Talpy Den's core in this window: no core socket \(/);
 });
 
+// afterMiss is told why the try missed, and, when a core answered and refused the window, its reason: the app restarts
+// its core only for that (a core of another build), never for a socket that isn't there
+test("keepSession: afterMiss is told why the try missed, and a core's refusal when one answered and refused", skip, async (t) => {
+  const told: unknown[] = [];
+  const afterMiss = async (miss: unknown) => (told.push(miss), false);
+  const none = newRuntime();
+  const missed = keepSession({ ...options(newWindow("app"), none), inProcess: () => recording(), afterMiss });
+  t.after(() => missed.dispose());
+  await missed.run({ call: "refresh" });
+  assert.deepEqual(told, [{ why: `no core socket (${path.join(none, "talpy-den")} isn't there)` }]);
+  const other = newRuntime();
+  await realCore(t, other);
+  const refused = keepSession({ ...options(newWindow("app"), other), build: "another build", inProcess: () => recording(), afterMiss });
+  t.after(() => refused.dispose());
+  await refused.run({ call: "refresh" });
+  const reason = `another build (the core's ${BUILD}, the client's another build)`;
+  assert.deepEqual(told[1], { why: `the core refused: ${reason}`, refused: reason });
+});
+
 // afterMiss isn't asked where starting the core's unit can't help: no XDG_RUNTIME_DIR, or a runtime folder (or its
 // talpy-den folder) that isn't private, which no core and no window ever uses
 test("keepSession: afterMiss isn't asked with no XDG_RUNTIME_DIR, nor where the core's folder isn't private", async () => {

@@ -3,16 +3,18 @@
 // with a pool of Python workers and the screen's lock); the dashboard's messages wait for it meanwhile. Every setting of
 // the schema is the window's (settingKeys), and Open Settings is the app's own page (settingsQuery "").
 //
-// A miss (no core joined): when the core's unit is the app's own (`systemctl --user show -p FragmentPath
-// talpy-den-core.service` names a file in /usr/lib/systemd/user/, where the rpm puts it), it's restarted once (an rpm
-// upgrade leaves the old core running, and a core of another build refuses the app), `systemctl --user try-restart`,
-// which waits for it, and the app tries once more. install.sh's unit (under ~/.config) is left alone, as no unit at all
-// is. keepSession asks that only where it can help (a private runtime folder, TALPY_DEN_CORE not off). No Electron here.
+// A miss that a core of another build refused (an rpm upgrade leaves the old core running): when the core's unit is
+// the app's own (`systemctl --user show -p FragmentPath talpy-den-core.service` names a file in /usr/lib/systemd/user/,
+// where the rpm puts it), it's restarted once a run (`systemctl --user try-restart`, which waits for it), and the app
+// tries once more. Any other miss (no socket, a core that doesn't answer) is no reason: a restart of the service starts
+// no socket, and the once-a-run restart is kept for a refusal. install.sh's unit (under ~/.config) is left alone, as no
+// unit at all is. keepSession asks only where it can help (a private runtime folder, TALPY_DEN_CORE not off). No
+// Electron here.
 
 import { runProcess } from "../../../core/src/agents/claudeCode/backend";
 import { WorkerPool } from "../../../core/src/agents/claudeCode/worker";
 import { SETTINGS } from "../../../core/src/app/schema";
-import { type KeptSession, keepSession } from "../../../core/src/client/coreClient";
+import { type KeptSession, keepSession, type Miss } from "../../../core/src/client/coreClient";
 import type { HostServices } from "../../../core/src/host";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ViewSurfaces } from "../../../core/src/ports";
@@ -21,6 +23,8 @@ import { type SessionPorts, startSession } from "../../../core/src/session";
 
 const UNIT = "talpy-den-core.service";
 const APP_UNITS = "/usr/lib/systemd/user/"; // (the rpm's; install.sh's are under ~/.config/systemd/user)
+// A core of another build refused the app (core/src/protocol/hello.ts refusal: another build, or protocol)
+const OTHER_BUILD = /^(another build|protocol) /;
 
 // The dashboard's pages, holding what they say while the app has no session (AppPages)
 export interface HeldPages extends ViewSurfaces { holdMessages(on: boolean): void }
@@ -38,8 +42,8 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
   const { env, host, ports, codeDir, lock, log } = o;
   const workers = new WorkerPool({ log });
   let restarted = false; // (once a run of the app)
-  const afterMiss = async (): Promise<boolean> => {
-    if (restarted) return false;
+  const afterMiss = async (miss: Miss): Promise<boolean> => {
+    if (restarted || !miss.refused || !OTHER_BUILD.test(miss.refused)) return false;
     const shown = await runProcess("systemctl", ["--user", "show", "-p", "FragmentPath", UNIT], { timeoutMs: 10000, env });
     const fragment = /^FragmentPath=(.*)$/m.exec(shown.stdout)?.[1].trim() ?? "";
     if (shown.code !== 0 || !fragment) return false; // (no unit: nothing to restart)
