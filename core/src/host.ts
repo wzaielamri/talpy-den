@@ -155,8 +155,8 @@ export interface HostServices {
     readonly client: ClientKind;
   };
   readonly log: { info(m: string): void; warn(m: string): void; error(m: string): void };
-  // The app's across the connection (RemoteHost): whether it answers the core's pings. The Notifier keeps the app's note
-  // that it's there (app-notify.json) fresh only while it does, saying when it last did: an app that hangs with its
-  // connection open (a frozen main process) leaves VS Code's windows to notify, as an app whose process ended does
+  // The app's across the connection (RemoteHost): whether it answers the core's pings. The Notifier keeps the app's
+  // note that it's there (app-notify.json) fresh only while it does, saying when it last did: an app that hangs with
+  // its connection open (a frozen main process) leaves VS Code's windows to notify, as an app whose process ended does
   readonly answers?: HostAnswers;
 }

@@ -66,9 +66,9 @@ test("webPreferences keep context isolation and the sandbox on and Node off", ()
   }
 });
 
-// A link clicked on a page goes to the browser, as VS Code's webview hands a clicked link to its opener: the page itself
-// never navigates. Only what safeExternal passes goes (http:, https:; VS Code also opens mailto: and vscode: links,
-// which the app's rule doesn't). A middle click opens nothing, as VS Code's webview prevents it
+// A link clicked on a page goes to the browser, as VS Code's webview hands a clicked link to its opener: the page
+// itself never navigates. Only what safeExternal passes goes (http:, https:; VS Code also opens mailto: and vscode:
+// links, which the app's rule doesn't). A middle click opens nothing, as VS Code's webview prevents it
 test("navigation away and new windows are refused, an http link goes to the browser", () => {
   const contents = new StubContents();
   const opened: string[] = [];
@@ -86,7 +86,8 @@ test("navigation away and new windows are refused, an http link goes to the brow
   assert.deepEqual(opened.splice(0), [], "only http and https go to the browser");
   assert.equal(contents.prevented("will-redirect", { url: "https://example.com/" }, "https://example.com/"), true);
   assert.equal(contents.prevented("will-attach-webview", {}, {}), true, "no <webview>");
-  // a window a link opens (target=_blank, a script's window.open): none opens; the browser gets what safeExternal passes
+  // a window a link opens (target=_blank, a script's window.open): none opens; the browser gets what safeExternal
+  // passes
   const open = (url: string, disposition = "foreground-tab") => contents.windowOpen!({ url, disposition }).action;
   assert.deepEqual(["https://example.com/a?b=c", "http://localhost:8080/", "file:///etc/passwd", "javascript:alert(1)", "talpy://ui/dashboard.html",
     "https:/no-host", "  https://example.com/"].map((url) => open(url)), Array(7).fill("deny"), "no window opens");

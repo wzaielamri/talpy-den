@@ -1,7 +1,7 @@
 // The app's shell (src/main/shell.ts ElectronShell) under the app's host (core/src/app/appHost.ts AppHost), on the
-// Electron stub: where the host's dialogs go is the host's decision; what the shell must say is which page has the focus.
-// A window of the app focused while its page isn't ready (one still loading) has no page: a toast then waits in the
-// dashboard, not brought up, and a modal dialog brings the dashboard up (appShell.ts).
+// Electron stub: where the host's dialogs go is the host's decision; what the shell must say is which page has the
+// focus. A window of the app focused while its page isn't ready (one still loading) has no page: a toast then waits in
+// the dashboard, not brought up, and a modal dialog brings the dashboard up (appShell.ts).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

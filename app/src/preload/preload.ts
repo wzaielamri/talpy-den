@@ -2,8 +2,8 @@
 // VS Code's bundles, what VS Code gives them, and nothing more.
 // - acquireVsCodeApi(): postMessage (to the main process, "talpy:post"), getState (the last setState of this page,
 //   else what the window kept for it: VS Code's state across a reload), setState ("talpy:state").
-// - window.TALPY_DEN (the dashboard: { editorTab: false, shell: "app" }) or window.CLAUDE_CHAT (a chat: its ChatPage and
-//   shell "app"), from the window's config, asked once as the page begins ("talpy:config").
+// - window.TALPY_DEN (the dashboard: { editorTab: false, shell: "app" }) or window.CLAUDE_CHAT (a chat: its ChatPage
+//   and shell "app"), from the window's config, asked once as the page begins ("talpy:config").
 // - What the main process sends ("talpy:message") is posted to the page's window (window.postMessage), so the pages'
 //   message listeners take it as they take VS Code's.
 // - The theme as VS Code sets it: html[data-theme] (theme.css's palettes) and body.vscode-dark or body.vscode-light, at

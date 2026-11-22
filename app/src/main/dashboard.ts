@@ -14,8 +14,9 @@
 // - What the page says: the app's (isAppPageMessage: its dialogs' answers, the app's own) goes to route (the
 //   AppHost), never to the session, with the page's target; the rest is the session's, and while the app has no session
 //   (holdMessages) it waits, in order, for the one that comes, but "ready" (VS Code's ViewHost.holdMessages).
-// - The page's state (VS Code's setState) is kept in the app's state file (ui.dashboard), written at most once a second;
-//   the window's bounds in ui.dashboardBounds (440×780 the first time; where it was when it's on a screen still).
+// - The page's state (VS Code's setState) is kept in the app's state file (ui.dashboard), written at most once a
+//   second; the window's bounds in ui.dashboardBounds (440×780 the first time; where it was when it's on a screen
+//   still).
 // - visible: shown and not minimized (show, hide, minimize, restore); focused: the window has the focus. In the smoke
 //   tests (OFFSCREEN) the window is never shown: show() and hide() say what the window manager would (shown and
 //   focused, or neither).

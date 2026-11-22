@@ -79,15 +79,16 @@ export async function helpersEnded(): Promise<void> {
 }
 
 // The test environment (the plan's Global Constraints), once per test file: a made-up HOME with made-up chats
-// (tools/bench/fake_chats.py: three chats of one account, ~/.claude, a fixed seed), its own cache, data, config,
-// state and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, a session bus
-// that isn't there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), and first on PATH a claude
-// that fails and notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that knows only that
-// one), and stand-ins for podman, docker and nerdctl that list no container (engines.ts: every session's dashboard
-// lists containers, and the real rootless podman, given a runtime folder of the tests', would take it for a reboot).
-// Set in process.env, since core code still calls os.homedir() in places, so every FakeHost made after it carries the
-// same. Nothing reaches the owner's ~/.claude*, cache or runtime folder, and no real claude runs. Removed once the file's tests are done, after the helpers they started (ended by pid, if they
-// don't on their own); a test that ran the guard's claude fails the file then.
+// (tools/bench/fake_chats.py: three chats of one account, ~/.claude, a fixed seed), its own cache, data, config, state
+// and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, a session bus that isn't
+// there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), and first on PATH a claude that fails and
+// notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that knows only that one), and stand-ins
+// for podman, docker and nerdctl that list no container (engines.ts: every session's dashboard lists containers, and
+// the real rootless podman, given a runtime folder of the tests', would take it for a reboot). Set in process.env,
+// since core code still calls os.homedir() in places, so every FakeHost made after it carries the same. Nothing reaches
+// the owner's ~/.claude*, cache or runtime folder, and no real claude runs. Removed once the file's tests are done,
+// after the helpers they started (ended by pid, if they don't on their own); a test that ran the guard's claude fails
+// the file then.
 export interface TestEnvironment {
   root: string; // (the folder all of it is in)
   home: string;

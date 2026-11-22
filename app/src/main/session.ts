@@ -1,7 +1,8 @@
-// The app's session: keepSession (core/src/client/coreClient.ts) as a client of kind "app", as VS Code's window keeps its
-// own. Talpy Den's core's when its socket is there, else run in the app's process as VS Code runs its own (startSession
-// with a pool of Python workers and the screen's lock); the dashboard's messages wait for it meanwhile. Every setting of
-// the schema is the window's (settingKeys), and Open Settings is the app's own page (settingsQuery "").
+// The app's session: keepSession (core/src/client/coreClient.ts) as a client of kind "app", as VS Code's window keeps
+// its own. Talpy Den's core's when its socket is there, else run in the app's process as VS Code runs its own
+// (startSession with a pool of Python workers and the screen's lock); the dashboard's messages wait for it meanwhile.
+// Every setting of the schema is the window's (settingKeys), and Open Settings is the app's own page
+// (settingsQuery "").
 //
 // A miss that a core of another build refused (an rpm upgrade leaves the old core running): when the core's unit is
 // the app's own (`systemctl --user show -p FragmentPath talpy-den-core.service` names a file in /usr/lib/systemd/user/,

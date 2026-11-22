@@ -31,8 +31,9 @@
 
 import { type Disposable, Emitter, type Event } from "../events";
 import {
-  type ChooseOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel, type MessageOptions, OTHER_SETTINGS,
-  type PickButton, type PickItem, type PickOptions, type QuickPick, type QuickPickOptions, type WindowFolder,
+  type ChooseOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel,
+  type MessageOptions, OTHER_SETTINGS, type PickButton, type PickItem, type PickOptions, type QuickPick, type QuickPickOptions,
+  type WindowFolder,
 } from "../host";
 import type { Connection } from "../protocol/connection";
 import type { ClientKind, WindowHello } from "../protocol/hello";

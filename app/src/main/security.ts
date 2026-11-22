@@ -8,8 +8,8 @@
 // - Every web contents refuses to navigate, be redirected, attach a <webview> or open a window. A link clicked on a
 //   page goes to the browser instead, as VS Code's webview hands a clicked link to its opener: one the page follows
 //   (will-navigate) or opens in a new window, when it's one safeExternal passes (http:, https:; VS Code also opens
-//   mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click opens nothing, as VS Code's webview
-//   prevents it (hardenContents).
+//   mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click opens nothing, as VS Code's
+//   webview prevents it (hardenContents).
 // - The session denies every permission a page asks for or checks (camera, microphone, notifications, the clipboard,
 //   the screen, devices…), has no spellchecker (so its dictionaries are never fetched), and cancels every request
 //   whose scheme isn't talpy:, data: or devtools: (a page's, or the main process's own), counting them

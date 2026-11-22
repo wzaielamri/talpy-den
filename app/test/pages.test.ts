@@ -1,6 +1,6 @@
-// What the talpy: protocol serves (src/main/pages.ts): talpy://ui/<path> names a file of the ui folder and nothing else,
-// talpy://pictures/<path> one of Talpy Den's pictures folder and nothing else, whatever the address is made of: dots,
-// escaped dots and slashes, an absolute path, a link that points out.
+// What the talpy: protocol serves (src/main/pages.ts): talpy://ui/<path> names a file of the ui folder and nothing
+// else, talpy://pictures/<path> one of Talpy Den's pictures folder and nothing else, whatever the address is made of:
+// dots, escaped dots and slashes, an absolute path, a link that points out.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

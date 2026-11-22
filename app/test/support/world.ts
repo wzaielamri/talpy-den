@@ -1,4 +1,5 @@
-// The world the smoke tests run the real app in (the plan's Global Constraints), so nothing reaches the owner's session:
+// The world the smoke tests run the real app in (the plan's Global Constraints), so nothing reaches the owner's
+// session:
 // - a display of the tests' own: a private Xvfb (-displayfd, no TCP) when one is installed, with --ozone-platform=x11;
 //   else Chromium's headless Ozone platform (--ozone-platform=headless: Electron 45.4.1 has it, checked with this
 //   pinned version); never the owner's X server or Wayland compositor (DISPLAY, WAYLAND_DISPLAY and XAUTHORITY are

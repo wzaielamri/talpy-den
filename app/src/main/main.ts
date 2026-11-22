@@ -1,7 +1,8 @@
 // Talpy Den's app: Electron's main process. Here only what Electron does: its windows (the dashboard's, dashboard.ts),
-// the talpy: protocol (pages.ts), the lockdown (security.ts) and what the app's host asks of the shell (shell.ts); every
-// decision is the core's (core/src: the app's host, its settings and state files, the desktop's terminals, hand-offs
-// and notifications), and the session is the core's process's when its socket is there, else run here (session.ts).
+// the talpy: protocol (pages.ts), the lockdown (security.ts) and what the app's host asks of the shell (shell.ts);
+// every decision is the core's (core/src: the app's host, its settings and state files, the desktop's terminals,
+// hand-offs and notifications), and the session is the core's process's when its socket is there, else run here
+// (session.ts).
 //
 // In this order:
 // 1. No menu (no menu bar, and none of Electron's keys: reload, devtools, zoom), the sandbox for every page, and talpy:
@@ -13,7 +14,8 @@
 //    notifications, the shell and the host; the ports; the session; the dashboard shown.
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started and nothing
 // checks for updates (the rpm updates through the system). Until the tray (Task 9), closing the dashboard quits.
-// TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest = { session, tray, pages, chats, cancelled }.
+// TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
+// { session, tray, pages, chats, cancelled }.
 
 import * as fs from "node:fs";
 import * as path from "node:path";

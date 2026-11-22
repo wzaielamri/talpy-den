@@ -156,7 +156,9 @@ export async function connectCore(options: ConnectOptions, missed?: (miss: Miss)
   return join(socket, options, timeoutMs, Math.max(1, timeoutMs - (Date.now() - started)), miss);
 }
 
-async function join(socket: net.Socket, options: ConnectOptions, timeoutMs: number, leftMs: number, miss: (m: Miss) => void): Promise<CoreLink | null> {
+async function join(
+  socket: net.Socket, options: ConnectOptions, timeoutMs: number, leftMs: number, miss: (m: Miss) => void,
+): Promise<CoreLink | null> {
   const { log, host } = options;
   let joined = false; // (till the welcome, the one line that says why it failed is enough)
   const conn = new Connection(socket, socket, (m) => joined && log(`Talpy Den's core connection: ${m}`));
