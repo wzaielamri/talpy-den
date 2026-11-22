@@ -247,16 +247,50 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.ok(await until(() => search.evaluate((e) => document.activeElement === e), 5000), "the search box has the keyboard");
   const row = page.locator('.setting-item[data-key="showTokens"]');
   assert.equal(await row.locator(".setting-item-title").innerText(), "General: Show tokens");
+  // (VS Code's row text: the label in the headers' colour, the category and the description in the text's, at .9)
+  assert.deepEqual(await row.evaluate((e) => {
+    const style = (selector: string) => getComputedStyle(e.querySelector(selector)!);
+    const color = (v: string) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${v})`;
+      document.body.append(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    };
+    return {
+      label: style(".setting-item-label").color === color("--vscode-settings-headerForeground"),
+      category: [style(".setting-item-category").color === color("--vscode-foreground"), style(".setting-item-category").opacity],
+      description: [style(".setting-item-description").color === color("--vscode-foreground"), style(".setting-item-description").opacity],
+    };
+  }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
   assert.equal(await row.locator(".setting-item-description").innerText(), "Show today's and this week's token totals per account.");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
   const box = row.locator('input[type="checkbox"]');
   assert.equal(await box.isChecked(), true);
   assert.equal(await row.evaluate((e) => e.classList.contains("is-configured")), false);
+  // the keyboard goes through a row as through VS Code's: its control, then its gear (More Actions...)
+  const keyboardAt = () => page.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    return `${at?.closest<HTMLElement>(".setting-item")?.dataset.key} ${at?.getAttribute("aria-label") ?? at?.tagName}`;
+  });
+  for (const [key, control] of [["showTokens", 'input[type="checkbox"]'], ["recentChats", "input"]] as const) {
+    await page.locator(`.setting-item[data-key="${key}"] ${control}`).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await keyboardAt(), `${key} More Actions...`, `${key}: its control, then its gear`);
+  }
   await box.click();
   assert.ok(await until(() => settingsWritten().showTokens === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
   await page.locator('.setting-item.is-configured[data-key="showTokens"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
+  assert.equal(await row.locator(".setting-item-modified-indicator").getAttribute("title"), "The setting has been configured in the current scope.");
   assert.ok(await until(async () => (await tokensSent()).at(-1) === false, 20000), `the states' showTokens: ${JSON.stringify(await tokensSent())}`);
   // its gear's Reset Setting: back to the default, which the file no longer names
+  await row.hover();
+  // (Tab out of its menu closes it, as VS Code's)
+  await row.getByRole("button", { name: "More Actions..." }).click();
+  await page.getByRole("menu").waitFor({ timeout: 5000 });
+  await page.keyboard.press("Tab");
+  assert.ok(await until(async () => (await page.getByRole("menu").count()) === 0, 5000), "the menu closes as the keyboard leaves it");
   await row.hover();
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menuitem", { name: "Reset Setting" }).click();
@@ -285,9 +319,21 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   const linked = page.locator('.setting-item[data-key="oldChats"]');
   assert.equal(await linked.evaluate((e) => e.classList.contains("focused")), true, "highlighted");
   assert.ok(await linked.isVisible());
-  // Escape in the search box clears it, as VS Code's
+  // the same link again, the page scrolled away from it meanwhile: brought into view again
+  const inView = () => linked.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return r.top >= document.querySelector(".settings-header")!.getBoundingClientRect().bottom - 1 && r.top < innerHeight;
+  });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  assert.equal(await inView(), false, "scrolled away from it");
+  await page.evaluate(() => window.postMessage({ type: "appShow", what: "settings", key: "talpyDen.oldChats" }, "*"));
+  assert.ok(await until(inView, 5000), "in view again");
+  // Escape in the search box clears it, as VS Code's, and so does its Clear Settings Search Input
   await search.focus();
   await page.keyboard.press("Escape");
+  assert.equal(await search.inputValue(), "");
+  await search.fill("tokens");
+  await page.getByRole("button", { name: "Clear Settings Search Input" }).click();
   assert.equal(await search.inputValue(), "");
   assert.ok((await page.locator(".setting-item").count()) > 40);
   await back().click();

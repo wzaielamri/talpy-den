@@ -29,11 +29,13 @@
 //     chats of a day ago run over midnight);
 //   - the whole test runs in a time zone where it's noon now (TZ, for this process, the window's helpers and the
 //     core: process.env), so its day doesn't change while it runs;
-//   - a time (a number of milliseconds since 1970, an ISO time) before the leg's start becomes how long before it
-//     (to 10 s); one from the leg itself (when a check ran, when a state was sent) becomes the step it fell in ("a
-//     time of step 3": each step's window runs from the end of the one before to its own end, as recorded), as two
-//     windows never do a step at the same moment, so a time that's stale (of an earlier step) or shifted (of a later
-//     one) shows; one after the leg's end fails the test;
+//   - a time (a number of milliseconds since 1970, an ISO time) of the made-up chats (at or before their clock, a
+//     whole second before the first leg starts) becomes how long before that clock (to 10 s); one from the leg itself
+//     (when a check ran, when a state was sent) becomes the step it fell in ("a time of step 3": the first step's
+//     window runs from the leg's own start, each next one from the end of the one before to its own end, as recorded),
+//     as two windows never do a step at the same moment, so a time that's stale (of an earlier step, or from before
+//     the leg began: of the first leg, in the second) or shifted (of a later one) shows; one after the leg's end fails
+//     the test;
 //   - the backend's hashes, which are of the chats' times too (a row's rev, an answer's or a transcript's stamp: its
 //     size and time), are numbered as they first come in the leg, so where the same one comes again is compared;
 //   - the pages' nonces; a field that's undefined is one that isn't there, as VS Code takes it (what crosses the
@@ -154,16 +156,18 @@ const ASKED = new Set(["showInformationMessage", "showWarningMessage", "showErro
 const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g;
 const HASHES = new Set(["rev", "stamp"]);
 
-// A leg's normal form of what it recorded (see the top): base, the leg's start (ms); ends, when each step ended (ms),
-// the last one the leg's end
-function normalizer(base: number, ends: number[]) {
+// A leg's normal form of what it recorded (see the top): clock, the made-up chats' (ms); start, the leg's own (ms,
+// after the clock); ends, when each step ended (ms), the last one the leg's end
+function normalizer(clock: number, start: number, ends: number[]) {
   const numbered = new Map<string, number>(); // (each hash, by kind, numbered as it first comes)
-  // A time: before the leg (the made-up chats'), how long before its start, to 10 s; else the step of the leg it fell
-  // in (one after the leg's end can't be). In demo mode's state (its made-up chats, made from the moment it was made:
-  // demoState), how long from that moment
+  // A time: the made-up chats' (at or before their clock), how long before it, to 10 s; one after it from before the
+  // leg began (by more than a second: a time written to the second), one that leaked from before (none in the first
+  // leg); else the step of the leg it fell in (one after the leg's end can't be). In demo mode's state (its made-up
+  // chats, made from the moment it was made: demoState), how long from that moment
   type Clock = (t: number) => string;
   const ofTheLeg: Clock = (t) => {
-    if (t < base - 1000) return `<${Math.round((t - base) / 10000) * 10} s>`;
+    if (t <= clock) return `<${Math.round((t - clock) / 10000) * 10} s>`;
+    if (t < start - 1000) return `<a time ${Math.round((start - t) / 1000)} s before the leg began>`;
     const step = ends.findIndex((end) => t <= end);
     assert.ok(step >= 0, `a time after the leg's end: ${t - ends.at(-1)!} ms after it`);
     return `<a time of step ${step + 1}>`;
@@ -249,7 +253,7 @@ interface Recording {
 
 // The recorder of a leg: what came since the leg began. views: the views VS Code made (by name), the chats' tabs
 // after them as "tab 1", "tab 2"…
-function recorder(base: number, views: Record<string, ReturnType<typeof fakeView>>) {
+function recorder(clock: number, start: number, views: Record<string, ReturnType<typeof fakeView>>) {
   const ends: number[] = []; // (when each step ended, as recorded)
   const from = { panels: stub.recorded.panels.length, quickPicks: stub.recorded.quickPicks.length, items: stub.recorded.statusBarItems.length };
   const at = { calls: stub.calls.length, messages: stub.recorded.messages.length, terminals: 0, used: 0 };
@@ -343,7 +347,7 @@ function recorder(base: number, views: Record<string, ReturnType<typeof fakeView
     // What was recorded, at the leg's end, made normal: the pages' streams first, whole, so the hashes are numbered as
     // they first came to the pages (wherever a step ended), then the steps
     done(): Recording {
-      const normal = normalizer(base, [...ends.slice(0, -1), Date.now()]); // (the last step's window: to the leg's end)
+      const normal = normalizer(clock, start, [...ends.slice(0, -1), Date.now()]); // (the last step's window: to the leg's end)
       const streams = Object.fromEntries(surfaces().map((s) => [s.name, (normal(s.sent) as unknown[])
         .filter((m, i, all) => i === 0 || !isDeepStrictEqual(m, all[i - 1]))]));
       const pages = Object.fromEntries(surfaces().map((s) => [s.name, normal(posted(s.page()))]));
@@ -381,9 +385,10 @@ interface Window {
 }
 
 // A leg: the window activated in mode, the scenario run in it, then all of it ended (the window, its core, the
-// helpers this process started). base: the made-up chats' clock (both legs')
-async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Window) => Promise<void>, base: number): Promise<Leg> {
-  freshHome(base);
+// helpers this process started). clock: the made-up chats' (both legs')
+async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Window) => Promise<void>, clock: number): Promise<Leg> {
+  const start = Date.now(); // (the leg's own: its first step's window starts here)
+  freshHome(clock);
   const core = mode === "connected" ? await startCore(t) : undefined;
   const log: string[] = [];
   const views: Record<string, ReturnType<typeof fakeView>> = { view: fakeView() };
@@ -404,7 +409,7 @@ async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Windo
   // where a check's time falls is the step's doing in both legs, not the clock's)
   stub.overrides.set("pollInterval", 60000);
   stub.overrides.set("idlePollInterval", 300000);
-  const rec = recorder(base, views);
+  const rec = recorder(clock, start, views);
   const calls = stub.calls.length;
   stub.setWindowFocused(true);
   stub.env.sessionId = "window-parity"; // (the same in both: a window of its own each time)
@@ -570,9 +575,11 @@ function firstDifference(a: unknown, b: unknown, at = "$"): string | undefined {
 
 // Both legs of a scenario, and what's compared
 async function parity(t: TestContext, place: Place, scenario: (w: Window) => Promise<void>): Promise<Leg> {
-  const base = Math.floor(Date.now() / 1000) * 1000; // (the made-up chats' clock, for both legs)
-  const own = await leg(t, "in-process", place, scenario, base);
-  const connected = await leg(t, "connected", place, scenario, base);
+  // (the made-up chats' clock, for both legs: a whole second, a second before the first leg starts, so nothing of a leg
+  // is at or before it, a time of the leg written to the second included)
+  const clock = (Math.floor(Date.now() / 1000) - 1) * 1000;
+  const own = await leg(t, "in-process", place, scenario, clock);
+  const connected = await leg(t, "connected", place, scenario, clock);
   // the connected leg connected (the core counted its window), the in-process one didn't try
   assert.ok(connected.log.includes(`Connected to Talpy Den's core (build ${BUILD})`), connected.log.join("\n"));
   assert.deepEqual(connected.windows, ["Window #1 came: 1 open", "Window #1 left: 0 open"], connected.journal.join("\n"));
@@ -585,6 +592,18 @@ async function parity(t: TestContext, place: Place, scenario: (w: Window) => Pro
   assert.deepStrictEqual(compared(connected), compared(own), firstDifference(compared(own), compared(connected)));
   return own;
 }
+
+// The normal form's clocks: the made-up chats' times, how long before their clock (the same in both legs); a leg's own,
+// the step they fell in, from the leg's own start; one from before the leg began (a stale time of the first leg, in
+// the second) shows as one
+test("a time from before a leg began shows as one; the made-up chats' as how long before their clock", () => {
+  const clock = 1_800_000_000_000;
+  const start = clock + 30_000; // (a second leg's)
+  const normal = normalizer(clock, start, [start + 5000, start + 9000]);
+  assert.deepEqual(normal([clock - 3_600_000, clock, clock + 12_000, start + 100, start + 6000, new Date(start - 200).toISOString().replace(/\.\d+Z$/, "Z")]),
+    ["<-3600 s>", "<0 s>", "<a time 18 s before the leg began>", "<a time of step 1>", "<a time of step 2>", "<a time of step 1>"]);
+  assert.throws(() => normal(start + 9001), /a time after the leg's end/);
+});
 
 test("one scenario in-process and connected, a chat in a tab: what a user sees is the same", { ...skip, timeout: 240000 }, async (t) => {
   const own = await parity(t, "tab", inTabs);

@@ -20,8 +20,8 @@ import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
-  brokenText, fieldText, fieldValue, foundText, matches, MORE_ACTIONS, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu,
-  settingSections, type SettingRow, TYPED_MS,
+  brokenText, CLEAR_SEARCH, type Draft, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS, type Problem,
+  problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, TYPED_MS,
 } from "../util/settingsPage";
 import { createStore, useStore } from "../util/store";
 
@@ -35,6 +35,7 @@ export const settingsShown = createStore<{ key?: string; at: number } | null>(nu
 // (VS Code's codicons: its checkbox's tick, its settings' gear)
 const TICK = CODICONS.check;
 const GEAR = CODICONS["settings-gear"];
+const CLEAR = CODICONS["clear-all"];
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -43,21 +44,18 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   const shown = useStore(settingsShown);
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState<string | null>(null); // (the row the keyboard is in, or a link named)
-  const [drafts, setDrafts] = useState<Record<string, unknown>>({}); // (values set here the host hasn't told back yet)
-  const [problems, setProblems] = useState<Record<string, string>>({}); // (why a row's value isn't written)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({}); // (values set here the host hasn't told back yet)
+  const [problems, setProblems] = useState<Record<string, Problem>>({}); // (why a row's value isn't written, and what about)
   const [menu, setMenu] = useState<string | null>(null); // (the row whose gear's menu is open)
   const search = useRef<HTMLInputElement>(null);
-  const reveal = useRef<string | null>(null); // (a row to bring into view once drawn)
+  const [reveal, setReveal] = useState<{ key: string; at: number } | null>(null); // (a row to bring into view, each time a link asks)
 
-  // The host told what is: what was set here is in it (or refused, with why)
+  // The host told what is: a value set here shows till it's told back or refused (a post about something else may come
+  // first); a problem stays while it's about what is, and the host's refusals come with it
   useEffect(() => {
     if (!told) return;
-    setDrafts({});
-    setProblems((now) => {
-      const next = { ...now };
-      for (const [key, why] of Object.entries(told.problems)) next[key] = why;
-      return next;
-    });
+    setDrafts((now) => keptDrafts(now, told, performance.now(), shell));
+    setProblems((now) => keptProblems(now, told));
   }, [told]);
 
   // Shown (again): as Open Settings asked. Its query in the search box, as VS Code's (a link to one setting: that
@@ -69,23 +67,29 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
       const key = queriedKey(shown.key);
       if (key) {
         setFocused(key);
-        reveal.current = key;
+        setReveal({ key, at: shown.at }); // (a new one each time: the same link again reveals its row again)
       }
     }
     setMenu(null);
     search.current?.focus({ preventScroll: true });
   }, [shown]);
 
+  // (once its row is drawn: the settings may come after the link)
   useLayoutEffect(() => {
-    const key = reveal.current;
-    if (!key) return;
-    const row = document.querySelector(`.setting-item[data-key="${key}"]`);
+    if (!reveal) return;
+    const row = document.querySelector(`.setting-item[data-key="${CSS.escape(reveal.key)}"]`);
     if (!row) return;
-    reveal.current = null;
-    row.scrollIntoView({ block: "center" });
-  });
+    setReveal(null);
+    // (at the top, under the search box: as VS Code reveals a setting it was asked for)
+    const under = document.querySelector(".settings-header")?.getBoundingClientRect().bottom ?? 0;
+    window.scrollBy(0, row.getBoundingClientRect().top - under);
+  }, [reveal, told]);
 
-  const sections = useMemo(() => (told ? settingSections(told.settings, { ...told.values, ...drafts }, told.set, shell) : []), [told, drafts]);
+  const sections = useMemo(() => {
+    if (!told) return [];
+    const values = { ...told.values, ...Object.fromEntries(Object.entries(drafts).map(([key, draft]) => [key, draft.value])) };
+    return settingSections(told.settings, values, told.set, shell);
+  }, [told, drafts]);
   const shownSections = sections
     .map((s) => ({ title: s.title, rows: s.rows.filter((row) => matches(row, query)) }))
     .filter((s) => s.rows.length > 0);
@@ -98,7 +102,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
     window.scrollTo(0, 0);
   };
   const set = (key: string, value: unknown) => {
-    setDrafts((now) => ({ ...now, [key]: value }));
+    setDrafts((now) => ({ ...now, [key]: { value, at: performance.now() } }));
     setProblems((now) => {
       if (!(key in now)) return now;
       const next = { ...now };
@@ -107,11 +111,12 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
     });
     post({ type: "appSetting", key, value });
   };
+  // (the page's own: a field's text that isn't a value the setting takes, about the value the host told)
   const problem = (key: string, why: string | undefined) => setProblems((now) => {
-    if (now[key] === why) return now;
+    if (now[key]?.why === why) return now;
     const next = { ...now };
-    if (why === undefined) delete next[key];
-    else next[key] = why;
+    if (why === undefined || !told) delete next[key];
+    else next[key] = { why, about: problemAbout(key, told) };
     return next;
   });
 
@@ -129,7 +134,16 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
                 searched("");
               }
             }} />
-          {query ? <span class="settings-count" aria-live="polite">{foundText(found)}</span> : null}
+          <div class="settings-search-widgets">
+            {query ? <span class="settings-count" aria-live="polite">{foundText(found)}</span> : null}
+            <button type="button" class="icon-btn settings-clear" title={CLEAR_SEARCH} aria-label={CLEAR_SEARCH} disabled={!query}
+              onClick={() => {
+                searched("");
+                search.current?.focus();
+              }}>
+              <Icon name={CLEAR} />
+            </button>
+          </div>
         </div>
       </div>
       {broken !== null ? <div class="msg error settings-broken" role="alert">{brokenText(broken)}</div> : null}
@@ -138,7 +152,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
           <section key={section.title} class="settings-group">
             <h2 class="settings-group-title">{section.title}</h2>
             {section.rows.map((row) => (
-              <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key] }} disabled={broken !== null}
+              <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
                 focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
                 onFocus={() => setFocused(row.spec.key)}
                 onMenu={(open) => setMenu(open ? row.spec.key : null)}
@@ -175,8 +189,7 @@ function SettingItem(p: ItemProps) {
   return (
     <div class={"setting-item setting-item-" + kind + (row.set ? " is-configured" : "") + (p.focused ? " focused" : "")} data-key={spec.key}
       onFocusIn={p.onFocus} onMouseDown={p.onFocus}>
-      {row.set ? <div class="setting-item-modified-indicator" /> : null}
-      <SettingGear row={row} disabled={p.disabled} open={p.menuOpen} onMenu={p.onMenu} onReset={() => p.onSet(undefined)} />
+      {row.set ? <div class="setting-item-modified-indicator" title={MODIFIED} /> : null}
       <div class="setting-item-title" id={`${id}-title`}>
         <span class="setting-item-category">{category}</span>
         <span class="setting-item-label">{label}</span>
@@ -209,6 +222,8 @@ function SettingItem(p: ItemProps) {
         </>
       )}
       {row.problem ? <div class="setting-item-validation-message" role="alert">{row.problem}</div> : null}
+      {/* (last, as VS Code's toolbar: the keyboard goes to the control, then the gear; it's drawn at the row's left) */}
+      <SettingGear row={row} disabled={p.disabled} open={p.menuOpen} onMenu={p.onMenu} onReset={() => p.onSet(undefined)} />
     </div>
   );
 }
@@ -296,7 +311,10 @@ function SettingGear(p: { row: SettingRow; disabled: boolean; open: boolean; onM
     gear.current?.focus();
   };
   return (
-    <div class="setting-toolbar" ref={box}>
+    <div class="setting-toolbar" ref={box} onFocusOut={(e) => {
+      // (the keyboard left the gear and its menu: closed, as VS Code's)
+      if (p.open && !box.current?.contains(e.relatedTarget as Node | null)) p.onMenu(false);
+    }}>
       <button ref={gear} type="button" class="icon-btn setting-gear" title={MORE_ACTIONS} aria-label={MORE_ACTIONS} aria-haspopup="menu"
         aria-expanded={p.open} onClick={() => p.onMenu(!p.open)}>
         <Icon name={GEAR} />

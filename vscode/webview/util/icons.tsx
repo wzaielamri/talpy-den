@@ -8,7 +8,7 @@ import type { JSX } from "preact";
 import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../vendor/icons.mjs";
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -215,6 +215,8 @@ const shapes: Record<IconName, JSX.Element> = {
       <path d="M6.75 7v4.5M4.5 9.25H9" />
     </>
   ),
+  // (VS Code's clear-all: lines, and a cross over the last: the settings search's Clear Settings Search Input)
+  clearAll: <path d="M2.25 4h11.5M2.25 7.5h11.5M2.25 11h5.5M10 9.75l3.5 3.5M13.5 9.75l-3.5 3.5" />,
   collapseAll: (
     <>
       <path d="M4.75 2.25h7.5c.85 0 1.5.65 1.5 1.5v7.5" />

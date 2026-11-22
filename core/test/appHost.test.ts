@@ -418,6 +418,22 @@ test("appSettings: to each page as it opens, and to every page after each change
   }
 });
 
+// Which keys the file sets is each row's bar and Reset: a key set by hand to its default (no value changes) is told,
+// and so is its removal
+test("a key set or unset by hand with no value changed: the pages are told which keys the file sets", async () => {
+  const { shell, settingsFile, dispose } = setup();
+  try {
+    const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
+    fs.writeFileSync(settingsFile, JSON.stringify({ showTokens: true }));
+    assert.ok(await until(() => told().at(-1)?.set.includes("showTokens") === true, 5000), "set by hand, to its default");
+    assert.equal(told().at(-1)!.values.showTokens, true);
+    fs.writeFileSync(settingsFile, "{}");
+    assert.ok(await until(() => told().at(-1)?.set.length === 0, 5000), "unset by hand");
+  } finally {
+    dispose();
+  }
+});
+
 // As VS Code's Settings editor: a value set back to its default (the same value, ===) resets the setting, so the file
 // doesn't keep it; a list ([] is never === the default []) is written as it is
 test("a value set back to its default resets the setting, as VS Code's Settings editor does", async () => {

@@ -9,7 +9,9 @@
      note says: the theme file it includes that sets it (dark_vs.json, light_vs.json, through dark_plus.json and
      light_plus.json), or "registry:" the default VS Code registers for it (colorRegistry.ts registerColor, as its
      workbench code has it; another colour's id there is that colour, in the same theme). app/test/theme.test.ts
-     checks every one against an installed VS Code;
+     checks every one against an installed VS Code. When VS Code's version changes, the palettes are redone from it:
+     that test lists each colour that differs, with VS Code's value and where it comes from, and the header's version
+     with them;
    - VS Code's default webview stylesheet, word for word as VS Code 1.147.0 (the one the comparison is made with)
      puts it in every webview, in the same layer: src/vs/workbench/contrib/webview/browser/pre/index.html,
      defaultStyles (its scrollbars, links, code, kbd and quotes, and the body's font; the pages' own styles come after

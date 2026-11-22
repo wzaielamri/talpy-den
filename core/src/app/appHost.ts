@@ -13,8 +13,8 @@
 // - The app has no folders open, no remote, no Claude Code panel to reload.
 // - Open Settings shows the app's settings page (the dashboard's, vscode/webview/components/SettingsPage.tsx) in place of
 //   VS Code's Settings editor. Its rows (appSettings) go to each page as it opens, and to every page after each change
-//   of the file (a page's, another program's, the file broken or fixed: one post a turn, whatever came in it) and as the
-//   page is shown. A page's value is written as VS Code's Settings editor writes one: refused with why where the setting
+//   of what the file says (a page's, another program's, a key set or unset with no value changed, the file broken or
+//   fixed: one post a turn, whatever came in it) and as the page is shown. A page's value is written as VS Code's Settings editor writes one: refused with why where the setting
 //   doesn't take it, and the setting reset where it's the default (===: a list never is).
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
@@ -157,7 +157,7 @@ export class AppHost implements HostServices, Disposable {
       // (the settings page's rows: to each page as it opens; to every page after each change of the file)
       shell.onDidOpenPage((page) => page.post(this.appSettings({}))),
       o.settings.onDidChange(() => this.tellSettings()),
-      o.settings.onDidChangeBroken(() => this.tellSettings()),
+      o.settings.onDidChangeFile(() => this.tellSettings()),
     ];
   }
 

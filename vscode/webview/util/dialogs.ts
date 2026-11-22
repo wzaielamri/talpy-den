@@ -22,6 +22,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   "chevron-down": "chevron", // (turned down: DialogLayer)
   "chevron-right": "chevron",
   "circle-slash": "deny",
+  "clear-all": "clearAll",
   clock: "clock",
   "collapse-all": "collapseAll",
   "comment-discussion": "chat",

@@ -1,7 +1,8 @@
 // The app's settings ($XDG_CONFIG_HOME/talpy-den/settings.json): HostSettings over one JSON file, the schema's keys
 // as VS Code names them. A value that isn't one its setting takes reads as the default; a file that isn't JSON is
-// left alone (broken says why, onDidChangeBroken each time that changes) and nothing writes over it. A change by another
-// program is noticed by watching the folder.
+// left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the
+// folder. onDidChange tells the keys whose value changed; onDidChangeFile, each change of what the file says (a key
+// set or unset, a value, the file broken or fixed), also one that changes no value.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -23,12 +24,14 @@ export class SettingsFile implements HostSettings, Disposable {
   private problem: string | null = null;
   private seen = "";   // (the file's stat as last read)
   private readonly changed = new Emitter<string[]>();
-  private readonly brokenChanged = new Emitter<void>();
+  private readonly fileChanged = new Emitter<void>();
+  private said = ""; // (what the file said, as last told: its values and why it can't be read)
   private watcher: fs.FSWatcher | undefined;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(private readonly file: string, private readonly client: SettingClient, private readonly log: (m: string) => void) {
     this.load();
+    this.said = JSON.stringify([this.values, this.problem]);
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });   // (a folder that exists keeps its mode)
       this.watcher = fs.watch(path.dirname(file), () => {
@@ -49,9 +52,9 @@ export class SettingsFile implements HostSettings, Disposable {
   }
 
   readonly onDidChange: Event<string[]> = (listener) => this.changed.event(listener);
-  // (broken changed: the file broke, was fixed, or broke otherwise; a file with no key set that breaks changes no value,
-  // so onDidChange says nothing of it: the settings page's banner follows this)
-  readonly onDidChangeBroken: Event<void> = (listener) => this.brokenChanged.event(listener);
+  // (what the file says changed: a key set by hand to its default, or unset, changes no value, nor does a file with
+  // no key set that breaks; the settings page's bars, Reset and banner follow this)
+  readonly onDidChangeFile: Event<void> = (listener) => this.fileChanged.event(listener);
 
   get<T>(key: string, fallback: T): T {
     this.refresh();
@@ -77,6 +80,7 @@ export class SettingsFile implements HostSettings, Disposable {
     this.values = written;
     this.seen = this.stat();
     this.announce(before);
+    this.saidChanged();
   }
 
   inspect(key: string): { global?: unknown } | undefined {
@@ -93,7 +97,7 @@ export class SettingsFile implements HostSettings, Disposable {
     this.timer = undefined;
     this.watcher?.close();
     this.watcher = undefined;
-    this.brokenChanged.dispose();
+    this.fileChanged.dispose();
   }
 
   // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set
@@ -130,6 +134,15 @@ export class SettingsFile implements HostSettings, Disposable {
     const before = this.snapshot();
     this.load();
     this.announce(before);
+    this.saidChanged();
+  }
+
+  // What the file says changed since it was last told: told
+  private saidChanged(): void {
+    const said = JSON.stringify([this.values, this.problem]);
+    if (said === this.said) return;
+    this.said = said;
+    this.fileChanged.fire(undefined);
   }
 
   private load(): void {
@@ -142,8 +155,6 @@ export class SettingsFile implements HostSettings, Disposable {
   }
 
   private report(was: string | null): void {
-    if (this.problem === was) return;
-    if (this.problem !== null) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
-    this.brokenChanged.fire(undefined);
+    if (this.problem !== null && this.problem !== was) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
   }
 }

@@ -7114,11 +7114,14 @@ button.pane-side-from:hover {
 
 /* ---------------------------------------------------------------------------
    The app's settings page (SettingsPage.tsx), in place of VS Code's Settings
-   editor, drawn as that editor draws a setting (settingsEditor2.css), in its
-   theme's colours (--vscode-settings-*): an editor's background, the search
-   box on top, the sections' headings, each row's title with its section in
-   bold, its description and its control, the modified bar at its left, the
-   gear (More Actions...) on its hover or focus. VS Code's page never shows it. */
+   editor, drawn as that editor draws a setting, in its theme's colours
+   (--vscode-settings-*): VS Code 1.147's settingsEditor2.css rules (its
+   paddings, the bar's and the gear's places, the row's text) on the page's
+   own elements: an editor's background, the search box on top with its count
+   and its Clear Settings Search Input, the sections' headings, each row's
+   title with its section in bold, its description and its control, the
+   modified bar at its left, the gear (More Actions...) left of it, shown on
+   its hover or focus. VS Code's page never shows it. */
 
 .settings-page {
   min-height: 100vh;
@@ -7158,24 +7161,34 @@ button.pane-side-from:hover {
   outline-offset: 1px;
 }
 
+/* The search box, its count and its buttons inside it, at its right end, as VS Code's */
 .settings-search {
-  position: relative;
   display: flex;
   flex: 1;
+  align-items: center;
   min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-input-background, #3c3c3c);
+}
+
+.settings-search:focus-within {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
 }
 
 .settings-search-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: 100%;
   box-sizing: border-box;
   margin: 0;
   padding: 3px 8px;
-  border: 1px solid var(--vscode-input-border, transparent);
-  border-radius: 2px;
+  border: none;
   outline: none;
-  background: var(--vscode-input-background, #3c3c3c);
+  background: transparent;
   color: var(--vscode-input-foreground, inherit);
   font: inherit;
 }
@@ -7184,24 +7197,28 @@ button.pane-side-from:hover {
   color: var(--vscode-input-placeholderForeground, var(--td-muted));
 }
 
-.settings-search-input:focus {
-  outline: 1px solid var(--vscode-focusBorder, #0078d4);
-  outline-offset: -1px;
+.settings-search-widgets {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding-right: 3px;
 }
 
-/* (VS Code's count of what it found, at the search box's right end) */
 .settings-count {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-  padding: 3px 6px;
-  border-radius: 2px;
-  background: var(--vscode-badge-background, #616161);
-  color: var(--vscode-badge-foreground, #fff);
-  font-size: 11px;
-  line-height: 11px;
-  pointer-events: none;
+  margin-right: 3px;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  white-space: nowrap;
+}
+
+.settings-clear:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.settings-clear:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
 }
 
 .settings-broken {
@@ -7210,14 +7227,13 @@ button.pane-side-from:hover {
 
 .settings-none {
   padding: 20px 14px 0 38px;
-  color: var(--vscode-descriptionForeground, var(--td-muted));
 }
 
 .settings-group-title {
   margin: 0;
-  padding: 28px 14px 4px 38px;
+  padding: 32px 14px 4px 38px;
   color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
 }
 
@@ -7225,10 +7241,18 @@ button.pane-side-from:hover {
   padding-top: 10px;
 }
 
+/* A row (VS Code's .setting-item-contents): its gear in the 24 px to its left */
 .setting-item {
   position: relative;
-  padding: 12px 14px 18px 38px;
+  margin-left: 24px;
+  padding: 12px 14px 18px;
+  outline-offset: -1px;
   overflow-wrap: anywhere;
+}
+
+.setting-item-bool,
+.setting-item-list {
+  padding-bottom: 26px;
 }
 
 .setting-item:hover:not(.focused) {
@@ -7242,7 +7266,6 @@ button.pane-side-from:hover {
 /* (the keyboard in the list: the focused row framed, as VS Code's tree with the focus) */
 .settings-list:focus-within .setting-item.focused {
   outline: 1px solid var(--vscode-settings-focusedRowBorder, var(--vscode-focusBorder, #0078d4));
-  outline-offset: -1px;
 }
 
 /* The file sets it: VS Code's bar at its left */
@@ -7250,19 +7273,44 @@ button.pane-side-from:hover {
   position: absolute;
   top: 15px;
   bottom: 18px;
-  left: 29px;
+  left: 5px;
+  width: 6px;
+  box-sizing: border-box;
   border-left: 2px solid var(--vscode-settings-modifiedItemIndicator, #0c7d9d);
 }
 
+.setting-item-bool .setting-item-modified-indicator,
+.setting-item-list .setting-item-modified-indicator {
+  bottom: 23px;
+}
+
+/* The title: its category (the section) in the text's colour, its label in the headers', both bold */
 .setting-item-title {
-  color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
+  display: inline-block;
+  padding-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setting-item-category,
+.setting-item-label {
   font-weight: 600;
   user-select: text;
 }
 
+.setting-item-category {
+  opacity: 0.9;
+}
+
+.setting-item-label {
+  margin-right: 7px;
+  color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
+}
+
 .setting-item-description {
-  margin-top: 2px;
+  margin-top: -1px;
   color: var(--vscode-foreground);
+  opacity: 0.9;
   user-select: text;
 }
 
@@ -7296,11 +7344,19 @@ button.pane-side-from:hover {
   padding: 2px 6px;
 }
 
+/* (a number field with no spin buttons, as VS Code's) */
 .setting-number-input {
   width: min(100%, 200px);
   border: 1px solid var(--vscode-settings-numberInputBorder, var(--vscode-input-border, transparent));
   background: var(--vscode-settings-numberInputBackground, var(--vscode-input-background, #3c3c3c));
   color: var(--vscode-settings-numberInputForeground, var(--vscode-input-foreground, inherit));
+  appearance: textfield;
+}
+
+.setting-number-input::-webkit-inner-spin-button,
+.setting-number-input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
 }
 
 .setting-textarea {
@@ -7310,6 +7366,7 @@ button.pane-side-from:hover {
 }
 
 .setting-select {
+  width: min(100%, 320px);
   height: 26px;
   padding: 2px 6px;
   border: 1px solid var(--vscode-settings-dropdownBorder, var(--vscode-dropdown-border, transparent));
@@ -7335,7 +7392,7 @@ button.pane-side-from:hover {
   cursor: default;
 }
 
-/* A value refused: VS Code's validation box under its field */
+/* A value refused: VS Code's validation box under its field (as wide as it: 420 px, a number's 200) */
 .setting-item .invalid-input,
 .setting-item .invalid-input:focus {
   outline: 1px solid var(--vscode-inputValidation-errorBorder, #be1100);
@@ -7352,11 +7409,18 @@ button.pane-side-from:hover {
   color: var(--vscode-inputValidation-errorForeground, inherit);
 }
 
+.setting-item-number .setting-item-validation-message {
+  width: min(100%, 200px);
+}
+
+.setting-item-list .setting-item-validation-message {
+  margin-top: 1rem;
+}
+
 /* A checkbox with its description beside it (a click on either sets it), as VS Code's */
 .setting-item-value-description {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
   margin-top: 5px;
   cursor: pointer;
 }
@@ -7371,6 +7435,7 @@ button.pane-side-from:hover {
   flex: none;
   width: 18px;
   height: 18px;
+  margin-right: 9px;
 }
 
 .setting-value-checkbox {
@@ -7378,6 +7443,7 @@ button.pane-side-from:hover {
   height: 18px;
   box-sizing: border-box;
   margin: 0;
+  padding: 0;
   border: 1px solid var(--vscode-settings-checkboxBorder, var(--vscode-checkbox-border, #6b6b6b));
   border-radius: 3px;
   background: var(--vscode-settings-checkboxBackground, var(--vscode-checkbox-background, #3c3c3c));
@@ -7400,11 +7466,13 @@ button.pane-side-from:hover {
   pointer-events: none;
 }
 
-/* The row's gear (VS Code's More Actions...): at its left, shown on its hover or focus, and its menu */
+/* The row's gear (VS Code's More Actions...): 22 px left of it, shown on its hover or focus, and its menu */
 .setting-toolbar {
   position: absolute;
-  top: 10px;
-  left: 4px;
+  top: 8px;
+  left: -22px;
+  width: 22px;
+  height: 22px;
 }
 
 .setting-gear {

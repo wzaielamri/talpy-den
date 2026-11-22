@@ -6,7 +6,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SETTINGS, specOf, type SettingSpec } from "../../core/src/app/schema";
-import { brokenText, fieldText, fieldValue, foundText, matches, queriedKey, rowTitle, settingMenu, settingSections, type SettingRow } from "../webview/util/settingsPage";
+import type { AppHostMessage } from "../../core/src/shared/app";
+import {
+  brokenText, DRAFT_MS, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, problemAbout, queriedKey, rowTitle, settingMenu,
+  settingSections, type SettingRow,
+} from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
 const row = (key: string, o: Partial<SettingRow> = {}): SettingRow => ({ spec: spec(key), value: spec(key).default, set: false, ...o });
@@ -92,4 +96,38 @@ test("a broken settings file: the banner says why, and that nothing changes", ()
     "settings.json can't be read: /home/me/.config/talpy-den/settings.json isn't JSON: Unexpected end of JSON input. "
     + "Talpy Den uses the defaults and changes nothing until it's fixed.");
   assert.equal(brokenText("it's gone."), "settings.json can't be read: it's gone. Talpy Den uses the defaults and changes nothing until it's fixed.");
+});
+
+type Told = Extract<AppHostMessage, { type: "appSettings" }>;
+const told = (values: Record<string, unknown>, o: Partial<Told> = {}): Told =>
+  ({ type: "appSettings", settings: [...SETTINGS], values, set: [], broken: null, problems: {}, ...o });
+
+// A value set on the page shows at once; until the host tells it back (the file says it, or it's refused) a post about
+// something else doesn't flip it back, for DRAFT_MS at most
+test("a row's draft stays while its write is on its way; an unrelated post doesn't flip it back", () => {
+  const drafts = { showTokens: { value: false, at: 1000 } };
+  assert.deepEqual(keptDrafts(drafts, told({ showTokens: true }), 1500, "app"), drafts, "an unrelated post: kept");
+  assert.deepEqual(keptDrafts(drafts, told({ showTokens: false }), 1500, "app"), {}, "told back");
+  assert.deepEqual(keptDrafts(drafts, told({ showTokens: true }, { problems: { showTokens: "it can't be written" } }), 1500, "app"), {}, "refused");
+  assert.deepEqual(keptDrafts(drafts, told({ showTokens: true }), 1000 + DRAFT_MS + 1, "app"), {}, "not told back in time");
+  // Reset Setting (undefined): told back as the default
+  assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: true }), 1500, "app"), {});
+  assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: false }), 1500, "app"),
+    { showTokens: { value: undefined, at: 1000 } });
+});
+
+// Why a row's value isn't written stays while it's about what is: gone once the row's value changes (an outside
+// change reset the field) or the file is read again as it wasn't (fixed: the host no longer refuses)
+test("a row's problem goes once what it was about changes, or the host no longer refuses", () => {
+  const broken = told({ showTokens: true, recentChats: 5 }, { broken: "settings.json isn't JSON", problems: { showTokens: "settings.json isn't JSON" } });
+  const refused = keptProblems({}, broken);
+  assert.deepEqual(Object.keys(refused), ["showTokens"]);
+  assert.equal(refused.showTokens.why, "settings.json isn't JSON");
+  assert.deepEqual(keptProblems(refused, told({ showTokens: true, recentChats: 5 }, { broken: "settings.json isn't JSON" })), refused, "still broken: kept");
+  assert.deepEqual(keptProblems(refused, told({ showTokens: true, recentChats: 5 })), {}, "fixed: gone");
+  // the page's own (a number field's): kept through an unrelated post, gone once the value changes outside
+  const now = told({ showTokens: true, recentChats: 5 });
+  const typed = { recentChats: { why: "Value must be less than or equal to 20.", about: problemAbout("recentChats", now) } };
+  assert.deepEqual(keptProblems(typed, told({ showTokens: false, recentChats: 5 })), typed);
+  assert.deepEqual(keptProblems(typed, told({ showTokens: true, recentChats: 7 })), {});
 });

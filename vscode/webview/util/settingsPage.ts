@@ -6,6 +6,7 @@
 // its validation words ("Value must be less than or equal to 20."). Pure: no page.
 
 import { defaultFor, descriptionFor, problemWith, type SettingSpec } from "../../../core/src/app/schema";
+import type { AppHostMessage } from "../../../core/src/shared/app";
 import type { Shell } from "./shell";
 
 export interface SettingRow { spec: SettingSpec; value: unknown; set: boolean; problem?: string }
@@ -13,11 +14,18 @@ export interface SettingRow { spec: SettingSpec; value: unknown; set: boolean; p
 // VS Code's words
 export const SEARCH_PLACEHOLDER = "Search settings";
 export const MORE_ACTIONS = "More Actions...";
+export const CLEAR_SEARCH = "Clear Settings Search Input";
+export const MODIFIED = "The setting has been configured in the current scope."; // (the bar's hover)
 const PREFIX = "talpyDen."; // (a setting's id, as VS Code's settings name it)
 
-// How long after the last key a text or number field's value is written (VS Code's settings editor: its "slow"
-// update, SETTING_UPDATE_SLOW_DEBOUNCE; a checkbox, a choice or a list's text is written at once)
+// How long after the last key a field's text is written: a number's, a text's, a list's (VS Code's settings editor: its
+// "slow" update, SETTING_UPDATE_SLOW_DEBOUNCE); a checkbox or a choice is written as it's set
 export const TYPED_MS = 1000;
+
+// How long a value set on the page shows while the host hasn't told it back (its write on its way)
+export const DRAFT_MS = 3000;
+
+type Told = Extract<AppHostMessage, { type: "appSettings" }>;
 
 // The settings in sections, in the order the schema lists them (each section where its first setting is), only those
 // the shell shows; each row's value the host's (the default where it sent none), and whether the file sets it
@@ -106,4 +114,40 @@ export function brokenText(why: string): string {
 // The description a shell's page shows for a row
 export function rowDescription(row: SettingRow, shell: Shell): string {
   return descriptionFor(row.spec, shell);
+}
+
+// ---------------------------------------------------------------- what the page holds between the host's posts
+
+// A value set on the page (undefined: Reset Setting), and when (performance.now())
+export interface Draft { value: unknown; at: number }
+
+// The drafts a post of the host's keeps: each until the host tells it back (the file says it: Reset's as the default)
+// or refuses it, DRAFT_MS at most; a post about something else, which may come before its write is done, doesn't
+// flip the row back
+export function keptDrafts(drafts: Record<string, Draft>, told: Told, now: number, shell: Shell): Record<string, Draft> {
+  const kept: Record<string, Draft> = {};
+  for (const [key, draft] of Object.entries(drafts)) {
+    const spec = told.settings.find((s) => s.key === key);
+    const value = (v: unknown) => JSON.stringify(v === undefined && spec ? defaultFor(spec, shell) : v);
+    const back = value(told.values[key]) === value(draft.value);
+    if (!back && !(key in told.problems) && now - draft.at <= DRAFT_MS) kept[key] = draft;
+  }
+  return kept;
+}
+
+// Why a row's value isn't written (the page's own check, or the host's refusal), and what it was about: the row's value
+// as the host told it, and why the file couldn't be read, then
+export interface Problem { why: string; about: string }
+
+export function problemAbout(key: string, told: Told): string {
+  return JSON.stringify([told.values[key] ?? null, told.broken]);
+}
+
+// The problems a post of the host's keeps: those still about what is (the row's value, the file's state), and the
+// refusals it brings; one whose value changed (an outside change reset the field) or whose file was fixed goes
+export function keptProblems(problems: Record<string, Problem>, told: Told): Record<string, Problem> {
+  const kept: Record<string, Problem> = {};
+  for (const [key, problem] of Object.entries(problems)) if (problem.about === problemAbout(key, told)) kept[key] = problem;
+  for (const [key, why] of Object.entries(told.problems)) kept[key] = { why, about: problemAbout(key, told) };
+  return kept;
 }

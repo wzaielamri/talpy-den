@@ -71,7 +71,7 @@ function appHost() {
   const unshown: string[] = [];
   // (the settings as a file with none set: its defaults)
   const never = () => ({ dispose: () => undefined });
-  const settings = { get: <T>(_key: string, fallback: T) => fallback, inspect: () => undefined, broken: null, onDidChange: never, onDidChangeBroken: never };
+  const settings = { get: <T>(_key: string, fallback: T) => fallback, inspect: () => undefined, broken: null, onDidChange: never, onDidChangeFile: never };
   const host = new AppHost(shell, {
     settings: settings as never, state: {} as never, variables: process.env,
     notifications: { show: async (n) => (unshown.push(n.body), "unshown"), dispose: () => undefined },

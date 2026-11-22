@@ -95,25 +95,43 @@ test("a file fixed afterwards is read again and broken clears", async () => {
   await settings.update("recentChats", 13);
 });
 
-// (the settings page's banner follows it: a file with no key set that breaks changes no value, so onDidChange says
-// nothing)
-test("a file that breaks, and is fixed, is told (onDidChangeBroken), also with no value changed", async () => {
+// (the settings page follows it: which keys the file sets shows as each row's bar and Reset, also where a key set by
+// hand changes no value, as one set to its default; and its banner, where a file with no key set breaks)
+test("each change of what the file says is told (onDidChangeFile): a key set or unset by hand with no value changed, the file broken or fixed", async () => {
   const { settings, file } = setup("app", "{}");
   let told = 0;
-  settings.onDidChangeBroken(() => void told++);
+  settings.onDidChangeFile(() => void told++);
   const keys: string[][] = [];
   settings.onDidChange((k) => void keys.push(k));
-  const broken = new Promise<void>((resolve) => settings.onDidChangeBroken(() => resolve()));
+  const next = () => new Promise<void>((resolve) => {
+    const sub = settings.onDidChangeFile(() => {
+      sub.dispose();
+      resolve();
+    });
+  });
+  // a key set by hand to its default: no value changes, the file does
+  let seen = next();
+  fs.writeFileSync(file, JSON.stringify({ showTokens: true }));
+  await seen; // (the folder's watch)
+  assert.deepEqual([told, settings.inspect("showTokens")], [1, { global: true }]);
+  seen = next();
+  fs.writeFileSync(file, "{}");
+  await seen;
+  assert.deepEqual([told, settings.inspect("showTokens")], [2, undefined], "unset");
+  // broken, and fixed
   fs.writeFileSync(file, "{");
-  await broken; // (the folder's watch)
   assert.ok(settings.broken?.includes("isn't JSON"));
-  assert.equal(told, 1);
+  assert.equal(told, 3);
   fs.writeFileSync(file, "{ still not");
   assert.ok(settings.broken?.includes("isn't JSON"), "read again");
   fs.writeFileSync(file, "{}");
   assert.equal(settings.broken, null);
-  assert.ok(told >= 2, `told ${told}`);
+  assert.ok(told >= 4, `told ${told}`);
   assert.deepEqual(keys, [], "no value changed");
+  // a write of its own: told too
+  const before = told;
+  await settings.update("showTokens", true);
+  assert.equal(told, before + 1);
 });
 
 test("inspect names a value set as global, none otherwise", () => {
