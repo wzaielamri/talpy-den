@@ -22,8 +22,13 @@
 //     or do in the step: the context keys, messages, picks, dialogs, terminals (and what each was asked: shown,
 //     typed into), commands.
 // - What differs by nature is made the same, not erased:
-//   - each leg's home is made anew in the same folder by tools/bench/fake_chats.py, its clock at a whole second
-//     (the leg's start), so the chats, their paths and times are the same from that start;
+//   - each leg's home is made anew in the same folder by tools/bench/fake_chats.py, its clock at one whole second for
+//     both (the first leg's start), so the chats, their paths and times are the same, and each of their messages on
+//     the same day: a day's tokens (today's, the week's days) are summed by the local day each message fell on, and
+//     two clocks seconds apart moved those near midnight to the other day (late in the evening, when the made-up
+//     chats of a day ago run over midnight);
+//   - the whole test runs in a time zone where it's noon now (TZ, for this process, the window's helpers and the
+//     core: process.env), so its day doesn't change while it runs;
 //   - a time (a number of milliseconds since 1970, an ISO time) before the leg's start becomes how long before it
 //     (to 10 s); one from the leg itself (when a check ran, when a state was sent) becomes the step it fell in ("a
 //     time of step 3": each step's window runs from the end of the one before to its own end, as recorded), as two
@@ -65,6 +70,16 @@ type Place = "tab" | "sideBar";
 const QUIET_MS = 800; // (a step is over once what it waits for has come and nothing new has come for this long)
 process.env.TALPY_DEN_DEMO_STEP_MS = String(60 * 60000); // (demo mode's story holds still: core/src/dashboard.ts demoStepMs)
 
+// A time zone where it's hour o'clock now (whole hours: Etc/GMT-n is n hours ahead of UTC; Node and Python both read
+// it from TZ)
+function zoneAt(hour: number, now = Date.now()): string {
+  let offset = hour - new Date(now).getUTCHours(); // (local - UTC, in hours)
+  if (offset > 14) offset -= 24;
+  if (offset < -12) offset += 24;
+  return offset === 0 ? "Etc/GMT" : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+}
+process.env.TZ = zoneAt(12);
+
 // fake_chats.py with its clock at now (seconds since 1970): the chats as old, from then, each time
 const FAKE_CHATS_AT = [
   "import runpy, sys, time",
@@ -74,15 +89,14 @@ const FAKE_CHATS_AT = [
   "runpy.run_path(script, run_name='__main__')",
 ].join("\n");
 
-// The made-up home, made anew in the test environment's home folder, its clock at a whole second (the leg's
-// start, returned, in ms); what a leg left in it (the cache, the hooks) goes. (The folder itself stays: the backend
-// tells homes apart by their folder, talpy_den.py home_id)
-function freshHome(): number {
+// The made-up home, made anew in the test environment's home folder, its clock at clock (ms, a whole second: the
+// first leg's start, both legs'); what a leg left in it (the cache, the hooks) goes. (The folder itself stays: the
+// backend tells homes apart by their folder, talpy_den.py home_id)
+function freshHome(clock: number): void {
   for (const name of fs.readdirSync(environment.home)) fs.rmSync(path.join(environment.home, name), { recursive: true, force: true });
-  const now = Math.floor(Date.now() / 1000);
-  const made = spawnSync("python3", ["-I", "-c", FAKE_CHATS_AT, repoPath("tools", "bench", "fake_chats.py"), environment.home, String(now)], { encoding: "utf8" });
+  const made = spawnSync("python3", ["-I", "-c", FAKE_CHATS_AT, repoPath("tools", "bench", "fake_chats.py"), environment.home, String(clock / 1000)],
+    { encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
-  return now * 1000;
 }
 
 // ---------------------------------------------------------------- what's recorded
@@ -367,9 +381,9 @@ interface Window {
 }
 
 // A leg: the window activated in mode, the scenario run in it, then all of it ended (the window, its core, the
-// helpers this process started)
-async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Window) => Promise<void>): Promise<Leg> {
-  const base = freshHome();
+// helpers this process started). base: the made-up chats' clock (both legs')
+async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Window) => Promise<void>, base: number): Promise<Leg> {
+  freshHome(base);
   const core = mode === "connected" ? await startCore(t) : undefined;
   const log: string[] = [];
   const views: Record<string, ReturnType<typeof fakeView>> = { view: fakeView() };
@@ -556,8 +570,9 @@ function firstDifference(a: unknown, b: unknown, at = "$"): string | undefined {
 
 // Both legs of a scenario, and what's compared
 async function parity(t: TestContext, place: Place, scenario: (w: Window) => Promise<void>): Promise<Leg> {
-  const own = await leg(t, "in-process", place, scenario);
-  const connected = await leg(t, "connected", place, scenario);
+  const base = Math.floor(Date.now() / 1000) * 1000; // (the made-up chats' clock, for both legs)
+  const own = await leg(t, "in-process", place, scenario, base);
+  const connected = await leg(t, "connected", place, scenario, base);
   // the connected leg connected (the core counted its window), the in-process one didn't try
   assert.ok(connected.log.includes(`Connected to Talpy Den's core (build ${BUILD})`), connected.log.join("\n"));
   assert.deepEqual(connected.windows, ["Window #1 came: 1 open", "Window #1 left: 0 open"], connected.journal.join("\n"));
