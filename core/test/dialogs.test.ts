@@ -392,6 +392,37 @@ test("a page closed while a dialog is open: it resolves as dismissed", async () 
   dialogs.dispose();
 });
 
+// A modal message box over a page holds that window's keys, as VS Code's dialog holds VS Code's (the app's Ctrl+W and
+// Ctrl+Tab ask modalOn): from when it's posted till it's answered, closed, or the page goes; a toast or a pick list
+// holds nothing
+test("a modal message box holds its page till it's answered, closed or the page goes", async () => {
+  const { page, dialogs } = setup();
+  const other = new FakeTarget();
+  void dialogs.message("info", "fix-auth finished");
+  void dialogs.pick([{ label: "a" }]);
+  await turns();
+  assert.equal(dialogs.modalOn(page), false, "a toast or a pick list holds nothing");
+  const stop = dialogs.message("warning", "Stop it?", { modal: true }, "Stop");
+  await turns();
+  assert.deepEqual([dialogs.modalOn(page), dialogs.modalOn(other)], [true, false], "that page's alone");
+  page.say({ type: "dialogAnswer", id: page.last("message").id, index: 0 });
+  assert.equal(await stop, "Stop");
+  assert.equal(dialogs.modalOn(page), false, "answered");
+  const again = dialogs.message("warning", "Stop it?", { modal: true }, "Stop");
+  await turns();
+  assert.equal(dialogs.modalOn(page), true);
+  page.close();
+  assert.equal(await again, undefined);
+  assert.equal(dialogs.modalOn(page), false, "its page gone");
+  const last = setup();
+  const disposed = last.dialogs.message("warning", "Stop it?", { modal: true }, "Stop");
+  await turns();
+  last.dialogs.dispose();
+  assert.equal(await disposed, undefined);
+  assert.equal(last.dialogs.modalOn(last.page), false, "disposed");
+  dialogs.dispose();
+});
+
 test("two dialogs at once: each answer goes to its own caller", async () => {
   const page = new FakeTarget();
   const one = setup(page).dialogs;

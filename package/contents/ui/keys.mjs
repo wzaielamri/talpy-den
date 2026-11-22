@@ -118,6 +118,14 @@ export function bindingMatches(binding, e, mac = false) {
     return (NAMED[key] || []).includes(e.key);
 }
 
+// The keys of id in where as bindings, as bindingMatches takes them: "Ctrl+Tab
+// / Ctrl+Shift+Tab" is ["ctrl+tab", "ctrl+shift+tab"] (the app's window keys,
+// from the same column the ? list shows)
+export function bindingsOf(id, where) {
+    const text = keyText(id, where);
+    return text ? text.split(" / ").map((k) => k.trim().toLowerCase()) : [];
+}
+
 // A tooltip that names its key: "Send now (Ctrl+Enter)"
 export function withKey(title, id, where, mac = false) {
     const key = keyText(id, where, mac);

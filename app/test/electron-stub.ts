@@ -117,8 +117,11 @@ export const clipboard = {
   },
 };
 
+// (each open dialog's parent window: undefined, none)
 export const dialog = {
-  async showOpenDialog(): Promise<{ canceled: boolean; filePaths: string[] }> {
+  parents: [] as unknown[],
+  async showOpenDialog(...args: unknown[]): Promise<{ canceled: boolean; filePaths: string[] }> {
+    this.parents.push(args.length > 1 ? args[0] : undefined);
     return { canceled: true, filePaths: [] };
   },
 };
@@ -263,9 +266,16 @@ export class BrowserWindow extends EventEmitter {
     return { x, y, width, height };
   }
 
+  // (as Electron's: a "close" listener can keep it open; destroy() closes it all the same)
   close(): void {
     if (this.destroyed) return;
-    this.emit("close", { preventDefault: () => undefined });
+    let kept = false;
+    this.emit("close", { preventDefault: () => void (kept = true) });
+    if (!kept) this.destroy();
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
     if (BrowserWindow.focused === this) {
       BrowserWindow.focused = null;
       this.emit("blur");

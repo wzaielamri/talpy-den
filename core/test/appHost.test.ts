@@ -63,6 +63,26 @@ test("with a window focused, a notification shows in it and its button answers",
   }
 });
 
+// The app's window keys (Ctrl+W, Ctrl+Tab) ask whether a modal box of the host's is open on a window's page: it is
+// from when the box shows there till it's answered, and on no other page
+test("a modal message box on a page: the host says so for that page alone, till it's answered", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.focus(shell.chat);
+    void host.message("info", "fix-auth finished");
+    await turns();
+    assert.deepEqual([host.modalOpen(shell.chat), host.modalOpen(shell.dashboard)], [false, false], "a toast holds nothing");
+    const stop = host.message("warning", "Stop the chat?", { modal: true }, "Stop");
+    await turns();
+    assert.deepEqual([host.modalOpen(shell.chat), host.modalOpen(shell.dashboard)], [true, false]);
+    shell.chat.say({ type: "dialogAnswer", id: shell.chat.last("message").id, index: 0 });
+    assert.equal(await stop, "Stop");
+    assert.equal(host.modalOpen(shell.chat), false);
+  } finally {
+    dispose();
+  }
+});
+
 test("with none focused, it goes to the desktop and its action answers", async () => {
   const { shell, notices, host, dispose } = setup();
   try {

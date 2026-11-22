@@ -166,6 +166,13 @@ export class AppHost implements HostServices, Disposable {
     this.useChanged.dispose();
   }
 
+  // A modal message box of the host's is open on target (the app's window keys and its close wait for it, as VS Code's
+  // dialog holds VS Code's)
+  modalOpen(target: DialogTarget): boolean {
+    const page = this.pages.get(target)?.page;
+    return !!page && (this.here.modalOn(page) || this.quiet.modalOn(page));
+  }
+
   // A page's app message: a dialog's answer to its dialogs, the rest to what the app does with it
   receive(m: AppPageMessage, from: DialogTarget): void {
     if (this.disposed) return;

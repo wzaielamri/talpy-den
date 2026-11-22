@@ -18,7 +18,7 @@ import type { WindowView } from "../../../core/src/ports";
 import type { AppHostMessage, AppShown } from "../../../core/src/shared/app";
 import type { AppPages } from "./dashboard";
 import type { Log, LogLevel } from "./log";
-import type { AppPage } from "./windows";
+import type { AppPage } from "./pageWindow";
 
 // What the shell reads the window's view from (main.ts's window port; Task 9: the tray)
 export interface ViewSource { readonly view: WindowView | undefined; readonly onDidChangeView: Event<void> }

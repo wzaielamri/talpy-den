@@ -12,7 +12,8 @@ import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { type ChatWindows, ElectronShell } from "../src/main/shell";
-import type { AppPage } from "../src/main/windows";
+import type { AppPage } from "../src/main/pageWindow";
+import { dialog } from "./electron-stub";
 
 // The dashboard as AppPages has it: focused or not, its page ready or not, and what was asked of it
 function dashboard() {
@@ -28,7 +29,7 @@ function dashboard() {
     get target() {
       return state.ready ? page : undefined;
     },
-    window: undefined,
+    window: { name: "the dashboard's window", isDestroyed: () => false },
     onDidChangeFocus: focus.event,
     show: async () => void state.shown++,
     ready: async () => page,
@@ -42,6 +43,7 @@ function chatWindows() {
   const page: AppPage = { post: (m) => void posts.push(m), onDidReceive: () => ({ dispose: () => undefined }), onDidClose: new Emitter<void>().event };
   const focus = new Emitter<void>();
   const state = { focused: false, ready: false };
+  const window = { name: "a chat's window", isDestroyed: () => false };
   const chats: ChatWindows = {
     get focused() {
       return state.focused;
@@ -50,10 +52,12 @@ function chatWindows() {
       return state.ready ? [page] : [];
     },
     focusedTarget: () => (state.focused && state.ready ? page : undefined),
-    focusedWindow: undefined,
+    get focusedWindow() {
+      return state.focused ? (window as never) : undefined;
+    },
     onDidChangeFocus: focus.event,
   };
-  return { chats, page, posts, state, focus };
+  return { chats, page, posts, state, focus, window };
 }
 
 function appHost() {
@@ -121,5 +125,16 @@ test("a Talpy Chat window focused: its page is the focused one, where a toast sh
   // the app's own messages: to the dashboard's page and each chat window's
   shell.post({ type: "appShow", what: "log" });
   assert.deepEqual([posts.at(-1), chat.posts.at(-1)], [{ type: "appShow", what: "log" }, { type: "appShow", what: "log" }]);
+  host.dispose();
+});
+
+// The file dialog (a chat's attach, New Chat's folder) over the window you're in: a chat's, else the dashboard's
+test("the file dialog opens over the focused chat window, else over the dashboard", async () => {
+  const { shell, chat, host } = appHost();
+  chat.state.focused = true;
+  await shell.choose({ kind: "file" });
+  chat.state.focused = false;
+  await shell.choose({ kind: "folder" });
+  assert.deepEqual(dialog.parents.slice(-2).map((p) => (p as { name?: string } | undefined)?.name), ["a chat's window", "the dashboard's window"]);
   host.dispose();
 });

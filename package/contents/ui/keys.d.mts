@@ -21,4 +21,5 @@ export function withKey(title: string, id: string, where: KeyWhere, mac?: boolea
 // (the fields of a page's KeyboardEvent it reads)
 export interface KeyPress { key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }
 export function bindingMatches(binding: string, e: KeyPress, mac?: boolean): boolean;
+export function bindingsOf(id: string, where: KeyWhere): string[];
 export function escTarget(open: Partial<Record<Exclude<EscTarget, "">, unknown>>): EscTarget;

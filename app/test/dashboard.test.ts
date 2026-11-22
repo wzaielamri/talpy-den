@@ -197,6 +197,18 @@ test("visible is shown and not minimized, focused follows the window, and each c
   assert.deepEqual([d.pages.visible, d.pages.focused, d.pages.pages.length], [false, false, 0]);
 });
 
+// Disposed (the app quits), its page is closed and gone: nothing reaches it through pages or target any more
+test("disposed, the dashboard's page is gone: no page, no target", async () => {
+  const d = dashboard();
+  await d.pages.show();
+  d.begin();
+  d.ready();
+  let closed = 0;
+  d.pages.target!.onDidClose(() => void closed++);
+  d.pages.dispose();
+  assert.deepEqual([closed, d.pages.pages.length, d.pages.target], [1, 0, undefined]);
+});
+
 // What theme.css says the page's background is (its view's: the side bar's), for a theme
 function themeValue(dark: boolean, name: string): string {
   const css = fs.readFileSync(THEME, "utf8");

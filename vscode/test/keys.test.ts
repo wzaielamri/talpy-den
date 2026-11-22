@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { CHAT_KEYS } from "../../core/src/shared/pane";
-import { bindingMatches, KEYS, keyText } from "../vendor/keys.mjs";
+import { bindingMatches, bindingsOf, KEYS, keyText } from "../vendor/keys.mjs";
 
 // The keys a column names: "Ctrl+1 / Ctrl+2 / Ctrl+3", "Tab or →", "Alt+1 … Alt+4" are each more than one
 function named(text: string): string[] {
@@ -90,4 +90,15 @@ test("every key VS Code's commands give a chat tab matches its binding, and goes
   // (the id each takes, as onKey has them; the list and Stop are the page's own keys: ? and Esc)
   assert.deepEqual([CHAT_KEYS["talpyDen.chat.find"], CHAT_KEYS["talpyDen.chat.reply1"], CHAT_KEYS["talpyDen.chat.sendNow"]], ["find", "chip1", "sendNow"]);
   assert.deepEqual([CHAT_KEYS["talpyDen.chat.stop"], CHAT_KEYS["talpyDen.chat.keys"]], ["stop", "help"]);
+});
+
+// The app's window keys (app/src/main/chats.ts: Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab) are the table's app column, as the
+// ? list shows them, made bindings: one source for both
+test("the app's window keys are its keys table's, as bindings", () => {
+  assert.deepEqual(bindingsOf("close", "app"), ["ctrl+w"]);
+  assert.deepEqual(bindingsOf("chats", "app"), ["ctrl+tab", "ctrl+shift+tab"]);
+  assert.deepEqual([bindingsOf("chats", "vscode"), bindingsOf("nothing", "app")], [[], []]);
+  const press = (key: string, code: string, shift = false) => ({ key, code, ctrlKey: true, shiftKey: shift, altKey: false, metaKey: false });
+  assert.deepEqual(bindingsOf("chats", "app").map((b) => bindingMatches(b, press("Tab", "Tab", true))), [false, true]);
+  assert.ok(bindingMatches(bindingsOf("close", "app")[0], press("w", "KeyW")));
 });

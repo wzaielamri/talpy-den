@@ -16,6 +16,8 @@
 // - A page that closes with a dialog open: it resolves as dismissed (undefined; a quickPick hides, as Escape), and a
 //   progress task runs on. Disposed: the same, and the page told to close them.
 // - statusMessage and progress go to the page without waiting for an answer; progress shows till its task ends.
+// - modalOn(page): a modal message box is open there (from when it's posted till it's answered, closed or its page
+//   goes), which holds that window's keys and its close, as VS Code's dialog holds VS Code's (the app's chat windows)
 // - No timeouts: a dialog may stay open for hours.
 
 import { type Disposable, Emitter, type Event } from "../events";
@@ -63,6 +65,7 @@ type Place = (modal: boolean) => Promise<DialogTarget | undefined>;
 
 export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMany" | "input" | "quickPick" | "statusMessage" | "progress">, Disposable {
   private readonly open = new Map<number, () => void>(); // (each open dialog's dismissal: resolves its caller, closes it)
+  private readonly modals = new Map<number, DialogTarget>(); // (each open modal message box's page)
   private readonly pickLists = new Set<DialogPickList<PickItem>>();
   private disposed = false;
 
@@ -74,6 +77,12 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
     this.disposed = true;
     for (const dismiss of [...this.open.values()]) dismiss();
     for (const list of [...this.pickLists]) list.dispose();
+  }
+
+  // A modal message box of these is open on page
+  modalOn(page: DialogTarget): boolean {
+    for (const on of this.modals.values()) if (on === page) return true;
+    return false;
   }
 
   async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {
@@ -208,6 +217,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
       const listening: Disposable[] = [];
       const finish = (r: R | undefined, tell: boolean) => {
         if (!this.open.delete(id)) return;
+        this.modals.delete(id);
         for (const d of listening.splice(0)) d.dispose();
         if (tell) shownOn.post({ type: "dialogClose", id });
         resolve(r);
@@ -220,7 +230,9 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
         }),
         shownOn.onDidClose(() => finish(undefined, false)),
       );
-      shownOn.post({ type: "dialog", dialog: dialog(id) });
+      const shown = dialog(id);
+      if (shown.kind === "message" && shown.modal) this.modals.set(id, shownOn);
+      shownOn.post({ type: "dialog", dialog: shown });
     });
   }
 }

@@ -278,6 +278,68 @@ describe("Talpy Chat's windows", skip, () => {
     assert.equal(await chat.evaluate(() => document.activeElement?.className), "pane-find-text");
   });
 
+  // A key VS Code's commands bind comes to the page's own handlers first, then runs as its {type: "key"} message does
+  // there, after the page drew what they did: with the / list open, Ctrl+Enter takes the offer, then sends it (the
+  // box's Enter takes an offer whatever the modifiers); Alt+Enter takes it too (Send when this turn ends acts only while
+  // Claude works)
+  test("with the / list open, Ctrl+Enter takes the offer, then sends it, as in VS Code", async () => {
+    // (what the chat's page sends, as the main process hears it)
+    await chatsApp.evaluate(({ BrowserWindow }) => {
+      const g = globalThis as { sent?: string[] };
+      g.sent = [];
+      const win = BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!;
+      win.webContents.ipc.on("talpy:post", (_event, m: { type?: string; text?: string }) => {
+        if (m?.type === "send" || m?.type === "hold" || m?.type === "typeIn") g.sent!.push(String(m.text));
+      });
+    });
+    const sent = () => chatsApp.evaluate(() => (globalThis as { sent?: string[] }).sent!);
+    await chat.keyboard.press("Escape"); // (the find bar the test before opened)
+    const box = chat.locator("textarea.pane-reply").first();
+    await box.click();
+    await box.pressSequentially("/simpl");
+    await chat.locator(".pane-offers").waitFor({ timeout: 30000 });
+    await chat.keyboard.press("Alt+Enter");
+    assert.equal(await box.inputValue(), "/simplify ", "Alt+Enter: the offer taken");
+    await box.fill("");
+    await box.pressSequentially("/simpl");
+    await chat.locator(".pane-offers").waitFor({ timeout: 30000 });
+    await chat.keyboard.press("Control+Enter");
+    assert.ok(await until(async () => (await sent()).length > 0, 10000), "it sent");
+    await new Promise((done) => setTimeout(done, 300));
+    assert.deepEqual((await sent()).map((t) => t.trim()), ["/simplify"], "the offer taken, then sent once");
+  });
+
+  // The message sent goes to a chat whose folder Claude doesn't trust yet: before it starts, the app's host asks in a
+  // modal box on the chat's page. While it's open, Ctrl+W and the window's close (the window manager's) do nothing, as
+  // VS Code's dialog holds its keys and its tab's close; Escape cancels it
+  test("while a modal box is open on a chat window's page, Ctrl+W and the window's close do nothing", async () => {
+    const modal = chat.locator(".dialog-box");
+    await modal.waitFor({ timeout: 30000 });
+    assert.match(await modal.innerText(), /^Trust ~\/repos\/bench-app\?/);
+    await chatsApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!;
+      win.webContents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["control"] });
+      win.close();
+    });
+    await new Promise((done) => setTimeout(done, 500));
+    assert.equal((await chatsApp.windows()).filter((p) => p.url().endsWith("/chat.html")).length, 1, "the chat window stays");
+    assert.equal(await modal.count(), 1, "and its box");
+    await chat.keyboard.press("Escape");
+    assert.ok(await until(async () => (await modal.count()) === 0, 10000), "Escape: Cancel");
+  });
+
+  // ...and runs once (a toggle: Ctrl+Shift+B shows the bookmarks, again hides them)
+  test("a key of VS Code's commands runs once in a chat window", async () => {
+    const shown = () => chat.locator(".pane-bookmarks").count();
+    assert.equal(await shown(), 0);
+    await chat.keyboard.press("Control+Shift+B");
+    await chat.locator(".pane-bookmarks").waitFor({ timeout: 10000 });
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(await shown(), 1, "shown, not shown and hidden again");
+    await chat.keyboard.press("Control+Shift+B");
+    assert.ok(await until(async () => (await shown()) === 0, 10000), "hidden again");
+  });
+
   // (a key as the keyboard sends it, through before-input-event, where the window's keys are taken: Playwright's keys
   // go to the page past it)
   test("Ctrl+W in a chat window closes it, and the chat with it", async () => {

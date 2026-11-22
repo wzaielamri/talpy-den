@@ -116,7 +116,9 @@ if (!app.requestSingleInstanceLock()) {
     const notifications = new DesktopNotifications(env, say("info"));
     let host: AppHost | undefined;
     pages = new AppPages(stateFile, (m, from) => host?.receive(m, from), say("warn"));
-    const chats = new AppChats(stateFile, (m, from) => host?.receive(m, from), lock, say("warn"));
+    const chats = new AppChats(stateFile, (m, from) => host?.receive(m, from), lock,
+      { modal: (page) => host?.modalOpen(page) ?? false, log: say("warn") });
+    app.once("before-quit", () => chats.quitting()); // (Quit closes a chat window with a modal box open, as any)
     const shellPort = new ElectronShell(pages, chats, log);
     host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env });
     const settings = settingsOf(host);

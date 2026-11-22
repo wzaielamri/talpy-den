@@ -2473,21 +2473,6 @@ function ChatApp() {
         el.scrollTop += (e.key === "PageUp" ? -1 : 1) * Math.max(40, el.clientHeight - 40);
         return;
       }
-      // In the app, the keys of VS Code's commands run here, each as its {type: "key"} does (the rest are the page's own,
-      // as in VS Code: done again they'd send twice), and Plasma's text size (Ctrl+= or Ctrl++, Ctrl+-, Ctrl+0)
-      if (shell === "app" && !e.isComposing) {
-        const bound = APP_BINDINGS.find(([binding]) => bindingMatches(binding, e, MAC));
-        if (bound) {
-          e.preventDefault();
-          keyNow.current(bound[1]);
-          return;
-        }
-        if (e.ctrlKey && !e.altKey && !e.metaKey && ["=", "+", "-", "0"].includes(e.key)) {
-          e.preventDefault();
-          zoomNow.current(e.key === "-" ? -1 : e.key === "0" ? 0 : 1);
-          return;
-        }
-      }
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       // (Option+↑ / ↓ on a Mac, Alt+↑ / ↓'s bookmarks: the caret doesn't move too; VS Code's command still runs)
       if (MAC && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && marksNow.current.list.length) {
@@ -2506,6 +2491,28 @@ function ChatApp() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+  // In the app, a key VS Code's commands bind (APP_BINDINGS; the rest are the page's own, as in VS Code: done again
+  // they'd send twice) comes as VS Code's webview hands it on: after the page's own handlers (a listener on the
+  // window, as the webview's, which a handler that stops the key keeps it from), its command run once the key is
+  // done and drawn, as its {type: "key"} message comes then (with the / list open, Ctrl+Enter takes the offer first,
+  // then sends it); the key's default kept but for the find key's, as VS Code's webview prevents it. And Plasma's
+  // text size keys, the page's own (Ctrl+= or Ctrl++, Ctrl+-, Ctrl+0)
+  useEffect(() => {
+    if (shell !== "app") return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      const bound = APP_BINDINGS.find(([binding]) => bindingMatches(binding, e, MAC));
+      if (bound) {
+        if (bound[1] === CHAT_KEYS["talpyDen.chat.find"]) e.preventDefault();
+        setTimeout(() => keyNow.current(bound[1]), 0);
+      } else if (e.ctrlKey && !e.altKey && !e.metaKey && ["=", "+", "-", "0"].includes(e.key)) {
+        e.preventDefault();
+        zoomNow.current(e.key === "-" ? -1 : e.key === "0" ? 0 : 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   function shownStep(it: PaneItem, i: number) {

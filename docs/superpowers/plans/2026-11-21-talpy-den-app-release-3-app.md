@@ -1521,16 +1521,17 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 7: the page's state is kept in `app-state.json`, so it outlives the app's run: there's no VS Code webview state store.
 - Task 7: the content security policy is the app's (`talpy:` only, `connect-src 'none'`, no nonce), not VS Code's: the security rules; nothing on the page shows it.
 - Task 7: a link clicked on a page opens in the browser only when it's http or https (VS Code's webview also opens `mailto:` and `vscode:` links); a middle click opens nothing, as in VS Code: the links rule (Global Constraints).
-- Task 7: closing the dashboard quits the app, until Task 9's tray: there's no tray yet.
+- Task 7: closing the dashboard quits the app (from Task 8: the app quits with its last window, the dashboard's or a chat's; Task 9's tray makes closing the dashboard hide it): there's no tray yet.
 - Task 7: a chat clicked opens nowhere (the log says Talpy Chat windows come with the next step), until Task 8: there are no chat windows yet.
 - Task 7: no Open in Editor Tab (`editorTab` is always false): the dashboard is its own window.
 - Task 8: each chat opens in a window of its own ("<chat> — Talpy Chat", at the last chat window's size, 760×860 the first time, placed by the window manager), never an editor tab or the side bar's view, and never in another chat's place: the app has no editor area and no side bar.
 - Task 8: the keys VS Code's `talpyDen.chat.*` commands bind are the chat page's own, on their default keys, and can't be changed: the app has no keybinding service and no Keyboard Shortcuts editor.
-- Task 8: Ctrl+W closes the chat's window, and Ctrl+Tab brings up another chat window, the one in front before this one first (again within 1.5 s: on through the same list), Ctrl+Shift+Tab the other way (Plasma's keys and order; VS Code's Ctrl+W closes the editor tab and Ctrl+Tab goes through its editors); neither does anything while a modal message is open on the page, as in VS Code: the app's chats are windows, not tabs.
+- Task 8: Ctrl+W closes the chat's window, and Ctrl+Tab brings up another chat window, the one in front before this one first (again within 1.5 s: on through the same list), Ctrl+Shift+Tab the other way (Plasma's keys and order; VS Code's Ctrl+W closes the editor tab and Ctrl+Tab goes through its editors); neither does anything, nor the window manager's close, while a modal message is open on the page, as in VS Code: the app's chats are windows, not tabs.
+- Task 8: the app's Quit closes a chat window with a modal message open on it (VS Code's modal holds its whole window): Quit is never held (the coordinator's ruling), so the app always ends from its tray or command.
 - Task 8: Ctrl+= (or Ctrl++), Ctrl+- and Ctrl+0 change the chat's text size (Plasma's keys); in VS Code they zoom the whole window: the app has no window zoom (none of Electron's keys: the security rules).
 - Task 8: the ? list in a chat window shows the app's keys: Plasma's (so Ctrl+= / Ctrl+- / Ctrl+0 for the text size where VS Code says Ctrl+wheel, and Ctrl+Tab and Ctrl+W, which VS Code's list leaves out) and the app's own Ctrl+Shift+P and Ctrl+, (they act from Task 12): those are the keys the app has.
 - Task 8: a chat window counts as not visible while the screen is locked (its beat and blinking dot hold still; unlocked, it's as a tab shown again, with what happened meanwhile), where VS Code's tab counts as visible: the performance rule (nothing drawn while the screen is locked).
-- Task 8: closing the dashboard leaves the chat windows open; the app quits with its last window, until Task 9's tray: there's no tray yet.
+- Task 8: closing the dashboard leaves the chat windows open; the app quits with its last window (this replaces Task 7's line above), until Task 9's tray: there's no tray yet.
 
 ## Release 3b: what only Plasma has, and the chat area (outline)
 

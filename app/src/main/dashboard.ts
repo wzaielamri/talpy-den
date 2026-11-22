@@ -2,7 +2,7 @@
 // ViewHost), as the session's ViewSurfaces and, for the app's host, as a DialogTarget.
 // - Made once (show: shown and focused, as VS Code's talpyDen.view.focus; ready: made but not shown, its page loaded:
 //   where a toast waits for you); closed, it's made again next time.
-// - Its page: one per document, as every window of the app has it (windows.ts PageWindow: a reload is a new page, the
+// - Its page: one per document, as every window of the app has it (pageWindow.ts PageWindow: a reload is a new page, the
 //   one before closed; a link the page follows leaves it as it is; what's posted before it's ready waits for it; the
 //   renderer gone, it loads again, three times a minute at most, then not till you open the dashboard (show)). The new
 //   page is the dialogs' target once its script said "ready".
@@ -23,7 +23,8 @@ import { type Disposable, Emitter } from "../../../core/src/events";
 import type { ViewPage, ViewSurfaces } from "../../../core/src/ports";
 import type { AppPageMessage } from "../../../core/src/shared/app";
 import type { HostMessage } from "../../../core/src/shared/types";
-import { type AppPage, isReady, keptBounds, onPage, PageLoad, PageWindow, type WindowBounds } from "./windows";
+import { type AppPage, isReady, PageLoad, PageWindow } from "./pageWindow";
+import { keptBounds, onPage, type WindowBounds } from "./windows";
 
 export const DEFAULT_BOUNDS: WindowBounds = { width: 440, height: 780 };
 const STATE_KEY = "ui.dashboard";
@@ -165,7 +166,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.writeBounds();
     this.writeState();
     this.disposed = true;
-    this.open?.page?.close();
+    this.open?.unload(); // (its page closed and gone: nothing reaches it through pages or target)
     this.opened.dispose();
     this.focusChanged.dispose();
     this.readied.dispose();
