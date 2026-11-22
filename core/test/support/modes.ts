@@ -84,9 +84,9 @@ export async function helpersEnded(): Promise<void> {
 // that isn't there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), and first on PATH a claude
 // that fails and notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that knows only that
 // one), and stand-ins for podman, docker and nerdctl that list no container (engines.ts: every session's dashboard
-// lists containers, and the real rootless podman, given a runtime folder of the tests', would take it for a reboot). Set in process.env, since core code still calls os.homedir() in places, so every FakeHost
-// made after it carries the same. Nothing reaches the owner's ~/.claude*, cache or runtime folder, and no real
-// claude runs. Removed once the file's tests are done, after the helpers they started (ended by pid, if they
+// lists containers, and the real rootless podman, given a runtime folder of the tests', would take it for a reboot).
+// Set in process.env, since core code still calls os.homedir() in places, so every FakeHost made after it carries the
+// same. Nothing reaches the owner's ~/.claude*, cache or runtime folder, and no real claude runs. Removed once the file's tests are done, after the helpers they started (ended by pid, if they
 // don't on their own); a test that ran the guard's claude fails the file then.
 export interface TestEnvironment {
   root: string; // (the folder all of it is in)

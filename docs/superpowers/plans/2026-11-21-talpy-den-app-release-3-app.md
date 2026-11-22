@@ -1474,6 +1474,57 @@ app/
 
 ---
 
+## Differences from VS Code (listed as made)
+
+Each difference between the app and VS Code's extension, as its task made it: the task, the difference, and the reason the platform forces it (Global Constraints). Task 15's side-by-side check holds the app to this list. Details are in each task's report.
+
+- Task 3: the modal message is VS Code's "custom" dialog look, drawn by the page (VS Code on Linux may use the system's): the page draws the dialogs; the app has no VS Code.
+- Task 3: icons are the pages' line icons (`icons.tsx`), not the codicon font; six codicons with no shape are left out, and the error icon is a circle with "!": the pages load nothing from outside.
+- Task 3: a status message and `where: "window"` progress are a strip at the page's bottom left, in the status bar's colours: the page has no VS Code status bar.
+- Task 3: the spinner turns in 15 steps per 1.5 s, the progress bars step 10 times a second on the beat, and nothing slides or fades in or out: the performance rule (one beat, stepped effects).
+- Task 3: info and warning toasts with actions stay until answered or closed (VS Code moves them into its notification centre); a toast's time counts while the page is visible: the app has no notification centre (the coordinator's ruling).
+- Task 3: no notification centre, and no "configure notifications" gear on toasts: neither exists in the app.
+- Task 3: the quick input sits at the very top of the page: the page has no VS Code title bar.
+- Task 3: on a narrow page the quick input is at least `min(100vw − 16px, 360px)` wide and the modal at least `min(500px, 90vw)`, its buttons wrapping below 560 px: a page can be as narrow as a side bar.
+- Task 3: an input's value is validated as each value is typed (VS Code waits 100 ms): the core drops stale answers.
+- Task 3: Escape on a modal dialog acts on keydown (VS Code's on keyup): no one can tell.
+- Task 3: a modal message over an open pick leaves the pick under the dim, and the keyboard returns to it: the core runs its flows one after another, so keeping the pick loses nothing.
+- Task 4: a toast with no window of the app focused is a desktop notification (summary the chat's title, the buttons its actions, in order and words; gone after the toast's time, a sticky one stays): the app lives in the tray, where a toast would go unseen.
+- Task 4: no notification server: the toast waits in the dashboard, not brought up: there's nowhere else to show it.
+- Task 4: a pick, input or modal message with no window of the app focused brings up the dashboard: the app may have no window open.
+- Task 4: a status message with no window of the app focused is only logged, and progress shows nothing: the app has no status bar always in view.
+- Task 4: away is the screen locked (`inUse` is "not locked"), not a window in use: the app sits in the tray, where window focus can't say you're there.
+- Task 4: only http and https links open (VS Code's opener also takes `vscode:`, `file:` and `mailto:`): the links rule (Global Constraints).
+- Task 4: Open Settings and Show View show the dashboard (its settings panel); Reload Window reloads nothing; no folders, no remote: the app has no settings editor, no Claude Code panel and no workspace.
+- Task 4: the app's session takes the notification lead from an unfocused VS Code window (Ruling R3-P2): a toast in a VS Code window nobody looks at goes unseen.
+- Task 5: a chat's terminal is a window of the desktop's terminal app (no "Claude: <name>" title, no icon): the app has no terminals of its own.
+- Task 5: a terminal can't be found again, brought up or typed into; a chat in it is found by raising its window: the desktop's terminal isn't Talpy Den's (Konsole refuses typed text over D-Bus).
+- Task 5: a second run after 10 s opens another terminal: the desktop's terminal gives no pid to check.
+- Task 5: `private` and `chatOn` are ignored: the desktop keeps no terminal list, and the app has no window host.
+- Task 5: plans, runs and memories open to read in the app `markdownApp` picks, and to edit in your editor: the app has no doc tab and no editor.
+- Task 5: a chat's changes open in VS Code (its changes view, else a diff per file): the app has no diff view.
+- Task 5: no plan comments, so Send Feedback sends only what changed in the file: the app has no plan review.
+- Task 5: no Claude Code panel: it is VS Code's own extension.
+- Task 5: Set Up Plan Usage Bars has no Show Changes: the app has no diff editor (yet).
+- Task 6: "where you are" is "a terminal outside Talpy Den": the app isn't a VS Code window.
+- Task 6: the Claude the account switch moves is "plain claude", with no "VS Code's Claude" tag: the app has no Claude Code panel.
+- Task 6: the account switch has no "extension isn't installed" check and no reload offer; it runs `accounts.py --default`: there is no panel setting and no window to reload.
+- Task 6: chats always open the desktop's way (`openIn` is VS Code's only): the app has no terminal of its own.
+- Task 6: Reopen in a Claude Code panel means VS Code's panel through jump.py: the app has no panel of its own.
+- Task 6: New Chat…'s Claude Code chat asks for a folder first: the app has no open folder.
+- Task 6: an SSH host's plan or memory opens through `jump.py --remote-edit`: the app has no window connected to the host.
+- Task 6: the scheduling prompt says "…as soon as Talpy Den runs again": in the app, Talpy Den starts it.
+- Task 6: the page's words that name VS Code's own UI name the app's (its settings page, the system's apps, Plasma's keys); those that name a program the app hands to stay: the app has no Settings editor, no Explorer and no Keyboard Shortcuts editor.
+- Task 7: the dashboard is a window of its own ("Talpy Den", 440×780 the first time, its place kept), not a side bar view: the platform has no VS Code side bar.
+- Task 7: the theme follows the system's light or dark, as Dark Modern or Light Modern (never High Contrast): there's no VS Code theme to read; theme.css holds the palettes, VS Code's default webview stylesheet and the background VS Code paints behind a page.
+- Task 7: no menu bar and none of Electron's keys (reload, devtools, zoom): the security rules.
+- Task 7: the page's state is kept in `app-state.json`, so it outlives the app's run: there's no VS Code webview state store.
+- Task 7: the content security policy is the app's (`talpy:` only, `connect-src 'none'`, no nonce), not VS Code's: the security rules; nothing on the page shows it.
+- Task 7: a link clicked on a page opens in the browser only when it's http or https (VS Code's webview also opens `mailto:` and `vscode:` links); a middle click opens nothing, as in VS Code: the links rule (Global Constraints).
+- Task 7: closing the dashboard quits the app, until Task 9's tray: there's no tray yet.
+- Task 7: a chat clicked opens nowhere (the log says Talpy Chat windows come with the next step), until Task 8: there are no chat windows yet.
+- Task 7: no Open in Editor Tab (`editorTab` is always false): the dashboard is its own window.
+
 ## Release 3b: what only Plasma has, and the chat area (outline)
 
 A plan of its own once 3a is done, in this file's shape. Its branch stacks on 3a's head. Each task leaves a working Talpy Den. The import (Task 13) brings each new setting over the first time the schema has it.
