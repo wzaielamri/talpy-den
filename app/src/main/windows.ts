@@ -31,6 +31,7 @@ import { BrowserWindow, type IpcMainEvent, nativeTheme, screen, type WebContents
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import { Emitter, type Event } from "../../../core/src/events";
 import { type AppHostMessage, type AppPageMessage, isAppPageMessage } from "../../../core/src/shared/app";
+import type { DialogHostMessage } from "../../../core/src/shared/dialogs";
 import { SCHEME } from "./pages";
 import { webPreferences } from "./security";
 
@@ -128,12 +129,14 @@ export interface AppPage extends DialogTarget { post(m: AppHostMessage): void }
 export const isReady = (m: unknown): boolean => !!m && typeof m === "object" && (m as { type?: unknown }).type === "ready";
 
 // One load of a window's page (one document): ready once its script said "ready", what's posted before then waiting for
-// it; its target, the page as the app's host sees it, closes with it
+// it; its target, the page as the app's host sees it, closes with it. modal: a modal message box of the app's host is
+// drawn on it (posted, and neither answered nor closed yet), which holds the window's keys, as VS Code's dialog does
 export class PageLoad {
   ready = false;
   readonly target: AppPage;
   protected closed = false;
   private waiting: unknown[] = []; // (posted before it's ready)
+  private readonly modals = new Set<number>(); // (the modal boxes' ids)
   private readonly gone = new Emitter<void>();
   readonly onDidClose = this.gone.event;
 
@@ -148,17 +151,28 @@ export class PageLoad {
     this.ready = true;
     const waiting = this.waiting;
     this.waiting = [];
-    for (const m of waiting) this.send(m);
+    for (const m of waiting) if (!this.contents.isDestroyed()) this.contents.send("talpy:message", m);
     return true;
+  }
+
+  get modal(): boolean {
+    return this.modals.size > 0;
   }
 
   send(m: unknown): void {
     if (this.closed || this.contents.isDestroyed()) return;
-    if (!this.ready) {
-      if (this.waiting.length < WAITING_MAX) this.waiting.push(m);
-      return;
-    }
-    this.contents.send("talpy:message", m);
+    if (!this.ready && this.waiting.length >= WAITING_MAX) return;
+    // (a message of the host's dialogs: a modal box drawn, or one closed)
+    const told = m as DialogHostMessage;
+    if (told.type === "dialog" && told.dialog.kind === "message" && told.dialog.modal) this.modals.add(told.dialog.id);
+    else if (told.type === "dialogClose") this.modals.delete(told.id);
+    if (this.ready) this.contents.send("talpy:message", m);
+    else this.waiting.push(m);
+  }
+
+  // What the page said that's the app's host's: a box it answered is gone
+  answered(m: AppPageMessage): void {
+    if (m.type === "dialogAnswer") this.modals.delete(m.id);
   }
 
   close(): void {
@@ -304,7 +318,10 @@ export class PageWindow<P extends PageLoad> {
   private said(m: unknown): void {
     const page = this.current;
     if (!page) return;
-    if (isAppPageMessage(m)) return this.o.route(m, page.target);
+    if (isAppPageMessage(m)) {
+      page.answered(m);
+      return this.o.route(m, page.target);
+    }
     const readied = isReady(m) && page.readied();
     this.o.receive(m, page, readied);
   }

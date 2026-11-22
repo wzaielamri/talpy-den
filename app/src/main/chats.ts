@@ -18,9 +18,11 @@
 //   to do: active is the window's focus) and "paste" (the window's native paste into the focused field, as VS Code's
 //   editor.action.clipboardPasteAction: a picture too). The app's (its dialogs' answers) go to route, with its page.
 // - The page's state (VS Code's setState) is kept by chat while the app runs, as VS Code keeps a panel's; not on disk.
-// - The window's keys, before its page has them: Ctrl+W closes it; Ctrl+Tab and Ctrl+Shift+Tab bring up the next or
-//   the previous chat window, in the order they opened, round (the dashboard isn't one of them). The rest are the
-//   page's (chat.tsx: Talpy Chat's keys, as VS Code's commands give them a tab).
+// - The window's keys, before its page has them (Plasma's): Ctrl+W closes it; Ctrl+Tab brings up another chat window,
+//   the one in front before this one first, as Alt+Tab goes, and pressed again within 1.5 s on through the same list,
+//   round; Ctrl+Shift+Tab the other way (main.qml nextPaneWindow; the dashboard isn't one of them). While a modal
+//   message box of the app's host is drawn on its page, neither does anything, as VS Code's dialog holds the window's
+//   keys. The rest are the page's (chat.tsx: Talpy Chat's keys, as VS Code's commands give them a tab).
 
 import type { BrowserWindow, Input } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
@@ -37,6 +39,9 @@ import { type AppPage, keptBounds, onPage, PageLoad, PageWindow, WAITING_MAX, ty
 export const CHAT_SIZE: WindowBounds = { width: 760, height: 860 };
 const SIZE_KEY = "ui.chatSize";
 const WRITE_MS = 1000; // (the size: written this long after the last change)
+const CYCLE_MS = 1500; // (Ctrl+Tab pressed again within this: on through the same list)
+
+let fronts = 0; // (the order chat windows came in front in: ChatWindow.inFrontAt)
 
 const NEVER: Event<never> = () => ({ dispose: () => undefined });
 
@@ -58,6 +63,7 @@ interface ChatWindowOptions {
 
 // One chat's window, as the core's ChatPanes uses it
 class ChatWindow implements PaneSurface {
+  inFrontAt = 0; // (when it last came in front, in fronts' order)
   private readonly window: PageWindow<PageLoad>;
   private name: string;
   private early: unknown[] | undefined = []; // (posted before its first document began; undefined once it has)
@@ -86,7 +92,12 @@ class ChatWindow implements PaneSurface {
       this.early = undefined;
       for (const m of early) page.send(m);
     });
-    this.window.onDidChangeView(() => this.changed.fire(undefined));
+    let wasActive = false;
+    this.window.onDidChangeView(() => {
+      if (this.active && !wasActive) this.inFrontAt = ++fronts;
+      wasActive = this.active;
+      this.changed.fire(undefined);
+    });
     onPage(contents, "talpy:state", (_event, s) => o.keep(s));
     win.once("ready-to-show", () => this.window.show());
     win.on("resize", () => o.resized(win));
@@ -110,6 +121,11 @@ class ChatWindow implements PaneSurface {
   get target(): AppPage | undefined {
     const page = this.window.page;
     return page?.ready ? page.target : undefined;
+  }
+
+  // A modal message box is drawn on its page
+  get modal(): boolean {
+    return !!this.window.page?.modal;
   }
 
   post(message: PaneHostMessage): void {
@@ -171,6 +187,7 @@ export class AppChats implements PaneSurfaces, Disposable {
   private size: WindowBounds;
   private sizeTimer: ReturnType<typeof setTimeout> | undefined;
   private inFront: ChatWindow | undefined; // (the one with the focus, as last told)
+  private cycle: { list: ChatWindow[]; at: number } | undefined; // (Ctrl+Tab's list, and when it was last pressed)
   private disposed = false;
   private readonly focusChanged = new Emitter<void>();
   readonly onDidChangeFocus = this.focusChanged.event; // (which chat window has the focus, or none)
@@ -228,19 +245,31 @@ export class AppChats implements PaneSurfaces, Disposable {
   }
 
   // A key pressed in a chat's window, before its page has it (Plasma's keys for windows): Ctrl+W closes it; Ctrl+Tab and
-  // Ctrl+Shift+Tab bring up the next or previous one, in the order they opened, round
+  // Ctrl+Shift+Tab bring up another one. Not while a modal box is drawn on its page (taken from the page all the same)
   private key(from: ChatWindow, event: { preventDefault(): void }, input: Input): void {
     if (input.type !== "keyDown") return;
     const press = { key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, metaKey: input.meta };
-    if (bindingMatches("ctrl+tab", press) || bindingMatches("ctrl+shift+tab", press)) {
-      event.preventDefault();
-      const at = this.windows.indexOf(from);
-      const n = this.windows.length;
-      if (at >= 0 && n > 1) this.windows[(at + (press.shiftKey ? n - 1 : 1)) % n].reveal();
-    } else if (bindingMatches("ctrl+w", press)) {
-      event.preventDefault();
-      from.dispose();
+    const tab = bindingMatches("ctrl+tab", press) || bindingMatches("ctrl+shift+tab", press);
+    if (!tab && !bindingMatches("ctrl+w", press)) return;
+    event.preventDefault();
+    if (from.modal) return;
+    if (tab) this.another(from, press.shiftKey);
+    else from.dispose();
+  }
+
+  // Plasma's Ctrl+Tab (main.qml nextPaneWindow): the chat windows, this one first, then the others, the one in front
+  // last first, as Alt+Tab goes; the one after this one in it brought up (back: the one before), round. Pressed again
+  // within CYCLE_MS, on through the same list (those of it still open)
+  private another(from: ChatWindow, back: boolean): void {
+    const now = Date.now();
+    if (!this.cycle || now - this.cycle.at > CYCLE_MS || !this.cycle.list.includes(from)) {
+      const others = this.windows.filter((w) => w !== from).sort((a, b) => b.inFrontAt - a.inFrontAt);
+      this.cycle = { list: [from, ...others], at: now };
     }
+    const list = this.cycle.list.filter((w) => this.windows.includes(w));
+    if (list.length < 2) return;
+    this.cycle.at = now;
+    list[(list.indexOf(from) + (back ? list.length - 1 : 1)) % list.length].reveal();
   }
 
   private closed(chat: ChatWindow): void {

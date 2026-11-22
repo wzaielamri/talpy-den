@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { ElectronApplication, Page } from "playwright-core";
 import { LISTINGS } from "../../core/test/support/engines";
-import { display, makeWorld, until, type World } from "./support/world";
+import { display, makeWorld, running, until, type World } from "./support/world";
 
 const shown = display();
 const skip = { skip: "skip" in shown ? shown.skip : false };
@@ -290,5 +290,28 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(await until(async () => (await chats()).pages === 0, 10000));
     assert.equal((await chatsApp.windows()).filter((p) => p.url().endsWith("/chat.html")).length, 0);
     assert.deepEqual(await chatsApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle())), ["Talpy Den"], "the dashboard stays");
+  });
+});
+
+// A world disposed as soon as its app's session began (its core's checks still under way): every process of its own
+// ended (the app, its core and what the core started, one that outlived the core too), by pid, and nothing writes into
+// its folder once it's removed
+describe("a world disposed at once", skip, () => {
+  test("a world disposed right after its app starts leaves no process of its own, and nothing on disk", async () => {
+    if ("skip" in shown) return;
+    const quick = await makeWorld(shown.kind, { chats: true });
+    let seen: number[] = [];
+    try {
+      await quick.launch();
+      await until(() => quick.core.out.some((l) => l.startsWith("started ")), 30000);
+      seen = quick.processes();
+    } finally {
+      await quick.dispose();
+    }
+    assert.ok(seen.length >= 3, `the app, activate.py and the core at least: ${seen.length}`);
+    assert.equal(seen.filter(running).length, 0, "none of them runs");
+    assert.equal(quick.processes().length, 0, "nor any other of the world's");
+    await new Promise((done) => setTimeout(done, 2000));
+    assert.equal(fs.existsSync(quick.root), false, "nothing wrote into its folder once it was removed");
   });
 });

@@ -14,8 +14,10 @@
 //   folder, the app's own bundle (dist/core/talpy-den-core.js);
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
 //   work), which a click opens (the demo's chats open nothing).
-// The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()), then the
-// folder is removed.
+// The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()); then what's
+// left of the world's own processes (every one with its HOME: the app's, its core's and what the core started, one that
+// outlived the core too, as a check under way when it ended) is waited for a moment and ended by pid; then the folder is
+// removed, so nothing writes into it once it's gone.
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -43,6 +45,29 @@ export async function until(what: () => boolean | Promise<boolean>, ms = 20000):
 }
 
 const has = (command: string) => spawnSync("sh", ["-c", `command -v ${command}`], { stdio: "ignore" }).status === 0;
+
+// Whether pid is a process that runs (not gone, not a zombie waiting to be reaped)
+export function running(pid: number): boolean {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+  } catch {
+    return false;
+  }
+}
+
+// The processes that run with home as their HOME, by pid (this user's, as /proc shows them)
+function processesOf(home: string): number[] {
+  const mark = `HOME=${home}`;
+  return fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).map(Number).filter((pid) => {
+    if (pid === process.pid || !running(pid)) return false;
+    try {
+      return fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(mark);
+    } catch {
+      return false; // (gone meanwhile, or not this user's)
+    }
+  });
+}
 
 // The display the smoke tests use: "xvfb" (a private Xvfb), "headless" (Chromium's headless Ozone platform), or why
 // they skip
@@ -80,6 +105,7 @@ export interface World {
   enginesLog: string; // what the container engines' stand-ins were asked (only to list)
   ranLog: string; // what claude and the desktop's tools were asked
   core: { out: string[]; journal: string[] };
+  processes(): number[]; // the world's own processes that run now, by pid (every one with its HOME)
   launch(): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose)
   start(): ChildProcess; // the app, started plainly (ended at dispose if it's still there)
   dispose(): Promise<void>;
@@ -178,6 +204,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
   const started: ChildProcess[] = [];
   return {
     kind, root, env, args, networkLog, ranLog, enginesLog, core: { out, journal },
+    processes: () => processesOf(home),
     async launch() {
       // (chromiumSandbox: Playwright otherwise adds --no-sandbox on Linux; the app runs sandboxed, its tests too)
       const app = await _electron.launch({ executablePath: ELECTRON, args, env: env as Record<string, string>, cwd: APP, timeout: 60000, chromiumSandbox: true });
@@ -204,6 +231,16 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
         }
       }
       for (const end of ended) await end(); // (activate.py, then Xvfb)
+      // (what's left of the world's: the core's helpers end on their own a moment after it, else by pid)
+      await until(() => !processesOf(home).length, 10000);
+      for (const pid of processesOf(home)) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // (gone meanwhile)
+        }
+      }
+      await until(() => !processesOf(home).length, 5000);
       fs.rmSync(root, { recursive: true, force: true });
     },
   };

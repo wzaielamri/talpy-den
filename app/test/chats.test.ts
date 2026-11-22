@@ -187,39 +187,89 @@ test("a picture's address names only the pictures folder", () => {
   }
 });
 
+// Plasma's Ctrl+Tab (main.qml nextPaneWindow): the other chat windows, the one in front before this one first, as
+// Alt+Tab goes; pressed again within 1.5 s it goes on through the same list, round; Ctrl+Shift+Tab the other way
 test("Ctrl+Tab focuses the next chat window, Ctrl+W closes this one", () => {
+  mock.timers.enable({ apis: ["Date"], now: 5_000_000 });
+  try {
+    const c = chats();
+    const lone = c.open("|t-0");
+    lone.win.emit("ready-to-show");
+    assert.equal(lone.win.webContents.key("Tab", { control: true }), true, "the app's key, not the page's");
+    assert.equal(lone.surface.active, true, "one chat window: nothing else to go to");
+    lone.win.close();
+    const [one, two, three] = ["|t-1", "|t-2", "|t-3"].map((key) => c.open(key));
+    for (const w of [one, two, three]) w.win.emit("ready-to-show"); // (in front in turn: one, two, three)
+    const active = () => [one, two, three].map((w) => w.surface.active);
+    assert.deepEqual(active(), [false, false, true]);
+    three.win.webContents.key("Tab", { control: true });
+    assert.deepEqual(active(), [false, true, false], "the one in front before this one");
+    mock.timers.tick(500);
+    two.win.webContents.key("Tab", { control: true });
+    assert.deepEqual(active(), [true, false, false], "again within 1.5 s: on through the same list");
+    mock.timers.tick(500);
+    one.win.webContents.key("Tab", { control: true });
+    assert.deepEqual(active(), [false, false, true], "round");
+    mock.timers.tick(2000);
+    three.win.webContents.key("Tab", { control: true });
+    assert.deepEqual(active(), [true, false, false], "a while later, a list anew: the one in front before this one");
+    mock.timers.tick(2000);
+    two.win.minimize();
+    one.win.webContents.key("Tab", { control: true, shift: true });
+    assert.deepEqual([active(), two.win.minimized, two.surface.visible], [[false, true, false], false, true],
+      "Ctrl+Shift+Tab: the other way, the one in front longest ago first (a minimized one restored)");
+    // not the page's keys: Tab alone, Alt+Tab, a key let go
+    assert.equal(two.win.webContents.key("Tab"), false);
+    assert.equal(two.win.webContents.key("Tab", { control: true, alt: true }), false);
+    assert.equal(two.win.webContents.key("Tab", { control: true, type: "keyUp" }), false);
+    assert.deepEqual(active(), [false, true, false]);
+    // Ctrl+W: this window closed, and its chat with it
+    assert.equal(two.win.webContents.key("w", { control: true, shift: true }), false, "Ctrl+Shift+W isn't it");
+    assert.equal(two.win.webContents.key("w", { control: true }), true);
+    assert.deepEqual([two.win.destroyed, two.disposed, one.disposed, three.disposed], [true, 1, 0, 0]);
+    one.win.focus();
+    mock.timers.tick(500);
+    one.win.webContents.key("Tab", { control: true });
+    assert.deepEqual([one.surface.active, three.surface.active], [false, true], "the closed one is out of the list");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// VS Code's modal dialog holds the window's keys: Ctrl+W and Ctrl+Tab do nothing while one is drawn on the window's
+// page (the app's host's message box, modal), and act again once it's answered or closed; a toast holds nothing
+test("Ctrl+W and Ctrl+Tab do nothing while a modal message is open on the page", () => {
   const c = chats();
-  const lone = c.open("|t-0");
-  lone.win.emit("ready-to-show");
-  assert.equal(lone.win.webContents.key("Tab", { control: true }), true, "the app's key, not the page's");
-  assert.equal(lone.surface.active, true, "one chat window: nothing else to go to");
-  lone.win.close();
-  const [one, two, three] = ["|t-1", "|t-2", "|t-3"].map((key) => c.open(key));
-  for (const w of [one, two, three]) w.win.emit("ready-to-show");
-  const active = () => [one, two, three].map((w) => w.surface.active);
-  assert.deepEqual(active(), [false, false, true]);
-  three.win.webContents.key("Tab", { control: true });
-  assert.deepEqual(active(), [true, false, false], "past the last: the first, in the order they opened");
-  one.win.webContents.key("Tab", { control: true });
-  assert.deepEqual(active(), [false, true, false]);
-  two.win.minimize();
-  one.win.focus();
-  one.win.webContents.key("Tab", { control: true, shift: true });
-  assert.deepEqual(active(), [false, false, true], "Ctrl+Shift+Tab: the one before");
-  three.win.webContents.key("Tab", { control: true, shift: true });
-  assert.deepEqual([active(), two.win.minimized, two.surface.visible], [[false, true, false], false, true], "a minimized one: restored");
-  // not the page's keys: Tab alone, Alt+Tab, a key let go
-  assert.equal(two.win.webContents.key("Tab"), false);
-  assert.equal(two.win.webContents.key("Tab", { control: true, alt: true }), false);
-  assert.equal(two.win.webContents.key("Tab", { control: true, type: "keyUp" }), false);
-  assert.deepEqual(active(), [false, true, false]);
-  // Ctrl+W: this window closed, and its chat with it
-  assert.equal(two.win.webContents.key("w", { control: true, shift: true }), false, "Ctrl+Shift+W isn't it");
-  assert.equal(two.win.webContents.key("w", { control: true }), true);
-  assert.deepEqual([two.win.destroyed, two.disposed, one.disposed, three.disposed], [true, 1, 0, 0]);
-  one.win.focus();
-  one.win.webContents.key("Tab", { control: true });
-  assert.deepEqual([one.surface.active, three.surface.active], [false, true], "the closed one is out of the cycle");
+  const [one, two] = ["|m-1", "|m-2"].map((key) => c.open(key));
+  for (const w of [one, two]) {
+    w.begin();
+    w.say({ type: "ready" });
+    w.win.emit("ready-to-show");
+  }
+  const page = c.app.focusedTarget()!;
+  const box = (id: number, modal: boolean) => ({ type: "dialog" as const, dialog: { kind: "message" as const, id, level: "warning" as const, text: "Stop it?", modal, actions: ["Stop"] } });
+  page.post(box(7, false)); // (a toast)
+  page.post(box(8, true));
+  assert.equal(two.win.webContents.key("w", { control: true }), true, "taken from the page all the same");
+  assert.equal(two.win.webContents.key("Tab", { control: true }), true);
+  assert.deepEqual([two.win.destroyed, two.surface.active, one.surface.active], [false, true, false]);
+  two.say({ type: "dialogAnswer", id: 8, index: 0 }); // (answered)
+  two.win.webContents.key("Tab", { control: true });
+  assert.deepEqual([two.surface.active, one.surface.active], [false, true]);
+  // a modal one closed by the host: the keys act again
+  c.app.focusedTarget()!.post(box(9, true));
+  one.win.webContents.key("w", { control: true });
+  assert.equal(one.win.destroyed, false);
+  c.app.focusedTarget()!.post({ type: "dialogClose", id: 9 });
+  one.win.webContents.key("w", { control: true });
+  assert.equal(one.win.destroyed, true);
+  // a reload takes the box with it
+  two.win.focus();
+  c.app.focusedTarget()!.post(box(10, true));
+  two.begin();
+  two.say({ type: "ready" });
+  two.win.webContents.key("w", { control: true });
+  assert.equal(two.win.destroyed, true);
 });
 
 test("a chat window is not visible while the screen is locked", () => {
