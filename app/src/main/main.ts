@@ -15,7 +15,8 @@
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started and nothing
 // checks for updates (the rpm updates through the system).
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
-// (the tray's) ends the session first (its connection closed), then the app, its windows with it.
+// (the tray's) ends the session first (its connection closed), then the app, its windows with it. On a desktop with no
+// tray (core/src/app/trayHost.ts), closing the dashboard quits the app so.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, cancelled }.
 
@@ -25,6 +26,7 @@ import { format } from "node:util";
 import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
+import { dashboardCloses } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { picturesDir } from "../../../core/src/chatPanes";
@@ -34,6 +36,7 @@ import { DesktopEditor } from "../../../core/src/platform/linux/handoff";
 import { LockWatch } from "../../../core/src/platform/linux/lock";
 import { DesktopNotifications } from "../../../core/src/platform/linux/notifications";
 import { DesktopTerminals } from "../../../core/src/platform/linux/terminals";
+import { TrayWatch } from "../../../core/src/platform/linux/trayWatch";
 import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
 import { AppChats } from "./chats";
@@ -92,6 +95,7 @@ if (!app.requestSingleInstanceLock()) {
     const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
     const stateFile = new StateFile(statePath(env), say("warn"));
     const lock = new LockWatch(say("info"));
+    const trayWatch = new TrayWatch(say("info"), env); // (whether the desktop has a tray for the app's icon)
     const notifications = new DesktopNotifications(env, say("info"));
     let route: AppHost | undefined; // (the host, once it's made: what the pages say that's the app's)
     const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"));
@@ -119,6 +123,8 @@ if (!app.requestSingleInstanceLock()) {
       quit: () => quitApp(session ?? { dispose: () => undefined }),
       setUpUsageBars: () => void setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings),
       openSettings: () => void host.openSettings(""),
+      watcher: trayWatch,
+      closing: () => dashboardCloses(env),
       iconDir: path.join(__dirname, "tray"),
       log: say("warn"),
     });
@@ -127,7 +133,7 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [session, tray, dashboard, chats, shellPort, host, terminals, notifications, lock, settingsFile];
+    const made: Disposable[] = [session, tray, dashboard, chats, shellPort, host, terminals, notifications, lock, trayWatch, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {

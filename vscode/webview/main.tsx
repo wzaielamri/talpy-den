@@ -13,6 +13,7 @@ import { isDark, post } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { HeldView } from "./util/heldView";
+import { FieldHold } from "./util/unseen";
 import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
 
 // (while nobody sees the page, the state and the live views are kept, not drawn: nothing on it changes)
@@ -24,6 +25,9 @@ const held = new HeldView({
   },
   live: (live) => liveViews.set(live),
 });
+
+// (while nobody sees the page, the focused field has no caret to blink)
+const fields = new FieldHold();
 
 // Listen before saying "ready": the first state comes right after it
 window.addEventListener("message", (event: MessageEvent) => {
@@ -48,6 +52,7 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "visible":
       hostVisible.set(!!msg.visible);
       held.visible(!!msg.visible); // (seen again: the newest state drawn)
+      fields.seen(document.activeElement, !!msg.visible); // (no caret blinks meanwhile)
       beatShown(!!msg.visible); // (nothing moves while another view is in front)
       break;
     case "showTab":

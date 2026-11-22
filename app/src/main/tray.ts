@@ -4,12 +4,12 @@
 // it can:
 // - the icon: Talpy, held still in the pose for view.status.overall, the glyph VS Code's item shows
 //   (build/tray/<overall>-<light|dark>.png, and -2x.png at twice the scale, drawn by build/trayIcons.mjs from
-//   vscode/media/talpy-glyphs.woff),
-//   in the panel's text colour for the system's theme (nativeTheme), set again only when it changes (as the tooltip
-//   and the menu: each is a D-Bus signal to the panel);
-// - the tooltip: the item's label (the chats' summary, and with two accounts or more the one Claude runs on), then the
-//   lines of its hover after the summary the label begins with (each account's usage, by name; a host not
-//   reachable), then "(demo data)" as its hover says it. No link: a tooltip has none;
+//   vscode/media/talpy-glyphs.woff), in the panel's text colour for the system's theme (nativeTheme), set again only
+//   when it changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
+// - the tooltip: VS Code's hover as plain text, a line for each of its paragraphs: "Talpy Den" ("Talpy Den (demo
+//   data)"), the item's lines (the chats' summary; each account's usage, by name; a host not reachable), then the
+//   account Claude runs on (with two accounts or more). No bold title, no rule and no link (Change the default
+//   account…): a tooltip has none;
 // - a click (StatusNotifierItem's Activate: KDE's left click) brings the dashboard up, as VS Code's item opens the
 //   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup;
 // - its menu (Linux shows it on a right click): Open Talpy Den; Go to the Chat That Needs You, only while one does
@@ -18,13 +18,19 @@
 //   "newChat", "findChat"; Open Settings: the app's host's openSettings, which shows the dashboard with its settings).
 //   Made again only when its items change (Electron's Linux tray takes a changed menu only through setContextMenu).
 // Plasma's whole right-click menu (Default Account, the games) is release 3b's.
-// On Chromium's headless platform (the smoke tests') no icon is made: there's no display and no panel there, and GTK,
-// which Electron falls back to when no StatusNotifierItem host answers (no session bus), can't start there and ends
-// the app. The view is kept all the same.
+// The icon is made once the desktop has a tray (watcher: a StatusNotifierItem watcher on the session bus), also one
+// that comes after the app started, and kept as it goes (Chromium registers it with the next watcher by itself).
+// Without one, Electron would fall back to GTK's XEmbed icon, which no Wayland desktop and no GNOME since 3.26 shows.
+// Closing the dashboard hides it (AppPages); then the core says whether the desktop has a tray now (closing: core's
+// dashboardCloses), and with none the app quits, as nothing could bring the dashboard back or quit the app.
+// On Chromium's headless platform (the smoke tests') no icon is made at all: there's no display and no panel there, and
+// GTK can't start there and would end the app. The view is kept all the same.
 
 import * as path from "node:path";
 import { app, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
+import type { DashboardClose } from "../../../core/src/app/trayHost";
 import { type Disposable, Emitter } from "../../../core/src/events";
+import type { TrayState } from "../../../core/src/platform/linux/trayWatch";
 import type { StatusBarView, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
 import type { Overall } from "../../../core/src/shared/types";
@@ -36,13 +42,16 @@ export interface AppTrayOptions {
   quit: () => void; // the app's Quit (quitApp)
   setUpUsageBars: () => void; // Set Up Plan Usage Bars… (core/src/usageBars.ts)
   openSettings: () => void; // the app's Open Settings (its host's)
+  watcher: TrayState; // whether the desktop has a tray (core/src/platform/linux/trayWatch.ts TrayWatch)
+  closing: () => Promise<DashboardClose>; // what closing the dashboard does now (core/src/app/trayHost.ts dashboardCloses)
   iconDir: string; // the icons' folder (dist/tray)
   log?: (m: string) => void;
 }
 
-// The tooltip for the item's view: its label, then its hover's lines after the summary (the label's), "(demo data)"
+// The tooltip for the item's view: VS Code's hover (statusBar.ts), a line for each of its paragraphs: "Talpy Den" ("(demo
+// data)"), the item's lines, the account Claude runs on
 export function trayTip(status: StatusBarView): string {
-  return [status.label, ...status.lines.slice(1), ...(status.demo ? ["(demo data)"] : [])].join("\n");
+  return ["Talpy Den" + (status.demo ? " (demo data)" : ""), ...status.lines, ...(status.account ? [status.account.tip] : [])].join("\n");
 }
 
 // Quit (the tray's; the command menu's, Task 12): the session ends first (its connection closed), then the app quits
@@ -53,36 +62,34 @@ export function quitApp(session: Disposable): void {
 }
 
 export class AppTray implements WindowPort, Disposable {
-  view: WindowView | undefined; // the last shown
-  private readonly tray: Tray | undefined; // (none on the headless platform)
+  private shown: WindowView | undefined; // (the last view)
+  private tray: Tray | undefined; // (once the desktop has a tray; never on the headless platform)
   private icon = ""; // (the icon's file, as set)
   private tip = ""; // (the tooltip, as set)
   private menuItems = ""; // (what the menu's items were made from)
   private missing = false; // (an icon file not there: said once)
   private disposed = false;
   private readonly changed = new Emitter<void>();
+  private readonly listening: { dispose(): void }[] = [];
   readonly onDidChangeView = this.changed.event;
   private readonly themed = () => this.setIcon();
 
   constructor(private readonly o: AppTrayOptions) {
+    this.listening.push(o.pages.onDidAskClose(() => void this.closed()));
     if (app.commandLine.getSwitchValue("ozone-platform") === "headless") return;
-    this.tray = new Tray(this.image("none"));
-    this.icon = this.iconFile("none");
-    this.tray.setToolTip((this.tip = "Talpy Den"));
-    this.tray.on("click", () => this.clicked());
-    nativeTheme.on("updated", this.themed);
-    this.setMenu(false);
+    this.listening.push(o.watcher.onDidChange(() => this.make()));
+    this.make();
+  }
+
+  // The last view shown (the command menu's `when` reads its context, through AppShell.view)
+  get view(): WindowView | undefined {
+    return this.shown;
   }
 
   show(view: WindowView): void {
     if (this.disposed) return;
-    this.view = view;
-    if (this.tray) {
-      this.setIcon();
-      const tip = trayTip(view.status);
-      if (tip !== this.tip) this.tray.setToolTip((this.tip = tip));
-      this.setMenu(view.context["talpyDen.needsYou"] === true);
-    }
+    this.shown = view;
+    this.paint();
     this.changed.fire(undefined);
   }
 
@@ -93,9 +100,34 @@ export class AppTray implements WindowPort, Disposable {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const d of this.listening) d.dispose();
     nativeTheme.off("updated", this.themed);
     this.tray?.destroy();
     this.changed.dispose();
+  }
+
+  // The icon, made once the desktop has a tray (kept when it goes: Chromium registers it with the next one)
+  private make(): void {
+    if (this.disposed || this.tray || !this.o.watcher.shown) return;
+    this.tray = new Tray(this.image("none"));
+    this.icon = this.iconFile("none");
+    this.tray.on("click", () => this.clicked());
+    nativeTheme.on("updated", this.themed);
+    this.paint();
+  }
+
+  // The icon, its tooltip and its menu, as the last view has them
+  private paint(): void {
+    if (!this.tray) return;
+    this.setIcon();
+    const tip = this.shown ? trayTip(this.shown.status) : "Talpy Den";
+    if (tip !== this.tip) this.tray.setToolTip((this.tip = tip));
+    this.setMenu(this.shown?.context["talpyDen.needsYou"] === true);
+  }
+
+  // The dashboard was closed (it's hidden): the app quits when the desktop has no tray to bring it back from
+  private async closed(): Promise<void> {
+    if ((await this.o.closing()) === "quit" && !this.disposed) this.o.quit();
   }
 
   // The dashboard shown and focused: hidden; else brought up (made, restored, shown, focused)
@@ -125,7 +157,7 @@ export class AppTray implements WindowPort, Disposable {
 
   private setIcon(): void {
     if (this.disposed || !this.tray) return;
-    const overall = this.view?.status.overall ?? "none";
+    const overall = this.shown?.status.overall ?? "none";
     const file = this.iconFile(overall);
     if (file === this.icon) return;
     this.icon = file;

@@ -259,7 +259,6 @@ describe("Talpy Chat's windows", skip, () => {
       return o.shown! - o.said!;
     });
     t.diagnostic(`a chat's window, from the click's open message to ready-to-show: ${Math.round(took)} ms`);
-    console.log(`Talpy Chat window open: ${Math.round(took)} ms (budget ~150 ms)`);
     assert.ok(took > 0 && took < 500, `${Math.round(took)} ms`);
     // its conversation, on VS Code's chat page told it's the app's
     await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
@@ -362,20 +361,51 @@ describe("Talpy Chat's windows", skip, () => {
   // Nothing drawn that nobody sees (the plan's performance rule). Offscreen, each frame Chromium draws of a page is a
   // paint event of its window. With the demo's pets moving the dashboard's page draws all the time; hidden or
   // minimized (AppPages) or with the screen locked (the screen saver's ActiveChanged, which the core's DashboardPages
-  // hears), it's told it isn't visible, its beat stops, and it draws nothing once a moment's gone by; a chat window's
-  // page neither while the screen is locked (AppChats). Minimized and restored as the window manager would say it (an
-  // offscreen window is never shown), and AppPages asked what it makes of it
+  // hears), it's told it isn't visible, its beat stops, and it draws nothing once a moment's gone by. A chat window's
+  // page draws while its chat works (its working Talpy moves on the beat, its reply box's caret blinks: Playwright
+  // gives every page it drives the focus, as the window in front has it); with the screen locked it's told it isn't
+  // visible, its Talpy holds still and its focused reply box is read-only, with no caret (AppChats;
+  // webview/util/unseen.ts), and it draws nothing. The made-up chats don't run, so the chat's page is told it works as
+  // the session tells it of a turn under way: its own last chat message again, at work. Minimized and restored as the
+  // window manager would say it (an offscreen window is never shown), and AppPages asked what it makes of it
   test("nothing is drawn while the dashboard is hidden, minimized or the screen is locked", async (t) => {
     type Test = { talpyDenTest: { pages: { visible: boolean; window: { emit(e: string): void }; hide(): void; show(): Promise<void> }; session: { run(c: unknown): Promise<void> } }; paints: Record<string, number> };
-    // a chat's window again (the test before closed it)
+    // a chat's window again (the test before closed it), what the session tells its page of its chat kept (chatSaid),
+    // and told as at work while chatWorking says so
+    type Said = { chatSaid?: { type: string; chat: Record<string, unknown> }; chatWorking?: boolean };
+    await chatsApp.evaluate(({ app }) => {
+      app.once("browser-window-created", (_event, win) => {
+        const send = win.webContents.send.bind(win.webContents);
+        win.webContents.send = (channel: string, ...args: unknown[]) => {
+          const g = globalThis as Said;
+          const m = args[0] as Said["chatSaid"];
+          if (channel === "talpy:message" && m?.type === "chat") {
+            g.chatSaid = m;
+            if (g.chatWorking) args = [{ ...m, chat: { ...m.chat, state: "working" } }];
+          }
+          send(channel, ...args);
+        };
+      });
+    });
     const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
     await dash.locator("button.recent-name", { hasText: "Bench short chat" }).click();
     chat = await opened;
     await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
-    // (Playwright emulates the focus for every page it drives, so a focused field's caret blinks in each, as on no
-    // desktop: off for the chat's page, its focus is its window's, and an offscreen window has none. A real one has
-    // its reply box's caret blinking while it has the focus, which the lock screen takes)
-    await (await chatsApp.context().newCDPSession(chat)).send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    // (its chat at work, as the session tells it of a turn under way, till the test's end: then as it was)
+    const chatWorks = (working: boolean) => chatsApp.evaluate(({ BrowserWindow }, on) => {
+      const g = globalThis as Said;
+      g.chatWorking = on;
+      const win = BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!;
+      win.webContents.send("talpy:message", g.chatSaid);
+    }, working);
+    await chatWorks(true);
+    await chat.locator(".pane-working").waitFor({ timeout: 10000 });
+    await chat.locator(".pane-working").scrollIntoViewIfNeeded();
+    // (its reply box: whether it has the focus, and whether it's read-only, which has no caret)
+    const box = () => chat.evaluate(() => {
+      const reply = document.querySelector<HTMLTextAreaElement>("textarea.pane-reply")!;
+      return { focused: document.activeElement === reply, readOnly: reply.readOnly };
+    });
     // (each page's last word on whether it's visible)
     for (const p of [dash, chat]) {
       await p.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
@@ -412,6 +442,8 @@ describe("Talpy Chat's windows", skip, () => {
       seen.shown = shown.dashboard;
       seen.chatShown = shown.chat;
       assert.ok(seen.shown > 20, `shown: ${seen.shown} paints in 2 s`);
+      assert.ok(seen.chatShown > 10, `the working chat's window: ${seen.chatShown} paints in 2 s`);
+      assert.deepEqual(await box(), { focused: true, readOnly: false }, "its reply box has the focus, its caret blinking");
 
       // hidden
       await chatsApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.hide());
@@ -439,6 +471,7 @@ describe("Talpy Chat's windows", skip, () => {
       assert.ok(await until(async () => (await told(dash)) === "false" && (await told(chat)) === "false", 10000),
         `told it's locked: the dashboard ${await told(dash)}, the chat ${await told(chat)}`);
       assert.equal(await visible(), true, "the window itself shows");
+      assert.deepEqual(await box(), { focused: true, readOnly: true }, "the reply box keeps the focus, with no caret");
       const locked = await paints();
       seen.locked = locked.dashboard;
       seen.chatLocked = locked.chat;
@@ -447,13 +480,17 @@ describe("Talpy Chat's windows", skip, () => {
       // unlocked: drawn again
       chatsWorld!.lock(false);
       assert.ok(await until(async () => (await told(dash)) === "true" && (await told(chat)) === "true", 10000), "told it's unlocked");
-      seen.unlocked = (await paints()).dashboard;
+      const unlocked = await paints();
+      seen.unlocked = unlocked.dashboard;
+      seen.chatUnlocked = unlocked.chat;
       assert.ok(seen.unlocked > 20, `unlocked: ${seen.unlocked} paints`);
+      assert.ok(seen.chatUnlocked > 10, `the working chat's window, unlocked: ${seen.chatUnlocked} paints`);
+      assert.deepEqual(await box(), { focused: true, readOnly: false }, "the reply box as it was");
     } finally {
       chatsWorld!.lock(false);
-      t.diagnostic(`paints in 2 s (the dashboard's; the chat window's shown and locked): ${JSON.stringify(seen)}`);
-      console.log(`paints in 2 s: ${JSON.stringify(seen)}`);
+      t.diagnostic(`paints in 2 s (the dashboard's; the working chat window's): ${JSON.stringify(seen)}`);
       await chatsApp.evaluate(() => void (globalThis as unknown as Test).talpyDenTest.session.run({ call: "toggleDemo" }));
+      await chatWorks(false);
     }
   });
 });

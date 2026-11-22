@@ -1,8 +1,9 @@
 // The dashboard's window: VS Code's dashboard page in a window of its own (VS Code: its side bar's view, view.ts
 // ViewHost), as the session's ViewSurfaces and, for the app's host, as a DialogTarget.
 // - Made once (show: shown and focused, as VS Code's talpyDen.view.focus; ready: made but not shown, its page loaded:
-//   where a toast waits for you). Closing it hides it (the app lives on in its tray, tray.ts), its page as it was; it
-//   closes only as the app quits (quitting), or once AppPages is disposed.
+//   where a toast waits for you). Closing it hides it, its page as it was, and says so (onDidAskClose: the tray,
+//   tray.ts, quits the app when the desktop has no tray); it closes only as the app quits (quitting), or once AppPages
+//   is disposed.
 // - Its page: one per document, as every window of the app has it (pageWindow.ts PageWindow: a reload is a new page, the
 //   one before closed; a link the page follows leaves it as it is; what's posted before it's ready waits for it; the
 //   renderer gone, it loads again, three times a minute at most, then not till you open the dashboard (show)). The new
@@ -105,7 +106,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   private readonly opened = new Emitter<ViewPage>();
   private readonly focusChanged = new Emitter<void>();
   private readonly readied = new Emitter<AppPage>();
+  private readonly closeAsked = new Emitter<void>();
   readonly onDidOpen = this.opened.event;
+  readonly onDidAskClose = this.closeAsked.event; // (the window was closed, by you or the window manager: it's hidden)
   readonly onDidChangeFocus = this.focusChanged.event; // (focused changed)
 
   // route: what a page says that's the app's host's (AppHost.receive), with the page it came from; log: the app's
@@ -179,6 +182,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.opened.dispose();
     this.focusChanged.dispose();
     this.readied.dispose();
+    this.closeAsked.dispose();
   }
 
   private make(): PageWindow<DashboardPage> {
@@ -206,6 +210,7 @@ export class AppPages implements ViewSurfaces, Disposable {
       if (this.ending || this.disposed) return;
       event.preventDefault(); // (closed by you or the window manager: only hidden)
       this.hide();
+      this.closeAsked.fire(undefined);
     });
     open.onDidClose(() => {
       this.open = undefined;

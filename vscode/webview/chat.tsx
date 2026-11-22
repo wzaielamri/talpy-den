@@ -28,6 +28,7 @@ import { I, Icon, T } from "./util/icons";
 import { Markdown } from "./util/markdown";
 import { ribbonCss } from "./util/ribbons";
 import { shell } from "./util/shell";
+import { FieldHold } from "./util/unseen";
 import { words } from "./util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import { DARK, LIGHT, runs as ansiRuns } from "../vendor/ansi.mjs";
@@ -42,6 +43,7 @@ declare global {
 }
 
 const api = acquireVsCodeApi();
+const fields = new FieldHold(); // (while nobody sees the page, the focused field has no caret to blink)
 const post = (m: PaneMessage) => api.postMessage(m);
 const copyCode = (code: string) => post({ type: "copy", text: clipboardCode(code) });
 const config = window.CLAUDE_CHAT;
@@ -1142,6 +1144,7 @@ function ChatApp() {
       else if (m.type === "visible") {
         setShown(m.visible);
         beatShown(m.visible);   // (nothing moves while another tab is in front)
+        fields.seen(document.activeElement, m.visible);   // (no caret blinks either)
         if (!m.visible) {
           setAway(null);   // (shown again: what it did meanwhile, asked again)
           setNewSince((was) => newSinceAfterHide(was));

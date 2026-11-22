@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
+import type { DashboardClose } from "../../core/src/app/trayHost";
+import { Emitter } from "../../core/src/events";
 import type { WindowView } from "../../core/src/ports";
 import type { SessionCall } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
@@ -55,15 +58,45 @@ function withStates(...to: ("waiting" | "working" | "idle" | "done")[]): ViewSta
   return state;
 }
 
-function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string } = {}) {
+// Until what is true (polled), at most ms: false if it never was
+async function until(what: () => boolean, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (!what()) {
+    if (Date.now() > end) return false;
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  return true;
+}
+
+// The desktop's tray, as the core's TrayWatch follows it (shown: a StatusNotifierItem watcher owns its name)
+function trayWatcher(shown = true) {
+  const changes = new Emitter<boolean>();
+  const watcher = {
+    shown,
+    onDidChange: changes.event,
+    set(now: boolean) {
+      watcher.shown = now;
+      changes.fire(now);
+    },
+  };
+  return watcher;
+}
+
+function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose } = {}) {
   const ran: SessionCall[] = [];
-  const asked = { quit: 0, settings: 0, usageBars: 0 };
+  const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0 };
   const pages = o.pages ?? dashboard();
+  const watcher = o.watcher ?? trayWatcher();
+  const before = Tray.made.length;
   const made = new AppTray({
     pages, run: (call) => void ran.push(call), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
-    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS,
+    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher,
+    closing: async () => {
+      asked.closing++;
+      return o.closes ?? "hide";
+    },
   });
-  return { tray: made, icon: Tray.made.at(-1)!, ran, asked, pages };
+  return { tray: made, icon: Tray.made.at(-1)!, icons: () => Tray.made.slice(before), ran, asked, pages, watcher };
 }
 
 test("the icon follows the overall state, light or dark", () => {
@@ -102,9 +135,9 @@ test("the icon follows the overall state, light or dark", () => {
   }
 });
 
-// The item's label (what it says: the chats' summary, and with two accounts or more the one Claude runs on), then
-// the hover's lines after the summary the label begins with (each account's usage, by name; a host not reachable);
-// "(demo data)" as VS Code's hover says it
+// VS Code's hover (vscode/src/statusBar.ts), as plain text: "Talpy Den" ("(demo data)" after it in the demo), each of
+// the item's lines (the summary; each account's usage, by name; a host not reachable), then the account Claude runs
+// on, with two accounts or more. A tooltip has no bold title, no rule and no link (Change the default account…)
 test("the tooltip has the status label and lines", () => {
   const t = tray();
   assert.equal(t.icon.tooltip, "Talpy Den");
@@ -113,18 +146,20 @@ test("the tooltip has the status label and lines", () => {
   const account: AccountShown = { name: group.name, group, tip: `Plain claude runs on ${group.title} (~/.claude), the default account.`, link: "Change the default account…" };
   const shown = view(state, { account });
   t.tray.show(shown);
-  const { label, lines } = shown.status;
-  assert.equal(label, `Talpy Den: 1 needs input · 2 working. ${account.tip}`);
-  assert.ok(lines.length >= 2 && lines.slice(1).every((l) => !label.includes(l)), "lines past the summary");
-  assert.equal(t.icon.tooltip, [label, ...lines.slice(1)].join("\n"));
-  // the demo's: said
+  const { lines } = shown.status;
+  assert.equal(lines[0], "1 needs input · 2 working");
+  assert.ok(lines.length >= 2, "and each account's usage");
+  assert.equal(t.icon.tooltip, ["Talpy Den", ...lines, account.tip].join("\n"));
+  // (what a screen reader says of VS Code's item says the same: the summary, and the account)
+  assert.equal(shown.status.label, `Talpy Den: ${lines[0]}. ${account.tip}`);
+  // the demo's: said as VS Code's hover says it
   const demo = view(withStates("working"));
   t.tray.show(demo);
-  assert.equal(t.icon.tooltip, [demo.status.label, ...demo.status.lines.slice(1), "(demo data)"].join("\n"));
-  // no state, its reason: the label says it all
+  assert.equal(t.icon.tooltip, ["Talpy Den (demo data)", ...demo.status.lines].join("\n"));
+  // no state: why
   const none = view({ ...demoState(NOW), status: null, hosts: [], demo: false, errorText: "Couldn't read the chats: no python3" });
   t.tray.show(none);
-  assert.equal(t.icon.tooltip, "Talpy Den: Couldn't read the chats: no python3");
+  assert.equal(t.icon.tooltip, "Talpy Den\nCouldn't read the chats: no python3");
 });
 
 test("the menu offers the chat that needs you only when one does", async () => {
@@ -147,7 +182,7 @@ test("the menu offers the chat that needs you only when one does", async () => {
   assert.equal(t.pages.visible && t.pages.focused, true);
   t.icon.menu!.click("Open Settings");
   t.icon.menu!.click("Quit Talpy Den");
-  assert.deepEqual(t.asked, { quit: 1, settings: 1, usageBars: 0 });
+  assert.deepEqual(t.asked, { quit: 1, settings: 1, usageBars: 0, closing: 0 });
   t.tray.show(view(withStates("working")));
   assert.deepEqual(labels(), plain);
   t.tray.dispose();
@@ -182,12 +217,15 @@ test("Quit ends the app and its session; closing the dashboard only hides it", a
   const session = { dispose: () => void order.push(`session disposed (quits: ${app.quits})`) };
   const t = tray({ pages, quit: () => quitApp(session) });
   app.once("before-quit", () => pages.quitting()); // (as main.ts has it, with the chat windows')
+  const quitsBefore = app.quits;
   await pages.show();
   const win = pages.window as unknown as BrowserWindow;
   win.webContents.fromPage("talpy:config"); // (its page)
   win.close();
   assert.deepEqual({ destroyed: win.isDestroyed(), visible: pages.visible, shown: win.shown, pages: pages.pages.length },
     { destroyed: false, visible: false, shown: false, pages: 1 }, "hidden, its page kept");
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([t.asked.closing, app.quits], [1, quitsBefore], "the core asked: a tray, so only hidden");
   await pages.show();
   assert.equal(pages.visible, true, "and shown again");
   const quits = app.quits;
@@ -197,6 +235,54 @@ test("Quit ends the app and its session; closing the dashboard only hides it", a
   assert.deepEqual({ destroyed: win.isDestroyed(), pages: pages.pages.length }, { destroyed: true, pages: 0 }, "the window closed as the app quit");
   t.tray.dispose();
   pages.dispose();
+});
+
+// With no tray on the desktop (the core says so as it's closed: no StatusNotifierItem watcher, or the bus couldn't be
+// asked), a hidden dashboard could come back only by starting the app again, and nothing would quit the app: closing
+// it quits the app, the session first
+test("with no tray, closing the dashboard quits the app", async () => {
+  const pages = dashboard();
+  const order: string[] = [];
+  const session = { dispose: () => void order.push(`session disposed (quits: ${app.quits})`) };
+  const t = tray({ pages, quit: () => quitApp(session), closes: "quit", watcher: trayWatcher(false) });
+  app.once("before-quit", () => pages.quitting());
+  await pages.show();
+  const win = pages.window as unknown as BrowserWindow;
+  const quits = app.quits;
+  win.close();
+  assert.equal(pages.visible, false, "hidden at once");
+  assert.ok(await until(() => app.quits === quits + 1, 2000), "then the app quits");
+  assert.deepEqual([t.asked.closing, order, win.isDestroyed()], [1, [`session disposed (quits: ${quits})`], true]);
+  t.tray.dispose();
+  pages.dispose();
+});
+
+// Electron's tray registers with the desktop's StatusNotifierItem watcher; with none it falls back to GTK's XEmbed
+// icon, which no Wayland desktop shows: the icon is made once there's a watcher, also one that comes after the app
+// started (the panel started after it), and kept when it goes (Chromium registers it with the next one by itself)
+test("the icon is made once the desktop has a tray, one that comes later too, and kept as it goes", () => {
+  const watcher = trayWatcher(false);
+  const t = tray({ watcher });
+  assert.equal(t.icons().length, 0, "no tray: no icon");
+  const shown = view(withStates("waiting"), { needsYou: true });
+  t.tray.show(shown);
+  assert.equal(t.tray.view, shown, "the view kept all the same");
+  watcher.set(true);
+  assert.equal(t.icons().length, 1, "the tray came: the icon made");
+  const icon = t.icons()[0];
+  assert.deepEqual([path.basename(icon.image.path), icon.tooltip.split("\n")[0], icon.menu!.labels()[1]],
+    ["waiting-light.png", "Talpy Den (demo data)", "Go to the Chat That Needs You"], "as the last view has it");
+  watcher.set(false);
+  watcher.set(true);
+  assert.deepEqual([t.icons().length, icon.isDestroyed()], [1, false], "kept as the tray went and came back");
+  icon.emit("click");
+  assert.equal(t.pages.visible, true);
+  t.tray.dispose();
+  assert.equal(icon.isDestroyed(), true);
+  watcher.set(false);
+  watcher.set(true);
+  assert.equal(t.icons().length, 1, "disposed: no other made");
+  t.pages.dispose();
 });
 
 // What the shell (and the command menu's `when`, Task 12) reads as the window's view is the tray's last; Set Up Usage
@@ -212,6 +298,7 @@ test("the view is the last the tray showed, and Set Up Usage Bars is the given f
   t.tray.show(shown);
   assert.equal(shell.view, shown);
   assert.equal(told, 2, "on following, and on the view");
+  assert.throws(() => void ((t.tray as unknown as { view: unknown }).view = undefined), TypeError, "read-only from outside");
   t.tray.setUpUsageBars();
   assert.equal(t.asked.usageBars, 1);
   shell.dispose();
@@ -224,7 +311,8 @@ test("on the headless platform no icon is made, and the view is kept", () => {
   app.commandLine.switches.set("ozone-platform", "headless");
   try {
     const before = Tray.made.length;
-    const shell = new AppTray({ pages: dashboard(), run: () => undefined, quit: () => undefined, setUpUsageBars: () => undefined, openSettings: () => undefined, iconDir: ICONS });
+    const shell = new AppTray({ pages: dashboard(), run: () => undefined, quit: () => undefined, setUpUsageBars: () => undefined, openSettings: () => undefined,
+      iconDir: ICONS, watcher: trayWatcher(), closing: async () => "hide" });
     let told = 0;
     shell.onDidChangeView(() => void told++);
     const shown = view(withStates("working"));
@@ -236,6 +324,39 @@ test("on the headless platform no icon is made, and the view is kept", () => {
     app.commandLine.switches.delete("ozone-platform");
   }
 });
+
+// A PNG's alpha, row by row (8-bit RGBA, as trayIcons.mjs's canvas writes them)
+function alphaRows(file: string): number[][] {
+  const png = fs.readFileSync(file);
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  assert.deepEqual([png[24], png[25]], [8, 6], `${file}: 8-bit RGBA`);
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(chunks));
+  const stride = width * 4;
+  const rows: number[][] = [];
+  let before = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const row = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let x = 0; x < stride; x++) {
+      const left = x >= 4 ? row[x - 4] : 0;
+      const up = before[x];
+      const corner = x >= 4 ? before[x - 4] : 0;
+      const p = left + up - corner;
+      const nearest = Math.abs(p - left) <= Math.abs(p - up) && Math.abs(p - left) <= Math.abs(p - corner) ? left
+        : Math.abs(p - up) <= Math.abs(p - corner) ? up : corner;
+      row[x] = (row[x] + [0, left, up, (left + up) >> 1, nearest][filter]) & 255;
+    }
+    rows.push([...row].filter((_, i) => i % 4 === 3));
+    before = row;
+  }
+  return rows;
+}
 
 // Each pose has its four icons (light and dark, 22 px and the 44 px "-2x" one for a screen at twice the scale: not
 // nativeImage's "@2x", which the public check reads as an email address), in build/tray and in the built app
@@ -251,6 +372,10 @@ test("every Overall state has its icons", () => {
     assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [], names, dir);
     for (const name of names) {
       assert.deepEqual(size(path.join(dir, name)), name.endsWith("-2x.png") ? [44, 44] : [22, 22], name);
+      // (the ground Talpy sits on, its ink's lowest row, is a sharp line: a whole pixel, at both sizes)
+      const rows = alphaRows(path.join(dir, name));
+      const lowest = rows.reduce((last, row, y) => (row.some((a) => a > 0) ? y : last), -1);
+      assert.equal(Math.max(...rows[lowest]), 255, `${name}: its lowest row of ink, ${lowest}, is all there`);
       assert.ok(fs.readFileSync(path.join(dir, name)).equals(fs.readFileSync(path.join(ICONS, name))), `${name}: the drawn one`);
     }
   }

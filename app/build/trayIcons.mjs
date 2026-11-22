@@ -4,9 +4,10 @@
 // the image as that scale's; not named the "@2x" nativeImage would take by itself, which the public check reads as an
 // email address), in the panel's text colour for a light theme and for a dark one (Breeze's and Breeze Dark's):
 //   build/tray/<overall>-light.png, <overall>-light-2x.png, <overall>-dark.png, <overall>-dark-2x.png
-// Electron's nativeImage can't read SVG on Linux, hence PNGs. Every pose is drawn at one size and place, the four
-// poses' ink together filling the icon but for a margin of a pixel (two at 44 px), so Talpy doesn't jump or change
-// size as the state changes. Run it again when the glyphs change, and look at what it drew:
+// Electron's nativeImage can't read SVG on Linux, hence PNGs. The states are the core's (OVERALLS). Every pose is drawn
+// at one size and place, the four poses' ink together filling the icon but for a margin of a pixel (two at 44 px), so
+// Talpy doesn't jump or change size as the state changes, and the ground he sits on ends on a whole row of pixels at each
+// size (snapped as drawn). Run it again when the glyphs change, and look at what it drew:
 //   node build/trayIcons.mjs
 // Run by Node, it starts Electron (the npm module's binary, never downloaded here: node node_modules/electron/install.js
 // does that) with this file as its main script, offscreen and with no GPU, on Chromium's headless Ozone platform, in an
@@ -25,18 +26,26 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)); // (app/build)
 const APP = path.dirname(HERE);
 const FONT = path.join(APP, "..", "vscode", "media", "talpy-glyphs.woff");
 const MANIFEST = path.join(APP, "..", "vscode", "package.json");
+const TYPES = path.join(APP, "..", "core", "src", "shared", "types.ts");
 const OUT = path.join(HERE, "tray");
 const SIZES = [{ px: 22, suffix: "" }, { px: 44, suffix: "-2x" }];
 const COLOURS = { light: "#232629", dark: "#fcfcfc" }; // (the panel's text: Breeze's, Breeze Dark's)
 
-// The glyphs, as VS Code's package.json names them: { overall: its character }
+// The overall states, as the core lists them (core/src/shared/types.ts OVERALLS)
+function overalls() {
+  const listed = /export const OVERALLS = \[([^\]]*)\] as const;/.exec(fs.readFileSync(TYPES, "utf8"))?.[1];
+  if (!listed) throw new Error(`no OVERALLS in ${TYPES}`);
+  return [...listed.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+}
+
+// Each state's glyph, as VS Code's package.json names it (talpy-den-<overall>): { overall: its character }
 function glyphs() {
   const icons = JSON.parse(fs.readFileSync(MANIFEST, "utf8")).contributes.icons;
   const out = {};
-  for (const [id, icon] of Object.entries(icons)) {
-    const overall = /^talpy-den-(.+)$/.exec(id)?.[1];
-    const code = /^\\([0-9A-Fa-f]{4,6})$/.exec(icon.default.fontCharacter)?.[1];
-    if (overall && code) out[overall] = String.fromCodePoint(parseInt(code, 16));
+  for (const overall of overalls()) {
+    const code = /^\\([0-9A-Fa-f]{4,6})$/.exec(icons[`talpy-den-${overall}`]?.default?.fontCharacter ?? "")?.[1];
+    if (!code) throw new Error(`no talpy-den-${overall} glyph in ${MANIFEST}`);
+    out[overall] = String.fromCodePoint(parseInt(code, 16));
   }
   return out;
 }
@@ -60,26 +69,59 @@ async function draw({ font, glyphs, sizes, colours }) {
     bottom = Math.max(bottom, m.actualBoundingBoxDescent);
   }
   const out = {};
+  const notes = [];
   for (const { px, suffix } of sizes) {
     const margin = px / 22;
     const scale = (px - 2 * margin) / Math.max(right - left, bottom - top);
-    // (the ink's middle on the icon's: the text's origin on a whole pixel across, and the ground Talpy sits on, the
-    // ink's bottom, on one down, so it's a sharp line)
-    const x = Math.round(px / 2 - ((left + right) / 2) * scale);
-    const y = Math.round(px / 2 + ((bottom - top) / 2) * scale) - bottom * scale;
-    for (const [overall, ch] of Object.entries(glyphs)) {
-      for (const [theme, colour] of Object.entries(colours)) {
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = px;
-        const ctx = canvas.getContext("2d");
-        ctx.font = `${REF * scale}px "talpy-den-glyphs"`;
-        ctx.fillStyle = colour;
-        ctx.fillText(ch, x, y);
-        out[`${overall}-${theme}${suffix}.png`] = canvas.toDataURL("image/png");
+    // (at a font size: the ink's middle on the icon's, the text's origin on whole pixels, as Chromium puts it anyway)
+    const drawn = (ch, colour, size) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = px;
+      const ctx = canvas.getContext("2d");
+      ctx.font = `${size}px "talpy-den-glyphs"`;
+      ctx.fillStyle = colour;
+      const k = size / REF;
+      ctx.fillText(ch, Math.round(px / 2 - ((left + right) / 2) * k), Math.round(px / 2 - ((top + bottom) / 2) * k));
+      return canvas;
+    };
+    // The ground Talpy sits on, the ink's lowest row in every pose: how much of that row it covers as the size draws
+    // it. Chromium puts canvas text on a grid of its own (the baseline on a whole pixel, the glyph's edges where its
+    // rasterizer puts them: a font size a little smaller, or the text moved by part of a pixel, leaves them where they
+    // were), so a ground that ends part way into a row (half of it at 22 px) is snapped as drawn: that row made whole
+    // (the alpha of each of its pixels over what the ground covers) when the ground covers half of it or more, else
+    // left out; the ground is then a sharp line at each size
+    const size = REF * scale;
+    const lowest = (data) => {
+      for (let r = px - 1; r >= 0; r--) {
+        let most = 0;
+        for (let c = 0; c < px; c++) most = Math.max(most, data[(r * px + c) * 4 + 3]);
+        if (most) return { row: r, most };
       }
+      return { row: -1, most: 0 };
+    };
+    let row = -1, covered = 0;
+    for (const ch of Object.values(glyphs)) {
+      const ink = lowest(drawn(ch, "#000", size).getContext("2d").getImageData(0, 0, px, px).data);
+      [row, covered] = ink.row > row ? [ink.row, ink.most] : [row, ink.row === row ? Math.max(covered, ink.most) : covered];
+    }
+    covered /= 255;
+    const snapped = (canvas) => {
+      if (covered >= 1) return canvas;
+      const ctx = canvas.getContext("2d");
+      const image = ctx.getImageData(0, 0, px, px);
+      for (let c = 0; c < px; c++) {
+        const at = (row * px + c) * 4 + 3;
+        image.data[at] = covered >= 0.5 ? Math.min(255, Math.round(image.data[at] / covered)) : 0;
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    };
+    notes.push(`${px} px: the ground covered ${Math.round(covered * 100)}% of its row, row ${row}: ${covered >= 1 ? "as drawn" : covered >= 0.5 ? "made whole" : "left out"}`);
+    for (const [overall, ch] of Object.entries(glyphs)) {
+      for (const [theme, colour] of Object.entries(colours)) out[`${overall}-${theme}${suffix}.png`] = snapped(drawn(ch, colour, size)).toDataURL("image/png");
     }
   }
-  return out;
+  return { icons: out, notes };
 }
 
 async function inElectron() {
@@ -93,12 +135,13 @@ async function inElectron() {
   try {
     await win.loadURL("about:blank");
     const given = { font: fs.readFileSync(FONT).toString("base64"), glyphs: glyphs(), sizes: SIZES, colours: COLOURS };
-    const drawn = await win.webContents.executeJavaScript(`(${draw.toString()})(${JSON.stringify(given)})`);
+    const { icons: drawn, notes } = await win.webContents.executeJavaScript(`(${draw.toString()})(${JSON.stringify(given)})`);
     fs.rmSync(OUT, { recursive: true, force: true });
     fs.mkdirSync(OUT, { recursive: true });
     for (const [name, url] of Object.entries(drawn)) {
       fs.writeFileSync(path.join(OUT, name), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
     }
+    for (const note of notes) console.log(note);
     console.log(`drew ${Object.keys(drawn).length} icons in ${path.relative(process.cwd(), OUT) || OUT}`);
     app.exit(0);
   } catch (error) {
