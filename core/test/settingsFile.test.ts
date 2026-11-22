@@ -119,3 +119,15 @@ test("an invalid value in the file reads as the default", () => {
   assert.equal(settings.get("showPet", true), false);
   assert.equal(settings.broken, null);
 });
+
+test("two instances each writing a different key both keep both", async () => {
+  const one = setup("app", JSON.stringify({ showPet: false }));
+  const two = new SettingsFile(one.file, "app", () => undefined);
+  made.push(two);
+  await one.settings.update("recentChats", 7);
+  await two.update("keepDoneHours", 3);   // (two read the file before one wrote)
+  const onDisk = JSON.parse(fs.readFileSync(one.file, "utf8"));
+  assert.equal(Object.keys(onDisk).join(","), "recentChats,keepDoneHours,showPet");
+  assert.equal(two.get("recentChats", 0), 7);
+  assert.equal(one.settings.get("keepDoneHours", 0), 3);
+});

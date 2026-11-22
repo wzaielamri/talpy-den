@@ -1025,7 +1025,7 @@
               "default": 1.15,
               "minimum": 0.8,
               "maximum": 2,
-              "markdownDescription": "Text size in Talpy Chat, times VS Code's font size. Its A− / A+ buttons and Ctrl+wheel change it.",
+              "markdownDescription": "Text size in Talpy Chat, times the base font size. Its A− / A+ buttons and Ctrl+wheel change it.",
               "order": 8
             },
             "talpyDen.chatFont": {
@@ -1137,7 +1137,7 @@
             "talpyDen.awayDigest": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "When you come back to VS Code after `#talpyDen.awayMinutes#` minutes or more, one notification sums up what happened meanwhile (chats that finished, failed or need you, limits that reset). While you're away, notifications of finished chats wait for it.",
+              "markdownDescription": "When you come back to Talpy Den after `#talpyDen.awayMinutes#` minutes or more, one notification sums up what happened meanwhile (chats that finished, failed or need you, limits that reset). While you're away, notifications of finished chats wait for it.",
               "order": 9
             },
             "talpyDen.awayMinutes": {
@@ -1168,7 +1168,7 @@
               "default": 5,
               "minimum": 0,
               "maximum": 60,
-              "markdownDescription": "Claude's own VS Code panel runs no status line, so its chats don't bring an account's plan usage up to date. While one of an account's chats works and its numbers are this many minutes old, Claude Code fetches them, as its `/usage` does (no tokens, no chat saved), at most this often; also on SSH hosts. 0: never.",
+              "markdownDescription": "Chats in Claude Code's own editor panel run no status line, so they don't bring an account's plan usage up to date. While one of an account's chats works and its numbers are this many minutes old, Claude Code fetches them, as its `/usage` does (no tokens, no chat saved), at most this often; also on SSH hosts. 0: never.",
               "order": 2
             }
         }
@@ -1206,7 +1206,7 @@
             "talpyDen.mondayRecap": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "On Mondays (from 9 o'clock, or the first time VS Code runs after that), a notification sums up the last 7 days; **Open the Recap** shows them. It comes once a week, here or on Plasma.",
+              "markdownDescription": "On Mondays (from 9 o'clock, or the first time Talpy Den runs after that), a notification sums up the last 7 days; **Open the Recap** shows them. It comes once a week, here or on Plasma.",
               "order": 1
             },
             "talpyDen.recapCurrency": {

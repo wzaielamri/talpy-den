@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { HostSettings, SettingScope } from "../host";
 import { defaultFor, problemWith, SETTINGS, type SettingClient, specOf } from "./schema";
-import { writeFileWhole } from "./stateFile";
+import { readObjectFile, updateObjectFile } from "./stateFile";
 
 export function settingsPath(env: Readonly<NodeJS.ProcessEnv>): string {
   const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(os.homedir(), ".config");
@@ -28,7 +28,7 @@ export class SettingsFile implements HostSettings, Disposable {
   constructor(private readonly file: string, private readonly client: SettingClient, private readonly log: (m: string) => void) {
     this.load();
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });   // (a folder that exists keeps its mode)
       this.watcher = fs.watch(path.dirname(file), () => {
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => { this.timer = undefined; this.refresh(); }, DEBOUNCE_MS);
@@ -54,18 +54,22 @@ export class SettingsFile implements HostSettings, Disposable {
     return (v === undefined ? fallback : v) as T;
   }
 
+  // The file is read again first (another program's edit is announced, and a broken file refuses), and again just
+  // before the rename (updateObjectFile), so another program's keys set meanwhile are kept
   async update(key: string, value: unknown, _scope?: SettingScope): Promise<void> {
     this.refresh();
     if (this.problem !== null) throw new Error(this.problem);
-    const next = { ...this.values };
-    if (value === undefined) delete next[key];
-    else next[key] = value;
-    const ordered: Record<string, unknown> = {};
-    for (const spec of SETTINGS) if (spec.key in next) ordered[spec.key] = next[spec.key];
-    for (const k of Object.keys(next)) if (!(k in ordered)) ordered[k] = next[k];
-    writeFileWhole(this.file, JSON.stringify(ordered, null, 2) + "\n");
     const before = this.snapshot();
-    this.values = ordered;
+    const written = updateObjectFile(this.file, (current) => {
+      const next = { ...current };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      const ordered: Record<string, unknown> = {};
+      for (const spec of SETTINGS) if (spec.key in next) ordered[spec.key] = next[spec.key];
+      for (const k of Object.keys(next)) if (!(k in ordered)) ordered[k] = next[k];
+      return ordered;
+    }, (_text, problem) => { throw new Error(problem); });
+    this.values = written;
     this.seen = this.stat();
     this.announce(before);
   }
@@ -124,24 +128,10 @@ export class SettingsFile implements HostSettings, Disposable {
 
   private load(): void {
     this.seen = this.stat();
-    this.values = {};
     const was = this.problem;
-    this.problem = null;
-    let text: string;
-    try {
-      text = fs.readFileSync(this.file, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.problem = `${this.file} can't be read: ${(error as Error).message}`;
-      this.report(was);
-      return;
-    }
-    try {
-      const parsed: unknown = JSON.parse(text);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.values = parsed as Record<string, unknown>;
-      else this.problem = `${this.file} isn't a JSON object`;
-    } catch (error) {
-      this.problem = `${this.file} isn't JSON: ${(error as Error).message}`;
-    }
+    const read = readObjectFile(this.file);
+    this.values = read.values;
+    this.problem = read.problem;
     this.report(was);
   }
 

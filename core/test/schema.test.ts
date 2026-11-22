@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 import { PLASMA_KEYS } from "../src/app/plasmaKeys";
-import { defaultFor, problemWith, SETTINGS, specOf, type SettingClient } from "../src/app/schema";
+import { defaultFor, descriptionFor, problemWith, SETTINGS, specOf, type SettingClient } from "../src/app/schema";
 import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
 import { SIDE_OPEN_KEY, SIDE_PICK_KEY } from "../src/chatPanes";
 import { repoPath } from "./support/repo";
@@ -107,4 +107,30 @@ test("problemWith refuses a wrong type, an enum value not listed, and a number o
   assert.equal(problemWith(spec("sshHosts"), ["a"]), null);
   assert.equal(problemWith(spec("pythonPath"), "python3"), null);
   assert.equal(problemWith(spec("recentChats"), NaN), "recentChats must be a number");
+});
+
+test("no setting the app shows has VS Code in the text the app shows", () => {
+  let shown = 0;
+  for (const spec of SETTINGS) {
+    if (spec.clients && !spec.clients.includes("app")) continue;
+    shown++;
+    assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
+    assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
+  }
+  assert.equal(shown, 47 - 3 + 2);
+  assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
+  assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
+  assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 1);
+});
+
+test("a description is the words of VS Code's own, so the two can't drift", () => {
+  const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
+  const title = (k: string) => SETTINGS.find((s) => s.key === k)!.title;
+  for (const section of pkg.contributes.configuration) {
+    for (const [full, prop] of Object.entries<{ markdownDescription?: string; description?: string }>(section.properties)) {
+      const text = (prop.markdownDescription ?? prop.description ?? "")
+        .replace(/`?#talpyDen\.(\w+)#`?/g, (_m: string, k: string) => `"${title(k)}"`).replace(/\*\*/g, "").replace(/`/g, "");
+      assert.equal(specOf(full.replace(/^talpyDen\./, ""))!.description === text, true, `${full}'s description`);
+    }
+  }
 });
