@@ -8,7 +8,7 @@ import type { JSX } from "preact";
 import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../vendor/icons.mjs";
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -197,6 +197,29 @@ const shapes: Record<IconName, JSX.Element> = {
       <circle cx="8" cy="8" r="5.75" />
       <path d="M8 4.9v3.6" />
       <path d="M8 10.9v.1" stroke-width="1.6" />
+    </>
+  ),
+  // (a message that only tells, beside warning and error: VS Code's info codicon)
+  info: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 7.1v3.6" />
+      <path d="M8 5v.1" stroke-width="1.6" />
+    </>
+  ),
+  // (a pick list's title bar buttons, after VS Code's codicons: a box over another, a plus to unfold all, a minus to fold)
+  expandAll: (
+    <>
+      <path d="M4.75 2.25h7.5c.85 0 1.5.65 1.5 1.5v7.5" />
+      <rect x="2.25" y="4.75" width="9" height="9" rx="1.25" />
+      <path d="M6.75 7v4.5M4.5 9.25H9" />
+    </>
+  ),
+  collapseAll: (
+    <>
+      <path d="M4.75 2.25h7.5c.85 0 1.5.65 1.5 1.5v7.5" />
+      <rect x="2.25" y="4.75" width="9" height="9" rx="1.25" />
+      <path d="M4.5 9.25H9" />
     </>
   ),
   chat: <path d="M2.5 3.75c0-.7.55-1.25 1.25-1.25h8.5c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25H7l-3 2.75V10.5h-.25c-.7 0-1.25-.55-1.25-1.25z" />,

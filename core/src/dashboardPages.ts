@@ -12,6 +12,7 @@ import type { HostServices } from "./host";
 import type { LockState } from "./platform/linux/lock";
 import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
+import { isDialogPageMessage } from "./shared/dialogs";
 import { findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, goOnAt, keptChat, machineStatus, nextBest, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
@@ -260,6 +261,8 @@ export class DashboardPages implements Disposable {
 
   private receive(page: ViewPage, raw: unknown): void {
     if (!raw || typeof raw !== "object" || typeof (raw as { type?: unknown }).type !== "string") return;
+    // (a dialog the page drew for a host with none of its own: the host's to answer, never the dashboard's)
+    if (isDialogPageMessage(raw)) return;
     const m = raw as WebviewMessage;
     const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
     const chat = "chat" in m ? this.chatOf(m) : null;

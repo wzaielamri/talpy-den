@@ -5,6 +5,7 @@ import { render } from "preact";
 import type { HostMessage } from "../../core/src/shared/types";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
+import { DialogLayer } from "./components/DialogLayer";
 import { gotMoveAsk } from "./components/MoveAsk";
 import { isDark, post } from "./env";
 import { pets } from "./pets";
@@ -90,6 +91,11 @@ function start(): void {
   root.id = "root";
   document.body.appendChild(root);
   render(<App />, root);
+  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one)
+  const dialogs = document.createElement("div");
+  dialogs.id = "dialogs";
+  document.body.appendChild(dialogs);
+  render(<DialogLayer post={post} />, dialogs);
   post({ type: "ready" });
 }
 

@@ -1,0 +1,171 @@
+// The dialogs a page draws for a host with none of its own (webview/components/DialogLayer.tsx), through its
+// pure helpers (webview/util/dialogs.ts): which rows of a pick list show as you type, and in what order (VS Code's
+// quick pick's), where ↑ and ↓ go, the codicons core's texts carry, the words and buttons VS Code's own boxes have,
+// and a toast's time, which counts only while its page is visible.
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+import type { DialogItem } from "../../core/src/shared/dialogs";
+import {
+  CODICONS, fuzzyMatch, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, TOASTS_SHOWN, ToastClock, visibleRows,
+} from "../webview/util/dialogs";
+
+const repo = path.resolve(__dirname, "..", "..", "..");
+
+const heading = (label: string): DialogItem => ({ label, separator: true });
+
+test("visibleRows keeps a heading only above shown rows", () => {
+  const items: DialogItem[] = [
+    heading("In Talpy Chat"), { label: "Fix the parser" }, { label: "Write the docs" },
+    heading("In a terminal"), { label: "Run the tests" },
+    heading("Nothing under it"),
+  ];
+  assert.deepEqual(visibleRows(items, "", {}), [0, 1, 2, 3, 4], "nothing typed: every row, each heading over its rows");
+  assert.deepEqual(visibleRows(items, "  ", {}), [0, 1, 2, 3, 4], "(what's typed is trimmed)");
+  assert.deepEqual(visibleRows(items, "parser", { sortByLabel: false }), [0, 1]);
+  assert.deepEqual(visibleRows(items, "tests", { sortByLabel: false }), [3, 4]);
+  assert.deepEqual(visibleRows(items, "nothing", { sortByLabel: false }), [], "a heading's own label finds nothing");
+  assert.deepEqual(visibleRows([heading("A"), heading("B"), { label: "x" }], "", {}), [1, 2], "two in a row: the last one");
+});
+
+test("sortByLabel false keeps the order given and the headings", () => {
+  const items: DialogItem[] = [{ label: "Zeta parse" }, { label: "Alpha" }, heading("More"), { label: "parse me" }, { label: "Beta parse" }];
+  assert.deepEqual(visibleRows(items, "parse", { sortByLabel: false }), [0, 2, 3, 4]);
+  assert.deepEqual(visibleRows(items, "parse", {}), [3, 4, 0], "sorted (VS Code's way), headings dropped");
+});
+
+test("a label that starts with what's typed comes first", () => {
+  const items: DialogItem[] = [
+    { label: "Run the parser" }, heading("Other"), { label: "parser tests" }, { label: "$(check) Parse it" }, { label: "Docs" },
+    { label: "Write it", description: "parse", alwaysShow: true },
+  ];
+  // (as VS Code's quick pick sorts what matches its label: those it starts, shorter first; then the rest by name;
+  // what matches only otherwise, or shows anyway, after them in the order given)
+  assert.deepEqual(visibleRows(items, "pars", {}), [3, 2, 0, 5]);
+  assert.deepEqual(visibleRows(items, "PARS", {}), [3, 2, 0, 5], "whatever the case");
+  assert.deepEqual(visibleRows(items, "ser", {}), [0, 2, 5], "(none starts with it: one that ends with it first)");
+  assert.deepEqual(visibleRows(items, "ar", {}), [3, 2, 0, 5], "(none starts or ends with it: by name)");
+  // (the starts of words, as VS Code's fuzzy match: rtp is Run The Parser)
+  assert.deepEqual(visibleRows(items, "rtp", {}), [0, 5]);
+  assert.deepEqual(fuzzyMatch("rtp", "Run the parser"), [{ start: 0, end: 1 }, { start: 4, end: 5 }, { start: 8, end: 9 }]);
+  assert.deepEqual(fuzzyMatch("the", "Run the parser"), [{ start: 4, end: 7 }]);
+  assert.equal(fuzzyMatch("xyz", "Run the parser"), null);
+});
+
+test("matchOnDescription finds by description, matchOnDetail by detail", () => {
+  const items: DialogItem[] = [
+    { label: "lab", description: "me@gpu-box", detail: "Remote-SSH" },
+    { label: "web", description: "a container", detail: "Docker on gpu-box" },
+  ];
+  assert.deepEqual(visibleRows(items, "gpu", {}), [], "the label only, unless asked");
+  assert.deepEqual(visibleRows(items, "gpu", { matchOnDescription: true }), [0]);
+  assert.deepEqual(visibleRows(items, "gpu", { matchOnDetail: true }), [1]);
+  assert.deepEqual(visibleRows(items, "gpu", { matchOnDescription: true, matchOnDetail: true }), [0, 1]);
+});
+
+test("alwaysShow rows always show", () => {
+  const items: DialogItem[] = [{ label: "$(chevron-down) Chats", alwaysShow: true }, { label: "Fix the parser" }, { label: "No more", alwaysShow: true }];
+  assert.deepEqual(visibleRows(items, "zzz", { sortByLabel: false }), [0, 2]);
+  assert.deepEqual(visibleRows(items, "zzz", {}), [0, 2]);
+  assert.deepEqual(visibleRows(items, "fix", {}), [1, 0, 2], "after what matches");
+});
+
+test("nextActive skips headings and wraps round", () => {
+  const items: DialogItem[] = [heading("A"), { label: "one" }, { label: "two" }, heading("B"), { label: "three" }];
+  const rows = [0, 1, 2, 3, 4];
+  assert.equal(nextActive(rows, items, undefined, 1), 1, "none yet: ↓ the first");
+  assert.equal(nextActive(rows, items, undefined, -1), 4, "none yet: ↑ the last");
+  assert.equal(nextActive(rows, items, 2, 1), 4, "over the heading");
+  assert.equal(nextActive(rows, items, 4, 1), 1, "round to the top");
+  assert.equal(nextActive(rows, items, 1, -1), 4, "round to the bottom");
+  assert.equal(nextActive([4, 1], items, 4, 1), 1, "in the order shown");
+  assert.equal(nextActive(rows, items, 9, 1), 1, "one not shown: from the start");
+  assert.equal(nextActive([0, 3], items, undefined, 1), undefined, "only headings: none");
+});
+
+test("iconText keeps a known codicon and drops an unknown one", () => {
+  const known = (name: string) => name in CODICONS;
+  assert.deepEqual(iconText("$(check) Use it", known), { icon: "check", text: "Use it" });
+  assert.deepEqual(iconText("$(sparkle) Start with a task…", known), { text: "Start with a task…" });
+  assert.deepEqual(iconText("$(folder-opened) ~/src", known), { icon: "folder-opened", text: "~/src" });
+  assert.deepEqual(iconText("$(sync~spin) Reading", () => true), { icon: "sync", text: "Reading" });
+  assert.deepEqual(iconText("Plain $(warning) text", known), { text: "Plain text" }, "one past the start: dropped");
+  assert.deepEqual(iconText("No icon", known), { text: "No icon" });
+  assert.equal(CODICONS["star-full"], "starFull");
+  assert.equal(CODICONS["folder-opened"], "folder");
+  assert.equal(CODICONS["person-add"], "user");
+});
+
+// Codicons core's texts and items carry that the page has no icon for: shown as text alone
+const DROPPED = new Set(["cloud-download", "device-desktop", "home", "link", "sign-in", "sparkle"]);
+
+test("every $(…) in core/src is in CODICONS or listed as dropped", () => {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (name.endsWith(".ts")) files.push(full);
+    }
+  };
+  walk(path.join(repo, "core", "src"));
+  const marked = new Set<string>();
+  const icons = new Set<string>();
+  for (const file of files)
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (line.trim().startsWith("//")) continue;
+      for (const m of line.matchAll(/\$\(([a-z0-9-]+)(?:~[a-z]+)?\)/g)) marked.add(m[1]);
+      // ($(${open ? "chevron-down" : "chevron-right"}): each name it can be)
+      for (const m of line.matchAll(/\$\(\$\{([^}]*)\}\)/g)) for (const n of m[1].matchAll(/"([a-z0-9-]+)"/g)) marked.add(n[1]);
+      // (a pick item's or a title bar button's icon: a codicon id, which has no text to fall back on)
+      for (const m of line.matchAll(/\bicon: "([a-z0-9-]+)"/g)) icons.add(m[1]);
+    }
+  assert.ok(marked.has("check") && marked.has("chevron-down") && icons.has("expand-all"), "the scan finds them");
+  assert.deepEqual([...marked].filter((n) => !(n in CODICONS) && !DROPPED.has(n)).sort(), [], "drawn, or listed as dropped");
+  assert.deepEqual([...DROPPED].filter((n) => n in CODICONS || !marked.has(n)), [], "a dropped one is used, and not drawn");
+  assert.deepEqual([...icons].filter((n) => !(n in CODICONS)).sort(), [], "an item's or a button's icon is drawn");
+});
+
+test("a toast's time counts only while its page is visible", () => {
+  assert.deepEqual([TOAST_MS, TOASTS_SHOWN], [8000, 3]);
+  const clock = new ToastClock(0, true);
+  assert.equal(clock.left(3000), 5000);
+  clock.visible(3000, false);
+  assert.equal(clock.left(60_000), null, "hidden: not counting");
+  clock.visible(60_000, true);
+  assert.equal(clock.left(64_000), 1000, "on from where it was");
+  assert.equal(clock.left(70_000), 0);
+  clock.visible(70_000, true);
+  assert.equal(clock.left(70_000), 0, "(shown again while shown: nothing)");
+  // posted to a page that's hidden: all of it once it's opened
+  const later = new ToastClock(0, false);
+  assert.equal(later.left(500_000), null);
+  later.visible(500_000, true);
+  assert.equal(later.left(500_000), TOAST_MS);
+  // (under the pointer when it would go: it stays another TOAST_MS seen)
+  later.again(510_000);
+  assert.equal(later.left(512_000), TOAST_MS - 2000);
+});
+
+test("a modal message's buttons go in VS Code's order: Cancel before the first action, which is on the right", () => {
+  const order = (actions: string[]) => modalButtons(actions).map((b) => `${b.label}${b.index === null ? "" : `#${b.index}`}${b.primary ? "*" : ""}`);
+  assert.deepEqual(order([]), ["OK*"], "no action: OK, which dismisses");
+  assert.deepEqual(order(["Delete"]), ["Cancel", "Delete#0*"]);
+  assert.deepEqual(order(["Open", "Open in a terminal"]), ["Open in a terminal#1", "Cancel", "Open#0*"]);
+  assert.deepEqual(order(["A", "B", "C"]), ["C#2", "B#1", "Cancel", "A#0*"]);
+});
+
+test("an input box says what VS Code's says under it", () => {
+  assert.equal(inputMessage(undefined), "Press 'Enter' to confirm your input or 'Escape' to cancel");
+  assert.equal(inputMessage("What should Claude do?"), "What should Claude do? (Press 'Enter' to confirm or 'Escape' to cancel)");
+});
+
+// (Talpy Chat's page never loads env.ts, which calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads)
+test("the dialog layer never loads env.ts: it posts through the page's own post", () => {
+  for (const file of ["vscode/webview/components/DialogLayer.tsx", "vscode/webview/util/dialogs.ts"]) {
+    const text = readFileSync(path.join(repo, file), "utf8");
+    assert.doesNotMatch(text, /from "\.\.?\/(\.\.\/)?env"/, file);
+  }
+});

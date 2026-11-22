@@ -211,6 +211,42 @@ setInterval(() => {
 
 setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
 
+// ?dialog=1: the dialogs a page draws for a host with none of its own (DialogLayer: the app's), as the core's Dialogs
+// posts them: New Chat's pick list, a modal message over it, two toasts and a status message (&many=1: a list of many
+// to tick, alone; &input=1: an input box, alone). Their answers go to the console, as the page posts them
+if (params.get("dialog") === "1")
+  setTimeout(() => {
+    const many = params.get("many") === "1";
+    const input = params.get("input") === "1";
+    if (input)
+      send({ type: "dialog", dialog: { kind: "input", id: 1, title: "New chat on work · Max", prompt: "What should Claude do? The chat starts with it.",
+        placeHolder: "e.g. Fix the flaky test in tests/test_jump.py", validates: false } });
+    else
+      send({ type: "dialog", dialog: { kind: "pick", id: 1, many, live: false, version: 1, title: many ? "Show Claude on SSH hosts" : "New chat on work · Max",
+        placeHolder: many ? "Key-based login and python3 needed there; nothing is installed" : "Where the chat runs, and in which folder",
+        matchOnDescription: true, items: many ? [
+          { label: "SSH hosts", separator: true },
+          { label: "gpu-lab", icon: "server", description: "alice@gpu-lab.example.org", picked: true },
+          { label: "build-server", icon: "server", description: "ci@build.example.org via bastion" },
+          { label: "Containers on this computer", separator: true },
+          { label: "web", icon: "package", description: "node:22 · running" },
+        ] : [
+          { label: "In Talpy Chat", separator: true },
+          { label: "$(folder-opened) ~/projects/webapp", description: "the newest chat's folder", detail: "Talpy Chat, in the background" },
+          { label: "$(folder) ~/projects/api" },
+          { label: "$(sparkle) Start with a task…", description: "say what Claude should do: it starts right away, also in the background" },
+          { label: "In a terminal", separator: true },
+          { label: "$(terminal) ~/projects/webapp", description: "in Konsole" },
+          { label: "$(info) No folder Claude trusts there yet", description: "start a chat in one in a terminal once" },
+        ] } });
+    if (many || input) return;
+    send({ type: "dialog", dialog: { kind: "message", id: 2, level: "warning", text: "Move “Release notes for 2.0” to a Claude Code panel?", modal: true,
+      detail: "Claude quits in its terminal, and the chat opens again in a Claude Code panel.\n\nIt keeps going after usage limits.", actions: ["Move", "Move and keep the terminal"] } });
+    send({ type: "dialog", dialog: { kind: "message", id: 3, level: "info", text: "Talpy Chat isn't Claude's own panel: a chat runs in the background, and you answer its prompts here.", modal: false, actions: [] } });
+    send({ type: "dialog", dialog: { kind: "message", id: 4, level: "error", text: "Couldn't list the Claude accounts on gpu-lab: Connection timed out", modal: false, actions: ["Retry", "Show Log"] } });
+    send({ type: "dialog", dialog: { kind: "status", id: 5, text: "$(check) The card is copied: paste it anywhere", ms: 60_000 } });
+  }, 300);
+
 // The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones
 window.addEventListener("harness-post", (event) => {
   const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all" };

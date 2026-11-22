@@ -1,0 +1,489 @@
+// Dialogs a page draws (core/src/app/dialogs.ts), for a host that has none of its own: what the core's caller
+// asks goes to the page as a dialog* message, and what the page answers comes back as the caller's own action,
+// item or button, as RemoteHost has it across the connection. The page is a fake that records what it was posted
+// and answers as the test drives it. Last, the dashboard's pages and a chat's pane, which never act on a dialog*
+// message (it's the host's).
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Actions } from "../src/actions";
+import type { Backend } from "../src/agents/claudeCode/backend";
+import { Dialogs, type DialogTarget } from "../src/app/dialogs";
+import { ChatPanes } from "../src/chatPanes";
+import type { Dashboard } from "../src/dashboard";
+import { DashboardPages } from "../src/dashboardPages";
+import { Emitter } from "../src/events";
+import type { PickButton, PickItem } from "../src/host";
+import type { Dialog, DialogHostMessage, DialogPageMessage } from "../src/shared/dialogs";
+import { isDialogPageMessage } from "../src/shared/dialogs";
+import { demoState } from "../src/shared/demo";
+import { chatRefOf } from "../src/shared/model";
+import { FakeHost } from "./fakeHost";
+import { FakeEditor, FakePages, FakeSurfaces, FakeTerminals, FakeWindow } from "./support/fakePorts";
+
+const NOW = 1_800_000_000_000;
+
+const turns = async (n = 5) => {
+  for (let i = 0; i < n; i++) await new Promise<void>((done) => setImmediate(done));
+};
+
+// A page dialogs show in: what it was posted, and a way to answer (say) or close it as its user would
+class FakeTarget implements DialogTarget {
+  posts: DialogHostMessage[] = [];
+  private received = new Emitter<DialogPageMessage>();
+  private closed = new Emitter<void>();
+  readonly onDidReceive = this.received.event;
+  readonly onDidClose = this.closed.event;
+
+  post(m: DialogHostMessage): void {
+    this.posts.push(m);
+  }
+  say(m: DialogPageMessage): void {
+    this.received.fire(m);
+  }
+  close(): void {
+    this.closed.fire(undefined);
+  }
+  // The last dialog of a kind it was asked to show
+  last<K extends Dialog["kind"]>(kind: K): Extract<Dialog, { kind: K }> {
+    const shown = this.posts.flatMap((m) => (m.type === "dialog" && m.dialog.kind === kind ? [m.dialog as Extract<Dialog, { kind: K }>] : []));
+    assert.ok(shown.length, `no ${kind} shown`);
+    return shown[shown.length - 1];
+  }
+  updates(id: number): Extract<DialogHostMessage, { type: "dialogUpdate" }>[] {
+    return this.posts.flatMap((m) => (m.type === "dialogUpdate" && m.id === id ? [m] : []));
+  }
+  closes(id: number): number {
+    return this.posts.filter((m) => m.type === "dialogClose" && m.id === id).length;
+  }
+}
+
+// Dialogs over one page (asked: whether each place asked for was for a modal one)
+function setup(page = new FakeTarget()) {
+  const asked: boolean[] = [];
+  const dialogs = new Dialogs(async (modal) => {
+    asked.push(modal);
+    return page;
+  });
+  return { page, dialogs, asked };
+}
+
+test("message: the caller's own action comes back; dismissed: undefined", async () => {
+  const { page, dialogs, asked } = setup();
+  const open = { title: "Open", n: 1 };
+  const later = { title: "Later", n: 2 };
+  const answer = dialogs.message("warning", "Open the chat?", { modal: true, detail: "It waits for you" }, open, later);
+  await turns();
+  const shown = page.last("message");
+  assert.deepEqual(shown, { kind: "message", id: shown.id, level: "warning", text: "Open the chat?", detail: "It waits for you", modal: true, actions: ["Open", "Later"] });
+  page.say({ type: "dialogAnswer", id: shown.id, index: 1 });
+  assert.equal(await answer, later, "the caller's own object");
+  assert.equal(page.closes(shown.id), 1, "and it's closed");
+  // a toast, its actions plain strings, closed without one
+  const toast = dialogs.message("info", "Copied", undefined, "Show", "Hide");
+  await turns();
+  const shownToast = page.last("message");
+  assert.deepEqual(shownToast, { kind: "message", id: shownToast.id, level: "info", text: "Copied", modal: false, actions: ["Show", "Hide"] });
+  page.say({ type: "dialogAnswer", id: shownToast.id, index: null });
+  assert.equal(await toast, undefined);
+  // one with no action: its answer is undefined whatever the page says
+  const plain = dialogs.message("error", "It failed");
+  await turns();
+  page.say({ type: "dialogAnswer", id: page.last("message").id, index: 0 });
+  assert.equal(await plain, undefined);
+  assert.deepEqual(asked, [true, false, false], "a modal one asks for its place as modal; a toast doesn't");
+  dialogs.dispose();
+});
+
+test("two actions with one title stay apart", async () => {
+  const { page, dialogs } = setup();
+  const same = [{ title: "Open", n: 1 }, { title: "Draft", n: 2 }, { title: "Open", n: 3 }];
+  for (const [index, expected] of [[2, same[2]], [0, same[0]], [7, undefined], [1.5, undefined]] as const) {
+    const answer = dialogs.message("warning", "Which?", undefined, ...same);
+    await turns();
+    const shown = page.last("message");
+    assert.deepEqual(shown.actions, ["Open", "Draft", "Open"]);
+    page.say({ type: "dialogAnswer", id: shown.id, index });
+    assert.equal(await answer, expected, `index ${index}`);
+  }
+  dialogs.dispose();
+});
+
+test("pick and pickMany: the caller's items; dismissed: undefined", async () => {
+  const { page, dialogs, asked } = setup();
+  type Item = PickItem & { host?: string };
+  const items: Item[] = [
+    { label: "SSH hosts", separator: true },
+    { label: "lab", icon: "server", description: "me@lab", detail: "Remote-SSH", host: "lab" },
+    { label: "$(check) Use it", picked: true, alwaysShow: true, host: "here" },
+  ];
+  const picked = dialogs.pick(items, { title: "Hosts", placeHolder: "A host", matchOnDescription: true, ignoreFocusOut: true });
+  await turns();
+  const shown = page.last("pick");
+  assert.deepEqual(shown, {
+    kind: "pick", id: shown.id, many: false, live: false, version: 1, title: "Hosts", placeHolder: "A host", matchOnDescription: true, ignoreFocusOut: true,
+    items: [
+      { label: "SSH hosts", separator: true },
+      { label: "lab", icon: "server", description: "me@lab", detail: "Remote-SSH" },
+      { label: "$(check) Use it", picked: true, alwaysShow: true },
+    ],
+  }, "what a pick list shows of each item, nothing of the caller's own");
+  page.say({ type: "dialogAnswer", id: shown.id, index: 1 });
+  assert.equal(await picked, items[1]);
+  const dismissed = dialogs.pick(items);
+  await turns();
+  page.say({ type: "dialogAnswer", id: page.last("pick").id, index: null });
+  assert.equal(await dismissed, undefined);
+
+  const many = dialogs.pickMany(items, { matchOnDetail: true });
+  await turns();
+  const shownMany = page.last("pick");
+  assert.deepEqual([shownMany.many, shownMany.live, shownMany.matchOnDetail], [true, false, true]);
+  page.say({ type: "dialogAnswer", id: shownMany.id, indices: [2, 9, 1] });
+  const got = await many;
+  assert.equal(got?.length, 2, "an index of no item is left out");
+  assert.equal(got?.[0], items[2]);
+  assert.equal(got?.[1], items[1]);
+  const none = dialogs.pickMany(items);
+  await turns();
+  page.say({ type: "dialogAnswer", id: page.last("pick").id, indices: null });
+  assert.equal(await none, undefined);
+  assert.deepEqual(asked, [true, true, true, true], "each a dialog over the page");
+  dialogs.dispose();
+});
+
+test("input: validateInput answers each value typed, and a stale answer is dropped", async () => {
+  const { page, dialogs } = setup();
+  const asks: { value: string; answer: (problem: string | null) => void }[] = [];
+  const input = dialogs.input({
+    title: "New account", prompt: "Its name", placeHolder: "work", value: "w", password: false, ignoreFocusOut: true,
+    validateInput: (value) => new Promise((answer) => asks.push({ value, answer })),
+  });
+  await turns();
+  const shown = page.last("input");
+  assert.deepEqual(shown, { kind: "input", id: shown.id, title: "New account", prompt: "Its name", placeHolder: "work", value: "w", password: false, ignoreFocusOut: true, validates: true });
+  const problems = () => page.updates(shown.id).map((u) => u.problem);
+  page.say({ type: "dialogValue", id: shown.id, value: "wo" });
+  page.say({ type: "dialogValue", id: shown.id, value: "wor" });
+  assert.deepEqual(asks.map((a) => a.value), ["wo", "wor"], "each value typed is asked");
+  asks[1].answer("That name is taken");
+  await turns();
+  asks[0].answer(null);   // (the older value's answer comes last: dropped)
+  await turns();
+  assert.deepEqual(problems(), ["That name is taken"]);
+  page.say({ type: "dialogValue", id: shown.id, value: "work" });
+  asks[2].answer("");   // (no problem: null)
+  await turns();
+  assert.deepEqual(problems(), ["That name is taken", null]);
+  // Enter: the value taken is checked again, as VS Code does; one with a problem stays open, its problem shown
+  let done = false;
+  void input.then(() => (done = true));
+  page.say({ type: "dialogAnswer", id: shown.id, value: "wor" });
+  asks[3].answer("That name is taken");
+  await turns();
+  assert.equal(done, false, "still open");
+  assert.deepEqual(problems(), ["That name is taken", null, "That name is taken"]);
+  page.say({ type: "dialogAnswer", id: shown.id, value: "work" });
+  asks[4].answer(null);
+  assert.equal(await input, "work");
+  assert.equal(page.closes(shown.id), 1, "closed once it's taken");
+  // no validateInput: nothing is asked of what's typed, Enter takes it; Escape: undefined
+  const plain = dialogs.input({ password: true });
+  await turns();
+  const shownPlain = page.last("input");
+  assert.deepEqual(shownPlain, { kind: "input", id: shownPlain.id, password: true, validates: false });
+  page.say({ type: "dialogValue", id: shownPlain.id, value: "s3cret" });
+  page.say({ type: "dialogAnswer", id: shownPlain.id, value: "s3cret" });
+  assert.equal(await plain, "s3cret");
+  assert.deepEqual(page.updates(shownPlain.id), []);
+  const escaped = dialogs.input({});
+  await turns();
+  page.say({ type: "dialogAnswer", id: page.last("input").id, value: null });
+  assert.equal(await escaped, undefined);
+  dialogs.dispose();
+});
+
+// (findChat's items change as its search answers: a row clicked just as new items come still names the item clicked)
+test("quickPick: a selection made just before the items changed comes back as the item clicked", async () => {
+  const { page, dialogs } = setup();
+  type Item = PickItem & { n: number };
+  const qp = dialogs.quickPick<Item>({ title: "Find a Chat", placeHolder: "Words", matchOnDescription: true, sortByLabel: false });
+  const first: Item[] = [{ label: "Fix the parser", n: 1 }, { label: "Write the docs", n: 2, description: "work" }];
+  qp.items = first;
+  const ticked: (readonly Item[])[] = [];
+  let accepted: Item | undefined;
+  qp.onDidChangeSelection((items) => ticked.push(items));
+  qp.onDidAccept(() => (accepted = qp.selectedItems[0]));
+  qp.show();
+  await turns();
+  const shown = page.last("pick");
+  assert.deepEqual(shown, {
+    kind: "pick", id: shown.id, many: false, live: true, version: 1, title: "Find a Chat", placeHolder: "Words", matchOnDescription: true, sortByLabel: false,
+    items: [{ label: "Fix the parser" }, { label: "Write the docs", description: "work" }], active: [], selected: [], buttons: [], busy: false,
+  });
+  // the search answers with new items as the user presses Enter on the second row: each crosses the other
+  qp.items = [{ label: "Write the docs again", n: 3 }, { label: "Fix the parser", n: 4 }];
+  assert.deepEqual(page.updates(shown.id), [{ type: "dialogUpdate", id: shown.id, version: 2, items: [{ label: "Write the docs again" }, { label: "Fix the parser" }] }]);
+  page.say({ type: "dialogSelection", id: shown.id, version: 1, indices: [1] });
+  page.say({ type: "dialogAnswer", id: shown.id, indices: [1] });
+  assert.equal(ticked.length, 1);
+  assert.equal(ticked[0][0], first[1], "the item clicked, of the items it was clicked in");
+  assert.equal(accepted, first[1]);
+  // two sets of items later, a row is too old to name anything
+  qp.items = [{ label: "a", n: 5 }];
+  qp.items = [{ label: "b", n: 6 }];
+  page.say({ type: "dialogSelection", id: shown.id, version: 2, indices: [0] });
+  assert.equal(ticked.length, 1, "dropped");
+  assert.equal(qp.selectedItems[0], first[1]);
+  // the one before the one shown is still kept
+  page.say({ type: "dialogSelection", id: shown.id, version: 3, indices: [0] });
+  assert.equal(ticked.length, 2);
+  assert.equal(qp.selectedItems[0].n, 5);
+  page.say({ type: "dialogActive", id: shown.id, version: 4, indices: [0] });
+  assert.equal(qp.activeItems[0].n, 6, "the row under the cursor");
+  page.say({ type: "dialogActive", id: shown.id, version: 1, indices: [0] });
+  assert.equal(qp.activeItems[0].n, 6, "one too old changes nothing");
+  qp.dispose();
+  dialogs.dispose();
+});
+
+test("quickPick: buttons, accept and hide reach the caller as its own", async () => {
+  const { page, dialogs } = setup();
+  const unfold: PickButton = { icon: "expand-all", tooltip: "Unfold all" };
+  const fold: PickButton = { icon: "collapse-all", tooltip: "Fold all" };
+  const items: PickItem[] = [{ label: "a" }, { label: "b" }];
+  const qp = dialogs.quickPick({ many: true });
+  const pressed: PickButton[] = [];
+  const values: string[] = [];
+  let accepted = 0;
+  let hidden = 0;
+  qp.onDidTriggerButton((b) => pressed.push(b));
+  qp.onDidChangeValue((v) => values.push(v));
+  qp.onDidAccept(() => accepted++);
+  qp.onDidHide(() => hidden++);
+  qp.items = items;
+  qp.selectedItems = [items[1]];
+  qp.buttons = [unfold];
+  qp.busy = true;
+  assert.deepEqual(page.posts, [], "nothing before show()");
+  qp.show();
+  await turns();
+  const shown = page.last("pick");
+  assert.deepEqual([shown.many, shown.live, shown.selected, shown.buttons, shown.busy], [true, true, [1], [{ icon: "expand-all", tooltip: "Unfold all", index: 0 }], true]);
+  // each of the caller's buttons keeps the number it got first: one pressed as they change is the one pressed
+  qp.buttons = [fold];
+  page.say({ type: "dialogButton", id: shown.id, index: 0 });
+  page.say({ type: "dialogButton", id: shown.id, index: 1 });
+  page.say({ type: "dialogButton", id: shown.id, index: 5 });
+  assert.deepEqual(pressed.map((b) => b === unfold ? "unfold" : b === fold ? "fold" : "?"), ["unfold", "fold"]);
+  qp.buttons = [unfold];
+  qp.busy = false;
+  qp.activeItems = [items[1]];
+  qp.keepScrollPosition = true;
+  assert.deepEqual(page.updates(shown.id).slice(-4), [
+    { type: "dialogUpdate", id: shown.id, buttons: [{ icon: "expand-all", tooltip: "Unfold all", index: 0 }] },
+    { type: "dialogUpdate", id: shown.id, busy: false },
+    { type: "dialogUpdate", id: shown.id, version: 1, active: [1] },
+    { type: "dialogUpdate", id: shown.id, keepScrollPosition: true },
+  ]);
+  page.say({ type: "dialogValue", id: shown.id, value: "lab" });
+  page.say({ type: "dialogAnswer", id: shown.id, indices: [1] });
+  assert.deepEqual([values, accepted, hidden], [["lab"], 1, 0], "Enter: accepted, still shown");
+  qp.hide();
+  assert.equal(hidden, 1);
+  assert.equal(page.closes(shown.id), 1);
+  page.say({ type: "dialogAnswer", id: shown.id, indices: [0] });
+  assert.equal(accepted, 1, "an answer of one hidden: nothing");
+  // shown again: a new dialog; Escape on the page hides it
+  qp.show();
+  await turns();
+  const again = page.last("pick");
+  assert.notEqual(again.id, shown.id);
+  page.say({ type: "dialogAnswer", id: again.id, indices: null });
+  assert.equal(hidden, 2);
+  qp.dispose();
+  assert.equal(hidden, 2, "disposed while hidden: no other hide");
+  // disposed while shown: hidden, and gone from the page
+  const other = dialogs.quickPick({});
+  let otherHidden = 0;
+  other.onDidHide(() => otherHidden++);
+  other.show();
+  await turns();
+  const third = page.last("pick");
+  other.dispose();
+  assert.deepEqual([otherHidden, page.closes(third.id)], [1, 1]);
+  dialogs.dispose();
+});
+
+test("a page closed while a dialog is open: it resolves as dismissed", async () => {
+  const { page, dialogs } = setup();
+  const qp = dialogs.quickPick({ title: "Find a Chat" });
+  let hidden = 0;
+  qp.onDidHide(() => hidden++);
+  qp.show();
+  let release = () => undefined as void;
+  const released = new Promise<void>((done) => (release = done));
+  const progress = dialogs.progress({ where: "notification", title: "Setting up dictation" }, async () => {
+    await released;
+    return "done";
+  });
+  const asked = [
+    dialogs.message("info", "Open it?", undefined, "Open"), dialogs.pick([{ label: "a" }]), dialogs.pickMany([{ label: "a" }]),
+    dialogs.input({ prompt: "Name", validateInput: () => null }),
+  ];
+  await turns();
+  assert.deepEqual(page.last("progress"), { kind: "progress", id: page.last("progress").id, title: "Setting up dictation", where: "notification" });
+  const before = page.posts.length;
+  page.close();
+  assert.deepEqual(await Promise.all(asked), [undefined, undefined, undefined, undefined], "as Escape");
+  assert.equal(hidden, 1, "the pick list, as Escape closes it");
+  // the task goes on, and nothing more is posted to the page that closed
+  release();
+  assert.equal(await progress, "done");
+  assert.equal(page.posts.length, before);
+  qp.dispose();
+  assert.equal(hidden, 1);
+  dialogs.dispose();
+});
+
+test("two dialogs at once: each answer goes to its own caller", async () => {
+  const page = new FakeTarget();
+  const one = setup(page).dialogs;
+  const two = setup(page).dialogs;   // (another Dialogs, the same page: the dashboard's and a chat's)
+  const a = { title: "Yes" };
+  const items = [{ label: "first" }, { label: "second" }];
+  const asked = one.message("warning", "Sure?", { modal: true }, a);
+  const picked = two.pick(items);
+  await turns();
+  const message = page.last("message");
+  const pick = page.last("pick");
+  assert.notEqual(message.id, pick.id, "one counter for every Dialogs");
+  page.say({ type: "dialogAnswer", id: pick.id, index: 1 });
+  page.say({ type: "dialogAnswer", id: message.id, index: 0 });
+  assert.equal(await picked, items[1]);
+  assert.equal(await asked, a);
+  one.dispose();
+  two.dispose();
+});
+
+test("nowhere to ask: dismissed at once", async () => {
+  const dialogs = new Dialogs(async () => undefined);
+  assert.equal(await dialogs.message("warning", "Sure?", { modal: true }, "Yes"), undefined);
+  assert.equal(await dialogs.message("info", "Copied"), undefined);
+  assert.equal(await dialogs.pick([{ label: "a" }]), undefined);
+  assert.equal(await dialogs.pickMany([{ label: "a" }]), undefined);
+  assert.equal(await dialogs.input({ prompt: "Name", validateInput: () => null }), undefined);
+  const qp = dialogs.quickPick({});
+  let hidden = 0;
+  qp.onDidHide(() => hidden++);
+  qp.show();
+  await turns();
+  assert.equal(hidden, 1, "as Escape");
+  dialogs.statusMessage("$(check) Copied", 5000);
+  assert.equal(await dialogs.progress({ where: "window", title: "Reading" }, async () => 7), 7, "the task runs all the same");
+  qp.dispose();
+  dialogs.dispose();
+});
+
+test("statusMessage and progress go to the page without waiting for an answer", async () => {
+  const { page, dialogs, asked } = setup();
+  dialogs.statusMessage("$(check) The card is copied", 5000);
+  await turns();
+  const status = page.last("status");
+  assert.deepEqual(status, { kind: "status", id: status.id, text: "$(check) The card is copied", ms: 5000 });
+  let release = () => undefined as void;
+  const released = new Promise<void>((done) => (release = done));
+  const running = dialogs.progress({ where: "window", title: "Claude accounts…" }, async () => {
+    await released;
+    return 3;
+  });
+  await turns();
+  const progress = page.last("progress");
+  assert.deepEqual(progress, { kind: "progress", id: progress.id, title: "Claude accounts…", where: "window" });
+  assert.equal(page.closes(progress.id), 0, "shown till it's done");
+  release();
+  assert.equal(await running, 3);
+  assert.equal(page.closes(progress.id), 1);
+  // one that fails ends too, and fails its caller
+  const failing = dialogs.progress({ where: "notification", title: "Downloading" }, async () => {
+    await turns();
+    throw new Error("no network");
+  });
+  await turns(1);
+  const shown = page.last("progress");
+  await assert.rejects(failing, { message: "no network" });
+  assert.equal(page.closes(shown.id), 1);
+  assert.deepEqual(asked, [false, false, false], "none of them a modal place");
+  dialogs.dispose();
+});
+
+test("a dialog message tells itself apart", () => {
+  assert.equal(isDialogPageMessage({ type: "dialogAnswer", id: 3, index: 0 }), true);
+  assert.equal(isDialogPageMessage({ type: "dialogValue", id: 3, value: "a" }), true);
+  assert.equal(isDialogPageMessage({ type: "dialogButton", id: 3, index: 0 }), true);
+  assert.equal(isDialogPageMessage({ type: "dialogAnswer", id: "3" }), false);
+  assert.equal(isDialogPageMessage({ type: "ready" }), false);
+  assert.equal(isDialogPageMessage(null), false);
+});
+
+// The core's pages never act on one: a page's dialog* message is its host's (Task 4 keeps it from reaching them)
+test("a dialog message reaching the dashboard's pages or a chat's pane does nothing", async () => {
+  const said: DialogPageMessage[] = [
+    { type: "dialogAnswer", id: 1, index: 0 }, { type: "dialogAnswer", id: 1, indices: [0] }, { type: "dialogAnswer", id: 1, value: "x" },
+    { type: "dialogValue", id: 1, value: "x" }, { type: "dialogActive", id: 1, version: 1, indices: [0] },
+    { type: "dialogSelection", id: 1, version: 1, indices: [0] }, { type: "dialogButton", id: 1, index: 0 },
+  ];
+  // the dashboard's pages: a dashboard and actions that record whatever is asked of them
+  const calls: string[] = [];
+  const recorder = <T extends object>(own: T) => new Proxy(own, {
+    get: (target, name: string) => (name in target ? target[name as keyof T] : () => {
+      calls.push(name);
+      return Promise.resolve();
+    }),
+  });
+  const state = demoState(NOW);
+  const none = () => ({ dispose() {} });
+  const dash = recorder({ onState: none, onPetEvent: none, onLive: none, onUsageCameIn: none, state: () => state, setVisible() {} });
+  const host = new FakeHost();
+  const surfaces = new FakePages();
+  const window = new FakeWindow();
+  const pages = new DashboardPages(host, surfaces, dash as never, recorder({}) as never, window, "@ext:talpy-den.test");
+  const page = surfaces.open();
+  page.say({ type: "ready" });
+  const posted = page.posts.length;
+  for (const m of said) page.say(m);
+  await turns();
+  assert.deepEqual([page.posts.length, calls, window.shown.length, window.usageBars], [posted, [], 0, 0]);
+  assert.deepEqual(Object.values(host.recorded).map((r) => (Array.isArray(r) ? r.length : r)).filter((n) => n !== 0), [], "the host asked nothing");
+  pages.dispose();
+
+  // a chat's pane
+  const fake = new FakeHost();
+  const chats = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args);
+      return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" };
+    },
+  } as unknown as Backend;
+  const quietDash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: none, onLive: none, liveHook: false,
+  } as unknown as Dashboard;
+  const panes = new ChatPanes(fake, backend, quietDash, chats, { canMoveToClaudeCode: () => false } as unknown as Actions, new FakeTerminals(), new FakeEditor());
+  try {
+    const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+    panes.open(chatRefOf(row));
+    const surface = chats.opened[0];
+    surface.say({ type: "ready" });
+    await turns();
+    const before = { posts: surface.posts.length, asked: asked.length };
+    for (const m of said) surface.say(m);
+    await turns();
+    assert.deepEqual({ posts: surface.posts.length, asked: asked.length }, before);
+    assert.deepEqual(Object.values(fake.recorded).map((r) => (Array.isArray(r) ? r.length : r)).filter((n) => n !== 0), [], "the host asked nothing");
+  } finally {
+    panes.dispose();
+  }
+});

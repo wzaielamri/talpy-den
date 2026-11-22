@@ -1,0 +1,64 @@
+// Dialogs a page draws for a host that has none of its own (the app: no VS Code to show a quick pick, an input box,
+// a message box or a toast), as the core's Dialogs asks them (app/dialogs.ts) and a page's DialogLayer shows and
+// answers them (vscode/webview/components/DialogLayer.tsx). They look and work as VS Code's own; in VS Code a page
+// never gets one.
+//
+// What crosses is JSON, as across the connection (remote/methods.ts): items, actions and buttons go as data and come
+// back as indices, which Dialogs turns into the caller's own. A pick list's indices name a version of its items (each
+// set of items is one), and each of its buttons has a number for good (index), so a row or a button clicked just as
+// new ones come still names the one clicked.
+
+// A row of a pick list (host.ts PickItem as it shows): separator, a heading line, not a choice; icon, a codicon id
+export interface DialogItem { label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean; separator?: boolean; icon?: string }
+
+// A button in a pick list's title bar: icon, a codicon id; index, the number Dialogs gave the caller's button the first
+// time it was set (the same each time it's set again), which dialogButton names
+export interface DialogButton { icon: string; tooltip: string; index: number }
+
+export type Dialog =
+  // modal: a box over the page (VS Code's dialog); else a toast; actions: their titles (dialogAnswer's index)
+  | { kind: "message"; id: number; level: "info" | "warning" | "error"; text: string; detail?: string; modal: boolean; actions: string[] }
+  // live: a quickPick (what's typed goes to the core, and it stays till the core closes it); version: of items (1 and
+  // on); active and selected: indices into that version's items; ignoreFocusOut: a click outside doesn't dismiss it
+  | { kind: "pick"; id: number; many: boolean; live: boolean; version: number; items: DialogItem[]; title?: string; placeHolder?: string;
+      matchOnDescription?: boolean; matchOnDetail?: boolean; sortByLabel?: boolean; active?: number[]; selected?: number[];
+      buttons?: DialogButton[]; busy?: boolean; ignoreFocusOut?: boolean }
+  // validates: what's typed goes to the core (dialogValue), which answers its problem (dialogUpdate)
+  | { kind: "input"; id: number; title?: string; prompt?: string; placeHolder?: string; value?: string; password?: boolean; validates: boolean;
+      ignoreFocusOut?: boolean }
+  // statusMessage: shown ms (VS Code: in its status bar)
+  | { kind: "status"; id: number; text: string; ms: number }
+  // a task running in the core, until dialogClose; where: VS Code's status bar ("window") or a toast ("notification")
+  | { kind: "progress"; id: number; title: string; where?: "window" | "notification" };
+
+// core -> page
+export type DialogHostMessage =
+  | { type: "dialog"; dialog: Dialog }
+  // a pick list's caller changed it (version comes with items, and with active and selected, which index that
+  // version's items); an input's problem with the value typed last (null: none)
+  | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
+      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null }
+  | { type: "dialogClose"; id: number };
+
+// page -> core
+export type DialogPageMessage =
+  // an action, a row (pick), the rows ticked (pickMany), the value (input), or null: dismissed (Escape, closed, gone
+  // after its time). A live pick's: Enter (its indices: what's picked, told just before as dialogSelection), or null:
+  // hidden
+  | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null }
+  // typed: an input's (to validate) or a live pick's
+  | { type: "dialogValue"; id: number; value: string }
+  // a live pick's: the row under the cursor, the rows ticked (or picked), of the items of that version
+  | { type: "dialogActive"; id: number; version: number; indices: number[] }
+  | { type: "dialogSelection"; id: number; version: number; indices: number[] }
+  // a title bar button pressed: its index
+  | { type: "dialogButton"; id: number; index: number };
+
+const PAGE_TYPES: ReadonlySet<string> = new Set<DialogPageMessage["type"]>(["dialogAnswer", "dialogValue", "dialogActive", "dialogSelection", "dialogButton"]);
+
+// Whether a page's message is one of these: its host's to answer, never the dashboard's or a chat's
+export function isDialogPageMessage(m: unknown): m is DialogPageMessage {
+  if (!m || typeof m !== "object") return false;
+  const { type, id } = m as { type?: unknown; id?: unknown };
+  return typeof type === "string" && PAGE_TYPES.has(type) && typeof id === "number" && Number.isInteger(id);
+}

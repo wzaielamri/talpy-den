@@ -1,0 +1,318 @@
+// What the dialog layer (components/DialogLayer.tsx) works out, pure (tested under node): which rows of a pick list
+// show as you type and in what order, where ↑ and ↓ go, the codicons of core's texts, the words and buttons of VS
+// Code's own boxes, and a toast's time. Each as VS Code's quick input, dialog and notifications have it (their
+// sources: base/common/filters.ts matchesFuzzy, quickInputList.ts filter and compareEntries, comparers.ts
+// compareAnything, dialog.ts rearrangeButtons, mainThreadMessageService.ts, quickInput.ts InputBox).
+
+import type { DialogItem } from "../../../core/src/shared/dialogs";
+import type { IconName } from "./icons";
+
+// A toast with no action goes after this, counted only while its page is visible; one with actions stays until
+// it's answered or closed
+export const TOAST_MS = 8000;
+// The toasts shown at once, the newest on top; older ones wait for room
+export const TOASTS_SHOWN = 3;
+
+// Codicon ids (VS Code's icon font: "$(check) Use it", a pick item's icon, a title bar button's) and the page's own
+// icon drawn for each (icons.tsx); one not here is dropped, its text shown alone
+export const CODICONS: Readonly<Record<string, IconName>> = {
+  account: "user",
+  check: "check",
+  checklist: "task",
+  "chevron-down": "chevron", // (turned down: DialogLayer)
+  "chevron-right": "chevron",
+  "circle-slash": "deny",
+  clock: "clock",
+  "collapse-all": "collapseAll",
+  "comment-discussion": "chat",
+  edit: "edit",
+  error: "error",
+  "expand-all": "expandAll",
+  eye: "eye",
+  "eye-closed": "eyeClosed",
+  folder: "folder",
+  "folder-opened": "folder",
+  info: "info",
+  note: "note",
+  package: "box",
+  "person-add": "user",
+  refresh: "refresh",
+  server: "server",
+  "settings-gear": "gear",
+  "sign-out": "logout",
+  "star-full": "starFull",
+  terminal: "terminal",
+  trash: "trash",
+  warning: "warning",
+};
+
+// The words of VS Code's boxes (its own, in English)
+export const WORDS = {
+  ok: "OK",
+  cancel: "Cancel",
+  selected: (n: number) => `${n} Selected`,
+  toggleAll: "Toggle all checkboxes",
+  close: "Close Dialog",
+  clear: "Clear Notification",
+  expand: "Expand Notification",
+  collapse: "Collapse Notification",
+  source: "Source: Talpy Den",
+} as const;
+
+// What VS Code's input box says under it: its prompt, and how to take or leave it
+export function inputMessage(prompt: string | undefined): string {
+  return prompt
+    ? `${prompt} (Press 'Enter' to confirm or 'Escape' to cancel)`
+    : "Press 'Enter' to confirm your input or 'Escape' to cancel";
+}
+
+// ---------------------------------------------------------------- codicons
+
+const MARKUP = /\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)\s*/g;
+
+// A text's leading codicon (known: the page draws it; else it's dropped) and the text without the markup (one further
+// on is dropped too: core puts them first)
+export function iconText(text: string, known: (name: string) => boolean): { icon?: string; text: string } {
+  const lead = /^\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)\s*/.exec(text);
+  const rest = (lead ? text.slice(lead[0].length) : text).replace(MARKUP, "");
+  return lead && known(lead[1]) ? { icon: lead[1], text: rest } : { text: rest };
+}
+
+const known = (name: string): boolean => Object.prototype.hasOwnProperty.call(CODICONS, name);
+
+// A text as a page shows it: its icon (CODICONS) and the words
+export function shownText(text: string): { icon?: IconName; turned?: boolean; text: string } {
+  const { icon, text: words } = iconText(text, known);
+  return icon ? { icon: CODICONS[icon], turned: icon === "chevron-down", text: words } : { text: words };
+}
+
+// ---------------------------------------------------------------- matching what's typed
+
+export interface Match { start: number; end: number }
+
+// VS Code's matchesFuzzy (filters.ts, separate substrings off): what's typed as a part of the text (* standing for
+// anything), else the starts of its words (camelCase: "rtp" in "Run the parser"); case aside. null: no match
+export function fuzzyMatch(query: string, text: string): Match[] | null {
+  const pattern = new RegExp(query.replace(/[-\\{}+?|^$.,[\]()#\s]/g, "\\$&").replace(/\*/g, ".*"), "i");
+  const found = pattern.exec(text);
+  if (found) return [{ start: found.index, end: found.index + found[0].length }];
+  return matchesPrefix(query, text) ?? matchesCamelCase(query, text) ?? matchesContiguous(query, text);
+}
+
+function matchesPrefix(word: string, text: string): Match[] | null {
+  if (!text || text.length < word.length || !text.toLowerCase().startsWith(word.toLowerCase())) return null;
+  return word.length ? [{ start: 0, end: word.length }] : [];
+}
+
+function matchesContiguous(word: string, text: string): Match[] | null {
+  const index = text.toLowerCase().indexOf(word.toLowerCase());
+  return index < 0 ? null : [{ start: index, end: index + word.length }];
+}
+
+const code = (s: string, i: number) => s.charCodeAt(i);
+const isLower = (c: number) => c >= 97 && c <= 122;
+const isUpper = (c: number) => c >= 65 && c <= 90;
+const isDigit = (c: number) => c >= 48 && c <= 57;
+const isAlnum = (c: number) => isLower(c) || isUpper(c) || isDigit(c);
+const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 13;
+
+// (the next start of a word at or after start: an upper case letter, a digit, or one after something else)
+function nextAnchor(word: string, start: number): number {
+  for (let i = start; i < word.length; i++) {
+    const c = code(word, i);
+    if (isUpper(c) || isDigit(c) || (i > 0 && !isAlnum(code(word, i - 1)))) return i;
+  }
+  return word.length;
+}
+
+function join(head: Match, tail: Match[]): Match[] {
+  if (!tail.length) return [head];
+  if (head.end === tail[0].start) tail[0].start = head.start;
+  else tail.unshift(head);
+  return tail;
+}
+
+function camelFrom(word: string, text: string, i: number, j: number): Match[] | null {
+  if (i === word.length) return [];
+  if (j === text.length || word[i] !== text[j].toLowerCase()) return null;
+  let result = camelFrom(word, text, i + 1, j + 1);
+  let next = j + 1;
+  while (!result && (next = nextAnchor(text, next)) < text.length) {
+    result = camelFrom(word, text, i + 1, next);
+    next++;
+  }
+  return result && join({ start: j, end: j + 1 }, result);
+}
+
+function shares(text: string): { upper: number; lower: number; alpha: number; digits: number } {
+  let upper = 0, lower = 0, alpha = 0, digits = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = code(text, i);
+    if (isUpper(c)) upper++;
+    if (isLower(c)) lower++;
+    if (isAlnum(c)) alpha++;
+    if (isDigit(c)) digits++;
+  }
+  const n = text.length;
+  return { upper: upper / n, lower: lower / n, alpha: alpha / n, digits: digits / n };
+}
+
+function matchesCamelCase(word: string, text: string): Match[] | null {
+  text = text.trim();
+  if (!text) return null;
+  // (what's typed must look like the starts of words)
+  let upper = 0, lower = 0, spaces = 0;
+  for (let i = 0; i < word.length; i++) {
+    const c = code(word, i);
+    if (isUpper(c)) upper++;
+    if (isLower(c)) lower++;
+    if (isSpace(c)) spaces++;
+  }
+  if ((upper === 0 || lower === 0) && spaces === 0 ? word.length > 30 : upper > 5) return null;
+  if (text.length > 60) text = text.slice(0, 60);
+  const s = shares(text);
+  const camel = s.lower > 0.2 && s.upper < 0.8 && s.alpha > 0.6 && s.digits < 0.2;
+  if (!camel) {
+    if (!(s.lower === 0 && s.upper > 0.6)) return null;
+    text = text.toLowerCase();
+  }
+  word = word.toLowerCase();
+  let result: Match[] | null = null;
+  for (let i = 0; i < text.length && (result = camelFrom(word, text, 0, i)) === null; i = nextAnchor(text, i + 1));
+  return result;
+}
+
+// ---------------------------------------------------------------- a pick list's rows
+
+interface Options { matchOnDescription?: boolean; matchOnDetail?: boolean; sortByLabel?: boolean }
+
+// The rows of items that show for what's typed, in the order they show (indices into items; a heading's index stands
+// over the rows of its own that follow it). As VS Code's quick pick: nothing typed, every row, each heading over its
+// rows; else the rows whose label matches (or description, detail, when asked), and those that always show. Sorted
+// by label (the default): what matches by its label first, those it starts first (shorter first), then those it
+// ends, then by name; the rest after them in the order given; headings dropped. sortByLabel false: the order given,
+// each heading over its group's first row shown
+export function visibleRows(items: readonly DialogItem[], value: string, o: Options): number[] {
+  const query = value.trim();
+  const rows: { index: number; byLabel: boolean }[] = [];
+  let heading: number | undefined;
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    if (item.separator) {
+      heading = index;
+      continue;
+    }
+    let shows = true;
+    let byLabel = false;
+    if (query) {
+      byLabel = !!fuzzyMatch(query, shownText(item.label).text);
+      shows = byLabel || (!!o.matchOnDescription && !!fuzzyMatch(query, shownText(item.description ?? "").text))
+        || (!!o.matchOnDetail && !!fuzzyMatch(query, shownText(item.detail ?? "").text)) || !!item.alwaysShow;
+    }
+    if (!shows) continue;
+    const sorted = !!query && o.sortByLabel !== false;
+    if (heading !== undefined && !sorted) rows.push({ index: heading, byLabel: false });
+    heading = undefined;
+    rows.push({ index, byLabel });
+  }
+  if (query && o.sortByLabel !== false) {
+    const lookFor = query.toLowerCase();
+    const label = (i: number) => shownText(items[i].label).text.trim();
+    rows.sort((a, b) => (a.byLabel !== b.byLabel ? (a.byLabel ? -1 : 1) : a.byLabel ? compareAnything(label(a.index), label(b.index), lookFor) : 0));
+  }
+  return rows.map((r) => r.index);
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+// VS Code's compareAnything: those lookFor starts (shorter first), then those it ends, then by name
+function compareAnything(one: string, other: string, lookFor: string): number {
+  const a = one.toLowerCase();
+  const b = other.toLowerCase();
+  const aPrefix = a.startsWith(lookFor);
+  const bPrefix = b.startsWith(lookFor);
+  if (aPrefix !== bPrefix) return aPrefix ? -1 : 1;
+  if (aPrefix && bPrefix && a.length !== b.length) return a.length < b.length ? -1 : 1;
+  const aSuffix = a.endsWith(lookFor);
+  const bSuffix = b.endsWith(lookFor);
+  if (aSuffix !== bSuffix) return aSuffix ? -1 : 1;
+  const byName = collator.compare(a, b);
+  if (byName !== 0) return byName;
+  if (a !== b) return a < b ? -1 : 1;
+  return a.localeCompare(b);
+}
+
+// The row ↑ (step -1) or ↓ (1) goes to from the one under the cursor (from), among the rows shown, past the headings,
+// round from the last to the first and back; none yet: the first (↓) or the last (↑); undefined: no row to go to
+export function nextActive(rows: readonly number[], items: readonly DialogItem[], from: number | undefined, step: 1 | -1): number | undefined {
+  const choices = rows.filter((i) => !items[i]?.separator);
+  if (!choices.length) return undefined;
+  const at = from === undefined ? -1 : choices.indexOf(from);
+  if (at < 0) return step === 1 ? choices[0] : choices[choices.length - 1];
+  return choices[(at + step + choices.length) % choices.length];
+}
+
+// ---------------------------------------------------------------- a modal message's buttons
+
+export interface ModalButton { label: string; index: number | null; primary: boolean }
+
+// A modal message's buttons, left to right, as VS Code's dialog has them on Linux (and macOS): the caller's actions,
+// then Cancel (no action: OK alone, which dismisses), Cancel moved next to the first action and the row reversed, so
+// the first action is on the right, Cancel left of it; the first action is the primary one. index: the action's
+// (null: dismisses)
+export function modalButtons(actions: readonly string[]): ModalButton[] {
+  const buttons: ModalButton[] = actions.map((label, index) => ({ label, index, primary: index === 0 }));
+  buttons.push({ label: actions.length ? WORDS.cancel : WORDS.ok, index: null, primary: !actions.length });
+  if (buttons.length < 2) return buttons;
+  const cancel = buttons.pop()!;
+  buttons.splice(1, 0, cancel);
+  return buttons.reverse();
+}
+
+// ---------------------------------------------------------------- a toast's time
+
+// How long a toast has been seen: TOAST_MS counts only while its page is visible (document.visibilityState), so one
+// posted to a page that's hidden is there when it's opened
+export class ToastClock {
+  private seen = 0;
+  private since: number | null;
+
+  constructor(now: number, visible: boolean) {
+    this.since = visible ? now : null;
+  }
+
+  // Its page shown or hidden
+  visible(now: number, on: boolean): void {
+    if (on && this.since === null) this.since = now;
+    else if (!on && this.since !== null) {
+      this.seen += now - this.since;
+      this.since = null;
+    }
+  }
+
+  // Seen afresh from now (it was under the pointer, or had the focus, when it would have gone: VS Code's toast stays)
+  again(now: number): void {
+    this.seen = 0;
+    if (this.since !== null) this.since = now;
+  }
+
+  // What's left of TOAST_MS; null: not counting (its page is hidden)
+  left(now: number): number | null {
+    return this.since === null ? null : Math.max(0, TOAST_MS - this.seen - (now - this.since));
+  }
+}
+
+// ---------------------------------------------------------------- moving in steps
+
+// VS Code's infinite progress bar (a pick list that's busy, a task's toast): a bit 2% wide crossing it in 4 s,
+// stretched three times midway (its keyframes: translateX 0 → 2500% scaleX 3 → 4900% scaleX 1), where it is ms in
+export function progressTransform(ms: number): string {
+  const t = ((ms % 4000) + 4000) % 4000 / 4000;
+  const [x, scale] = t < 0.5 ? [5000 * t, 1 + 4 * t] : [2500 + 4800 * (t - 0.5), 3 - 4 * (t - 0.5)];
+  return `translateX(${x.toFixed(1)}%) scaleX(${scale.toFixed(3)})`;
+}
+
+// A spinning codicon's turn (VS Code's ~spin: a turn each 1.5 s), in degrees, where it is ms in
+export function spinTurn(ms: number): number {
+  return Math.floor((((ms % 1500) + 1500) % 1500) / 100) * 24;
+}

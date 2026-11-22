@@ -6,6 +6,7 @@
 import { clockText, formatTokens, hostLabel } from "./model";
 import type { Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
+import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 
 // What came of a message (or a new chat's start) sent from Talpy Chat: went, to the chat itself;
@@ -420,7 +421,8 @@ export type PaneHostMessage =
   // where a part from that message starts (sidePart; pane.py --side-question --part): part null, the whole chat
   // (that message is before the chat was compacted); not ok: why (missing: the chat isn't there any more)
   | { type: "side"; kind: "part"; id: number; chatId: string; ok: boolean; message: string; part: SidePart | null; missing?: boolean }
-  | { type: "key"; key: string }; // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
+  | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
+  | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)
 
 // tab -> extension
 export type PaneMessage =
@@ -481,7 +483,8 @@ export type PaneMessage =
   | { type: "setOptions"; model?: string; effort?: string } // /model, /effort: for this chat alone (commandRun "picker"; result "options")
   | { type: "replies" } // your usual replies (answered with "replies")
   | { type: "hideReply"; text: string } // a chip's Don't suggest this
-  | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" }; // the microphone (answered with "dictation")
+  | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
+  | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the chat's)
 
 // What the reply box offers as you type (pane.py --complete): / at the start
 // Claude's commands, yours and the project's, and skills; @ the project's

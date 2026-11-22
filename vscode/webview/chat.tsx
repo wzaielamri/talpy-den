@@ -10,6 +10,7 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentTree } from "./components/AgentTree";
 import { AskBox } from "./components/AskBox";
 import { BookmarkList } from "./components/BookmarkList";
+import { DialogLayer } from "./components/DialogLayer";
 import { Diff, Listing, ToolDetail } from "./components/CodeView";
 import type { Answers, Decision, Session } from "../../core/src/shared/types";
 import { agentsNow, agentsRunningFirst, modeHint, modeText } from "../../core/src/shared/model";
@@ -3117,6 +3118,11 @@ function start(): void {
   root.id = "root";
   document.body.appendChild(root);
   render(<ChatApp />, root);
+  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one)
+  const dialogs = document.createElement("div");
+  dialogs.id = "dialogs";
+  document.body.appendChild(dialogs);
+  render(<DialogLayer post={post} />, dialogs);
 }
 
 if (document.body) start();

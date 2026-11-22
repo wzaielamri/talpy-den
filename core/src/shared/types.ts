@@ -2,6 +2,7 @@
 // additions), and the messages between the extension and its webview.
 
 import type { AgentId } from "../agents";
+import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 
 export type SessionState = "waiting" | "working" | "idle" | "done";
 
@@ -1259,7 +1260,8 @@ export type WebviewMessage =
   | { type: "recentMore"; groupId: string; host?: string; count: number } // an account's first count recent chats, past the status
   | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: a new chat there, on the account of its newest chat (short: its folder from ~, week.py's; host: an SSH host's project)
   | { type: "copy"; text: string } // a tip's command, to the clipboard
-  | { type: "gameBest"; game: ScoredGame; best: number }; // a scored game went further than its best (metres)
+  | { type: "gameBest"; game: ScoredGame; best: number } // a scored game went further than its best (metres)
+  | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the dashboard's)
 
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best
 export type ScoredGame = "run" | "dig";
@@ -1283,4 +1285,5 @@ export type HostMessage =
   | { type: "deleteAsk"; key: string; ok: boolean; question: string; message: string } // (deleteDescribe's answer: the question, or why it can't)
   | { type: "moveAsk"; key: string; ok: boolean; answer: MoveAnswer | null; message: string } // (moveDescribe's answer)
   | { type: "projects"; data: ProjectsData | null; error: string; hosts?: HostProjects[] } // (hosts: the SSH hosts shown whose projects were read, or are being read)
-  | { type: "recentMore"; groupId: string; host?: string; recent: RecentChat[]; asked: number }; // (none: the check failed)
+  | { type: "recentMore"; groupId: string; host?: string; recent: RecentChat[]; asked: number } // (none: the check failed)
+  | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

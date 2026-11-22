@@ -25,6 +25,7 @@ import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
 import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings";
+import { isDialogPageMessage } from "./shared/dialogs";
 import { chatRefOf, doingText, hostLabel, liveOf, petKeyOf, recentRef, stateText } from "./shared/model";
 import { answersOf, askShownOf, canBookmark, chatWhere, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -972,6 +973,8 @@ class Pane implements Disposable {
 
   private async receive(raw: unknown): Promise<void> {
     if (!raw || typeof raw !== "object") return;
+    // (a dialog the page drew for a host with none of its own: the host's to answer, never the chat's)
+    if (isDialogPageMessage(raw)) return;
     const m = raw as PaneMessage;
     const { host: services, backend, actions } = this.owner.ext;
     const where = this.host ? ["--host", this.host] : this.settings.configDirArgs();
