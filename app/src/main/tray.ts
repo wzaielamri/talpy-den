@@ -22,13 +22,15 @@
 // that comes after the app started, and kept as it goes (Chromium registers it with the next watcher by itself).
 // Without one, Electron would fall back to GTK's XEmbed icon, which no Wayland desktop and no GNOME since 3.26 shows.
 // Closing the dashboard hides it (AppPages); then the core says whether the desktop has a tray now (closing: core's
-// dashboardCloses), and with none the app quits, as nothing could bring the dashboard back or quit the app.
+// dashboardCloses): with none, the dashboard closes for real (the other windows stay; starting the app again makes it
+// again), and the app quits when its last window closes (lastClosing: lastWindowCloses), the session first. With a
+// tray, no window left quits nothing: the app stays in the tray.
 // On Chromium's headless platform (the smoke tests') no icon is made at all: there's no display and no panel there, and
 // GTK can't start there and would end the app. The view is kept all the same.
 
 import * as path from "node:path";
 import { app, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
-import type { DashboardClose } from "../../../core/src/app/trayHost";
+import type { DashboardClose, LastWindowClose } from "../../../core/src/app/trayHost";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { TrayState } from "../../../core/src/platform/linux/trayWatch";
 import type { StatusBarView, WindowPort, WindowView } from "../../../core/src/ports";
@@ -44,6 +46,7 @@ export interface AppTrayOptions {
   openSettings: () => void; // the app's Open Settings (its host's)
   watcher: TrayState; // whether the desktop has a tray (core/src/platform/linux/trayWatch.ts TrayWatch)
   closing: () => Promise<DashboardClose>; // what closing the dashboard does now (core/src/app/trayHost.ts dashboardCloses)
+  lastClosing: () => Promise<LastWindowClose>; // what no window left does now (trayHost.ts lastWindowCloses)
   iconDir: string; // the icons' folder (dist/tray)
   log?: (m: string) => void;
 }
@@ -74,8 +77,11 @@ export class AppTray implements WindowPort, Disposable {
   readonly onDidChangeView = this.changed.event;
   private readonly themed = () => this.setIcon();
 
+  private readonly allClosed = () => void this.lastClosed();
+
   constructor(private readonly o: AppTrayOptions) {
     this.listening.push(o.pages.onDidAskClose(() => void this.closed()));
+    app.on("window-all-closed", this.allClosed);
     if (app.commandLine.getSwitchValue("ozone-platform") === "headless") return;
     this.listening.push(o.watcher.onDidChange(() => this.make()));
     this.make();
@@ -101,6 +107,7 @@ export class AppTray implements WindowPort, Disposable {
     if (this.disposed) return;
     this.disposed = true;
     for (const d of this.listening) d.dispose();
+    app.off("window-all-closed", this.allClosed);
     nativeTheme.off("updated", this.themed);
     this.tray?.destroy();
     this.changed.dispose();
@@ -125,9 +132,14 @@ export class AppTray implements WindowPort, Disposable {
     this.setMenu(this.shown?.context["talpyDen.needsYou"] === true);
   }
 
-  // The dashboard was closed (it's hidden): the app quits when the desktop has no tray to bring it back from
+  // The dashboard was closed (it's hidden): closed for real when the desktop has no tray to bring it back from
   private async closed(): Promise<void> {
-    if ((await this.o.closing()) === "quit" && !this.disposed) this.o.quit();
+    if ((await this.o.closing()) === "close" && !this.disposed) this.o.pages.closeWindow();
+  }
+
+  // No window of the app's left: it quits when the desktop has no tray to live in (the session first: quit)
+  private async lastClosed(): Promise<void> {
+    if ((await this.o.lastClosing()) === "quit" && !this.disposed) this.o.quit();
   }
 
   // The dashboard shown and focused: hidden; else brought up (made, restored, shown, focused)

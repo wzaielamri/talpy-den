@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
-import type { DashboardClose } from "../../core/src/app/trayHost";
+import type { DashboardClose, LastWindowClose } from "../../core/src/app/trayHost";
 import { Emitter } from "../../core/src/events";
 import type { WindowView } from "../../core/src/ports";
 import type { SessionCall } from "../../core/src/session";
@@ -82,9 +82,9 @@ function trayWatcher(shown = true) {
   return watcher;
 }
 
-function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose } = {}) {
+function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose } = {}) {
   const ran: SessionCall[] = [];
-  const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0 };
+  const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0, lastClosing: 0 };
   const pages = o.pages ?? dashboard();
   const watcher = o.watcher ?? trayWatcher();
   const before = Tray.made.length;
@@ -94,6 +94,10 @@ function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watche
     closing: async () => {
       asked.closing++;
       return o.closes ?? "hide";
+    },
+    lastClosing: async () => {
+      asked.lastClosing++;
+      return o.lastCloses ?? "stay";
     },
   });
   return { tray: made, icon: Tray.made.at(-1)!, icons: () => Tray.made.slice(before), ran, asked, pages, watcher };
@@ -182,7 +186,7 @@ test("the menu offers the chat that needs you only when one does", async () => {
   assert.equal(t.pages.visible && t.pages.focused, true);
   t.icon.menu!.click("Open Settings");
   t.icon.menu!.click("Quit Talpy Den");
-  assert.deepEqual(t.asked, { quit: 1, settings: 1, usageBars: 0, closing: 0 });
+  assert.deepEqual(t.asked, { quit: 1, settings: 1, usageBars: 0, closing: 0, lastClosing: 0 });
   t.tray.show(view(withStates("working")));
   assert.deepEqual(labels(), plain);
   t.tray.dispose();
@@ -237,24 +241,52 @@ test("Quit ends the app and its session; closing the dashboard only hides it", a
   pages.dispose();
 });
 
-// With no tray on the desktop (the core says so as it's closed: no StatusNotifierItem watcher, or the bus couldn't be
-// asked), a hidden dashboard could come back only by starting the app again, and nothing would quit the app: closing
-// it quits the app, the session first
-test("with no tray, closing the dashboard quits the app", async () => {
+// With no tray on the desktop (the core says so as a window closes: no StatusNotifierItem watcher, or the bus couldn't be
+// asked), closing the dashboard closes it, as closing any window closes only that one: a chat window open stays, and
+// so does the app; starting the app again makes the dashboard again (second-instance: pages.show()). The last window
+// closed, the app quits, the session first. With a tray, no window left quits nothing: the app stays in the tray
+test("with no tray, closing the dashboard closes it alone, and the app quits with its last window", async () => {
+  for (const win of BrowserWindow.made) win.destroy(); // (the tests' before)
   const pages = dashboard();
   const order: string[] = [];
   const session = { dispose: () => void order.push(`session disposed (quits: ${app.quits})`) };
-  const t = tray({ pages, quit: () => quitApp(session), closes: "quit", watcher: trayWatcher(false) });
+  const t = tray({ pages, quit: () => quitApp(session), closes: "close", lastCloses: "quit", watcher: trayWatcher(false) });
   app.once("before-quit", () => pages.quitting());
   await pages.show();
-  const win = pages.window as unknown as BrowserWindow;
+  const chat = new BrowserWindow({ title: "Bench short chat — Talpy Chat" }); // (a chat's window, open)
+  const first = pages.window as unknown as BrowserWindow;
   const quits = app.quits;
-  win.close();
+  first.close();
   assert.equal(pages.visible, false, "hidden at once");
-  assert.ok(await until(() => app.quits === quits + 1, 2000), "then the app quits");
-  assert.deepEqual([t.asked.closing, order, win.isDestroyed()], [1, [`session disposed (quits: ${quits})`], true]);
+  assert.ok(await until(() => first.isDestroyed(), 2000), "then closed");
+  assert.deepEqual({ dashboard: pages.pages.length, chat: chat.isDestroyed(), quits: app.quits - quits, session: order },
+    { dashboard: 0, chat: false, quits: 0, session: [] }, "the chat window and the app stay");
+  // started again: the dashboard made again; closed again, closed again
+  await pages.show();
+  const again = pages.window as unknown as BrowserWindow;
+  assert.ok(again !== first && pages.visible, "made again and shown");
+  again.close();
+  assert.ok(await until(() => again.isDestroyed(), 2000));
+  assert.deepEqual([chat.isDestroyed(), app.quits - quits, t.asked.lastClosing], [false, 0, 0]);
+  // the last window closed: the app quits, the session first
+  chat.close();
+  assert.ok(await until(() => app.quits === quits + 1, 2000), "the app quits with its last window");
+  assert.deepEqual([t.asked.closing, t.asked.lastClosing, order], [2, 1, [`session disposed (quits: ${quits})`]]);
   t.tray.dispose();
   pages.dispose();
+});
+
+test("with a tray, no window left quits nothing: the app stays in the tray", async () => {
+  for (const win of BrowserWindow.made) win.destroy();
+  const t = tray({ lastCloses: "stay" });
+  const chat = new BrowserWindow(); // (the dashboard never made: the autostart's --hidden; a chat's window open)
+  const quits = app.quits;
+  chat.close();
+  await until(() => t.asked.lastClosing === 1, 2000);
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([t.asked.lastClosing, app.quits - quits, t.asked.quit], [1, 0, 0]);
+  t.tray.dispose();
+  t.pages.dispose();
 });
 
 // Electron's tray registers with the desktop's StatusNotifierItem watcher; with none it falls back to GTK's XEmbed
@@ -312,7 +344,7 @@ test("on the headless platform no icon is made, and the view is kept", () => {
   try {
     const before = Tray.made.length;
     const shell = new AppTray({ pages: dashboard(), run: () => undefined, quit: () => undefined, setUpUsageBars: () => undefined, openSettings: () => undefined,
-      iconDir: ICONS, watcher: trayWatcher(), closing: async () => "hide" });
+      iconDir: ICONS, watcher: trayWatcher(), closing: async () => "hide", lastClosing: async () => "stay" });
     let told = 0;
     shell.onDidChangeView(() => void told++);
     const shown = view(withStates("working"));

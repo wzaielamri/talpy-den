@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { dashboardCloses } from "../src/app/trayHost";
+import { dashboardCloses, lastWindowCloses } from "../src/app/trayHost";
 import { TrayWatch, trayShown, WATCHER } from "../src/platform/linux/trayWatch";
 import { sleep, until } from "./support/modes";
 
@@ -59,14 +59,15 @@ test("a tray is shown when the watcher's name has an owner; no bus, no gdbus or 
 });
 
 // Closing the dashboard: hidden while a tray shows the app's icon (it comes back from there, and Quit is there); with
-// none, the app quits, as there'd be no way back to a hidden dashboard but starting the app again, and none to quit it
-test("closing the dashboard hides it with a tray, and quits the app without one (the check failing too)", linuxOnly, async () => {
+// none, it closes (a second start makes it again), the other windows staying, and the app quits when its last window
+// closes, as there'd be nothing to quit it from otherwise
+test("closing the dashboard hides it with a tray and closes it without one; the last window closed quits the app only without one", linuxOnly, async () => {
   const g = fakeGdbus("(true,)");
-  assert.equal(await dashboardCloses(g.env), "hide");
+  assert.deepEqual([await dashboardCloses(g.env), await lastWindowCloses(g.env)], ["hide", "stay"]);
   g.answer("(false,)");
-  assert.equal(await dashboardCloses(g.env), "quit");
+  assert.deepEqual([await dashboardCloses(g.env), await lastWindowCloses(g.env)], ["close", "quit"]);
   g.answer("fail");
-  assert.equal(await dashboardCloses(g.env), "quit");
+  assert.deepEqual([await dashboardCloses(g.env), await lastWindowCloses(g.env)], ["close", "quit"], "the check failing: no tray");
 });
 
 test("the watcher followed: asked once, then its owner's changes", linuxOnly, async () => {

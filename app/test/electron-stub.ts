@@ -77,11 +77,13 @@ export class StubContents extends EventEmitter {
 
 export const session = { defaultSession: new StubSession() };
 
-// The app: its paths, and quit() as Electron's begins it (before-quit, then each window closed: one kept open stops it)
+// The app: its paths, and quit() as Electron's begins it (before-quit, then each window closed: one kept open stops it);
+// window-all-closed as Electron emits it, when its last window is gone (BrowserWindow.destroy), not while it quits
 class StubApp extends EventEmitter {
   isPackaged = false;
   readonly paths = new Map<string, string>();
   quits = 0; // (quit() called)
+  quitting = false; // (while quit() closes the windows: no window-all-closed then, as Electron's)
   readonly commandLine = {
     switches: new Map<string, string>(), // (as the app was started with: --name=value)
     getSwitchValue(name: string): string {
@@ -99,12 +101,17 @@ class StubApp extends EventEmitter {
 
   quit(): void {
     this.quits++;
-    this.emit("before-quit", { preventDefault: () => undefined });
-    for (const win of BrowserWindow.made.filter((w) => !w.isDestroyed())) {
-      win.close();
-      if (!win.isDestroyed()) return; // (a "close" listener kept it: the quit stops there)
+    this.quitting = true;
+    try {
+      this.emit("before-quit", { preventDefault: () => undefined });
+      for (const win of BrowserWindow.made.filter((w) => !w.isDestroyed())) {
+        win.close();
+        if (!win.isDestroyed()) return; // (a "close" listener kept it: the quit stops there)
+      }
+      this.emit("will-quit", { preventDefault: () => undefined });
+    } finally {
+      this.quitting = false;
     }
-    this.emit("will-quit", { preventDefault: () => undefined });
   }
 }
 
@@ -306,6 +313,8 @@ export class BrowserWindow extends EventEmitter {
     this.destroyed = true;
     this.webContents.destroyed = true;
     this.emit("closed");
+    // (the app's last window gone, not as the app quits: Electron's window-all-closed)
+    if (!app.quitting && BrowserWindow.made.every((w) => w.isDestroyed())) app.emit("window-all-closed");
   }
 }
 

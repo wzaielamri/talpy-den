@@ -16,7 +16,7 @@
 // checks for updates (the rpm updates through the system).
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
 // (the tray's) ends the session first (its connection closed), then the app, its windows with it. On a desktop with no
-// tray (core/src/app/trayHost.ts), closing the dashboard quits the app so.
+// tray (core/src/app/trayHost.ts), closing the dashboard closes it, and the app quits so with its last window.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, cancelled }.
 
@@ -26,7 +26,7 @@ import { format } from "node:util";
 import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
-import { dashboardCloses } from "../../../core/src/app/trayHost";
+import { dashboardCloses, lastWindowCloses } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { picturesDir } from "../../../core/src/chatPanes";
@@ -79,7 +79,7 @@ if (!app.requestSingleInstanceLock()) {
 
   // ---------------------------------------------------------------- 5. every web contents locked down
   app.on("web-contents-created", (_event, contents) => hardenContents(contents, (url) => void shell.openExternal(url)));
-  // (6. the app lives on in its tray: no window left quits nothing)
+  // (6. no window left: the tray says whether the app quits, tray.ts; never Electron's own quit)
   app.on("window-all-closed", () => undefined);
 
   let pages: AppPages | undefined;
@@ -125,6 +125,7 @@ if (!app.requestSingleInstanceLock()) {
       openSettings: () => void host.openSettings(""),
       watcher: trayWatch,
       closing: () => dashboardCloses(env),
+      lastClosing: () => lastWindowCloses(env),
       iconDir: path.join(__dirname, "tray"),
       log: say("warn"),
     });
