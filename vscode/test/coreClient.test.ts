@@ -608,6 +608,25 @@ test("the window's editors changed: the core is told its remote host as it is no
   assert.deepEqual(told, [{ remoteAuthority: "ssh-remote+lab" }, { remoteAuthority: "ssh-remote+gpu" }]);
 });
 
+// (the same, as the extension joins the core: activate hands VS Code's event to keepSession, environmentChanged)
+test("activated and connected: the window's editors changed, the core is told its remote host", async (t) => {
+  const runtime = newRuntime();
+  const told: unknown[] = [];
+  await fakeCore(t, runtime, (conn) => void conn.on("window.environment", (p) => told.push(p)));
+  stub.env.remoteName = "ssh-remote";
+  t.after(() => {
+    stub.env.remoteName = undefined;
+    stub.setVisibleTextEditors([]);
+  });
+  stub.env.sessionId = "window-activated-editors";
+  const log: string[] = [];
+  activated(t, { runtime }, log);
+  assert.ok(await until(() => log.includes(`Connected to Talpy Den's core (build ${BUILD})`), 10000), log.join("\n"));
+  stub.setVisibleTextEditors([vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+lab", path: "/home/me/app/README.md" }) as never]);
+  assert.ok(await until(() => told.length === 1, 5000), `told: ${told.length}`);
+  assert.deepEqual(told, [{ remoteAuthority: "ssh-remote+lab" }]);
+});
+
 // (VS Code deactivates the extension as the window closes or reloads, or as the extension is turned off: the window's
 // own session then closes the Talpy Chat tabs it opened, and so does a window connected to the core)
 test("the window closing: the Talpy Chat tabs the core opened close, as the window's own session's do", async (t) => {

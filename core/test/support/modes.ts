@@ -78,9 +78,10 @@ export async function helpersEnded(): Promise<void> {
 
 // The test environment (the plan's Global Constraints), once per test file: a made-up HOME with made-up chats
 // (tools/bench/fake_chats.py: three chats of one account, ~/.claude, a fixed seed), its own cache, data, config,
-// state and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, and first on
-// PATH a claude that fails and notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that
-// knows only that one). Set in process.env, since core code still calls os.homedir() in places, so every FakeHost
+// state and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, a session bus
+// that isn't there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), and first on PATH a claude
+// that fails and notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that knows only that
+// one). Set in process.env, since core code still calls os.homedir() in places, so every FakeHost
 // made after it carries the same. Nothing reaches the owner's ~/.claude*, cache or runtime folder, and no real
 // claude runs. Removed once the file's tests are done, after the helpers they started (ended by pid, if they
 // don't on their own); a test that ran the guard's claude fails the file then.
@@ -121,6 +122,7 @@ export function testEnvironment(): TestEnvironment {
     XDG_STATE_HOME: path.join(home, ".local", "state"),
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_RUNTIME_DIR: runtime,
+    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, "no-bus")}`,
     PATH: [bin, process.env.PATH ?? ""].join(path.delimiter),
     SHELL: path.join(root, "login-shell"),
   });

@@ -3,159 +3,39 @@
 // the window's process), release 2's policy, VS Code's and the app's alike. A window here is a FakeHost and fake ports;
 // VS Code's own window over the same code is vscode/test/coreClient.test.ts's.
 //
-// - The core is the real one where one is needed: out/test/talpy-den-core.js under support/activate.py (a stand-in for
-//   systemd's socket activation) on a runtime folder (0700) of the test's own, in the test environment
-//   (support/modes.ts: a made-up home with three made-up chats, its own XDG folders, a claude that fails first on
-//   PATH), with a gdbus of the test's own first on PATH too (the screen is never locked).
+// - The core is the real one where one is needed (support/coreProcess.ts): out/test/talpy-den-core.js under
+//   support/activate.py (a stand-in for systemd's socket activation) on a runtime folder (0700) of the test's own, in
+//   the test environment (a made-up home with three made-up chats, its own XDG folders, no session bus, a claude that
+//   fails first on PATH), with a gdbus of the tests' own first on PATH too (the screen is never locked).
 // - The owner's core is never reached: each window's environment names a runtime folder of the test's own. A core is
 //   killed by its pid only, and so is an activate.py.
 
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { test, type TestContext } from "node:test";
-import { connectCore, keepSession } from "../src/client/coreClient";
+import { type CoreLink, connectCore, keepSession, type LinkDrop } from "../src/client/coreClient";
+import { Emitter } from "../src/events";
 import { Connection } from "../src/protocol/connection";
 import { type ClientKind, coreHello, welcome } from "../src/protocol/hello";
 import { BUILD } from "../src/protocol/version";
 import type { SessionCall, SessionEnd, StartedSession } from "../src/session";
 import type { HostMessage, RecentChat } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
+import { coreEnv, coreTestEnvironment, newRuntime, skip, startCore } from "./support/coreProcess";
 import { type FakePorts, fakePorts } from "./support/fakePorts";
-import { declaredKeys, testEnvironment, until } from "./support/modes";
-import { repoPath } from "./support/repo";
+import { declaredKeys, sleep, until } from "./support/modes";
 
-const skip = {
-  skip: (process.platform !== "linux" && "the core service is Linux's")
-    || (spawnSync("python3", ["-I", "-c", "pass"]).status !== 0 && "no python3"),
-};
-
-const CORE = path.join(__dirname, "talpy-den-core.js");
-const ACTIVATE = repoPath("core", "test", "support", "activate.py");
 const CONNECTED = `Connected to Talpy Den's core (build ${BUILD})`;
+const OWN = "Runs Talpy Den's core in this window: ";
 
-// The test environment, and the stub gdbus first on PATH (for the test's windows and the cores alike): GetActive
-// answers not locked; its monitor prints gdbus's first line, then waits for its parent (the core) to end
-const environment = testEnvironment();
-const stubs = path.join(environment.root, "client-bin");
-fs.mkdirSync(stubs, { recursive: true });
-fs.writeFileSync(path.join(stubs, "gdbus"), [
-  "#!/bin/sh",
-  'case "$1" in',
-  '  call) echo "(false,)" ;;',
-  "  monitor) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
-  '           exec tail --pid="$PPID" -f /dev/null ;;',
-  "  *) exit 1 ;;",
-  "esac",
-].join("\n") + "\n", { mode: 0o755 });
-process.env.PATH = [stubs, process.env.PATH ?? ""].join(path.delimiter);
+coreTestEnvironment();
 delete process.env.TALPY_DEN_CORE; // (each window's environment says what it wants)
 
-// A runtime folder of a test's own (0700, as a real one is), with no core in it yet
-let runtimes = 0;
-function newRuntime(): string {
-  const runtime = path.join(environment.root, `run-${++runtimes}`);
-  fs.mkdirSync(runtime, { mode: 0o700 });
-  return runtime;
-}
-
-function alive(pid: number): boolean {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return false;
-  }
-}
-
-// When a process started (clock ticks since boot): with its pid, it names that process and no later one
-function startOf(pid: number): string | undefined {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-  } catch {
-    return undefined;
-  }
-}
-
-function descendants(pid: number): number[] {
-  const children = fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
-    try {
-      const stat = fs.readFileSync(`/proc/${p}/stat`, "utf8");
-      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      return Number(ppid) === pid && state !== "Z" ? [Number(p)] : [];
-    } catch {
-      return []; // (gone meanwhile)
-    }
-  });
-  return [...children, ...children.flatMap(descendants)];
-}
-
-interface Core {
-  out: string[]; // what activate.py said: listening, started <pid>, exited <code>
-  journal: string[]; // what the cores wrote (their stderr), a line each
-  pid(): number | undefined; // the core running now
-  kill(): number; // the core running now killed (SIGKILL, by its pid), its pid
-}
-
-// The real core under activate.py on runtime's socket (listening once this resolves), with a short idle grace.
-// Stopped when the test is done (SIGTERM, which ends its core; SIGKILL 10 s on), and the helpers of its cores waited
-// for (none then writes into the test environment once it's removed), by pid
-async function startCore(t: TestContext, runtime: string): Promise<Core> {
-  const socket = path.join(runtime, "talpy-den", "core.sock");
-  const env: NodeJS.ProcessEnv = { ...process.env, XDG_RUNTIME_DIR: runtime, TALPY_DEN_CORE_IDLE_GRACE_MS: "300" };
-  delete env.NODE_TEST_CONTEXT;
-  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, "--", process.execPath, CORE], { env, stdio: ["ignore", "pipe", "pipe"] });
-  const out: string[] = [];
-  const journal: string[] = [];
-  const lines = (into: string[]) => {
-    let rest = "";
-    return (chunk: Buffer) => {
-      rest += chunk.toString("utf8");
-      const all = rest.split("\n");
-      rest = all.pop()!;
-      into.push(...all);
-    };
-  };
-  proc.stdout!.on("data", lines(out));
-  proc.stderr!.on("data", lines(journal));
-  const ended = new Promise<void>((done) => proc.on("exit", () => done()));
-  const helpers = new Map<number, string | undefined>();
-  const note = (pids: number[]) => pids.forEach((pid) => helpers.set(pid, startOf(pid)));
-  const running = () => [...helpers].filter(([pid, start]) => start !== undefined && alive(pid) && startOf(pid) === start).map(([pid]) => pid);
-  t.after(async () => {
-    note(descendants(proc.pid!));
-    if (proc.exitCode === null && proc.signalCode === null) {
-      proc.kill("SIGTERM");
-      const timer = setTimeout(() => proc.kill("SIGKILL"), 10000);
-      await ended;
-      clearTimeout(timer);
-    }
-    await until(() => !running().length, 15000);
-    for (const pid of running()) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // (gone)
-      }
-    }
-  });
-  const pid = () => {
-    const last = out.filter((l) => l.startsWith("started ") || l.startsWith("exited ")).at(-1);
-    return last?.startsWith("started ") ? Number(last.slice("started ".length)) : undefined;
-  };
-  const kill = () => {
-    const core = pid()!;
-    note(descendants(core));
-    process.kill(core, "SIGKILL");
-    return core;
-  };
-  assert.ok(await until(() => out.includes("listening") || proc.exitCode !== null, 10000), "activate.py listens");
-  assert.ok(out.includes("listening"), `activate.py: ${journal.join(" | ")}`);
-  return { out, journal, pid, kill };
-}
+// The real core under activate.py on runtime's socket (listening once this resolves), with a short idle grace;
+// stopped when the test is done (support/coreProcess.ts)
+const realCore = (t: TestContext, runtime: string) => startCore(t, { runtime, env: coreEnv(runtime, { TALPY_DEN_CORE_IDLE_GRACE_MS: "300" }) });
 
 // ---------------------------------------------------------------- a window
 
@@ -184,6 +64,19 @@ function recording(): StartedSession & { runs: SessionCall[]; ended: SessionEnd 
     dispose: async (end: SessionEnd = "window closed") => void (s.ended ??= end),
   };
   return s;
+}
+
+// A link to a core a test drops when it likes (a CoreLink as connectCore makes one), for keepSession's connect
+function fakeLink(): CoreLink & { drop(reason: string): void } {
+  const drops = new Emitter<LinkDrop>();
+  return { session: recording(), onDidDrop: drops.event, drop: (reason: string) => drops.fire({ reason, said: false }), dispose: () => undefined };
+}
+
+// A runtime folder with the core's folder in it (private): keepSession tries it
+function withFolder(): string {
+  const runtime = newRuntime();
+  fs.mkdirSync(path.join(runtime, "talpy-den"), { mode: 0o700 });
+  return runtime;
 }
 
 const states = (posts: HostMessage[]) => posts.filter((m): m is Extract<HostMessage, { type: "state" }> => m.type === "state");
@@ -239,7 +132,7 @@ test("keepSession: in-process when no core, connected when one comes back on a d
   assert.equal(own.runs.length, 1);
   // a core: connected; it goes, the window connects again to the core that comes back (activate.py starts it 1 s on)
   const runtime = newRuntime();
-  const core = await startCore(t, runtime);
+  const core = await realCore(t, runtime);
   const w = newWindow("app");
   const told: boolean[] = [];
   const mine = recording();
@@ -250,15 +143,15 @@ test("keepSession: in-process when no core, connected when one comes back on a d
   await kept.run({ call: "toggleDemo" });
   assert.ok(kept.connected, w.log.join("\n"));
   assert.ok(await until(() => w.fake.recorded.messages.some((m) => m.text === "Talpy Den shows made-up demo chats now."), 20000), "run by the core's session");
-  const first = core.kill();
+  const first = core.kill("SIGKILL");
   assert.ok(await until(() => w.log.filter((l) => l === CONNECTED).length === 2, 30000), w.log.join("\n"));
   assert.ok(w.log.some((l) => l.startsWith("Lost Talpy Den's core (") && l.endsWith("): connecting again")), w.log.join("\n"));
-  assert.ok(core.pid() !== undefined && core.pid() !== first, "a new core");
+  assert.ok(core.core() !== undefined && core.core() !== first, "a new core");
   const shown = w.fake.recorded.messages.length;
   await kept.run({ call: "toggleDemo" });
   assert.ok(await until(() => w.fake.recorded.messages.slice(shown).some((m) => m.text.startsWith("Talpy Den shows")), 20000), "run by the new core's session");
   // gone again within a minute: the window's own for good
-  core.kill();
+  core.kill("SIGKILL");
   assert.ok(await until(() => owns === 1, 20000), w.log.join("\n"));
   await kept.run({ call: "refresh" });
   assert.deepEqual([kept.connected, mine.runs.length, w.log.filter((l) => l === CONNECTED).length], [false, 1, 2]);
@@ -274,7 +167,7 @@ test("keepSession: afterMiss true tries once more; retry connects a session that
   let owns = 0;
   const kept = keepSession({
     ...options(w, runtime), inProcess: () => (owns++, recording()),
-    afterMiss: async () => (asked++, await startCore(t, runtime), true),
+    afterMiss: async () => (asked++, await realCore(t, runtime), true),
   });
   t.after(() => kept.dispose());
   await kept.run({ call: "refresh" });
@@ -301,7 +194,7 @@ test("keepSession: afterMiss true tries once more; retry connects a session that
   retried.onDidChange(() => void told.push(retried.connected));
   await retried.run({ call: "refresh" });
   assert.deepEqual([retried.connected, mine.runs.length, mine.ended], [false, 1, undefined]);
-  await startCore(t, later);
+  await realCore(t, later);
   const before = page.posts.length;
   await retried.retry();
   assert.deepEqual([retried.connected, mine.ended, told], [true, "cut off", [true]], p.log.join("\n"));
@@ -314,4 +207,88 @@ test("keepSession: afterMiss true tries once more; retry connects a session that
   assert.equal(mine.runs.length, 1, "run by the core's session now");
   await retried.retry(); // (connected: nothing to retry)
   assert.equal(p.log.filter((l) => l === CONNECTED).length, 1);
+});
+
+// TALPY_DEN_CORE=off: no core, without trying. retry() then has nothing to try (the window's own goes on as it is), and
+// afterMiss is never asked: neither at the start nor on a drop's miss (the environment is read at each try, as VS
+// Code's is process.env)
+test("keepSession: under TALPY_DEN_CORE=off, retry leaves the window's own as it is and afterMiss is never asked", async () => {
+  const runtime = withFolder(); // (a folder it would try, were it not off)
+  const w = newWindow("app");
+  let asked = 0;
+  let owns = 0;
+  const own = recording();
+  const kept = keepSession({
+    ...options(w, runtime), env: { ...process.env, XDG_RUNTIME_DIR: runtime, TALPY_DEN_CORE: "off" },
+    inProcess: () => (owns++, own), afterMiss: async () => (asked++, true),
+  });
+  await kept.run({ call: "refresh" });
+  await kept.retry();
+  await kept.run({ call: "oldChats" });
+  assert.deepEqual([owns, asked, own.ended, own.runs.length, kept.connected], [1, 0, undefined, 2, false]);
+  assert.deepEqual(w.log, [`${OWN}TALPY_DEN_CORE=off`]);
+  kept.dispose();
+  // turned off while connected: the drop's reconnect misses, and afterMiss isn't asked
+  const env: NodeJS.ProcessEnv = { ...process.env, XDG_RUNTIME_DIR: runtime };
+  const link = fakeLink();
+  let connects = 0;
+  const later = keepSession({
+    ...options(newWindow("app"), runtime), env, connect: async () => (connects++ === 0 ? link : null),
+    inProcess: () => recording(), afterMiss: async () => (asked++, true),
+  });
+  await later.run({ call: "refresh" });
+  env.TALPY_DEN_CORE = "off";
+  link.drop("the other end closed");
+  await later.run({ call: "refresh" });
+  assert.deepEqual([connects, asked, later.connected], [2, 0, false]);
+  later.dispose();
+});
+
+test("keepSession: a second retry at once is done when the first's session is there", async () => {
+  const w = newWindow("app");
+  const link = fakeLink();
+  let connects = 0;
+  let answer = () => undefined as void;
+  const kept = keepSession({
+    ...options(w, withFolder()), inProcess: () => recording(),
+    // (none at the start: the window's own; the retry's answered when the test says)
+    connect: () => (connects++ === 0 ? Promise.resolve(null) : new Promise<CoreLink | null>((done) => (answer = () => done(link)))),
+  });
+  await kept.run({ call: "refresh" });
+  const done: string[] = [];
+  const first = kept.retry().then(() => void done.push("first"));
+  const second = kept.retry().then(() => void done.push("second"));
+  await sleep(50);
+  assert.deepEqual(done, [], "neither is done before there's a session");
+  answer();
+  await Promise.all([first, second]);
+  assert.deepEqual([done.length, kept.connected, connects], [2, true, 2]);
+  kept.dispose();
+});
+
+// The minute a second loss is counted in (in-process for good) starts again with a retry that joins: the user asked
+// for a new start
+test("keepSession: a retry that joins is a new start, and the next drop gets its reconnect", async () => {
+  const w = newWindow("app");
+  const [first, retried, again] = [fakeLink(), fakeLink(), fakeLink()];
+  const answers = [first, null, retried, again]; // (the start, the reconnect after the first drop, the retry, the reconnect)
+  let connects = 0;
+  let owns = 0;
+  let clock = 1_000_000;
+  const kept = keepSession({
+    ...options(w, withFolder()), connect: async () => answers[connects++] ?? null, inProcess: () => (owns++, recording()), now: () => clock,
+  });
+  await kept.run({ call: "refresh" });
+  first.drop("the other end closed"); // (the first loss: once more, which misses: the window's own)
+  await kept.run({ call: "refresh" });
+  assert.deepEqual([kept.connected, owns], [false, 1]);
+  clock += 1000;
+  await kept.retry();
+  assert.equal(kept.connected, true);
+  clock += 1000; // (within a minute of the first loss)
+  retried.drop("the other end closed");
+  await kept.run({ call: "refresh" });
+  assert.deepEqual([kept.connected, connects, owns], [true, 4, 1]);
+  assert.equal(w.log.filter((l) => l === "Lost Talpy Den's core (the other end closed): connecting again").length, 2);
+  kept.dispose();
 });

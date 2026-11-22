@@ -235,15 +235,17 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.equal(fake.kept.has("talpyDen.sideQuestions.open"), false);
     });
 
-    test("environment: remoteName, remoteAuthority, web, sessionId, variables", async () => {
+    test("environment: remoteName, remoteAuthority, web, sessionId, variables, client", async () => {
       const variables = { HOME: "/home/me", CLAUDE_CONFIG_DIR: "/home/me/.claude-work", XDG_CACHE_HOME: "/home/me/.cache" };
       const { host, fake, settle } = make((f) => {
         f.environment = {
           ...f.environment, remoteName: "ssh-remote", remoteAuthority: "ssh-remote+lab", web: true, sessionId: "window-7", variables: { ...variables, VSCODE_PID: "4242" },
+          client: "app",
         };
       });
       const env = host.environment;
-      assert.deepEqual([env.remoteName, env.remoteAuthority, env.web, env.sessionId], ["ssh-remote", "ssh-remote+lab", true, "window-7"]);
+      assert.deepEqual([env.remoteName, env.remoteAuthority, env.web, env.sessionId, env.client], ["ssh-remote", "ssh-remote+lab", true, "window-7", "app"]);
+      assert.equal(make().host.environment.client, "vscode", "a window of VS Code's unless said");
       assert.deepEqual(helperEnv(env.variables), variables, "the environment the window's helpers run with");
       // as it is at each read: the window opened a container's folder
       fake.environment.remoteAuthority = "dev-container+abc";

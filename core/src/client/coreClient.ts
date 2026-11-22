@@ -19,7 +19,9 @@
 //   minute of the first loss, or lost because the core closed the connection itself, saying why last (Connection's
 //   CLOSING: it couldn't send what the window shows, "<method> not sent: …", or read what the window sent; the same
 //   would happen again), it runs its own from then on, unless retry() is asked (its own session ends as cut off,
-//   then the core is tried once more). A command on its way as the core goes isn't run again (the log says so).
+//   then the core is tried once more; joined, that's a new start, the minute counted again from the next loss).
+//   TALPY_DEN_CORE=off: neither afterMiss nor retry tries anything. A command on its way as the core goes isn't run
+//   again (the log says so).
 // The log is the window's own (its output channel): why it runs its own core, that it joined one (its build), that
 // it lost it and why, and the connection's own lines (reasons and method names). Never what crosses: chat text.
 
@@ -220,16 +222,18 @@ export interface KeptSession extends Session {
   readonly connected: boolean; // the core's session (else the window's own, or none yet: a command waits for one)
   readonly onDidChange: Event<void>; // connected changed
   // The window's own now: it ends (cut off: what its chats' tabs held a moment is sent at once), then the core is
-  // tried once more (afterMiss asked on a miss, as at the start), else the window's own again. Connected, or
-  // connecting: nothing. Done once there's a session again
+  // tried once more (afterMiss asked on a miss, as at the start), else the window's own again. Joined, it's a new
+  // start: the next drop gets its reconnect, the minute counted again from that loss. Connected, or connecting
+  // already (a reconnect, another retry): nothing more. Done once there's a session again. TALPY_DEN_CORE=off in the
+  // environment: nothing at all (no core to try; the window's own goes on as it is)
   retry(): Promise<void>;
 }
 
 export interface KeepOptions extends ConnectOptions {
   inProcess: () => StartedSession; // the window's own session, as release 1 started it
   // A miss (no core joined, also no socket to try): whether to try once more, once (the app: it started the core's
-  // socket unit); never asked under TALPY_DEN_CORE=off. None: a miss is the window's own at once, and with no socket
-  // to try, before keepSession returns (as VS Code's window has it)
+  // socket unit); never asked under TALPY_DEN_CORE=off (env is read at each try). None: a miss is the window's own
+  // at once, and with no socket to try, before keepSession returns (as VS Code's window has it)
   afterMiss?: () => Promise<boolean>;
   // whether the window has no session now (until the first, and between a lost core and the next): what its pages
   // say meanwhile waits for the session that comes (VS Code: ViewHost.holdMessages)
@@ -257,7 +261,7 @@ class Kept implements KeptSession {
 
   constructor(private readonly options: KeepOptions) {
     const at = coreSocket(options.env);
-    if ("why" in at && (!options.afterMiss || options.env.TALPY_DEN_CORE === "off")) {
+    if ("why" in at && (!options.afterMiss || this.off)) {
       // nothing to try: the window's own at once, as release 1 started it
       options.log(OWN + at.why);
       this.current = Promise.resolve(this.startOwn());
@@ -268,22 +272,19 @@ class Kept implements KeptSession {
     return this.link !== undefined;
   }
 
-  // Once there's a session: run by it (one lost meanwhile, by the next)
+  // Once there's a session: run by it
   async run(call: SessionCall): Promise<void> {
-    for (;;) {
-      const current = this.current;
-      const session = await current;
-      if (this.disposed) return;
-      if (current === this.current) return session.run(call);
-    }
+    return (await this.session())?.run(call);
   }
 
   async retry(): Promise<void> {
+    if (this.disposed || this.off) return;
     const own = this.own;
-    if (this.disposed || !own) return;
-    this.own = undefined;
-    this.current = this.connect(() => own.dispose("cut off"));
-    await this.current;
+    if (own) {
+      this.own = undefined;
+      this.current = this.connect(() => own.dispose("cut off"), true);
+    }
+    await this.session();
   }
 
   dispose(): void {
@@ -295,12 +296,27 @@ class Kept implements KeptSession {
     this.changed.dispose();
   }
 
+  // TALPY_DEN_CORE=off in the window's environment (as it is now): no core, without trying
+  private get off(): boolean {
+    return this.options.env.TALPY_DEN_CORE === "off";
+  }
+
+  // The session there is once it's there (one lost meanwhile: the next); none once disposed
+  private async session(): Promise<Session | undefined> {
+    for (;;) {
+      const current = this.current;
+      const session = await current;
+      if (this.disposed) return undefined;
+      if (current === this.current) return session;
+    }
+  }
+
   // A session: the core's when it joins (ended first: the window's own ending, once the pages wait), else the
-  // window's own
-  private connect(ended?: () => Promise<void>): Promise<Session> {
+  // window's own (retried: a retry asked for it, and joined, the minute a second loss counts in starts again)
+  private connect(ended?: () => Promise<void>, retried = false): Promise<Session> {
     this.options.waiting?.(true);
     const tried = ended ? ended().catch(() => undefined).then(() => this.tryCore()) : this.tryCore();
-    return tried.then((link) => (link || !this.options.afterMiss ? link : this.afterMiss())).then((link) => {
+    return tried.then((link) => (link || !this.options.afterMiss || this.off ? link : this.afterMiss())).then((link) => {
       if (this.disposed) {
         link?.dispose();
         return NONE;
@@ -308,6 +324,7 @@ class Kept implements KeptSession {
       let session: Session;
       if (link) {
         this.link = link;
+        if (retried) this.firstLoss = undefined;
         link.onDidDrop((drop) => this.lost(link, drop));
         session = link.session;
       } else session = this.startOwn();
