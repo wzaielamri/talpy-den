@@ -4,12 +4,12 @@
 // sources: base/common/filters.ts matchesFuzzy, quickInputList.ts filter and compareEntries, comparers.ts
 // compareAnything, dialog.ts rearrangeButtons, mainThreadMessageService.ts, quickInput.ts InputBox).
 
-import type { DialogItem } from "../../../core/src/shared/dialogs";
+import type { Dialog, DialogItem } from "../../../core/src/shared/dialogs";
 import type { IconName } from "./icons";
 
-// A toast with no action goes after this, counted only while its page is visible; one with actions stays until
-// it's answered or closed
-export const TOAST_MS = 8000;
+// How long a toast shows before it goes, by its level, as VS Code's (NotificationsToasts.PURGE_TIMEOUT), counted from
+// when it came while its page is visible (toastExpires: which ones go)
+export const TOAST_MS: Readonly<Record<"info" | "warning" | "error", number>> = { info: 15000, warning: 18000, error: 20000 };
 // The toasts shown at once, the newest on top; older ones wait for room
 export const TOASTS_SHOWN = 3;
 
@@ -51,6 +51,7 @@ export const WORDS = {
   ok: "OK",
   cancel: "Cancel",
   selected: (n: number) => `${n} Selected`,
+  results: (n: number) => `${n} Results`,
   toggleAll: "Toggle all checkboxes",
   close: "Close Dialog",
   clear: "Clear Notification",
@@ -271,13 +272,21 @@ export function modalButtons(actions: readonly string[]): ModalButton[] {
 
 // ---------------------------------------------------------------- a toast's time
 
-// How long a toast has been seen: TOAST_MS counts only while its page is visible (document.visibilityState), so one
-// posted to a page that's hidden is there when it's opened
+// Whether a toast goes once its time is up. As VS Code's: one that's sticky never does (unfolded, until it's folded
+// again; an error with actions; a task's progress, till it ends); an info or warning with actions goes into VS
+// Code's notification centre then, which the app hasn't, so it stays till it's answered or closed. What goes: a
+// message with no action, folded
+export function toastExpires(d: Extract<Dialog, { kind: "message" | "progress" }>, expanded: boolean): boolean {
+  return d.kind === "message" && d.actions.length === 0 && !expanded;
+}
+
+// How long a toast has been seen: its time (ms, TOAST_MS's) counts from when it came, only while its page is visible
+// (document.visibilityState), so one posted to a page that's hidden is there when it's opened
 export class ToastClock {
   private seen = 0;
   private since: number | null;
 
-  constructor(now: number, visible: boolean) {
+  constructor(now: number, visible: boolean, private readonly ms: number) {
     this.since = visible ? now : null;
   }
 
@@ -296,9 +305,9 @@ export class ToastClock {
     if (this.since !== null) this.since = now;
   }
 
-  // What's left of TOAST_MS; null: not counting (its page is hidden)
+  // What's left of its time; null: not counting (its page is hidden)
   left(now: number): number | null {
-    return this.since === null ? null : Math.max(0, TOAST_MS - this.seen - (now - this.since));
+    return this.since === null ? null : Math.max(0, this.ms - this.seen - (now - this.since));
   }
 }
 

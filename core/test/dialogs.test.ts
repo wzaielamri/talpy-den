@@ -203,6 +203,52 @@ test("input: validateInput answers each value typed, and a stale answer is dropp
   dialogs.dispose();
 });
 
+// (the page's Enter waits for the core's check: it must always hear back, or it would never take a value again)
+test("input: Enter always hears back, also when a value is typed during its check or validateInput throws", async () => {
+  const { page, dialogs } = setup();
+  const asks: { value: string; answer: (problem: string | null) => void }[] = [];
+  const input = dialogs.input({ validateInput: (value) => new Promise((answer) => asks.push({ value, answer })) });
+  await turns();
+  const shown = page.last("input");
+  const problems = () => page.updates(shown.id).map((u) => u.problem);
+  // Enter on a value, then another typed before its check answers: the newer value's answer is the one shown
+  page.say({ type: "dialogAnswer", id: shown.id, value: "work" });
+  page.say({ type: "dialogValue", id: shown.id, value: "work2" });
+  asks[1].answer(null);
+  await turns();
+  asks[0].answer("That name is taken");
+  await turns();
+  assert.deepEqual(problems(), [null], "the answer to what's typed now, not Enter's older one");
+  page.say({ type: "dialogAnswer", id: shown.id, value: "work2" });
+  asks[2].answer(null);
+  assert.equal(await input, "work2");
+
+  // a validateInput that throws: Enter hears back with what went wrong, and nothing is taken
+  const throwing = dialogs.input({
+    validateInput: (value) => {
+      if (value === "boom") throw new Error("Couldn't read the accounts");
+      if (value === "quiet") return Promise.reject(new Error(""));
+      return null;
+    },
+  });
+  await turns();
+  const box = page.last("input");
+  let done = false;
+  void throwing.then(() => (done = true));
+  page.say({ type: "dialogAnswer", id: box.id, value: "boom" });
+  await turns();
+  page.say({ type: "dialogAnswer", id: box.id, value: "quiet" });
+  await turns();
+  assert.equal(done, false, "still open");
+  assert.deepEqual(page.updates(box.id).map((u) => u.problem), ["Couldn't read the accounts", "This value couldn't be checked"]);
+  page.say({ type: "dialogValue", id: box.id, value: "boom" });
+  await turns();
+  assert.equal(page.updates(box.id).length, 3, "(a value typed: its throw answered too)");
+  page.say({ type: "dialogAnswer", id: box.id, value: "fine" });
+  assert.equal(await throwing, "fine");
+  dialogs.dispose();
+});
+
 // (findChat's items change as its search answers: a row clicked just as new items come still names the item clicked)
 test("quickPick: a selection made just before the items changed comes back as the item clicked", async () => {
   const { page, dialogs } = setup();

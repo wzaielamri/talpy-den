@@ -5,12 +5,14 @@
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
-import type { DialogItem } from "../../core/src/shared/dialogs";
+import type { Dialog, DialogItem, DialogPageMessage } from "../../core/src/shared/dialogs";
 import {
-  CODICONS, fuzzyMatch, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, TOASTS_SHOWN, ToastClock, visibleRows,
+  CODICONS, fuzzyMatch, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows,
 } from "../webview/util/dialogs";
+import { type InputOpen, Shown } from "../webview/util/dialogState";
 
 const repo = path.resolve(__dirname, "..", "..", "..");
 
@@ -129,24 +131,101 @@ test("every $(…) in core/src is in CODICONS or listed as dropped", () => {
 });
 
 test("a toast's time counts only while its page is visible", () => {
-  assert.deepEqual([TOAST_MS, TOASTS_SHOWN], [8000, 3]);
-  const clock = new ToastClock(0, true);
-  assert.equal(clock.left(3000), 5000);
+  // (VS Code's, by level: NotificationsToasts.PURGE_TIMEOUT)
+  assert.deepEqual([TOAST_MS.info, TOAST_MS.warning, TOAST_MS.error, TOASTS_SHOWN], [15000, 18000, 20000, 3]);
+  const clock = new ToastClock(0, true, TOAST_MS.info);
+  assert.equal(clock.left(3000), 12000);
   clock.visible(3000, false);
   assert.equal(clock.left(60_000), null, "hidden: not counting");
   clock.visible(60_000, true);
-  assert.equal(clock.left(64_000), 1000, "on from where it was");
-  assert.equal(clock.left(70_000), 0);
-  clock.visible(70_000, true);
-  assert.equal(clock.left(70_000), 0, "(shown again while shown: nothing)");
+  assert.equal(clock.left(64_000), 8000, "on from where it was");
+  assert.equal(clock.left(80_000), 0);
+  clock.visible(80_000, true);
+  assert.equal(clock.left(80_000), 0, "(shown again while shown: nothing)");
   // posted to a page that's hidden: all of it once it's opened
-  const later = new ToastClock(0, false);
+  const later = new ToastClock(0, false, TOAST_MS.error);
   assert.equal(later.left(500_000), null);
   later.visible(500_000, true);
-  assert.equal(later.left(500_000), TOAST_MS);
-  // (under the pointer when it would go: it stays another TOAST_MS seen)
+  assert.equal(later.left(500_000), 20000);
+  // (under the pointer when it would go: it stays its whole time again)
   later.again(510_000);
-  assert.equal(later.left(512_000), TOAST_MS - 2000);
+  assert.equal(later.left(512_000), 18000);
+});
+
+// A page's dialog layer state (util/dialogState.ts) over a made-up page: what it posts, its clock and whether it shows
+function layerPage() {
+  const posted: DialogPageMessage[] = [];
+  const page = { now: 0, shows: true };
+  const shown = new Shown({ post: (m) => posted.push(m), changed() {}, now: () => page.now, visible: () => page.shows, holdFocus: () => null });
+  const open = (dialog: Dialog) => shown.told({ type: "dialog", dialog });
+  return { posted, page, shown, open };
+}
+
+const toast = (id: number, level: "info" | "warning" | "error", actions: string[] = []): Dialog =>
+  ({ kind: "message", id, level, text: `toast ${id}`, modal: false, actions });
+
+test("a toast goes after VS Code's time for its level, from when it came, unless it's sticky", () => {
+  const message = (actions: string[], level: "info" | "error" = "info") => toast(0, level, actions) as Extract<Dialog, { kind: "message" }>;
+  assert.equal(toastExpires(message([]), false), true, "no action: it goes");
+  assert.equal(toastExpires(message([]), true), false, "unfolded: sticky");
+  assert.equal(toastExpires(message(["Retry"], "error"), false), false, "an error with actions: sticky");
+  assert.equal(toastExpires(message(["Open"]), false), false, "an info with actions: VS Code's notification centre keeps it; here it stays");
+  assert.equal(toastExpires({ kind: "progress", id: 0, title: "Downloading" }, false), false, "a task's progress: till it ends");
+
+  const { posted, page, shown, open } = layerPage();
+  const gone = () => posted.flatMap((m) => (m.type === "dialogAnswer" && m.index === null ? [m.id] : []));
+  open(toast(1, "info"));
+  open(toast(2, "warning"));
+  open(toast(3, "error"));
+  open(toast(4, "info", ["Open"]));
+  open(toast(5, "error", ["Retry"]));
+  open(toast(6, "info"));   // (six: the three oldest wait for room, their time counting all the same, from when they came)
+  assert.deepEqual(shown.shownToasts().map((t) => t.d.id), [6, 5, 4]);
+  shown.fold(shown.toasts.find((t) => t.d.id === 6)!);   // (6 unfolded: it stays)
+  assert.equal(shown.nextUp(0), 15000);
+  page.now = 15000;
+  shown.expire(page.now, () => false);
+  assert.deepEqual(gone(), [1], "info, at 15 s");
+  // hidden from 16 s to 60 s (the layer told as it changes: visibilitychange): not counting
+  page.now = 16000;
+  page.shows = false;
+  assert.equal(shown.nextUp(page.now), null);
+  page.now = 60000;
+  assert.equal(shown.nextUp(page.now), null);
+  page.shows = true;
+  assert.equal(shown.nextUp(page.now), 2000, "the warning's 18 s, less the 16 seen");
+  page.now = 64000;
+  shown.expire(page.now, (id) => id === 2);   // (the warning under the pointer: its whole time again)
+  assert.deepEqual(gone(), [1, 3], "the error at its 20 s seen; the warning held");
+  assert.equal(shown.nextUp(page.now), 18000);
+  page.now = 82000;
+  shown.expire(page.now, () => false);
+  assert.deepEqual(gone(), [1, 3, 2]);
+  assert.deepEqual(shown.toasts.map((t) => t.d.id), [4, 5, 6], "with actions, or unfolded: they stay");
+  // folded again: its whole time from then
+  shown.fold(shown.toasts.find((t) => t.d.id === 6)!);
+  assert.equal(shown.nextUp(page.now), 15000);
+});
+
+test("an input box's Enter is free again once a value is typed during its check, or the core answers", () => {
+  const { posted, shown, open } = layerPage();
+  open({ kind: "input", id: 7, validates: true });
+  const box = shown.picker as InputOpen;
+  const answers = () => posted.filter((m) => m.type === "dialogAnswer").length;
+  shown.enter(box);
+  shown.enter(box);
+  assert.equal(answers(), 1, "waiting for the core's check: a second Enter does nothing");
+  shown.typed(box, "work2");
+  shown.enter(box);
+  assert.equal(answers(), 2, "a value typed meanwhile: Enter takes it");
+  shown.told({ type: "dialogUpdate", id: 7, problem: "That name is taken" });
+  assert.equal(box.problem, "That name is taken");
+  shown.enter(box);
+  assert.equal(answers(), 3, "the core's answer frees it too");
+  shown.told({ type: "dialogUpdate", id: 7, problem: null });
+  shown.enter(box);
+  shown.told({ type: "dialogClose", id: 7 });
+  assert.equal(shown.picker, undefined);
 });
 
 test("a modal message's buttons go in VS Code's order: Cancel before the first action, which is on the right", () => {
@@ -163,9 +242,18 @@ test("an input box says what VS Code's says under it", () => {
 });
 
 // (Talpy Chat's page never loads env.ts, which calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads)
-test("the dialog layer never loads env.ts: it posts through the page's own post", () => {
-  for (const file of ["vscode/webview/components/DialogLayer.tsx", "vscode/webview/util/dialogs.ts"]) {
-    const text = readFileSync(path.join(repo, file), "utf8");
-    assert.doesNotMatch(text, /from "\.\.?\/(\.\.\/)?env"/, file);
-  }
+// (F6: env.ts calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads, which breaks Talpy Chat's page; what
+// its bundle takes in, all the way down, as esbuild's metafile lists it, as dist/chat.js is built)
+test("Talpy Chat's page never loads env.ts: its bundle takes in none", () => {
+  const { buildSync } = createRequire(__filename)("esbuild") as typeof import("esbuild"); // (not bundled into this test)
+  const inputs = (entry: string) => Object.keys(buildSync({
+    entryPoints: [path.join(repo, "vscode", entry)], absWorkingDir: path.join(repo, "vscode"), bundle: true, write: false, metafile: true,
+    outdir: "out/metafile", platform: "browser", format: "iife", target: "chrome114", jsx: "automatic", jsxImportSource: "preact",
+    loader: { ".svg": "dataurl" }, logLevel: "silent",
+  }).metafile!.inputs);
+  const env = (files: string[]) => files.filter((f) => f.replace(/\\/g, "/").endsWith("webview/env.ts"));
+  const chat = inputs("webview/chat.tsx");
+  assert.ok(chat.some((f) => f.endsWith("components/DialogLayer.tsx")), "(the dialog layer is in it)");
+  assert.deepEqual(env(chat), []);
+  assert.equal(env(inputs("webview/main.tsx")).length, 1, "(the dashboard's page does load it: the check sees it)");
 });

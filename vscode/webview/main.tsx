@@ -1,11 +1,13 @@
 // The webview's entry: draws the dashboard from what the extension sends.
 
+// (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
+// order the page draws in; a box's keys must never reach the page's own listeners)
+import { DialogLayer } from "./components/DialogLayer";
 import { followMovedRows, gotRecentMore, setTab } from "./util/ui";
 import { render } from "preact";
 import type { HostMessage } from "../../core/src/shared/types";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
-import { DialogLayer } from "./components/DialogLayer";
 import { gotMoveAsk } from "./components/MoveAsk";
 import { isDark, post } from "./env";
 import { pets } from "./pets";
@@ -91,7 +93,8 @@ function start(): void {
   root.id = "root";
   document.body.appendChild(root);
   render(<App />, root);
-  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one)
+  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one. Its capture listener
+  // for keys must stay the page's first: it is, registered as DialogLayer.tsx loads, not as this draws)
   const dialogs = document.createElement("div");
   dialogs.id = "dialogs";
   document.body.appendChild(dialogs);

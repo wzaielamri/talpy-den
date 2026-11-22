@@ -11,7 +11,8 @@
 //   just as the buttons change is still the one pressed.
 // - input's validateInput answers each value typed with the problem (a promise is awaited; an answer to an older value
 //   than the last typed is dropped), and the value taken is checked again, as VS Code does: one with a problem stays
-//   open, its problem shown.
+//   open, its problem shown. Enter always hears back (taken, or its problem, or the answer to a value typed after
+//   it); a validateInput that throws gives what went wrong as the problem.
 // - A page that closes with a dialog open: it resolves as dismissed (undefined; a quickPick hides, as Escape), and a
 //   progress task runs on. Disposed: the same, and the page told to close them.
 // - statusMessage and progress go to the page without waiting for an answer; progress shows till its task ends.
@@ -117,16 +118,18 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
           const mine = ++typed;
           void problemOf(validateInput, m.value).then((problem) => {
             if (mine === typed && open()) page.post({ type: "dialogUpdate", id: m.id, problem });
-          }, () => undefined);
+          });
         } else if (m.type === "dialogAnswer") {
           if (typeof m.value !== "string") return done(undefined);
           if (!validateInput) return done(m.value);
+          // (Enter's value is checked again, as VS Code checks it: taken, or its problem shown, the page's Enter free
+          // again; a value typed meanwhile has its own answer coming, which this one's would show over)
           const taken = m.value;
           const mine = ++typed;
           void problemOf(validateInput, taken).then((problem) => {
             if (!problem) done(taken);
             else if (mine === typed && open()) page.post({ type: "dialogUpdate", id: m.id, problem });
-          }, () => undefined);
+          });
         }
       });
     return typeof answer === "string" ? answer : undefined;
@@ -222,10 +225,16 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   }
 }
 
-// What validateInput says of value: its problem, or null for none (a promise awaited)
+// What validateInput says of value: its problem, or null for none (a promise awaited). One that throws says what went
+// wrong, as the value's problem: the value isn't taken, and the page hears back (else its Enter would wait for good)
 async function problemOf(validate: NonNullable<InputOptions["validateInput"]>, value: string): Promise<string | null> {
-  return (await validate(value)) || null;
+  try {
+    return (await validate(value)) || null;
+  } catch (err) {
+    return (err instanceof Error ? err.message : String(err)) || CHECK_FAILED;
+  }
 }
+const CHECK_FAILED = "This value couldn't be checked";
 
 // A pick list drawn by a page, as the core's caller sets and reads it: the caller's own items and buttons, and the
 // active and selected ones as the page last told them (or the caller last set them). Each show() is a dialog of its
