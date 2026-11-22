@@ -3,12 +3,16 @@
 // needs none), then what would change (statusline.ts plan), asked for in a modal message that lists each file and
 // why: Apply, or Show Changes where the host can show them (VS Code: its diff editor, statuslinePreview.ts), which
 // shows them and asks again. Apply plans again from the files as they are then, and changes them, each backed up.
+// What it did comes back (the app's first start says it at its end, firstStart.ts): done; already (nothing to change);
+// skipped (not applied); unavailable (no jq); failed (said in an error message).
 
 import { runProcess } from "./agents/claudeCode/backend";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import { homeOf, type Settings } from "./settings";
 import { apply, type Change, plan } from "./statusline";
+
+export type UsageBarsResult = "done" | "already" | "skipped" | "unavailable" | "failed";
 
 // snippet: statusline-snippet.sh's text, or how to read it (read once jq is there, as VS Code read the one it vendors);
 // settings: the window's (the profiles' extra folders); remove: take the
@@ -20,7 +24,7 @@ export async function setUpUsageBars(
   snippet: string | (() => string),
   settings: Settings,
   o: { remove?: boolean; showChanges?: (changes: Change[]) => Promise<void> } = {},
-): Promise<void> {
+): Promise<UsageBarsResult> {
   const remove = o.remove === true;
   const env = host.environment.variables;
   if (!remove) {
@@ -30,7 +34,7 @@ export async function setUpUsageBars(
         "error",
         "The usage bars need jq (it reads the status line's input). Install it (e.g. `sudo apt install jq`, `sudo dnf install jq`, `brew install jq`) and run this again.",
       );
-      return;
+      return "unavailable";
     }
   }
   const text = typeof snippet === "string" ? snippet : snippet();
@@ -39,12 +43,12 @@ export async function setUpUsageBars(
     result = plan(text, remove, settings, env);
   } catch (e) {
     void host.message("error", noLinks(`Couldn't read the Claude Code settings: ${(e as Error).message}`));
-    return;
+    return "failed";
   }
   const { changes, notes } = result;
   if (!changes.length) {
     void host.message("info", noLinks((remove ? "Nothing to remove." : "Plan usage bars are already set up.") + (notes.length ? " " + notes.join(" ") : "")));
-    return;
+    return "already";
   }
   const detail =
     changes.map((c) => `• ${c.why}\n   ${c.file.replace(homeOf(env), "~")}`).join("\n") +
@@ -62,7 +66,7 @@ export async function setUpUsageBars(
       await o.showChanges(changes);
       continue;
     }
-    if (choice !== "Apply") return;
+    if (choice !== "Apply") return "skipped";
     break;
   }
   try {
@@ -71,7 +75,8 @@ export async function setUpUsageBars(
     apply(plan(text, remove, settings, env).changes);
   } catch (e) {
     void host.message("error", noLinks(`Couldn't change the files: ${(e as Error).message}`));
-    return;
+    return "failed";
   }
   void host.message("info", remove ? "Removed. Usage bars stop updating." : "Done. Usage bars fill in after the next reply in each account's chats.");
+  return "done";
 }

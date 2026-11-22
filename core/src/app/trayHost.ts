@@ -9,6 +9,8 @@
 //   closing the dashboard closes it, as closing any window closes only that one (starting the app again makes it
 //   again), and the app quits when its last window closes, as it did before it had a tray: hidden, the dashboard
 //   could come back only by starting the app again, and nothing would quit the app.
+// Started with --hidden (the autostart entry's, firstStart.ts autostartEntry): no window while there's a tray (the app
+// is in it); with none, the dashboard shows as at a plain start: an app with no window and no icon would run unseen.
 
 import { trayShown } from "../platform/linux/trayWatch";
 
@@ -22,4 +24,10 @@ export async function dashboardCloses(env: Readonly<NodeJS.ProcessEnv>, gdbus = 
 
 export async function lastWindowCloses(env: Readonly<NodeJS.ProcessEnv>, gdbus = "gdbus"): Promise<LastWindowClose> {
   return (await trayShown(env, gdbus)) ? "stay" : "quit";
+}
+
+// Whether the app starts with no window. argv: its command line (--hidden: the autostart entry's); a plain start
+// doesn't ask the bus
+export async function startsHidden(argv: readonly string[], env: Readonly<NodeJS.ProcessEnv>, gdbus = "gdbus"): Promise<boolean> {
+  return argv.includes("--hidden") && (await trayShown(env, gdbus));
 }

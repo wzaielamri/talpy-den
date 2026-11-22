@@ -9,7 +9,8 @@
 #   --plasma / --gnome        which one (default: the desktop you're on)
 #   ./install.sh --core       install/upgrade Talpy Den's core only: a systemd user
 #                             service its socket starts (needs Node 18+); a plain
-#                             install upgrades it when it's there
+#                             install upgrades it when it's there (neither does
+#                             where Talpy Den's app carries the core)
 #   ./install.sh --uninstall --core   remove the core only (--uninstall removes it too)
 # The snippet goes into every script a Claude profile's settings.json runs as
 # its status line (~/.claude, ~/.claude-*; a script shared by several profiles
@@ -39,7 +40,7 @@ for arg in "$@"; do
     --plasma) target=plasma ;;
     --gnome) target=gnome ;;
     --core) core_only=1 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -54,6 +55,10 @@ unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 core_units=(talpy-den-core.socket talpy-den-core.service)
 
 core_installed() { [ -f "$unit_dir/talpy-den-core.service" ]; }
+
+# Talpy Den's app (its rpm) carries the core: its units in the system's user units (TALPY_DEN_SYSTEM_UNITS: a hook for
+# the tests), run by the app's own Electron as Node. Its first start offers to replace a core installed here.
+app_core() { grep -qsF ELECTRON_RUN_AS_NODE "${TALPY_DEN_SYSTEM_UNITS:-/usr/lib/systemd/user}/talpy-den-core.service"; }
 
 # A value as a word of a unit's command line, inside "…": % doubled (systemd's specifiers); in an argument, \
 # and " escaped and $ doubled too (its variables). The executable's path takes no escapes and no variables:
@@ -90,6 +95,10 @@ private_runtime_folder() {
 # undone, and an upgrade says what's left and what finishes it.
 install_core() {
   local node major was_installed=0 unit text stage="$core_dir.new" old="$core_dir.old"
+  if app_core; then
+    echo "Talpy Den's app carries the core (its package installed it); nothing installed."
+    return 0
+  fi
   # (an install interrupted between setting the installed core aside and moving the new one in: it's put back first)
   if [ -d "$old" ] && [ ! -e "$core_dir" ] && mv "$old" "$core_dir"; then
     echo "Talpy Den's core: put back the core an interrupted install had set aside ($old)."

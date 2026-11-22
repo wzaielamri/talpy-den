@@ -14,7 +14,9 @@
 // - the app's core under core/test/support/activate.py (a stand-in for systemd's socket activation) on that runtime
 //   folder, the app's own bundle (dist/core/talpy-den-core.js);
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
-//   work), which a click opens (the demo's chats open nothing).
+//   work), which a click opens (the demo's chats open nothing);
+// - the app's state saying its first start ran (app.setUp), so its first message doesn't ask over the dashboard;
+//   setUp: false, a state with none.
 // The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()); then what's
 // left of the world's own processes (every one with its HOME: the app's, its core's and what the core started, one that
 // outlived the core too, as a check under way when it ended) is waited for a moment and ended by pid; then the folder is
@@ -108,12 +110,12 @@ export interface World {
   core: { out: string[]; journal: string[] };
   processes(): number[]; // the world's own processes that run now, by pid (every one with its HOME)
   lock(locked: boolean): void; // the screen locked or unlocked: the screen saver's ActiveChanged, as gdbus monitor prints it
-  launch(): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose)
+  launch(extra?: string[]): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose); extra: more args
   start(): ChildProcess; // the app, started plainly (ended at dispose if it's still there)
   dispose(): Promise<void>;
 }
 
-export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean } = {}): Promise<World> {
+export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; setUp?: boolean } = {}): Promise<World> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -132,6 +134,11 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
     }
   }
   fs.mkdirSync(runtime, { mode: 0o700 });
+  if (o.setUp !== false) {
+    const state = path.join(home, ".local", "state", "talpy-den");
+    fs.mkdirSync(state, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(state, "app-state.json"), JSON.stringify({ "app.setUp": "smoke" }) + "\n", { mode: 0o600 });
+  }
   fs.writeFileSync(networkLog, "");
   fs.writeFileSync(ranLog, "");
   const stub = (name: string, lines: string[]) => fs.writeFileSync(path.join(bin, name), ["#!/bin/sh", ...lines].join("\n") + "\n", { mode: 0o755 });
@@ -212,9 +219,10 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean 
     kind, root, env, args, networkLog, ranLog, enginesLog, core: { out, journal },
     processes: () => processesOf(home),
     lock: (locked) => fs.appendFileSync(screenSaver, `/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (${locked},)\n`),
-    async launch() {
+    async launch(extra = []) {
       // (chromiumSandbox: Playwright otherwise adds --no-sandbox on Linux; the app runs sandboxed, its tests too)
-      const app = await _electron.launch({ executablePath: ELECTRON, args, env: env as Record<string, string>, cwd: APP, timeout: 60000, chromiumSandbox: true });
+      const app = await _electron.launch({ executablePath: ELECTRON, args: [...args, ...extra], env: env as Record<string, string>, cwd: APP, timeout: 60000,
+        chromiumSandbox: true });
       apps.push(app);
       return app;
     },

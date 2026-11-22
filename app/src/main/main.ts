@@ -8,10 +8,14 @@
 // 1. No menu (no menu bar, and none of Electron's keys: reload, devtools, zoom), the sandbox for every page, and talpy:
 //    registered, before any window.
 // 2. Electron's own data in $XDG_CACHE_HOME/talpy-den/electron (0700), before the single-instance lock: a second start
-//    quits at once, and the first brings up its dashboard. --hidden (the autostart's, Task 10) shows nothing.
+//    quits at once, and the first brings up its dashboard.
 // 3. The console (the main process's, and Electron's) goes to the app's log, in memory only.
 // 4. Once ready: the session's protocol and lockdown; the settings, the state, the screen's lock, the desktop's
-//    notifications, the shell and the host; the ports; the session; the dashboard shown.
+//    notifications, the shell and the host; the ports; the session; the dashboard shown, but started with --hidden
+//    (the autostart entry's) on a desktop with a tray (core's startsHidden: with none, an app with no window and no
+//    icon would run unseen). Once the dashboard has first shown, the app's first start (core's firstStart: asked once,
+//    the steps install.sh takes); its core turned on, the session tries it again. The setting Start at login is
+//    followed (the autostart entry written or removed).
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started and nothing
 // checks for updates (the rpm updates through the system).
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
@@ -26,7 +30,8 @@ import { format } from "node:util";
 import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
-import { dashboardCloses, lastWindowCloses } from "../../../core/src/app/trayHost";
+import { firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
+import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { picturesDir } from "../../../core/src/chatPanes";
@@ -49,6 +54,8 @@ import { ElectronShell } from "./shell";
 import { AppTray, quitApp } from "./tray";
 import { OFFSCREEN, useTheme } from "./windows";
 
+const APP_UNITS = "/usr/lib/systemd/user"; // (where the rpm puts the core's units: the app's own core)
+
 // ---------------------------------------------------------------- 1. before anything
 
 Menu.setApplicationMenu(null);
@@ -56,7 +63,6 @@ app.enableSandbox();
 registerScheme();
 
 const env = process.env;
-const hidden = process.argv.includes("--hidden");
 const log = new Log();
 const say = (level: LogLevel) => (m: string) => log.line(level, m);
 
@@ -131,10 +137,23 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
+    // (first start, once the dashboard has first shown: at once, or once you open it from the tray)
+    const firstShown = dashboard.onDidShow(() => {
+      firstShown.dispose();
+      void (async () => {
+        const report = await firstStart({
+          host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: fs.readFileSync(snippet, "utf8"),
+          appUnits: APP_UNITS, execPath: process.execPath,
+        });
+        if (report?.core === "done") await session?.retry(); // (its core turned on: connected to it)
+      })().catch((error: unknown) => log.line("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`));
+    });
+    const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [session, tray, dashboard, chats, shellPort, host, terminals, notifications, lock, trayWatch, settingsFile];
+    const made: Disposable[] = [firstShown, startAtLogin, session, tray, dashboard, chats, shellPort, host, terminals, notifications, lock, trayWatch,
+      settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {
@@ -144,6 +163,9 @@ if (!app.requestSingleInstanceLock()) {
         }
       }
     });
-    if (!hidden) void dashboard.show();
+    void startsHidden(process.argv, env).then((hidden) => {
+      if (hidden) log.line("info", "Started hidden (--hidden): in the tray");
+      else void dashboard.show();
+    });
   });
 }

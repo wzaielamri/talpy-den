@@ -49,6 +49,7 @@ class InstallTests(unittest.TestCase):
         self.home = Path(tmp.name) / "home"
         self.bin = Path(tmp.name) / "bin"
         self.log = Path(tmp.name) / "stubs.log"
+        self.system_units = Path(tmp.name) / "system-units"
         self.home.mkdir()
         self.bin.mkdir()
         for name in ("kpackagetool6", "gdbus", "gnome-extensions", "gsettings"):
@@ -59,8 +60,10 @@ class InstallTests(unittest.TestCase):
         (self.bin / name).chmod(0o755)
 
     def install(self, *args, env=None):
+        # (TALPY_DEN_SYSTEM_UNITS: a folder of the test's, empty unless a test puts the app's unit there: never the
+        # system's /usr/lib/systemd/user, where an installed app's core would change what install.sh does)
         env = {"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
-               "XDG_CURRENT_DESKTOP": "KDE", **(env or {})}
+               "XDG_CURRENT_DESKTOP": "KDE", "TALPY_DEN_SYSTEM_UNITS": str(self.system_units), **(env or {})}
         return subprocess.run(["bash", str(ROOT / "install.sh"), "--yes", *args], capture_output=True, text=True,
                                env=env, stdin=subprocess.DEVNULL)
 
@@ -424,6 +427,37 @@ class InstallTests(unittest.TestCase):
         self.install("--uninstall", env=env)
         self.assertFalse(self.core.exists())
         self.assertFalse((self.units / "talpy-den-core.service").exists())
+
+    # The app's package (the rpm) carries the core, its units in /usr/lib/systemd/user run by the app's own Electron
+    # (ELECTRON_RUN_AS_NODE): --core installs nothing then, and a plain install upgrades no user core
+    def test_core_leaves_the_apps_core_alone(self):
+        env = self.core_env()
+        self.system_units.mkdir()
+        (self.system_units / "talpy-den-core.service").write_text(
+            "[Service]\nEnvironment=ELECTRON_RUN_AS_NODE=1\nExecStart=\"/opt/talpy-den/talpy-den\" \"/opt/talpy-den/resources/core/talpy-den-core.js\"\n")
+        out = self.install("--core", env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("Talpy Den's app carries the core (its package installed it); nothing installed", out.stdout)
+        self.assertFalse(self.units.exists())
+        self.assertFalse(self.core.exists())
+        self.assertEqual(self.calls("systemctl", "npm", "node"), [])
+        # a user core installed before the app: a plain install leaves it as it is (the app's first start offers to
+        # replace it)
+        (self.system_units / "talpy-den-core.service").rename(self.system_units / "aside")
+        self.install("--core", env=env)
+        (self.system_units / "aside").rename(self.system_units / "talpy-den-core.service")
+        self.log.unlink()
+        out = self.install(env={**env, "STUB_BUILD": "two"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("Talpy Den's app carries the core (its package installed it); nothing installed", out.stdout)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertEqual(self.calls("systemctl --user", "npm", "node"), [])
+        # a unit there that isn't the app's (no ELECTRON_RUN_AS_NODE): installed as before
+        (self.system_units / "talpy-den-core.service").write_text("[Service]\nExecStart=/usr/bin/node /somewhere/talpy-den-core.js\n")
+        out = self.install("--core", env={**env, "STUB_BUILD": "three"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("carries the core", out.stdout)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built three\n")
 
     def test_a_failed_core_build_leaves_the_installed_core(self):
         env = self.core_env()

@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { dashboardCloses, lastWindowCloses } from "../src/app/trayHost";
+import { dashboardCloses, lastWindowCloses, startsHidden } from "../src/app/trayHost";
 import { TrayWatch, trayShown, WATCHER } from "../src/platform/linux/trayWatch";
 import { sleep, until } from "./support/modes";
 
@@ -68,6 +68,24 @@ test("closing the dashboard hides it with a tray and closes it without one; the 
   assert.deepEqual([await dashboardCloses(g.env), await lastWindowCloses(g.env)], ["close", "quit"]);
   g.answer("fail");
   assert.deepEqual([await dashboardCloses(g.env), await lastWindowCloses(g.env)], ["close", "quit"], "the check failing: no tray");
+});
+
+// Started with --hidden (the autostart entry's, core/src/app/firstStart.ts): no window only while the desktop has a
+// tray for the app's icon; with none, the dashboard shows as at a plain start (an app with no window and no icon would
+// run unseen). A plain start doesn't ask the bus
+test("--hidden starts the app with no window only where the desktop has a tray", linuxOnly, async () => {
+  const g = fakeGdbus("(true,)");
+  const app = "/opt/talpy-den/talpy-den";
+  assert.equal(await startsHidden([app, "--hidden"], g.env), true);
+  assert.equal(fs.existsSync(g.asked), true, "the bus asked");
+  fs.rmSync(g.asked);
+  assert.equal(await startsHidden([app], g.env), false, "a plain start");
+  assert.equal(fs.existsSync(g.asked), false, "and the bus not asked");
+  g.answer("(false,)");
+  assert.equal(await startsHidden([app, "--hidden"], g.env), false, "no tray: the dashboard shows");
+  g.answer("fail");
+  assert.equal(await startsHidden([app, "--hidden"], g.env), false, "the check failing: as no tray");
+  assert.equal(await startsHidden([app, "--hidden"], { ...process.env, PATH: fs.mkdtempSync(path.join(root, "empty-")) }), false, "no gdbus");
 });
 
 test("the watcher followed: asked once, then its owner's changes", linuxOnly, async () => {

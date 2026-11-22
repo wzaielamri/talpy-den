@@ -64,7 +64,10 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
   const s = shown.current;
   const toastEls = useRef(new Map<number, HTMLElement>());
 
-  useEffect(() => {
+  // (listening as it's drawn, which a layout effect is, in render(): before the page says "ready", after which a host
+  // may post a dialog at once, as the app's first start does; an effect would listen only after the next frame, and a
+  // dialog posted before then would be lost, its caller waiting for an answer that never comes)
+  useLayoutEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const m = event.data as DialogHostMessage | null;
       if (m && typeof m === "object" && typeof m.type === "string" && m.type.startsWith("dialog")) s.told(m);

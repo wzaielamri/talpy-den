@@ -40,7 +40,8 @@ async function showChanges(changes: Change[]): Promise<void> {
 }
 
 // (host, settings: the window's; the snippet read once jq is there, as before)
-export function setUpUsageBars(extensionUri: vscode.Uri, host: HostServices, settings: Settings, remove = false): Promise<void> {
+// (what it did, which the app's first start says, isn't VS Code's to say: the flow's own messages say it)
+export async function setUpUsageBars(extensionUri: vscode.Uri, host: HostServices, settings: Settings, remove = false): Promise<void> {
   const snippet = () => fs.readFileSync(vscode.Uri.joinPath(extensionUri, "vendor", "statusline-snippet.sh").fsPath, "utf8");
-  return setUp(host, snippet, settings, { remove, showChanges });
+  await setUp(host, snippet, settings, { remove, showChanges });
 }

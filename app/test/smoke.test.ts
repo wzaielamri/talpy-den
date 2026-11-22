@@ -517,3 +517,68 @@ describe("a world disposed at once", skip, () => {
     assert.equal(fs.existsSync(quick.root), false, "nothing wrote into its folder once it was removed");
   });
 });
+
+// The first start (core/src/app/firstStart.ts), in a world whose state says it never ran. Started with --hidden on a
+// desktop with no tray (the world's gdbus knows no StatusNotifierWatcher), the dashboard shows all the same, and once it
+// has, the first message asks in it. Set Up… goes through install.sh's steps (each question answered as Escape: No) and
+// says what each did (the world has no core service of the app's, and the app runs from a checkout: neither can be set
+// up), and the state keeps that it ran. (Not Now, and "once", are the core's tests': one app per world here.)
+describe("first start", skip, () => {
+  test("the first start asks once the dashboard shows, also started with --hidden and no tray", { timeout: 240000 }, async (t) => {
+    if ("skip" in shown) return;
+    const fresh = await makeWorld(shown.kind, { setUp: false });
+    const stateFile = path.join(fresh.env.XDG_STATE_HOME!, "talpy-den", "app-state.json");
+    const setUp = () => {
+      try {
+        return (JSON.parse(fs.readFileSync(stateFile, "utf8")) as Record<string, unknown>)["app.setUp"];
+      } catch {
+        return undefined;
+      }
+    };
+    try {
+      const started = await fresh.launch(["--hidden"]);
+      const dash = await started.firstWindow();
+      const box = dash.locator(".dialog-box");
+      await box.waitFor({ timeout: 60000 });
+      assert.equal(await box.locator(".dialog-message").innerText(), "Set up Talpy Den");
+      assert.equal(await started.evaluate(() => (globalThis as { talpyDenTest?: { pages: { visible: boolean } } }).talpyDenTest!.pages.visible), true,
+        "--hidden with no tray: the dashboard shows");
+      assert.equal(setUp(), undefined, "not set up while it asks");
+      // (a click on the button as the page hears it: the offscreen window is at its smallest here, 280×240, shorter than
+      // the box, whose buttons are outside it, where a mouse can't reach)
+      await box.getByRole("button", { name: "Set Up…" }).dispatchEvent("click");
+      const asked: string[] = [];
+      let last = "";
+      for (let i = 0; i < 10; i++) {
+        await box.waitFor({ timeout: 60000 });
+        const text = await box.locator(".dialog-message").innerText();
+        if (text === "Talpy Den is set up.") {
+          last = await box.locator(".dialog-message-detail").innerText();
+          break;
+        }
+        asked.push(text);
+        t.diagnostic(`asked: ${text}`);
+        await dash.keyboard.press("Escape");
+        assert.ok(await until(async () => (await box.count()) === 0 || (await box.locator(".dialog-message").innerText()) !== text, 10000), `${text}: answered`);
+      }
+      assert.ok(asked.includes("Answer Claude's permission prompts from Talpy Den too?"), asked.join(" | "));
+      assert.ok(asked.includes("Show each step of your chats as it happens (live mode)?"), asked.join(" | "));
+      assert.ok(!asked.includes("Start Talpy Den when you log in?"), "not asked from a checkout");
+      const lines = last.split("\n");
+      assert.equal(lines[0], "• Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself.");
+      assert.ok(lines.includes("• Skipped the permission hook: Answer Permission Prompts from Talpy Den… can turn it on."), last);
+      assert.equal(lines.at(-1), "• Start at login: only the installed app starts at login (this one runs from a checkout).");
+      assert.ok(fs.readFileSync(fresh.ranLog, "utf8").includes("systemctl --user show -p FragmentPath -p UnitFileState -p ActiveState talpy-den-core.socket"));
+      assert.ok(await until(() => typeof setUp() === "string" && setUp() !== "", 10000), `set up: ${String(setUp())}`);
+      assert.equal(fs.existsSync(path.join(fresh.env.XDG_CONFIG_HOME!, "autostart")), false, "no autostart entry from a checkout");
+      t.diagnostic("checked; closing the last message");
+      await box.getByRole("button", { name: "OK" }).dispatchEvent("click");
+      assert.ok(await until(async () => (await box.count()) === 0, 10000), "the last message closed");
+    } catch (error) {
+      t.diagnostic(`STACK ${error instanceof Error ? error.stack : String(error)}`);
+      throw error;
+    } finally {
+      await fresh.dispose();
+    }
+  });
+});

@@ -1,9 +1,10 @@
 // The dashboard's window: VS Code's dashboard page in a window of its own (VS Code: its side bar's view, view.ts
 // ViewHost), as the session's ViewSurfaces and, for the app's host, as a DialogTarget.
 // - Made once (show: shown and focused, as VS Code's talpyDen.view.focus; ready: made but not shown, its page loaded:
-//   where a toast waits for you). Closing it hides it, its page as it was, and says so (onDidAskClose): where the
-//   desktop has no tray, the app's tray (tray.ts) then closes it for real (closeWindow), and it's made again when it's
-//   shown. It closes too as the app quits (quitting), or once AppPages is disposed.
+//   where a toast waits for you; onDidShow: each show, the first one starting the app's first start, main.ts).
+//   Closing it hides it, its page as it was, and says so (onDidAskClose): where the desktop has no tray, the app's tray
+//   (tray.ts) then closes it for real (closeWindow), and it's made again when it's shown. It closes too as the app
+//   quits (quitting), or once AppPages is disposed.
 // - Its page: one per document, as every window of the app has it (pageWindow.ts PageWindow: a reload is a new page, the
 //   one before closed; a link the page follows leaves it as it is; what's posted before it's ready waits for it; the
 //   renderer gone, it loads again, three times a minute at most, then not till you open the dashboard (show)). The new
@@ -108,7 +109,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   private readonly focusChanged = new Emitter<void>();
   private readonly readied = new Emitter<AppPage>();
   private readonly closeAsked = new Emitter<void>();
+  private readonly shown = new Emitter<void>();
   readonly onDidOpen = this.opened.event;
+  readonly onDidShow = this.shown.event; // (show was asked: by you, the tray, a second start or a dialog of the host's)
   readonly onDidAskClose = this.closeAsked.event; // (the window was closed, by you or the window manager: it's hidden)
   readonly onDidChangeFocus = this.focusChanged.event; // (focused changed)
 
@@ -145,6 +148,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   async show(): Promise<void> {
     if (this.disposed) return;
     this.make().show();
+    this.shown.fire(undefined);
   }
 
   hide(): void {
@@ -192,6 +196,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.focusChanged.dispose();
     this.readied.dispose();
     this.closeAsked.dispose();
+    this.shown.dispose();
   }
 
   private make(): PageWindow<DashboardPage> {
