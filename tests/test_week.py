@@ -1134,8 +1134,10 @@ class OneRefreshTests(unittest.TestCase):
 
     def test_vscode(self):
         vs = ROOT / "vscode"
-        # (the command goes to the window's session, which has the dashboard's pages refresh)
-        self.assertIn('registerCommand("talpyDen.refresh", () => session.run({ call: "refresh" }))', (vs / "src/extension.ts").read_text())
+        # (the command goes to the window's session, which has the dashboard's pages refresh: core/src/app/commands.ts
+        # SESSION_COMMANDS, which extension.ts registers from)
+        self.assertIn('"talpyDen.refresh": { call: "refresh" },', (ROOT / "core/src/app/commands.ts").read_text())
+        self.assertIn('Object.entries(SESSION_COMMANDS).map(([id, call]) => vscode.commands.registerCommand(id, () => session.run(call)))', (vs / "src/extension.ts").read_text())
         self.assertIn('case "refresh":\n          pages.refresh();', (ROOT / "core/src/session.ts").read_text())
         pages = (ROOT / "core/src/dashboardPages.ts").read_text()   # (the dashboard's pages: the core's)
         self.assertIn('this.broadcast({ type: "readAgain" });', self.body(r"\n  refresh\(\): void \{(.*?)\n  \}", pages))

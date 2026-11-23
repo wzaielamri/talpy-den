@@ -53,6 +53,8 @@ const ALLOWED: Record<string, string[]> = {
   // (the command, as the app's command menu shows it too: Task 12)
   "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Permission Prompts from Talpy Den…”"],
   "vscode/webview/components/Messages.tsx": ["run “Talpy Den: Toggle Demo Data” to go back"],
+  // (the app's command menu, by VS Code's words for its own: the gear menu's Command Palette..., with its key)
+  "vscode/webview/components/AppToolbar.tsx": ["=Command Palette..."],
   "core/src/shared/pane.ts": [
     "=VS Code", // (terminalApp === "VS Code": the terminal a chat runs in, by its name)
     "VS Code terminal", // (the tag of a chat in VS Code's terminal)

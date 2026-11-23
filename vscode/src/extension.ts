@@ -20,7 +20,7 @@ import { noLinks } from "../../core/src/notify";
 import { BUILD } from "../../core/src/protocol/version";
 import { startSession } from "../../core/src/session";
 import { cacheDir, settingsOf } from "../../core/src/settings";
-import { CHAT_KEYS } from "../../core/src/shared/pane";
+import { SESSION_COMMANDS } from "../../core/src/app/commands";
 import { openChangesLink } from "./changes";
 import { ChatSurfaces } from "./chatPane";
 import { NEW_CHAT_HERE } from "./chatSurface";
@@ -113,18 +113,13 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.planComment.add", (reply: vscode.CommentReply) => review.add(reply)),
     vscode.commands.registerCommand("talpyDen.planComment.delete", (thread: vscode.CommentThread) => review.remove(thread)),
     vscode.commands.registerCommand("talpyDen.sendPlanFeedback", sendFeedback),
-    vscode.commands.registerCommand("talpyDen.switchAccount", () => session.run({ call: "switchAccount" })),
-    vscode.commands.registerCommand("talpyDen.accounts", () => session.run({ call: "accounts" })),
-    vscode.commands.registerCommand("talpyDen.addAccount", () => session.run({ call: "addAccount" })),
-    vscode.commands.registerCommand("talpyDen.nextChat", () => session.run({ call: "nextChat" })),
-    vscode.commands.registerCommand("talpyDen.talpyChatNeedsYou", () => session.run({ call: "nextChat", needsYou: true })),
-    // Talpy Chat's keys (keys.mjs): each a command, bound only while a chat tab has the focus;
-    // the tab in front does it (Esc and ? are the page's own: Stop and the list have no key here)
-    ...Object.entries(CHAT_KEYS).map(([command, key]) => vscode.commands.registerCommand(command, () => void session.run({ call: "chatKey", key }))),
-    // Keyboard answers: the chat that has waited longest for a permission (a
-    // plan: approve it, or keep planning), through the hook (pane.py --oldest)
-    vscode.commands.registerCommand("talpyDen.allowOldest", () => session.run({ call: "answerOldest", decision: "allow" })),
-    vscode.commands.registerCommand("talpyDen.denyOldest", () => session.run({ call: "answerOldest", decision: "deny" })),
+    // The commands the session runs (core/src/app/commands.ts SESSION_COMMANDS, the app's command menu's too): the
+    // account switch, the chat that needs you, Talpy Chat's keys (keys.mjs: each a command, bound only while a chat
+    // tab has the focus; the tab in front does it; Esc and ? are the page's own), the keyboard answers (the chat that
+    // has waited longest for a permission, through the hook: pane.py --oldest), the dashboard's buttons, what's
+    // hidden shown again, the games with the big Talpy (by name; the old id, before there were two, still starts
+    // either, so a keybinding to it goes on working: not in the menus), the demo, the relay's and dictation's settings
+    ...Object.entries(SESSION_COMMANDS).map(([id, call]) => vscode.commands.registerCommand(id, () => session.run(call))),
     // the Plasma and GNOME widgets hand over what a chat changed (changes.ts)
     // and which terminal a chat runs in (terminals.ts)
     vscode.window.registerUriHandler({
@@ -148,28 +143,11 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage("Talpy Den: this window has no terminal running that chat.");
       },
     }),
-    vscode.commands.registerCommand("talpyDen.refresh", () => session.run({ call: "refresh" })),
-    vscode.commands.registerCommand("talpyDen.forgetRecapHistory", () => session.run({ call: "forgetRecapHistory" })),
-    vscode.commands.registerCommand("talpyDen.oldChats", () => session.run({ call: "oldChats" })),
-    vscode.commands.registerCommand("talpyDen.pickHosts", () => session.run({ call: "pickHosts" })),
     vscode.commands.registerCommand("talpyDen.openInEditor", () => viewHost.openInEditor()),
-    vscode.commands.registerCommand("talpyDen.newChat", () => session.run({ call: "newChat" })),
     // (the empty Talpy Chat view's "New chat in <folder>": a folder this window has open, by its URI)
     vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown) => session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined })),
-    vscode.commands.registerCommand("talpyDen.findChat", () => session.run({ call: "findChat" })),
-    vscode.commands.registerCommand("talpyDen.showRemoved", () => session.run({ call: "showHidden", kind: "chats" })),
-    vscode.commands.registerCommand("talpyDen.showHiddenPlans", () => session.run({ call: "showHidden", kind: "plans" })),
-    vscode.commands.registerCommand("talpyDen.showHiddenMemories", () => session.run({ call: "showHidden", kind: "memories" })),
-    vscode.commands.registerCommand("talpyDen.showHiddenProjects", () => session.run({ call: "showHidden", kind: "projects" })),
     vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, host, settings)),
     vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, host, settings, true)),
-    // a game with the big Talpy, by name (the view's … menu: one entry a game);
-    // the old id (before there were two) still starts either, so a keybinding
-    // to it goes on working (not in the menus)
-    ...([["talpyDen.runWithTalpy", "run"], ["talpyDen.digWithTalpy", "dig"], ["talpyDen.playPeekaboo", "peekaboo"],
-      ["talpyDen.playWithTalpy", undefined]] as const).map(
-      ([id, game]) => vscode.commands.registerCommand(id, () => session.run({ call: "play", game })),
-    ),
     // Playful Talpy on or off (the view's … menu shows the one that changes it)
     vscode.commands.registerCommand("talpyDen.playfulOn", () =>
       vscode.workspace.getConfiguration("talpyDen").update("playfulTalpy", true, vscode.ConfigurationTarget.Global)),
@@ -181,13 +159,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.openSettings", () =>
       vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${context.extension.id}`),
     ),
-    vscode.commands.registerCommand("talpyDen.toggleDemo", () => session.run({ call: "toggleDemo" })),
     vscode.commands.registerCommand("talpyDen.showLog", () => log.show()),
-    vscode.commands.registerCommand("talpyDen.answerPermissions", () => session.run({ call: "answerPermissions" })),
-    vscode.commands.registerCommand("talpyDen.liveMode", () => session.run({ call: "liveMode" })),
-    vscode.commands.registerCommand("talpyDen.dictationModels", () => session.run({ call: "dictationModels" })),
-    // (the replies hidden with a chip's Don't suggest this: suggested again)
-    vscode.commands.registerCommand("talpyDen.suggestHiddenReplies", () => session.run({ call: "suggestHiddenReplies" })),
   );
 }
 

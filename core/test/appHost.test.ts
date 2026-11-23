@@ -494,6 +494,89 @@ test("an app page's command and show reach the app", async () => {
   }
 });
 
+// The app's commands (commands.ts), as each page is told them: as it opens, then when what shows changes (the window's
+// context, as the tray's view has it; the settings; the command menu's history), once for each change
+test("the pages are told the commands as the window's context and the settings show them", async () => {
+  const { shell, host, settings, dispose } = setup();
+  try {
+    const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appCommands" ? [m] : []));
+    const ids = (items: { id: string }[]) => items.map((i) => i.id);
+    shell.open(shell.dashboard);
+    const first = shell.dashboard.posts.find((m) => m.type === "appCommands");
+    assert.ok(first && first.type === "appCommands");
+    assert.deepEqual(ids(first.toolbar), ["talpyDen.findChat", "talpyDen.pickHosts", "talpyDen.refresh", "talpyDen.openSettings"]);
+    assert.deepEqual(first.toolbar.map((i) => i.icon), ["search", "server", "refresh", "gear"]);
+    assert.ok(!ids(first.palette).includes("talpyDen.chat.find") && ids(first.inChat).includes("talpyDen.chat.find"));
+    assert.ok(!ids(first.palette).includes("talpyDen.showRemoved"), "nothing hidden");
+    assert.ok(!first.menu.flat().some((i) => i.id === "talpyDen.nextChat"), "nothing needs you");
+    // a chat needs you, a chat is hidden: in the … menu and the palette
+    const view = { status: { overall: "waiting" as const, count: 1, tail: "", warning: true, usageHigh: false, demo: false, lines: [], label: "" },
+      badge: { waiting: 1, finished: 0 }, context: { "talpyDen.needsYou": true, "talpyDen.hidden.chats": true }, planFiles: [], emptyChat: { folders: [] } };
+    shell.setView(view);
+    shell.setView(view);
+    assert.equal(told().length, 1, "told once: the second view showed the same");
+    assert.ok(told()[0].menu[0].some((i) => i.id === "talpyDen.nextChat"));
+    assert.ok(ids(told()[0].palette).includes("talpyDen.showRemoved"));
+    // Playful Talpy off: Turn On Playful Talpy in the … menu
+    await settings.update("playfulTalpy", false);
+    await turns();
+    assert.ok(told().at(-1)!.menu[0].some((i) => i.id === "talpyDen.playfulOn"));
+  } finally {
+    dispose();
+  }
+});
+
+// The command menu's history, as VS Code's: a command run from the menu is first next time, once; Remove from Recently
+// Used takes it out; one run from the toolbar isn't remembered. Kept in the app's state, for every window
+test("a command run from the command menu is remembered first, and Remove from Recently Used forgets it", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    const ran: string[] = [];
+    host.runCommand = (id) => void ran.push(id);
+    const recent = () => shell.recorded.posts.flatMap((m) => (m.type === "appCommands" ? [m.recent] : [])).at(-1);
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.refresh", palette: true });
+    shell.chat.say({ type: "appCommand", id: "talpyDen.findChat", palette: true });
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.refresh", palette: true });
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.oldChats" });
+    await turns();
+    assert.deepEqual(ran, ["talpyDen.refresh", "talpyDen.findChat", "talpyDen.refresh", "talpyDen.oldChats"]);
+    assert.deepEqual(recent(), ["talpyDen.refresh", "talpyDen.findChat"]);
+    assert.deepEqual(host.state.get("app.recentCommands", []), ["talpyDen.refresh", "talpyDen.findChat"]);
+    shell.dashboard.say({ type: "appForget", id: "talpyDen.refresh" });
+    await turns();
+    assert.deepEqual(recent(), ["talpyDen.findChat"]);
+  } finally {
+    dispose();
+  }
+});
+
+// Show Log: the dashboard brought up with its log panel, every line the log keeps first; each new line follows, those of
+// one turn in one post, to the dashboard's page only; a page that's gone gets none
+test("Show Log: the dashboard shows the log's lines, then each new one", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.log("info", "one");
+    shell.log("warn", "two");
+    shell.chat.say({ type: "appShow", what: "log" });
+    await turns();
+    const logs = () => shell.dashboard.posts.flatMap((m) => (m.type === "appLog" ? [m] : []));
+    assert.deepEqual(logs(), [{ type: "appLog", lines: ["info: one", "warn: two"] }]);
+    assert.deepEqual(shell.recorded.shown, [{ what: "log" }]);
+    assert.deepEqual(shell.recorded.dashboardTargets, [true]);
+    shell.log("info", "three");
+    shell.log("info", "four");
+    await turns();
+    assert.deepEqual(logs().at(-1), { type: "appLog", lines: ["three", "four"], more: true });
+    assert.deepEqual(shell.chat.posts.filter((m) => m.type === "appLog"), []);
+    shell.dashboard.close();
+    shell.log("info", "five");
+    await turns();
+    assert.equal(logs().length, 2, "its page gone: nothing more");
+  } finally {
+    dispose();
+  }
+});
+
 // What a page posts that is AppHost's: its dialogs' answers and the app's own messages, never the session's; every
 // other message of the dashboard's (WebviewMessage) and a chat's (PaneMessage) is the session's
 test("a dialog answer from a page never reaches the session", () => {
@@ -508,6 +591,8 @@ test("a dialog answer from a page never reaches the session", () => {
     { type: "appSetting", key: "recentChats", value: 7 },
     { type: "appSetting", key: "recentChats", value: undefined },
     { type: "appCommand", id: "talpyDen.refresh" },
+    { type: "appCommand", id: "talpyDen.refresh", palette: true },
+    { type: "appForget", id: "talpyDen.refresh" },
     { type: "appShow", what: "settings" },
     { type: "appShow", what: "commands" },
     { type: "appShow", what: "log" },
@@ -535,7 +620,8 @@ test("a dialog answer from a page never reaches the session", () => {
     // (with the fields an app message has, too: its kind decides)
     for (const m of [{ type }, { type, id: 1, key: "recentChats", what: "log", value: 1 }]) assert.equal(isAppPageMessage(m), false, JSON.stringify(m));
   }
-  for (const odd of [null, undefined, "appShow", { type: "appShow", what: "everything" }, { type: "appCommand" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }])
+  for (const odd of [null, undefined, "appShow", { type: "appShow", what: "everything" }, { type: "appCommand" }, { type: "appCommand", id: "a", palette: 1 },
+    { type: "appForget" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }])
     assert.equal(isAppPageMessage(odd), false, JSON.stringify(odd));
 });
 

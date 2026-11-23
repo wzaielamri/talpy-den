@@ -1450,10 +1450,12 @@ class VsCodeRunTests(unittest.TestCase):
         self.assertIn("runOk: () => !reducedMotion()", self.ts)
         self.assertIn('this.lastMood === "done" && mood !== "done" && !this.leaving && !this.play?.on', self.ts)
         # (the old command id still starts a game, either: keybindings to it go on working; the window's session
-        # starts it)
+        # starts it, as the commands' table says: core/src/app/commands.ts SESSION_COMMANDS, which extension.ts
+        # registers from)
         ext = (ROOT / "vscode/src/extension.ts").read_text()
-        self.assertIn('["talpyDen.playWithTalpy", undefined]', ext)
-        self.assertIn('vscode.commands.registerCommand(id, () => session.run({ call: "play", game }))', ext)
+        cmds = (ROOT / "core/src/app/commands.ts").read_text()
+        self.assertIn('"talpyDen.playWithTalpy": { call: "play" },', cmds)
+        self.assertIn('Object.entries(SESSION_COMMANDS).map(([id, call]) => vscode.commands.registerCommand(id, () => session.run(call)))', ext)
         self.assertIn('if ((name === "run" || name === "dig") && reducedMotion())', self.ts)
         self.assertIn("No running with reduced motion on", self.ts)
 
@@ -1480,8 +1482,9 @@ class VsCodeDigTests(unittest.TestCase):
         self.assertEqual(titles["talpyDen.digWithTalpy"], "Dig with Talpy")
         self.assertEqual(menus["talpyDen.digWithTalpy"]["when"], menus["talpyDen.runWithTalpy"]["when"])
         ext = (ROOT / "vscode/src/extension.ts").read_text()   # (the command, to the window's session's play)
-        self.assertIn('["talpyDen.digWithTalpy", "dig"]', ext)
-        self.assertIn('vscode.commands.registerCommand(id, () => session.run({ call: "play", game }))', ext)
+        cmds = (ROOT / "core/src/app/commands.ts").read_text()   # (SESSION_COMMANDS: extension.ts registers from it)
+        self.assertIn('"talpyDen.digWithTalpy": { call: "play", game: "dig" },', cmds)
+        self.assertIn('Object.entries(SESSION_COMMANDS).map(([id, call]) => vscode.commands.registerCommand(id, () => session.run(call)))', ext)
         self.assertIn("pages.playWithTalpy(call.game);", (ROOT / "core/src/session.ts").read_text())
         self.assertIn('const DIG_BEST_KEY = "talpyDen.digBest"', self.view)
         self.assertIn('{ type: "gameBest", game: "dig", best: this.gameBest("dig") }', self.view)

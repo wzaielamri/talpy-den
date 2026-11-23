@@ -13,14 +13,22 @@ export type AppHostMessage = DialogHostMessage
   // file sets (inspect), why the file can't be read (broken: nothing is written to it), and why a value a page set was
   // refused, by key (nothing was written)
   | { type: "appSettings"; settings: SettingSpec[]; values: Record<string, unknown>; set: string[]; broken: string | null; problems: Record<string, string> }
-  | { type: "appCommands"; items: { id: string; title: string; category: string; toolbar?: number }[] }
+  // the app's commands as the window's context and the settings show them (core/src/app/commands.ts): the command
+  // menu's in the dashboard, and in a Talpy Chat window (Talpy Chat's too); the ids run from the menu lately, the last
+  // first (VS Code's command history); the dashboard's toolbar, in order, and its … menu, by group
+  | { type: "appCommands"; palette: AppCommandItem[]; inChat: AppCommandItem[]; recent: string[]; toolbar: AppCommandItem[]; menu: AppCommandItem[][] }
   | { type: "appShow"; what: AppShown; key?: string }
-  | { type: "appLog"; lines: string[] };
+  // the app's log, every line it keeps; more: lines that came after those (each new one, once Show Log was asked)
+  | { type: "appLog"; lines: string[]; more?: boolean };
+
+// A command as a page shows it: VS Code's id, title and category, and the codicon of its toolbar button
+export interface AppCommandItem { id: string; title: string; category: string; icon?: string }
 
 // page -> host
 export type AppPageMessage = DialogPageMessage
   | { type: "appSetting"; key: string; value: unknown } // undefined: back to the default
-  | { type: "appCommand"; id: string }
+  | { type: "appCommand"; id: string; palette?: boolean } // palette: run from the command menu, which remembers it
+  | { type: "appForget"; id: string } // the command menu's Remove from Recently Used
   | { type: "appShow"; what: AppShown }; // the page asks for it (its gear, Ctrl+Shift+P)
 
 const SHOWN: ReadonlySet<string> = new Set<AppShown>(["settings", "commands", "log"]);
@@ -29,11 +37,13 @@ const SHOWN: ReadonlySet<string> = new Set<AppShown>(["settings", "commands", "l
 export function isAppPageMessage(m: unknown): m is AppPageMessage {
   if (isDialogPageMessage(m)) return true;
   if (!m || typeof m !== "object") return false;
-  const f = m as { type?: unknown; key?: unknown; id?: unknown; what?: unknown };
+  const f = m as { type?: unknown; key?: unknown; id?: unknown; what?: unknown; palette?: unknown };
   switch (f.type) {
     case "appSetting":
       return typeof f.key === "string";
     case "appCommand":
+      return typeof f.id === "string" && (f.palette === undefined || typeof f.palette === "boolean");
+    case "appForget":
       return typeof f.id === "string";
     case "appShow":
       return typeof f.what === "string" && SHOWN.has(f.what);

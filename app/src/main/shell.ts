@@ -63,7 +63,7 @@ export class ElectronShell implements AppShell, Disposable {
     return this.chats.focused ? this.chats.focusedTarget() : undefined;
   }
 
-  async dashboardTarget(bringUp: boolean): Promise<DialogTarget> {
+  async dashboardTarget(bringUp: boolean): Promise<AppTarget> {
     if (bringUp) await this.pages.show();
     return this.pages.ready();
   }

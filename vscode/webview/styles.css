@@ -6766,11 +6766,86 @@ button.pane-side-from:hover {
   border-top-right-radius: 0;
 }
 
+/* (VS Code 1.147's .quick-input-list-separator: the description's colour; a row under the cursor's own) */
 .quick-input-heading {
   flex: none;
   margin: 0 0 0 8px;
-  color: var(--vscode-pickerGroup-foreground, var(--td-link));
+  color: var(--vscode-descriptionForeground, var(--td-muted));
   font-size: 12px;
+}
+
+.quick-input-row.active .quick-input-heading {
+  color: inherit;
+}
+
+/* The command menu's (CommandMenu.tsx): a command's key, as VS Code's keybinding label (.monaco-keybinding), and its
+   Remove from Recently Used, shown on the row's hover or under the cursor, as VS Code's row actions */
+.command-menu .quick-input-row-lines {
+  flex: 1;
+}
+
+.quick-input-keybinding {
+  flex: none;
+  margin-left: 8px;
+}
+
+.monaco-keybinding {
+  display: flex;
+  align-items: center;
+  line-height: 10px;
+}
+
+.monaco-keybinding > .monaco-keybinding-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 12px;
+  margin: 0 2px;
+  padding: 3px 5px;
+  border: 1px solid var(--vscode-keybindingLabel-border);
+  border-bottom-color: var(--vscode-keybindingLabel-bottomBorder);
+  border-radius: 3px;
+  background-color: var(--vscode-keybindingLabel-background);
+  color: var(--vscode-keybindingLabel-foreground);
+  box-shadow: inset 0 -1px 0 var(--vscode-widget-shadow);
+  font-size: 11px;
+}
+
+.monaco-keybinding > .monaco-keybinding-key:first-child {
+  margin-left: 0;
+}
+
+.monaco-keybinding > .monaco-keybinding-key:last-child {
+  margin-right: 0;
+}
+
+.quick-input-row.active .monaco-keybinding-key {
+  color: inherit;
+}
+
+.quick-input-row-button {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 2px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.quick-input-row:hover .quick-input-row-button,
+.quick-input-row.active .quick-input-row-button {
+  display: flex;
+}
+
+.quick-input-row-button:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
 }
 
 .quick-input-row-lines {
@@ -7532,4 +7607,111 @@ button.pane-side-from:hover {
 .setting-menu button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* The app's toolbar (AppToolbar.tsx): VS Code's view title buttons, then More Actions... and its menu, under it at its
+   right end, as VS Code's context menu: its groups with a line between them, a command's key at its right */
+.app-toolbar {
+  position: relative;
+}
+
+.toolbar-menu {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: calc(100vw - 8px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.toolbar-menu button {
+  display: flex;
+  align-items: center;
+}
+
+.toolbar-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toolbar-menu-keybinding {
+  flex: none;
+  padding-left: 2em;
+}
+
+.toolbar-menu-separator {
+  margin: 4px 0.8em;
+  border-bottom: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-disabledForeground, var(--td-border)));
+}
+
+/* The app's log (LogPanel.tsx): VS Code's Output view on the Talpy Den channel, in the editor's font; the date and time
+   and the level in the colours of VS Code's log grammar (extensions/log: comment log.date, markup.inserted log.info,
+   markup.deleted log.warning, string.regexp strong log.error, markup.changed log.debug) in Dark and Light Modern
+   (theme-defaults dark_vs.json, light_vs.json) */
+.log-panel {
+  min-height: 100vh;
+  background: var(--vscode-editor-background, var(--td-bg));
+}
+
+.log-title {
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.log-channel {
+  margin-left: auto;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+}
+
+.log-lines {
+  padding: 4px 14px 12px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size, 14px);
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.log-date {
+  color: #6a9955;
+}
+
+.log-info {
+  color: #b5cea8;
+}
+
+.log-warning {
+  color: #ce9178;
+}
+
+.log-error {
+  color: #d16969;
+  font-weight: bold;
+}
+
+.log-debug {
+  color: #569cd6;
+}
+
+body.vscode-light .log-date {
+  color: #008000;
+}
+
+body.vscode-light .log-info {
+  color: #098658;
+}
+
+body.vscode-light .log-warning {
+  color: #a31515;
+}
+
+body.vscode-light .log-error {
+  color: #811f3f;
+}
+
+body.vscode-light .log-debug {
+  color: #0451a5;
 }

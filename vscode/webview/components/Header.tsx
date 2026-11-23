@@ -1,12 +1,13 @@
 import { hostLabel, summaryText, tooltipLines } from "../../../core/src/shared/model";
 import type { Counts, Group, HostState, Overall } from "../../../core/src/shared/types";
-import { editorTab, post } from "../env";
+import { editorTab, post, postApp } from "../env";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
 import { setFocus, setTab, TAB_ORDER, type Tab, uiState } from "../util/ui";
 import { I, Icon, type IconName } from "../util/icons";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
+import { AppToolbar } from "./AppToolbar";
 import { IconButton } from "./IconButton";
 import { TalpyIcon } from "./TalpyIcon";
 
@@ -19,6 +20,8 @@ const TABS: Record<Tab, [string, IconName]> = {
 
 // The icon and the summary. In the sidebar the view's title bar has the
 // buttons; opened as an editor tab there's no title bar, so they're here.
+// In the app, the window has no view title bar: its toolbar is here, VS Code's
+// view title buttons and its … menu (AppToolbar.tsx).
 // With the big Talpy shown the summary is left out: its headline says it.
 export function Header(props: {
   overall: Overall;
@@ -95,6 +98,8 @@ export function Header(props: {
           <IconButton icon={I.refresh} label="Refresh" onClick={() => post({ type: "refresh" })} />
           <IconButton icon={I.settings} label="Settings" title={words(shell).settingsTitle} onClick={() => post({ type: "openSettings" })} />
         </div>
+      ) : shell === "app" ? (
+        <AppToolbar post={postApp} />
       ) : null}
     </header>
   );

@@ -221,11 +221,8 @@ const pageShows = () => page.evaluate(() => ({
   settings: document.getElementById("settings")?.hidden === false,
   dashboard: !document.getElementById("root")!.hidden,
 }));
-// The gear: what Header.tsx's Settings button posts (openSettings), through the page's own API (the preload's
-// acquireVsCodeApi), so the session's DashboardPages takes it as it takes the button's. (The button shows in the app's
-// header with Task 12's toolbar; today Header.tsx draws it in VS Code's editor tab only.)
-const gear = () => page.evaluate(() => (window as unknown as { acquireVsCodeApi(): { postMessage(m: unknown): void } }).acquireVsCodeApi()
-  .postMessage({ type: "openSettings" }));
+// The gear: the toolbar's Open Settings (AppToolbar.tsx, VS Code's view title button: its icon, its command's title)
+const gear = () => page.getByRole("button", { name: "Open Settings", exact: true }).click();
 const back = () => page.getByRole("button", { name: "Back", exact: true });
 
 test("the gear opens the settings; a change is in settings.json and the dashboard follows it", skip, async () => {
@@ -361,6 +358,115 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   await banner.waitFor({ state: "detached", timeout: 10000 });
   assert.equal(await box.isDisabled(), false);
   await back().click();
+});
+
+// The app's toolbar, in the dashboard's header (AppToolbar.tsx): VS Code's view title buttons, its icons, its commands'
+// titles as tooltips, in its order; then More Actions..., VS Code's … menu of the view, its groups shown by their when
+const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
+test("the toolbar has VS Code's view title buttons, and its … menu VS Code's view menu", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  const buttons = page.locator(".app-toolbar > button");
+  assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
+    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings", "More Actions..."]);
+  assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
+    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings", "More Actions..."]);
+  await page.getByRole("button", { name: "More Actions...", exact: true }).click();
+  await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
+  const items = await menuItems();
+  // (an empty home, the pet and Playful Talpy on: the defaults; nothing hidden, nothing that needs you)
+  assert.deepEqual(items, [
+    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", "Turn Off Playful Talpy",
+    "Set Up Plan Usage Bars…", "Open Usage Page on claude.ai",
+    "Claude Accounts…", "Add Claude Account…", "Default Claude Account…",
+    "Command Palette...",
+  ], items.join(" | "));
+  assert.equal(await page.locator(".toolbar-menu [role=separator]").count(), 3, "a line between groups");
+  assert.equal(await page.locator(".toolbar-menu .toolbar-menu-keybinding").allInnerTexts().then((k) => k.join()), "Ctrl+Shift+P");
+  await page.keyboard.press("Escape");
+  assert.ok(await until(async () => (await page.locator(".toolbar-menu").count()) === 0, 5000), "Escape closes it");
+});
+
+// The command menu (CommandMenu.tsx): VS Code's command palette, on Ctrl+Shift+P in any of the app's windows. What it
+// runs goes to the app's host (appCommand), as VS Code's palette runs a command
+const menu = () => page.locator(".command-menu .quick-input");
+const menuRows = () => page.locator(".command-menu .quick-input-row");
+test("Ctrl+Shift+P opens the menu; Toggle Demo Data turns the demo on and says so in a toast", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  const input = page.locator(".command-menu .quick-input-box");
+  assert.equal(await input.getAttribute("placeholder"), "Type the name of a command to run.");
+  assert.ok(await until(() => input.evaluate((e) => document.activeElement === e), 5000), "what's typed goes to it");
+  // the hints' titles (Task 6): by these, in the menu
+  await input.fill("answer permission");
+  assert.equal(await menuRows().first().locator(".quick-input-label").innerText(), "Talpy Den: Answer Permission Prompts from Talpy Den…");
+  await input.fill("toggle demo");
+  const first = menuRows().first();
+  assert.ok((await first.locator(".quick-input-label").innerText()).startsWith("Talpy Den: Toggle Demo Data"));
+  assert.equal(await first.locator(".quick-input-highlight").first().innerText(), "Toggle Demo");
+  await page.keyboard.press("Enter");
+  assert.ok(await until(async () => (await menu().count()) === 0, 5000), "Enter runs it and the menu goes");
+  const toast = page.locator(".dialog-toast", { hasText: "Talpy Den shows made-up demo chats now." });
+  await toast.waitFor({ timeout: 30000 });
+  // again: it's the first, recently used, with nothing typed; Escape closes the menu, running nothing
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  assert.ok((await menuRows().first().innerText()).startsWith("Talpy Den: Toggle Demo Data"));
+  assert.equal(await menuRows().first().locator(".quick-input-heading").innerText(), "recently used");
+  await page.keyboard.press("Escape");
+  assert.ok(await until(async () => (await menu().count()) === 0, 5000));
+  // and from the toolbar's …: Command Palette...; the demo off again
+  await page.getByRole("button", { name: "More Actions...", exact: true }).click();
+  await page.locator(".toolbar-menu [role=menuitem]", { hasText: "Command Palette..." }).click();
+  await menu().waitFor({ timeout: 10000 });
+  await page.keyboard.press("Enter");
+  await page.locator(".dialog-toast", { hasText: "Talpy Den shows your chats again." }).waitFor({ timeout: 30000 });
+});
+
+// Show Log (VS Code's: the Talpy Den output channel): the app's log, in the dashboard's place, each line as VS Code's
+// log channel writes it, the session's among them; then each new line as it comes
+test("Show Log shows the session's lines", skip, async () => {
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  await page.locator(".command-menu .quick-input-box").fill("show log");
+  await page.keyboard.press("Enter");
+  const log = page.locator(".log-panel");
+  await log.waitFor({ timeout: 10000 });
+  assert.equal(await page.evaluate(() => document.getElementById("root")!.hidden), true, "in the dashboard's place");
+  const lines = () => page.locator(".log-line").allInnerTexts();
+  assert.ok((await lines()).some((l) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \[info\] Connected to Talpy Den's core/.test(l)), (await lines()).join("\n"));
+  await app.evaluate(() => console.warn("a line said now"));
+  assert.ok(await until(async () => (await lines()).some((l) => l.endsWith(" [warning] a line said now")), 10000), "a new line follows");
+  await back().click();
+  assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
+});
+
+// Set Up Talpy Den Again… (the app's own): the first start's steps, asked again though it ran (firstStart's again)
+test("Set Up Talpy Den Again… asks the first start's steps again", skip, async () => {
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  await page.locator(".command-menu .quick-input-box").fill("set up again");
+  assert.equal(await menuRows().first().locator(".quick-input-label").innerText(), "Talpy Den: Set Up Talpy Den Again…");
+  await page.keyboard.press("Enter");
+  const box = page.locator(".dialog-box");
+  await box.waitFor({ timeout: 30000 });
+  assert.equal(await box.locator(".dialog-message").innerText(), "Set up Talpy Den");
+  await box.getByRole("button", { name: "Not Now" }).click();
+  assert.ok(await until(async () => (await box.count()) === 0, 10000), "Not Now: gone");
+});
+
+// Quit Talpy Den (the app's own, as the tray's Quit): the session ends first, its window gone from the core, then the app
+test("Quit Talpy Den ends the app and the core's session", skip, async () => {
+  assert.ok(world!.core.journal.some((l) => /Window #\d+ came: 1 open/.test(l)), world!.core.journal.join("\n"));
+  const ended = new Promise<void>((done) => app.process().once("exit", () => done()));
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  await page.locator(".command-menu .quick-input-box").fill("quit");
+  assert.equal(await menuRows().first().locator(".quick-input-label").innerText(), "Talpy Den: Quit Talpy Den");
+  // (the page goes with the app as the key is pressed)
+  await page.keyboard.press("Enter").catch(() => undefined);
+  await ended;
+  assert.ok(await until(() => world!.core.journal.some((l) => /Window #\d+ left: 0 open/.test(l)), 10000), world!.core.journal.join("\n"));
 });
 
 // Talpy Chat's windows, in a home with made-up chats (fake_chats.py: the demo's chats open nothing)
@@ -501,6 +607,33 @@ describe("Talpy Chat's windows", skip, () => {
     assert.equal(await shown(), 1, "shown, not shown and hidden again");
     await chat.keyboard.press("Control+Shift+B");
     assert.ok(await until(async () => (await shown()) === 0, 10000), "hidden again");
+  });
+
+  // The command menu in a chat window: Talpy Chat's commands too, with the keys the page has for them; run, as their key
+  // runs them. Ctrl+, opens the settings, in the dashboard, brought up
+  test("Ctrl+Shift+P in a chat window lists Talpy Chat's commands; Ctrl+, opens the settings", async () => {
+    await chat.locator("textarea.pane-reply").first().click();
+    await chat.keyboard.press("Control+Shift+P");
+    const input = chat.locator(".command-menu .quick-input-box");
+    await input.waitFor({ timeout: 10000 });
+    await input.fill("find in the chat");
+    const row = chat.locator(".command-menu .quick-input-row").first();
+    assert.equal(await row.locator(".quick-input-label").innerText(), "Talpy Chat: Find in the Chat");
+    assert.deepEqual(await row.locator(".monaco-keybinding-key").allInnerTexts(), ["Ctrl", "F"]);
+    await chat.keyboard.press("Enter");
+    await chat.locator(".pane-find").waitFor({ timeout: 10000 });
+    await chat.keyboard.press("Escape");
+    // (in the dashboard's page, none of Talpy Chat's: only its own, as similar commands)
+    await dash.keyboard.press("Control+Shift+P");
+    await dash.locator(".command-menu .quick-input-box").fill("find in the chat");
+    const labels = await dash.locator(".command-menu .quick-input-label").allInnerTexts();
+    assert.deepEqual(labels.filter((l) => l.startsWith("Talpy Chat: ")), [], labels.join(" | "));
+    assert.equal(await dash.locator(".command-menu .quick-input-heading").first().innerText(), "similar commands");
+    await dash.keyboard.press("Escape");
+    await chat.keyboard.press("Control+,");
+    await dash.locator(".settings-page").waitFor({ timeout: 10000 });
+    assert.equal(await chatsApp.evaluate(() => (globalThis as { talpyDenTest?: { pages: { visible: boolean } } }).talpyDenTest!.pages.visible), true);
+    await dash.getByRole("button", { name: "Back", exact: true }).click();
   });
 
   // (a key as the keyboard sends it, through before-input-event, where the window's keys are taken: Playwright's keys

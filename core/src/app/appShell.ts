@@ -32,7 +32,7 @@ export interface AppShell {
   readonly onDidOpenPage: Event<AppTarget>; // a page began loading (the dashboard's, a Talpy Chat window's)
   readonly onDidChangeFocus: Event<void>; // (each change of which of its windows has it, or none)
   focusedTarget(): DialogTarget | undefined; // the page of the window with the focus
-  dashboardTarget(bringUp: boolean): Promise<DialogTarget>; // the dashboard's page (made if need be), its window shown and focused first when bringUp
+  dashboardTarget(bringUp: boolean): Promise<AppTarget>; // the dashboard's page (made if need be), its window shown and focused first when bringUp
   showDashboard(show?: { what: AppShown; key?: string }): Promise<void>; // shown and focused; what: one of its app panels, key: a setting's
   choose(options: ChooseOptions): Promise<string[] | undefined>;
   clipboard: { read(): Promise<string>; write(text: string): Promise<void> };

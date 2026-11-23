@@ -134,6 +134,7 @@ html[data-theme="dark"] {
   --vscode-menu-selectionBackground: #0078d4;
   --vscode-menu-selectionForeground: #ffffff; /* registry: list.activeSelectionForeground */
   --vscode-menu-border: #454545; /* dark_vs.json */
+  --vscode-menu-separatorBackground: #454545; /* dark_vs.json */
 }
 
 html[data-theme="light"] {
@@ -243,6 +244,7 @@ html[data-theme="light"] {
   --vscode-menu-selectionBackground: #005fb8;
   --vscode-menu-selectionForeground: #ffffff;
   --vscode-menu-border: #cecece;
+  --vscode-menu-separatorBackground: rgba(59, 59, 59, 0.2); /* registry: transparent(foreground, 0.2) */
 }
 
 @layer vscode-default {

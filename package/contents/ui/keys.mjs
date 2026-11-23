@@ -100,8 +100,9 @@ export function keyText(id, where, mac = false) {
 // ("ctrl+shift+enter", "alt+1", "ctrl+up"; the app's own window keys too:
 // "ctrl+tab", "ctrl+w"): its modifiers exactly (a Mac's: Cmd for Ctrl), a
 // letter as the layout types it (by its key where the layout isn't Latin), a
-// digit by its key (Alt+1 on any layout)
-const NAMED = { enter: ["Enter"], up: ["ArrowUp"], down: ["ArrowDown"], tab: ["Tab"] };
+// digit by its key (Alt+1 on any layout), the app's settings key's comma as
+// typed ("ctrl+,")
+const NAMED = { enter: ["Enter"], up: ["ArrowUp"], down: ["ArrowDown"], tab: ["Tab"], ",": [","] };
 export function bindingMatches(binding, e, mac = false) {
     const parts = binding.split("+");
     const key = parts[parts.length - 1];

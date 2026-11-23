@@ -21,6 +21,9 @@
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
 // (the tray's) ends the session first (its connection closed), then the app, its windows with it. On a desktop with no
 // tray (core/src/app/trayHost.ts), closing the dashboard closes it, and the app quits so with its last window.
+// The pages' commands (their command menu, the dashboard's toolbar and … menu) run through the host's runCommand: each
+// the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
+// Quit, Set Up Usage Bars).
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, cancelled }.
 
@@ -30,6 +33,7 @@ import { format } from "node:util";
 import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
+import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_UNITS, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
@@ -123,13 +127,28 @@ if (!app.requestSingleInstanceLock()) {
     const editor = new DesktopEditor(host, backend);
     const snippet = path.join(codeDir, "..", "statusline-snippet.sh");
     let session: KeptSession | undefined; // (the tray's commands: once it's started)
-    // (the window outside its pages: the tray, with Set Up Usage Bars on the snippet the app carries)
+    // (what the tray and the pages' commands share: Open Settings, the app's; Quit, the session first; Set Up Usage
+    // Bars on the snippet the app carries)
+    const quit = () => quitApp(session ?? { dispose: () => undefined });
+    const openSettings = () => void host.openSettings("");
+    const usageBars = (remove: boolean) => void setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings, { remove });
+    // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…; its core turned on,
+    // the session tries it again)
+    const setUp = async (again: boolean) => {
+      const report = await firstStart({
+        host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
+        appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal,
+      }, again);
+      if (report?.core === "done") await session?.retry();
+    };
+    const setUpStopped = (error: unknown) => log.line("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`);
+    // (the window outside its pages: the tray)
     const tray = new AppTray({
       pages: dashboard,
       run: (call) => void session?.run(call),
-      quit: () => quitApp(session ?? { dispose: () => undefined }),
-      setUpUsageBars: () => void setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings),
-      openSettings: () => void host.openSettings(""),
+      quit,
+      setUpUsageBars: () => usageBars(false),
+      openSettings,
       watcher: trayWatch,
       closing: () => dashboardCloses(env),
       lastClosing: () => lastWindowCloses(env),
@@ -138,16 +157,24 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
+    // (the pages' commands: the session's call, or the app's action)
+    const actions = appActions({
+      openSettings,
+      showLog: () => void host.showLog(),
+      openExternal: (url) => host.openExternal(url),
+      setSetting: (key, value) => host.settings.update(key, value),
+      setUpUsageBars: usageBars,
+      setUpAgain: () => void setUp(true).catch(setUpStopped),
+      showDashboard: () => void dashboard.show(),
+      quit,
+    });
+    host.runCommand = (id) => {
+      if (!runAppCommand(id, (call) => void session?.run(call), actions)) log.line("warn", `No command ${id} in the app`);
+    };
     // (first start, once the dashboard has first shown: at once, or once you open it from the tray)
     const firstShown = dashboard.onDidShow(() => {
       firstShown.dispose();
-      void (async () => {
-        const report = await firstStart({
-          host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
-          appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal,
-        });
-        if (report?.core === "done") await session?.retry(); // (its core turned on: connected to it)
-      })().catch((error: unknown) => log.line("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`));
+      void setUp(false).catch(setUpStopped);
     });
     const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));
     if (OFFSCREEN) {

@@ -1,5 +1,6 @@
-// The webview's entry: draws the dashboard from what the extension sends. In the app, its settings page too, in the
-// dashboard's place while it shows (VS Code never sends appShow: its page never makes it).
+// The webview's entry: draws the dashboard from what the extension sends. In the app, its settings page and its log
+// panel too, each in the dashboard's place while it shows (VS Code never sends appShow: its page never makes them), and
+// its command menu (Ctrl+Shift+P; VS Code's page never draws it).
 
 // (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
 // order the page draws in; a box's keys must never reach the page's own listeners)
@@ -11,11 +12,14 @@ import type { HostMessage } from "../../core/src/shared/types";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
+import { CommandMenu } from "./components/CommandMenu";
+import { gotLog, LogPanel, logShown } from "./components/LogPanel";
 import { SettingsPage, settingsShown, settingsTold } from "./components/SettingsPage";
 import { isDark, post, postApp } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { HeldView } from "./util/heldView";
+import { shell } from "./util/shell";
 import { FieldHold } from "./util/unseen";
 import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
 
@@ -32,44 +36,55 @@ const held = new HeldView({
 // (while nobody sees the page, the focused field has no caret to blink)
 const fields = new FieldHold();
 
-// Whether anyone sees the dashboard: its host says the page is visible, and the app's settings page isn't in its place
+// The app's panels in the dashboard's place: its settings page (SettingsPage.tsx) and its log (LogPanel.tsx)
+type Panel = "settings" | "log";
+let shownPanel: Panel | null = null;
+
+// Whether anyone sees the dashboard: its host says the page is visible, and no panel of the app's is in its place
 let hostSays = true;
 function dashboardSeen(): void {
-  const seen = hostSays && settingsShown.get() === null;
+  const seen = hostSays && shownPanel === null;
   hostVisible.set(seen);
   held.visible(seen); // (seen again: the newest state drawn)
 }
 
-// The app's settings page (SettingsPage.tsx): made the first time it's asked for, then shown in the dashboard's place
-// (hidden, as it was, its pets still), each at its own scroll; Back brings the dashboard back
-let settingsPage: HTMLElement | undefined;
-const scrolled = { dashboard: 0, settings: 0 };
-function showSettings(key: string | undefined): void {
+// A panel: made the first time it's asked for, then shown in the dashboard's place (hidden, as it was, its pets still),
+// each at its own scroll; Back brings the dashboard back
+const panels: Partial<Record<Panel, HTMLElement>> = {};
+const scrolled: Record<Panel | "dashboard", number> = { dashboard: 0, settings: 0, log: 0 };
+function showPanel(which: Panel, key?: string): void {
   const root = document.getElementById("root");
   if (!root) return;
-  if (!settingsPage) {
-    settingsPage = document.createElement("div");
-    settingsPage.id = "settings";
-    settingsPage.hidden = true;
-    root.after(settingsPage);
-    render(<SettingsPage post={postApp} onBack={hideSettings} />, settingsPage);
+  let panel = panels[which];
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = which;
+    panel.hidden = true;
+    root.after(panel);
+    panels[which] = panel;
+    render(which === "settings" ? <SettingsPage post={postApp} onBack={hidePanel} /> : <LogPanel onBack={hidePanel} />, panel);
   }
-  if (settingsPage.hidden) {
-    scrolled.dashboard = window.scrollY;
-    root.hidden = true;
-    settingsPage.hidden = false;
-    window.scrollTo(0, scrolled.settings);
+  if (shownPanel !== which) {
+    scrolled[shownPanel ?? "dashboard"] = window.scrollY;
+    (shownPanel ? panels[shownPanel]! : root).hidden = true;
+    panel.hidden = false;
+    shownPanel = which;
+    window.scrollTo(0, scrolled[which]);
   }
-  settingsShown.set({ key, at: performance.now() });
+  settingsShown.set(which === "settings" ? { key, at: performance.now() } : null);
+  logShown.set(which === "log");
   dashboardSeen();
 }
-function hideSettings(): void {
+function hidePanel(): void {
   const root = document.getElementById("root");
-  if (!root || !settingsPage || settingsPage.hidden) return;
-  scrolled.settings = window.scrollY;
-  settingsPage.hidden = true;
+  const panel = shownPanel && panels[shownPanel];
+  if (!root || !shownPanel || !panel) return;
+  scrolled[shownPanel] = window.scrollY;
+  panel.hidden = true;
   root.hidden = false;
+  shownPanel = null;
   settingsShown.set(null);
+  logShown.set(false);
   dashboardSeen();
   window.scrollTo(0, scrolled.dashboard);
 }
@@ -135,12 +150,16 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "moveAsk":
       gotMoveAsk(msg.key, msg.ok, msg.answer, msg.message);
       break;
-    // (the app's own: its settings page, in place of VS Code's Settings editor)
+    // (the app's own: its settings page, in place of VS Code's Settings editor; its log, in place of VS Code's Output
+    // view; its command menu listens for its own: CommandMenu.tsx)
     case "appSettings":
       settingsTold.set(msg);
       break;
+    case "appLog":
+      gotLog(msg);
+      break;
     case "appShow":
-      if (msg.what === "settings") showSettings(msg.key);
+      if (msg.what === "settings" || msg.what === "log") showPanel(msg.what, msg.key);
       break;
   }
 });
@@ -166,6 +185,13 @@ function start(): void {
   dialogs.id = "dialogs";
   document.body.appendChild(dialogs);
   render(<DialogLayer post={post} />, dialogs);
+  // (the app's command menu, over the page: VS Code's own palette is VS Code's)
+  if (shell === "app") {
+    const commands = document.createElement("div");
+    commands.id = "commands";
+    document.body.appendChild(commands);
+    render(<CommandMenu post={postApp} inChat={false} />, commands);
+  }
   post({ type: "ready" });
 }
 

@@ -99,6 +99,12 @@ export class FakeShell implements AppShell {
     this.focusChanged.fire(undefined);
   }
 
+  // The window's view changed (the tray's, from the session)
+  setView(view: WindowView | undefined): void {
+    this.view = view;
+    this.viewChanged.fire(undefined);
+  }
+
   // A page of the app's began loading (its window made, or loaded again)
   open(page: FakePage): void {
     this.pageOpened.fire(page);
@@ -109,7 +115,7 @@ export class FakeShell implements AppShell {
   }
 
   // (brought up: shown, and focused)
-  async dashboardTarget(bringUp: boolean): Promise<DialogTarget> {
+  async dashboardTarget(bringUp: boolean): Promise<AppTarget> {
     this.recorded.dashboardTargets.push(bringUp);
     if (bringUp && this.focusedPage !== this.dashboard) this.focus(this.dashboard);
     return this.dashboard;
