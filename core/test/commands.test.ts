@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 import {
-  APP_COMMANDS, type AppAction, appActions, type AppCommand, commandFailed, runAppCommand, SESSION_COMMANDS, shownCommands, viewTitle, VSCODE_ONLY, when,
+  APP_COMMANDS, type AppAction, appActions, type AppCommand, commandFailed, commandName, commandOfCall, runAppCommand, SESSION_COMMANDS, shownCommands, viewTitle, VSCODE_ONLY, when,
 } from "../src/app/commands";
 import type { HostSettings } from "../src/host";
 import type { SessionCall } from "../src/session";
@@ -207,7 +207,12 @@ test("a command runs its session call or its app action; the app's actions do wh
   }, actions), /the core went/);
   await assert.rejects(runAppCommand("talpyDen.playfulOn", run, { ...actions, playfulOn: () => Promise.reject(new Error("settings.json isn't JSON")) }),
     /isn't JSON/);
-  assert.equal(commandFailed(byId("talpyDen.refresh")), "Command 'Talpy Den: Refresh' resulted in an error");
+  assert.equal(commandFailed(commandName(byId("talpyDen.refresh"))), "Command 'Talpy Den: Refresh' resulted in an error");
+  // (the tray's items run session calls: each the command it is)
+  assert.equal(commandOfCall({ call: "newChat" })?.id, "talpyDen.newChat");
+  assert.equal(commandOfCall({ call: "nextChat" })?.id, "talpyDen.nextChat");
+  assert.equal(commandOfCall({ call: "nextChat", needsYou: true })?.id, "talpyDen.talpyChatNeedsYou");
+  assert.equal(commandOfCall({ call: "newChatHere" }), undefined);
   // what the app's host does for the actions VS Code's extension does itself
   const urls: string[] = [];
   const written: [string, unknown][] = [];

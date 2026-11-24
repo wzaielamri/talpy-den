@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps } from "../src/app/firstStart";
+import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps } from "../src/app/firstStart";
 import { StateFile } from "../src/app/stateFile";
 import { settingsOf } from "../src/settings";
 import { MARK_START } from "../src/statusline";
@@ -653,4 +653,23 @@ test("Set Up Talpy Den Again… while a first start runs: the one running goes o
   }, () => undefined);
   await assert.rejects(failing(), /broken/);
   await assert.rejects(failing(), /broken/, "and runs again");
+});
+
+// The app's first start as it runs it: a failure is "First start stopped: …" in the log, and fails the command that ran
+// it (Set Up Talpy Den Again…: its error box and its [error] line are the commands'); a second ask while one asks, a line
+test("the app's first start says in the log when it stopped, and fails with it", async () => {
+  const said: string[] = [];
+  let fail = true;
+  let release: () => void = () => undefined;
+  const setUp = appSetUp((again) => (fail ? Promise.reject(new TypeError(`broken ${again}`)) : new Promise<void>((done) => {
+    release = done;
+  })), (level, m) => void said.push(`${level}: ${m}`));
+  await assert.rejects(setUp(true), /broken true/);
+  assert.deepEqual(said, ["warn: First start stopped: TypeError: broken true"]);
+  fail = false;
+  const asking = setUp(false);
+  void setUp(true);
+  assert.equal(said.at(-1), "info: Set Up Talpy Den is asking already: the one asking goes on");
+  release();
+  await asking;
 });

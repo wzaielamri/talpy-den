@@ -404,6 +404,20 @@ export function oneAtATime<A extends unknown[], T>(run: (...args: A) => Promise<
   };
 }
 
+// The app's first start as it runs it (the dashboard's first show, Set Up Talpy Den Again…): one at a time (a second
+// ask while one asks is said in the log, and gets the running one's end), and one that stops on an error says so in
+// the log ("First start stopped: …") and fails with it, for the command that ran it to say too
+export function appSetUp(start: (again: boolean) => Promise<void>, log: (level: "info" | "warn", m: string) => void): (again: boolean) => Promise<void> {
+  return oneAtATime(async (again: boolean) => {
+    try {
+      await start(again);
+    } catch (error) {
+      log("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`);
+      throw error;
+    }
+  }, () => log("info", "Set Up Talpy Den is asking already: the one asking goes on"));
+}
+
 // null: not now (Not Now, Escape), or done already (without again)
 export async function firstStart(deps: SetupDeps, again = false): Promise<SetupReport | null> {
   const { host, state } = deps;

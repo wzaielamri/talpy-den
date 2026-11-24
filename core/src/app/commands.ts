@@ -269,10 +269,22 @@ export function commandOf(id: string): AppCommand | undefined {
   return APP_COMMANDS.find((c) => c.id === id);
 }
 
-// What VS Code's palette says when a command it ran failed (vs/platform/quickinput's canNotRun), with the error's
-// message as the detail; one run from a toolbar or a menu is said by the error's message, as a toast
-export function commandFailed(command: AppCommand): string {
-  return `Command '${command.category}: ${command.title}' resulted in an error`;
+// A command's name as VS Code's palette shows it: "Category: Title"
+export function commandName(command: AppCommand): string {
+  return `${command.category}: ${command.title}`;
+}
+
+// The command a session call is (the tray's items run theirs: New Chat…, Find a Chat…)
+export function commandOfCall(call: SessionCall): AppCommand | undefined {
+  const said = JSON.stringify(call);
+  return APP_COMMANDS.find((c) => !("app" in c.run) && JSON.stringify(c.run) === said);
+}
+
+// What VS Code's palette says when a command it ran failed (vs/platform/quickinput's canNotRun), name: the command's
+// "Category: Title" (an item with no command: its own label), with the error's message as the detail; one run from a
+// toolbar or a menu is said by the error's message, as a toast
+export function commandFailed(name: string): string {
+  return `Command '${name}' resulted in an error`;
 }
 
 // What happens when an action or a call runs: done when it's done, failed when it failed

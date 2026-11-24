@@ -198,7 +198,9 @@ test("the window's bounds: 440×780 the first time; those kept where they're on 
 test("visible is shown and not minimized, focused follows the window, and each change is told", async () => {
   const d = dashboard();
   let focusChanges = 0;
+  let visibleChanges = 0;
   d.pages.onDidChangeFocus(() => void focusChanges++);
+  d.pages.onDidChangeVisible(() => void visibleChanges++);
   await d.pages.show();
   d.begin();
   const told: boolean[] = [];
@@ -214,6 +216,7 @@ test("visible is shown and not minimized, focused follows the window, and each c
   assert.deepEqual(now(), [false, false, false]);
   assert.deepEqual(told, [false, true, false]);
   assert.equal(focusChanges, 2);
+  assert.equal(visibleChanges, 4, "shown, minimized, restored, hidden: each told (the log panel's lines follow it)");
   d.pages.quitting(); // (as the app quits: till then closing it only hides it, tray.test.ts)
   d.win().close();
   assert.deepEqual([d.pages.visible, d.pages.focused, d.pages.pages.length], [false, false, 0]);

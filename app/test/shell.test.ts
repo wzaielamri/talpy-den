@@ -33,6 +33,8 @@ function dashboard() {
     },
     window: { name: "the dashboard's window", isDestroyed: () => false },
     onDidChangeFocus: focus.event,
+    visible: true,
+    onDidChangeVisible: new Emitter<void>().event,
     show: async () => void state.shown++,
     ready: async () => page,
   };

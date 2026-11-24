@@ -33,6 +33,7 @@ import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, typ
 import { AppCommands } from "./appCommands";
 import { AppLogView } from "./appLog";
 import type { AppShell } from "./appShell";
+import type { SessionCall } from "../session";
 import type { Running } from "./commands";
 import { Dialogs, type DialogTarget } from "./dialogs";
 import { safeExternal } from "./links";
@@ -127,7 +128,7 @@ export class AppHost implements HostServices, Disposable {
     this.notifications = o.notifications;
     this.commands = new AppCommands({ shell, state: o.state, settings: o.settings, message: (level, text, options) => this.message(level, text, options) });
     this.commands.run = o.runCommand;
-    this.logView = new AppLogView(shell);
+    this.logView = new AppLogView(shell, o.lock);
     this.environment = { client: "app", web: false, sessionId: randomUUID(), variables: o.variables };
     const lock = o.lock;
     this.focus = {
@@ -225,7 +226,7 @@ export class AppHost implements HostServices, Disposable {
         }
         break;
       case "appHide":
-        if (m.what === "log") this.logView.hidden();
+        if (m.what === "log") this.logView.hidden(from);
         break;
     }
   }
@@ -307,11 +308,16 @@ export class AppHost implements HostServices, Disposable {
     this.commands.run = run;
   }
 
+  // One of the tray's items (it has no page): its work, the command it is (id or call) else its label; one that fails is
+  // said as the command menu says it (AppCommands)
+  fromTray(item: { id?: string; call?: SessionCall; label: string }, work: () => Running): Promise<void> {
+    return this.commands.fromTray(item, work);
+  }
+
   // Show Log: the dashboard brought up with its log panel (AppLogView)
   showLog(): Promise<void> {
     return this.logView.show();
   }
-
 
   // (the app has no Claude Code panel: the account switched to is read as its chats run)
   async reloadWindow(): Promise<void> {

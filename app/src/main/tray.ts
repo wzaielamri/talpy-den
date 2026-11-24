@@ -40,7 +40,7 @@ import type { AppPages } from "./dashboard";
 
 export interface AppTrayOptions {
   pages: AppPages; // the dashboard
-  run: (call: SessionCall) => void; // the session's
+  run: (call: SessionCall, label: string) => void; // the session's (label: the item's, for a failure to name it)
   quit: () => void; // the app's Quit (quitApp)
   setUpUsageBars: () => void; // Set Up Plan Usage Bars… (core/src/usageBars.ts)
   openSettings: () => void; // the app's Open Settings (its host's)
@@ -188,12 +188,12 @@ export class AppTray implements WindowPort, Disposable {
   // The menu's items, each doing what VS Code's command of its name does (needsYou: a chat needs you; the smoke test
   // clicks them here, where no icon is made)
   menuTemplate(needsYou: boolean): MenuItemConstructorOptions[] {
-    const run = (call: SessionCall) => () => this.o.run(call);
+    const item = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => this.o.run(call, label) });
     return [
       { label: "Open Talpy Den", click: () => void this.o.pages.show() },
-      ...(needsYou ? [{ label: "Go to the Chat That Needs You", click: run({ call: "nextChat" }) }] : []),
-      { label: "New Chat…", click: run({ call: "newChat" }) },
-      { label: "Find a Chat…", click: run({ call: "findChat" }) },
+      ...(needsYou ? [item("Go to the Chat That Needs You", { call: "nextChat" })] : []),
+      item("New Chat…", { call: "newChat" }),
+      item("Find a Chat…", { call: "findChat" }),
       { type: "separator" },
       { label: "Open Settings", click: () => this.o.openSettings() },
       { label: "Quit Talpy Den", click: () => this.o.quit() },

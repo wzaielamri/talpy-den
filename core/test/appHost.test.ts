@@ -612,6 +612,93 @@ test("a command that fails says so as VS Code does", async () => {
     await turns();
     const toast = shell.dashboard.last("message");
     assert.deepEqual([toast.level, toast.text, toast.modal], ["error", "settings.json isn't JSON", false]);
+    // each failure one [error] line in the log, with the command and its message
+    const failed = "error: Command 'Talpy Den: Turn Off Playful Talpy' resulted in an error: settings.json isn't JSON";
+    assert.deepEqual(shell.recorded.logs.filter((l) => l.startsWith("error: ")), [failed, failed]);
+  } finally {
+    dispose();
+  }
+});
+
+// The tray has no page: one of its items that fails is said as the command menu says it, by its command's name (its
+// session call's, or its id's), else its own label, in the window you look at, else the dashboard, brought up; and one
+// [error] line in the log
+test("a tray item that fails shows VS Code's error box, and says so in the log", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    await host.fromTray({ call: { call: "newChat" }, label: "New Chat…" }, () => Promise.reject(new Error("the core went")));
+    await turns();
+    assert.deepEqual(shell.recorded.dashboardTargets, [true], "no window focused: the dashboard, brought up");
+    const box = shell.dashboard.last("message");
+    assert.deepEqual([box.level, box.text, box.modal, box.detail], ["error", "Command 'Talpy Den: New Chat…' resulted in an error", true, "the core went"]);
+    shell.dashboard.say({ type: "dialogAnswer", id: box.id, index: null });
+    assert.ok(shell.recorded.logs.includes("error: Command 'Talpy Den: New Chat…' resulted in an error: the core went"), shell.recorded.logs.join("\n"));
+    // by its id; an item with no command, by its label
+    await host.fromTray({ id: "talpyDen.openSettings", label: "Open Settings" }, () => Promise.reject(new Error("no window")));
+    await turns();
+    assert.equal(shell.dashboard.last("message").text, "Command 'Talpy Den: Open Settings' resulted in an error");
+    shell.dashboard.say({ type: "dialogAnswer", id: shell.dashboard.last("message").id, index: null });
+    await host.fromTray({ label: "Open Talpy Den" }, () => {
+      throw new Error("gone");
+    });
+    await turns();
+    assert.equal(shell.dashboard.last("message").text, "Command 'Open Talpy Den' resulted in an error");
+    // one that's done says nothing
+    const said = shell.dashboard.dialogs("message").length;
+    await host.fromTray({ call: { call: "findChat" }, label: "Find a Chat…" }, async () => undefined);
+    await turns();
+    assert.equal(shell.dashboard.dialogs("message").length, said);
+  } finally {
+    dispose();
+  }
+});
+
+// appHide log counts from the page showing the log alone (a chat page's says nothing of the dashboard's log)
+test("a chat page's appHide log doesn't stop the dashboard's log", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    await host.showLog();
+    shell.chat.say({ type: "appHide", what: "log" });
+    shell.log("info", "still");
+    await turns();
+    assert.deepEqual(shell.dashboard.posts.filter((m) => m.type === "appLog").at(-1), { type: "appLog", lines: ["still"], more: true });
+  } finally {
+    dispose();
+  }
+});
+
+// Nobody sees the dashboard (hidden to the tray, minimized, the screen locked): no line goes to its log panel; seen
+// again, every line goes again, the missed ones with them
+test("the log stops while the dashboard is hidden or the screen locked, and catches up when it's seen again", async () => {
+  const { shell, host, lock, dispose } = setup();
+  try {
+    shell.log("info", "one");
+    await host.showLog();
+    const logs = () => shell.dashboard.posts.flatMap((m) => (m.type === "appLog" ? [m] : []));
+    shell.showsDashboard(false);
+    shell.log("info", "two");
+    shell.log("info", "three");
+    await turns();
+    assert.equal(logs().length, 1, "hidden: nothing sent");
+    shell.showsDashboard(true);
+    await turns();
+    assert.deepEqual(logs().at(-1), { type: "appLog", lines: ["info: one", "info: two", "info: three"] }, "shown: every line again");
+    shell.log("info", "four");
+    await turns();
+    assert.deepEqual(logs().at(-1), { type: "appLog", lines: ["four"], more: true });
+    lock.set(true);
+    shell.log("info", "five");
+    await turns();
+    assert.equal(logs().length, 3, "locked: nothing sent");
+    lock.set(false);
+    await turns();
+    assert.deepEqual(logs().at(-1)!.lines.at(-1), "info: five");
+    assert.equal(logs().at(-1)!.more, undefined);
+    // shown again with nothing missed: nothing sent again
+    shell.showsDashboard(false);
+    shell.showsDashboard(true);
+    await turns();
+    assert.equal(logs().length, 4);
   } finally {
     dispose();
   }

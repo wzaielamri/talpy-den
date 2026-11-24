@@ -74,7 +74,11 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
   // Open: every key typed in it is its own, before any of the page's listeners
   useLayoutEffect(() => {
     if (!open) return undefined;
-    return holdKeys({ inside: (t) => !!box.current?.contains(t), key: (e) => keys.current(e) });
+    // (every key: what's typed in it is the menu's alone)
+    return holdKeys({ inside: (t) => !!box.current?.contains(t), key: (e) => {
+      keys.current(e);
+      return true;
+    } });
   }, [open]);
 
   // Opened: empty, the cursor on the first row, the keyboard in it (where it was kept, to go back to)

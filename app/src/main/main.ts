@@ -34,7 +34,7 @@ import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_UNITS, firstStart, followStartAtLogin, oneAtATime } from "../../../core/src/app/firstStart";
+import { APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -134,21 +134,21 @@ if (!app.requestSingleInstanceLock()) {
     const usageBars = (remove: boolean) => setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings, { remove });
     // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…, one at a time; its
     // core turned on, the session tries it again)
-    const setUp = oneAtATime(async (again: boolean) => {
+    // (a failure said in the log: "First start stopped: …")
+    const setUp = appSetUp(async (again: boolean) => {
       const report = await firstStart({
         host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
         appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal,
       }, again);
       if (report?.core === "done") await session?.retry();
-    }, () => log.line("info", "Set Up Talpy Den is asking already: the one asking goes on"));
-    const setUpStopped = (error: unknown) => log.line("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`);
-    // (the window outside its pages: the tray)
+    }, (level, m) => log.line(level, m));
+    // (the window outside its pages: the tray, its items' failures said as the command menu's: host.fromTray)
     const tray = new AppTray({
       pages: dashboard,
-      run: (call) => void session?.run(call),
+      run: (call, label) => void host.fromTray({ call, label }, () => session?.run(call)),
       quit,
       setUpUsageBars: () => void usageBars(false),
-      openSettings: () => void openSettings(),
+      openSettings: () => void host.fromTray({ id: "talpyDen.openSettings", label: "Open Settings" }, openSettings),
       watcher: trayWatch,
       closing: () => dashboardCloses(env),
       lastClosing: () => lastWindowCloses(env),
@@ -172,7 +172,7 @@ if (!app.requestSingleInstanceLock()) {
     // (first start, once the dashboard has first shown: at once, or once you open it from the tray)
     const firstShown = dashboard.onDidShow(() => {
       firstShown.dispose();
-      void setUp(false).catch(setUpStopped);
+      void setUp(false).catch(() => undefined); // (said in the log: appSetUp)
     });
     const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));
     if (OFFSCREEN) {

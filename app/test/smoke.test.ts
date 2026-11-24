@@ -402,6 +402,10 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
   await page.keyboard.press("ArrowDown");
   assert.equal(await keyboardOn(), "Dig with Talpy");
+  await page.keyboard.press("End");
+  assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
+  await page.keyboard.press("Home");
+  assert.equal(await keyboardOn(), "Dig with Talpy");
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
   assert.equal(await keyboardOn(), "Open Usage Page on claude.ai");
   await page.keyboard.press("Enter");
@@ -409,6 +413,14 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.ok(await until(() => ran().includes("xdg-open https://claude.ai/settings/usage"), 10000), ran());
   assert.equal(await page.locator(".toolbar-menu").count(), 0);
   assert.equal(await keyboardOn(), "More Actions...", "the keyboard back on the … after it ran");
+  // the keys it doesn't act on go on, as VS Code's menus let them: Ctrl+Shift+P over it opens the command menu
+  await moreButton().click();
+  await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
+  await page.keyboard.press("Control+Shift+P");
+  await page.locator(".command-menu .quick-input").waitFor({ timeout: 10000 });
+  assert.ok(await until(async () => (await page.locator(".toolbar-menu").count()) === 0, 5000), "the … menu closed as the keyboard left it");
+  await page.keyboard.press("Escape");
+  assert.ok(await until(async () => (await page.locator(".command-menu .quick-input").count()) === 0, 5000));
 });
 
 // Ctrl+, in the dashboard: its settings, as the gear's

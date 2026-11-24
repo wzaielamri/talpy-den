@@ -112,7 +112,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   private readonly closeAsked = new Emitter<void>();
   private readonly shown = new Emitter<void>();
   private readonly loadedPage = new Emitter<AppPage>();
+  private readonly visibleChanged = new Emitter<void>();
   readonly onDidOpen = this.opened.event;
+  readonly onDidChangeVisible = this.visibleChanged.event; // (visible changed: shown, hidden, minimized, restored, closed)
   readonly onDidLoadPage = this.loadedPage.event; // (a page began loading: its target, what's posted to it waiting till it's ready)
   readonly onDidShow = this.shown.event; // (show was asked: by you, the tray, a second start or a dialog of the host's)
   readonly onDidAskClose = this.closeAsked.event; // (the window was closed, by you or the window manager: it's hidden)
@@ -249,6 +251,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.wasVisible = visible;
     this.wasFocused = focused;
     if (changed.visible) this.open?.page?.viewChanged(visible);
+    if (changed.visible) this.visibleChanged.fire(undefined);
     if (changed.focused) this.focusChanged.fire(undefined);
   }
 

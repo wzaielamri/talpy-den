@@ -43,4 +43,5 @@ export interface AppShell {
   post(m: AppHostMessage): void; // to every open app page (settings and commands follow every page)
   logLines(): string[]; readonly onDidLog: Event<string>; // the Log's, for appLog
   readonly view: WindowView | undefined; readonly onDidChangeView: Event<void>; // the tray's last view, for appCommands' context
+  readonly dashboardShown: boolean; readonly onDidChangeDashboardShown: Event<void>; // the dashboard's window shows (not hidden, not minimized)
 }

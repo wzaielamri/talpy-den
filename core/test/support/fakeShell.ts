@@ -78,11 +78,14 @@ export class FakeShell implements AppShell {
   answer: { choose?: (o: ChooseOptions) => string[] | undefined } = {};
   clip = "";
   view: WindowView | undefined = undefined;
+  dashboardShown = true; // (its window shows: not hidden to the tray, not minimized)
   private focusedPage: FakePage | "no page" | undefined;
   private readonly focusChanged = new Emitter<void>();
   private readonly logged = new Emitter<string>();
   private readonly viewChanged = new Emitter<void>();
   private readonly pageOpened = new Emitter<AppTarget>();
+  private readonly dashboardChanged = new Emitter<void>();
+  readonly onDidChangeDashboardShown = this.dashboardChanged.event;
   readonly onDidChangeFocus = this.focusChanged.event;
   readonly onDidOpenPage = this.pageOpened.event;
   readonly onDidLog = this.logged.event;
@@ -97,6 +100,12 @@ export class FakeShell implements AppShell {
   focus(page: FakePage | "no page" | undefined): void {
     this.focusedPage = page;
     this.focusChanged.fire(undefined);
+  }
+
+  // The dashboard's window hidden (to the tray, or minimized) or shown again
+  showsDashboard(shown: boolean): void {
+    this.dashboardShown = shown;
+    this.dashboardChanged.fire(undefined);
   }
 
   // The window's view changed (the tray's, from the session)

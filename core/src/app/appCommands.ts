@@ -8,13 +8,18 @@
 // - It runs through run (the app's: commands.ts runAppCommand on the session and the app's actions). One that fails is
 //   said as VS Code says it: run from the command menu, "Command '<Category: Title>' resulted in an error" in an error
 //   box with the error's message (its palette's dialogService.error); from the toolbar or the … menu, the error's
-//   message in an error toast (its toolbars' notificationService.error).
+//   message in an error toast (its toolbars' notificationService.error). The tray has no page: one of its items that
+//   fails is said as the command menu says it (by its command's name, else its label), in the window you look at, else
+//   the dashboard, brought up (the host's modal). Each failure is also one [error] line in the log.
 
 import { type Disposable } from "../events";
 import type { HostServices, HostSettings } from "../host";
 import type { AppCommandItem, AppHostMessage } from "../shared/app";
 import type { AppShell, AppTarget } from "./appShell";
-import { type AppCommand, commandFailed, commandOf, remember, type Running, shownCommands, viewTitle } from "./commands";
+import type { SessionCall } from "../session";
+import {
+  type AppCommand, commandFailed, commandName, commandOf, commandOfCall, remember, type Running, shownCommands, viewTitle,
+} from "./commands";
 import type { StateFile } from "./stateFile";
 
 const RECENT_COMMANDS = "app.recentCommands"; // (the state's key of the command menu's history)
@@ -61,10 +66,27 @@ export class AppCommands implements Disposable {
     try {
       await this.run(id);
     } catch (error) {
-      if (this.disposed) return;
-      if (palette) void this.o.message("error", commandFailed(command), { modal: true, detail: messageOf(error) });
-      else void this.o.message("error", messageOf(error));
+      this.failed(commandName(command), error, palette);
     }
+  }
+
+  // One of the tray's items (it has no page), the command it is (id or call) else its label, and its work: one that
+  // fails is said as the command menu says it
+  async fromTray(item: { id?: string; call?: SessionCall; label: string }, work: () => Running): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      const command = (item.id !== undefined ? commandOf(item.id) : undefined) ?? (item.call ? commandOfCall(item.call) : undefined);
+      this.failed(command ? commandName(command) : item.label, error, true);
+    }
+  }
+
+  // A command that failed: a line in the log, and VS Code's box (box) or toast
+  private failed(name: string, error: unknown, box: boolean): void {
+    if (this.disposed) return;
+    this.o.shell.log("error", `${commandFailed(name)}: ${messageOf(error)}`);
+    if (box) void this.o.message("error", commandFailed(name), { modal: true, detail: messageOf(error) });
+    else void this.o.message("error", messageOf(error));
   }
 
   // The command menu's Remove from Recently Used

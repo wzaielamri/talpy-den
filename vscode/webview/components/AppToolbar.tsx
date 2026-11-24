@@ -5,8 +5,10 @@
 // Open Settings); then More Actions... (VS Code's …), its menu VS Code's view menu: its groups in order, a line between
 // them, each command shown by its when, then the app's way to its command menu, Command Palette... (VS Code's gear
 // menu's words, with its key). A button or an item runs its command through the host (appCommand), as VS Code's view
-// title runs it. The menu's keys are VS Code's and its own while it's open (util/popupKeys.ts: none reaches the page's
-// listeners): ↑ ↓ move round its items, Enter runs one, Escape (or a press elsewhere) closes it; the keyboard then goes
+// title runs it. The menu's keys are VS Code's, and those it acts on are its own while it's open (util/popupKeys.ts:
+// they reach none of the page's listeners; the rest go on, Ctrl+Shift+P and Ctrl+, too): ↑ ↓ move round its items,
+// Home and End to the first and the last, Enter and Space run one, Escape or Tab (or a press elsewhere) closes it; the
+// keyboard then goes
 // back where it was before it opened (the …), as VS Code gives it back, before the item runs. It opens under the …, kept
 // inside the window as VS Code keeps a context menu (its end at the …'s, else at the window's edge; what doesn't fit
 // under it scrolls).
@@ -59,17 +61,32 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
     const keys = holdKeys({
       inside: (t) => !!menu()?.contains(t),
       key: (e) => {
+        if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
         const items = [...(menu()?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ?? [])];
         const at = items.indexOf(document.activeElement as HTMLButtonElement);
-        if (e.key === "Escape" || e.key === "Tab") {
-          e.preventDefault();
-          close();
-        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          const n = items.length;
-          if (n) items[((at < 0 ? (e.key === "ArrowDown" ? -1 : 0) : at) + (e.key === "ArrowDown" ? 1 : -1) + n) % n].focus();
+        const n = items.length;
+        switch (e.key) {
+          case "Escape":
+          case "Tab":
+            e.preventDefault();
+            close();
+            return true;
+          case "ArrowDown":
+          case "ArrowUp":
+            e.preventDefault();
+            if (n) items[((at < 0 ? (e.key === "ArrowDown" ? -1 : 0) : at) + (e.key === "ArrowDown" ? 1 : -1) + n) % n].focus();
+            return true;
+          case "Home":
+          case "End":
+            e.preventDefault();
+            if (n) items[e.key === "Home" ? 0 : n - 1].focus();
+            return true;
+          case "Enter":
+          case " ":
+            return true; // (the item's own: its click)
+          default:
+            return false;
         }
-        // (Enter and Space: the item's own, its click)
       },
     });
     return () => {

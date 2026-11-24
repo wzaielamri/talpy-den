@@ -85,12 +85,13 @@ function trayWatcher(shown = true) {
 function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
                    lastClosing?: () => Promise<LastWindowClose> } = {}) {
   const ran: SessionCall[] = [];
+  const labels: string[] = [];
   const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0, lastClosing: 0 };
   const pages = o.pages ?? dashboard();
   const watcher = o.watcher ?? trayWatcher();
   const before = Tray.made.length;
   const made = new AppTray({
-    pages, run: (call) => void ran.push(call), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
+    pages, run: (call, label) => void (ran.push(call), labels.push(label)), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
     openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher,
     closing: async () => {
       asked.closing++;
@@ -101,7 +102,7 @@ function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watche
       return o.lastClosing ? o.lastClosing() : o.lastCloses ?? "stay";
     },
   });
-  return { tray: made, icon: Tray.made.at(-1)!, icons: () => Tray.made.slice(before), ran, asked, pages, watcher };
+  return { tray: made, icon: Tray.made.at(-1)!, icons: () => Tray.made.slice(before), ran, labels, asked, pages, watcher };
 }
 
 test("the icon follows the overall state, light or dark", () => {
@@ -185,6 +186,7 @@ test("the menu offers the chat that needs you only when one does", async () => {
   // each item does what VS Code's command of that name does (Open Talpy Den: its status item's click)
   for (const item of ["Go to the Chat That Needs You", "New Chat…", "Find a Chat…"]) t.icon.menu!.click(item);
   assert.deepEqual(t.ran, [{ call: "nextChat" }, { call: "newChat" }, { call: "findChat" }]);
+  assert.deepEqual(t.labels, ["Go to the Chat That Needs You", "New Chat…", "Find a Chat…"], "each with its label (a failure names its command, else it)");
   t.icon.menu!.click("Open Talpy Den");
   assert.equal(t.pages.visible && t.pages.focused, true);
   t.icon.menu!.click("Open Settings");

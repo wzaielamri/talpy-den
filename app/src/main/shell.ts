@@ -132,6 +132,13 @@ export class ElectronShell implements AppShell, Disposable {
     return this.source?.view;
   }
 
+  // (the dashboard's window shows: not hidden to the tray, not minimized; the log panel's lines follow it)
+  get dashboardShown(): boolean {
+    return this.pages.visible;
+  }
+
+  readonly onDidChangeDashboardShown: Event<void> = (listener) => this.pages.onDidChangeVisible(listener);
+
   // Where the view comes from (main.ts's window port, until Task 9's tray)
   followView(source: ViewSource): void {
     this.following?.dispose();
