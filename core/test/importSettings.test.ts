@@ -281,3 +281,21 @@ test("a write that fails leaves the key for next time, and says its key only", (
     assert.ok(again.keys.includes("recentChats"));
   } finally { w.done(); }
 });
+
+test("a Plasma default that differs from the app's default is written and counted, an equal one isn't", () => {
+  const defaults = PLASMA_DEFAULTS as Record<string, string | number | boolean>;
+  const was = defaults.recentChats;
+  const w = world();
+  try {
+    defaults.recentChats = 7;   // (main.xml's default made to differ from the app's, 5, for this test only)
+    assert.notEqual(defaultFor(specOf("recentChats")!, "app"), 7);
+    w.plasma({ recentChats: 7, chatPets: PLASMA_DEFAULTS.chatPets });   // (chatPets: a default that is the app's)
+    const r = w.run();
+    assert.deepEqual(w.read(settingsPath(w.env)), { recentChats: 7 });
+    assert.deepEqual({ p: r.plasma, v: r.vscode, k: r.keys }, { p: 1, v: 0, k: ["recentChats"] });
+    assert.ok((w.read(statePath(w.env))["app.imported"] as string[]).includes("chatPets"), "the equal one is handled, not written");
+  } finally {
+    defaults.recentChats = was;
+    w.done();
+  }
+});
