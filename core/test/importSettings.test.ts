@@ -6,8 +6,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { importOnce, plasmaFile, stripJsonc, vscodeFiles } from "../src/app/importSettings";
+import { importCounts, importOnce, plasmaFile, stripJsonc, vscodeFiles } from "../src/app/importSettings";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "../src/app/plasmaKeys";
+import { defaultFor, specOf } from "../src/app/schema";
 import { SettingsFile, settingsPath } from "../src/app/settingsFile";
 import { StateFile, statePath } from "../src/app/stateFile";
 import { repoPath } from "./support/repo";
@@ -36,7 +37,7 @@ function world() {
 test("Plasma's values come over under the app's names", () => {
   const w = world();
   try {
-    w.plasma({ ...PLASMA_DEFAULTS, paneTextPercent: 120, paneFont: "desktop", openChatsIn: "vscode", sshHosts: "a@one, b@two,, ", playful: false, recentChats: 9 });
+    w.plasma({ paneTextPercent: 120, paneFont: "desktop", openChatsIn: "vscode", sshHosts: "a@one, b@two,, ", playful: false, recentChats: 9 });
     const r = w.run();
     const s = w.read(settingsPath(w.env));
     assert.equal(s.chatTextScale, 1.2);
@@ -45,15 +46,17 @@ test("Plasma's values come over under the app's names", () => {
     assert.deepEqual(s.sshHosts, ["a@one", "b@two"]);
     assert.equal(s.playfulTalpy, false);
     assert.equal(s.recentChats, 9);
-    assert.ok(r.plasma >= 6 && r.vscode === 0);
-    assert.ok(r.keys.includes("chatTextScale"));
+    assert.equal(r.plasma, 6);
+    assert.equal(r.vscode, 0);
+    assert.deepEqual([...r.keys].sort(), ["chatFont", "chatTextScale", "playfulTalpy", "recentChats", "reopenIn", "sshHosts"]);
+    assert.deepEqual(Object.keys(s).sort(), [...r.keys].sort(), "nothing else written");
   } finally { w.done(); }
 });
 
 test("the side questions' model and the games' bests go to the app's state", () => {
   const w = world();
   try {
-    w.plasma({ sideQuestionModel: "haiku", sideQuestionsOpen: true, runBest: 120, digBest: 7 });
+    w.plasma({ notAKey: 1, iconBlink: false, focusView: true, newChatInVscode: true, sideQuestionModel: "haiku", sideQuestionsOpen: true, runBest: 120, digBest: 7 });
     w.run();
     const s = w.read(statePath(w.env));
     assert.equal(s["talpyDen.sideQuestions.pick"], "haiku");
@@ -74,7 +77,7 @@ test("VS Code's settings.json with comments and trailing commas is read", () => 
     assert.equal(r.vscode, 2);
     assert.equal(r.plasma, 0);
   } finally { w.done(); }
-  assert.equal(stripJsonc('{"a": "b, }", /* c */ "d": [1,2,],}'), '{"a": "b, }",  "d": [1,2]}');
+  assert.equal(stripJsonc('{"a": "b, }", /* c */ "d": [1,2,],}'), '{"a": "b, }",   "d": [1,2]}');
 });
 
 test("Plasma's wins where both set a key and its value isn't main.xml's default", () => {
@@ -99,7 +102,7 @@ test("a key Plasma left at its default takes VS Code's value", () => {
     assert.equal(s.recentChats, 3);
     assert.equal(s.chatPets, 2);
     assert.equal(r.vscode, 1);
-    assert.equal(r.plasma, 2 - 1);
+    assert.equal(r.plasma, 1);
   } finally { w.done(); }
 });
 
@@ -198,4 +201,83 @@ test("PLASMA_DEFAULTS is main.xml's defaults, typed as the widget's config_defau
   assert.deepEqual(Object.keys(PLASMA_DEFAULTS).sort(), Object.keys(PLASMA_KEYS).sort());
   for (const [name, value] of found) assert.strictEqual(PLASMA_DEFAULTS[name], value, `${name}'s default`);
   assert.equal(found.length, Object.keys(PLASMA_DEFAULTS).length);
+});
+
+test("Plasma's defaults that are the app's own write nothing", () => {
+  const w = world();
+  try {
+    // (every key at main.xml's default)
+    w.plasma({ ...PLASMA_DEFAULTS });
+    const r = w.run();
+    const file = fs.existsSync(settingsPath(w.env)) ? w.read(settingsPath(w.env)) : {};
+    for (const [k, v] of Object.entries(file)) assert.notDeepEqual(v, defaultFor(specOf(k)!, "app"), `${k} is the app's default, not written`);
+    assert.deepEqual(Object.keys(file).sort(), [...r.keys].sort());
+    assert.deepEqual(Object.keys(file), [], "main.xml's defaults are all the app's own (schema.test.ts), so none is written");
+    assert.deepEqual({ p: r.plasma, v: r.vscode, k: r.keys }, { p: 0, v: 0, k: [] });
+    assert.equal(fs.existsSync(statePath(w.env)) ? "talpyDen.runBest" in w.read(statePath(w.env)) : false, false, "a state key at its default isn't written");
+    // (and each key counts as handled)
+    assert.ok((w.read(statePath(w.env))["app.imported"] as string[]).includes("recentChats"));
+  } finally { w.done(); }
+});
+
+test("the later (3b) keys are named in the log, and the not-the-app's are skipped", () => {
+  const w = world();
+  try {
+    w.plasma({ phoneDevice: "x", shortcutTalpyChat: true, iconBlink: false, focusView: true, newChatInVscode: true });
+    const r = w.run();
+    assert.deepEqual(r.keys, []);
+    assert.deepEqual(w.lines, ["import: the widget's phoneDevice, shortcutTalpyChat come with the phone settings (3b), not now"]);
+    assert.equal(fs.existsSync(settingsPath(w.env)), false);
+  } finally { w.done(); }
+});
+
+test("a state key set since the first import is left alone", async () => {
+  const w = world();
+  try {
+    w.plasma({ runBest: 50 });
+    w.run();
+    const { settings, state } = w.open();
+    await state.update("talpyDen.runBest", 99);
+    await state.update("app.imported", undefined);   // (as if the key was never taken: it is set, so it isn't overwritten)
+    settings.dispose();
+    w.plasma({ runBest: 70 });
+    const r = w.run();
+    assert.equal(w.read(statePath(w.env))["talpyDen.runBest"], 99);
+    assert.deepEqual(r.keys, []);
+  } finally { w.done(); }
+});
+
+test("the counts are kept in the state for the first start", () => {
+  const w = world();
+  try {
+    w.plasma({ recentChats: 9, chatPets: 2 });
+    w.vscode('{"talpyDen.showTokens": false}');
+    const first = w.run();
+    assert.deepEqual({ p: first.plasma, v: first.vscode }, { p: 2, v: 1 });
+    const again = w.run();   // (a later start: nothing new, the counts stay until the first start says them)
+    assert.equal(again.keys.length, 0);
+    assert.deepEqual(importCounts(new StateFile(statePath(w.env), () => undefined)), { plasma: 2, vscode: 1 });
+    assert.equal(importCounts(new StateFile(path.join(w.env.HOME, "none.json"), () => undefined)), undefined);
+  } finally { w.done(); }
+});
+
+test("a write that fails leaves the key for next time, and says its key only", () => {
+  const w = world();
+  try {
+    w.plasma({ recentChats: 9, sshHosts: "SECRET-HOST" });
+    const { settings, state } = w.open();
+    const dir = path.dirname(settingsPath(w.env));
+    fs.chmodSync(dir, 0o500);   // (the settings file can't be made)
+    let r;
+    try { r = importOnce({ settings, state, env: w.env, log: (m) => w.lines.push(m) }); } finally { fs.chmodSync(dir, 0o700); settings.dispose(); }
+    assert.deepEqual(r.keys, []);
+    assert.equal(r.plasma + r.vscode, 0);
+    assert.match(w.lines.join("\n"), /recentChats wasn't written/);
+    assert.doesNotMatch(w.lines.join("\n"), /SECRET/);
+    assert.equal(fs.existsSync(statePath(w.env)) && "app.importCounts" in w.read(statePath(w.env)), false);
+    assert.deepEqual((fs.existsSync(statePath(w.env)) ? w.read(statePath(w.env))["app.imported"] : undefined) ?? [], []);
+    const again = w.run();   // (the next start: written)
+    assert.equal(w.read(settingsPath(w.env)).recentChats, 9);
+    assert.ok(again.keys.includes("recentChats"));
+  } finally { w.done(); }
 });

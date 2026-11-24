@@ -38,6 +38,7 @@ import type { HostServices, HostSettings } from "../host";
 import { BUILD } from "../protocol/version";
 import { homeOf, type Settings } from "../settings";
 import { setUpUsageBars } from "../usageBars";
+import { IMPORT_COUNTS_KEY } from "./importSettings";
 import type { StateFile } from "./stateFile";
 
 export const APP_ID = "org.wzaielamri.talpyden.app";
@@ -441,6 +442,7 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
   host.log.info(`First start: ${Object.entries(report).map(([k, v]) => `${k} ${v}`).join(", ")}`);
   try {
     await state.update(SET_UP_KEY, BUILD.split("+")[0]);
+    await state.update(IMPORT_COUNTS_KEY, undefined);   // (what the import brought was said; not before)
   } catch (error) {
     host.log.warn(`First start: the state wasn't written (it asks again next time): ${(error as Error).message}`);
   }

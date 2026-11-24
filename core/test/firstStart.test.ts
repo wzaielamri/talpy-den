@@ -673,3 +673,16 @@ test("the app's first start says in the log when it stopped, and fails with it",
   release();
   await asking;
 });
+
+test("the import's counts stay in the state until the first start has completed", async () => {
+  const w = world({ imported: { plasma: 4, vscode: 1 } });
+  appUnitsIn(w);
+  await w.deps.state.update("app.importCounts", { plasma: 4, vscode: 1 });
+  w.answer({ [FIRST]: "Not Now" });
+  assert.equal(await firstStart(w.deps), null);
+  assert.deepEqual(w.deps.state.get("app.importCounts", undefined), { plasma: 4, vscode: 1 }, "Not Now keeps them");
+  w.answer(setUpAnd());
+  assert.ok(await firstStart(w.deps));
+  assert.equal(w.deps.state.get("app.importCounts", undefined), undefined, "completed: removed");
+  assert.notEqual(w.deps.state.get("app.setUp", undefined), undefined);
+});

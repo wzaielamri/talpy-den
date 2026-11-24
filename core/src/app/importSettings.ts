@@ -9,11 +9,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "./plasmaKeys";
-import { problemWith, specOf } from "./schema";
+import { defaultFor, problemWith, specOf } from "./schema";
 import type { SettingsFile } from "./settingsFile";
 import type { StateFile } from "./stateFile";
 
 export const IMPORTED_KEY = "app.imported";
+// What the import brought, kept in the state until the first start has said it (then it's removed)
+export const IMPORT_COUNTS_KEY = "app.importCounts";
 const EDITIONS = ["Code", "Code - Insiders", "Code - OSS", "VSCodium"];
 type Env = Readonly<NodeJS.ProcessEnv>;
 
@@ -45,6 +47,7 @@ export function stripJsonc(text: string): string {
     } else if (c === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
       i = end < 0 ? text.length : end + 1;
+      out += " ";
     } else {
       out += c;
     }
@@ -70,6 +73,13 @@ export function stripJsonc(text: string): string {
 }
 
 export interface Imported { plasma: number; vscode: number; keys: string[] }
+
+// The counts kept for the first start's message, or undefined
+export function importCounts(state: StateFile): { plasma: number; vscode: number } | undefined {
+  const v = state.get<unknown>(IMPORT_COUNTS_KEY, undefined) as { plasma?: unknown; vscode?: unknown } | undefined;
+  if (!v || typeof v.plasma !== "number" || typeof v.vscode !== "number") return undefined;
+  return { plasma: v.plasma, vscode: v.vscode };
+}
 
 type Converted = { value: unknown } | undefined;   // undefined: not a value this key's conversion takes
 
@@ -143,11 +153,11 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
   const later: string[] = [];
 
   // What each target key (a setting or a state key) is offered: Plasma's value, converted, and VS Code's
-  interface Offer { plasma?: { value: unknown; changed: boolean }; vscode?: unknown; hasVscode: boolean; refused: boolean; plasmaKey: string }
+  interface Offer { plasma?: { value: unknown; changed: boolean }; vscode?: unknown; hasVscode: boolean; refused: boolean }
   const offers = new Map<string, Offer>();
-  const offer = (key: string, plasmaKey: string): Offer => {
+  const offer = (key: string): Offer => {
     let r = offers.get(key);
-    if (!r) offers.set(key, (r = { hasVscode: false, refused: false, plasmaKey }));
+    if (!r) offers.set(key, (r = { hasVscode: false, refused: false }));
     return r;
   };
   for (const [plasmaKey, entry] of Object.entries(PLASMA_KEYS)) {
@@ -155,52 +165,66 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
     if ("later" in entry) { if (raw !== undefined) later.push(plasmaKey); continue; }
     if ("not" in entry || raw === undefined) continue;
     if ("state" in entry) {
-      if (stateValueOk(plasmaKey, raw)) offer(entry.state, plasmaKey).plasma = { value: raw, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
-      else { log(`import: ${plasmaKey} isn't a value the app takes; skipped`); offer(entry.state, plasmaKey).refused = true; }
+      if (stateValueOk(plasmaKey, raw)) offer(entry.state).plasma = { value: raw, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
+      else { log(`import: ${plasmaKey} isn't a value the app takes; skipped`); offer(entry.state).refused = true; }
       continue;
     }
     const spec = specOf(entry.setting);
     const converted = convert(entry.convert, raw);
     if (!spec || !converted || problemWith(spec, converted.value) !== null) {
       log(`import: ${plasmaKey} isn't a value ${entry.setting} takes; skipped`);
-      offer(entry.setting, plasmaKey).refused = true;
+      offer(entry.setting).refused = true;
       continue;
     }
-    offer(entry.setting, plasmaKey).plasma = { value: converted.value, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
+    offer(entry.setting).plasma = { value: converted.value, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
   }
   for (const [key, value] of vscodeValues) {
     const spec = specOf(key);
     if (!spec || (spec.clients && !spec.clients.includes("app"))) continue;
-    const r = offer(key, key);
+    const r = offer(key);
     if (problemWith(spec, value) !== null) { log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`); r.refused = r.refused || r.plasma === undefined; continue; }
     r.hasVscode = true;
     r.vscode = value;
   }
   if (later.length) log(`import: the widget's ${later.join(", ")} come with the phone settings (3b), not now`);
 
+  const wrote = (key: string, isState: boolean, value: unknown, update: Promise<void>): boolean => {
+    // (the writes' bodies run at once: a failure shows as the value not being there; only the key is said, a failure's
+    // own words can carry what the file held)
+    update.catch(() => undefined);
+    return same(isState ? state.get<unknown>(key, undefined) : settings.inspect(key)?.global, value);
+  };
   for (const [key, r] of offers) {
     if (done.has(key)) continue;
     const isState = key.startsWith("talpyDen.");
+    const spec = isState ? undefined : specOf(key);
     const take: { from: "plasma" | "vscode"; value: unknown } | undefined =
       r.plasma?.changed ? { from: "plasma", value: r.plasma.value }
         : r.hasVscode ? { from: "vscode", value: r.vscode }
           : r.plasma ? { from: "plasma", value: r.plasma.value } : undefined;
     if (!take) { if (r.refused) handled.push(key); continue; }
-    handled.push(key);
     const set = isState ? state.keys().includes(key) : settings.inspect(key) !== undefined;
-    if (set) continue;   // (given a value since)
-    // (the writes' bodies run at once: a failure shows as the value not being there)
-    const write = isState ? state.update(key, take.value) : settings.update(key, take.value);
-    write.catch((e: Error) => log(`import: ${key} wasn't written: ${e.message}`));
-    const now = isState ? state.get<unknown>(key, undefined) : settings.inspect(key)?.global;
-    if (!same(now, take.value)) { log(`import: ${key} wasn't written`); continue; }
+    // (given a value since; or Plasma's own default that is the app's too: nothing to write, the default stays the app's)
+    const plain = take.from === "plasma" && !r.plasma?.changed && !r.hasVscode &&
+      (isState || (spec !== undefined && same(take.value, defaultFor(spec, "app"))));
+    if (set || plain) { handled.push(key); continue; }
+    if (!wrote(key, isState, take.value, isState ? state.update(key, take.value) : settings.update(key, take.value))) {
+      log(`import: ${key} wasn't written; it is tried again at the next start`);
+      continue;
+    }
+    handled.push(key);
     result[take.from]++;
     result.keys.push(key);
   }
 
   if (handled.length) {
     const update = state.update(IMPORTED_KEY, [...new Set([...done, ...handled])]);
-    update.catch((e: Error) => log(`import: ${IMPORTED_KEY} wasn't written: ${e.message}`));
+    update.catch(() => log(`import: ${IMPORTED_KEY} wasn't written`));
+  }
+  if (result.keys.length) {
+    const kept = importCounts(state);
+    state.update(IMPORT_COUNTS_KEY, { plasma: (kept?.plasma ?? 0) + result.plasma, vscode: (kept?.vscode ?? 0) + result.vscode })
+      .catch(() => log(`import: ${IMPORT_COUNTS_KEY} wasn't written`));
   }
   if (result.keys.length) log(`import: ${result.plasma} from the Plasma widget, ${result.vscode} from VS Code`);
   return result;
