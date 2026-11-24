@@ -16,6 +16,7 @@ These would change what gets built.
 - **The other way:** one plan of about 21 tasks.
 
 **Q2. The old widget and the app both notify while both run. Is that all right until release 4?**
+- **Answered (owner, 2026-11-25):** yes, both notify; you switch one of them off yourself. The default stands.
 - **Default:** yes. Each notifies, as Plasma and VS Code each do today when both run. The app's settings page has the same switches (`notifyWaiting`, `notifyDone`), so you can turn one of them off.
 - **Why:** the two use different elections:
   - Plasma's copies elect one notifier through `instances.json`;
@@ -68,13 +69,15 @@ These would change what gets built.
 - **The other way:** keep headless Ozone locally; CI keeps Xvfb.
 
 **Q10. Which VS Code colours should the app copy? (Task 11)**
+- **Answered (owner, 2026-11-25):** follow my VS Code theme. The app takes the colours of the theme your VS Code uses when it's one of VS Code's own, and follows a change of it without a restart; another theme, or no VS Code, gives Dark Modern or Light Modern as now. New work: the chat-area plan's Task 23.
 - **Default:** VS Code's own default themes, Dark Modern and Light Modern, following the desktop's dark or light setting. Their values are read from VS Code 1.147's theme files.
 - **Why:** your VS Code uses Dark+ (`workbench.colorTheme`), so the app's dark colours differ a little from what you see in VS Code: the background, the side bar and some borders.
 - **The other way:** the app copies Dark+ (and Light+) instead, or follows whichever built-in VS Code theme your VS Code uses.
 
 ### The chat area, colours and the chat menu (`2026-11-24-talpy-den-app-release-3-chat-area.md`)
 
-**Q11. A chat's colour: a palette inside its ⋯ menu, or VS Code's "Change Color..." picker? (Task 17)**
+**Q11. A chat's colour: a palette inside its ⋯ menu, or VS Code's "Change Color..." picker? (Task 17b)**
+- **Answered (owner, 2026-11-25):** the palette inside the ⋯ menu. The default stands.
 - **Default:** the palette in the menu, as the spec draws it. The colours are VS Code's own for this: the eight its Sessions view offers for a group (Black, Red, Green, Yellow, Blue, Magenta, Cyan, White: the terminal's colours, theme-aware), with VS Code's "Reset to default" for none.
 - **Why:**
   - VS Code 1.147 has the same feature: a session group's context menu has "Change Color...", which opens a picker ("Select a color for the group") with those eight and "Reset to default".
@@ -85,14 +88,15 @@ These would change what gets built.
   - a "Change Color..." item opening VS Code's picker (two clicks, VS Code's way exactly; in VS Code it would be VS Code's own picker); or
   - the palette without Black (seven colours that all read well in both themes).
 
-**Q12. The three views (the dashboard, both, the chat area): one key going through them in turn, or VS Code's two toggles? (Task 19)**
+**Q12. The three views (the dashboard, both, the chat area): one key going through them in turn, or VS Code's two toggles? (Task 19b)**
+- **Answered (owner, 2026-11-25):** one key cycles all three. The default stands.
 - **Default:** one button and one key, Ctrl+B (VS Code's Toggle Primary Side Bar key), each going dashboard → both → chat area → dashboard.
 - **Why:** the spec asks for "a button and a shortcut" that switch between the three.
   - VS Code has two toggles instead: Ctrl+B hides the side bar (here: both → chat area), and Toggle Editor Area Visibility has no key (here: both → dashboard).
   - One key is listed as a difference from VS Code.
 - **The other way:** VS Code's pair: Ctrl+B shows or hides the dashboard, and a second key (none by default, as VS Code's) shows or hides the chat area. Never both hidden.
 
-**Q13. Should each view keep its own window size? (Task 19)**
+**Q13. Should each view keep its own window size? (Task 19b)**
 - **Default:** yes.
   - The dashboard alone stays the narrow window it is today (440 px wide the first time).
   - Showing the chat area beside it widens the window, the first time by a chat window's width (760 px), to 1200 × 860.
@@ -100,7 +104,7 @@ These would change what gets built.
 - **Why:** with one size for all, the chat area would open 440 px wide beside a dashboard in a narrow window: not even one tile (280 px) fits.
 - **The other way:** the window keeps its size, as VS Code's does when its side bar toggles; you widen it yourself.
 
-**Q14. The tray's menu lists no chats today. Should it list some, each with its colour? (Task 18)**
+**Q14. The tray's menu lists no chats today. Should it list some, each with its colour? (Task 18b)**
 - **Default:** yes.
   - After "Go to the Chat That Needs You", the chats that need you, then those at work, ten at most, each "name — waiting" or "name — working".
   - A click opens the chat, as a click on its row.
@@ -124,7 +128,7 @@ These would change what gets built.
 - **Default:** yes.
   - The widget's list stays as it is.
   - A chat you turned Notify me off for still notifies from the widget while both run.
-  - The app's and VS Code's notifications follow it at once.
+  - The app's notifications follow it at once, and VS Code's when its extension is of this build (Q6): a VS Code of another build runs its own core and still notifies.
 - **Why:**
   - The spec has Plasma show colours in release 4, when its list becomes the thin one.
   - The marks are in the status from now on (beside the star), so release 4 reads them as they are.

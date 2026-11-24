@@ -68,6 +68,12 @@ Kept current after every task (the owner's rule: "always save and update the pla
   If any of this is elsewhere, Task 1 moves it from where it is.
 - **Owner's open questions:** see `2026-11-21-talpy-den-app-release-3-questions.md` next to this plan. Execution goes ahead on the defaults written there.
 - Pre-flight (applied): 44 findings (16 blocking), all accepted (Ruling R3-P1, F14 as R3-P2/Q8); see `.superpowers/sdd/2026-11-21-talpy-den-app-release-3-app/preflight.md`.
+- **After Task 14 come Tasks 16–23** (`2026-11-24-talpy-den-app-release-3-chat-area.md`: the chat area, colours and the chat menu), **then Task 15**:
+  - read that plan's section "For 3a's Task 15";
+  - Step 3 adds its Task 22 scenarios (`fake_chats.py --extra 10`, `TALPY_DEN_BUDGETS=1`);
+  - Step 4's `docs/development.md` names `TALPY_DEN_BUDGETS`, and `vscode/CHANGELOG.md` gets the chat menu, the colours, the colour filter, Rename and Notify me (VS Code's view has them);
+  - Step 7 adds that plan's owner's checks;
+  - the side-by-side check holds the app to that plan's Differences too.
 
 | Task | Status | Commits | Review | Notes |
 |---|---|---|---|---|
@@ -1427,11 +1433,16 @@ app/
 
 **Model:** judgment for Steps 1–3; Step 4 is mechanical.
 
+**Runs after Tasks 16–23** (`2026-11-24-talpy-den-app-release-3-chat-area.md`). Read that plan's section "For 3a's Task 15" first: it lists the scenarios, the variable and the owner's checks this task adds.
+
 **Files:**
 - Modify:
   - `app/test/smoke.test.ts`: the whole scenario, as `end to end`;
-  - `docs/development.md`: the app (build, run, test, the rpm, `TALPY_DEN_APP_OFFSCREEN`, `TALPY_DEN_CORE=off`, and that the rpm's core is started with `ELECTRON_RUN_AS_NODE=1 /opt/talpy-den/talpy-den …`, where the core's own hint says `node talpy-den-core.js`);
-  - `vscode/CHANGELOG.md` and `CHANGELOG.md`: the shared UI's dialogs, settings page and command menu, which change nothing in VS Code. The app isn't released before release 4, so no user-facing entry.
+  - `docs/development.md`: the app (build, run, test, the rpm, `TALPY_DEN_APP_OFFSCREEN`, `TALPY_DEN_CORE=off`, `TALPY_DEN_BUDGETS=1` for the chat area's numbers, and that the rpm's core is started with `ELECTRON_RUN_AS_NODE=1 /opt/talpy-den/talpy-den …`, where the core's own hint says `node talpy-den-core.js`);
+  - `vscode/CHANGELOG.md` and `CHANGELOG.md`:
+    - the shared UI's dialogs, settings page and command menu, which VS Code's own pages never draw;
+    - and what VS Code's view does get (the chat-area plan's Tasks 16–18): the ⋯ chat menu with the row's one button, a chat's colour and the colour filter, Rename, Move to another account, and Notify me.
+    - The app isn't released before release 4, so no user-facing entry for it.
   - this plan's notes (the numbers).
 
 - [ ] **Step 1: Write the end-to-end test.** `end to end` in `smoke.test.ts`:
@@ -1455,9 +1466,10 @@ app/
   - an idle chat window; a chat window while a tool runs (repaints a second, at most 32);
   - opening a chat with ten chat windows open (at most ~150 ms);
   - the dashboard and one chat window's memory (under ~400 MB);
-  - the core with the app connected (under 1% and ~150 MB), and with a VS Code window connected too (the 1 s shared status answer is keyed on request and environment, so the two check twice, as Q3 says).
+  - the core with the app connected (under 1% and ~150 MB), and with a VS Code window connected too (the 1 s shared status answer is keyed on request and environment, so the two check twice, as Q3 says);
+  - the chat area: the chat-area plan's Task 22 scenarios, with a `HOME` made by `fake_chats.py --extra 10` (ten tiles idle, alone and beside the dashboard; a chat opened into a tile and into a window with ten tiles open; a frame, a sash and a long chat dragged and scrolled; typing in a tile). `app/test/budgets.test.ts` runs them offscreen under `TALPY_DEN_BUDGETS=1`; here they are measured on the laptop's display, with KWin's repaints, against that task's targets.
   
-  Write every number in this plan's notes.
+  Write every number in this plan's notes, and the chat area's in the chat-area plan's notes too.
 - [ ] **Step 4: Docs and changelogs** as listed.
 - [ ] **Step 5: Run** the four checks, `npm run package` in `vscode/`, and `npm run rpm` in `app/`. Expected: green, the vsix and the rpm built.
 - [ ] **Step 6: Commit:** "App release 3a: Talpy Den as an app, end to end" (the final test counts in the body).
@@ -1470,13 +1482,18 @@ app/
   - The old widget keeps working next to it (both notify: Q2).
   - `talpy-den` again brings the window up; the tray's Quit ends it.
   - Log out and in: the app is in the tray.
-  - Anything different from the widget or VS Code is a bug of this release, unless it is listed as 3b.
+  - The chat area, colours and the menu (the chat-area plan's "For 3a's Task 15" has the list):
+    - drag three chats into the area, split, move, maximize, show one as a card;
+    - colour two chats and filter by colour;
+    - turn Notify me off on one: the app and VS Code (of this build) say nothing of it, while the old widget still does (Q16);
+    - rename one.
+  - Anything different from the widget or VS Code is a bug of this release, unless it is listed as 3b or in either plan's Differences.
 
 ---
 
 ## Differences from VS Code (listed as made)
 
-Each difference between the app and VS Code's extension, as its task made it: the task, the difference, and the reason the platform forces it (Global Constraints). Task 15's side-by-side check holds the app to this list. Details are in each task's report.
+Each difference between the app and VS Code's extension, as its task made it: the task, the difference, and the reason the platform forces it (Global Constraints). Task 15's side-by-side check holds the app to this list and to `2026-11-24-talpy-den-app-release-3-chat-area.md`'s Differences. Details are in each task's report.
 
 - Task 3: the modal message is VS Code's "custom" dialog look, drawn by the page (VS Code on Linux may use the system's): the page draws the dialogs; the app has no VS Code.
 - Task 3: icons are the pages' line icons (`icons.tsx`), not the codicon font; six codicons with no shape are left out, and the error icon is a circle with "!": the pages load nothing from outside.
@@ -1515,8 +1532,8 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 6: an SSH host's plan or memory opens through `jump.py --remote-edit`: the app has no window connected to the host.
 - Task 6: the scheduling prompt says "…as soon as Talpy Den runs again": in the app, Talpy Den starts it.
 - Task 6: the page's words that name VS Code's own UI name the app's (its settings page, the system's apps, Plasma's keys); those that name a program the app hands to stay: the app has no Settings editor, no Explorer and no Keyboard Shortcuts editor.
-- Task 7: the dashboard is a window of its own ("Talpy Den", 440×780 the first time, its place kept), not a side bar view: the platform has no VS Code side bar.
-- Task 7: the theme follows the system's light or dark, as Dark Modern or Light Modern (never High Contrast): there's no VS Code theme to read; theme.css holds the palettes, VS Code's default webview stylesheet and the background VS Code paints behind a page.
+- Task 7: the dashboard is a window of its own ("Talpy Den", 440×780 the first time, its place kept), not a side bar view: the platform has no VS Code side bar. (Changed by the chat-area plan's Task 19b: the window has three views, each keeping its own size; see its Differences.)
+- Task 7: the theme follows the system's light or dark, as Dark Modern or Light Modern (never High Contrast): there's no VS Code theme to read; theme.css holds the palettes, VS Code's default webview stylesheet and the background VS Code paints behind a page. (Superseded by the chat-area plan's Task 23: the app follows the theme your VS Code uses, owner's answer to Q10; see its Differences.)
 - Task 7: no menu bar and none of Electron's keys (reload, devtools, zoom): the security rules.
 - Task 7: the page's state is kept in `app-state.json`, so it outlives the app's run: there's no VS Code webview state store.
 - Task 7: the content security policy is the app's (`talpy:` only, `connect-src 'none'`, no nonce), not VS Code's: the security rules; nothing on the page shows it.
@@ -1526,7 +1543,7 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 7: no Open in Editor Tab (`editorTab` is always false): the dashboard is its own window.
 - Task 8: each chat opens in a window of its own ("<chat> — Talpy Chat", at the last chat window's size, 760×860 the first time, placed by the window manager), never an editor tab or the side bar's view, and never in another chat's place: the app has no editor area and no side bar.
 - Task 8: the keys VS Code's `talpyDen.chat.*` commands bind are the chat page's own, on their default keys, and can't be changed: the app has no keybinding service and no Keyboard Shortcuts editor.
-- Task 8: Ctrl+W closes the chat's window, and Ctrl+Tab brings up another chat window, the one in front before this one first (again within 1.5 s: on through the same list), Ctrl+Shift+Tab the other way (Plasma's keys and order; VS Code's Ctrl+W closes the editor tab and Ctrl+Tab goes through its editors); neither does anything, nor the window manager's close, while a modal message is open on the page, as in VS Code: the app's chats are windows, not tabs.
+- Task 8: Ctrl+W closes the chat's window, and Ctrl+Tab brings up another chat window, the one in front before this one first (again within 1.5 s: on through the same list), Ctrl+Shift+Tab the other way (Plasma's keys and order; VS Code's Ctrl+W closes the editor tab and Ctrl+Tab goes through its editors); neither does anything, nor the window manager's close, while a modal message is open on the page, as in VS Code: the app's chats are windows, not tabs. (Changed by the chat-area plan's Task 19c: in the dashboard's window, Ctrl+W closes the tile with the keyboard and Ctrl+Tab goes through the tiles; see its Differences.)
 - Task 8: the app's Quit closes a chat window with a modal message open on it (VS Code's modal holds its whole window): Quit is never held (the coordinator's ruling), so the app always ends from its tray or command.
 - Task 8: Ctrl+= (or Ctrl++), Ctrl+- and Ctrl+0 change the chat's text size (Plasma's keys); in VS Code they zoom the whole window: the app has no window zoom (none of Electron's keys: the security rules).
 - Task 8: the ? list in a chat window shows the app's keys: Plasma's (so Ctrl+= / Ctrl+- / Ctrl+0 for the text size where VS Code says Ctrl+wheel, and Ctrl+Tab and Ctrl+W, which VS Code's list leaves out) and the app's own Ctrl+Shift+P and Ctrl+, (they act from Task 12): those are the keys the app has.
@@ -1535,7 +1552,7 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 9: VS Code's status bar item is a tray icon: Talpy held still in the state's pose (the item's own glyph), in the panel's text colour for the system's light or dark theme, with no count, account or usage beside it and no warning or error colour: a panel's icon shows no text and no background of its own.
 - Task 9: the item's hover is the icon's tooltip, in the hover's order and words as plain text, a line for each of its paragraphs: "Talpy Den" ("Talpy Den (demo data)"), the item's lines (the chats' summary; each account's usage, by name; a host not reachable), then the account Claude runs on (with two accounts or more); no bold title, no rule before the account, and no link to change the default account: a tooltip has no formatting and no link.
 - Task 9: a click on the icon brings the dashboard up (VS Code's item opens the view), or hides it when it's shown and has the focus: the dashboard is a window that can be in the way, as Plasma's popup closes on a second click.
-- Task 9: the icon has a menu (Linux's tray shows it on a right click): Open Talpy Den; Go to the Chat That Needs You, only while one does; New Chat… and Find a Chat…; Open Settings and Quit Talpy Den, each by VS Code's command's words where there's one and doing what it does (Open Settings: the app's, the dashboard with its settings; Task 11's page): VS Code's item has no menu, and an app in the tray needs a way to its commands and out.
+- Task 9: the icon has a menu (Linux's tray shows it on a right click): Open Talpy Den; Go to the Chat That Needs You, only while one does; New Chat… and Find a Chat…; Open Settings and Quit Talpy Den, each by VS Code's command's words where there's one and doing what it does (Open Settings: the app's, the dashboard with its settings; Task 11's page): VS Code's item has no menu, and an app in the tray needs a way to its commands and out. (Changed by the chat-area plan's Task 18b: the menu lists the chats that need you and those at work; see its Differences.)
 - Task 9: while the desktop has a tray (a StatusNotifierItem host: Plasma's panel, GNOME's AppIndicator extension; the session bus asked as the dashboard is closed), closing the dashboard hides it, and closing every window quits nothing: the dashboard comes back from the icon (a click, or Open Talpy Den) or by starting the app again, and the app ends from the icon's Quit Talpy Den (the command menu's from Task 12), the session first. With no tray (GNOME without the extension, a desktop with only an XEmbed tray, or a bus that can't be asked), closing the dashboard closes it, as closing any window closes only that one (the chat windows stay; starting the app again brings the dashboard back), and the app quits when its last window closes, the session first, as before the tray (this replaces Task 7's and Task 8's lines on closing): the app lives in the tray, as Plasma's widget lives in the panel, and without one a hidden dashboard couldn't be brought back and nothing would quit the app.
 - Task 9: the icon is made once the desktop has a tray, also one that comes after the app started (the app started before the panel), and stays as the panel restarts (Chromium registers it with the new watcher by itself; both checked on a private bus); a desktop with only an XEmbed tray gets no icon: Electron's fallback there, GTK's XEmbed icon, shows on no Wayland desktop and no GNOME since 3.26, and the app there quits with its last window.
 - Task 10: the app's first start has no VS Code twin: it takes install.sh's steps in install.sh's order and with its words (the core, the status line, the permission hook, live mode; the status line's step is VS Code's Set Up Plan Usage Bars, word for word), and adds a first message ("Set up Talpy Den", Set Up… / Not Now, listing what follows and the settings the import brought over) and a last one ("Talpy Den is set up.", what each step did and how to undo it, or do it later): install.sh says these on its terminal, and the app has none. It runs once the dashboard has first shown (started hidden, once you first open it), once (the state's `app.setUp`; Not Now asks again at the next start).
@@ -1560,7 +1577,7 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 12: the key beside a command is the app's: Talpy Chat's in a chat window (its page takes them), Ctrl+, beside Open Settings (the app's key for it; VS Code's Ctrl+, opens VS Code's Settings editor, from a chat window too here: the dashboard with its settings, brought up), and none beside Go to the Chat That Needs You, Talpy Chat with the Chat That Needs You, Allow the Oldest Prompt and Deny the Oldest Prompt (VS Code's keys for them work in any of its windows): the app has no global keys yet (Plasma's, 3b).
 - Task 12: the command history (recently used first, Remove from Recently Used, 50 at most) is the app's, in its state file, shared by its windows (VS Code's is its profile's storage): the app has no VS Code storage.
 - Task 12: Ctrl+Shift+P does nothing while a modal box is open, or while the keyboard is in a pick or input box of the host's (VS Code's replaces a quick input with its palette): a box of the host's keeps its keys (DialogLayer, Task 3).
-- Task 12: the toolbar (VS Code's view title buttons: Find a Chat…, Show Claude on SSH Hosts and Containers…, Refresh, Open Settings, by their icons, each its command's title as its tooltip and name, with the app's key for it after it as VS Code writes one, "Open Settings (Ctrl+,)", then More Actions...) is in the dashboard's header, always shown (VS Code's view title bar shows them on the view's hover or focus): the app's window has no view title bar.
+- Task 12: the toolbar (VS Code's view title buttons: Find a Chat…, Show Claude on SSH Hosts and Containers…, Refresh, Open Settings, by their icons, each its command's title as its tooltip and name, with the app's key for it after it as VS Code writes one, "Open Settings (Ctrl+,)", then More Actions...) is in the dashboard's header, always shown (VS Code's view title bar shows them on the view's hover or focus): the app's window has no view title bar. (Changed by the chat-area plan's Task 19b: Switch Dashboard and Chat Area comes first; see its Differences.)
 - Task 12: the … menu (VS Code's view menu: its groups, a line between them, each command by its when) ends with Command Palette... (Ctrl+Shift+P), the words of VS Code's gear menu: the app has no gear menu, and a mouse needs a way to its command menu. It is drawn by the page in VS Code's menu colours, under the … and inside the window.
 - Task 12: Show Log shows the app's log in the dashboard's place, under "Output" and its channel's name, Talpy Den, with a Back link (VS Code: its Output view in its panel, with a channel picker, a filter, Clear Output and a scroll lock); the date, time and level of each line are in the colours VS Code's log grammar gives them, the rest plain (VS Code also colours numbers, strings, ids and links); the last 2000 lines the app keeps in memory, then each new one: the app has no panel and no Output view, and its log stays in memory (the privacy rules).
 

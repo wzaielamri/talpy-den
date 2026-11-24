@@ -6,11 +6,14 @@
 - **the chat area** (3b item 6): the app's main window shows the dashboard, the chat area, or both; chats dragged in from the dashboard become tiles in a tree of splits, each the whole Talpy Chat or a card;
 - **colours and the chat menu** (3b item 7): a colour and a Notify me switch per chat, kept with its star; one ⋯ menu per chat (and a right-click on its row) with everything you can do to it; the colours on every surface and a filter by colour.
 
-**Where it runs:** on `worktree-app-r3`, after release 3a's Task 14 (the rpm) and before 3a's Task 15. Its tasks are numbered 16–22. **3a's Task 15 runs after Task 22, as written:** it covers end to end, the VS Code side-by-side, the budgets, docs and the owner's check, and it measures everything once, the chat area included (its Step 3 runs this plan's Task 22 scenarios on the owner's laptop; its Step 7 checks the area and the menu). This plan doesn't change Task 15. 3b's other items (1–5, 8) stay in 3a's outline.
+**Where it runs:** on `worktree-app-r3`, after release 3a's Task 14 (the rpm) and before 3a's Task 15.
+- Its tasks are 16, 17a, 17b, 18a, 18b, 19a, 19b, 19c, 20, 21 and 22 (the letters kept from the pre-flight's split), then 23: the app's colours follow your VS Code theme (the owner's answer to Q10, 2026-11-25).
+- **3a's Task 15 runs after Task 23.** It covers end to end, the VS Code side-by-side, the budgets, docs and the owner's check, and it measures everything once, the chat area included. 3a's plan points here (its Progress and its Task 15): its Step 3 runs this plan's Task 22 scenarios on the owner's laptop, and its Step 7 checks the area, colours and menu ("For 3a's Task 15" below).
+- 3b's other items (1–5, 8) stay in 3a's outline.
 
 **Architecture:** the same four layers as 3a, each task leaving a working Talpy Den.
 - **Core decides** (`core/src`, never `electron` or `vscode`):
-  - a chat's colour and Notify me in the backend's shared per-chat state, beside its star (`marks.json`, read into the status);
+  - a chat's colour and Notify me in the backend's shared per-chat state, as its star and keep going are (`marks.json`, read into the status);
   - what the menu offers for a chat in each state (`shared/chatMenu.ts`) and what each act does (`chatActs.ts`);
   - the area's layout as a pure tree with its operations (`shared/area.ts`), kept in the app's window state (`app/areaState.ts`);
   - a chat's pane in a tile beside its pane in a window (`ChatPanes`).
@@ -31,31 +34,50 @@ The 3a plan, `2026-11-21-talpy-den-app-release-3-app.md`, binds too: its Global 
 Kept current after every task (the owner's rule: "always save and update the plan so new chats can follow up"). A new chat resumes from here: read this section, then the next open task.
 
 - **Execution:** subagent-driven, as 3a. Questions are collected, not asked: Q11–Q16 in `2026-11-21-talpy-den-app-release-3-questions.md`, each with the default this plan follows.
-- **Branch:** `worktree-app-r3`, after 3a Task 14's commits. 3a's Task 15 follows this plan's Task 22.
+- **Branch:** `worktree-app-r3`, after 3a Task 14's commit (`4e20f116`). 3a's Task 15 follows this plan's Task 23.
 - **Execution ledger:** `.superpowers/sdd/2026-11-24-talpy-den-app-release-3-chat-area/progress.md` (git-ignored scratch).
-- **Before Task 16:** 3a's Tasks 1–14 are done (3a's Progress table: core 581, VS Code 435, Python 1796, app 91 OK at Task 13, plus Task 14's `rpm.test.ts`). Another agent may still be finishing Task 14 in this worktree: start only once its commit is in `git log`.
-- **Pre-flight:** not run yet.
+- **Before Task 16:** 3a's Tasks 1–14 are done (3a's Progress table: core 581, VS Code 435, Python 1796, app 91 OK at Task 13, plus Task 14's `rpm.test.ts`).
 
 | Task | Status | Commits | Review | Notes |
 |---|---|---|---|---|
 | 16 A chat's colour and Notify me, kept with its star | not started | | | |
-| 17 The chat menu | not started | | | |
-| 18 The colours everywhere, the filter, the tray's chats | not started | | | |
-| 19 Talpy Chat as a component, and tiles in the dashboard's window | not started | | | |
+| 17a VS Code's context menu, drawn | not started | | | |
+| 17b The chat menu | not started | | | |
+| 18a The colours on the pages, and the filter | not started | | | |
+| 18b The tray's chats and their dots | not started | | | |
+| 19a Talpy Chat as a component | not started | | | |
+| 19b The dashboard's three views | not started | | | |
+| 19c Tiles | not started | | | |
 | 20 The tree of splits: drag, drop, move, resize, maximize, restore | not started | | | |
 | 21 The tile's frame, and the card | not started | | | |
 | 22 Tiles nobody sees draw nothing, and the area's numbers | not started | | | |
+| 23 The app's colours follow your VS Code theme | not started | | | |
 
 **Mechanical or judgment:**
-- Mechanical: Task 16 (but its notifications step), Task 18's tray icons.
-- Judgment: Tasks 17–22. Task 19 (the component: a 3,300-line page made re-entrant, and keys that must reach only the tile with the keyboard) and Task 20 (the tree and its gestures) carry the most risk; give them the strongest model.
+- Mechanical: Task 16 (but its notifications step), 17a, 18b.
+- Judgment: 17b, 18a, 19a, 19b, 19c, 20, 21, 22, 23 (its palettes are generated).
+- 19a (a 3,300-line page made re-entrant), 19c (keys that must reach only the tile with the keyboard; the core's second pane per chat) and 20 (the tree and its gestures) carry the most risk; give them the strongest model.
 
-**For 3a's Task 15 (not a rewrite: what it finds from this plan):**
-- `app/test/area.test.ts` and `app/test/budgets.test.ts` join the app's suite; `TALPY_DEN_BUDGETS=1` runs the numbers.
-- Its Step 3 adds this plan's scenarios to the laptop's measurements (Task 22 lists them), with KWin's repaints and per-thread CPU as 3a measures the rest.
-- Its Step 7's owner's check adds: drag three chats in, split, move, maximize, card; colour two chats and filter; Notify me off on one; Rename one.
+**For 3a's Task 15** (3a's Progress and its Task 15 point here):
+- **The suite:**
+  - `app/test/area.test.ts` and `app/test/budgets.test.ts` join the app's suite;
+  - both drive real Electron, so `app/esbuild.mjs`'s `ELECTRON_TESTS` lists them (Task 19b);
+  - `TALPY_DEN_BUDGETS=1` runs the numbers.
+- **Step 3** adds Task 22's scenarios, with a `HOME` made by `fake_chats.py --extra 10`, measured on the laptop's display with KWin's repaints and per-thread CPU, against Task 22's targets.
+- **Step 4:**
+  - `docs/development.md` names `TALPY_DEN_BUDGETS`;
+  - `vscode/CHANGELOG.md` gets what VS Code's view has from Tasks 16–18 (Tasks 17b and 18a write the entries; Task 15 checks them): the chat menu, the row's one button, the colours, the filter, Rename, Move to another account, Notify me.
+- **Step 7, the owner's check, adds:**
+  - drag three chats into the area, split, move, maximize, show one as a card;
+  - colour two chats and filter by colour;
+  - turn Notify me off on one: the app and VS Code (of this build) say nothing of it; the old widget still does (Q16);
+  - rename one;
+  - the app's colours are your VS Code theme's (the settings page names it); change the theme in VS Code, and the open windows follow without a restart (Task 23).
+- **The side-by-side check** holds the app to this plan's Differences as well as 3a's. It compares the app with VS Code in the same theme: since Task 23 that is your VS Code's own (Dark+ today), not only Dark Modern.
 
 Decisions taken during execution: none yet.
+
+Pre-flight applied: 33 findings (8 blocking), all accepted; see the workspace's preflight.md.
 
 ## Global Constraints
 
@@ -65,10 +87,10 @@ Decisions taken during execution: none yet.
   - **The chat area behaves as VS Code's editor grid:** split, sash, drag to an edge or onto a group, maximize, move. **The ⋯ and right-click menus are VS Code's context menu:** its look and its keys.
   - **Read, never remembered.** Words, colours, sizes and behaviour come from the installed VS Code: `/usr/share/code/resources/app/out` (`nls.messages.json` with `nls.keys.json`, aligned by index; `vs/workbench/workbench.desktop.main.js` and `.css`) and `/usr/share/code/resources/app/extensions/theme-defaults/themes/*.json`. Each task names what to read; the value read goes into the code with a comment naming where it came from, as 3a's `theme.css` does.
   - **Where the design asks for what VS Code hasn't,** the spec's words decide, and the task adds its line to this plan's "Differences from VS Code" section (the lines foreseen are there already; a task confirms or rewords its own).
-- **A chat is its session id, never its name** (spec, Rename): finding, opening, resuming, queueing for, colouring, starring and tiling a chat go by `chatId || sessionId` (and its host). Two chats may share a name. A test pins it (Task 17).
+- **A chat is its session id, never its name** (spec, Rename): finding, opening, resuming, queueing for, colouring, starring and tiling a chat go by `chatId || sessionId` (and its host). Two chats may share a name. Tests pin it (Tasks 17b and 19c).
 - **Where per-chat state is kept:**
-  - colour and Notify me: the backend's `~/.cache/talpy-den/marks.json`, beside `stars.json`, reaching every client through the status, as the star does;
-  - the layout, the view (dashboard, both, area) and each tile's full or card: the app's `app-state.json` (`ui.area`), never the core's shared state.
+  - colour and Notify me: the backend's `marks.json` in its state folder, beside `keep.json`, reaching every client through the status, as the star does (Task 16 says why it's not the cache);
+  - the layout, the view (dashboard, both, area) and each tile's full or card: the app's `app-state.json` (`ui.area`, `ui.viewSizes`), never the core's shared state.
 - **Clients:**
   - VS Code gets the menu, the colours and the filter with the same page code;
   - the area, its drag sources and its keys exist only where `shell === "app"`;
@@ -76,13 +98,15 @@ Decisions taken during execution: none yet.
 - **Bundles:**
   - `env.ts` is never in Talpy Chat's bundle (3a Task 3's metafile test);
   - `chat/ChatView.tsx` calls `acquireVsCodeApi` nowhere: the chat page's entry calls it once, and the dashboard's tiles get their channel from `area/tiles.ts`.
-  - One dashboard bundle (`webview.js`) for both clients; its size before and after goes in Task 19's report.
+  - One dashboard bundle (`webview.js`) for both clients. Task 19c reports its size and the dashboard's first paint, before and after.
+  - **The app's tests that drive real Electron** are listed once in `app/esbuild.mjs` (`ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts"]`): they keep `electron` and `playwright-core` external; every other test gets the Electron stub (Task 19b).
 - **Performance** (spec, "Fast and smooth"):
   - one beat per page (`pets/beat.ts`), shared by the dashboard and every tile; a tile never calls `beatShown`;
   - a tile or card nobody sees draws nothing and asks for no beat; cards don't animate;
   - nothing moves a tile's text with `transform` or `will-change` (text stays sharp): sashes and drops change the layout, and only the drag label is translated, by whole pixels;
   - every scroll container a tile has keeps an opaque background (as `.pane-list` has, styles.css 3932).
-- **Python:** `package/contents/code/talpy_den.py` and `jump.py` change only in Task 16, Python 3.7 compatible. `tools/bench/fake_chats.py` gains `--extra N` in Task 22.
+- **Python:** `package/contents/code/talpy_den.py` and `jump.py` change only in Task 16, Python 3.7 compatible. `tools/bench/fake_chats.py` gains `--live` (Task 19c) and `--extra N` (Task 22).
+- **Docs:** each task updates the user docs its change touches, as its Files list them (`docs/features.md`, `docs/how-it-works.md`, `docs/usage.md`, `vscode/CHANGELOG.md`'s "Unreleased", `docs/claude-code-updates.md`).
 - **Test isolation, every run** (installs excepted, which run first and outside it):
   ```bash
   # installs, once a task (they fetch packages; no test runs here)
@@ -97,7 +121,7 @@ Decisions taken during execution: none yet.
   ```
   - `systemd-run --user` is the only use of the owner's user manager: it caps memory. Nothing inside the run reaches the manager: the tests' stub `systemctl` comes first on `PATH`, as 3a's do.
   - Electron gets a display only from the tests' own Xvfb (`world.ts`: `-displayfd`, no TCP), or runs on headless Ozone where there's no Xvfb (3a's Q9).
-  - Never the owner's real `~/.claude*`, `~/.cache/talpy-den`, `~/.config/talpy-den`, session bus or display.
+  - Never the owner's real `~/.claude*`, `~/.cache/talpy-den`, `~/.local/state/talpy-den`, `~/.config/talpy-den`, session bus or display.
 - **The four checks** (each task ends green on all four), each under `iso`:
   ```bash
   iso bash -c 'cd core && npm run check && npm test'
@@ -114,14 +138,14 @@ Most likely to bite first. Each line names its pinning test and the task that ow
 1. **A key in a page with many chats.**
    - The case: two tiles, the keyboard in the second. Alt+Y, Ctrl+F, Escape, Ctrl+D, Ctrl+W, or Enter in the reply box.
    - Expected: the key acts on the tile with the keyboard and no other. Alt+Y allows only that tile's chat's prompt. A key in the dashboard's part reaches no tile.
-   - Pinned by Task 19: `two tiles: Ctrl+F opens the find bar in the tile with the keyboard only; Alt+Y answers only that tile's chat`, and `a key in the dashboard reaches no tile`.
+   - Pinned by Task 19c: `two tiles: Ctrl+F opens the find bar in the tile with the keyboard only; Alt+Y answers only that tile's chat`, and `a key in the dashboard reaches no tile`.
 2. **One chat in a tile and in its own window.**
    - Expected: the draft is shared and the scroll is each one's own. An answer given in one shows in both, sent once. Closing one leaves the other open.
-   - Pinned by Task 19: `a chat opens in a tile beside its window: two panes, one surface each, both told of an answer` (core) and `a tile and its window share the draft but not their scroll` (smoke).
+   - Pinned by Task 19c: `a chat opens in a tile beside its window: two panes, one surface each, both told of an answer` (core) and `a tile and its window share the draft but not their scroll` (Playwright).
 3. **A chat whose id changes, or two chats with one name.**
    - The cases: Claude moves a background chat to a new id; you give two chats the same name.
    - Expected: its colour, Notify me, star and tile follow its id. The two same-named chats keep their own.
-   - Pinned by Task 16: `test_marks_follow_a_moved_chat`; by Task 17: `two chats with one name keep their own colour, star, menu and tile`.
+   - Pinned by Task 16: `test_marks_follow_a_moved_chat`; by Task 17b: `two chats with one name keep their own colour, star and menu`; by Task 19c: `two chats with one name get two tiles`.
 4. **A tile's chat that ends, is hidden, deleted, or out of reach, and a restart.**
    - Expected:
      - it ends: the tile stays and shows it done;
@@ -130,9 +154,9 @@ Most likely to bite first. Each line names its pinning test and the task that ow
      - out of reach: the tile shows it as the window does;
      - after a restart, tiles of chats that are gone are dropped.
    - Pinned by Task 21: `a tile of a chat that ends stays and shows it done; one deleted says so with Close`; by Task 20: `the layout comes back after a restart, without the tiles of chats that are gone`.
-5. **The core lost and found again with tiles open** (3a's Review Focus 1, now with tiles).
+5. **The core lost and found again with tiles open** (3a's Review Focus 1, now with tiles), the area alone in view.
    - Expected: the tiles stay in the layout, come back with their chats once the session is back, and keep their places and drafts.
-   - Pinned by Task 20: `the core killed mid-session: the tiles come back in their places`.
+   - Pinned by Task 19c: `the core killed mid-session, the view "area": the tiles come back in their places`.
 
 ---
 
@@ -140,63 +164,79 @@ Most likely to bite first. Each line names its pinning test and the task that ow
 
 ```
 package/contents/code/
-  talpy_den.py                    marks.json: load_marks, change_mark, marked_chats; the status's "marks" (Task 16)
-  jump.py                         --mark CHAT_ID [--color C|none] [--notify on|off] [--host H] (Task 16)
+  talpy_den.py                    marks.json (a STATE_FILE): load_marks, change_mark, marked_chats; the status's "marks" (16)
+  jump.py                         --mark CHAT_ID [--color C|none] [--notify on|off] [--host H] (16)
 core/src/
-  shared/types.ts                 CHAT_COLORS, ChatColor, ChatMark, Status.marks; messages chatMark, chatAct, openPane.tile (16, 17, 19)
-  shared/model.ts                 chatMark, colorName, colorVar, colorShown; canShare…openHint moved in from the page (16–18)
-  shared/chatMenu.ts              ChatAct, ChatMenuFacts, chatMenuFacts, chatMenu (17)
-  shared/area.ts                  the area's tree, its operations, the tile messages (19–21)
-  shared/pane.ts                  PaneChat.menu; PaneMessage chatAct, draftChanged; PaneHostMessage draftChanged (17, 19)
-  shared/app.ts                   appArea, both ways (19)
-  chatActs.ts                     runChatAct: what each act of the menu does (17)
-  chatPanes.ts                    a pane per place (window, tile); rename (17, 19)
-  actions.ts                      mark, moveAccount (16, 17)
+  shared/types.ts                 CHAT_COLORS, ChatColor, ChatMark, Status.marks (16); chatAct (17b); openPane.tile (19c)
+  shared/model.ts                 chatMark, colorName, colorVar (16); canShare…openHint moved in from the page (17b); colorShown (18a)
+  shared/chatMenu.ts              ChatAct, ChatMenuFacts, chatMenuFacts, chatMenu (17b; the tile act 19c)
+  shared/area.ts                  the area's tree and views (19b), tiles and their messages (19c), drops (20), cards (21)
+  shared/pane.ts                  PaneChat.menu, PaneMessage chatAct (17b); draftChanged (19c)
+  shared/app.ts                   appArea, both ways (19b)
+  chatActs.ts                     runChatAct: what each act of the menu does (17b)
+  chatPanes.ts                    rename, offersOf (17b); a pane per place, window or tile (19c)
+  actions.ts                      mark (16), moveAccount (17b)
+  dashboardPages.ts               chatAct, queueContinueOf (17b); openPane.tile (19c)
   transitions.ts, away.ts, dashboard.ts   Notify me: quiet chats notify nothing (16)
-  windowView.ts, session.ts       the tray's chats; the openChat call (18)
-  app/areaState.ts                AreaKeeper: ui.area in app-state.json; viewSize (19)
-  app/commands.ts                 Switch Dashboard and Chat Area (19)
+  windowView.ts, ports.ts, session.ts     the tray's chats; the openChat call (18b); ChatPage.tile (19c)
+  app/areaState.ts                AreaKeeper: ui.area and ui.viewSizes in app-state.json; viewSize (19b)
+  app/followTheme.ts              which VS Code theme the app's colours follow, live (23)
+  app/appHost.ts, app/commands.ts the area kept and told; Switch Dashboard and Chat Area (19b)
 vscode/webview/
-  chat.tsx                        the chat page's entry: one ChatView on the page's channel (19)
-  chat/ChatView.tsx               Talpy Chat, git-moved from chat.tsx, one instance per channel (19)
-  chat/scope.ts                   ChatChannel, the view with the keyboard, the find marks of every view (19)
-  area/ChatArea.tsx, area/Frame.tsx, area/tiles.ts, area/drag.ts, area/areaStore.ts   the area (19–21)
-  components/ContextMenu.tsx      VS Code's context menu, drawn (17; AppToolbar moves onto it)
-  components/ChatMenu.tsx         the ⋯ button, the right-click, the menu's items (17)
-  components/SessionRow.tsx, RecentLine.tsx, Header.tsx, FocusView.tsx   the one state button, ⋯, colours, the filter (17, 18)
-  util/menuKeys.ts                VS Code's menu keys, pure (17)
-  theme.css, styles.css           terminal colours (18); .chat-view container units; the area (19–21)
+  chat.tsx                        the chat page's entry (19a)
+  chat/ChatView.tsx               Talpy Chat, git-moved from chat.tsx, one instance per channel (19a)
+  chat/scope.ts                   ChatChannel, the view with the keyboard, the find marks of every view (19a)
+  area/areaStore.ts               the layout as the page has it; the newest state, never held (19b)
+  area/ChatArea.tsx               the area: empty (19b), tiles (19c), drops and sashes (20)
+  area/tiles.ts, area/drag.ts, area/Frame.tsx   the tiles' channel (19c), drag sources (20), the frame (21)
+  components/ContextMenu.tsx      VS Code's context menu, drawn; AppToolbar onto it (17a)
+  components/ChatMenu.tsx         the ⋯ button, the right-click, the menu's items (17b)
+  components/SessionRow.tsx, RecentLine.tsx, Header.tsx, FocusView.tsx   the one state button and ⋯ (17b); colours, the filter (18a)
+  util/menuKeys.ts                VS Code's menu keys, pure (17a)
+  theme.css                       terminal colours (17b); the sash (19b); the drop overlay (20); every built-in theme's palette, generated (23)
+  styles.css                      the menu (17a); .chat-view and container units (19a); the views (19b); the area (19c–21)
 app/
-  src/main/tiles.ts               AppTiles: tiles' PaneSurfaces in the dashboard's page (19)
-  src/main/chats.ts, dashboard.ts the tiles routed, the draft shared; the view's window size (19)
-  src/main/tray.ts, build/trayIcons.mjs   the tray's chats, their dots (18)
-  test/area.test.ts, budgets.test.ts, tiles.test.ts   (19–22)
-tools/bench/fake_chats.py         --extra N (22)
+  esbuild.mjs                     ELECTRON_TESTS (19b); --themes (23)
+  build/themes.ts, build/vscodeTheme.ts   the palettes' generator, and VS Code's theme reader git-moved from test/support (23)
+  src/main/windows.ts, src/preload/preload.ts   the theme's key and VS Code's body classes, switched live (23)
+  src/main/tiles.ts               AppTiles: tiles' PaneSurfaces in the dashboard's page (19c)
+  src/main/dashboard.ts           setView (19b); tileRoute (19c)
+  src/main/chats.ts               tiles routed, the draft shared (19c)
+  src/main/tray.ts, build/trayIcons.mjs   the tray's chats, their dots (18b)
+  test/area.test.ts               Playwright: the area (19b–22); test/budgets.test.ts (22); test/tiles.test.ts (19c)
+  test/support/world.ts           live made-up chats (19c), extra chats (22)
+tools/bench/fake_chats.py         --live (19c), --extra N (22)
 ```
 
 ---
 
 ### Task 16: A chat's colour and Notify me, kept with its star
 
-**Model:** mechanical (Python and the message); judgment for Step 5 (notifications).
+**Model:** mechanical (Python and the action); judgment for Step 5 (notifications).
 
 **Files:**
 - Modify:
   - `package/contents/code/talpy_den.py`:
-    - `MARK_COLORS`, `load_marks`, `change_mark` and `marked_chats`, next to the stars (11346–11390);
+    - `"marks.json"` joins `STATE_FILES` (11254), so it lives in `state_dir(cache_root)` as `keep.json` does;
+    - `MARK_COLORS`, `KEEP`, `load_marks`, `change_mark` and `marked_chats`, next to the stars (11346–11390);
     - `"marks": []` in the empty status (12573), filled where `result["keep"]` is (13811);
-    - `follow_host_moves` (5501) moves marks as it moves stars.
+    - `follow_host_moves` (5496) reads `load_marks` itself and moves a host's marks as it moves its stars. `remote.py` is unchanged.
   - `package/contents/code/jump.py`: `--mark` in the usage (3222), its parsing (3324) and its action (3546).
   - `core/src/shared/types.ts`, `core/src/shared/model.ts`, `core/src/shared/demo.ts` (two demo chats coloured, one quiet).
-  - `core/src/actions.ts` (`mark`), `core/src/dashboardPages.ts` (`chatMark`).
-  - `core/src/transitions.ts` (`quiet`), `core/src/away.ts` (`Finished.quiet` skipped; `digestOf`'s `quiet`), `core/src/dashboard.ts` (636, 791: `quiet` beside `kept`).
+  - `core/src/actions.ts` (`mark`).
+  - `core/src/transitions.ts` (`quiet` in `track`, `limitResets` 250–279 and `overlaps` 284–309), `core/src/away.ts` (`Finished.quiet` skipped in `note`; `back` and `digestOf` take `quiet`).
+  - `core/src/dashboard.ts`:
+    - 636 and 791: `quiet` beside `kept`;
+    - 1069 (`cameBack`): `quiet` passed to `back`;
+    - `startQueued` (899–944): its info and warning messages skipped for a task whose chat is quiet; its errors still show.
+  - `docs/how-it-works.md`: `marks.json` beside `keep.json` (34).
 - Test:
   - `tests/test_talpy_den.py`, `tests/test_jump.py`;
-  - `core/test/model.test.ts`, `core/test/transitions.test.ts`, `core/test/dashboardPages.core.test.ts`, `core/test/dashboard.core.test.ts`;
+  - `core/test/model.test.ts`, `core/test/transitions.test.ts`, `core/test/actions.core.test.ts`, `core/test/dashboard.core.test.ts`;
   - `vscode/test/away.test.ts`.
 
 **Interfaces:**
-- Consumes: `td.cache_dir`, `td.valid_id`, `HOST_IDENT`, `moved_chat`, `write_json_atomic`, `private_dir` (as `change_stars`); `Actions.report`, `Backend.action`; `TransitionTracker.track`, `NotifyOptions`; `AwayTracker.note`.
+- Consumes: `td.state_dir`, `td.valid_id`, `HOST_IDENT`, `moved_chat`, `write_json_atomic`, `private_dir` (as `change_keep`); `Actions.report`, `Backend.action`, `Dashboard.refresh`; `TransitionTracker.track`, `NotifyOptions`; `AwayTracker`.
 - Produces:
   ```ts
   // core/src/shared/types.ts
@@ -208,77 +248,157 @@ tools/bench/fake_chats.py         --extra N (22)
   // under now; notify false: Notify me is off (missing: on)
   export interface ChatMark { chat: string; host?: string; color?: ChatColor; notify?: false }
   // Status gains: marks?: ChatMark[]; // this computer's status only (an SSH host's chats are kept here too, as keep)
-  // WebviewMessage gains:
-  | { type: "chatMark"; chat: ChatRef; color?: ChatColor | null; notify?: boolean } // null: no colour; only what's given changes
   // core/src/shared/model.ts
   export function chatMark(status: Pick<Status, "marks"> | null | undefined, chatId: string, host?: string): { color: ChatColor | null; notify: boolean };
   export function colorName(c: ChatColor): string;  // "Red": VS Code's word (nls key red, vs/workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker)
   export function colorVar(c: ChatColor): string;   // "var(--vscode-terminal-ansiRed)"
   // core/src/actions.ts
-  mark(chat: ChatRef, change: { color?: ChatColor | null; notify?: boolean }): Promise<void>; // jump.py --mark; refresh
+  mark(chat: ChatRef, change: { color?: ChatColor | null; notify?: boolean }): Promise<void>;
+    // jump.py --mark with only what's given; then this computer's status refreshed (dash.refresh(true)) whatever the
+    // chat's host, since marks are in this computer's status
   // core/src/transitions.ts
-  // NotifyOptions gains: quiet?: (chatId: string) => boolean; // Notify me is off for it: no notice, no sound
+  // NotifyOptions gains: quiet?: (chatId: string) => boolean; // Notify me is off for it
   // Finished gains: quiet?: true;                              // its turn ended, quiet: the away digest leaves it out
   // core/src/away.ts
   export function digestOf(away: number, happened: Happened[], resets: string[], groups: Group[], now: number,
                            quiet?: (chatId: string, host?: string) => boolean): Digest | null;
+  // AwayTracker: back(now: number, lastUse: number, groups: Group[], minMs: number, quiet?: (chatId: string, host?: string) => boolean): Digest | null
   ```
   ```python
   # talpy_den.py
   MARK_COLORS = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
   KEEP = object()  # (change_mark: leave this part as it is)
   def load_marks(cache_root): ...   # {"chats": [{"id", "host", "color"?, "notify"?}]}: valid entries only
-  def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP): ...  # under marks.lock; an entry with no colour and notify on is removed
+  def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP): ...  # under marks.lock in state_dir; an entry with no colour and notify on is removed
   def marked_chats(cache_root, moves=None): ...  # [{"chat", "host", "color"?, "notify"?}]: this computer's under moved_chat(id, moves)
   ```
   `jump.py --mark CHAT_ID [--color COLOR|none] [--notify on|off] [--host HOST]`: `{"ok": true, "message": ""}`, or not ok with why (not a chat, not a colour, not a host, nothing to change).
+- There is no page message for marks in this task: Task 17b's `chatAct` is the pages' only way to `Actions.mark`.
 - **The decisions:**
-  - Kept as the star is: a file of the backend's, written under a lock, read into the status. So every client of the core, VS Code in-process or connected and the app, shows the same marks, and the old widget's status carries them for release 4.
-  - Notify me off filters only notifications: waiting, done and stopped notices, and their sound. The chat's pet still reacts, it still counts in the badge, and its `finished` entry stays for "the chat that needs you", marked `quiet` so the away digest leaves it out. An overlap of two chats and an account's reset still notify.
+  - **Kept as the star and keep going are:** a file of the backend's, written under a lock, read into the status. Every client of the core (VS Code in-process or connected, and the app) shows the same marks, and the old widget's status carries them for release 4.
+  - **In the state folder, not the cache:** `talpy_den.py` keeps "what Talpy Den acts on" out of `~/.cache` (11248–11254), because other programs are sometimes given `~/.cache`. Notify me changes what Talpy Den does: a program given the cache must not be able to silence a chat's notifications. Stars stay where they are.
+  - **Notify me off never notifies** (spec: "waiting, done, limits, whatever the global rules say"):
+    - no waiting, done or stopped notice for the chat, and no sound;
+    - an account's reset names only the freed chats that aren't quiet, and none comes when all of them are quiet;
+    - an overlap notifies unless both of its chats are quiet;
+    - `startQueued`'s info and warning for the chat's task (a reply sent at its turn's end, a go-on that waits, a limit's go-on) say nothing; its errors still show;
+    - the away digest leaves it out, finished or waiting.
+  - **What still happens for a quiet chat:** its pet reacts, it counts in the badge, and its `finished` entry stays for "the chat that needs you", marked `quiet`.
 
 - [ ] **Step 1: Write the failing Python tests.**
   - `test_talpy_den.py`:
-    - `test_mark_round_trip`: `change_mark(root, ID, color="red")` then `notify=False`, so `load_marks` is `[{"id": ID, "host": "", "color": "red", "notify": False}]`; then `color=None, notify=True` leaves `[]` and the file holds `{"chats": []}`.
+    - `test_mark_round_trip`:
+      - `change_mark(root, ID, color="red")`, then `notify=False`: `load_marks(root)["chats"]` is `[{"id": ID, "host": "", "color": "red", "notify": False}]`;
+      - then `color=None, notify=True`: `load_marks(root)["chats"]` is `[]`, and the file holds `{"chats": []}`.
+    - `test_marks_kept_with_the_state_files`: the file is `state_dir(root) / "marks.json"`, and nothing named `marks.json` is in the cache folder.
     - `test_marks_refuse_what_isnt_one`: a colour not in `MARK_COLORS`, a bad id and a bad host each raise `ValueError`, and the file is unchanged.
-    - `test_marks_follow_a_moved_chat`: with `moves {ID: NEW}`, `marked_chats` lists `NEW`; a host's entry is moved by `follow_host_moves(root, "box", {ID: NEW}, …)`.
+    - `test_marks_follow_a_moved_chat`:
+      - with `moves {ID: NEW}`, `marked_chats` lists `NEW`;
+      - a host's entry is moved by `follow_host_moves(root, "box", {ID: NEW}, stars, kept)`, with marks read inside.
     - `test_status_lists_marks`: this computer's status has `"marks"`, an SSH host's has none.
-  - `test_jump.py`: `test_mark_flags` (`--mark ID --color blue --host box`, then `--notify off`, read back with `load_marks`) and `test_mark_needs_a_change` (`--mark ID` alone is not ok).
-- [ ] **Step 2: Write the failing core tests.**
+  - `test_jump.py`:
+    - `test_mark_flags`: `--mark ID --color blue --host box`, then `--notify off`, read back with `load_marks`;
+    - `test_mark_needs_a_change`: `--mark ID` alone is not ok.
+- [ ] **Step 2: Write the failing core and VS Code tests.**
   - `model.test.ts`: `chatMark: a host's chat is looked up with its host; none means no colour and Notify me on`.
   - `transitions.test.ts`:
     - `a quiet chat gives no notice and no sound, waiting, done or stopped; its finished entry says quiet`;
-    - `an overlap and an account's reset still notify with a quiet chat in them`.
-  - `away.test.ts`: `the away digest leaves a quiet chat out, finished or waiting`.
-  - `dashboardPages.core.test.ts`: `chatMark: jump.py --mark with the chat's id from the dashboard's own state, its host, and only what changed` (args `["--mark", ID, "--color", "none", "--host", "box"]` for `{color: null}`).
-  - `dashboard.core.test.ts`: `a chat with Notify me off notifies nothing; the badge still counts it`.
-- [ ] **Step 3: Run** `iso python3 -m unittest tests.test_talpy_den tests.test_jump` and `iso bash -c 'cd core && npm test'`. Expected: the new tests fail.
-- [ ] **Step 4: Implement the backend and the message:** the Python functions and flag, the types, `chatMark`/`colorName`/`colorVar`, `Actions.mark`, the `chatMark` case (the chat from `chatOf(m)`, as `star`).
-- [ ] **Step 5: Implement Notify me in notifications:** `quiet` read from `chatMark(status, id, host).notify === false`, passed where `kept` is (`dashboard.ts` 636 and 791); `track` drops a quiet chat's notices and sound; `AwayTracker.note` skips `quiet`; `digestOf` leaves quiet chats out.
-- [ ] **Step 6: Run** the four checks. Expected: green.
-- [ ] **Step 7: Commit:** "A chat's colour and Notify me, kept with its star; a chat with Notify me off notifies nothing".
+    - `a reset names only chats that aren't quiet, and none comes when all are`;
+    - `an overlap notifies unless both chats are quiet`.
+  - `away.test.ts`:
+    - `the away digest leaves a quiet chat out, finished or waiting`;
+    - `back passes quiet to the digest`.
+  - `actions.core.test.ts`: `mark: jump.py --mark with the chat's id, its host, and only what changed; this computer's status refreshed`. The args for `{color: null}` on host `box`: `["--mark", ID, "--color", "none", "--host", "box"]`.
+  - `dashboard.core.test.ts`:
+    - `a chat with Notify me off notifies nothing; the badge still counts it`;
+    - `a quiet chat's go-on starts without a notification`.
+- [ ] **Step 3: Run** `iso python3 -m unittest tests.test_talpy_den tests.test_jump`, `iso bash -c 'cd core && npm test'` and `iso bash -c 'cd vscode && npm test'`. Expected: the new tests fail.
+- [ ] **Step 4: Implement the backend and the action:** the Python functions and flag, the types, `chatMark`/`colorName`/`colorVar`, `Actions.mark`, the demo's marks.
+- [ ] **Step 5: Implement Notify me in notifications:**
+  - `quiet` is read from `chatMark(status, id, host).notify === false`, passed where `kept` is (`dashboard.ts` 636 and 791) and to `back` (1069);
+  - `track`, `limitResets` and `overlaps` follow the decisions above;
+  - `AwayTracker.note` skips `quiet`, and `back` hands `quiet` to `digestOf`;
+  - `startQueued` skips the quiet chat's info and warning.
+- [ ] **Step 6: Docs:** `docs/how-it-works.md` names `marks.json` beside `keep.json`: what it holds, who writes it (`jump.py --mark`).
+- [ ] **Step 7: Run** the four checks. Expected: green.
+- [ ] **Step 8: Commit:** "A chat's colour and Notify me, kept with its star; a chat with Notify me off notifies nothing".
 
-### Task 17: The chat menu
+### Task 17a: VS Code's context menu, drawn
+
+**Model:** mechanical. No behaviour changes: the toolbar's … menu becomes the shared `ContextMenu`, which Task 17b's chat menu uses.
+
+**Files:**
+- Create: `vscode/webview/components/ContextMenu.tsx`, `vscode/webview/util/menuKeys.ts`, `vscode/test/menuKeys.test.ts`.
+- Modify: `vscode/webview/components/AppToolbar.tsx` (its menu drawn by `ContextMenu`), `vscode/webview/styles.css` (the menu's rules, VS Code's).
+
+**Interfaces:**
+- Consumes: `holdKeys` (`util/popupKeys.ts`); AppToolbar's menu (3a Task 12).
+- Produces:
+  ```ts
+  // vscode/webview/components/ContextMenu.tsx
+  export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
+  export interface MenuPalette { palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
+  export type MenuAt = { x: number; y: number } | { under: HTMLElement };   // at the pointer; or under its button, its end at the button's
+  export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette)[][]; at: MenuAt; onClose(): void }): JSX.Element;
+  // vscode/webview/util/menuKeys.ts (pure)
+  export function menuStep(count: number, at: number, key: string): number | "close" | "run" | null;   // ↑ ↓ Home End; Enter/Space run; Escape/Tab close
+  export function paletteStep(count: number, at: number, key: string): number | null;               // ← → along a palette row, wrapping; Home End
+  ```
+- **What it is:** AppToolbar's … menu (3a Task 12), factored out.
+  - **Its look:** VS Code's context menu. The item height, paddings, check (`codicon-menu-selection`), separator and keybinding label come from `.monaco-menu` in `workbench.desktop.main.css`. The colours are `menu.background`, `menu.foreground`, `menu.selectionBackground`, `menu.selectionForeground`, `menu.separatorBackground` and `menu.border`, which `theme.css` has already (132–137, 242–247).
+  - **Its keys:** VS Code's menu keys (the ActionBar in the bundle). It holds its keys through `holdKeys`, and gives the focus back where it was.
+  - **A press elsewhere closes it.**
+  - **Where it opens:** inside the page, as the toolbar's menu is placed today.
+  - **The classes stay:** `ContextMenu` keeps the `toolbar-menu`, `toolbar-menu-label`, `toolbar-menu-keybinding` and `[role=separator]` classes beside VS Code's (`monaco-menu`, `action-item`, `keybinding`), so 3a's smoke test (`smoke.test.ts:374–397`) passes untouched.
+  - **Two kinds of row** (none drawn by a caller yet; 17b's chat menu draws both):
+    - a `MenuEntry` with `checked` draws VS Code's check, and with `keepOpen` it runs without closing the menu;
+    - a `MenuPalette` row draws a VS Code `circle-filled` per swatch, in its colour, its label as its tooltip and accessible name, with the checked one marked.
+
+- [ ] **Step 1: Write the failing tests.** `menuKeys.test.ts`:
+  - `↑ ↓ wrap, Home and End go to the ends, Enter and Space run, Escape and Tab close`;
+  - `← → move along a palette row and wrap`.
+- [ ] **Step 2: Run** `iso bash -c 'cd vscode && npm test'`. Expected: fail.
+- [ ] **Step 3: Read VS Code** (the `.monaco-menu` CSS and the menu's keys) and write each value with its source.
+- [ ] **Step 4: Implement**, AppToolbar moved onto `ContextMenu`.
+- [ ] **Step 5: Run** the four checks. Expected: green, 3a's toolbar smoke test untouched.
+- [ ] **Step 6: Commit:** "VS Code's context menu, drawn once for the pages: the toolbar's … menu on it".
+
+### Task 17b: The chat menu
 
 **Model:** judgment.
 
 **Files:**
 - Create:
-  - `core/src/shared/chatMenu.ts`, `core/src/chatActs.ts`;
-  - `vscode/webview/components/ContextMenu.tsx`, `vscode/webview/components/ChatMenu.tsx`, `vscode/webview/util/menuKeys.ts`;
-  - `core/test/chatMenu.test.ts`, `core/test/chatActs.test.ts`, `vscode/test/menuKeys.test.ts`.
-- Move, with `git mv`-free edits (cut and paste, then re-export so the page's imports stay): `canShare`, `canRemove`, `canHide`, `canStop`, `isBackground`, `openHint`, `shareTitle` from `vscode/webview/util/chat.ts` into `core/src/shared/model.ts`; `util/chat.ts` re-exports them.
+  - `core/src/shared/chatMenu.ts`, `core/src/chatActs.ts`, `vscode/webview/components/ChatMenu.tsx`;
+  - `core/test/chatMenu.test.ts`, `core/test/chatActs.test.ts`.
+- Move, by cut and paste with re-exports so the page's imports stay: `canShare`, `canRemove`, `canHide`, `canStop`, `isBackground`, `openHint`, `shareTitle` from `vscode/webview/util/chat.ts` (56–114) into `core/src/shared/model.ts`; `util/chat.ts` re-exports them.
 - Modify:
+  - `vscode/test/words.test.ts`: the three `util/chat.ts` phrases move under `core/src/shared/model.ts` in `ALLOWED`;
   - `core/src/shared/types.ts` (WebviewMessage `chatAct`), `core/src/shared/pane.ts` (PaneMessage `chatAct`, `PaneChat.menu`);
-  - `core/src/dashboardPages.ts`: `chatAct`. The `queueContinue` case is factored into `queueContinueOf(state, chat, keep)`, which `runChatAct` takes too;
-  - `core/src/chatPanes.ts` (`rename`; `Pane.pushChat` fills `menu`; the pane's `chatAct`), `core/src/actions.ts` (`moveAccount`);
-  - `vscode/webview/components/SessionRow.tsx`, `RecentLine.tsx`, `AppToolbar.tsx` (onto `ContextMenu`, unchanged in behaviour), `vscode/webview/chat.tsx` (the header's ⋯), `vscode/webview/styles.css`;
-  - `docs/claude-code-updates.md`: a reliance entry for Rename, in the file's shape (what's relied on, how to check it, what breaks):
-    - relied on: Claude Code's `/rename <name>`, which writes the chat's `custom-title` line that `talpy_den.py`'s `TITLE_KINDS` reads;
-    - what breaks: a rename that doesn't show in the lists;
-  - `app/test/smoke.test.ts`.
+  - `core/src/dashboardPages.ts`:
+    - the `chatAct` case;
+    - the `queueContinue` case's reckoning (457–475) factored into `queueContinueOf`, which DashboardPages and the pane's acts both call;
+  - `core/src/chatPanes.ts`:
+    - `offersOf`, factored out of `Pane`'s `complete` (1315–1325), which `Pane` and `rename` both call;
+    - `rename`;
+    - `Pane.pushChat` fills `menu`;
+    - the pane's `chatAct`;
+  - `core/src/actions.ts` (`moveAccount`);
+  - `vscode/webview/components/SessionRow.tsx`, `RecentLine.tsx` (`where`, the one state button, ⋯, the right-click), `vscode/webview/chat.tsx` (the header's ⋯), `vscode/webview/util/icons.tsx` and `util/dialogs.ts` `CODICONS` (`circle-filled`), `styles.css`;
+  - `vscode/webview/theme.css`: `--vscode-terminal-ansi{Black,Red,Green,Yellow,Blue,Magenta,Cyan,White}`, light and dark, each with its source, so the app's swatches have their colours (VS Code gives its own). Task 23 later generates every built-in theme's palette from one list of ids, these included, so a chat's colour follows the theme the app follows;
+  - `app/test/theme.test.ts`, `app/test/smoke.test.ts`;
+  - docs:
+    - `docs/features.md`: the ⋯ menu and the row's one button;
+    - `vscode/CHANGELOG.md` "Unreleased": the chat menu, Rename, Move to another account, Notify me;
+    - `docs/claude-code-updates.md`: a reliance item in the file's four parts (Used in / Check / Breaks / Test). It covers `/rename <name>` as a command that runs "here" (`commands.py:66`). The "Chat names" item (1415–1424) already covers the `custom-title` line it writes.
 
 **Interfaces:**
-- Consumes: `chatMark`, `colorName`, `colorVar`, `Actions.mark` (Task 16); `chatRefOf`, `recentRef`, `shareAccounts`, `machineStatus`, `keptChat`, `goOnAt`, `queuedChat`, `handoverTarget`, `canEndChat`, `hasTurn`, `startText` (model.ts); `commandRun`, `commandHint` (pane.ts); `ChatPanes.send(chat, text, how, afterTurn)`; `Actions.queueContinue(chat, at, account, keep)`; `ClientKind` (protocol/hello.ts); `holdKeys` (popupKeys.ts).
+- Consumes:
+  - from Task 16: `chatMark`, `colorName`, `colorVar`, `CHAT_COLORS`, `Actions.mark`;
+  - from Task 17a: `ContextMenu`, `MenuEntry`, `MenuPalette`, `MenuAt`;
+  - from `model.ts`: `chatRefOf`, `recentRef`, `shareAccounts`, `machineStatus`, `keptChat`, `goOnAt`, `queuedChat`, `handoverTarget`, `canEndChat`, `hasTurn`, `startText`, `remoteSwitchCan`, `remoteSwitchTitle`;
+  - from `pane.ts`: `commandRun`, `commandHint`;
+  - `ChatPanes.send(chat, text, how, afterTurn)`, `Actions.queueContinue(chat, at, account, keep)`, `Dashboard.moreRecentChat(host, key)`, `ClientKind` (`protocol/hello.ts`).
 - Produces:
   ```ts
   // core/src/shared/chatMenu.ts
@@ -297,37 +417,34 @@ tools/bench/fake_chats.py         --extra N (22)
     goOnAt: number | null;                              // Go on at …: a limit's reset with nothing queued
     place: string;                                      // openHint(…): the words of the item that opens it where it runs
     rename: boolean; share: boolean; moveAccount: boolean; moveToClaudeCode: boolean;
-    remote: "on" | "off" | null; stop: string | null;   // stop: its label (the row's words), null: none
+    remote: "on" | "off" | null; remoteCan: boolean;    // remoteCan false: shown disabled, remoteSwitchTitle's why as its title
+    stop: string | null;                                // its label (the row's words), null: none
     working: boolean; hide: boolean; remove: boolean;   // remove: Delete this chat… (the row's DeleteAsk)
   }
   export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
   export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }, group: Group, host: string | undefined, view: ChatMenuView): ChatMenuFacts;
   export function bareMenuFacts(ref: ChatRef, status: Status | null): ChatMenuFacts;  // a chat no list shows: colour, star, Notify me, open
-  export interface ChatMenuItem { id: ChatAct["act"] | "delete"; label: string; title?: string; toggle?: boolean; on?: boolean; act?: ChatAct }
-  export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: ClientKind): ChatMenuItem[][]; // its groups, in order; the colour palette is CHAT_COLORS (group 0)
+  export interface ChatMenuItem { id: ChatAct["act"] | "delete"; label: string; title?: string; toggle?: boolean; on?: boolean; disabled?: boolean; act?: ChatAct }
+  export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: ClientKind): ChatMenuItem[][]; // its groups, in order; the palette is CHAT_COLORS (group 0)
   // core/src/shared/types.ts, WebviewMessage gains:
   | { type: "chatAct"; chat: ChatRef; act: ChatAct }
   // core/src/shared/pane.ts: PaneMessage gains { type: "chatAct"; act: ChatAct }; PaneChat gains menu: ChatMenuFacts
+  // core/src/dashboardPages.ts
+  export function queueContinueOf(state: ViewState, chat: ChatRef,
+    more: (host: string | undefined, key: string) => { chat: RecentChat; groupId: string } | null): { at: number; account: string } | null;
+    // DashboardPages and the pane's acts pass dash.moreRecentChat; null keeps today's error line
   // core/src/chatActs.ts
   export interface ChatActDeps { actions: Actions; panes: ChatPanes | undefined; dash: Dashboard; queueContinue(chat: ChatRef, keep: boolean): void }
   export function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): Promise<void>;
-  // core/src/dashboardPages.ts: the "queueContinue" case's reckoning, factored out (DashboardPages and the pane's deps call it,
-  // then actions.queueContinue(chat, at, account, keep) when it isn't null)
-  export function queueContinueOf(state: ViewState, chat: ChatRef, keep: boolean): { at: number; account: string } | null;
   // core/src/actions.ts
   moveAccount(chat: ChatRef): Promise<void>;   // a pick of the machine's other accounts, then handOver to the one picked
   // core/src/chatPanes.ts
-  rename(chat: ChatRef): Promise<void>;        // the name asked, then /rename <name> by the chat's route, once its turn is over
-  // vscode/webview/components/ContextMenu.tsx
-  export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
-  export interface MenuPalette { palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
-  export type MenuAt = { x: number; y: number } | { under: HTMLElement };   // at the pointer; or under its button, its end at the button's
-  export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette)[][]; at: MenuAt; onClose(): void }): JSX.Element;
+  offersOf(chat: ChatRef): Promise<Offers | null>; // pane.py --complete, as Talpy Chat reads it (null: couldn't be read)
+  rename(chat: ChatRef): Promise<void>;            // the name asked, then /rename <name> by the chat's route, once its turn is over
   // vscode/webview/components/ChatMenu.tsx
   export function ChatMenuButton(p: { facts: ChatMenuFacts; where: ChatMenuWhere; post(act: ChatAct): void; onDelete?(): void }): JSX.Element | null;
   export function openChatMenuAt(at: MenuAt, p: Parameters<typeof ChatMenuButton>[0]): void;  // the right-click's and Shift+F10's
-  // vscode/webview/util/menuKeys.ts
-  export function menuStep(count: number, at: number, key: string): number | "close" | "run" | null;
+  // SessionRow and RecentLine gain where?: "row" | "card" (default "row"), passed to their menu
   ```
 - **The items, in order** (`chatMenu`; a line between groups; a group with nothing in it isn't drawn):
   | group | label | shown | act |
@@ -336,34 +453,30 @@ tools/bench/fake_chats.py         --extra N (22)
   | 1 | "Star" ✓ | not `fresh` | `star` (toggle) |
   | 1 | "Keep going after limits" ✓ | `keep !== "none"` | `keepGoing` (toggle: on at a limit queues the go-on with keep, as the row's Keep going) |
   | 1 | "Notify me for this chat" ✓ | not `fresh` | `notify` (toggle) |
-  | 2 | "Open in its own window" (app) / "Open in Talpy Chat" (VS Code) | always | `window` |
+  | 2 | "Open in its own window" (app) / "Open in Talpy Chat" (VS Code) | not `fresh`, and `where !== "header"` | `window` |
   | 2 | `place` (openHint's words, e.g. "Switch to the terminal running this chat") | not `fresh` | `place` |
   | 3 | "Go on at {startText(goOnAt)}" | `goOnAt` | `goOn` |
   | 3 | "Rename…", "Share…", "Move to another account…", "Move to a Claude Code panel…" | `rename`, `share`, `moveAccount`, `moveToClaudeCode` | as named |
-  | 3 | "Turn on Remote Control" / "Turn off Remote Control" | `remote` | `remoteControl` |
+  | 3 | "Turn on Remote Control" / "Turn off Remote Control" | `remote`; disabled while not `remoteCan` | `remoteControl` |
   | 4 | `stop` (the row's words: "Interrupt or stop this chat…", "Stop this chat…", "…background chat…") | `stop` | `stop` |
   | 4 | "Hide this chat" | `hide` | `hide` |
   | 4 | "Delete this chat…" | `remove`, and `where` is `row` or `card` | the row's `askDelete`, page-side |
-  - `rename`: a chat with an id, not fresh, not a background job without a chat. `moveAccount`: not working, two accounts or more on its machine (`shareAccounts`). `share`: `canShare`. The rest as the row's buttons decide today.
+  - `rename`: a chat with an id, not fresh, not a background job without a chat.
+  - `moveAccount`: a chat id; no process, or one that's idle, not in a Claude Code panel, and whose session is the chat's own (`handoverTarget`'s rule without the limit); two accounts or more on its machine.
+  - `share`: `canShare`. The rest as the row's buttons decide today.
   - Each item's `title` is the row button's tooltip it replaces, where there was one.
 - **The row** (`SessionRow`): its `row-actions` keep only the button its state calls for, then the ⋯.
   - **While it works:** the Stop button, as today.
   - **At a limit with nothing queued:** the "Keep going" text button, as today in its handover line.
   - **The handover line keeps what shows its state:** "Goes on at …", "Waits to go on" and the "Keeps going" tag. Its "Continue on …" button becomes the menu's "Move to another account…", and its "Go on at …" button becomes the menu's "Go on at …".
-  - `RecentLine`'s hover buttons (Reopen, Star, Continue on another account…, Delete) move into its ⋯ the same way.
+  - **`RecentLine`:** its hover buttons move into its ⋯ the same way (Reopen, Star, Continue on another account…, Delete). Its go-on and Keep going buttons follow the row's rule.
   - The ★ next to a starred name stays, as a mark.
 - **Opening the menu:**
   - From the ⋯: under the button, its end at the button's.
   - On a right-click anywhere on a row: at the pointer. But not in a text field, nor over a selection: those keep the page's own menu.
   - Shift+F10 or the ContextMenu key on a focused row: at the row.
   - In Talpy Chat's header: a ⋯ after its buttons (`chat.menu`, `where: "header"`).
-- **The menu's keys and look** are VS Code's context menu, read from the workbench bundle and CSS:
-  - keys: `.monaco-menu`'s ActionBar keys (↑ ↓ Home End, Enter and Space run, Escape and Tab close, the focus back where it was);
-  - CSS: the item height, the paddings, the check (`codicon-menu-selection`), the separator and the keybinding label;
-  - colours: `menu.background`, `menu.foreground`, `menu.selectionBackground`, `menu.selectionForeground`, `menu.separatorBackground` and `menu.border` from the theme files.
-  - AppToolbar's … menu (Task 12) already has these: `ContextMenu` is that menu, factored out, and AppToolbar keeps passing its tests.
-  - **The palette row:** ← and → move along it, Enter or Space picks. Each swatch is a VS Code `circle-filled` in `colorVar(c)`, its name as its tooltip and accessible name, the chat's own colour with VS Code's check.
-  - **Toggles switch in place:** the menu stays open, the ✓ flips at once, and the row follows when the status comes. A toggle the status hasn't confirmed within 10 s flips back, and the dashboard's error line says why (the action's own failure).
+- **Toggles switch in place:** the menu stays open, and the ✓ flips at once. The row follows when the status comes. A toggle flips back only when its action failed, and the dashboard's error line says why (the action's own report). It never flips back on time alone.
 - **What each act does** (`runChatAct`, the same for the row's message and the pane's):
   - `color`, `notify`: `actions.mark`. `star`: `actions.star("chats", id, host, on)`. `keepGoing`: `actions.keepGoing`, or at a limit `queueContinue(chat, true)`.
   - `window`: `panes.open(chat, "chat")`. `place`: `actions.open(chat)`. `goOn`: `queueContinue(chat, false)`.
@@ -374,7 +487,7 @@ tools/bench/fake_chats.py         --extra N (22)
     - then `actions.handOver(chat, picked.shareProfile)`.
   - `rename`:
     - an input (`host.input`): title `Rename “{name}”`, value the name, prompt "Claude Code keeps the name (/rename): every list shows it";
-    - the chat's commands read as Talpy Chat's `complete` reads them (`pane.py --complete`), then `commandRun("/rename " + name, offers, chat)`:
+    - then `commandRun("/rename " + name, await panes.offersOf(chat), chat)`:
       - `here`: `send(chat, text, "auto", true)`, after the turn, by its route;
       - `terminal`: as Talpy Chat sends such a command (`commandHint`'s words);
       - `off` or none: an error message with its `why` (else "This chat can't take /rename where it runs"), and nothing sent.
@@ -385,53 +498,106 @@ tools/bench/fake_chats.py         --extra N (22)
     - `a working chat: Stop and Keep going after limits in the menu`;
     - `at a limit with nothing queued: Go on at …, and Keep going after limits off`;
     - `a finished chat with two accounts: Share… and Move to another account…`;
+    - `Move to another account isn't offered for a waiting chat, nor one in a Claude Code panel`;
+    - `Remote Control is shown disabled with why while it can't switch`;
     - `VS Code: Open in Talpy Chat in place of Open in its own window`;
-    - `only the row's and the card's menus have Delete this chat…`;
+    - `the header's menu has no Open in its own window; only the row's and the card's have Delete this chat…`;
     - `every action the row had is in its menu` (the ids of the old row's buttons, listed in the test, each found);
     - `a fresh chat's menu is empty`;
-    - `two chats with one name keep their own colour, star, menu and tile` (by `ref`, ids differing).
+    - `two chats with one name keep their own colour, star and menu` (by `ref`, ids differing).
   - `chatActs.test.ts` (FakeHost, a recording `Actions` and backend):
     - `each act runs its action once, with the chat's id and host`;
     - `color and notify are one jump.py --mark each`;
     - `rename asks the name, then /rename goes after the turn; a route that can't take it says why and sends nothing`;
     - `move to another account picks among the machine's other accounts, then hands over to the one picked`;
     - `a renamed chat (its name changed in the state) opens, resumes, queues and stars by its id, as before` (the spec's "a name is for display only, checked by a test").
-  - `dashboardPages.core.test.ts`: `chatAct is taken only for a chat the dashboard knows`.
-  - `chatPanes.core.test.ts`: `a pane's chatAct runs for its own chat` and `PaneChat carries its row's menu facts, bare where no list shows it`.
-  - `menuKeys.test.ts`: `↑ ↓ wrap, Home and End go to the ends, Enter and Space run, Escape and Tab close`.
+  - `dashboardPages.core.test.ts`:
+    - `chatAct is taken only for a chat the dashboard knows`;
+    - 321–331's go-on test passes unchanged through `queueContinueOf`.
+  - `chatPanes.core.test.ts`:
+    - `a pane's chatAct runs for its own chat`;
+    - `PaneChat carries its row's menu facts, bare where no list shows it`;
+    - `rename and the pane's completions read the commands the same way`.
+  - `theme.test.ts`: `theme.css has VS Code's eight terminal colours a chat can have, light and dark, as VS Code registers them`.
   - `smoke.test.ts`:
     - `the ⋯ on a row opens the chat menu; Star switches in place and the menu stays open`;
     - `a right-click on a row opens it at the pointer; Shift+F10 on its name opens it at the row; Escape gives the keyboard back`;
     - `the row keeps only Stop while the chat works`;
     - `a chat window's header has the same menu`.
-- [ ] **Step 2: Run** core, VS Code and the app (under `iso`). Expected: fail.
-- [ ] **Step 3: Read VS Code** for the menu (above) and write what's read into `ContextMenu.tsx` and `styles.css`, each value with its source.
-- [ ] **Step 4: Implement:** the moves into `model.ts`, then the shared menu, the acts, the components, the rows, the header.
-- [ ] **Step 5: Run** the four checks. Expected: green.
-- [ ] **Step 6: Differences:** confirm Task 17's lines in "Differences from VS Code" below.
-- [ ] **Step 7: Commit:** "A ⋯ menu per chat, and a right-click on its row: its colour, Star, Keep going and Notify me in place, Rename, Share, Move to another account; the row keeps one button".
+- [ ] **Step 2: Run** core's, VS Code's and the app's suites under `iso`. Expected: the new tests fail.
+- [ ] **Step 3: Read VS Code:** the eight colours from the registry `HSi` in the workbench bundle (`terminal.ansi<Name>: {defaults: {light, dark}}`), and any override in `dark_modern.json`/`light_modern.json` and what they include (none at 1.147). Write them into `theme.css` with their sources.
+- [ ] **Step 4: Implement:**
+  - the moves into `model.ts`, with `words.test.ts`'s entries;
+  - then the shared menu, the acts, `offersOf` and `rename`;
+  - then the component, the rows and the header.
+- [ ] **Step 5: Docs** as listed.
+- [ ] **Step 6: Run** the four checks. Expected: green.
+- [ ] **Step 7: Differences:** confirm Task 17b's lines in "Differences from VS Code" below.
+- [ ] **Step 8: Commit:** "A ⋯ menu per chat, and a right-click on its row: its colour, Star, Keep going and Notify me in place, Rename, Share, Move to another account; the row keeps one button".
 
-### Task 18: The colours everywhere, the filter, the tray's chats
+### Task 18a: The colours on the pages, and the filter
 
-**Model:** judgment; the tray's icons mechanical.
+**Model:** judgment.
 
 **Files:**
 - Modify:
-  - `vscode/webview/theme.css`: `--vscode-terminal-ansi{Black,Red,Green,Yellow,Blue,Magenta,Cyan,White}`, light and dark, each with its source;
-  - `vscode/webview/components/SessionRow.tsx`, `RecentLine.tsx`, `FocusView.tsx`, `GroupSection.tsx`, `HostSection.tsx` (the filter on their lists), `Header.tsx` (the filter's button), `vscode/webview/chat.tsx` (the header's dot), `vscode/webview/util/ui.ts` (`colors` kept), `styles.css`;
-  - `core/src/shared/model.ts` (`colorShown`), `core/src/windowView.ts` and `core/src/ports.ts` (`WindowView.chats`), `core/src/session.ts` (`openChat`), `core/src/platform/linux/trayWatch.ts` (`trayMenuIcons`);
-  - `app/src/main/tray.ts`, `app/build/trayIcons.mjs`.
-- Test:
-  - `app/test/theme.test.ts`, `app/test/tray.test.ts`, `app/test/smoke.test.ts`;
-  - `core/test/windowView.core.test.ts`, `core/test/model.test.ts`, `core/test/trayWatch.test.ts`, `core/test/session.core.test.ts`.
+  - `vscode/webview/components/SessionRow.tsx`, `RecentLine.tsx`, `FocusView.tsx` (the stripe and the dot);
+  - `GroupSection.tsx`, `HostSection.tsx` (the filter on their lists), `Header.tsx` (the filter's button);
+  - `vscode/webview/chat.tsx` (the header's dot), `vscode/webview/util/ui.ts` (`colors` kept);
+  - `vscode/webview/util/icons.tsx` and `util/dialogs.ts` `CODICONS` (`filter-filled`; `filter` is there), `styles.css`;
+  - `core/src/shared/model.ts` (`colorShown`);
+  - docs: `docs/features.md` and `vscode/CHANGELOG.md` "Unreleased": a chat's colour and the colour filter.
+- Test: `core/test/model.test.ts`, `app/test/smoke.test.ts`.
 
 **Interfaces:**
-- Consumes: `chatMark`, `colorVar`, `colorName`, `CHAT_COLORS` (Task 16); `ContextMenu` (Task 17); `WindowView`, `AppTray.menuTemplate`.
+- Consumes: `chatMark`, `colorVar`, `colorName`, `CHAT_COLORS` (Task 16); `ContextMenu` (Task 17a); the terminal colours in `theme.css` (Task 17b).
 - Produces:
   ```ts
   // core/src/shared/model.ts
   export function colorShown(status: Pick<Status, "marks"> | null | undefined, chatId: string, host: string | undefined,
                              filter: readonly ChatColor[]): boolean;   // an empty filter shows every chat
+  // vscode/webview/util/ui.ts: UiState gains colors: ChatColor[]; export function setColorFilter(colors: ChatColor[]): void
+  ```
+- **On each surface:**
+  - **The row** (`SessionRow`, `RecentLine`, FocusView's line):
+    - the colour as a 3 px stripe on the row's very left edge (`box-shadow: inset 3px 0 0 colorVar`), left of the pet bar, which stays;
+    - a dot by the name: VS Code's `circle-filled`, 8 px, `colorVar`, after the name and before the ★, titled `{colorName}: the colour you gave this chat`.
+  - **Talpy Chat's header:** the same dot after `.pane-name`. In the app, the system draws the window's frame, so this header is "the window header".
+  - **The tray:** Task 18b. **The tile's frame:** Task 21.
+- **The filter** (spec: "only my red chats"):
+  - **The button:** VS Code's `filter` codicon in the Chats tab's header, beside Focus, titled "Filter by Color". It's VS Code's `filter-filled` while a filter is on, pressed. VS Code's view filter button is "More Filters..." beside a text box: listed in Differences.
+  - **Its menu** (`ContextMenu`): the eight colours as check items (`colorName`, more than one at once), a line, then "Clear Filters" (VS Code's words, `markers/browser/markersView`), disabled with none.
+  - **The lists:** a session row, a recent or starred line and a Focus line show only when `colorShown`. An account or host section with none left shows one line, "No {names} chats here"; the account's usage bar stays.
+  - Kept in the page's saved state (`ui.colors`), as Focus is.
+  - VS Code's view has the same.
+- **Read from VS Code:** the filter's words and icons: `codicon-filter`/`filter-filled` in the bundle, "Clear Filters" and "More Filters..." in nls.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `model.test.ts`: `colorShown: an empty filter shows all; red shows only red chats, a host's too`.
+  - `smoke.test.ts`:
+    - `a coloured chat shows its stripe and dot on its row, and its dot in its window's header`;
+    - `the colour filter shows only red chats, and Clear Filters shows them all`.
+- [ ] **Step 2: Run** core's and the app's suites under `iso`. Expected: the new tests fail.
+- [ ] **Step 3: Read VS Code** as above.
+- [ ] **Step 4: Implement**, with the docs.
+- [ ] **Step 5: Run** the four checks. Expected: green.
+- [ ] **Step 6: Differences:** confirm Task 18a's line.
+- [ ] **Step 7: Commit:** "A chat's colour on its row and in Talpy Chat's header; the dashboard filtered by colour".
+
+### Task 18b: The tray's chats and their dots
+
+**Model:** mechanical (the icons); judgment for the menu's list.
+
+**Files:**
+- Modify:
+  - `core/src/windowView.ts` and `core/src/ports.ts` (`WindowView.chats`), `core/src/session.ts` (`openChat`), `core/src/platform/linux/trayWatch.ts` (`trayMenuIcons`);
+  - `app/src/main/tray.ts` (the chats; the menu made again when they change), `app/build/trayIcons.mjs` (the dots).
+- Test: `core/test/windowView.core.test.ts`, `core/test/trayWatch.test.ts`, `core/test/session.core.test.ts`, `app/test/tray.test.ts`.
+
+**Interfaces:**
+- Consumes: `chatMark`, `CHAT_COLORS` (Task 16); the terminal colours in `theme.css` (Task 17b); `WindowView`, `AppTray`'s `setMenu`/`menuTemplate` (`tray.ts:181–200`); `DashboardPages`' "open" case.
+- Produces:
+  ```ts
   // core/src/ports.ts
   export interface TrayChat { ref: ChatRef; name: string; state: "waiting" | "working"; color: ChatColor | null }
   // WindowView gains: chats: TrayChat[];  // the tray's chats: those that need you, then those at work, ten at most
@@ -440,67 +606,110 @@ tools/bench/fake_chats.py         --extra N (22)
   // core/src/session.ts: SessionCall gains { call: "openChat"; chat: ChatRef } // as a click on its row's name (DashboardPages "open")
   // core/src/platform/linux/trayWatch.ts
   export function trayMenuIcons(env: Readonly<NodeJS.ProcessEnv>): boolean; // the panel draws a menu item's icon: KDE Plasma
-  // vscode/webview/util/ui.ts: UiState gains colors: ChatColor[]; export function setColorFilter(colors: ChatColor[]): void
   ```
-- **On each surface:**
-  - **The row** (`SessionRow`, `RecentLine`, FocusView's line): the colour as a 3 px stripe on the row's very left edge (`box-shadow: inset 3px 0 0 colorVar`), left of the pet bar, which stays. A dot by the name (VS Code's `circle-filled`, 8 px, `colorVar`), after the name and before the ★, titled `{colorName}: the colour you gave this chat`.
-  - **Talpy Chat's header:** the same dot after `.pane-name`. In the app, the system draws the window's frame, so this header is "the window header".
-  - **The tray:**
-    - a section after "Go to the Chat That Needs You": one item per `trayChat` (`{name}`, then " — waiting" or " — working", as the summary's words);
-    - a click runs `{ call: "openChat", chat: ref }`;
-    - where `trayMenuIcons(env)`, an icon `dot-<color>-<light|dark>.png` (and `-2x`) from `build/tray/`; elsewhere "● " before the name;
-    - no colour: no icon and no glyph.
-  - **The tile's frame:** Task 21.
-- **The filter** (spec: "only my red chats"):
-  - **The button:** VS Code's `filter` codicon in the Chats tab's header, beside Focus. It's VS Code's `filter-filled` while a filter is on, pressed. Its title is "Filter by Color".
-  - **Its menu** (`ContextMenu`): the eight colours as check items (`colorName`, more than one at once), a line, then "Clear Filter" (disabled with none).
-  - **The lists:** a session row, a recent or starred line and a Focus line show only when `colorShown`. An account or host section with none left shows one line, "No {names} chats here"; the account's usage bar stays.
-  - Kept in the page's saved state (`ui.colors`), as Focus is.
-  - VS Code's view has the same.
-- **Read from VS Code:**
-  - the eight colours: the registry `HSi` in the workbench bundle (`terminal.ansi<Name>: {defaults: {light, dark}}`), then any override in `dark_modern.json`/`light_modern.json` and what they include (none at 1.147);
-  - the filter's words and icons: the Problems view's filter action and `codicon-filter`/`filter-filled`, in nls and the bundle.
+- **The menu** (Q14): a section after "Go to the Chat That Needs You".
+  - **Its items:** one per `trayChat`: `{name}`, then " — waiting" or " — working", as the summary's words. A click runs `{ call: "openChat", chat: ref }`.
+  - **The colour:** where `trayMenuIcons(env)`, an icon `dot-<color>-<light|dark>.png` (and `-2x`) from `build/tray/`. Elsewhere, "● " before the name. No colour: no icon and no glyph.
+  - **Made again:** when `needsYou` changes, or the chats do (their ids, names, states or colours). Today's cache key is `needsYou` alone.
+- **The icons:** `trayIcons.mjs` draws a filled circle per colour: Dark Modern's value for `-dark`, Light Modern's for `-light`, as `theme.css` has them (Task 17b). They sit in the desktop's panel, so they follow the desktop's dark or light, never VS Code's theme (Task 23 keeps it so).
 
 - [ ] **Step 1: Write the failing tests.**
-  - `theme.test.ts`: `theme.css has VS Code's eight terminal colours a chat can have, light and dark, as VS Code registers them`.
   - `windowView.core.test.ts`: `the tray's chats: the ones that need you, then those at work, ten at most, each with its colour`.
-  - `model.test.ts`: `colorShown: an empty filter shows all; red shows only red chats, a host's too`.
   - `trayWatch.test.ts`: `trayMenuIcons: KDE draws them, GNOME and others don't` (`XDG_CURRENT_DESKTOP` `KDE`, `GNOME`, `ubuntu:GNOME`, unset).
   - `session.core.test.ts`: `openChat opens the chat as a click on its row`.
   - `tray.test.ts`:
     - `a coloured chat in the tray menu has its dot icon on KDE, and ● before its name elsewhere`;
     - `a chat item opens its chat`;
+    - `the menu is made again when a chat's name, state or colour changes`;
     - `every colour has its dot icons, light and dark, and their 2x`.
-  - `smoke.test.ts`:
-    - `a coloured chat shows its stripe and dot on its row, and its dot in its window's header`;
-    - `the colour filter shows only red chats, and Clear Filter shows them all`.
-- [ ] **Step 2: Run** core's, VS Code's and the app's suites under `iso` (Global Constraints). Expected: the new tests fail.
-- [ ] **Step 3: Read VS Code** as above. Write the eight colours into `theme.css`, the dot PNGs (`trayIcons.mjs`, the dark theme's value for `-dark`, the light theme's for `-light`) and the filter's words.
-- [ ] **Step 4: Implement.**
-- [ ] **Step 5: Run** the four checks. Expected: green.
-- [ ] **Step 6: Commit:** "A chat's colour on its row, in Talpy Chat's header and in the tray; the dashboard filtered by colour".
+- [ ] **Step 2: Run** core's and the app's suites under `iso`. Expected: the new tests fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the four checks. Expected: green.
+- [ ] **Step 5: Differences:** confirm Task 18b's line.
+- [ ] **Step 6: Commit:** "The tray lists the chats that need you and those at work, each with its colour".
 
-### Task 19: Talpy Chat as a component, and tiles in the dashboard's window
+### Task 19a: Talpy Chat as a component
 
-**Model:** judgment (the strongest).
+**Model:** judgment (the strongest). No visible change: VS Code's Talpy Chat and the app's chat windows are as before, and their tests pass untouched.
 
 **Files:**
-- Move: `vscode/webview/chat.tsx` → `vscode/webview/chat/ChatView.tsx` (`git mv`, then edit); a new `vscode/webview/chat.tsx` is the page's entry.
-- Create:
-  - `vscode/webview/chat/scope.ts`;
-  - `vscode/webview/area/ChatArea.tsx`, `area/tiles.ts`, `area/areaStore.ts`;
-  - `core/src/shared/area.ts`, `core/src/app/areaState.ts`, `app/src/main/tiles.ts`;
-  - tests: `vscode/test/chatScope.test.ts`, `core/test/area.test.ts`, `core/test/areaState.test.ts`, `app/test/tiles.test.ts`, `app/test/area.test.ts` (Playwright, the smoke world's way).
+- Move: `vscode/webview/chat.tsx` → `vscode/webview/chat/ChatView.tsx` (`git mv`, committed alone first: Step 1); a new `vscode/webview/chat.tsx` is the page's entry.
+- Create: `vscode/webview/chat/scope.ts`, `vscode/test/chatScope.test.ts`.
 - Modify:
-  - `core/src/ports.ts` (`ChatPage.tile`), `core/src/chatPanes.ts` (a pane per place), `core/src/dashboardPages.ts` (`openPane.tile`);
-  - `core/src/shared/types.ts`, `shared/pane.ts`, `shared/app.ts`, `shared/chatMenu.ts` (`{ act: "tile" }`, "Add to the chat area"), `core/src/chatActs.ts`;
-  - `core/src/app/appHost.ts` (the area kept, told to the page), `core/src/app/commands.ts`;
-  - `package/contents/ui/keys.mjs`, `keys.d.mts` (`area`: app "Ctrl+B");
-  - `vscode/webview/main.tsx`, `vscode/webview/styles.css`, `vscode/test/dialogs.test.ts` (the bundle rules), `vscode/test/keys.test.ts`;
-  - `app/src/main/chats.ts`, `app/src/main/dashboard.ts`, `app/src/main/main.ts` (an `AreaKeeper` for `AppHost`; `AppTiles` made with `AppChats`; `keeper.onDidChangeView` → `pages.setView`), `app/test/chats.test.ts`, `app/test/dashboard.test.ts`.
+  - `vscode/webview/components/SidePanel.tsx` (80: `resize`) and `components/BookmarkList.tsx` (50, 57, 64: the window's size), onto the scope;
+  - `vscode/webview/styles.css` (`.chat-view`, container units);
+  - `vscode/test/dialogs.test.ts` (the bundle rules).
 
 **Interfaces:**
-- Consumes: `PaneSurface`, `PaneSurfaces`, `ChatPage` (ports.ts); `PageLoad`, `PageWindow`, `AppPage` (pageWindow.ts); `AppPages`; `StateFile`; `LockState`; `ChatMenuFacts`, `ChatAct`, `runChatAct` (Task 17); `beatShown`, `nextBeat`, `cancelBeat` (beat.ts); `FieldHold`; `holdKeys`.
+- Consumes: `beatShown`, `nextBeat`, `cancelBeat` (`pets/beat.ts`); `FieldHold`; `holdKeys`; Task 17b's header ⋯ and Task 18a's dot (they move with the file).
+- Produces:
+  ```ts
+  // vscode/webview/chat/scope.ts
+  export interface ChatChannel { post(m: PaneMessage): void; listen(fn: (m: PaneHostMessage) => void): () => void }
+  export function pageChannel(api: { postMessage(m: unknown): void }): ChatChannel;  // the chat page's: window messages
+  export const activeView: Store<number | null>;          // the view with the keyboard (a tile's id; the page's view is always 1)
+  export function useViewScope(root: { current: HTMLElement | null }, place: "page" | "tile"): {
+    id: number; isActive(): boolean; width(): number; point(x: number, y: number): { x: number; y: number } };
+  export function setFindMarks(owner: number, all: Range[], now: Range | null): void;  // every view's, merged into talpy-find(-now)
+  export function clearFindMarks(owner: number): void;
+  // vscode/webview/chat/ChatView.tsx
+  export type ChatConfig = Window["CLAUDE_CHAT"];
+  export function ChatView(p: { channel: ChatChannel; config: ChatConfig; place: "page" | "tile" }): JSX.Element;
+  ```
+- **The component** (the page made re-entrant). Everything that was the page's becomes the view's:
+  - **Module state:** `api`, `post`, `config`, `fields` (`FieldHold`) and `APP_BINDINGS` (48–61) become props and instance state.
+  - **Window listeners** (798, 1042–1044, 1356–1362, 2372–2373, 2498, 2520, 3288) become the channel and the scope:
+    - a tile listens on `focusin`/`focusout` of its root;
+    - a key acts only when `scope.isActive()`.
+  - **Window sizes:** `window.innerWidth` and `innerHeight` (117, 756–813, 1452, 2031, and `SidePanel`'s and `BookmarkList`'s) become `scope.width()`, `point()` and the root's rect.
+  - **Find:** its highlights (401–409) go through `setFindMarks`, one highlight for every view's marks, so each tile can have its find bar open.
+  - **The beat:** `beatShown` is called only by `place: "page"`; a tile's `visible` sets its own `shown`.
+  - **The entry:** `chat.tsx` calls `acquireVsCodeApi()` once and renders `<ChatView place="page">`, with `DialogLayer` and, in the app, `CommandMenu`, as before.
+- **The CSS:**
+  - `.chat-view` is the root, with `container-type: size`. Its layout containment makes it the containing block for the page's fixed panels (the side questions, bookmarks, the big picture), which then sit in their tile.
+  - `body.chat-page` rules (3655, 3672) become `.chat-view` rules.
+  - The page's `vh` and `vw` become `cqh` and `cqw`. The lines: styles.css 1121 (`.pane-tasks-list`), 3577, 3585, 3656, 3674, 3702, 3710, 4606, 4675 and 6732 (check each is the chat page's). The dialogs' (6584, 6922, 7044) stay the viewport's.
+  - In the page: `body.chat-page > .chat-view { width: 100vw; height: 100vh }`.
+
+- [ ] **Step 1: Move alone.**
+  - `git mv vscode/webview/chat.tsx vscode/webview/chat/ChatView.tsx`, then fix its relative imports;
+  - a new `vscode/webview/chat.tsx` of one line: `import "./chat/ChatView";`;
+  - run VS Code's and the app's suites under `iso`: green;
+  - commit the move alone: "Talpy Chat's page moved to chat/ChatView.tsx".
+- [ ] **Step 2: Write the failing tests.**
+  - `chatScope.test.ts`:
+    - `find marks of two views make one highlight; clearing one keeps the other's`;
+    - `the active view is the one the focus or the last press went into; the page's view is always active`;
+    - `a point in a tile is its root's`.
+  - `dialogs.test.ts`:
+    - `ChatView.tsx calls acquireVsCodeApi nowhere; the chat page's entry once`;
+    - `Talpy Chat's bundle still takes in no env.ts`.
+- [ ] **Step 3: Run** `iso bash -c 'cd vscode && npm test'`. Expected: the new tests fail.
+- [ ] **Step 4: Implement** the component, the entry and the CSS.
+- [ ] **Step 5: Run** the four checks. Expected: green, VS Code's and the chat windows' tests untouched.
+- [ ] **Step 6: Commit:** "Talpy Chat as a component one page can show several times, each with its own keys, find bar and size".
+
+### Task 19b: The dashboard's three views
+
+**Model:** judgment.
+
+**Files:**
+- Create:
+  - `core/src/shared/area.ts`, `core/src/app/areaState.ts`;
+  - `vscode/webview/area/areaStore.ts`, `vscode/webview/area/ChatArea.tsx` (the empty area and the dashboard's sash);
+  - tests: `core/test/area.test.ts`, `core/test/areaState.test.ts`, `app/test/area.test.ts` (Playwright, the smoke world's way).
+- Modify:
+  - `core/src/shared/app.ts` (`appArea`), `core/src/app/appHost.ts` (the area kept, told to the page; `switchView`), `core/src/app/commands.ts`;
+  - `core/test/commands.test.ts` (the own commands, 63–68; the toolbar, 174–181), `core/test/appHost.test.ts`;
+  - `package/contents/ui/keys.mjs`, `keys.d.mts` (row `area`), `vscode/test/keys.test.ts`;
+  - `vscode/webview/main.tsx`, `vscode/webview/util/icons.tsx` and `util/dialogs.ts` `CODICONS` (`layout-sidebar-left`), `styles.css`;
+  - `vscode/webview/theme.css`: `--vscode-sash-hoverBorder`, light and dark, with its source;
+  - `app/src/main/dashboard.ts` (`setView`), `app/src/main/main.ts` (an `AreaKeeper` for `AppHost`; `keeper.onDidChangeView` → `pages.setView`), `app/esbuild.mjs` (`ELECTRON_TESTS`);
+  - `app/test/dashboard.test.ts`, `app/test/theme.test.ts`, `app/test/smoke.test.ts` (the toolbar's buttons, 374–380);
+  - docs: `docs/features.md` (the three views), `docs/usage.md` (Ctrl+B, 71).
+
+**Interfaces:**
+- Consumes: `StateFile`; `AppHost`, `AppShell.dashboardTarget`; `AppPages`; `APP_COMMANDS`, `app()`; `HeldView`; `ChatRef`.
 - Produces:
   ```ts
   // core/src/shared/area.ts
@@ -515,14 +724,105 @@ tools/bench/fake_chats.py         --extra N (22)
   export interface AreaSize { width: number; height: number }
   export interface Rect { x: number; y: number; width: number; height: number }
   export function tileKey(chat: ChatRef): string;          // `${host ?? ""}|${chatId || sessionId}`: never its name
-  export function tilesOf(a: AreaState): AreaTile[];       // in reading order
   export function nextView(v: AreaView): AreaView;
   export function withView(a: AreaState, view: AreaView): AreaState;
-  export function addTile(a: AreaState, chat: ChatRef, size: AreaSize): { area: AreaState; refused?: string };
-  export function closeTile(a: AreaState, key: string): AreaState;
-  export function rects(a: AreaState, size: AreaSize): Map<string, Rect>;   // each tile's place, maximized taken into account
   export function validArea(v: unknown): AreaState | null;
-  export function withoutTiles(a: AreaState, keys: ReadonlySet<string>): AreaState;
+  // core/src/shared/app.ts: AppPageMessage and AppHostMessage gain { type: "appArea"; area: AreaState }
+  // core/src/app/areaState.ts
+  export const AREA_KEY = "ui.area";
+  export const VIEW_SIZES_KEY = "ui.viewSizes";            // "both" and "area"; the "dashboard" view's size stays ui.dashboardBounds'
+  export class AreaKeeper implements Disposable {
+    constructor(state: StateFile, log: (m: string) => void);
+    get area(): AreaState;                 // as kept (validArea), else EMPTY_AREA
+    update(a: unknown): boolean;           // kept when validArea passes, written at most once a second; false: refused, one log line
+    readonly onDidChangeView: Event<AreaView>;
+  }
+  export function viewSize(view: AreaView, kept: Partial<Record<AreaView, { width: number; height: number }>>, dashWidth: number): { width: number; height: number };
+  // core/src/app/appHost.ts: AppHostOptions gains area: AreaKeeper. An appArea from a page goes to update; the dashboard's page
+  // gets { type: "appArea", area } as it opens. The switchView action: update(withView(area, nextView(area.view))), then
+  // appArea posted to the dashboard's page, which applies it as Ctrl+B does.
+  // core/src/app/commands.ts: AppAction gains "switchView"; APP_COMMANDS gains
+  //   app("talpyDen.app.switchView", "Switch Dashboard and Chat Area", "switchView") with toolbar: 0 (first) and the icon "layout-sidebar-left"
+  // vscode/webview/area/areaStore.ts
+  export const areaLayout: Store<AreaState>;               // the layout as the page has it; each change posted as appArea
+  export const newestState: Store<ViewState | null>;       // every state and live message, set before HeldView takes it: never held
+  // app/src/main/dashboard.ts: AppPages gains setView(view: AreaView): void   // the window's size for the view (viewSize), its place kept
+  // app/esbuild.mjs: const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts"]
+  ```
+- **The views,** in the app (`shell === "app"`; VS Code's view draws none of it):
+  - **The classes:** `<html>` gets `area-dashboard`, `area-both` or `area-area`.
+    - "both": `#root`, `#settings` and `#log` are `var(--dash-w)` wide, and `#area` is `position: fixed` from `--dash-w` to the window's right;
+    - "area": the dashboard and its panels are hidden; "seen" in `main.tsx`'s `dashboardSeen()` is false, so it's held as a panel holds it;
+    - "dashboard": hides `#area`.
+  - **"Either can be hidden, never both":** there are three views, so a fourth state can't happen. An empty area shows "Drag a chat here, or choose Add to the chat area in its ⋯ menu."
+  - **The area reads the newest state, never the held one.** `main.tsx`'s message listener sets `newestState` on every `state` and `live` message before `held` takes them. `HeldView` holds only the dashboard's drawing (`viewState`). Task 19c's re-ask after a lost surface, Task 20's restore check and Task 21's cards read `newestState`.
+  - **Width classes:** the dashboard's two `@media (max-width)` rules (styles.css 2384, 6057: the Recap's) become `html.dash-max-640` and `html.dash-max-480`. They're set once in `start()` before the first `render`, from `#root`'s width then, so VS Code's first frame is as today's; after that, one `ResizeObserver` on `#root` keeps them. Both clients alike.
+  - **The dashboard's sash** (between the dashboard and the area): VS Code's side bar sash, dragging `dashWidth`, its value kept in `AreaState.dashWidth`. It is the area's first sash, so its VS Code values are read here and Task 20's sashes reuse them:
+    - `workbench.sash.size` (4) and `workbench.sash.hoverDelay` (300), from the settings' defaults in the bundle;
+    - its colour `sash.hoverBorder`, hovered and while dragged, as VS Code paints `.monaco-sash.hover` and `.monaco-sash.active` (VS Code has no other sash colour), added to `theme.css` with its source;
+    - a double-click goes back to the dashboard's first width, as VS Code's sash's double-click resets.
+  - **The button and the key:**
+    - the toolbar's first button is "Switch Dashboard and Chat Area (Ctrl+B)", with VS Code's `layout-sidebar-left` codicon in the pages' icon style;
+    - Ctrl+B (`keys.mjs` row `area`: app "Ctrl+B", plasma and vscode "", `what` "Dashboard, both, chat area (the dashboard's window)") switches the views anywhere in the dashboard's window;
+    - both go through `nextView`, in `AREA_VIEWS` order.
+  - **Kept:** the view in `appArea`. Each view keeps its own window size (Q13): `ui.dashboardBounds` stays the window's place and the "dashboard" view's size, and `ui.viewSizes` holds "both" and "area". The window's place stays.
+- **Read from VS Code:** "Toggle Primary Side Bar Visibility"'s key (Ctrl+B) and its `layout-sidebar-left` codicon; the sash, as above.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `area.test.ts` (core):
+    - `nextView: dashboard, both, area, dashboard`;
+    - `validArea refuses a split with one child, sizes not summing to 1, two tiles of one chat, an unknown view`;
+    - `tileKey is the chat's host and id, never its name`.
+  - `areaState.test.ts`:
+    - `AreaKeeper keeps what validArea takes, written at most once a second; a bad one is refused and logged once`;
+    - `viewSize: each view's own; both's first is the dashboard's width and 760, and 860 high`.
+  - `appHost.test.ts`:
+    - `appArea from the page is kept; the dashboard's page gets it as it opens`;
+    - `Switch Dashboard and Chat Area moves the view on and tells the page`.
+  - `commands.test.ts`: the own commands' list and the toolbar's list with `talpyDen.app.switchView` first.
+  - `keys.test.ts`: the `area` row is free in Plasma's and VS Code's tables (3a's test, now with it).
+  - `dashboard.test.ts`: `setView: each view's own size, the window's place kept`.
+  - `theme.test.ts`: `theme.css has VS Code's sash.hoverBorder, light and dark`.
+  - `area.test.ts` (Playwright, a `fake_chats.py` home):
+    - `this file drives the real Electron` (`require("electron")` is the npm module's path, not the stub);
+    - `Ctrl+B and the button go through dashboard, both and the chat area, and the view is kept after a restart`;
+    - `beside the chat area, the dashboard's narrow rules follow its own width`.
+  - `smoke.test.ts`: the toolbar's buttons, Switch first.
+- [ ] **Step 2: Run** core's, VS Code's and the app's suites under `iso`. Expected: the new tests fail.
+- [ ] **Step 3: Implement**, with `ELECTRON_TESTS` first.
+- [ ] **Step 4: Docs** as listed.
+- [ ] **Step 5: Run** the four checks. Expected: green. Report the dashboard window's first paint in the app (offscreen, from `loadURL` to the first `paint` event), before and after: a proxy for VS Code's view, which has the same bundle.
+- [ ] **Step 6: Differences:** confirm Task 19b's lines.
+- [ ] **Step 7: Commit:** "The dashboard's window shows the dashboard, the chat area or both: one button, Ctrl+B, each view's size kept".
+
+### Task 19c: Tiles
+
+**Model:** judgment (the strongest).
+
+**Files:**
+- Create: `app/src/main/tiles.ts`, `vscode/webview/area/tiles.ts`, `app/test/tiles.test.ts`.
+- Modify:
+  - `core/src/shared/area.ts` (tiles and their messages), `core/src/ports.ts` (`ChatPage.tile`), `core/src/chatPanes.ts` (a pane per place), `core/src/dashboardPages.ts` (`openPane.tile`);
+  - `core/src/shared/types.ts` (`openPane.tile`), `shared/pane.ts` (`draftChanged`), `shared/chatMenu.ts` (`{ act: "tile" }`), `core/src/chatActs.ts`;
+  - `vscode/webview/chat/ChatView.tsx` (`place: "tile"`, `draftChanged`), `vscode/webview/area/ChatArea.tsx` (the tiles, a first frame), `vscode/webview/main.tsx` (the tile messages), `styles.css`;
+  - `app/src/main/chats.ts` (tile pages to `AppTiles`; one draft), `app/src/main/dashboard.ts` (`tileRoute`), `app/src/main/main.ts` (`AppTiles` made with `AppChats`);
+  - `app/test/support/world.ts` (live made-up chats), `tools/bench/fake_chats.py` (`--live`);
+  - tests: `core/test/area.test.ts`, `core/test/chatPanes.core.test.ts`, `core/test/remotePorts.test.ts`, `app/test/chats.test.ts`, `app/test/area.test.ts`, `vscode/test/dialogs.test.ts`;
+  - docs: `docs/features.md` (the chat area's tiles).
+
+**Interfaces:**
+- Consumes:
+  - from Task 19a: `ChatView`, `ChatChannel`, `activeView`;
+  - from Task 19b: `AreaState`, `AreaNode`, `AreaTile`, `AreaSize`, `Rect`, `TILE_MIN`, `AREA_FULL`, `tileKey`, `withView`, `areaLayout`, `newestState`, `AppPages.setView`, `ChatArea`;
+  - from Task 17b: `ChatMenuFacts`, `ChatAct`, `runChatAct`, `ChatMenuButton`;
+  - `PaneSurface`, `PaneSurfaces`, `ChatPage` (ports.ts); `PageLoad`, `PageWindow`, `AppPage`; `AppPages`; `LockState`.
+- Produces:
+  ```ts
+  // core/src/shared/area.ts
+  export function tilesOf(a: AreaState): AreaTile[];       // in reading order
+  export function addTile(a: AreaState, chat: ChatRef, size: AreaSize): { area: AreaState; refused?: string };  // empty: whole; else the active tile split to the right
+  export function closeTile(a: AreaState, key: string): AreaState;   // its share to its siblings, each in proportion
+  export function rects(a: AreaState, size: AreaSize): Map<string, Rect>;   // each tile's place, maximized taken into account
   export type TileHostMessage =                            // the app's main process (AppTiles) -> the dashboard's page
     | { type: "tileOpen"; key: string; title: string; page: ChatPage } | { type: "tile"; key: string; m: PaneHostMessage }
     | { type: "tileReveal"; key: string } | { type: "tileClose"; key: string };
@@ -535,32 +835,7 @@ tools/bench/fake_chats.py         --extra N (22)
   open(chat: ChatRef, tab?: "chat" | "review", tile?: boolean): void; // ChatPanesPort.open's third parameter too
   // core/src/shared/types.ts: WebviewMessage openPane gains tile?: boolean
   // core/src/shared/pane.ts: PaneMessage and PaneHostMessage gain { type: "draftChanged"; text: string }
-  // core/src/shared/app.ts: AppPageMessage and AppHostMessage gain { type: "appArea"; area: AreaState }
-  // core/src/shared/chatMenu.ts: ChatAct gains { act: "tile" }: "Add to the chat area", group 2, first; the app only
-  // core/src/app/areaState.ts
-  export const AREA_KEY = "ui.area";
-  export class AreaKeeper implements Disposable {
-    constructor(state: StateFile, log: (m: string) => void);
-    get area(): AreaState;                 // as kept (validArea), else EMPTY_AREA
-    update(a: unknown): boolean;           // kept when validArea passes, written at most once a second; false: refused, one log line
-    readonly onDidChangeView: Event<AreaView>;
-  }
-  export function viewSize(view: AreaView, kept: Partial<Record<AreaView, { width: number; height: number }>>, dashWidth: number): { width: number; height: number };
-  // core/src/app/appHost.ts: AppHostOptions gains area: AreaKeeper (an appArea from a page goes to update; the dashboard's
-  // page gets { type: "appArea", area } as it opens)
-  // core/src/app/commands.ts: AppAction gains "switchView"; APP_COMMANDS gains
-  //   app("talpyDen.app.switchView", "Switch Dashboard and Chat Area", "switchView") with toolbar: 0 (first) and the icon "layout-sidebar-left"
-  // vscode/webview/chat/scope.ts
-  export interface ChatChannel { post(m: PaneMessage): void; listen(fn: (m: PaneHostMessage) => void): () => void }
-  export function pageChannel(api: { postMessage(m: unknown): void }): ChatChannel;  // the chat page's: window messages
-  export const activeView: Store<number | null>;          // the view with the keyboard (a tile's id; the page's view is always 1)
-  export function useViewScope(root: { current: HTMLElement | null }, place: "page" | "tile"): {
-    id: number; isActive(): boolean; width(): number; point(x: number, y: number): { x: number; y: number } };
-  export function setFindMarks(owner: number, all: Range[], now: Range | null): void;  // every view's, merged into talpy-find(-now)
-  export function clearFindMarks(owner: number): void;
-  // vscode/webview/chat/ChatView.tsx
-  export type ChatConfig = Window["CLAUDE_CHAT"];
-  export function ChatView(p: { channel: ChatChannel; config: ChatConfig; place: "page" | "tile" }): JSX.Element;
+  // core/src/shared/chatMenu.ts: ChatAct gains { act: "tile" }: "Add to the chat area", group 2, first; the app only, not where === "tile"
   // app/src/main/tiles.ts
   export class AppTiles implements Disposable {
     constructor(pages: AppPages, lock: LockState, log: (m: string) => void);
@@ -568,74 +843,50 @@ tools/bench/fake_chats.py         --extra N (22)
     receive(m: TilePageMessage): void;                               // what the page says of its tiles (AppPages routes it here)
     surfaceOf(key: string): PaneSurface | undefined;
   }
-  // app/src/main/dashboard.ts: AppPages gains tileRoute: ((m: TilePageMessage) => void) | undefined, setView(view: AreaView): void
+  // app/src/main/dashboard.ts: AppPages gains tileRoute: ((m: TilePageMessage) => void) | undefined
+  // app/test/support/world.ts
+  //   makeWorld(kind, { chats: true, live: [{ id: string; state: "working" | "waiting"; ask?: boolean }] })
+  //   world.answers(): the answer files pane.py wrote; world.end(id): the chat idle; world.work(id): working again
+  // tools/bench/fake_chats.py: --live HOME ID PID STATE: a sessions/<pid>.json for one of its chats, as tests/test_chats.py writes them
   ```
-- **The component** (`ChatView`, the page made re-entrant). Everything that was the page's becomes the view's:
-  - `api`, `post`, `config` and `fields` (`FieldHold`) become props and instance state.
-  - Window listeners (message, focus and blur, keydown capture and bubble, resize, selectionchange) become the channel. A tile listens on `focusin`/`focusout` of its root; a key acts only when `scope.isActive()`.
-  - `window.innerWidth` and `innerHeight` become `scope.width()`, `point()` and the root's rect.
-  - Find's highlights go through `setFindMarks`, one highlight for every view's marks: each tile can have its find bar open.
-  - `beatShown` is called only by `place: "page"`; a tile's `visible` sets its own `shown`.
-  - The chat page's entry (`chat.tsx`) calls `acquireVsCodeApi()` once and renders `<ChatView place="page">` with `DialogLayer` and, in the app, `CommandMenu`, as before. VS Code's Talpy Chat and the app's chat windows are unchanged: their tests pass untouched.
-- **The CSS:**
-  - `.chat-view` is the root, with `container-type: size`. Its layout containment makes it the containing block for the page's fixed panels (the side questions, bookmarks, the big picture), which then sit in their tile.
-  - `body.chat-page` rules become `.chat-view` rules.
-  - The page's `vh` and `vw` (styles.css 3577, 3585, 3656, 3674, 3702, 3710, 4606, 4675, 6732: check each is the chat page's) become `cqh` and `cqw`. The dialogs' (6584, 6922, 7044) stay the viewport's.
-  - In the page: `body.chat-page > .chat-view { width: 100vw; height: 100vh }`.
-- **The dashboard's page, in the app** (`shell === "app"`; VS Code's view draws none of it):
-  - **The views:** `<html>` gets `area-dashboard`, `area-both` or `area-area`. In "both", `#root`, `#settings` and `#log` are `var(--dash-w)` wide and `#area` is `position: fixed` from `--dash-w` to the window's right. In "area", the dashboard and its panels are hidden: "seen" in `main.tsx`'s `dashboardSeen()` is false, so it's held as a panel holds it. "dashboard" hides `#area`.
-  - **Width classes:** the dashboard's two `@media (max-width)` rules (styles.css 2384, 6057: the Recap's) become `html.dash-max-640` and `html.dash-max-480`, set from `#root`'s width by one `ResizeObserver`, in both clients alike.
-  - **The sash** between the dashboard and the area: VS Code's side bar sash (Task 20 reads its numbers), dragging `dashWidth`.
-  - **The button and the key:**
-    - The toolbar's first button is "Switch Dashboard and Chat Area (Ctrl+B)", with VS Code's `layout-sidebar-left` codicon in the pages' icon style.
-    - Ctrl+B (`keys.mjs` row `area`) switches the views anywhere in the dashboard's window, in `AREA_VIEWS` order; both go through `nextView`.
-    - The view is kept (`appArea`). Each view keeps its own window size (`viewSize`, `ui.viewSizes`; Q13), and the window's place stays.
-  - **The area:**
-    - The tiles in `rects()`. This task's frame is the chat's name, its ⋯ (`where: "tile"`) and "Close (Ctrl+W)"; Task 21 completes it.
-    - An empty area shows "Drag a chat here, or choose Add to the chat area in its ⋯ menu."
-    - Ctrl+W closes the tile with the keyboard. Ctrl+Tab and Ctrl+Shift+Tab move the keyboard through the tiles, in reading order.
 - **The plumbing:**
-  - **Add to the chat area** (any menu, and Task 20's drops after their own placing) becomes `openPane { tile: true }`:
+  - **Add to the chat area** (any menu; Task 20's drops after their own placing) becomes `openPane { tile: true }`:
     - `ChatPanes.open(chat, "chat", true)` makes a second `Pane`, kept apart from the window's (`tiles` beside `panes`), whose page is `{ ...page, tile: true }`;
     - `AppChats.open` hands a `tile` page to `AppTiles`, which posts `tileOpen`;
-    - the page adds a tile it hasn't (`addTile`) and mounts a `ChatView` on `area/tiles.ts`' channel for that key;
-    - a chat already tiled is revealed: `tileReveal` shows the area (the view "both" if it was "dashboard"), unmaximizes another, and focuses the tile.
+    - the page adds a tile it hasn't (`addTile`; the view becomes "both" if it was "dashboard") and mounts a `ChatView` on `area/tiles.ts`' channel for that key;
+    - a chat already tiled is revealed: `tileReveal` shows the area, unmaximizes another, and focuses the tile.
   - **The page's channel:** a tile's messages go both ways as `{ type: "tile", key, m }`. `AppPages` hands `isTilePageMessage` messages to `tileRoute` before the session's.
   - **The tile's `PaneSurface`:**
-    - `visible`: the dashboard's window shown, the screen not locked, and the key in the last `tileView.seen`; `active`: the window focused and `tileView.focused === key`;
+    - `visible`: the dashboard's window shown, the screen not locked, and the key in the last `tileView.seen`;
+    - `active`: the window focused and `tileView.focused === key`;
     - `paste()`: the dashboard's `webContents.paste()`; `reveal()`: the window shown, then `tileReveal`;
-    - `dispose()`: `tileClose`. The page then unmounts the view, keeps the tile in its layout, and asks for it again (`openPane { tile: true }`) at its next `state` message: the session went and came back.
+    - `dispose()`: `tileClose`. The page then unmounts the view, keeps the tile in its layout, and asks for it again (`openPane { tile: true }`) at the next `state` message it gets: the session went and came back. It reads `newestState`, so this works in the view "area" too.
     - You closing it: the page's `tileClose`, so the surface's `onDidDispose` fires and its `Pane` closes.
-    - A page loaded again closes every tile's surface; the new page asks for its tiles from the kept layout.
-  - **The page tells `tileView`** (seen, focused) on every change of the view, the maximized tile or the focus.
-  - **Kept:** the page posts `appArea` on each change. `AreaKeeper` validates and keeps it, and `AppHost` posts it to the dashboard's page as the page opens. On "ready" the page restores and asks for its tiles.
-  - **One draft:** a page in the app posts `draftChanged` (150 ms after the last keystroke, and at once on a send or a clear). `AppChats` passes it to the chat's other surfaces (its window, its tile), never to the session. A view sets its box from it and leaves its own scroll and selection as they are.
-- **Read from VS Code:** "Toggle Primary Side Bar Visibility"'s key (Ctrl+B) and its `layout-sidebar-left` codicon; `editor.contribution`'s "Close Group" and its tab close's tooltip "Close" with its key.
+    - A page loaded again closes every tile's surface; the new page asks for its tiles from the kept layout (`tilesOf`).
+  - **The page tells `tileView`** (seen, focused) on every change of the view or the focus.
+  - **One draft:** a page in the app posts `draftChanged`, 150 ms after the last keystroke and at once on a send or a clear. `AppChats` passes it to the chat's other surfaces (its window, its tile), never to the session. A view sets its box from it, and leaves its own scroll and selection as they are.
+- **The area:**
+  - the tiles in `rects()`;
+  - this task's frame is the chat's name, its ⋯ (`where: "tile"`) and "Close (Ctrl+W)"; Task 21 completes it;
+  - Ctrl+W closes the tile with the keyboard;
+  - Ctrl+Tab and Ctrl+Shift+Tab move the keyboard through the tiles, in reading order.
+- **Live made-up chats for the tests:**
+  - **Each live chat:** a `sessions/<pid>.json` in the made-up account (`fake_chats.py --live`). Its pid is a `sleep` the world starts and ends.
+  - **A waiting one with `ask`:** the permission hook's request in `$XDG_STATE_HOME/talpy-den/permissions`, as `permission_hook.py` writes it.
+  - `world.answers()` reads the answer files `pane.py` writes there. 3a's Task 15 step 8 can use the same.
+- **Read from VS Code:** `editor.contribution`'s "Close Group", and its tab close's tooltip "Close" with its key.
 
-- [ ] **Step 1: Move** `chat.tsx` with `git mv`. Make the new entry render the moved `ChatView` on `pageChannel`, then run VS Code's and the app's suites before any other edit. Expected: green (nothing changed yet). Commit nothing yet.
-- [ ] **Step 2: Write the failing tests.**
-  - `chatScope.test.ts`:
-    - `find marks of two views make one highlight; clearing one keeps the other's`;
-    - `the active view is the one the focus or the last press went into; the page's view is always active`;
-    - `a point in a tile is its root's`.
-  - `dialogs.test.ts`:
-    - `ChatView.tsx calls acquireVsCodeApi nowhere; the chat page's entry once`;
-    - `the dashboard's bundle takes in ChatView once, and Talpy Chat's still no env.ts`.
-  - `area.test.ts`:
+- [ ] **Step 1: Write the failing tests.**
+  - `area.test.ts` (core):
     - `addTile: an empty area takes it whole; then the active tile splits to the right; no room: refused with AREA_FULL`;
+    - `two chats with one name get two tiles`;
     - `closeTile: the others fill its space; the last one leaves an empty area`;
-    - `nextView: dashboard, both, area, dashboard`;
-    - `validArea refuses a split with one child, sizes not summing to 1, two tiles of one chat, an unknown view`;
-    - `tileKey is the chat's host and id, never its name`.
-  - `areaState.test.ts`:
-    - `AreaKeeper keeps what validArea takes, written at most once a second; a bad one is refused and logged once`;
-    - `viewSize: each view's own; both's first is the dashboard's width and 760, and 860 high`.
+    - `rects: every tile's place, inside the area`.
   - `chatPanes.core.test.ts`:
     - `a chat opens in a tile beside its window: two panes, one surface each, both told of an answer`;
     - `open with tile again reveals its tile`;
     - `closing the tile leaves the window`.
   - `remotePorts.test.ts`: `a tile's page config crosses the connection`.
-  - `appHost.test.ts`: `appArea from the page is kept; the dashboard's page gets it as it opens`.
   - `tiles.test.ts` (electron stub):
     - `a tile's surface posts to the dashboard's page under its key`;
     - `what the page says of a tile goes to its surface, never the session`;
@@ -643,19 +894,20 @@ tools/bench/fake_chats.py         --extra N (22)
     - `a page loaded again closes its tiles' surfaces`;
     - `paste in a tile pastes in the dashboard's window`.
   - `chats.test.ts`: `a draft typed in a tile reaches the chat's window, and back; never the session`.
-  - `keys.test.ts`: the `area` row is free in Plasma's and VS Code's tables (3a's test, now with it).
-  - `area.test.ts` (Playwright, `fake_chats.py` home):
+  - `dialogs.test.ts`: `the dashboard's bundle takes in ChatView once`.
+  - `area.test.ts` (Playwright):
     - `Add to the chat area shows the chat beside the dashboard, its conversation in the tile`;
-    - `Ctrl+B and the button go through dashboard, both and the chat area, and the view is kept after a restart`;
-    - `two tiles: Ctrl+F opens the find bar in the tile with the keyboard only; Alt+Y answers only that tile's chat` (a made-up waiting chat in each; the stub hook's request file shows one answer);
+    - `two tiles: Ctrl+F opens the find bar in the tile with the keyboard only; Alt+Y answers only that tile's chat`: two live waiting chats with `ask`, and `world.answers()` shows one answer, for the second;
     - `a key in the dashboard reaches no tile`;
     - `a tile and its window share the draft but not their scroll`;
-    - `Ctrl+W closes the tile with the keyboard, and the others fill its space`.
-- [ ] **Step 3: Run** all four (under `iso`). Expected: the new tests fail; the old pass.
-- [ ] **Step 4: Implement** the component, then the shared area and keeper, then the core's panes, then the shell's tiles and the page's area.
-- [ ] **Step 5: Run** the four checks. Expected: green. Note `webview.js`'s size before and after in the report.
-- [ ] **Step 6: Differences:** confirm Task 19's lines.
-- [ ] **Step 7: Commit:** "Talpy Chat as a component, shown in tiles in the dashboard's window: three views, Ctrl+B, one draft for a chat's tile and window".
+    - `Ctrl+W closes the tile with the keyboard, and the others fill its space`;
+    - `the core killed mid-session, the view "area": the tiles come back in their places` (3a's kill, by pid, under `activate.py`).
+- [ ] **Step 2: Run** core's, VS Code's and the app's suites under `iso`. Expected: the new tests fail.
+- [ ] **Step 3: Implement:** the world's live chats first, then the shared tiles, the core's panes, the shell's tiles and the page's area.
+- [ ] **Step 4: Docs** as listed.
+- [ ] **Step 5: Run** the four checks. Expected: green. Report `webview.js`'s size, and the dashboard's first paint (as Task 19b measured it), before and after.
+- [ ] **Step 6: Differences:** confirm Task 19c's lines.
+- [ ] **Step 7: Commit:** "Tiles: Talpy Chat in the dashboard's window, beside its own window if you like, one draft for both".
 
 ### Task 20: The tree of splits: drag, drop, move, resize, maximize, restore
 
@@ -667,10 +919,14 @@ tools/bench/fake_chats.py         --extra N (22)
   - `core/src/shared/area.ts` (the operations below);
   - `vscode/webview/area/ChatArea.tsx`, `area/tiles.ts`, `area/areaStore.ts`;
   - `vscode/webview/components/SessionRow.tsx`, `RecentLine.tsx` (drag sources, the app only), `styles.css`;
-  - `core/test/area.test.ts`, `app/test/area.test.ts`.
+  - `vscode/webview/theme.css`: `--vscode-editorGroup-dropBackground` (dark `#53595D` at 0.5, light `#2677CB` at 0.18, as read), with its source (`sash.hoverBorder` is there from Task 19b);
+  - tests: `core/test/area.test.ts`, `app/test/area.test.ts`, `app/test/theme.test.ts`.
 
 **Interfaces:**
-- Consumes: Task 19's `AreaState`, `AreaNode`, `tileKey`, `rects`, `addTile`, `closeTile`, `TilePageMessage`, `ChatArea`; the rows' `chatRefOf`/`recentRef`.
+- Consumes:
+  - from Task 19b: `AreaState`, `AreaNode`, `Rect`, `AreaSize`, `TILE_MIN`, `AREA_FULL`, `tileKey`, `areaLayout`, `newestState`;
+  - from Task 19c: `tilesOf`, `rects`, `addTile`, `closeTile`, `TilePageMessage`, `ChatArea`'s tiles and first frame;
+  - the rows' `chatRefOf`/`recentRef`.
 - Produces:
   ```ts
   // core/src/shared/area.ts
@@ -681,6 +937,10 @@ tools/bench/fake_chats.py         --extra N (22)
   export function moveTile(a: AreaState, key: string, at: DropAt, size: AreaSize): { area: AreaState; refused?: string };
   export function resizeSplit(a: AreaState, path: number[], sizes: number[], size: AreaSize): AreaState; // path: child indexes from the root
   export function maximize(a: AreaState, key: string | null): AreaState;
+  export function expandTile(a: AreaState, key: string, size: AreaSize): AreaState;  // as large as it can be, its neighbours at their minimum
+  export function isExpanded(a: AreaState, key: string, size: AreaSize): boolean;
+  export function evenSplits(a: AreaState, key: string): AreaState;                   // the splits on its path shared evenly
+  export function withoutTiles(a: AreaState, keys: ReadonlySet<string>): AreaState;
   export interface Sash { path: number[]; at: number; along: "row" | "column"; rect: Rect }
   export function sashes(a: AreaState, size: AreaSize): Sash[];
   // vscode/webview/area/drag.ts
@@ -692,27 +952,29 @@ tools/bench/fake_chats.py         --extra N (22)
   - **Dropping into an empty area fills it.**
   - **One tile per chat:** dropping a chat that's in the area moves its tile there (`moveTile`).
   - **Moving:** a tile out, a split left with one child folded into its parent, then the drop.
-  - **Closing:** the closed tile's share goes to its siblings, each in proportion.
-  - **The minimum:** nothing makes a tile under `TILE_MIN` at the area's size now. Such a drop is refused with `AREA_FULL`: while you're over it, the overlay shows the line, and a drop changes nothing. Sashes stop at the minimum. A window made smaller shrinks every tile in proportion: none is hidden, and a tile under its minimum scrolls.
+  - **The minimum:**
+    - nothing makes a tile under `TILE_MIN` at the area's size now;
+    - such a drop is refused with `AREA_FULL`: while you're over it, the overlay shows the line, and a drop changes nothing;
+    - sashes stop at the minimum;
+    - a window made smaller shrinks every tile in proportion: none is hidden, and a tile under its minimum scrolls.
   - **Maximize** shows one tile over the whole area. The rest stay in the layout, unseen (`tileView`). Maximize again, or closing it, unmaximizes. Kept with the layout.
-  - **Restore:** on the dashboard's "ready", the page asks for each kept tile. A tile whose first conversation answer is `missing`, and whose chat is in none of the state's lists, is dropped (`withoutTiles`), silently.
+  - **Restore:** on the dashboard's "ready", the page asks for each kept tile. A tile is dropped silently (`withoutTiles`) when both hold:
+    - its first conversation answer is `missing`;
+    - its chat is in none of `newestState`'s lists.
 - **The gestures,** with pointer events so the overlay follows at the screen's rate (Chromium's HTML drag and drop fires `dragover` every 50 ms):
   - **What drags:** a row of the dashboard (`SessionRow`, `RecentLine`), pressed anywhere but a button, link or field; or a tile's frame, but its buttons.
-  - **The start:** past VS Code's drag threshold, read from the bundle. A label of the chat's name follows the pointer, translated by whole pixels.
+  - **The start:** past the distance at which Chromium starts the HTML drag that VS Code's editor uses. Measure it in the page and write it down with how, unless the bundle has a pointer-drag threshold of its own to read. A label of the chat's name follows the pointer, translated by whole pixels.
   - **The overlay:** VS Code's editor drop overlay (`.editor-group-overlay-indicator`): its colour `editorGroup.dropBackground`, its half-tile places by `dropEdgeAt`, and its edge thresholds from its `positionOverlay`.
   - **Escape cancels.**
-- **The sashes:** VS Code's.
-  - from the settings' defaults in the bundle: `workbench.sash.size` (the hit area) and `workbench.sash.hoverDelay`;
-  - colours: `sash.hoverBorder`, and `sashActiveBorder` while dragged;
-  - a double-click shares the split evenly, as VS Code's sash's double-click resets.
+- **The sashes** between tiles: VS Code's, as Task 19b read them for the dashboard's sash (`workbench.sash.size` 4, `hoverDelay` 300, `sash.hoverBorder` hovered and while dragged). A double-click shares the split evenly, as VS Code's sash's double-click resets.
   - Applied as the pointer moves, one layout a frame (`requestAnimationFrame`); `appArea` is posted once, when the drag ends.
 - **The frame's buttons this task adds:**
   - "Maximize Tile" / "Unmaximize Tile": VS Code's "Maximize Group" / "Unmaximize Group", with Tile;
   - "Open in its own window": `chatAct window`, the tile stays.
-  - A double-click on the frame maximizes or unmaximizes, as VS Code's `workbench.editor.doubleClickTabToToggleEditorGroupSizes` default does (read it).
+- **A double-click on the frame** does what VS Code 1.147's double-click on a tab does by default: `workbench.editor.doubleClickTabToToggleEditorGroupSizes` is `"expand"` ("The editor group takes as much space as possible by making all other editor groups as small as possible"). So `expandTile`, and a double-click on an expanded tile (`isExpanded`) gives `evenSplits` back.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `area.test.ts`:
+  - `area.test.ts` (core):
     - `dropChat on an edge splits that side, half and half`;
     - `beside a tile in a split of the same way, it joins that split`;
     - `on the centre swaps the two chats, each keeping its card`;
@@ -721,22 +983,29 @@ tools/bench/fake_chats.py         --extra N (22)
     - `moveTile folds a split left with one child`;
     - `resizeSplit stops at the minimum`;
     - `maximize keeps the tile in the area; closing it unmaximizes`;
+    - `expandTile leaves its neighbours at their minimum; evenSplits shares its path evenly again`;
     - `dropEdgeAt: the thresholds read from VS Code`;
     - `sashes: one between each two neighbours`.
+  - `theme.test.ts`: `theme.css has VS Code's editorGroup.dropBackground, light and dark`.
   - `area.test.ts` (Playwright):
     - `dragging a row into an empty area fills it; onto a tile's right edge splits it`;
     - `dragging a tile by its frame onto another's top edge moves it there`;
     - `the sash between two tiles resizes them and stops at the minimum`;
     - `a drop that would make a tile too small says so and changes nothing`;
     - `maximize fills the area with one tile; its own window button opens its Talpy Chat window and the tile stays`;
-    - `the layout comes back after a restart, without the tiles of chats that are gone` (a transcript deleted between the two runs);
-    - `the core killed mid-session: the tiles come back in their places` (3a's kill, by pid, under `activate.py`).
+    - `a double-click on a frame expands the tile, and again shares the area evenly`;
+    - `the layout comes back after a restart, without the tiles of chats that are gone` (a transcript deleted between the two runs).
 - [ ] **Step 2: Run** `iso bash -c 'cd core && npm test'` and `iso bash -c 'cd app && npm test'`. Expected: the new tests fail.
-- [ ] **Step 3: Read VS Code** (the overlay, the sash, the drag threshold, the double-click setting) and write each value with its source.
+- [ ] **Step 3: Read VS Code:**
+  - the overlay (`positionOverlay`, `editorGroup.dropBackground`);
+  - the drag start;
+  - the double-click setting and its "expand".
+  
+  Write each value with its source.
 - [ ] **Step 4: Implement.**
 - [ ] **Step 5: Run** the four checks. Expected: green.
 - [ ] **Step 6: Differences:** confirm Task 20's lines.
-- [ ] **Step 7: Commit:** "The chat area as a tree of splits: drag a chat in, split, swap, move, resize, maximize; the layout kept".
+- [ ] **Step 7: Commit:** "The chat area as a tree of splits: drag a chat in, split, swap, move, resize, maximize, expand; the layout kept".
 
 ### Task 21: The tile's frame, and the card
 
@@ -747,32 +1016,40 @@ tools/bench/fake_chats.py         --extra N (22)
 - Modify:
   - `vscode/webview/chat/ChatView.tsx` (the `card` form; in a tile, its own name and state left to the frame; a gone chat's Close);
   - `vscode/webview/area/ChatArea.tsx`, `core/src/shared/area.ts` (`setCard`, `rowOf`), `styles.css`;
-  - `core/test/area.test.ts`, `app/test/area.test.ts`.
+  - tests: `core/test/area.test.ts`, `app/test/area.test.ts`.
 
 **Interfaces:**
-- Consumes: `ChatView`, `ChatChannel` (Task 19); `SessionRow`, `RecentLine` (the rows, with Task 17's ⋯ and one button, Task 18's colour); `chatMark`, `colorVar`, `hostLabel`, `stateClass`; `PaneChat`.
+- Consumes:
+  - from Task 19a: `ChatView`, `ChatChannel`;
+  - from Task 19b: `newestState`; from Task 20: the frame's buttons;
+  - the rows, with Task 17b's ⋯, one button and `where`, and Task 18a's colour: `SessionRow`, `RecentLine`;
+  - `chatMark`, `colorVar`, `hostLabel`, `stateClass`, `lastReply`; `PaneChat`.
 - Produces:
   ```ts
   // core/src/shared/area.ts
   export function setCard(a: AreaState, key: string, card: boolean): AreaState;
   export function rowOf(state: ViewState, key: string): { session: Session; group: Group; host?: string } | { recent: RecentChat; group: Group; host?: string } | null;
+    // read on newestState, so a card's row is current in every view
   // vscode/webview/chat/ChatView.tsx: props gain form?: "full" | "card" (default "full") and row?: ComponentChildren (the card's row)
   // vscode/webview/area/Frame.tsx
   export function Frame(p: { tile: AreaTile; chat: PaneChat | null; maximized: boolean; onCard(card: boolean): void; onMaximize(): void;
-                            onClose(): void; post(act: ChatAct): void }): JSX.Element;
+                            onExpand(): void; onClose(): void; post(act: ChatAct): void }): JSX.Element;
   ```
 - **The frame** (spec: "name, state, host or container, time"; "a chat waiting for you gets a coloured frame, as its row does"):
   - **What it shows:** the chat's name; its state in the row's words and colour (`stateClass`); its host or container (`hostLabel`); the time its state gives (`PaneChat.stateText`'s, as the row shows it).
   - **Its colour:** a 2 px top border in `colorVar`, as VS Code's `tab.activeBorderTop` sits. While it waits, the whole frame has a 2 px outline in the waiting colour (`--td-waiting`). Both can show at once.
   - **Its buttons**, in order:
     - "Show as a Card" / "Show in Full";
-    - "Maximize Tile" (Task 20) and "Open in its own window";
+    - "Maximize Tile" and "Open in its own window" (Task 20);
     - the ⋯ (`where: "tile"`);
     - "Close (Ctrl+W)".
   - Each is VS Code's editor-title action button (size, hover, focus), read from the workbench CSS.
   - In a full tile, Talpy Chat's own header shows no name, state dot or state (the frame has them), and no ⋯.
 - **The card** (spec, "The card"):
-  - **What it holds:** the real dashboard row for its chat (`rowOf`: `SessionRow`, else `RecentLine`, else a line from `PaneChat`), with its ⋯ and its one state button. Then the chat's last lines: `lastReply(items)`, the last 4 lines of it as text, cut with "…". Then the reply box.
+  - **What it holds:**
+    - the real dashboard row for its chat (`rowOf(newestState)`): `SessionRow where="card"`, else `RecentLine where="card"`, else a line from `PaneChat`, each with its ⋯ and its one state button;
+    - then the chat's last lines: `lastReply(items)`, its last 4 lines as text, cut with "…";
+    - then the reply box.
   - **One instance:** the same `ChatView` instance in `form: "card"`, so switching between full and card keeps the draft and its attached pictures. The box is the chat's own, two lines high, with its send and attach buttons.
   - **Nothing moves:** in a card, the row's Talpy and dots hold still and no `BlinkDot` blinks.
   - **The default:** a dropped chat starts full (`card: false`); the frame's button and `setCard` keep a tile's choice.
@@ -783,16 +1060,17 @@ tools/bench/fake_chats.py         --extra N (22)
   - its host out of reach: the view's `watchTrouble` tag, as in its window.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `area.test.ts`:
+  - `area.test.ts` (core):
     - `setCard keeps the tile's place; a dropped chat starts full`;
     - `rowOf finds the chat's row, else its recent line, else none`.
-  - `area.test.ts` (Playwright):
+  - `area.test.ts` (Playwright, live made-up chats):
     - `a tile's frame shows the chat's name, state, host and time, its colour on top, and an outline while it waits`;
     - `full and card keep the draft and its pictures; the card shows the row, the last lines and a small reply box`;
     - `a card's row has its ⋯ menu and its one state button`;
-    - `a tile of a chat that ends stays and shows it done; one deleted says so with Close`.
+    - `in view "area", a card's row shows the chat's new state` (`world.work(id)`);
+    - `a tile of a chat that ends stays and shows it done; one deleted says so with Close` (`world.end(id)`; a transcript deleted).
 - [ ] **Step 2: Run** `iso bash -c 'cd core && npm test'` and `iso bash -c 'cd app && npm test'`. Expected: the new tests fail.
-- [ ] **Step 3: Read VS Code**: the editor title's action buttons and `tab.activeBorderTop`, from the CSS and the theme files.
+- [ ] **Step 3: Read VS Code:** the editor title's action buttons and `tab.activeBorderTop`, from the CSS and the theme files.
 - [ ] **Step 4: Implement.**
 - [ ] **Step 5: Run** the four checks. Expected: green.
 - [ ] **Step 6: Differences:** confirm Task 21's lines.
@@ -806,11 +1084,13 @@ tools/bench/fake_chats.py         --extra N (22)
 - Create: `app/test/budgets.test.ts`.
 - Modify:
   - `tools/bench/fake_chats.py` (`--extra N`: N more short made-up chats, "Bench tile chat 1" …, fixed ids `b0000000-0000-4000-8000-0000000001NN`);
-  - `vscode/webview/chat/ChatView.tsx`, `area/ChatArea.tsx`, `area/tiles.ts` (what the tests find);
-  - `app/test/area.test.ts`, `app/test/support/world.ts` (`extra` chats), this plan's notes (the numbers).
+  - `app/test/support/world.ts` (`extra`);
+  - `vscode/webview/chat/ChatView.tsx`, `area/ChatArea.tsx`, `area/tiles.ts`: whatever the new tests show still drawing or asking for beats;
+  - tests: `app/test/area.test.ts`, `app/test/tiles.test.ts`;
+  - this plan's notes (the numbers).
 
 **Interfaces:**
-- Consumes: Tasks 19–21; 3a's smoke world (`makeWorld`, the paint counting of `smoke.test.ts` 835–850).
+- Consumes: Tasks 19a–21; 3a's smoke world (`makeWorld`; the paint counting of `smoke.test.ts` 835–850); Task 19c's live chats (`world.work`).
 - Produces:
   - `makeWorld(kind, { chats: true, extra: 10 })`;
   - the numbers, for 3a's Task 15.
@@ -825,15 +1105,26 @@ tools/bench/fake_chats.py         --extra N (22)
   - its focused box goes read-only (`FieldHold`), and it asks for no beat;
   - its surface's `visible` is false, so the core reads no conversation for it.
 - **A card** draws once, then nothing until its chat changes.
+- **Counting a tile's paints:**
+  - **Where:** the tiles live in the dashboard's window, whose header Talpy moves while a chat works (`Header.tsx:46`). So paints are counted from the offscreen `paint` event's `dirty` rectangle: only those meeting `#area`'s rectangle (or the unseen tile's place) count.
+  - **The cases:**
+    - the view "dashboard" (the area hidden);
+    - another tile maximized in view "area";
+    - the window hidden or locked: all paints.
+  - **The world's settings:** `showPet: false`, so the dashboard's pets don't move.
 - **The measurements** (`budgets.test.ts`):
-  - **How:** offscreen Electron, as 3a's tests: a world with ten extra chats. Paints are counted from the windows' offscreen `paint` events. CPU comes from `/proc/<pid>/stat` (utime and stime) of every app process (`app.getAppMetrics()`'s pids), over 60 s. Memory is the PSS of `/proc/<pid>/smaps_rollup`, summed.
-  - **What runs:** every scenario runs under `TALPY_DEN_BUDGETS=1` only, and prints its numbers as test diagnostics. The asserts are the bounds CI can hold. The targets are the laptop's, measured again in 3a's Task 15 with GPU compositing.
+  - **How:**
+    - offscreen Electron, as 3a's tests, in a world with ten extra chats;
+    - paints from the windows' offscreen `paint` events;
+    - CPU from `/proc/<pid>/stat` (utime and stime) of every app process (`app.getAppMetrics()`'s pids), over 60 s;
+    - memory: the PSS of `/proc/<pid>/smaps_rollup`, summed.
+  - **What runs:** every row runs only under `TALPY_DEN_BUDGETS=1`. Each asserts a bound CI can hold and prints its number (`t.diagnostic`). The targets are the laptop's, measured again in 3a's Task 15 with GPU compositing.
 
   | scenario | how | asserted (CI) | target (Task 15, the laptop) |
   |---|---|---|---|
-  | ten idle tiles, view "area" | paints over 2 s; CPU over 60 s | 0 paints | under 1% of a core (an idle chat window's budget) |
-  | ten idle tiles, view "both", the demo's pets moving | CPU over 60 s, against the dashboard alone | printed | the dashboard alone's, plus at most 1 point (Q15) |
-  | the dashboard and ten idle tiles | PSS | printed | under ~600 MB: the dashboard and ten chat windows measured 588 MB (Q15) |
+  | ten idle tiles, view "area" | paints over 2 s; CPU over 60 s | 0 paints; CPU under 5% | under 1% of a core (an idle chat window's budget) |
+  | ten idle tiles, view "both", the demo's pets moving | CPU over 60 s, against the dashboard alone | at most 5 points over the dashboard alone | the dashboard alone's, plus at most 1 point (Q15) |
+  | the dashboard and ten idle tiles | PSS | under 900 MB | under ~600 MB: the dashboard and ten chat windows measured 588 MB (Q15) |
   | a chat into a tile, ten open | the page's drop to the tile's view mounted, and to its first conversation drawn (a `MutationObserver` through `page.evaluate`) | under 500 ms | under 150 ms (spec) |
   | a chat's window, ten tiles open | the click's open message to `ready-to-show` (3a's way) | under 500 ms | under 150 ms |
   | a tile's frame dragged, and a sash, 400 px in 40 moves, ten tiles | `requestAnimationFrame` gaps recorded in the page | p95 under 50 ms | every frame within 1.5 screen frames (KWin's count, Task 15) |
@@ -843,39 +1134,169 @@ tools/bench/fake_chats.py         --extra N (22)
 
 - [ ] **Step 1: Write the failing tests.**
   - `area.test.ts`:
-    - `nothing is drawn by a tile nobody sees: the dashboard's view, another tile maximized, the window hidden or locked`: a working made-up chat in the unseen tile, 0 paints in 2 s with the dashboard's pets still;
+    - `nothing is drawn by a tile nobody sees: the dashboard's view, another tile maximized, the window hidden or locked`: a live working chat in the unseen tile, 0 paints meeting the area in 2 s, the pets off;
     - `a card of a working chat draws once, then nothing`;
     - `a tile shown again draws what came meanwhile`.
   - `tiles.test.ts`: `a tile nobody sees isn't visible to the core; seen again, it is`.
   - `budgets.test.ts`: the table's rows, each a `test` that skips without `TALPY_DEN_BUDGETS=1`.
-- [ ] **Step 2: Run** `iso bash -c 'cd app && npm test'` and `iso env TALPY_DEN_BUDGETS=1 bash -c 'cd app && npm test -- --test-name-pattern=budget'`. Expected: the area tests fail; the budgets print.
+- [ ] **Step 2: Run:**
+  - `iso bash -c 'cd app && npm test'`;
+  - `iso env TALPY_DEN_BUDGETS=1 bash -c 'cd app && node esbuild.mjs && node esbuild.mjs --tests && node --test --test-concurrency=1 out/test/budgets.test.js'`, alone, so no other world runs beside it.
+
+  Expected: the area tests fail; the budgets print.
 - [ ] **Step 3: Implement** what fails, then run again until the asserts hold.
-- [ ] **Step 4: Write the numbers** in this plan's Progress notes for 3a's Task 15.
-  - A number over its target goes there for the owner, as Q7's beat does. It isn't asserted here: CI runs on software rendering.
+- [ ] **Step 4: Write the numbers** in this plan's Progress notes for 3a's Task 15. A number over its laptop target goes there for the owner, as Q7's beat does.
 - [ ] **Step 5: Run** the four checks. Expected: green.
 - [ ] **Step 6: Commit:** "Tiles nobody sees draw nothing; the chat area's numbers with ten tiles".
+
+### Task 23: the app's colours follow your VS Code theme
+
+**Model:** judgment (the choice and the live switch); the palettes are generated (mechanical).
+
+The owner's answer to Q10 (2026-11-25): "follow my VS Code theme". Runs after Task 22 and before 3a's Task 15.
+
+**Files:**
+- Create:
+  - `core/src/app/followTheme.ts`, `core/test/followTheme.test.ts`;
+  - `app/build/themes.ts` (the palettes' generator), `app/test/windows.test.ts`.
+- Move: `app/test/support/vscodeTheme.ts` → `app/build/vscodeTheme.ts` (`git mv`, then edit). It becomes build tooling as well as the tests' reference: `THEME_FILES` and `vscodeColor(kind, id)` take any of VS Code's theme files, not only the two Modern ones.
+- Modify:
+  - `vscode/webview/theme.css`:
+    - the palettes, generated between the markers `/* palettes: written by app/build/themes.ts from VS Code <version>: don't edit by hand */` and `/* end of palettes */`, one `html[data-theme="<key>"]` block per built-in theme;
+    - the header's comment says so;
+    - the rest of the file (fonts, VS Code's webview stylesheet, the backgrounds) stays as it is.
+  - `app/esbuild.mjs`: `--themes`, which bundles `build/themes.ts` with `build/vscodeTheme.ts`, runs it, and writes `theme.css`'s palettes.
+  - `app/src/main/windows.ts`:
+    - `PageStart` carries `theme: { key: ThemeKey; kind: ThemeKind }` in place of `dark`;
+    - `themeBackgrounds` and `background` read each key's block;
+    - one `setAppTheme(theme)` re-themes every open window (its background, its page's `talpy:theme`).
+  - `app/src/preload/preload.ts`: `html[data-theme]` is the key, and the body classes are VS Code's for the kind (`vscode-dark`, `vscode-light`, `vscode-high-contrast`, and `vscode-high-contrast-light` too for a light high-contrast theme), as VS Code's webview sets them.
+  - `app/src/main/main.ts`: a `ThemeFollower`; `nativeTheme`'s `updated` calls its `desktopChanged`; its `onDidChange` reaches `setAppTheme` and `AppHost`.
+  - `core/src/shared/app.ts` (`appTheme`), `core/src/app/appHost.ts` (posts it to each page as it opens, and to every page on each change), `vscode/webview/components/SettingsPage.tsx` (the line), `vscode/webview/main.tsx` (the store).
+  - Tests: `app/test/theme.test.ts`, `app/test/tray.test.ts`, `app/test/smoke.test.ts`.
+  - Docs: `docs/development.md`: how the palettes are made again (`cd app && node esbuild.mjs --themes`, with VS Code installed), and when (a new VS Code).
+
+**Interfaces:**
+- Consumes: `vscodeFiles`, `stripJsonc` (`core/src/app/importSettings.ts`); `Emitter`, `Event`; `nativeTheme` (the shell's: `shouldUseDarkColors`, `shouldUseHighContrastColors`); `makeWindow`, `useTheme` (`windows.ts`); the `--vscode-*` ids of today's palettes, with Tasks 17b, 19b and 20's added (the terminal colours, `sash.hoverBorder`, `editorGroup.dropBackground`).
+- Produces:
+  ```ts
+  // core/src/app/followTheme.ts
+  // VS Code 1.147's built-in colour themes (extensions/theme-defaults/package.json: each theme's id, as workbench.colorTheme
+  // names it) and the key of its palette in theme.css. "dark" and "light" stay Dark Modern's and Light Modern's keys: the
+  // dev pages and the fallback use them as today.
+  export const BUILT_IN_THEMES: Readonly<Record<string, ThemeKey>> = {
+    "Dark 2026": "dark-2026", "Light 2026": "light-2026", "Dark+": "dark-plus", "Light+": "light-plus",
+    "Dark Modern": "dark", "Light Modern": "light", "Visual Studio Dark": "dark-vs", "Visual Studio Light": "light-vs",
+    "Default High Contrast": "hc-black", "Default High Contrast Light": "hc-light",
+  };
+  export type ThemeKey = "dark-2026" | "light-2026" | "dark-plus" | "light-plus" | "dark" | "light" | "dark-vs" | "light-vs" | "hc-black" | "hc-light";
+  export type ThemeKind = "dark" | "light" | "hc-dark" | "hc-light";      // the theme's uiTheme: vs-dark, vs, hc-black, hc-light
+  export interface AppTheme {
+    key: ThemeKey; kind: ThemeKind;
+    name: string;                     // the theme's label, as VS Code shows it ("Dark+", "Dark High Contrast")
+    follows: "vscode" | "fallback";   // VS Code's theme, or Dark/Light Modern by the desktop's setting
+    why?: string;                     // a fallback's reason: "Monokai isn't one of VS Code's own themes", "no VS Code settings found"
+    file?: string;                    // the settings.json read
+  }
+  export interface Desktop { dark: boolean; highContrast: boolean }
+  export function migrateThemeId(id: string): string;   // VS Code's own renames of old ids, as its bundle maps them ("Default Dark Modern" → "Dark Modern", …)
+  export function chooseTheme(settings: Record<string, unknown> | null, desktop: Desktop): AppTheme;
+  export class ThemeFollower implements Disposable {
+    constructor(env: Readonly<NodeJS.ProcessEnv>, desktop: Desktop, log: (m: string) => void);
+    get theme(): AppTheme;
+    desktopChanged(desktop: Desktop): void;            // the desktop's dark, light or high contrast changed (nativeTheme "updated")
+    readonly onDidChange: Event<AppTheme>;             // only when the theme chosen changes
+  }
+  // core/src/shared/app.ts: AppHostMessage gains { type: "appTheme"; theme: AppTheme }
+  // app/src/main/windows.ts
+  export function setAppTheme(theme: Pick<AppTheme, "key" | "kind">): void;   // every open window, and each made after
+  ```
+- **Reading VS Code's theme** (read only, never written):
+  - **Which file:** the first of `vscodeFiles(env)` that exists (Code, then Code - Insiders, Code - OSS, VSCodium), read with `stripJsonc`.
+  - **Following it:** the file's folder is watched, as `SettingsFile` watches its own (100 ms after the last change); each change reads it again.
+- **The choice** (`chooseTheme`), in the order VS Code's theme service decides it. The implementer reads that order in the bundle, beside the settings `workbench.colorTheme`, `workbench.preferred*ColorTheme` and `window.autoDetect*`, and writes it here before the code. As this plan reads it:
+  1. **High contrast:** `window.autoDetectHighContrast` (its registered default, read) and the desktop asks for high contrast (`nativeTheme.shouldUseHighContrastColors`, the same Electron call VS Code makes). Then `workbench.preferredHighContrastColorTheme` on a dark desktop, else `workbench.preferredHighContrastLightColorTheme`.
+  2. **Auto detect:** `window.autoDetectColorScheme` is on. Then `workbench.preferredDarkColorTheme` or `workbench.preferredLightColorTheme`, by the desktop's dark or light.
+  3. **Else** `workbench.colorTheme`.
+  - **A setting left out** takes VS Code's registered default for it, read from the bundle. At 1.147 the light and dark ones are "Light 2026" and "Dark 2026", and the high-contrast ones "Default High Contrast" and "Default High Contrast Light". `workbench.colorTheme`'s default depends on a platform flag, which the implementer reads.
+  - **Old ids:** an id goes through `migrateThemeId` first.
+  - **Fallbacks** (Dark Modern on a dark desktop, Light Modern on a light one, as today), each with its `why`:
+    - an id not in `BUILT_IN_THEMES` (a theme from an extension);
+    - no settings file at all.
+  - **A broken file** (not JSON after `stripJsonc`): the theme last read this run stays, else the fallback. The log says so once.
+- **The palettes** (`app/build/themes.ts`, run by `node esbuild.mjs --themes`):
+  - **The ids:** today's palettes' ids, with Tasks 17b, 19b and 20's, as one list in the generator.
+  - **The values:** each built-in theme's value for each id, resolved by `build/vscodeTheme.ts` as today: the theme's own, after the files it includes, else VS Code's registered default for that theme kind. Each line notes where it comes from, as today's lines do.
+  - **Unset ids:** an id VS Code leaves unset in a theme (null in a high-contrast theme, say) is left out of that palette, as VS Code leaves it out of its webviews.
+  - **No colour is written by hand.**
+  - **The chat colours follow too:** the terminal colours a chat can have (Task 17b) are in every palette, so a chat's colour, its stripe, dot and tile frame are the chosen theme's (Tasks 18a, 21).
+  - **The tray's icons stay the desktop's:** they sit in the desktop's panel, so its icon and its menu's dots (Task 18b) follow the desktop's dark or light (`nativeTheme`), as now, whatever VS Code's theme.
+- **The switch, live:**
+  - **The pages:** a change of the theme (the file, or the desktop with auto detect or high contrast) reaches every open window at once through `setAppTheme`: its background, and its page's `data-theme` and body classes. Nothing reloads, no page state is lost, and a window made after starts in it.
+  - **The settings page** shows one line under its search box: "Colors follow your VS Code theme: {name}." For a fallback: "Colors: {Dark Modern | Light Modern}, by the desktop's setting ({why})."
+  - **Your customizations aren't followed:** `workbench.colorCustomizations`, and a theme's colours from an extension, aren't applied. Listed in Differences.
+- **Read from VS Code:**
+  - the ten themes and their labels: `extensions/theme-defaults/package.json` and `package.nls.json`;
+  - the settings' defaults and the choice's order: the bundle (`workbench.colorTheme`, `workbench.preferred*ColorTheme`, `window.autoDetectColorScheme`, `window.autoDetectHighContrast`);
+  - the old ids' renames: the bundle's mapping beside `COLOR_THEME_DARK`;
+  - the body classes and attributes a webview gets for each kind: `src/vs/workbench/contrib/webview/browser/pre/index.html` in the installed `out`.
+
+- [ ] **Step 1: Move** `app/test/support/vscodeTheme.ts` to `app/build/vscodeTheme.ts` with `git mv`, fix the test's import, run the app's suite under `iso`: green. Commit the move alone: "VS Code's theme reader moved to app/build, for the palettes' generator".
+- [ ] **Step 2: Write the failing tests.**
+  - `followTheme.test.ts` (temporary HOME and XDG folders only, a `settings.json` written there; never the owner's):
+    - `workbench.colorTheme "Dark+": Dark+'s palette, following VS Code`;
+    - `an old id is renamed as VS Code renames it`;
+    - `autoDetectColorScheme on: the preferred dark theme on a dark desktop, the light one on a light desktop`;
+    - `autoDetectHighContrast with a desktop asking for high contrast: the preferred high-contrast theme`;
+    - `no colorTheme in the file: VS Code's own default theme`;
+    - `a theme from an extension: Dark Modern or Light Modern by the desktop, and why`;
+    - `no VS Code settings file: Dark Modern or Light Modern, and why`;
+    - `a broken file: the last theme read stays, else the fallback; one log line`;
+    - `the first of the editions' files is read: Code before VSCodium`;
+    - `ThemeFollower: a change of the file reaches onDidChange once, and only when the theme changes; the file is never written` (its bytes and mtime unchanged).
+  - `theme.test.ts`:
+    - `every built-in theme's palette is VS Code's, each colour where its note says` (all ten, against the installed files);
+    - `each palette has the generator's ids, but those VS Code leaves unset in that theme`;
+    - `the palettes are as the generator writes them` (running it into a temp copy gives the same text).
+  - `windows.test.ts` (electron stub): `setAppTheme re-themes every open window, its background and its page; a window made after starts in it`.
+  - `tray.test.ts`: `the tray's icons follow the desktop's dark or light, not VS Code's theme`.
+  - `smoke.test.ts` (the world's temporary `XDG_CONFIG_HOME/Code/User/settings.json`):
+    - `the app takes VS Code's Dark+ colours, and a change to Light Modern in VS Code's settings re-colours the open windows without a reload`;
+    - `the settings page says which theme the colours follow`.
+- [ ] **Step 3: Run** core's and the app's suites under `iso`. Expected: the new tests fail.
+- [ ] **Step 4: Read VS Code** as listed, and write the choice's order and the defaults into `followTheme.ts` with their sources.
+- [ ] **Step 5: Generate** the palettes: `iso bash -c 'cd app && node esbuild.mjs --themes'`. Check the Dark Modern and Light Modern blocks come out as today's, with no colour changed.
+- [ ] **Step 6: Implement** the follower, the shell's theming, the preload's classes and the settings page's line.
+- [ ] **Step 7: Docs** as listed.
+- [ ] **Step 8: Run** the four checks. Expected: green.
+- [ ] **Step 9: Differences:** confirm Task 23's lines.
+- [ ] **Step 10: Commit:** "The app's colours follow your VS Code theme, any of VS Code's own, live; others fall back to Dark Modern or Light Modern".
 
 ---
 
 ## Differences from VS Code (listed as made)
 
-Each difference between the app (or the shared UI in VS Code) and VS Code 1.147, as its task made it: the task, the difference, and why. 3a's Task 15 holds the app to this list and to 3a's. The lines below are foreseen; each task confirms or rewords its own as it makes it.
+Each difference between the app (or the shared UI in VS Code) and VS Code 1.147, as its task made it: the task, the difference, and why. 3a's Task 15 holds the app to this list and to 3a's (which points here where these change its lines). The lines below are foreseen; each task confirms or rewords its own as it makes it.
 
-- Task 17: a chat's colour is a row of swatches inside its menu (VS Code: "Change Color..." opens a picker, "Select a color for the group"): the spec puts the palette in the menu, one click from the row (Q11). The colours, their names and "Reset to default" are VS Code's.
-- Task 17: Star, Keep going after limits and Notify me for this chat switch in place and leave the menu open (VS Code's menus close on any click): the spec's.
-- Task 17: the row's buttons are in its ⋯ menu, and the row keeps the one its state calls for: Stop while it works, Keep going at a limit. The same in VS Code's view (shared UI): the spec's.
-- Task 17: the menu is drawn by the page in VS Code's context menu's look, at the pointer or under the ⋯, kept inside the page (VS Code draws its own menus over its window): a page draws its own.
-- Task 17: Rename sends `/rename` by the chat's route, after its turn; where the route can't take it, it says why (VS Code's sessions rename in place): Claude Code keeps the name, and Talpy Den keeps none of its own (spec).
-- Task 18: the tray's menu lists the chats that need you and those at work, each with a coloured dot (● before the name where the panel draws no icon); VS Code's status item has no menu: the spec's dot per menu item (Q14).
-- Task 18: the colour filter is a check menu under a filter button in the Chats tab: VS Code's view filters are a text box with a filter menu, and this filter has no text.
-- Task 19: the dashboard's window has three views (the dashboard, both, the chat area), switched by one button and Ctrl+B in turn. VS Code's Ctrl+B toggles its side bar alone, and Toggle Editor Area Visibility has no key: the spec's "a button and a shortcut" (Q12).
-- Task 19: each view keeps its own window size, the window's place kept (VS Code's window keeps its size): the dashboard alone is a narrow window (Q13).
-- Task 19: Ctrl+W closes the tile with the keyboard, and Ctrl+Tab and Ctrl+Shift+Tab move through the tiles in reading order (VS Code: through the editors of a group, most recent first): one chat per tile, no tabs.
+- Task 17b: a chat's colour is a row of swatches inside its menu (VS Code: "Change Color..." opens a picker, "Select a color for the group"): the spec puts the palette in the menu, one click from the row (Q11). The colours, their names and "Reset to default" are VS Code's.
+- Task 17b: Star, Keep going after limits and Notify me for this chat switch in place and leave the menu open (VS Code's menus close on any click): the spec's.
+- Task 17b: the row's buttons are in its ⋯ menu, and the row keeps the one its state calls for: Stop while it works, Keep going at a limit. The same in VS Code's view (shared UI): the spec's.
+- Task 17b: the menu is drawn by the page in VS Code's context menu's look, at the pointer or under the ⋯, kept inside the page (VS Code draws its own menus over its window): a page draws its own.
+- Task 17b: Rename sends `/rename` by the chat's route, after its turn; where the route can't take it, it says why (VS Code's sessions rename in place): Claude Code keeps the name, and Talpy Den keeps none of its own (spec).
+- Task 18a: the colour filter is a check menu under a button titled "Filter by Color" in the Chats tab, ending with VS Code's "Clear Filters". VS Code's view filter is "More Filters..." beside a text box: this one filters by colour alone and has no text.
+- Task 18b: the tray's menu lists the chats that need you and those at work, each with a coloured dot (● before the name where the panel draws no icon); VS Code's status item has no menu: the spec's dot per menu item (Q14).
+- Task 19b: the dashboard's window has three views (the dashboard, both, the chat area), switched by one button and Ctrl+B in turn. VS Code's Ctrl+B toggles its side bar alone, and Toggle Editor Area Visibility has no key: the spec's "a button and a shortcut" (Q12).
+- Task 19b: each view keeps its own window size, the window's place kept (VS Code's window keeps its size): the dashboard alone is a narrow window (Q13).
+- Task 19b: the toolbar's first button is Switch Dashboard and Chat Area (VS Code's view title has no such button; its layout controls sit in its title bar): the app's window has no VS Code title bar.
+- Task 19c: Ctrl+W closes the tile with the keyboard, and Ctrl+Tab and Ctrl+Shift+Tab move through the tiles in reading order (VS Code: through the editors of a group, most recent first): one chat per tile, no tabs.
 - Task 20: one chat per tile; dropping on a tile's centre swaps the two chats (VS Code adds the editor to that group's tabs): the spec's.
 - Task 20: a drop that would make a tile under 280 × 160 is refused, and the overlay says so (VS Code's grid clamps silently): the spec's "a drop says so".
 - Task 20: dragging follows the pointer by pointer events, with a label of the chat's name (VS Code: HTML drag and drop with the tab's image): the overlay at the screen's rate (Chromium's `dragover` comes every 50 ms).
 - Task 20: "Open in its own window" opens Talpy Chat's window and the tile stays (VS Code's Copy into New Window opens a VS Code window): the spec's.
 - Task 21: a tile can be a card, the chat's row, its last lines and a small reply box (VS Code's editors have no such form): the spec's.
+- Task 23: the app takes the colours of the theme your VS Code uses when it's one of VS Code's own ten. A theme from an extension, or no VS Code, gives Dark Modern or Light Modern by the desktop's setting, and `workbench.colorCustomizations` aren't applied (VS Code's webviews get any theme's colours, customized): the app reads VS Code's settings, but can't run VS Code's theme extensions.
+- Task 23: the settings page says which theme the colours follow, or why they fall back (VS Code's settings editor has no such line; its theme is its own): the app's colours come from another program's setting.
+- Task 23: the tray's icon and its menu's dots follow the desktop's dark or light, not VS Code's theme: they sit in the desktop's panel.
 
 ---
 
@@ -883,24 +1304,36 @@ Each difference between the app (or the shared UI in VS Code) and VS Code 1.147,
 
 - **Spec coverage:**
   - The chat area:
-    - three views, a button and a key, the choice kept: Task 19;
-    - drag into an empty area or onto an edge, move by the frame, close, the layout kept: Tasks 19–20;
+    - three views, a button and a key, the choice kept: Task 19b;
+    - drag into an empty area or onto an edge, move by the frame, close, the layout kept: Tasks 19c–20;
     - the frame's contents, waiting colour and three buttons: Task 21 (maximize and own window from Task 20);
     - full and card, a dropped chat full: Task 21;
-    - one tile per chat, tile and window at once, one draft: Tasks 19–20;
-    - a tile's chat that ends, is hidden, is gone or is out of reach, and restart: Tasks 20–21;
+    - one tile per chat, tile and window at once, one draft: Tasks 19c–20;
+    - a tile's chat that ends, is hidden, is gone or is out of reach: Task 21; restart: Task 20; the core lost: Task 19c;
     - the tree, the swap, the minimum, no cap: Task 20;
-    - where things are kept: Tasks 16 and 19;
+    - where things are kept: Tasks 16 and 19b;
     - fast and smooth: Tasks 20 and 22, measured again in 3a's Task 15.
+  - The app's colours (Q10, the owner's answer): every built-in VS Code theme, live, with the fallback: Task 23.
   - Colours:
-    - given, never default, about 8: Tasks 16–17;
-    - the stripe, the dot, the window header and the tray: Task 18; the tile frame: Task 21;
-    - Plasma's list: release 4 (Q16); VS Code's list: Tasks 17–18;
-    - kept with the star: Task 16; the filter: Task 18.
-  - The menu: everything in it, toggles in place, the row's one button, VS Code's view: Task 17; Add to the chat area: Task 19.
+    - given, never default, about 8: Tasks 16, 17b;
+    - the stripe, the dot, the window header: Task 18a; the tray: Task 18b; the tile frame: Task 21;
+    - Plasma's list: release 4 (Q16); VS Code's list: Tasks 17b–18a;
+    - kept with the star and keep going: Task 16; the filter: Task 18a.
+  - The menu: everything in it, toggles in place, the row's one button, VS Code's view: Tasks 17a–17b; Add to the chat area: Task 19c.
   - "My calls":
-    - Notify me: Task 16;
-    - Rename by `/rename`, never by name: Task 17;
-    - Move to another account as the hand-over: Task 17;
-    - the tray's dots, `●`: Task 18.
-- **Gaps ruled on:** the tray listed no chats (Q14); the row's left edge already has the pet bar (the stripe sits outside it); the waiting frame and the colour on one frame (outline and top border); "Keep going at a limit" (the handover line keeps its state); "the window header" in the app is Talpy Chat's page header.
+    - Notify me (waiting, done, limits, never): Task 16;
+    - Rename by `/rename`, never by name: Task 17b;
+    - Move to another account as the hand-over: Task 17b;
+    - the tray's dots, `●`: Task 18b.
+- **Type consistency across the splits:**
+  - `ContextMenu`/`MenuEntry`/`MenuPalette`/`MenuAt` (17a) are consumed by 17b and 18a.
+  - `ChatAct` (17b) gains `tile` in 19c.
+  - `AreaState` and its kin (19b) are extended by 19c (`tilesOf`, `addTile`, `closeTile`, `rects`, the tile messages), 20 (drops, sashes, `expandTile`, `withoutTiles`) and 21 (`setCard`, `rowOf`).
+  - `newestState` (19b) is read by 19c, 20 and 21. `makeWorld`'s `live` (19c) is used by 21 and 22, and `extra` (22) by 22.
+- **Pre-flight:** its 33 findings are applied in the tasks above, the split included. Its corrections that touch 3a's plan (F8, F30) and the questions file (F31) are applied there.
+- **Gaps ruled on:**
+  - the tray listed no chats (Q14);
+  - the row's left edge already has the pet bar: the stripe sits outside it;
+  - the waiting frame and the colour on one frame: an outline and a top border;
+  - "Keep going at a limit": the handover line keeps its state;
+  - "the window header" in the app is Talpy Chat's page header.
