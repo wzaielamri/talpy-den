@@ -72,6 +72,65 @@ These would change what gets built.
 - **Why:** your VS Code uses Dark+ (`workbench.colorTheme`), so the app's dark colours differ a little from what you see in VS Code: the background, the side bar and some borders.
 - **The other way:** the app copies Dark+ (and Light+) instead, or follows whichever built-in VS Code theme your VS Code uses.
 
+### The chat area, colours and the chat menu (`2026-11-24-talpy-den-app-release-3-chat-area.md`)
+
+**Q11. A chat's colour: a palette inside its ⋯ menu, or VS Code's "Change Color..." picker? (Task 17)**
+- **Default:** the palette in the menu, as the spec draws it. The colours are VS Code's own for this: the eight its Sessions view offers for a group (Black, Red, Green, Yellow, Blue, Magenta, Cyan, White: the terminal's colours, theme-aware), with VS Code's "Reset to default" for none.
+- **Why:**
+  - VS Code 1.147 has the same feature: a session group's context menu has "Change Color...", which opens a picker ("Select a color for the group") with those eight and "Reset to default".
+  - Your rule for release 3 says the app does what VS Code does where VS Code has the same thing. The spec says "the palette and none" in the menu, one click from the row.
+  - The default keeps the spec's one click and VS Code's colours and words.
+  - Black is VS Code's `#000000` in Dark Modern too: it barely shows on the dark side bar. VS Code ships it all the same.
+- **The other way:**
+  - a "Change Color..." item opening VS Code's picker (two clicks, VS Code's way exactly; in VS Code it would be VS Code's own picker); or
+  - the palette without Black (seven colours that all read well in both themes).
+
+**Q12. The three views (the dashboard, both, the chat area): one key going through them in turn, or VS Code's two toggles? (Task 19)**
+- **Default:** one button and one key, Ctrl+B (VS Code's Toggle Primary Side Bar key), each going dashboard → both → chat area → dashboard.
+- **Why:** the spec asks for "a button and a shortcut" that switch between the three.
+  - VS Code has two toggles instead: Ctrl+B hides the side bar (here: both → chat area), and Toggle Editor Area Visibility has no key (here: both → dashboard).
+  - One key is listed as a difference from VS Code.
+- **The other way:** VS Code's pair: Ctrl+B shows or hides the dashboard, and a second key (none by default, as VS Code's) shows or hides the chat area. Never both hidden.
+
+**Q13. Should each view keep its own window size? (Task 19)**
+- **Default:** yes.
+  - The dashboard alone stays the narrow window it is today (440 px wide the first time).
+  - Showing the chat area beside it widens the window, the first time by a chat window's width (760 px), to 1200 × 860.
+  - Each view then keeps the size you give it. The window stays where it is.
+- **Why:** with one size for all, the chat area would open 440 px wide beside a dashboard in a narrow window: not even one tile (280 px) fits.
+- **The other way:** the window keeps its size, as VS Code's does when its side bar toggles; you widen it yourself.
+
+**Q14. The tray's menu lists no chats today. Should it list some, each with its colour? (Task 18)**
+- **Default:** yes.
+  - After "Go to the Chat That Needs You", the chats that need you, then those at work, ten at most, each "name — waiting" or "name — working".
+  - A click opens the chat, as a click on its row.
+  - A coloured chat has a dot of its colour; where the panel draws no icons in menus, "● " before its name.
+- **Why:** the spec puts a dot "in the tray menu" and says the tray "draws a small coloured dot icon per menu item". So the menu must list chats.
+  - 3a's tray menu has none: Open Talpy Den, Go to the Chat That Needs You, New Chat…, Find a Chat…, Open Settings, Quit.
+  - The default list is the one the spec gives GNOME's top-bar list: the chats that need you, a line per working chat.
+- **The other way:** no chats in the tray's menu, so no colour there (the dot waits for 3b item 5, the menu at the widget's parity).
+
+**Q15. What may ten tiles cost? (Task 22)**
+- **Default:**
+  - **CPU:** ten idle tiles with the dashboard hidden under 1% of a core, an idle chat window's budget. Beside the dashboard with its pets moving, at most one point more than the dashboard alone.
+  - **Memory:** the dashboard and ten tiles under ~600 MB, no more than the dashboard and ten chat windows (588 MB, measured 2026-11-20).
+- **Why:**
+  - The spec says "with ten tiles open and idle, the window stays within the dashboard's budget". The dashboard's own CPU budget, 10%, isn't met at 30 beats (Q7: 31–36%), so the default reads it as "the tiles add nothing that shows".
+  - Memory isn't in the spec. Tiles share one renderer, so they should cost no more than windows.
+  - A number over its target goes in the plan's notes for you; it doesn't block.
+- **The other way:** a stricter memory budget, e.g. the dashboard and one chat window's ~400 MB for any number of tiles. That may mean dropping an unseen tile's conversation and reading it again when it's seen.
+
+**Q16. The old Plasma widget shows no colours and ignores Notify me until release 4. All right?**
+- **Default:** yes.
+  - The widget's list stays as it is.
+  - A chat you turned Notify me off for still notifies from the widget while both run.
+  - The app's and VS Code's notifications follow it at once.
+- **Why:**
+  - The spec has Plasma show colours in release 4, when its list becomes the thin one.
+  - The marks are in the status from now on (beside the star), so release 4 reads them as they are.
+  - Changing the widget's notifier is work on code release 4 removes (as Q2's).
+- **The other way:** the widget's notifier skips chats with Notify me off now: a small QML change in the widget, and a plasmashell restart for you.
+
 ## Design gaps I settled myself (my calls)
 
 1. **Core code, and a thin shell.**
