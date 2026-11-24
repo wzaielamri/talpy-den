@@ -210,8 +210,13 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.deepEqual(files.filter((f) => f.startsWith("/usr/lib/systemd/user/")).sort(), [`/usr/lib/systemd/user/${SERVICE}`, `/usr/lib/systemd/user/${SOCKET}`]);
   // /usr/bin/talpy-den: made by its after-install script, so not in its list
   const scripts = ok("rpm", ["-qp", "--scripts", rpm]);
-  const postinstall = /^postinstall scriptlet .*\n([\s\S]*?)(?=^\w+ scriptlet |$(?![\s\S]))/m.exec(scripts)?.[1] ?? "";
-  assert.ok(postinstall.includes("ln -sf '/opt/talpy-den/talpy-den' '/usr/bin/talpy-den'"), `its after-install links /usr/bin/talpy-den:\n${scripts}`);
+  const scriptlet = (name: string) => new RegExp(`^${name} scriptlet .*\\n([\\s\\S]*?)(?=^\\w+ scriptlet |$(?![\\s\\S]))`, "m").exec(scripts)?.[1] ?? "";
+  assert.ok(scriptlet("postinstall").includes("ln -sf '/opt/talpy-den/talpy-den' '/usr/bin/talpy-den'"), `its after-install links /usr/bin/talpy-den:\n${scripts}`);
+  // and only an erase takes it away (build/rpm-after-remove.tpl): rpm runs the old package's postuninstall with 1 on an
+  // upgrade or a reinstall, after the new one's postinstall, so it stops before it removes anything
+  const postuninstall = scriptlet("postuninstall").split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
+  assert.deepEqual(postuninstall.slice(0, 3), ['if [ "$1" != 0 ]; then', "    exit 0", "fi"], `its after-remove runs only on an erase:\n${scripts}`);
+  assert.ok(postuninstall.includes("    update-alternatives --remove 'talpy-den' '/opt/talpy-den/talpy-den'"), "then removes the link");
   // its desktop entry: VS Code's words, an icon the rpm installs (the one the autostart entry names too: firstStart.ts),
   // and the binary first start knows as the installed app's (its EXECUTABLE, talpy-den)
   const desktop = entry(fileOf("/usr/share/applications/org.wzaielamri.talpyden.app.desktop"));

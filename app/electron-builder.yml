@@ -3,7 +3,7 @@
 # - the app in /opt/talpy-den: Electron as talpy-den, resources/app.asar (dist/ but its core) and resources/core
 #   (dist/core as plain files: the core's service runs it with the app's own Electron as Node, ELECTRON_RUN_AS_NODE,
 #   which reads files, never the asar; Electron's RunAsNode fuse stays on: no electronFuses here); /usr/bin/talpy-den
-#   is a link its after-install script makes;
+#   is a link its after-install script makes, which only an erase removes (rpm.afterRemove);
 # - its desktop file, org.wzaielamri.talpyden.app.desktop (package.json's desktopName, which syncDesktopName takes:
 #   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy) in hicolor as talpy-den.png;
 # - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd).
@@ -39,6 +39,9 @@ linux:
       Name: Talpy Den
       StartupWMClass: talpy-den
 rpm:
+  # electron-builder's after-remove script, run only on an erase: on an upgrade or a reinstall rpm runs the old
+  # package's after the new one's after-install, and electron-builder's would remove /usr/bin/talpy-den
+  afterRemove: build/rpm-after-remove.tpl
   # (depends replaces electron-builder's own list, so it names those too)
   depends:
     - python3
