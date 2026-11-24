@@ -9,7 +9,14 @@
 //   the pets are bundled into webview.js), their styles,
 //   VS Code's theme as its webviews get it (vscode/webview/theme.css) and the app's pages (pages/*.html);
 // - dist/tray/: the tray's icons, as build/trayIcons.mjs drew them (build/tray, made anew: an icon gone from there
-//   doesn't stay).
+//   doesn't stay);
+// - the rpm's files that aren't committed (electron-builder.yml takes them; build/systemd and build/icons are
+//   git-ignored), written by every build, so the tests read what the rpm gets: build/systemd/, the core's units from
+//   release 2's (core/systemd: the socket unit as it is; the service's ExecStart naming the app's Electron and its
+//   core, /opt/talpy-den/talpy-den and /opt/talpy-den/resources/core, and Environment=ELECTRON_RUN_AS_NODE=1 under
+//   [Service]: test/rpm.test.ts checks nothing else differs), and build/icons/256x256.png, VS Code's icon
+//   (vscode/media/icon.png), which electron-builder installs in hicolor as talpy-den.png.
+// --production (npm run rpm) also minifies the app's bundles (the pages' are VS Code's production ones either way).
 // All three bundles are of one build (core/src/protocol/version.ts's BUILD, which the hello compares): buildId("..")
 // (core/build/buildId.mjs), so the app and its core always match.
 //
@@ -19,7 +26,7 @@
 // (out/test/other-core/talpy-den-core.js), which refuses the app.
 import * as esbuild from "esbuild";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildId } from "../core/build/buildId.mjs";
@@ -28,6 +35,7 @@ import { buildId } from "../core/build/buildId.mjs";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
 const tests = process.argv.includes("--tests");
+const production = process.argv.includes("--production");
 const define = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
 
 const node = {
@@ -36,6 +44,7 @@ const node = {
   logLevel: "warning",
   legalComments: "none",
   sourcemap: false,
+  minify: production,
   platform: "node",
   format: "cjs",
   target: "node22",
@@ -51,6 +60,37 @@ function backend(folder) {
   for (const entry of readdirSync(from, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith(".py")) copyFileSync(join(from, entry.name), join(code, entry.name));
   }
+}
+
+// Where the rpm installs the app (electron-builder.yml: /opt/<productName>, its linux.executableName) and its core
+// (extraResources: dist/core as resources/core)
+const INSTALLED_ELECTRON = "/opt/talpy-den/talpy-den";
+const INSTALLED_CORE = "/opt/talpy-den/resources/core";
+
+// build/systemd and build/icons, made anew (see above), each file 0644 whatever the checkout's modes (fpm packs them
+// as they are, and every user's manager reads the units)
+function rpmFiles() {
+  const write = (file, data) => {
+    writeFileSync(file, data);
+    chmodSync(file, 0o644);
+  };
+  const units = join("build", "systemd");
+  rmSync(units, { recursive: true, force: true });
+  mkdirSync(units, { recursive: true });
+  const release2 = join("..", "core", "systemd");
+  write(join(units, "talpy-den-core.socket"), readFileSync(join(release2, "talpy-den-core.socket")));
+  const template = readFileSync(join(release2, "talpy-den-core.service"), "utf8");
+  if ((template.match(/^ExecStart=.*@NODE@.*@CORE@.*$/gm) ?? []).length !== 1 || !/^\[Service\]$/m.test(template)) {
+    throw new Error("core/systemd/talpy-den-core.service: no [Service] with one ExecStart naming @NODE@ and @CORE@");
+  }
+  // (the paths need no escaping in a unit: no space, %, $ or \)
+  const service = template
+    .replace(/^ExecStart=.*$/m, (line) => line.replace("@NODE@", INSTALLED_ELECTRON).replace("@CORE@", INSTALLED_CORE))
+    .replace(/^\[Service\]$/m, "[Service]\nEnvironment=ELECTRON_RUN_AS_NODE=1");
+  write(join(units, "talpy-den-core.service"), service);
+  rmSync(join("build", "icons"), { recursive: true, force: true });
+  mkdirSync(join("build", "icons"), { recursive: true });
+  write(join("build", "icons", "256x256.png"), readFileSync(join("..", "vscode", "media", "icon.png")));
 }
 
 if (!tests) {
@@ -74,6 +114,7 @@ if (!tests) {
   rmSync("dist/tray", { recursive: true, force: true });
   mkdirSync("dist/tray", { recursive: true });
   for (const name of readdirSync(join("build", "tray")).filter((f) => f.endsWith(".png"))) copyFileSync(join("build", "tray", name), join("dist", "tray", name));
+  rpmFiles();
 }
 
 if (tests) {

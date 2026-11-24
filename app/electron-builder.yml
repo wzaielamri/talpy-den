@@ -1,0 +1,57 @@
+# The app as an rpm: `npm run rpm` (node esbuild.mjs --production, then electron-builder --linux rpm) makes
+# release/talpy-den-<version>.x86_64.rpm. It installs:
+# - the app in /opt/talpy-den: Electron as talpy-den, resources/app.asar (dist/ but its core) and resources/core
+#   (dist/core as plain files: the core's service runs it with the app's own Electron as Node, ELECTRON_RUN_AS_NODE,
+#   which reads files, never the asar; Electron's RunAsNode fuse stays on: no electronFuses here); /usr/bin/talpy-den
+#   is a link its after-install script makes;
+# - its desktop file, org.wzaielamri.talpyden.app.desktop (package.json's desktopName, which syncDesktopName takes:
+#   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy) in hicolor as talpy-den.png;
+# - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd).
+# Nothing under /usr/share/plasma, /usr/share/gnome-shell or a home: the Plasma widget, install.sh and VS Code's
+# extension keep their own files. electron-builder fetches its fpm and Electron's zip as it builds, and needs rpmbuild
+# (rpm-build) and, for that fpm's Ruby, libcrypt.so.1 (libxcrypt-compat): docs/development.md. test/rpm.test.ts checks
+# the units and, given TALPY_DEN_RPM, the built rpm.
+appId: org.wzaielamri.talpyden.app
+productName: talpy-den
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+  - "!dist/core/**"
+extraResources:
+  - from: dist/core
+    to: core
+# (nothing published, and no update feed in the rpm, which updates through the system: with publish unset,
+# electron-builder writes resources/app-update.yml for a GitHub remote it finds)
+publish: null
+linux:
+  executableName: talpy-den
+  category: Utility
+  icon: build/icons
+  syncDesktopName: true
+  # VS Code's description (vscode/package.json): electron-builder writes it as the desktop file's Comment (over
+  # desktop.entry's) and as the rpm's
+  description: "Every Claude Code chat on this computer and your SSH hosts in one view: who needs you, plan usage, subagents, and Talpy, the animated pet. Runs on your side, also in Remote-SSH windows."
+  desktop:
+    entry:
+      Name: Talpy Den
+      StartupWMClass: talpy-den
+rpm:
+  # (depends replaces electron-builder's own list, so it names those too)
+  depends:
+    - python3
+    - glib2
+    - systemd
+    - gtk3
+    - libnotify
+    - nss
+    - libXScrnSaver
+    - libXtst
+    - xdg-utils
+    - at-spi2-core
+    - libuuid
+  fpm:
+    - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
+    - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service

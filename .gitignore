@@ -42,3 +42,6 @@ app/node_modules
 app/dist
 app/out
 app/release
+# (the rpm's units and icon: app/esbuild.mjs writes them from core/systemd and vscode/media)
+app/build/icons
+app/build/systemd

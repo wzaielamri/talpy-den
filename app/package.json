@@ -3,17 +3,26 @@
   "private": true,
   "version": "1.23.0",
   "description": "Talpy Den's app: Electron windows on the core, showing VS Code's pages",
+  "homepage": "https://github.com/wzaielamri/talpy-den",
+  "author": {
+    "name": "Wadhah Zai El Amri",
+    "email": "wadhah.amri@gmail.com",
+    "url": "https://wzaielamri.github.io/"
+  },
+  "license": "MIT",
   "main": "dist/main.js",
   "desktopName": "org.wzaielamri.talpyden.app.desktop",
   "scripts": {
     "check": "tsc -p .",
     "build": "node esbuild.mjs",
     "test": "node esbuild.mjs && node esbuild.mjs --tests && node --test \"out/test/**/*.test.js\"",
-    "start": "node esbuild.mjs && electron ."
+    "start": "node esbuild.mjs && electron .",
+    "rpm": "node esbuild.mjs --production && electron-builder --linux rpm"
   },
   "devDependencies": {
     "@types/node": "^24.9.0",
     "electron": "45.4.1",
+    "electron-builder": "26.18.0",
     "esbuild": "0.25.12",
     "playwright-core": "1.65.1",
     "typescript": "5.9.3"

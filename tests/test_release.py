@@ -1,7 +1,9 @@
 """The release workflow's notes (.github/workflows/release.yml, its Notes
-step): the CHANGELOG entries of the version, fitted in what GitHub takes."""
+step): the CHANGELOG entries of the version, fitted in what GitHub takes; and
+the one version every artifact shares (docs/development.md, Releases)."""
 
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
+import json
 import os
 import re
 import shutil
@@ -66,6 +68,15 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertRegex(cut, r"- \*\*Change \d+:\*\* x{600}$")  # (a whole entry, then the link)
         self.assertIn("… and more: the whole list is in [CHANGELOG.md](https://github.com/wzaielamri/talpy-den/blob/v9.9.9/CHANGELOG.md).", notes)
         self.assertIn("## Install", notes)
+
+
+class SharedVersionTests(unittest.TestCase):
+    def test_app_version_is_the_shared_version(self):
+        """The app's (its rpm's) version is the widget's, the GNOME extension's and VS Code's."""
+        shared = json.loads((ROOT / "package/metadata.json").read_text())["KPlugin"]["Version"]
+        self.assertEqual(json.loads((ROOT / "gnome/extension/metadata.json").read_text())["version-name"], shared)
+        self.assertEqual(json.loads((ROOT / "vscode/package.json").read_text())["version"], shared)
+        self.assertEqual(json.loads((ROOT / "app/package.json").read_text())["version"], shared)
 
 
 if __name__ == "__main__":

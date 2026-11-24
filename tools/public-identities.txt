@@ -7,3 +7,6 @@ talpy-den@wzaielamri.github.io
 talpy-den@wzaielamri.github.io.shell-extension.zip
 claude-status@wzaielamri.github.io
 claude-status@wzaielamri.github.io.shell-extension.zip
+# npm's own deprecation notice of glob 7 (a dependency of electron-builder's), which
+# npm copies into app/package-lock.json: its author's published address
+i@izs.me

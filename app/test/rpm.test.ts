@@ -1,0 +1,238 @@
+// The rpm (electron-builder.yml, `npm run rpm`): the app under /opt/talpy-den, its core run by the app's own Electron
+// as Node (ELECTRON_RUN_AS_NODE) from plain files (resources/core, never the asar), and the core's units under
+// /usr/lib/systemd/user, next to the Plasma widget with no file of its own.
+// - On the files, with no build: the units the app's build writes (build/systemd, from core/systemd: every build of
+//   esbuild.mjs writes them, npm test's and --production's, which the rpm takes) against release 2's, and
+//   systemd-analyze verify on copies of them.
+// - On a built rpm, when TALPY_DEN_RPM names one (`npm run rpm`, then
+//   `TALPY_DEN_RPM=release/talpy-den-<version>.x86_64.rpm npm test`): what it installs (rpm -qlp, and its scripts,
+//   which make /usr/bin/talpy-den), what it needs, and its version.
+// Each tool runs in an environment of its own, built from nothing: a made-up home and XDG folders, a runtime folder
+// (0700), a session bus that isn't there, no display, and first on PATH stand-ins for claude, systemctl and the
+// container engines. systemd-analyze verify loads the units offline (no user manager, no bus).
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+import { engineStubs } from "../../core/test/support/engines";
+import { autostartEntry } from "../../core/src/app/firstStart";
+
+const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
+const ROOT = path.resolve(APP, "..");
+const RELEASE_2 = path.join(ROOT, "core", "systemd"); // (release 2's units, install.sh's templates)
+const BUILT = path.join(APP, "build", "systemd"); // (the rpm's, as the app's build wrote them)
+const SOCKET = "talpy-den-core.socket";
+const SERVICE = "talpy-den-core.service";
+const RPM = process.env.TALPY_DEN_RPM ? path.resolve(process.env.TALPY_DEN_RPM) : undefined;
+const NO_RPM = "TALPY_DEN_RPM names no built rpm (npm run rpm, then TALPY_DEN_RPM=release/talpy-den-<version>.x86_64.rpm npm test)";
+
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-rpm-")));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+// The tools' environment (see above)
+const env: NodeJS.ProcessEnv = (() => {
+  const home = path.join(temp, "home");
+  const bin = path.join(temp, "bin");
+  const runtime = path.join(temp, "run");
+  fs.mkdirSync(home);
+  fs.mkdirSync(bin);
+  fs.mkdirSync(runtime, { mode: 0o700 });
+  const ran = path.join(temp, "ran.log");
+  const stub = (name: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '${name} %s\\n' "$*" >> '${ran}'\nexit 1\n`, { mode: 0o755 });
+  stub("claude");
+  stub("systemctl");
+  engineStubs(bin, path.join(temp, "engines.log"));
+  return {
+    PATH: [bin, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(path.delimiter),
+    HOME: home,
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_CACHE_HOME: path.join(home, ".cache"),
+    XDG_DATA_HOME: path.join(home, ".local", "share"),
+    XDG_STATE_HOME: path.join(home, ".local", "state"),
+    XDG_RUNTIME_DIR: runtime,
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus",
+    TMPDIR: temp,
+    LANG: "C.UTF-8",
+  };
+})();
+
+function run(command: string, args: string[]): { status: number | null; stdout: string; stderr: string; error?: Error } {
+  const r = spawnSync(command, args, { encoding: "utf8", env, cwd: temp, maxBuffer: 64 * 1024 * 1024 });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", error: r.error };
+}
+
+function ok(command: string, args: string[]): string {
+  const r = run(command, args);
+  assert.equal(r.status, 0, `${command} ${args.join(" ")}: ${r.error?.message ?? r.stderr}`);
+  return r.stdout;
+}
+
+// electron-builder.yml's values the paths come from (its top-level productName; linux's executableName)
+function builderConfig(): { productName: string; executableName: string; text: string } {
+  const text = fs.readFileSync(path.join(APP, "electron-builder.yml"), "utf8");
+  const productName = /^productName: *(\S+) *$/m.exec(text)?.[1];
+  const linux = /^linux:\n((?: {2}.*\n|\n)*)/m.exec(text)?.[1] ?? "";
+  const executableName = /^ {2}executableName: *(\S+) *$/m.exec(linux)?.[1];
+  assert.ok(productName && executableName, "electron-builder.yml names productName and linux.executableName");
+  return { productName, executableName, text };
+}
+
+// A unit's sections: name → its lines (comments and blank lines left out)
+function sections(unit: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let current = "";
+  for (const line of unit.split("\n").map((l) => l.trim())) {
+    if (!line || line.startsWith("#")) continue;
+    const head = /^\[(.+)\]$/.exec(line);
+    if (head) out.set((current = head[1]), []);
+    else out.get(current)?.push(line);
+  }
+  return out;
+}
+
+// ExecStart's words (each in "…" in the units)
+function execStart(service: string): string[] {
+  const line = sections(service).get("Service")?.find((l) => l.startsWith("ExecStart="));
+  assert.ok(line, "the service has an ExecStart");
+  return [...line.slice("ExecStart=".length).matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+}
+
+const read = (file: string) => fs.readFileSync(file, "utf8");
+const sharedVersion = () => JSON.parse(read(path.join(ROOT, "package", "metadata.json"))).KPlugin.Version as string;
+
+test("the core's service runs the app's Electron as Node on the app's core", () => {
+  const { productName, executableName, text } = builderConfig();
+  const service = read(path.join(BUILT, SERVICE));
+  const prefix = `/opt/${productName}`;
+  assert.deepEqual(execStart(service), [`${prefix}/${executableName}`, `${prefix}/resources/core/talpy-den-core.js`]);
+  assert.ok(sections(service).get("Service")?.includes("Environment=ELECTRON_RUN_AS_NODE=1"), "the service runs Electron as Node");
+  // resources/core is dist/core, as plain files: extraResources, and left out of the asar
+  assert.match(text, /^extraResources:\n {2}- from: dist\/core\n {4}to: core\n/m);
+  assert.match(text, /^files:\n {2}- dist\/\*\*\n {2}- package\.json\n {2}- "!dist\/core\/\*\*"\n/m);
+  assert.ok(fs.existsSync(path.join(APP, "dist", "core", "talpy-den-core.js")), "the build made dist/core/talpy-den-core.js");
+});
+
+test("the units are release 2's but for ExecStart's paths and the Environment line", () => {
+  assert.equal(read(path.join(BUILT, SOCKET)), read(path.join(RELEASE_2, SOCKET)), "the socket unit is release 2's as it is");
+  const template = read(path.join(RELEASE_2, SERVICE)).split("\n");
+  const built = read(path.join(BUILT, SERVICE)).split("\n");
+  // the Environment line, under [Service], is the one line more
+  const added = built.indexOf("Environment=ELECTRON_RUN_AS_NODE=1");
+  assert.ok(added > built.indexOf("[Service]") && built.indexOf("[Service]") >= 0, "Environment= is under [Service]");
+  assert.equal(built.filter((l) => l.startsWith("Environment=")).length, 1);
+  const rest = built.filter((_, i) => i !== added);
+  assert.equal(rest.length, template.length, "no other line is added or taken out");
+  for (const [i, line] of template.entries()) {
+    if (line.startsWith("ExecStart=")) {
+      assert.equal(line, 'ExecStart="@NODE@" "@CORE@/talpy-den-core.js"', "release 2's ExecStart (the template install.sh fills in)");
+      assert.equal(rest[i], 'ExecStart="/opt/talpy-den/talpy-den" "/opt/talpy-den/resources/core/talpy-den-core.js"');
+    } else {
+      assert.equal(rest[i], line, `line ${i + 1} is release 2's`);
+    }
+  }
+  // readable by every user's manager (0644), whatever the checkout's modes
+  for (const unit of [SOCKET, SERVICE]) assert.equal(fs.statSync(path.join(BUILT, unit)).mode & 0o777, 0o644, unit);
+  assert.equal(fs.statSync(path.join(APP, "build", "icons", "256x256.png")).mode & 0o777, 0o644, "the icon");
+  // release 2's limits and its kill mode, which the rpm's unit keeps
+  const unit = sections(built.join("\n"));
+  for (const line of ["StartLimitIntervalSec=60", "StartLimitBurst=5", "Requires=talpy-den-core.socket"]) assert.ok(unit.get("Unit")?.includes(line), line);
+  for (const line of ["RestartSec=1", "RestartPreventExitStatus=78", "KillMode=process", "Restart=on-failure", "UMask=0077"]) {
+    assert.ok(unit.get("Service")?.includes(line), line);
+  }
+});
+
+const analyze = run("systemd-analyze", ["--version"]);
+test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? false : `systemd-analyze can't run here (${analyze.error?.message ?? analyze.stderr.trim()})` }, () => {
+  // copies whose ExecStart names a real file: this Node for the app's Electron, the app's own build of the core
+  const units = path.join(temp, "units");
+  fs.mkdirSync(units);
+  fs.copyFileSync(path.join(BUILT, SOCKET), path.join(units, SOCKET));
+  const core = path.join(APP, "dist", "core");
+  fs.writeFileSync(path.join(units, SERVICE), read(path.join(BUILT, SERVICE))
+    .replace('"/opt/talpy-den/talpy-den"', JSON.stringify(process.execPath))
+    .replace('"/opt/talpy-den/resources/core/', `"${core}/`));
+  assert.ok(read(path.join(units, SERVICE)).split("\n").includes(`ExecStart="${process.execPath}" "${core}/talpy-den-core.js"`));
+  const r = run("systemd-analyze", ["--user", "--man=no", "--generators=no", "verify", path.join(units, SOCKET), path.join(units, SERVICE)]);
+  assert.deepEqual([r.status, r.stdout + r.stderr], [0, ""]);
+});
+
+// ---------------------------------------------------------------- a built rpm
+
+// The rpm's units and desktop files, taken out of its payload (into a folder of the test's: path.join(it, file))
+function payload(rpm: string): string {
+  const into = path.join(temp, "payload");
+  fs.mkdirSync(into);
+  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*"', "sh", into, rpm]);
+  return into;
+}
+
+// A desktop entry's [Desktop Entry] keys
+function entry(text: string): Map<string, string> {
+  const lines = sections(text).get("Desktop Entry") ?? [];
+  return new Map(lines.map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+}
+
+test("the rpm carries the app, the core and its units, and nothing of the widget", { skip: RPM ? false : NO_RPM }, () => {
+  const rpm = RPM!;
+  const files = ok("rpm", ["-qlp", rpm]).split("\n").filter(Boolean);
+  const unpacked = payload(rpm);
+  const fileOf = (file: string) => read(path.join(unpacked, file));
+  const backend = fs.readdirSync(path.join(ROOT, "package", "contents", "code")).filter((f) => f.endsWith(".py"));
+  for (const file of [
+    "/opt/talpy-den/talpy-den",
+    "/opt/talpy-den/chrome-sandbox",
+    "/opt/talpy-den/resources/app.asar",
+    "/opt/talpy-den/resources/core/talpy-den-core.js",
+    "/opt/talpy-den/resources/core/statusline-snippet.sh",
+    ...backend.map((f) => `/opt/talpy-den/resources/core/code/${f}`),
+    "/usr/share/applications/org.wzaielamri.talpyden.app.desktop",
+    "/usr/share/icons/hicolor/256x256/apps/talpy-den.png",
+    `/usr/lib/systemd/user/${SOCKET}`,
+    `/usr/lib/systemd/user/${SERVICE}`,
+  ]) {
+    assert.ok(files.includes(file), `the rpm has ${file}`);
+  }
+  // its units are the app's build's, and ExecStart's paths are the rpm's own files
+  assert.equal(fileOf(`/usr/lib/systemd/user/${SERVICE}`), read(path.join(BUILT, SERVICE)));
+  assert.equal(fileOf(`/usr/lib/systemd/user/${SOCKET}`), read(path.join(RELEASE_2, SOCKET)));
+  for (const file of execStart(fileOf(`/usr/lib/systemd/user/${SERVICE}`))) assert.ok(files.includes(file), `ExecStart's ${file} is in the rpm`);
+  // each file readable by every user (the app, its core and its units run as the user), whatever the modes were
+  const modes = ok("rpm", ["-qp", "--queryformat", "[%{FILEMODES:perms} %{FILENAMES}\n]", rpm]).split("\n").filter(Boolean);
+  assert.deepEqual(modes.filter((l) => !/^[-d]r..r..r.. /.test(l)), []);
+  // only the app's own places: nothing under the widget's, GNOME Shell's or a home, and no update feed
+  const own = ["/opt/talpy-den/", "/usr/share/applications/", "/usr/share/icons/hicolor/", "/usr/lib/systemd/user/", "/usr/lib/.build-id/"];
+  assert.deepEqual(files.filter((f) => !own.some((dir) => f.startsWith(dir) || `${f}/` === dir)), []);
+  assert.deepEqual(files.filter((f) => /^\/(home|root)\/|\/plasma|gnome-shell|\/\.local\//.test(f)), []);
+  assert.deepEqual(files.filter((f) => /\/(app-update\.yml|package-type)$/.test(f)), []);
+  assert.deepEqual(files.filter((f) => f.startsWith("/usr/lib/systemd/user/")).sort(), [`/usr/lib/systemd/user/${SERVICE}`, `/usr/lib/systemd/user/${SOCKET}`]);
+  // /usr/bin/talpy-den: made by its after-install script, so not in its list
+  const scripts = ok("rpm", ["-qp", "--scripts", rpm]);
+  const postinstall = /^postinstall scriptlet .*\n([\s\S]*?)(?=^\w+ scriptlet |$(?![\s\S]))/m.exec(scripts)?.[1] ?? "";
+  assert.ok(postinstall.includes("ln -sf '/opt/talpy-den/talpy-den' '/usr/bin/talpy-den'"), `its after-install links /usr/bin/talpy-den:\n${scripts}`);
+  // its desktop entry: VS Code's words, an icon the rpm installs (the one the autostart entry names too: firstStart.ts),
+  // and the binary first start knows as the installed app's (its EXECUTABLE, talpy-den)
+  const desktop = entry(fileOf("/usr/share/applications/org.wzaielamri.talpyden.app.desktop"));
+  const vscode = JSON.parse(read(path.join(ROOT, "vscode", "package.json")));
+  assert.equal(desktop.get("Name"), "Talpy Den");
+  assert.equal(desktop.get("Comment"), vscode.description);
+  assert.equal(desktop.get("StartupWMClass"), "talpy-den");
+  assert.equal(desktop.get("Icon"), entry(autostartEntry("/opt/talpy-den/talpy-den")).get("Icon"));
+  assert.ok(files.some((f) => new RegExp(`^/usr/share/icons/hicolor/[^/]+/apps/${desktop.get("Icon")}\\.(png|svg)$`).test(f)), "its Icon is in hicolor");
+  const exec = desktop.get("Exec")?.split(" ")[0] ?? "";
+  assert.ok(files.includes(exec), `Exec's ${exec} is in the rpm`);
+  assert.equal(path.basename(exec), "talpy-den", "the binary first start takes for the installed app");
+});
+
+test("it needs python3, glib2 and systemd", { skip: RPM ? false : NO_RPM }, () => {
+  const needs = ok("rpm", ["-qp", "--requires", RPM!]).split("\n").map((l) => l.trim());
+  for (const name of ["python3", "glib2", "systemd"]) assert.ok(needs.includes(name), `it requires ${name}`);
+});
+
+test("its version is the shared one", { skip: RPM ? false : NO_RPM }, () => {
+  const version = sharedVersion();
+  assert.equal(JSON.parse(read(path.join(APP, "package.json"))).version, version);
+  assert.equal(ok("rpm", ["-qp", "--queryformat", "%{NAME} %{VERSION}", RPM!]), `talpy-den ${version}`);
+});
