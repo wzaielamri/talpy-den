@@ -1,0 +1,207 @@
+// The one-time import: the app takes what the Plasma widget and VS Code already have, so a user who comes over finds
+// their settings there. Sources, read and never written: the widget's shared settings file ($XDG_STATE_HOME/
+// talpy-den/settings.json: {at, by, values}, JSON-typed, every shared key), then the first VS Code user settings.json
+// that has a talpyDen. key. Per key, once: the state key app.imported lists those taken, so a key the schema gains
+// later is taken then; a key the app has been given a value for since is never overwritten. The log names keys,
+// never values (an SSH host or a path is in them).
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { PLASMA_DEFAULTS, PLASMA_KEYS } from "./plasmaKeys";
+import { problemWith, specOf } from "./schema";
+import type { SettingsFile } from "./settingsFile";
+import type { StateFile } from "./stateFile";
+
+export const IMPORTED_KEY = "app.imported";
+const EDITIONS = ["Code", "Code - Insiders", "Code - OSS", "VSCodium"];
+type Env = Readonly<NodeJS.ProcessEnv>;
+
+const home = (env: Env): string => (env.HOME && path.isAbsolute(env.HOME) ? env.HOME : os.homedir());
+
+export function plasmaFile(env: Env): string {
+  const base = env.XDG_STATE_HOME && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home(env), ".local", "state");
+  return path.join(base, "talpy-den", "settings.json");
+}
+
+export function vscodeFiles(env: Env): string[] {
+  const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home(env), ".config");
+  return EDITIONS.map((e) => path.join(base, e, "User", "settings.json"));
+}
+
+// JSON with comments and trailing commas as VS Code's settings.json has them: both out, strings untouched
+export function stripJsonc(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else {
+      out += c;
+    }
+  }
+  // (a comma before a closing bracket or brace; strings were copied whole above, so the pass skips them again)
+  let result = "";
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < out.length && out[j] !== '"') j += out[j] === "\\" ? 2 : 1;
+      result += out.slice(i, j + 1);
+      i = j;
+    } else if (c === ",") {
+      let k = i + 1;
+      while (k < out.length && /\s/.test(out[k])) k++;
+      if (out[k] !== "]" && out[k] !== "}") result += c;
+    } else {
+      result += c;
+    }
+  }
+  return result;
+}
+
+export interface Imported { plasma: number; vscode: number; keys: string[] }
+
+type Converted = { value: unknown } | undefined;   // undefined: not a value this key's conversion takes
+
+function convert(how: string | undefined, raw: unknown): Converted {
+  switch (how) {
+    case undefined: return { value: raw };
+    case "percentToScale": return typeof raw === "number" && Number.isFinite(raw) ? { value: Number((raw / 100).toFixed(2)) } : undefined;
+    case "commas":
+      if (Array.isArray(raw)) return { value: raw };
+      return typeof raw === "string" ? { value: raw.split(",").map((s) => s.trim()).filter((s) => s !== "") } : undefined;
+    case "paneFont": return raw === "desktop" ? { value: "ui" } : raw === "terminal" ? { value: "terminal" } : undefined;
+    case "openChatsIn": return raw === "vscode" ? { value: "claudeCode" } : typeof raw === "string" ? { value: raw } : undefined;
+    default: return undefined;
+  }
+}
+
+// (a state key's value must be the type its default is, and a game's best a count)
+const stateValueOk = (plasmaKey: string, v: unknown): boolean => {
+  const kind = typeof PLASMA_DEFAULTS[plasmaKey];
+  if (typeof v !== kind) return false;
+  return kind !== "number" || (typeof v === "number" && Number.isFinite(v) && v >= 0);
+};
+
+// An object from a JSON file, or undefined (missing, or not one: said without its content)
+function readSource(file: string, jsonc: boolean, log: (m: string) => void): Record<string, unknown> | undefined {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") log(`import: ${file} can't be read`);
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(jsonc ? stripJsonc(text.replace(/^﻿/, "")) : text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  } catch { /* (said below) */ }
+  log(`import: ${file} isn't a JSON object; nothing taken from it`);
+  return undefined;
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+export function importOnce(o: { settings: SettingsFile; state: StateFile; env: Env; log: (m: string) => void }): Imported {
+  const { settings, state, env, log } = o;
+  const none: Imported = { plasma: 0, vscode: 0, keys: [] };
+
+  const shared = readSource(plasmaFile(env), false, log);
+  const plasmaValues = shared && shared.values && typeof shared.values === "object" && !Array.isArray(shared.values)
+    ? shared.values as Record<string, unknown> : undefined;
+  if (shared && !plasmaValues) log(`import: ${plasmaFile(env)} has no values; nothing taken from it`);
+
+  const vscodeValues = new Map<string, unknown>();
+  for (const file of vscodeFiles(env)) {
+    const parsed = readSource(file, true, log);
+    const mine = Object.keys(parsed ?? {}).filter((k) => k.startsWith("talpyDen."));
+    if (parsed && mine.length) {
+      for (const k of mine) vscodeValues.set(k.slice("talpyDen.".length), parsed[k]);
+      break;
+    }
+  }
+  if (!plasmaValues && vscodeValues.size === 0) return none;
+  if (settings.broken !== null) {
+    log("import: the settings file can't be read, so nothing is imported now");
+    return none;
+  }
+
+  const was = state.get<unknown>(IMPORTED_KEY, []);
+  const done = new Set<string>(Array.isArray(was) ? was.filter((k): k is string => typeof k === "string") : []);
+  const handled: string[] = [];
+  const result: Imported = { plasma: 0, vscode: 0, keys: [] };
+  const later: string[] = [];
+
+  // What each target key (a setting or a state key) is offered: Plasma's value, converted, and VS Code's
+  interface Offer { plasma?: { value: unknown; changed: boolean }; vscode?: unknown; hasVscode: boolean; refused: boolean; plasmaKey: string }
+  const offers = new Map<string, Offer>();
+  const offer = (key: string, plasmaKey: string): Offer => {
+    let r = offers.get(key);
+    if (!r) offers.set(key, (r = { hasVscode: false, refused: false, plasmaKey }));
+    return r;
+  };
+  for (const [plasmaKey, entry] of Object.entries(PLASMA_KEYS)) {
+    const raw = plasmaValues?.[plasmaKey];
+    if ("later" in entry) { if (raw !== undefined) later.push(plasmaKey); continue; }
+    if ("not" in entry || raw === undefined) continue;
+    if ("state" in entry) {
+      if (stateValueOk(plasmaKey, raw)) offer(entry.state, plasmaKey).plasma = { value: raw, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
+      else { log(`import: ${plasmaKey} isn't a value the app takes; skipped`); offer(entry.state, plasmaKey).refused = true; }
+      continue;
+    }
+    const spec = specOf(entry.setting);
+    const converted = convert(entry.convert, raw);
+    if (!spec || !converted || problemWith(spec, converted.value) !== null) {
+      log(`import: ${plasmaKey} isn't a value ${entry.setting} takes; skipped`);
+      offer(entry.setting, plasmaKey).refused = true;
+      continue;
+    }
+    offer(entry.setting, plasmaKey).plasma = { value: converted.value, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
+  }
+  for (const [key, value] of vscodeValues) {
+    const spec = specOf(key);
+    if (!spec || (spec.clients && !spec.clients.includes("app"))) continue;
+    const r = offer(key, key);
+    if (problemWith(spec, value) !== null) { log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`); r.refused = r.refused || r.plasma === undefined; continue; }
+    r.hasVscode = true;
+    r.vscode = value;
+  }
+  if (later.length) log(`import: the widget's ${later.join(", ")} come with the phone settings (3b), not now`);
+
+  for (const [key, r] of offers) {
+    if (done.has(key)) continue;
+    const isState = key.startsWith("talpyDen.");
+    const take: { from: "plasma" | "vscode"; value: unknown } | undefined =
+      r.plasma?.changed ? { from: "plasma", value: r.plasma.value }
+        : r.hasVscode ? { from: "vscode", value: r.vscode }
+          : r.plasma ? { from: "plasma", value: r.plasma.value } : undefined;
+    if (!take) { if (r.refused) handled.push(key); continue; }
+    handled.push(key);
+    const set = isState ? state.keys().includes(key) : settings.inspect(key) !== undefined;
+    if (set) continue;   // (given a value since)
+    // (the writes' bodies run at once: a failure shows as the value not being there)
+    const write = isState ? state.update(key, take.value) : settings.update(key, take.value);
+    write.catch((e: Error) => log(`import: ${key} wasn't written: ${e.message}`));
+    const now = isState ? state.get<unknown>(key, undefined) : settings.inspect(key)?.global;
+    if (!same(now, take.value)) { log(`import: ${key} wasn't written`); continue; }
+    result[take.from]++;
+    result.keys.push(key);
+  }
+
+  if (handled.length) {
+    const update = state.update(IMPORTED_KEY, [...new Set([...done, ...handled])]);
+    update.catch((e: Error) => log(`import: ${IMPORTED_KEY} wasn't written: ${e.message}`));
+  }
+  if (result.keys.length) log(`import: ${result.plasma} from the Plasma widget, ${result.vscode} from VS Code`);
+  return result;
+}

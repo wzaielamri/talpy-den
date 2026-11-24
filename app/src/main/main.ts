@@ -35,6 +35,7 @@ import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
+import { importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -102,6 +103,8 @@ if (!app.requestSingleInstanceLock()) {
     const codeDir = app.isPackaged ? path.join(process.resourcesPath, "core", "code") : path.join(__dirname, "core", "code");
     const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
     const stateFile = new StateFile(statePath(env), say("warn"));
+    // (once, before the session starts, so it reads what's taken; nothing the import reads is written)
+    const imported = importOnce({ settings: settingsFile, state: stateFile, env, log: say("info") });
     const lock = new LockWatch(say("info"));
     const trayWatch = new TrayWatch(say("info"), env); // (whether the desktop has a tray for the app's icon)
     const notifications = new DesktopNotifications(env, say("info"));
@@ -138,7 +141,7 @@ if (!app.requestSingleInstanceLock()) {
     const setUp = appSetUp(async (again: boolean) => {
       const report = await firstStart({
         host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
-        appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal,
+        appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal, imported,
       }, again);
       if (report?.core === "done") await session?.retry();
     }, (level, m) => log.line(level, m));
