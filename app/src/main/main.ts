@@ -34,7 +34,7 @@ import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_UNITS, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
+import { APP_UNITS, firstStart, followStartAtLogin, oneAtATime } from "../../../core/src/app/firstStart";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -130,25 +130,25 @@ if (!app.requestSingleInstanceLock()) {
     // (what the tray and the pages' commands share: Open Settings, the app's; Quit, the session first; Set Up Usage
     // Bars on the snippet the app carries)
     const quit = () => quitApp(session ?? { dispose: () => undefined });
-    const openSettings = () => void host.openSettings("");
-    const usageBars = (remove: boolean) => void setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings, { remove });
-    // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…; its core turned on,
-    // the session tries it again)
-    const setUp = async (again: boolean) => {
+    const openSettings = () => host.openSettings("");
+    const usageBars = (remove: boolean) => setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings, { remove });
+    // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…, one at a time; its
+    // core turned on, the session tries it again)
+    const setUp = oneAtATime(async (again: boolean) => {
       const report = await firstStart({
         host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
         appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal,
       }, again);
       if (report?.core === "done") await session?.retry();
-    };
+    }, () => log.line("info", "Set Up Talpy Den is asking already: the one asking goes on"));
     const setUpStopped = (error: unknown) => log.line("warn", `First start stopped: ${error instanceof Error ? `${error.name}: ${error.message}` : typeof error}`);
     // (the window outside its pages: the tray)
     const tray = new AppTray({
       pages: dashboard,
       run: (call) => void session?.run(call),
       quit,
-      setUpUsageBars: () => usageBars(false),
-      openSettings,
+      setUpUsageBars: () => void usageBars(false),
+      openSettings: () => void openSettings(),
       watcher: trayWatch,
       closing: () => dashboardCloses(env),
       lastClosing: () => lastWindowCloses(env),
@@ -157,20 +157,18 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
-    // (the pages' commands: the session's call, or the app's action)
+    // (the pages' commands: the session's call, or the app's action, each failing as it fails, for the host to say)
     const actions = appActions({
       openSettings,
-      showLog: () => void host.showLog(),
+      showLog: () => host.showLog(),
       openExternal: (url) => host.openExternal(url),
       setSetting: (key, value) => host.settings.update(key, value),
       setUpUsageBars: usageBars,
-      setUpAgain: () => void setUp(true).catch(setUpStopped),
-      showDashboard: () => void dashboard.show(),
+      setUpAgain: () => setUp(true),
+      showDashboard: () => dashboard.show(),
       quit,
     });
-    host.runCommand = (id) => {
-      if (!runAppCommand(id, (call) => void session?.run(call), actions)) log.line("warn", `No command ${id} in the app`);
-    };
+    host.runCommand = (id) => runAppCommand(id, (call) => session?.run(call), actions);
     // (first start, once the dashboard has first shown: at once, or once you open it from the tray)
     const firstShown = dashboard.onDidShow(() => {
       firstShown.dispose();

@@ -13,7 +13,8 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentTree } from "./components/AgentTree";
 import { AskBox } from "./components/AskBox";
 import { CommandMenu } from "./components/CommandMenu";
-import type { AppPageMessage } from "../../core/src/shared/app";
+import type { AppHostMessage, AppPageMessage } from "../../core/src/shared/app";
+import { commandsTold } from "./util/appCommands";
 import { BookmarkList } from "./components/BookmarkList";
 import { Diff, Listing, ToolDetail } from "./components/CodeView";
 import type { Answers, Decision, Session } from "../../core/src/shared/types";
@@ -3282,6 +3283,13 @@ function ChatApp() {
 }
 
 function start(): void {
+  // (the app's commands, for its command menu: listened for before the page says "ready")
+  if (shell === "app") {
+    window.addEventListener("message", (event: MessageEvent) => {
+      const m = event.data as AppHostMessage | null;
+      if (m && typeof m === "object" && m.type === "appCommands") commandsTold.set(m);
+    });
+  }
   const root = document.createElement("div");
   root.id = "root";
   document.body.appendChild(root);

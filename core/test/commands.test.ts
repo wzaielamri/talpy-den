@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 import {
-  APP_COMMANDS, type AppAction, appActions, type AppCommand, runAppCommand, SESSION_COMMANDS, shownCommands, viewTitle, VSCODE_ONLY, when,
+  APP_COMMANDS, type AppAction, appActions, type AppCommand, commandFailed, runAppCommand, SESSION_COMMANDS, shownCommands, viewTitle, VSCODE_ONLY, when,
 } from "../src/app/commands";
 import type { HostSettings } from "../src/host";
 import type { SessionCall } from "../src/session";
@@ -147,6 +147,9 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   assert.equal(when("a || b && c", { b: true }, none), false);
   assert.equal(when("activeWebviewPanelId == 'talpyDen.chat'", { activeWebviewPanelId: "talpyDen.chat" }, none), true);
   assert.equal(when("activeWebviewPanelId == 'talpyDen.chat'", { activeWebviewPanelId: "other" }, none), false);
+  // (loosely, as VS Code's ContextKeyEqualsExpr compares: a key's 1 is '1')
+  assert.equal(when("count == '1'", { count: 1 }, none), true);
+  assert.equal(when("count == '1'", { count: 2 }, none), false);
   // the … menu as VS Code's view menu shows it, by the window's context and the settings
   const menu = (context: Record<string, unknown>, settings: HostSettings) => viewTitle(context, settings).menu.map((group) => group.map((c) => c.title));
   assert.deepEqual(menu({}, settingsOf({ showPet: true, playfulTalpy: false })), [
@@ -192,15 +195,29 @@ test("a command runs its session call or its app action; the app's actions do wh
   const done: string[] = [];
   const actions = Object.fromEntries((["openSettings", "showLog", "setUpUsageBars", "removeUsageBars", "openUsagePage", "playfulOn", "playfulOff",
     "setUpAgain", "showDashboard", "quit"] as AppAction[]).map((a) => [a, () => void done.push(a)])) as Record<AppAction, () => void>;
-  assert.equal(runAppCommand("talpyDen.findChat", (c) => void calls.push(c), actions), true);
-  assert.equal(runAppCommand("talpyDen.chat.find", (c) => void calls.push(c), actions), true);
-  assert.equal(runAppCommand("talpyDen.app.quit", (c) => void calls.push(c), actions), true);
-  assert.equal(runAppCommand("talpyDen.openInEditor", (c) => void calls.push(c), actions), false, "VS Code's only");
+  const run = async (c: SessionCall) => void calls.push(c);
+  assert.equal(await runAppCommand("talpyDen.findChat", run, actions), true);
+  assert.equal(await runAppCommand("talpyDen.chat.find", run, actions), true);
+  assert.equal(await runAppCommand("talpyDen.app.quit", run, actions), true);
+  assert.equal(await runAppCommand("talpyDen.openInEditor", run, actions), false, "VS Code's only");
   assert.deepEqual([calls, done], [[{ call: "findChat" }, { call: "chatKey", key: "find" }], ["quit"]]);
+  // a call or an action that fails: the command fails with it, for the one who ran it to say (VS Code's words)
+  await assert.rejects(runAppCommand("talpyDen.refresh", async () => {
+    throw new Error("the core went");
+  }, actions), /the core went/);
+  await assert.rejects(runAppCommand("talpyDen.playfulOn", run, { ...actions, playfulOn: () => Promise.reject(new Error("settings.json isn't JSON")) }),
+    /isn't JSON/);
+  assert.equal(commandFailed(byId("talpyDen.refresh")), "Command 'Talpy Den: Refresh' resulted in an error");
   // what the app's host does for the actions VS Code's extension does itself
   const urls: string[] = [];
   const written: [string, unknown][] = [];
   const asked: string[] = [];
+  const unwritable = appActions({
+    openSettings: () => undefined, showLog: () => undefined, openExternal: async () => true, setUpUsageBars: () => undefined,
+    setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined,
+    setSetting: () => Promise.reject(new Error("settings.json isn't JSON")),
+  });
+  await assert.rejects(Promise.resolve(unwritable.playfulOff()), /isn't JSON/, "Playful's setting not written: the action fails");
   const made = appActions({
     openSettings: () => void asked.push("settings"),
     showLog: () => void asked.push("log"),

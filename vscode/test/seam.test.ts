@@ -33,7 +33,7 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   // (a widget's link to a plan or a run: whether it's one of Talpy Den's, in the window's runs folder)
   agentRun: ["markdownLinkFile", "agentRunsRoot"],
   // (the commands the session runs, one table for VS Code's commands and the app's command menu)
-  "app/commands": ["SESSION_COMMANDS"],
+  "app/commands": ["SESSION_COMMANDS", "USAGE_PAGE"],
   "platform/linux/*": "any",
   "remote/*": "any",
   "protocol/*": "any",

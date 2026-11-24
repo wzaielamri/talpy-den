@@ -221,8 +221,9 @@ const pageShows = () => page.evaluate(() => ({
   settings: document.getElementById("settings")?.hidden === false,
   dashboard: !document.getElementById("root")!.hidden,
 }));
-// The gear: the toolbar's Open Settings (AppToolbar.tsx, VS Code's view title button: its icon, its command's title)
-const gear = () => page.getByRole("button", { name: "Open Settings", exact: true }).click();
+// The gear: the toolbar's Open Settings (AppToolbar.tsx, VS Code's view title button: its icon, its command's title and
+// the app's key for it)
+const gear = () => page.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
 const back = () => page.getByRole("button", { name: "Back", exact: true });
 
 test("the gear opens the settings; a change is in settings.json and the dashboard follows it", skip, async () => {
@@ -361,15 +362,22 @@ test("a broken settings file: the page says so and changes nothing", skip, async
 });
 
 // The app's toolbar, in the dashboard's header (AppToolbar.tsx): VS Code's view title buttons, its icons, its commands'
-// titles as tooltips, in its order; then More Actions..., VS Code's … menu of the view, its groups shown by their when
+// titles as tooltips (with the app's key for one, as VS Code's "Title (Key)"), in its order; then More Actions..., VS
+// Code's … menu of the view, its groups shown by their when; its keys VS Code's: ↑ ↓ round its items, Enter runs one,
+// the keyboard then back on the …
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
+const moreButton = () => page.getByRole("button", { name: "More Actions...", exact: true });
+const keyboardOn = () => page.evaluate(() => {
+  const at = document.activeElement;
+  return !at || at === document.body ? "(the page)" : at.getAttribute("aria-label") ?? at.textContent ?? at.tagName;
+});
 test("the toolbar has VS Code's view title buttons, and its … menu VS Code's view menu", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   const buttons = page.locator(".app-toolbar > button");
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
-    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings", "More Actions..."]);
+    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
-    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings", "More Actions..."]);
+    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   await page.getByRole("button", { name: "More Actions...", exact: true }).click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
@@ -384,6 +392,32 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.equal(await page.locator(".toolbar-menu .toolbar-menu-keybinding").allInnerTexts().then((k) => k.join()), "Ctrl+Shift+P");
   await page.keyboard.press("Escape");
   assert.ok(await until(async () => (await page.locator(".toolbar-menu").count()) === 0, 5000), "Escape closes it");
+  assert.equal(await keyboardOn(), "More Actions...", "the keyboard back on the …");
+  // ↑ from the first: the last; ↓ from there: the first again; ↓ to Open Usage Page on claude.ai, Enter runs it (the
+  // browser's: the world's xdg-open notes it)
+  await moreButton().click();
+  await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
+  assert.equal(await keyboardOn(), "Dig with Talpy");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await keyboardOn(), "Dig with Talpy");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+  assert.equal(await keyboardOn(), "Open Usage Page on claude.ai");
+  await page.keyboard.press("Enter");
+  const ran = () => fs.readFileSync(world!.ranLog, "utf8");
+  assert.ok(await until(() => ran().includes("xdg-open https://claude.ai/settings/usage"), 10000), ran());
+  assert.equal(await page.locator(".toolbar-menu").count(), 0);
+  assert.equal(await keyboardOn(), "More Actions...", "the keyboard back on the … after it ran");
+});
+
+// Ctrl+, in the dashboard: its settings, as the gear's
+test("Ctrl+, in the dashboard opens the settings", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  await page.keyboard.press("Control+,");
+  assert.ok(await until(async () => (await pageShows()).settings, 10000), "the settings page");
+  await back().click();
+  assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
 });
 
 // The command menu (CommandMenu.tsx): VS Code's command palette, on Ctrl+Shift+P in any of the app's windows. What it
@@ -415,12 +449,55 @@ test("Ctrl+Shift+P opens the menu; Toggle Demo Data turns the demo on and says s
   assert.equal(await menuRows().first().locator(".quick-input-heading").innerText(), "recently used");
   await page.keyboard.press("Escape");
   assert.ok(await until(async () => (await menu().count()) === 0, 5000));
-  // and from the toolbar's …: Command Palette...; the demo off again
-  await page.getByRole("button", { name: "More Actions...", exact: true }).click();
+  // and from the toolbar's …: Command Palette...; Escape: the keyboard back on the …, as VS Code gives it back
+  await moreButton().click();
+  await page.locator(".toolbar-menu [role=menuitem]", { hasText: "Command Palette..." }).click();
+  await menu().waitFor({ timeout: 10000 });
+  await page.keyboard.press("Escape");
+  assert.ok(await until(async () => (await menu().count()) === 0, 5000));
+  assert.equal(await keyboardOn(), "More Actions...");
+  // again, and Enter: the demo off again, the keyboard back on the …
+  await moreButton().click();
   await page.locator(".toolbar-menu [role=menuitem]", { hasText: "Command Palette..." }).click();
   await menu().waitFor({ timeout: 10000 });
   await page.keyboard.press("Enter");
   await page.locator(".dialog-toast", { hasText: "Talpy Den shows your chats again." }).waitFor({ timeout: 30000 });
+  assert.equal(await keyboardOn(), "More Actions...");
+  // Remove from Recently Used (on the recent row, under the pointer): it's no longer first, nor recently used
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  const recent = menuRows().first();
+  assert.equal(await recent.locator(".quick-input-heading").innerText(), "recently used");
+  await recent.hover();
+  await recent.getByRole("button", { name: "Remove from Recently Used" }).click();
+  assert.ok(await until(async () => (await page.locator(".command-menu .quick-input-heading").count()) === 0, 10000), "nothing recently used");
+  assert.ok(!(await menuRows().first().innerText()).startsWith("Talpy Den: Toggle Demo Data"));
+  assert.ok(await page.locator(".command-menu .quick-input-box").evaluate((e) => document.activeElement === e), "the keyboard still in the menu");
+  await page.keyboard.press("Escape");
+});
+
+// The open menu has the keys first (VS Code's palette takes them before any page's): no listener of the page's, as a
+// running game's on the document's capture (pets/pet.ts), gets Escape, F3 or Alt+Shift+1 typed in it; Escape closes it
+test("the command menu takes its keys before the page's own listeners", skip, async () => {
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  await page.evaluate(() => {
+    const w = window as unknown as { heard: string[]; hear: (e: KeyboardEvent) => void };
+    w.heard = [];
+    w.hear = (e) => void w.heard.push(e.key);
+    document.addEventListener("keydown", w.hear, true);
+    window.addEventListener("keydown", w.hear, true);
+  });
+  await page.keyboard.press("F3");
+  await page.keyboard.press("Alt+Shift+1");
+  await page.keyboard.press("Escape");
+  assert.ok(await until(async () => (await menu().count()) === 0, 5000), "Escape closed it");
+  assert.deepEqual(await page.evaluate(() => {
+    const w = window as unknown as { heard: string[]; hear: (e: KeyboardEvent) => void };
+    document.removeEventListener("keydown", w.hear, true);
+    window.removeEventListener("keydown", w.hear, true);
+    return w.heard;
+  }), []);
 });
 
 // Show Log (VS Code's: the Talpy Den output channel): the app's log, in the dashboard's place, each line as VS Code's
@@ -634,6 +711,44 @@ describe("Talpy Chat's windows", skip, () => {
     await dash.locator(".settings-page").waitFor({ timeout: 10000 });
     assert.equal(await chatsApp.evaluate(() => (globalThis as { talpyDenTest?: { pages: { visible: boolean } } }).talpyDenTest!.pages.visible), true);
     await dash.getByRole("button", { name: "Back", exact: true }).click();
+  });
+
+  // The open menu has the keys first: Escape closes it alone (the find bar open behind it stays, as VS Code's palette
+  // takes Escape before the chat's page); F3 and Alt+Shift+1 typed in it reach none of the page's listeners (the chat
+  // page's own, on the window's capture, as this test's)
+  test("in a chat window, Escape in the command menu closes only the menu; F3 and Alt+Shift+1 don't reach the chat", async () => {
+    const find = chat.locator(".pane-find");
+    await chat.keyboard.press("Control+f");
+    await find.waitFor({ timeout: 10000 });
+    await chat.keyboard.press("Control+Shift+P");
+    const box = chat.locator(".command-menu .quick-input-box");
+    await box.waitFor({ timeout: 10000 });
+    await chat.keyboard.press("Escape");
+    assert.ok(await until(async () => (await box.count()) === 0, 5000), "the menu closed");
+    assert.equal(await find.count(), 1, "the find bar stays");
+    await chat.keyboard.press("Control+Shift+P");
+    await box.waitFor({ timeout: 10000 });
+    const reply = () => chat.locator("textarea.pane-reply").first().inputValue();
+    const before = await reply();
+    await chat.evaluate(() => {
+      const w = window as unknown as { heard: string[]; hear: (e: KeyboardEvent) => void };
+      w.heard = [];
+      w.hear = (e) => void w.heard.push(e.key);
+      window.addEventListener("keydown", w.hear, true);
+    });
+    await chat.keyboard.press("F3");
+    await chat.keyboard.press("Alt+Shift+1");
+    await chat.keyboard.press("Escape");
+    assert.ok(await until(async () => (await box.count()) === 0, 5000), "Escape closed it");
+    assert.deepEqual(await chat.evaluate(() => {
+      const w = window as unknown as { heard: string[]; hear: (e: KeyboardEvent) => void };
+      window.removeEventListener("keydown", w.hear, true);
+      return w.heard;
+    }), []);
+    assert.equal(await reply(), before, "no chip in the reply box");
+    assert.equal(await find.count(), 1);
+    await chat.keyboard.press("Escape"); // (now the page's: the find bar closes)
+    assert.ok(await until(async () => (await find.count()) === 0, 5000));
   });
 
   // (a key as the keyboard sends it, through before-input-event, where the window's keys are taken: Playwright's keys

@@ -577,6 +577,67 @@ test("Show Log: the dashboard shows the log's lines, then each new one", async (
   }
 });
 
+// A command that isn't one of the app's is only logged: not run, not remembered
+test("an id that isn't one of the app's commands is neither run nor remembered", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    const ran: string[] = [];
+    host.runCommand = (id) => void ran.push(id);
+    shell.dashboard.say({ type: "appCommand", id: "workbench.action.reloadWindow", palette: true });
+    await turns();
+    assert.deepEqual(ran, []);
+    assert.deepEqual(host.state.get("app.recentCommands", undefined), undefined);
+    assert.ok(shell.recorded.logs.includes("warn: No command workbench.action.reloadWindow in the app"), shell.recorded.logs.join("\n"));
+  } finally {
+    dispose();
+  }
+});
+
+// A command that fails is said as VS Code says it: from the command menu, its palette's error box ("Command '…'
+// resulted in an error", the error's message under it); from the toolbar or the … menu, an error toast with its message
+test("a command that fails says so as VS Code does", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.focus(shell.dashboard);
+    host.runCommand = async () => {
+      throw new Error("settings.json isn't JSON");
+    };
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.playfulOff", palette: true });
+    await turns();
+    const box = shell.dashboard.last("message");
+    assert.deepEqual([box.level, box.text, box.modal, box.detail], ["error", "Command 'Talpy Den: Turn Off Playful Talpy' resulted in an error", true,
+      "settings.json isn't JSON"]);
+    shell.dashboard.say({ type: "dialogAnswer", id: box.id, index: null });
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.playfulOff" });
+    await turns();
+    const toast = shell.dashboard.last("message");
+    assert.deepEqual([toast.level, toast.text, toast.modal], ["error", "settings.json isn't JSON", false]);
+  } finally {
+    dispose();
+  }
+});
+
+// Back on the log panel (appHide log): the log stops following; Show Log again sends every line again
+test("Show Log's Back stops the lines; Show Log again sends them all", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.log("info", "one");
+    await host.showLog();
+    shell.dashboard.say({ type: "appHide", what: "log" });
+    shell.log("info", "two");
+    await turns();
+    const logs = () => shell.dashboard.posts.flatMap((m) => (m.type === "appLog" ? [m] : []));
+    assert.deepEqual(logs(), [{ type: "appLog", lines: ["info: one"] }], "nothing more after Back");
+    await host.showLog();
+    assert.deepEqual(logs().at(-1), { type: "appLog", lines: ["info: one", "info: two"] });
+    shell.log("info", "three");
+    await turns();
+    assert.deepEqual(logs().at(-1), { type: "appLog", lines: ["three"], more: true });
+  } finally {
+    dispose();
+  }
+});
+
 // What a page posts that is AppHost's: its dialogs' answers and the app's own messages, never the session's; every
 // other message of the dashboard's (WebviewMessage) and a chat's (PaneMessage) is the session's
 test("a dialog answer from a page never reaches the session", () => {
@@ -593,6 +654,7 @@ test("a dialog answer from a page never reaches the session", () => {
     { type: "appCommand", id: "talpyDen.refresh" },
     { type: "appCommand", id: "talpyDen.refresh", palette: true },
     { type: "appForget", id: "talpyDen.refresh" },
+    { type: "appHide", what: "log" },
     { type: "appShow", what: "settings" },
     { type: "appShow", what: "commands" },
     { type: "appShow", what: "log" },

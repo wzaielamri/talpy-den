@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, autostartEntry, firstStart, followStartAtLogin, type SetupDeps } from "../src/app/firstStart";
+import { APP_ID, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps } from "../src/app/firstStart";
 import { StateFile } from "../src/app/stateFile";
 import { settingsOf } from "../src/settings";
 import { MARK_START } from "../src/statusline";
@@ -624,3 +624,33 @@ async function until(what: () => boolean, ms = 5000): Promise<boolean> {
   }
   return true;
 }
+
+// One first start at a time (the dashboard's first show and Set Up Talpy Den Again…, from any window, twice): asked while
+// one runs, the one running goes on alone, the second is said (busy) and gets its answer; once it's done, another can run
+test("Set Up Talpy Den Again… while a first start runs: the one running goes on alone", async () => {
+  let release: (v: string) => void = () => undefined;
+  const runs: boolean[] = [];
+  let busy = 0;
+  const setUp = oneAtATime((again: boolean) => {
+    runs.push(again);
+    return new Promise<string>((done) => {
+      release = done;
+    });
+  }, () => void busy++);
+  const first = setUp(false);
+  const second = setUp(true);
+  const third = setUp(true);
+  assert.deepEqual([runs, busy], [[false], 2]);
+  release("done");
+  assert.deepEqual(await Promise.all([first, second, third]), ["done", "done", "done"]);
+  const fourth = setUp(true);
+  assert.deepEqual(runs, [false, true], "done: another runs");
+  release("again");
+  assert.equal(await fourth, "again");
+  // (one that fails frees it too)
+  const failing = oneAtATime(async () => {
+    throw new Error("broken");
+  }, () => undefined);
+  await assert.rejects(failing(), /broken/);
+  await assert.rejects(failing(), /broken/, "and runs again");
+});

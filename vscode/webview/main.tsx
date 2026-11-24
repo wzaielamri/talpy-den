@@ -13,11 +13,12 @@ import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
-import { gotLog, LogPanel, logShown } from "./components/LogPanel";
+import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
 import { SettingsPage, settingsShown, settingsTold } from "./components/SettingsPage";
 import { isDark, post, postApp } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
+import { commandsTold, openCommandMenu } from "./util/appCommands";
 import { HeldView } from "./util/heldView";
 import { shell } from "./util/shell";
 import { FieldHold } from "./util/unseen";
@@ -66,6 +67,7 @@ function showPanel(which: Panel, key?: string): void {
   }
   if (shownPanel !== which) {
     scrolled[shownPanel ?? "dashboard"] = window.scrollY;
+    if (shownPanel === "log") logPutAway();
     (shownPanel ? panels[shownPanel]! : root).hidden = true;
     panel.hidden = false;
     shownPanel = which;
@@ -75,11 +77,17 @@ function showPanel(which: Panel, key?: string): void {
   logShown.set(which === "log");
   dashboardSeen();
 }
+// The log put away (Back, or the settings in its place): the host stops sending lines, and the panel drops its own
+function logPutAway(): void {
+  postApp({ type: "appHide", what: "log" });
+  dropLog();
+}
 function hidePanel(): void {
   const root = document.getElementById("root");
   const panel = shownPanel && panels[shownPanel];
   if (!root || !shownPanel || !panel) return;
   scrolled[shownPanel] = window.scrollY;
+  if (shownPanel === "log") logPutAway();
   panel.hidden = true;
   root.hidden = false;
   shownPanel = null;
@@ -151,15 +159,19 @@ window.addEventListener("message", (event: MessageEvent) => {
       gotMoveAsk(msg.key, msg.ok, msg.answer, msg.message);
       break;
     // (the app's own: its settings page, in place of VS Code's Settings editor; its log, in place of VS Code's Output
-    // view; its command menu listens for its own: CommandMenu.tsx)
+    // view; its commands, for its toolbar and its command menu)
     case "appSettings":
       settingsTold.set(msg);
       break;
     case "appLog":
       gotLog(msg);
       break;
+    case "appCommands":
+      commandsTold.set(msg);
+      break;
     case "appShow":
       if (msg.what === "settings" || msg.what === "log") showPanel(msg.what, msg.key);
+      else if (msg.what === "commands") openCommandMenu();
       break;
   }
 });

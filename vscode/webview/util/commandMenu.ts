@@ -241,3 +241,9 @@ export function appKeyOf(id: string, inChat: boolean): string | null {
   const key = KEYS.find((k) => k.app && k.commands?.some(([command]) => command === id));
   return key?.commands?.find(([command]) => command === id)?.[1] ?? null;
 }
+
+// A title with the app's key for its command after it, as VS Code's tooltip and name for a toolbar's button
+// (appendKeybinding: "{0} ({1})"); with none, the title
+export function titleAndKey(title: string, binding: string | null): string {
+  return binding ? `${title} (${keyParts(binding).join("+")})` : title;
+}

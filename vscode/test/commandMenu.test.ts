@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { APP_COMMANDS } from "../../core/src/app/commands";
 import {
-  appKeyOf, commandLabel, commandRows, keyParts, MENU_WORDS, rankCommands, wordFilter,
+  appKeyOf, commandLabel, commandRows, keyParts, MENU_WORDS, rankCommands, titleAndKey, wordFilter,
 } from "../webview/util/commandMenu";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 
@@ -104,4 +104,11 @@ test("Ctrl+Shift+P and Ctrl+, are the app's keys, as a keydown matches them", ()
   assert.ok(bindingMatches("ctrl+shift+p", keydown("P", "KeyP", true)));
   assert.ok(bindingMatches("ctrl+,", keydown(",", "Comma")));
   assert.ok(!bindingMatches("ctrl+,", keydown("<", "Comma", true)), "Ctrl+Shift+, isn't it");
+});
+
+// A toolbar button's tooltip and name, as VS Code's view title has them: its title, and the key the app has for it after
+// it ("{0} ({1})", appendKeybinding)
+test("a toolbar button's title has the app's key for it, as VS Code's \"Title (Key)\"", () => {
+  assert.equal(titleAndKey("Open Settings", appKeyOf("talpyDen.openSettings", false)), "Open Settings (Ctrl+,)");
+  assert.equal(titleAndKey("Refresh", appKeyOf("talpyDen.refresh", false)), "Refresh");
 });

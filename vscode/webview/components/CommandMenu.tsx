@@ -1,35 +1,28 @@
 // The app's command menu: VS Code's command palette, for a page of the app (the dashboard's, a Talpy Chat window's),
 // which has no VS Code to show one. In VS Code its pages never draw it (main.tsx and chat.tsx make it in the app only).
 // - It opens on Ctrl+Shift+P (keys.mjs's app key "commands"), from the toolbar's … (Command Palette...), and when the
-//   host shows it (appShow commands); Ctrl+, runs Open Settings (keys.mjs's "settings"), as VS Code's opens its settings.
-// - What it lists is the host's (appCommands: the commands the window's context and the settings show; Talpy Chat's in
-//   a chat window only), as VS Code's palette lists them: "Category: Title", what's typed matched and its letters in
+//   host shows it (appShow commands): util/appCommands.ts openCommandMenu. Ctrl+, runs Open Settings (keys.mjs's
+//   "settings"), as VS Code's opens its settings.
+// - What it lists is the host's (appCommands, as the page sets util/appCommands.ts's commandsTold: the commands the
+//   window's context and the settings show; Talpy Chat's in a chat window only), as VS Code's palette lists them: "Category: Title", what's typed matched and its letters in
 //   bold, the recently used first under "recently used", with Remove from Recently Used, the rest under "other
 //   commands", "similar commands" last, and the key the app has for one (util/commandMenu.ts; VS Code 1.147's words).
 // - It looks and works as VS Code's quick input (DialogLayer.tsx's, the same parts and styles): at the top, the
 //   keyboard in its box; ↑ ↓ (PageUp, PageDown, Ctrl+Home, Ctrl+End) move round the rows, Enter runs the one under the
 //   cursor (appCommand, remembered by the host as run from the menu), Escape or a press elsewhere closes it, the
-//   keyboard back where it was. Nothing animates.
+//   keyboard back where it was. While it's open, the keys typed in it are its own: they reach none of the page's
+//   listeners (util/popupKeys.ts; Escape closes it, not the find bar behind it nor a game). Nothing animates.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { AppCommandItem, AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
+import type { AppCommandItem, AppPageMessage } from "../../../core/src/shared/app";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
+import { commandsTold, menuAsked, openCommandMenu } from "../util/appCommands";
 import { appKeyOf, commandLabel, commandRows, keyParts, MENU_WORDS } from "../util/commandMenu";
 import type { Match } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
-import { createStore, useStore } from "../util/store";
-
-type Told = Extract<AppHostMessage, { type: "appCommands" }>;
-
-// What the host told of the commands (the toolbar draws from it too), and the menu asked open (a count: each ask)
-export const commandsTold = createStore<Told | null>(null);
-const asked = createStore(0);
-
-// The menu opened (Ctrl+Shift+P, the toolbar's Command Palette..., the host's appShow commands)
-export function openCommandMenu(): void {
-  asked.set(asked.get() + 1);
-}
+import { holdKeys } from "../util/popupKeys";
+import { useStore } from "../util/store";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 const OPEN = bindingsOf("commands", "app");
@@ -51,7 +44,7 @@ export function KeyLabel({ binding }: { binding: string }) {
 
 export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => void; inChat: boolean }) {
   const told = useStore(commandsTold);
-  const opens = useStore(asked);
+  const opens = useStore(menuAsked);
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [active, setActive] = useState(0); // (the row under the cursor, of those shown)
@@ -59,16 +52,11 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const back = useRef<(() => void) | null>(null); // (the keyboard back where it was)
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined); // (this draw's: its rows and cursor)
 
-  // The host's: the commands, and the menu shown
+  // Ctrl+Shift+P and Ctrl+, wherever the keyboard is on the page (a box of the host's keeps its keys: DialogLayer's;
+  // the menu's own, while it's open: util/popupKeys.ts)
   useLayoutEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const m = event.data as AppHostMessage | null;
-      if (!m || typeof m !== "object") return;
-      if (m.type === "appCommands") commandsTold.set(m);
-      else if (m.type === "appShow" && m.what === "commands") openCommandMenu();
-    };
-    // Ctrl+Shift+P and Ctrl+, wherever the keyboard is on the page (a box of the host's keeps its keys: DialogLayer's)
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
       if (OPEN.some((b) => bindingMatches(b, e, MAC))) {
@@ -79,13 +67,15 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
         post({ type: "appCommand", id: "talpyDen.openSettings" });
       }
     };
-    window.addEventListener("message", onMessage);
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("message", onMessage);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Open: every key typed in it is its own, before any of the page's listeners
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    return holdKeys({ inside: (t) => !!box.current?.contains(t), key: (e) => keys.current(e) });
+  }, [open]);
 
   // Opened: empty, the cursor on the first row, the keyboard in it (where it was kept, to go back to)
   useEffect(() => {
@@ -135,9 +125,8 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
     post({ type: "appCommand", id: items[row.index].id, palette: true });
   };
   const move = (to: number) => setActive(rows.length ? ((to % rows.length) + rows.length) % rows.length : 0);
-  const onKeyDown = (e: KeyboardEvent) => {
+  keys.current = (e: KeyboardEvent) => {
     if (e.isComposing) return;
-    e.stopPropagation();
     const plain = !e.altKey && !e.metaKey && !e.shiftKey;
     const page = Math.max(1, Math.floor((list.current?.clientHeight ?? ROW) / ROW) - 1);
     switch (e.key) {
@@ -184,7 +173,7 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
             <div class="quick-input-filter">
               <input ref={input} class="quick-input-box" type="text" value={value} placeholder={MENU_WORDS.placeholder} spellcheck={false}
                 autocomplete="off" role="combobox" aria-expanded={true} aria-autocomplete="list" aria-controls={id("list")}
-                aria-activedescendant={at >= 0 ? id(`row-${at}`) : undefined} onKeyDown={onKeyDown}
+                aria-activedescendant={at >= 0 ? id(`row-${at}`) : undefined}
                 onInput={(e) => {
                   setValue((e.currentTarget as HTMLInputElement).value);
                   setActive(0);

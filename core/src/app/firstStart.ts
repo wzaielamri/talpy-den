@@ -386,6 +386,24 @@ async function step(d: SetupDeps, name: string, run: () => Promise<Step>): Promi
   }
 }
 
+// One first start at a time: the one when the dashboard first shows and Set Up Talpy Den Again… (from any window, as
+// often as it's chosen) share it. Asked while one runs, the one running goes on alone (its questions are open, and two
+// would race on the same files) and busy says so; the answer is the running one's
+export function oneAtATime<A extends unknown[], T>(run: (...args: A) => Promise<T>, busy: () => void): (...args: A) => Promise<T> {
+  let running: Promise<T> | undefined;
+  return (...args: A) => {
+    if (running) {
+      busy();
+      return running;
+    }
+    const now = run(...args).finally(() => {
+      if (running === now) running = undefined;
+    });
+    running = now;
+    return now;
+  };
+}
+
 // null: not now (Not Now, Escape), or done already (without again)
 export async function firstStart(deps: SetupDeps, again = false): Promise<SetupReport | null> {
   const { host, state } = deps;

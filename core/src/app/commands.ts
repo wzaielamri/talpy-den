@@ -182,7 +182,8 @@ function valueOf(name: string, context: Record<string, unknown>, settings: HostS
 }
 
 // Whether VS Code's when clause holds, on the subset its clauses here use: a key (true when its value is truthy), !key,
-// config.talpyDen.<k>, key == 'v', &&, and || (looser than &&, as VS Code parses them). Throws on anything else
+// config.talpyDen.<k>, key == 'v' (loosely, as VS Code compares), &&, and || (looser than &&, as VS Code parses them).
+// Throws on anything else
 export function when(clause: string, context: Record<string, unknown>, settings: HostSettings): boolean {
   const list = tokens(clause);
   let i = 0;
@@ -204,7 +205,9 @@ export function when(clause: string, context: Record<string, unknown>, settings:
       const v = list[i + 1];
       if (v?.kind !== "string") return fail("== takes a 'value'");
       i += 2;
-      return value === v.value;
+      // (as VS Code's ContextKeyEqualsExpr: loosely, a key's true or 1 equal to 'true' or '1')
+      // eslint-disable-next-line eqeqeq
+      return value == v.value;
     }
     return !!value;
   };
@@ -261,38 +264,53 @@ export function remember(recent: readonly string[], id: string): string[] {
 
 // ---------------------------------------------------------------- what runs
 
-// A command by its id, run: its session call (run), or its app action. False: the app has no such command
-export function runAppCommand(id: string, run: (call: SessionCall) => void, actions: Readonly<Record<AppAction, () => void>>): boolean {
-  const command = APP_COMMANDS.find((c) => c.id === id);
+// The app's command of an id (none: the app has no such command)
+export function commandOf(id: string): AppCommand | undefined {
+  return APP_COMMANDS.find((c) => c.id === id);
+}
+
+// What VS Code's palette says when a command it ran failed (vs/platform/quickinput's canNotRun), with the error's
+// message as the detail; one run from a toolbar or a menu is said by the error's message, as a toast
+export function commandFailed(command: AppCommand): string {
+  return `Command '${command.category}: ${command.title}' resulted in an error`;
+}
+
+// What happens when an action or a call runs: done when it's done, failed when it failed
+export type Running = Promise<unknown> | void;
+
+// A command by its id, run: its session call (run), or its app action; done once it is (it throws as they do, for the
+// one who ran it to say). False: the app has no such command
+export async function runAppCommand(id: string, run: (call: SessionCall) => Running, actions: Readonly<Record<AppAction, () => Running>>): Promise<boolean> {
+  const command = commandOf(id);
   if (!command) return false;
-  if ("app" in command.run) actions[command.run.app]();
-  else run(command.run);
+  await ("app" in command.run ? actions[command.run.app]() : run(command.run));
   return true;
 }
 
 // What the app's host and shell do for the app's actions (the app's Open Settings is the tray's: its host's)
 export interface ActionPorts {
-  openSettings(): void;
-  showLog(): void;
+  openSettings(): Running;
+  showLog(): Running;
   openExternal(url: string): Promise<boolean>;
   setSetting(key: string, value: unknown): Promise<void>;
-  setUpUsageBars(remove: boolean): void;
-  setUpAgain(): void;
-  showDashboard(): void;
-  quit(): void;
+  setUpUsageBars(remove: boolean): Running;
+  setUpAgain(): Running;
+  showDashboard(): Running;
+  quit(): Running;
 }
 
 // Each action as VS Code's extension does it: Open Usage Page opens claude.ai's usage page in the browser; Playful
-// Talpy on or off writes the setting (playfulTalpy), as VS Code's writes it to the user's settings
-export function appActions(p: ActionPorts): Record<AppAction, () => void> {
+// Talpy on or off writes the setting (playfulTalpy), as VS Code's writes it to the user's settings. Each done when its
+// work is, failed as it fails (a settings file that can't be written: the command's error)
+export function appActions(p: ActionPorts): Record<AppAction, () => Running> {
   return {
     openSettings: () => p.openSettings(),
     showLog: () => p.showLog(),
     setUpUsageBars: () => p.setUpUsageBars(false),
     removeUsageBars: () => p.setUpUsageBars(true),
-    openUsagePage: () => void p.openExternal(USAGE_PAGE),
-    playfulOn: () => void p.setSetting("playfulTalpy", true),
-    playfulOff: () => void p.setSetting("playfulTalpy", false),
+    openUsagePage: () => p.openExternal(USAGE_PAGE),
+    playfulOn: () => p.setSetting("playfulTalpy", true),
+    playfulOff: () => p.setSetting("playfulTalpy", false),
     setUpAgain: () => p.setUpAgain(),
     showDashboard: () => p.showDashboard(),
     quit: () => p.quit(),

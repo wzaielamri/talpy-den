@@ -16,12 +16,9 @@
 //   of what the file says (a page's, another program's, a key set or unset with no value changed, the file broken or
 //   fixed: one post a turn, whatever came in it) and as the page is shown. A page's value is written as VS Code's Settings editor writes one: refused with why where the setting
 //   doesn't take it, and the setting reset where it's the default (===: a list never is).
-// - The app's commands (commands.ts): each page is told them (appCommands) as it opens, and again when what shows
-//   changes (the window's context, as the tray's view has it, and the settings; its command menu's history): the command
-//   menu's in the dashboard and in a chat window, the dashboard's toolbar and its … menu. A command a page runs goes to
-//   runCommand (the app's: commands.ts runAppCommand); one run from the command menu is remembered first, the last
-//   first, in the app's state, as VS Code keeps its command history for every window.
-// - Show Log shows the app's log in the dashboard (its log panel): every line it keeps, then each new one as it comes.
+// - The app's commands: what the pages are told of them, the command menu's history and a command run are
+//   appCommands.ts's (AppCommands); runCommand is the app's (commands.ts runAppCommand).
+// - Show Log shows the app's log in the dashboard (its log panel): appLog.ts (AppLogView).
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
 import { randomUUID } from "node:crypto";
@@ -31,10 +28,12 @@ import type {
 } from "../host";
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
-import type { AppCommandItem, AppHostMessage, AppPageMessage } from "../shared/app";
+import type { AppHostMessage, AppPageMessage } from "../shared/app";
 import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
-import type { AppShell, AppTarget } from "./appShell";
-import { type AppCommand, remember, shownCommands, viewTitle } from "./commands";
+import { AppCommands } from "./appCommands";
+import { AppLogView } from "./appLog";
+import type { AppShell } from "./appShell";
+import type { Running } from "./commands";
 import { Dialogs, type DialogTarget } from "./dialogs";
 import { safeExternal } from "./links";
 import { defaultFor, problemWith, SETTINGS, specOf, type SettingSpec } from "./schema";
@@ -47,18 +46,14 @@ export interface AppHostOptions {
   notifications: Notices;
   lock: LockState;
   variables: NodeJS.ProcessEnv;
-  runCommand?: (id: string) => void;
+  runCommand?: (id: string) => Running;
 }
 
 const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
-const RECENT_COMMANDS = "app.recentCommands"; // (the state's key of the command menu's history)
 const APP_NAME = "Talpy Den";
 
 // The settings the app's settings page shows
 const shownInApp = (spec: SettingSpec): boolean => !spec.clients || spec.clients.includes("app");
-
-// A command as a page shows it
-const itemOf = (c: AppCommand): AppCommandItem => ({ id: c.id, title: c.title, category: c.category, ...(c.icon ? { icon: c.icon } : {}) });
 
 // A notification's summary and body from a toast's text: its title (MessageOptions.title, which the text starts with)
 // and the rest after ` — `; with none, the app's name and all of the text (never cut where it holds a ` — `: a chat's
@@ -106,7 +101,6 @@ class Page implements DialogTarget {
 }
 
 export class AppHost implements HostServices, Disposable {
-  runCommand?: (id: string) => void; // set by the app once its session is there
   readonly settings: SettingsFile;
   readonly state: StateFile;
   readonly environment: HostServices["environment"];
@@ -123,16 +117,17 @@ export class AppHost implements HostServices, Disposable {
   private readonly useChanged = new Emitter<boolean>();
   private readonly subscriptions: Disposable[];
   private settingsTold: { timer: NodeJS.Immediate; problems: Record<string, string> } | undefined; // (a post of appSettings to come)
-  private commandsTold = ""; // (the appCommands every page was last told, as JSON)
-  private logPage: { page: AppTarget; closing: Disposable } | undefined; // (the dashboard's page showing the log: new lines follow)
-  private logMore: { lines: string[]; timer: NodeJS.Immediate } | undefined; // (new lines to post, once this turn is over)
+  private readonly commands: AppCommands;
+  private readonly logView: AppLogView;
   private disposed = false;
 
   constructor(private readonly shell: AppShell, o: AppHostOptions) {
     this.settings = o.settings;
     this.state = o.state;
     this.notifications = o.notifications;
-    this.runCommand = o.runCommand;
+    this.commands = new AppCommands({ shell, state: o.state, settings: o.settings, message: (level, text, options) => this.message(level, text, options) });
+    this.commands.run = o.runCommand;
+    this.logView = new AppLogView(shell);
     this.environment = { client: "app", web: false, sessionId: randomUUID(), variables: o.variables };
     const lock = o.lock;
     this.focus = {
@@ -172,15 +167,12 @@ export class AppHost implements HostServices, Disposable {
       // file, and of what shows the commands)
       shell.onDidOpenPage((page) => {
         page.post(this.appSettings({}));
-        page.post(this.appCommands());
+        this.commands.opened(page);
       }),
-      o.settings.onDidChange(() => {
-        this.tellSettings();
-        this.tellCommands();
-      }),
+      o.settings.onDidChange(() => this.tellSettings()),
       o.settings.onDidChangeFile(() => this.tellSettings()),
-      shell.onDidChangeView(() => this.tellCommands()),
-      shell.onDidLog((line) => this.logged(line)),
+      this.commands,
+      this.logView,
     ];
   }
 
@@ -190,10 +182,6 @@ export class AppHost implements HostServices, Disposable {
     for (const s of this.subscriptions) s.dispose();
     if (this.settingsTold) clearImmediate(this.settingsTold.timer);
     this.settingsTold = undefined;
-    if (this.logMore) clearImmediate(this.logMore.timer);
-    this.logMore = undefined;
-    this.logPage?.closing.dispose();
-    this.logPage = undefined;
     this.here.dispose();
     this.quiet.dispose();
     for (const { page, closing } of this.pages.values()) {
@@ -224,13 +212,10 @@ export class AppHost implements HostServices, Disposable {
         void this.setting(m.key, m.value);
         break;
       case "appCommand":
-        // (run from the command menu: remembered first, as VS Code's palette remembers a command it runs)
-        if (m.palette) void this.recall(remember(this.recent(), m.id));
-        if (this.runCommand) this.runCommand(m.id);
-        else this.shell.log("warn", "A command came before the app's session was there");
+        void this.commands.ran(m.id, m.palette === true);
         break;
       case "appForget":
-        void this.recall(this.recent().filter((id) => id !== m.id));
+        this.commands.forget(m.id);
         break;
       case "appShow":
         if (m.what === "log") void this.showLog();
@@ -238,6 +223,9 @@ export class AppHost implements HostServices, Disposable {
           if (m.what === "settings") this.tellSettings();
           void this.shell.showDashboard({ what: m.what });
         }
+        break;
+      case "appHide":
+        if (m.what === "log") this.logView.hidden();
         break;
     }
   }
@@ -310,24 +298,20 @@ export class AppHost implements HostServices, Disposable {
     return this.shell.showDashboard();
   }
 
-  // Show Log: the dashboard brought up with its log panel, every line the log keeps; then each new line follows
-  async showLog(): Promise<void> {
-    const page = await this.shell.dashboardTarget(true);
-    if (this.disposed) return;
-    if (this.logPage?.page !== page) {
-      this.logPage?.closing.dispose();
-      const closing = page.onDidClose(() => {
-        if (this.logPage?.page !== page) return;
-        this.logPage = undefined;
-        closing.dispose();
-      });
-      this.logPage = { page, closing };
-    }
-    if (this.logMore) clearImmediate(this.logMore.timer);
-    this.logMore = undefined;
-    page.post({ type: "appLog", lines: this.shell.logLines() });
-    await this.shell.showDashboard({ what: "log" });
+  // The app's command run by a page (the app's: commands.ts runAppCommand), set once its session is there
+  get runCommand(): ((id: string) => Running) | undefined {
+    return this.commands.run;
   }
+
+  set runCommand(run: ((id: string) => Running) | undefined) {
+    this.commands.run = run;
+  }
+
+  // Show Log: the dashboard brought up with its log panel (AppLogView)
+  showLog(): Promise<void> {
+    return this.logView.show();
+  }
+
 
   // (the app has no Claude Code panel: the account switched to is read as its chats run)
   async reloadWindow(): Promise<void> {
@@ -358,59 +342,6 @@ export class AppHost implements HostServices, Disposable {
     });
     this.pages.set(target, { page, closing });
     return page;
-  }
-
-  // A new line of the log: to the page showing it, with the others of this turn (none: nobody asked for the log)
-  private logged(line: string): void {
-    if (this.disposed || !this.logPage) return;
-    if (this.logMore) {
-      this.logMore.lines.push(line);
-      return;
-    }
-    const more = { lines: [line], timer: setImmediate(() => {
-      this.logMore = undefined;
-      if (!this.disposed) this.logPage?.page.post({ type: "appLog", lines: more.lines, more: true });
-    }) };
-    this.logMore = more;
-  }
-
-  // The command menu's history (the ids run from it lately, the last first), and the history written, every page told
-  private recent(): string[] {
-    const kept = this.state.get<unknown>(RECENT_COMMANDS, []);
-    return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : [];
-  }
-
-  private async recall(recent: string[]): Promise<void> {
-    try {
-      await this.state.update(RECENT_COMMANDS, recent.length ? recent : undefined);
-    } catch (error) {
-      this.shell.log("warn", `The command menu's history wasn't kept: ${(error as Error).message}`);
-    }
-    this.tellCommands();
-  }
-
-  // The app's commands as they show now: by the window's context (the tray's view), the settings, the history
-  private appCommands(): Extract<AppHostMessage, { type: "appCommands" }> {
-    const context = this.shell.view?.context ?? {};
-    const { toolbar, menu } = viewTitle(context, this.settings);
-    return {
-      type: "appCommands",
-      palette: shownCommands(context, this.settings, false).map(itemOf),
-      inChat: shownCommands(context, this.settings, true).map(itemOf),
-      recent: this.recent(),
-      toolbar: toolbar.map(itemOf),
-      menu: menu.map((group) => group.map(itemOf)),
-    };
-  }
-
-  // Every page told the commands, when they changed since it was told them last
-  private tellCommands(): void {
-    if (this.disposed) return;
-    const m = this.appCommands();
-    const told = JSON.stringify(m);
-    if (told === this.commandsTold) return;
-    this.commandsTold = told;
-    this.shell.post(m);
   }
 
   // An app page's value for a setting: written when it's one the setting takes, else refused with why, and nothing

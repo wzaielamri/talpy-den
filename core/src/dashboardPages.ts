@@ -5,6 +5,7 @@
 
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
+import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
@@ -30,8 +31,6 @@ export const RUN_BEST_KEY = "talpyDen.runBest";
 export const DIG_BEST_KEY = "talpyDen.digBest";
 // a scored game's best, by its name (the Run's key as it always was)
 const BEST_KEYS: Record<ScoredGame, string> = { run: RUN_BEST_KEY, dig: DIG_BEST_KEY };
-// (the page's link to Claude's usage page)
-const USAGE_PAGE = "https://claude.ai/settings/usage";
 
 export class DashboardPages implements Disposable {
   panes?: ChatPanes; // the chats' tabs (set once they're there)

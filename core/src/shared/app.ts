@@ -29,7 +29,8 @@ export type AppPageMessage = DialogPageMessage
   | { type: "appSetting"; key: string; value: unknown } // undefined: back to the default
   | { type: "appCommand"; id: string; palette?: boolean } // palette: run from the command menu, which remembers it
   | { type: "appForget"; id: string } // the command menu's Remove from Recently Used
-  | { type: "appShow"; what: AppShown }; // the page asks for it (its gear, Ctrl+Shift+P)
+  | { type: "appShow"; what: AppShown } // the page asks for it (its gear, Ctrl+Shift+P)
+  | { type: "appHide"; what: AppShown }; // the page put it away (its log panel's Back: the log stops following)
 
 const SHOWN: ReadonlySet<string> = new Set<AppShown>(["settings", "commands", "log"]);
 
@@ -46,6 +47,7 @@ export function isAppPageMessage(m: unknown): m is AppPageMessage {
     case "appForget":
       return typeof f.id === "string";
     case "appShow":
+    case "appHide":
       return typeof f.what === "string" && SHOWN.has(f.what);
     default:
       return false;

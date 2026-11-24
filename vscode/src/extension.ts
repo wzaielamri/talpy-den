@@ -20,7 +20,7 @@ import { noLinks } from "../../core/src/notify";
 import { BUILD } from "../../core/src/protocol/version";
 import { startSession } from "../../core/src/session";
 import { cacheDir, settingsOf } from "../../core/src/settings";
-import { SESSION_COMMANDS } from "../../core/src/app/commands";
+import { SESSION_COMMANDS, USAGE_PAGE } from "../../core/src/app/commands";
 import { openChangesLink } from "./changes";
 import { ChatSurfaces } from "./chatPane";
 import { NEW_CHAT_HERE } from "./chatSurface";
@@ -154,7 +154,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.playfulOff", () =>
       vscode.workspace.getConfiguration("talpyDen").update("playfulTalpy", false, vscode.ConfigurationTarget.Global)),
     vscode.commands.registerCommand("talpyDen.openUsagePage", () =>
-      vscode.env.openExternal(vscode.Uri.parse("https://claude.ai/settings/usage")),
+      vscode.env.openExternal(vscode.Uri.parse(USAGE_PAGE)),
     ),
     vscode.commands.registerCommand("talpyDen.openSettings", () =>
       vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${context.extension.id}`),
