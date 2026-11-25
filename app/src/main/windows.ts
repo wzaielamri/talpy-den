@@ -1,7 +1,7 @@
 // The app's windows: each loads one of its pages (talpy://ui/<page>.html) with the preload, locked down
 // (security.ts webPreferences), and answers its page's preload: its config (what the page starts with: the
-// dashboard's window.TALPY_DEN, a chat's window.CLAUDE_CHAT), the state the page set last (VS Code's getState across a
-// reload) and the theme; the theme again whenever the system's changes (nativeTheme). The window keeps its own title
+// dashboard's window.TALPY_DEN, a chat's window.CLAUDE_CHAT; a function's answer as each page asks, so a reload starts
+// with what's so then), the state the page set last (VS Code's getState across a reload) and the theme; the theme again whenever the system's changes (nativeTheme). The window keeps its own title
 // (not the page's). Every message from a page is taken only from the main frame of one of the app's pages
 // (fromPage); one that isn't is dropped (a synchronous one answered null). Its background is its page's, as theme.css
 // has it for the system's theme (useTheme), from before the page paints and on each change of the theme.
@@ -9,6 +9,8 @@
 // What the dashboard's window and each Talpy Chat window have alike, their page one load at a time, is pageWindow.ts's
 // (PageWindow), on makeWindow. keptBounds: a window's bounds as kept (its size, and its place when it's on a screen
 // still), else the first time's.
+//
+// fitScreen: bounds kept on the screen they're on as a window's size changes (the dashboard's, as its view changes).
 //
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): every window is offscreen and never shown, so nothing shows on the
 // tests' display.
@@ -52,7 +54,7 @@ const themeChanged = () => {
   for (const theme of [...themed]) theme();
 };
 
-export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown; state: unknown }): BrowserWindow {
+export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown | (() => unknown); state: unknown }): BrowserWindow {
   const shade = background(o.page, nativeTheme.shouldUseDarkColors);
   const win = new BrowserWindow({
     ...o.bounds,
@@ -67,7 +69,8 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
   const contents = win.webContents;
   let state = o.state;
   onPage(contents, "talpy:config", (event) => {
-    const start: PageStart = { page: o.page, config: o.config, state, dark: nativeTheme.shouldUseDarkColors };
+    const config = typeof o.config === "function" ? (o.config as () => unknown)() : o.config;
+    const start: PageStart = { page: o.page, config, state, dark: nativeTheme.shouldUseDarkColors };
     event.returnValue = start;
   });
   onPage(contents, "talpy:state", (_event, next) => {
@@ -99,6 +102,19 @@ export function keptBounds(saved: unknown, first: WindowBounds, place: boolean):
   const onScreen = place && whole(x) && whole(y) && screen.getAllDisplays().some(({ workArea: a }) =>
     x < a.x + a.width && x + width > a.x && y < a.y + a.height && y + height > a.y);
   return onScreen ? { width, height, x: x as number, y: y as number } : { width, height };
+}
+
+// Bounds (a place and a size) kept on the display they're mostly on, its work area: no larger than it, and moved in
+// where they'd go past its edges (a window at the screen's right edge that grows grows leftwards). A display too small
+// for a window of the app (Chromium's headless platform says 1 × 1) leaves them as they are
+export function fitScreen(b: Required<WindowBounds>): Required<WindowBounds> {
+  const a = screen.getDisplayMatching(b).workArea;
+  if (a.width < 280 || a.height < 240) return { ...b };
+  const width = Math.min(b.width, a.width);
+  const height = Math.min(b.height, a.height);
+  const x = Math.max(a.x, Math.min(b.x, a.x + a.width - width));
+  const y = Math.max(a.y, Math.min(b.y, a.y + a.height - height));
+  return { x, y, width, height };
 }
 
 // The background VS Code paints behind each page (theme.css: the side bar's behind the dashboard, an editor

@@ -19,10 +19,11 @@
 // - The app's commands: what the pages are told of them, the command menu's history and a command run are
 //   appCommands.ts's (AppCommands); runCommand is the app's (commands.ts runAppCommand).
 // - Show Log shows the app's log in the dashboard (its log panel): appLog.ts (AppLogView).
-// - The chat area (Task 19b): kept by area (areaState.ts AreaKeeper) as the dashboard's page says it (appArea), and
-//   told to the dashboard's page as it opens; Switch Dashboard and Chat Area (switchView, the toolbar's first button)
-//   moves the view on and tells that page, which shows it as its Ctrl+B does. The window's size follows the view
-//   (main.ts: area.onDidChangeView).
+// - The chat area (Task 19b): kept by area (areaState.ts AreaKeeper) as the dashboard's page says it (appArea: from
+//   that page alone), and told to the dashboard's page as it opens; Switch Dashboard and Chat Area (switchView, the
+//   toolbar's first button) moves the view on: the dashboard's page told first, if it's there (it shows the view as its
+//   Ctrl+B does, and lays itself out before the window's resize lands), then kept, which sizes the window (main.ts:
+//   area.onDidChangeView). It never makes the dashboard's window: a page that opens later is told the area as it opens.
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
 import { randomUUID } from "node:crypto";
@@ -37,7 +38,7 @@ import { nextView, withView } from "../shared/area";
 import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
 import { AppCommands } from "./appCommands";
 import { AppLogView } from "./appLog";
-import type { AppShell } from "./appShell";
+import type { AppShell, AppTarget } from "./appShell";
 import type { AreaKeeper } from "./areaState";
 import type { SessionCall } from "../session";
 import type { Running } from "./commands";
@@ -128,6 +129,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly commands: AppCommands;
   private readonly logView: AppLogView;
   private readonly area: AreaKeeper;
+  private dashboardPage: AppTarget | undefined; // (the dashboard's page, from as it opens till it goes)
   private disposed = false;
 
   constructor(private readonly shell: AppShell, o: AppHostOptions) {
@@ -180,7 +182,14 @@ export class AppHost implements HostServices, Disposable {
         this.commands.opened(page);
       }),
       // (the chat area: to the dashboard's page as it opens, before the session's first state)
-      shell.onDidOpenDashboard((page) => page.post({ type: "appArea", area: this.area.area })),
+      shell.onDidOpenDashboard((page) => {
+        this.dashboardPage = page;
+        const gone = page.onDidClose(() => {
+          gone.dispose();
+          if (this.dashboardPage === page) this.dashboardPage = undefined;
+        });
+        page.post({ type: "appArea", area: this.area.area });
+      }),
       o.settings.onDidChange(() => this.tellSettings()),
       o.settings.onDidChangeFile(() => this.tellSettings()),
       this.commands,
@@ -240,19 +249,21 @@ export class AppHost implements HostServices, Disposable {
         if (m.what === "log") this.logView.hidden(from);
         break;
       case "appArea":
-        this.area.update(m.area); // (one that isn't a whole layout: refused, and said in the log)
+        // (the dashboard's page's alone; one that isn't a whole layout: refused, and said in the log)
+        if (from === this.dashboardPage) this.area.update(m.area);
+        else this.shell.log("warn", "A chat area's layout came from a page that isn't the dashboard's: not taken");
         break;
     }
   }
 
-  // Switch Dashboard and Chat Area: the next view (dashboard, both, the chat area, in turn), kept, and the dashboard's
-  // page told it (not brought up), which shows it as its Ctrl+B does
+  // Switch Dashboard and Chat Area: the next view (dashboard, both, the chat area, in turn). The dashboard's page is
+  // told first, where it's there (not brought up, never made), so it shows the view as its Ctrl+B does before the
+  // window takes the view's size; then it's kept
   async switchView(): Promise<void> {
     if (this.disposed) return;
-    const area = this.area.area;
-    this.area.update(withView(area, nextView(area.view)));
-    const page = await this.shell.dashboardTarget(false);
-    if (!this.disposed) page.post({ type: "appArea", area: this.area.area });
+    const next = withView(this.area.area, nextView(this.area.area.view));
+    this.dashboardPage?.post({ type: "appArea", area: next });
+    this.area.update(next);
   }
 
   async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {

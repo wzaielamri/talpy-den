@@ -29,6 +29,7 @@ test("validArea refuses a split with one child, sizes not summing to 1, two tile
     { maximized: tileKey(b), active: tileKey(c) });
   assert.deepEqual(validArea(good), good);
   assert.deepEqual(validArea(EMPTY_AREA), EMPTY_AREA);
+  assert.deepEqual(validArea({ ...EMPTY_AREA, dashWidth: 16384 })?.dashWidth, 16384, "as wide as a window is kept");
   assert.deepEqual(validArea(area(tile(a))), area(tile(a)), "one tile, the whole area");
   // (as the state file gives it back: a copy, its shares as written)
   assert.deepEqual(validArea(JSON.parse(JSON.stringify(good))), good);
@@ -48,6 +49,7 @@ test("validArea refuses a split with one child, sizes not summing to 1, two tile
     ["a split of another way", area({ split: "diagonal", sizes: [0.5, 0.5], children: [tile(a), tile(b)] } as never)],
     ["a dashboard's width that isn't one", { ...EMPTY_AREA, dashWidth: "440" }],
     ["a dashboard narrower than VS Code's side bar can be", { ...EMPTY_AREA, dashWidth: 100 }],
+    ["a dashboard wider than a window is kept (a hand-edited ui.area)", { ...EMPTY_AREA, dashWidth: 16385 }],
     ["maximized, a tile that isn't there", area(tile(a), { maximized: tileKey(b) })],
     ["active, a tile that isn't there", area(tile(a), { active: "nowhere" })],
     ["not an object", "dashboard"],

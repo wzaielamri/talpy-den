@@ -61,7 +61,8 @@ test("the dashboard window opens and draws the state", skip, async () => {
   assert.deepEqual(await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
     return { config: w.TALPY_DEN, api: typeof w.acquireVsCodeApi, require: typeof w.require, process: typeof w.process };
-  }), { config: { editorTab: false, shell: "app" }, api: "function", require: "undefined", process: "undefined" });
+  }), { config: { editorTab: false, shell: "app", area: { v: 1, view: "dashboard", dashWidth: 440, root: null, maximized: null, active: null } },
+    api: "function", require: "undefined", process: "undefined" }, "and the chat area as the app keeps it (Task 19b)");
   // the content security policy is the page's: an inline script doesn't run (a script the page adds, as an injection
   // would), and the refusal is said
   assert.equal(await page.evaluate(() => {

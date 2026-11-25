@@ -76,7 +76,7 @@ export interface PageWindowOptions<P extends PageLoad> {
   page: PageName;
   title: string;
   bounds: WindowBounds;
-  config: unknown;
+  config: unknown | (() => unknown); // (a function: asked as each page begins)
   state: unknown;
   load(contents: WebContents): P; // the page of a document that began in the window
   // what its page says that's the session's; readied: it said "ready", the first time (what waited for it went first)

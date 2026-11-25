@@ -4,9 +4,12 @@
 // In the app the dashboard's window shows the dashboard, the chat area beside it, or the chat area alone (Task 19b; VS
 // Code never sends appArea, so its page stays the dashboard alone and never makes the area): <html> says which
 // (area-dashboard, area-both, area-area: styles.css), the dashboard as wide as --dash-w beside the area, its sash's.
-// Ctrl+B (keys.mjs "area") and the toolbar's Switch Dashboard and Chat Area go through them in turn. In the area alone
-// nobody sees the dashboard: it's held as a panel holds it. The dashboard's two narrow rules follow its own width in
-// both clients (html.dash-max-640, html.dash-max-480: set before the first draw, then by a ResizeObserver on #root).
+// The page starts with the area as the app keeps it (its config's area), its view shown before its first frame; the
+// app's appArea after that. Ctrl+B (keys.mjs "area"), the toolbar's Switch Dashboard and Chat Area and, alone, the
+// area's go through them in turn; while a switch waits for the window's size the dashboard keeps its width
+// (area/layout.ts). In the area alone nobody sees the dashboard: it's held as a panel holds it. The dashboard's two
+// narrow rules follow its own width in both clients (html.dash-max-640, html.dash-max-480: set before the first draw,
+// then by a ResizeObserver on #root).
 
 // (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
 // order the page draws in; a box's keys must never reach the page's own listeners)
@@ -14,11 +17,12 @@ import { DialogLayer } from "./components/DialogLayer";
 import { followMovedRows, gotRecentMore, setTab } from "./util/ui";
 import { render } from "preact";
 import type { AppHostMessage } from "../../core/src/shared/app";
-import { AREA_VIEWS, type AreaView, nextView, withView } from "../../core/src/shared/area";
+import { AREA_VIEWS, type AreaView, nextView, validArea, withView } from "../../core/src/shared/area";
 import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
-import { ChatArea, dashWidthIn } from "./area/ChatArea";
+import { ChatArea } from "./area/ChatArea";
+import { drawnWidth, SWITCH_WAIT_MS, type Switching, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
@@ -116,25 +120,53 @@ function hidePanel(): void {
 
 // ---------------------------------------------------------------- the chat area (the app's)
 
-// The view shown (<html>'s class), the dashboard's scroll while the area alone hides it, and the area once it's made
+// The view shown (<html>'s class), the dashboard's scroll while the area alone hides it, the area once it's made, the
+// dashboard's width as drawn (--dash-w), and a switch waiting for the window's size
 let shownView: AreaView = "dashboard";
 let dashScroll = 0;
 let areaMade = false;
+let drawnColumn = 0;
+let switching: (Switching & { timer: ReturnType<typeof setTimeout> }) | null = null;
 const html = document.documentElement;
-const dashWidth = (px: number) => html.style.setProperty("--dash-w", `${px}px`);
+const dashWidth = (px: number) => {
+  drawnColumn = px;
+  html.style.setProperty("--dash-w", `${px}px`);
+};
+
+// The dashboard's width and whether it's held as a column (a switch to it waiting for the window to shrink), as the
+// view, the window and a switch under way have it
+function layOut(): void {
+  const layout = viewLayout(areaLayout.get(), innerWidth, switching);
+  html.classList.toggle("area-switching", layout.held);
+  dashWidth(layout.dashWidth);
+}
+
+// The switch's resize landed, or none came in time: the window's layout as it is
+function switched(): void {
+  if (!switching) return;
+  clearTimeout(switching.timer);
+  switching = null;
+  layOut();
+}
 
 // The area as the page has it now: its view's class, the dashboard's width beside it, the area made the first time
-// it shows; the dashboard where it was scrolled to, seen or not
-function showArea(): void {
+// it shows; the dashboard where it was scrolled to, seen or not. first: as the page starts (no switch)
+function showArea(first = false): void {
   const area = areaLayout.get();
   const before = shownView;
-  if (area.view !== before && before !== "area") dashScroll = pageScrollTop(); // (as it scrolls in the view it leaves)
+  const changed = area.view !== before;
+  if (changed && !first) {
+    if (before !== "area") dashScroll = pageScrollTop(); // (as it scrolls in the view it leaves)
+    const drawn = switching && before === "dashboard" ? drawnColumn : drawnWidth(area, before, innerWidth, drawnColumn);
+    clearTimeout(switching?.timer);
+    switching = { from: before, drawn, timer: setTimeout(switched, SWITCH_WAIT_MS) };
+  }
   for (const v of AREA_VIEWS) html.classList.toggle(`area-${v}`, v === area.view);
-  dashWidth(dashWidthIn(area, innerWidth));
+  layOut();
   if (area.view !== "dashboard") makeArea();
   shownView = area.view;
-  if (area.view === before) return;
-  if (area.view !== "area") pageScrollTo(dashScroll);
+  if (!changed && !first) return;
+  if (area.view !== "area" && !first) pageScrollTo(dashScroll);
   dashboardSeen();
 }
 
@@ -146,7 +178,7 @@ function makeArea(): void {
   const dialogs = document.getElementById("dialogs"); // (under the dialogs and the command menu)
   if (dialogs) dialogs.before(el);
   else document.body.appendChild(el);
-  render(<ChatArea onDashWidth={dashWidth} />, el);
+  render(<ChatArea onDashWidth={dashWidth} onSwitch={switchView} />, el);
 }
 
 // Ctrl+B and Switch Dashboard and Chat Area: the next view, told to the app (which sizes the window for it)
@@ -269,6 +301,15 @@ function start(): void {
   const root = document.createElement("div");
   root.id = "root";
   document.body.appendChild(root);
+  // (the app's: the chat area as the app keeps it, its view shown before the first frame; each change made here told
+  // back. The rest of the app's below, once the page's layers are made)
+  if (shell === "app") {
+    tellAreaTo(postApp);
+    const kept = validArea((window as { TALPY_DEN?: { area?: unknown } }).TALPY_DEN?.area);
+    if (kept) areaTold(kept);
+    showArea(true);
+    areaLayout.subscribe(() => showArea());
+  }
   // (the dashboard's narrow rules by its width now, before it's first drawn, so the first frame is as the media rules
   // drew it; then as it changes)
   narrowRules(root.getBoundingClientRect().width);
@@ -286,17 +327,16 @@ function start(): void {
     commands.id = "commands";
     document.body.appendChild(commands);
     render(<CommandMenu post={postApp} inChat={false} />, commands);
-    // (the chat area: as the app tells it, each change made here told back; Ctrl+B anywhere in the window, as VS
-    // Code's Toggle Primary Side Bar Visibility; the dashboard's width beside it kept inside the window)
-    tellAreaTo(postApp);
-    areaLayout.subscribe(showArea);
+    // (Ctrl+B anywhere in the window, as VS Code's Toggle Primary Side Bar Visibility, once a press; the window's
+    // size: a switch's landed, else the dashboard's width beside the area kept inside the window)
     window.addEventListener("keydown", (e) => {
       if (e.isComposing || e.defaultPrevented || !AREA_KEYS.some((b) => bindingMatches(b, e, MAC))) return;
       e.preventDefault();
-      switchView();
+      if (!e.repeat) switchView();
     });
     window.addEventListener("resize", () => {
-      if (shownView === "both") dashWidth(dashWidthIn(areaLayout.get(), innerWidth));
+      if (switching) switched();
+      else if (shownView === "both") layOut();
     });
   }
   post({ type: "ready" });

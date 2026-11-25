@@ -40,6 +40,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   gear: "gear",
   info: "info",
   "layout-sidebar-left": "sidebarLeft",
+  "layout-sidebar-left-off": "sidebarLeftOff",
   note: "note",
   package: "box",
   "person-add": "user",

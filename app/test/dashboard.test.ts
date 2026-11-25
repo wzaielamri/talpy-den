@@ -10,7 +10,8 @@ import type { DialogTarget } from "../../core/src/app/dialogs";
 import type { ViewPage } from "../../core/src/ports";
 import { AppPages } from "../src/main/dashboard";
 import { useTheme } from "../src/main/windows";
-import { BrowserWindow, nativeTheme } from "./electron-stub";
+import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
+import { BrowserWindow, nativeTheme, screen } from "./electron-stub";
 
 const THEME = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 
@@ -24,11 +25,11 @@ function stateFile(values: Record<string, unknown> = {}) {
   };
 }
 
-function dashboard(values: Record<string, unknown> = {}) {
+function dashboard(values: Record<string, unknown> = {}, area?: () => AreaState) {
   const state = stateFile(values);
   const routed: { m: unknown; from: DialogTarget }[] = [];
   const logged: string[] = [];
-  const pages = new AppPages(state as never, (m, from) => void routed.push({ m, from }), (m) => void logged.push(m));
+  const pages = new AppPages(state as never, (m, from) => void routed.push({ m, from }), (m) => void logged.push(m), area);
   const opened: ViewPage[] = [];
   pages.onDidOpen((page) => void opened.push(page));
   const win = () => BrowserWindow.made.at(-1)!;
@@ -235,9 +236,48 @@ test("setView: each view's own size, the window's place kept", async () => {
     again.pages.setView("both", 440);
     await again.pages.show();
     assert.deepEqual(size(again.win()), { x: 200, y: 60, width: 1400, height: 900 });
+    // on its screen: at the screen's right edge it grows leftwards; larger than the screen, as large as it
+    const docked = dashboard({ "ui.dashboardBounds": { x: 1480, y: 100, width: 440, height: 780 } });
+    await docked.pages.show();
+    docked.pages.setView("both", 440);
+    assert.deepEqual(size(docked.win()), { x: 720, y: 100, width: 1200, height: 860 });
+    const displays = screen.displays;
+    screen.displays = [{ workArea: { x: 0, y: 0, width: 1024, height: 700 } }];
+    try {
+      const small = dashboard({ "ui.dashboardBounds": { x: 500, y: 0, width: 440, height: 600 } });
+      await small.pages.show();
+      small.pages.setView("both", 440);
+      assert.deepEqual(size(small.win()), { x: 0, y: 0, width: 1024, height: 700 });
+    } finally {
+      screen.displays = displays;
+    }
+    // maximized or full screen: its size is the screen's, left as it is (the page lays itself out for it)
+    for (const how of ["maximized", "fullScreen"] as const) {
+      const max = dashboard();
+      await max.pages.show();
+      max.win()[how] = true;
+      max.pages.setView("both", 440);
+      assert.deepEqual([max.win().options.width, max.win().options.height], [440, 780], how);
+    }
   } finally {
     mock.timers.reset();
   }
+});
+
+// The page starts with the area as the app keeps it (config.area), asked as each page begins: a reload's is what's so
+// then, so its first frame is already its view's
+test("the dashboard's page starts with the chat area as it's kept, each page as it begins", async () => {
+  let area: AreaState = { ...EMPTY_AREA, view: "area", dashWidth: 500 };
+  const d = dashboard({}, () => area);
+  await d.pages.show();
+  const config = () => (d.win().webContents.fromPage("talpy:config") as { config: unknown }).config;
+  assert.deepEqual(config(), { editorTab: false, shell: "app", area });
+  area = { ...area, view: "both" };
+  assert.deepEqual(config(), { editorTab: false, shell: "app", area: { ...EMPTY_AREA, view: "both", dashWidth: 500 } }, "a reload's");
+  const plain = dashboard();
+  await plain.pages.show();
+  assert.deepEqual((plain.win().webContents.fromPage("talpy:config") as { config: unknown }).config, { editorTab: false, shell: "app", area: EMPTY_AREA },
+    "none given: the dashboard alone");
 });
 
 test("visible is shown and not minimized, focused follows the window, and each change is told", async () => {

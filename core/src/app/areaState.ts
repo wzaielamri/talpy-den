@@ -10,7 +10,7 @@
 //   writes them; viewSize says which size a view takes.
 
 import { type Disposable, Emitter } from "../events";
-import { areaProblem, type AreaState, type AreaView, EMPTY_AREA, validArea } from "../shared/area";
+import { areaProblem, type AreaState, type AreaView, EMPTY_AREA, SIZE_MAX, validArea } from "../shared/area";
 import type { StateFile } from "./stateFile";
 
 export const AREA_KEY = "ui.area";
@@ -31,7 +31,7 @@ export function keptSize(s: unknown): ViewSize | null {
   if (!s || typeof s !== "object") return null;
   const { width, height } = s as Record<string, unknown>;
   const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
-  if (!whole(width) || !whole(height) || width < 280 || height < 240 || width > 16384 || height > 16384) return null;
+  if (!whole(width) || !whole(height) || width < 280 || height < 240 || width > SIZE_MAX || height > SIZE_MAX) return null;
   return { width, height };
 }
 

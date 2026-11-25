@@ -31,6 +31,9 @@ export const EMPTY_AREA: AreaState = { v: 1, view: "dashboard", dashWidth: 440, 
 // minimumWidth, 170, in workbench.desktop.main.js)
 export const DASH_MIN = 170;
 
+// The widest or tallest a window (and so the dashboard in it) is kept: larger than a screen could be
+export const SIZE_MAX = 16384;
+
 // spec: "a tile is at least about 280×160 px"
 export const TILE_MIN = { width: 280, height: 160 };
 export const AREA_FULL = "There's no room for another tile here: a tile is at least 280 × 160.";
@@ -97,7 +100,9 @@ export function areaProblem(v: unknown): string | null {
   if (!isObject(v)) return "it isn't an object";
   if (v.v !== 1) return `version ${String(v.v)} isn't this app's`;
   if (typeof v.view !== "string" || !(AREA_VIEWS as readonly string[]).includes(v.view)) return `no view ${String(v.view)}`;
-  if (typeof v.dashWidth !== "number" || !Number.isFinite(v.dashWidth) || v.dashWidth < DASH_MIN) return "the dashboard's width isn't one";
+  if (typeof v.dashWidth !== "number" || !Number.isFinite(v.dashWidth) || v.dashWidth < DASH_MIN || v.dashWidth > SIZE_MAX) {
+    return "the dashboard's width isn't one";
+  }
   const keys = new Set<string>();
   if (v.root !== null) {
     const problem = nodeProblem(v.root, keys);

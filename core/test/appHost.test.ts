@@ -826,6 +826,13 @@ test("appArea from the page is kept; the dashboard's page gets it as it opens", 
     assert.deepEqual(area.area, both);
     assert.equal(logs.length, before + 1);
     assert.deepEqual(told(shell.dashboard).at(-1), both, "nothing told back");
+    // from a page that isn't the dashboard's (a chat window's, or the dashboard's once it's gone): not taken, said
+    shell.chat.say({ type: "appArea", area: EMPTY_AREA });
+    assert.deepEqual(area.area, both);
+    assert.match(shell.recorded.logs.at(-1) ?? "", /^warn: A chat area's layout came from a page that isn't the dashboard's/);
+    shell.dashboard.close();
+    shell.dashboard.say({ type: "appArea", area: EMPTY_AREA });
+    assert.deepEqual(area.area, both);
   } finally {
     dispose();
   }
@@ -837,27 +844,41 @@ test("Switch Dashboard and Chat Area moves the view on and tells the page", asyn
   const { shell, host, area, dispose } = setup();
   try {
     const views: AreaView[] = [];
+    // (the page told before the area is kept, which sizes the window: the page shows the view first)
+    const order: string[] = [];
     area.onDidChangeView((v) => void views.push(v));
+    area.onDidChangeView((v) => void order.push(`kept ${v}`));
+    const post = shell.dashboard.post.bind(shell.dashboard);
+    shell.dashboard.post = (m) => {
+      if (m.type === "appArea") order.push(`told ${m.area.view}`);
+      post(m);
+    };
+    // no dashboard's page: kept (told as it opens), and no window made for it
+    await host.switchView();
+    assert.deepEqual([area.area.view, shell.recorded.dashboardTargets, order], ["both", [], ["kept both"]]);
+    shell.open(shell.dashboard);
     const told = () => shell.dashboard.posts.flatMap((m) => (m.type === "appArea" ? [m.area.view] : []));
+    assert.deepEqual(told(), ["both"], "as it opens");
+    order.length = 0;
     await host.switchView();
-    assert.equal(area.area.view, "both");
     await host.switchView();
     await host.switchView();
-    assert.deepEqual(views, ["both", "area", "dashboard"]);
-    assert.deepEqual(told(), ["both", "area", "dashboard"]);
-    assert.deepEqual(shell.recorded.dashboardTargets, [false, false, false], "the dashboard's page, not brought up");
+    assert.deepEqual(views, ["both", "area", "dashboard", "both"]);
+    assert.deepEqual(told(), ["both", "area", "dashboard", "both"]);
+    assert.deepEqual(order, ["told area", "kept area", "told dashboard", "kept dashboard", "told both", "kept both"]);
+    assert.deepEqual(shell.recorded.dashboardTargets, [], "the dashboard's page as it is: never made nor brought up");
     // run as the toolbar's button runs it: its command, the app's action
     const ports = { openSettings: () => undefined, showLog: () => undefined, openExternal: async () => true, setSetting: async () => undefined,
       setUpUsageBars: () => undefined, setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined };
     const actions = appActions({ ...ports, switchView: () => host.switchView() });
     host.runCommand = (id) => runAppCommand(id, () => undefined, actions);
     shell.dashboard.say({ type: "appCommand", id: "talpyDen.app.switchView" });
-    assert.ok(await until(() => area.area.view === "both", 5000));
-    assert.deepEqual(told().at(-1), "both");
+    assert.ok(await until(() => area.area.view === "area", 5000));
+    assert.deepEqual(told().at(-1), "area");
     // the rest of the area as it was: only the view moves on
     shell.dashboard.say({ type: "appArea", area: { ...area.area, dashWidth: 600 } });
     await host.switchView();
-    assert.deepEqual(area.area, { ...EMPTY_AREA, view: "area", dashWidth: 600 });
+    assert.deepEqual(area.area, { ...EMPTY_AREA, view: "dashboard", dashWidth: 600 });
   } finally {
     dispose();
   }

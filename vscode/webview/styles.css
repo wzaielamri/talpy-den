@@ -7918,11 +7918,27 @@ html.area-area {
   overflow: hidden;
 }
 
+/* (the body scrolls beside the area: an opaque scroller, in the page's own
+   ground, as the chat's are, so Chromium scrolls it on the GPU and its text
+   keeps its edges; the root's own ground, so the body's isn't the canvas's
+   and the body paints it) */
+html.area-both {
+  background: var(--td-bg);
+}
+
 html.area-both body {
   box-sizing: border-box;
   width: var(--dash-w);
   height: 100%;
   overflow-y: auto;
+  background: var(--td-bg);
+}
+
+/* (a switch to the dashboard alone, while the window still has the area's
+   size: the dashboard kept as wide as it was drawn till the window shrinks to
+   it, area/layout.ts) */
+html.area-dashboard.area-switching body {
+  width: var(--dash-w);
 }
 
 html.area-area :is(#root, #settings, #log) {
@@ -7950,6 +7966,16 @@ html.area-area #area {
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+
+/* The area alone's Switch Dashboard and Chat Area, in its top right corner,
+   where VS Code's title bar has its layout controls; the toolbar's button */
+.area-actions {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
 }
 
 /* An empty area's line, where VS Code's empty editor area has its

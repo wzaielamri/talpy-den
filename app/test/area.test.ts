@@ -67,6 +67,34 @@ const switchButton = () => page.locator(".app-toolbar").getByRole("button", { na
 const kept = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>;
 const EMPTY_LINE = "Drag a chat here, or choose Add to the chat area in its ⋯ menu.";
 
+// The dashboard's width (#root's: 0 while it's hidden) and the window's, each frame while what does its part and a
+// moment after it, the window's resize on its way meanwhile (the window takes the view's size after the page shows
+// it): a switch never changes the dashboard's width
+interface Frame { root: number; window: number }
+async function framesOf(what: () => Promise<void>): Promise<Frame[]> {
+  await page.evaluate(() => {
+    const w = window as unknown as { seenFrames: Frame[]; framing: boolean };
+    w.seenFrames = [];
+    w.framing = true;
+    const tick = () => {
+      if (!w.framing) return;
+      const root = document.getElementById("root")!;
+      w.seenFrames.push({ root: Math.round(root.getBoundingClientRect().width), window: innerWidth });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await what();
+  await new Promise((done) => setTimeout(done, 700));
+  return page.evaluate(() => {
+    const w = window as unknown as { seenFrames: Frame[]; framing: boolean };
+    w.framing = false;
+    return w.seenFrames;
+  });
+}
+// (the dashboard's width as drawn, its scrollbar's room within it: 440, or 15 px less with a classic scrollbar)
+const dashboard440 = (f: Frame) => f.root === 0 || (f.root >= 425 && f.root <= 440);
+
 test("this file drives the real Electron", () => {
   // require("electron") is the npm module: the binary's path, which Playwright starts (esbuild.mjs's ELECTRON_TESTS keep
   // it, and playwright-core, out of this file's bundle; every other test gets the Electron stub)
@@ -82,11 +110,23 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
   assert.ok(await sizeIs(440, 780), JSON.stringify(await windowSize()));
   assert.equal(await page.locator("#area").count(), 0, "no chat area drawn while it isn't shown");
+  // (the window takes the size it's asked for a moment later, as a window manager may: 300 ms, so the frames between
+  // the page's switch and the window's resize are there to see; the headless platform's would come at once)
+  await app.evaluate(() => {
+    const win = (globalThis as { talpyDenTest?: { pages: { window?: { setBounds(b: unknown): void } } } }).talpyDenTest!.pages.window!;
+    const set = win.setBounds.bind(win);
+    win.setBounds = (b: unknown) => void setTimeout(() => set(b), 300);
+  });
   // the button: both, the dashboard at its first width beside the empty area, the window widened by a chat window's
-  // width (Q13: 1200 × 860 the first time)
-  await switchButton().click();
-  assert.ok(await until(async () => (await view()) === "both", 10000), await view());
-  assert.ok(await sizeIs(1200, 860), JSON.stringify(await windowSize()));
+  // width (Q13: 1200 × 860 the first time); meanwhile the dashboard keeps its width, never squeezed beside the area
+  // into the window it had alone: the window growing shows the area
+  const toBoth = await framesOf(async () => {
+    await switchButton().click();
+    assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+    assert.ok(await sizeIs(1200, 860), JSON.stringify(await windowSize()));
+  });
+  assert.ok(toBoth.some((f) => f.window === 440) && toBoth.some((f) => f.window === 1200), JSON.stringify(toBoth));
+  assert.deepEqual(toBoth.filter((f) => !dashboard440(f)), [], "the dashboard's width, frame by frame");
   const area = page.locator("#area");
   await area.locator(".area-empty").waitFor({ timeout: 10000 });
   assert.equal((await area.locator(".area-empty").innerText()).trim(), EMPTY_LINE);
@@ -104,10 +144,21 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   assert.equal(Math.round((await area.boundingBox())!.x), 0, "the area, the whole window");
   assert.equal(await page.locator(".area-sash").count(), 0, "no sash");
   assert.ok(await sizeIs(1200, 860), "the area alone, the first time: both's size");
-  // Ctrl+B: the dashboard alone again, at its own size; the area hidden
-  await page.keyboard.press("Control+B");
-  assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
-  assert.ok(await sizeIs(440, 780), JSON.stringify(await windowSize()));
+  // alone, the area has the Switch button (the dashboard's toolbar is hidden with it): VS Code's layout-sidebar-left-off
+  // in its top right corner, the toolbar's title and key; it goes on to the dashboard alone, at its own size, the area
+  // hidden; meanwhile the dashboard is never drawn over the window that held the area
+  assert.equal(await switchButton().isVisible(), false, "the toolbar's, hidden with the dashboard");
+  const own = area.getByRole("button", { name: "Switch Dashboard and Chat Area (Ctrl+B)", exact: true });
+  const ownBox = (await own.boundingBox())!;
+  assert.ok(ownBox.x + ownBox.width > 1200 - 20 && ownBox.y < 20, `in the top right corner: ${JSON.stringify(ownBox)}`);
+  assert.equal(await own.getAttribute("title"), "Switch Dashboard and Chat Area (Ctrl+B)");
+  const toDashboard = await framesOf(async () => {
+    await own.click();
+    assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
+    assert.ok(await sizeIs(440, 780), JSON.stringify(await windowSize()));
+  });
+  assert.ok(toDashboard.some((f) => f.window === 1200) && toDashboard.some((f) => f.window === 440), JSON.stringify(toDashboard));
+  assert.deepEqual(toDashboard.filter((f) => !dashboard440(f)), [], "the dashboard's width, frame by frame");
   assert.equal(await page.locator("#root").isVisible(), true);
   assert.equal(await area.isVisible(), false);
   // both again, made larger: that's both's size from now on, and the dashboard's stays its own
@@ -218,4 +269,47 @@ test("beside the chat area, the dashboard's narrow rules follow its own width", 
   await setSize(800, 780);
   assert.ok(await until(async () => (await classes()) === "", 5000), await classes());
   assert.equal(await readout(), "wide");
+});
+
+// The page starts with the area as the app keeps it (its config): its first frame already in its view, the dashboard
+// at its width beside the area, before any appArea (held back from the page here, after a reload)
+test("the page starts in the view kept, its first frame the view's, before any appArea", skip, async () => {
+  await page.addInitScript(() => {
+    addEventListener("message", (e) => {
+      if ((e.data as { type?: unknown } | null)?.type === "appArea") e.stopImmediatePropagation();
+    }, true);
+    // (the first frame that draws the dashboard's page: #root there)
+    const w = window as unknown as { firstFrame?: unknown };
+    const look = () => {
+      const root = document.getElementById("root");
+      if (!root) return requestAnimationFrame(look);
+      const html = document.documentElement;
+      const area = document.getElementById("area");
+      w.firstFrame = {
+        classes: [...html.classList].filter((c) => /^(area|dash-max)-/.test(c)).sort(),
+        dashWidth: html.style.getPropertyValue("--dash-w"),
+        root: Math.round(root.getBoundingClientRect().width),
+        area: area ? Math.round(area.getBoundingClientRect().x) : null,
+      };
+    };
+    requestAnimationFrame(look);
+  });
+  const firstFrame = async () => {
+    await page.reload();
+    await page.waitForFunction(() => (window as unknown as { firstFrame?: unknown }).firstFrame !== undefined, undefined, { timeout: 30000 });
+    return page.evaluate(() => (window as unknown as { firstFrame: unknown }).firstFrame);
+  };
+  // the area alone kept (Ctrl+B to it, the window at its size)
+  for (let i = 0; i < 3 && (await view()) !== "area"; i++) await page.keyboard.press("Control+B");
+  assert.ok(await until(async () => (await view()) === "area", 10000));
+  assert.ok(await until(() => (kept()["ui.area"] as { view: string }).view === "area", 5000));
+  assert.deepEqual(await firstFrame(), { classes: ["area-area"], dashWidth: "440px", root: 0, area: 0 });
+  await page.locator("#area .area-empty").waitFor({ timeout: 10000 });
+  // both kept (from this page, which gets no appArea: its own switches)
+  await page.keyboard.press("Control+B");
+  await page.keyboard.press("Control+B");
+  assert.ok(await until(() => (kept()["ui.area"] as { view: string }).view === "both", 5000));
+  const both = await firstFrame() as { classes: string[]; dashWidth: string; root: number; area: number };
+  assert.deepEqual([both.classes, both.dashWidth, both.area], [["area-both", "dash-max-480", "dash-max-640"], "440px", 440]);
+  assert.ok(both.root >= 425 && both.root <= 440, `the dashboard ${both.root} wide`);
 });

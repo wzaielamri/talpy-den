@@ -112,10 +112,11 @@ if (!app.requestSingleInstanceLock()) {
     const trayWatch = new TrayWatch(say("info"), env); // (whether the desktop has a tray for the app's icon)
     const notifications = new DesktopNotifications(env, say("info"));
     let route: AppHost | undefined; // (the host, once it's made: what the pages say that's the app's)
-    const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"));
-    pages = dashboard;
-    // (the chat area as kept: the dashboard's window made at its view's size, and resized as the view changes)
+    // (the chat area as kept: the dashboard's page starts with it, its window made at its view's size and resized as
+    // the view changes)
     const area = new AreaKeeper(stateFile, say("warn"));
+    const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"), () => area.area);
+    pages = dashboard;
     dashboard.setView(area.area.view, area.area.dashWidth);
     const viewChanged = area.onDidChangeView((view) => dashboard.setView(view, area.area.dashWidth));
     const chats = new AppChats(stateFile, (m, from) => route?.receive(m, from), lock,

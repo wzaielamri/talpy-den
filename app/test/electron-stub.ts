@@ -214,6 +214,8 @@ export class BrowserWindow extends EventEmitter {
   readonly webContents = new StubWebContents();
   shown = false;
   minimized = false;
+  maximized = false;
+  fullScreen = false;
   destroyed = false;
   background: string | undefined;
   title: string;
@@ -292,6 +294,14 @@ export class BrowserWindow extends EventEmitter {
     return this.minimized;
   }
 
+  isMaximized(): boolean {
+    return this.maximized;
+  }
+
+  isFullScreen(): boolean {
+    return this.fullScreen;
+  }
+
   isDestroyed(): boolean {
     return this.destroyed;
   }
@@ -327,10 +337,17 @@ export class BrowserWindow extends EventEmitter {
   }
 }
 
+type Rect = { x: number; y: number; width: number; height: number };
 export const screen = {
   displays: [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
-  getAllDisplays(): { workArea: { x: number; y: number; width: number; height: number } }[] {
+  getAllDisplays(): { workArea: Rect }[] {
     return this.displays;
+  },
+  // (as Electron's: the display the rect overlaps most, else the first)
+  getDisplayMatching(r: Rect): { workArea: Rect } {
+    const overlap = ({ workArea: a }: { workArea: Rect }) =>
+      Math.max(0, Math.min(r.x + r.width, a.x + a.width) - Math.max(r.x, a.x)) * Math.max(0, Math.min(r.y + r.height, a.y + a.height) - Math.max(r.y, a.y));
+    return [...this.displays].sort((a, b) => overlap(b) - overlap(a))[0];
   },
 };
 

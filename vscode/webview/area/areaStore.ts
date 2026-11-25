@@ -32,13 +32,19 @@ export function changeArea(next: AreaState): void {
   tell({ type: "appArea", area: next });
 }
 
-// A state message, as it comes
+// (live views that came before the first state)
+let earlyLive: Record<string, LiveView> | undefined;
+
+// A state message, as it comes (the first one with the live views that came before it, where it has none of its own)
 export function gotNewestState(state: ViewState): void {
-  newestState.set(state);
+  const live = earlyLive;
+  earlyLive = undefined;
+  newestState.set(live && state.live === undefined ? { ...state, live } : state);
 }
 
-// A live message: the newest state's live views (none before the first state)
+// A live message: the newest state's live views; before the first state, kept for it
 export function gotNewestLive(live: Record<string, LiveView>): void {
   const state = newestState.get();
   if (state) newestState.set({ ...state, live });
+  else earlyLive = live;
 }
