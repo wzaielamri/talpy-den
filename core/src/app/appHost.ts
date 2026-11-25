@@ -24,16 +24,19 @@
 //   toolbar's first button) moves the view on: the dashboard's page told first, if it's there (it shows the view as its
 //   Ctrl+B does, and lays itself out before the window's resize lands), then kept, which sizes the window (main.ts:
 //   area.onDidChangeView). It never makes the dashboard's window: a page that opens later is told the area as it opens.
+// - The app's colours (Task 23): the theme they follow (theme: followTheme.ts ThemeFollower) goes to each page as it
+//   opens and to every page on each change (appTheme), so the settings page can say which it is.
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
 import { randomUUID } from "node:crypto";
-import { Emitter, type Disposable } from "../events";
+import { Emitter, type Disposable, type Event } from "../events";
 import type {
   ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, WindowFolder,
 } from "../host";
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
 import type { AppHostMessage, AppPageMessage } from "../shared/app";
+import type { AppTheme } from "../shared/theme";
 import { nextView, withView } from "../shared/area";
 import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
 import { AppCommands } from "./appCommands";
@@ -56,6 +59,7 @@ export interface AppHostOptions {
   variables: NodeJS.ProcessEnv;
   area: AreaKeeper; // the chat area, as the app keeps it
   runCommand?: (id: string) => Running;
+  theme?: { readonly theme: AppTheme; readonly onDidChange: Event<AppTheme> }; // the app's colours' (followTheme.ts ThemeFollower)
 }
 
 const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
@@ -180,7 +184,12 @@ export class AppHost implements HostServices, Disposable {
       shell.onDidOpenPage((page) => {
         page.post(this.appSettings({}));
         this.commands.opened(page);
+        if (o.theme) page.post({ type: "appTheme", theme: o.theme.theme });
       }),
+      // (the theme the app's colours follow: to every page on each change, as to each as it opens)
+      o.theme?.onDidChange((theme) => {
+        if (!this.disposed) shell.post({ type: "appTheme", theme });
+      }) ?? { dispose: () => undefined },
       // (the chat area: to the dashboard's page as it opens, before the session's first state)
       shell.onDidOpenDashboard((page) => {
         this.dashboardPage = page;

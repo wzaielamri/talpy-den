@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SETTINGS, specOf, type SettingSpec } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
+import type { AppTheme } from "../../core/src/shared/theme";
 import {
   brokenText, DRAFT_MS, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, problemAbout, queriedKey, rowTitle, settingMenu,
-  settingSections, type SettingRow,
+  settingSections, type SettingRow, themeLine,
 } from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
@@ -114,6 +115,29 @@ test("a row's draft stays while its write is on its way; an unrelated post doesn
   assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: true }), 1500, "app"), {});
   assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: false }), 1500, "app"),
     { showTokens: { value: undefined, at: 1000 } });
+});
+
+// The line under the search box (Task 23): the theme the app's colours are (appTheme, core/src/app/followTheme.ts), and
+// how it came, naming the desktop's mode, never saying it follows what it doesn't
+test("the settings page says which theme the colours are, and how it came", () => {
+  const t = (o: Partial<AppTheme>): AppTheme => ({ id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark", ...o });
+  assert.equal(themeLine(t({ file: "/s.json" })), "Colors: Dark+, your VS Code theme.");
+  assert.equal(themeLine(t({ id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "partner", scheme: "light", partnerOf: "Dark+" })),
+    "Colors: Light+, Dark+'s light partner, for the desktop's light mode.");
+  assert.equal(themeLine(t({ id: "Dark Modern", key: "dark", name: "Dark Modern", how: "partner", scheme: "dark", partnerOf: "Light Modern" })),
+    "Colors: Dark Modern, Light Modern's dark partner, for the desktop's dark mode.");
+  assert.equal(themeLine(t({ id: "Dark 2026", key: "dark-2026", name: "Dark 2026", how: "preferred", why: "Monokai isn't one of VS Code's own themes" })),
+    "Colors: Dark 2026, your preferred dark theme, for the desktop's dark mode (Monokai isn't one of VS Code's own themes).");
+  assert.equal(themeLine(t({ id: "Visual Studio Dark", key: "dark-vs", name: "Dark (Visual Studio)", how: "preferred" })),
+    "Colors: Dark (Visual Studio), your preferred dark theme, for the desktop's dark mode.");
+  assert.equal(themeLine(t({ id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", how: "default", scheme: "light" })),
+    "Colors: Light 2026, VS Code's default light theme, for the desktop's light mode.");
+  assert.equal(themeLine(t({ id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", how: "default", scheme: "light", why: "no VS Code settings found" })),
+    "Colors: Light 2026, VS Code's default light theme, for the desktop's light mode (no VS Code settings found).");
+  assert.equal(themeLine(t({ id: "Default High Contrast", key: "hc-black", kind: "hc-dark", name: "Dark High Contrast", how: "default", scheme: "hc-dark" })),
+    "Colors: Dark High Contrast, VS Code's default high contrast theme, for the desktop's high contrast.");
+  // never "follows"
+  for (const how of ["yours", "partner", "preferred", "default"] as const) assert.doesNotMatch(themeLine(t({ how, partnerOf: "Dark+" })), /follow/i);
 });
 
 // Why a row's value isn't written stays while it's about what is: gone once the row's value changes (an outside

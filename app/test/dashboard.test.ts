@@ -9,9 +9,9 @@ import { mock, test } from "node:test";
 import type { DialogTarget } from "../../core/src/app/dialogs";
 import type { ViewPage } from "../../core/src/ports";
 import { AppPages } from "../src/main/dashboard";
-import { useTheme } from "../src/main/windows";
+import { setAppTheme, useTheme } from "../src/main/windows";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
-import { BrowserWindow, nativeTheme, screen } from "./electron-stub";
+import { BrowserWindow, screen } from "./electron-stub";
 
 const THEME = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 
@@ -325,25 +325,26 @@ test("disposed, the dashboard's page is gone: no page, no target", async () => {
   assert.deepEqual([closed, d.pages.pages.length, d.pages.target], [1, 0, undefined]);
 });
 
-// What theme.css says the page's background is (its view's: the side bar's), for a theme
-function themeValue(dark: boolean, name: string): string {
+// What theme.css says the page's background is (its view's: the side bar's), for a theme's palette
+function themeValue(key: string, name: string): string {
   const css = fs.readFileSync(THEME, "utf8");
-  const block = new RegExp(`html\\[data-theme="${dark ? "dark" : "light"}"\\] \\{([^}]*)\\}`).exec(css)![1];
+  const block = new RegExp(`html\\[data-theme="${key}"\\] \\{([^}]*)\\}`).exec(css)![1];
   return new RegExp(`--vscode-${name}: ([^;]+);`).exec(block)![1];
 }
 
-test("the window's background is its page's, as theme.css has it, and follows the system's theme", async () => {
+// (the app's theme: your VS Code theme, Task 23, which main.ts follows and sets)
+test("the window's background is its page's, as theme.css has it, and follows the app's theme", async () => {
   useTheme(THEME);
-  nativeTheme.shouldUseDarkColors = true;
+  setAppTheme({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern" });
   try {
     const d = dashboard();
     await d.pages.show();
-    assert.equal(d.win().options.backgroundColor, themeValue(true, "sideBar-background"), "before the page paints: no flash of another colour");
-    nativeTheme.shouldUseDarkColors = false;
-    nativeTheme.emit("updated");
-    assert.equal(d.win().background, themeValue(false, "sideBar-background"));
-    assert.deepEqual(d.win().webContents.of("talpy:theme"), [false]);
+    assert.equal(d.win().options.backgroundColor, themeValue("dark", "sideBar-background"), "before the page paints: no flash of another colour");
+    const light = { id: "Light+", key: "light-plus", kind: "light", name: "Light+" } as const;
+    setAppTheme(light);
+    assert.equal(d.win().background, themeValue("light-plus", "sideBar-background"));
+    assert.deepEqual(d.win().webContents.of("talpy:theme"), [light]);
   } finally {
-    nativeTheme.shouldUseDarkColors = false;
+    setAppTheme({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern" });
   }
 });

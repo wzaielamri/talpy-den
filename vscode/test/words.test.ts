@@ -69,6 +69,8 @@ const ALLOWED: Record<string, string[]> = {
   "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
   "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)
   "vscode/webview/components/PeekPanel.tsx": ["VS Code's changes view"],
+  // (the app's settings page: the program whose theme the app's colours are, its theme and its default, Task 23)
+  "vscode/webview/util/settingsPage.ts": [", your VS Code theme", ", VS Code's default"],
 };
 
 // The files scanned, by their path in the repository: the pages (vscode/webview), and the core's own files and its
