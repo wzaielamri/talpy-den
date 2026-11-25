@@ -118,8 +118,13 @@
           theme === "light" ? "vscode-light" : theme === "hc" ? "vscode-high-contrast"
           : theme === "hcl" ? "vscode-high-contrast vscode-high-contrast-light" : "vscode-dark";
         if (params.get("tab") === "1") document.body.classList.add("tab");
-        document.body.style.width = (Number(params.get("width")) || (params.get("wide") === "1" ? 1500 : 700)) + "px";
+        const width = (Number(params.get("width")) || (params.get("wide") === "1" ? 1500 : 700)) + "px";
+        document.body.style.width = width;
         document.body.classList.add("chat-page");
+        // (the chat's view is the window's width in a page: here the body's)
+        const sized = document.createElement("style");
+        sized.textContent = "body.chat-page > #root > .chat-view { width: " + width + "; }";
+        document.head.appendChild(sized);
         if (params.get("hover") === "1") {
           const style = document.createElement("style");
           style.textContent = ".row-actions { opacity: 1 !important; }";

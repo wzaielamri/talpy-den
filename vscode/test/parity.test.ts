@@ -195,7 +195,7 @@ function normalizer(clock: number, start: number, ends: number[]) {
   return (value: unknown) => normal(value);
 }
 
-// What a page or pane shows once it was sent these (webview/main.tsx, chat.tsx): its last state, its live steps (a
+// What a page or pane shows once it was sent these (webview/main.tsx, chat/ChatView.tsx): its last state, its live steps (a
 // state's, then each live message's, as they came), whether it's shown, a chat, its conversation and its since you
 // last looked (an away; cleared when it's hidden)
 function shows(sent: unknown[]): Record<string, unknown> {

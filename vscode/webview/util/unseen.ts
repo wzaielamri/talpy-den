@@ -1,8 +1,9 @@
 // A page nobody sees draws no caret. A focused field's caret blinks, a frame drawn twice a second where nothing else
 // moves (Chromium on X11 keeps a window's focus under the lock screen's keyboard grab), and a caret made transparent
-// blinks all the same (Chromium repaints it). So while the page's host says it isn't visible (main.tsx, chat.tsx), the
-// field with the focus is read-only, which has no caret; the focus stays where it is, and the field is as it was once
-// the page is seen again (one read-only already stays so). Pure: the page hands its focused element.
+// blinks all the same (Chromium repaints it). So while the page's host says it isn't visible (main.tsx,
+// chat/ChatView.tsx), the field with the focus is read-only, which has no caret; the focus stays where it is, and the
+// field is as it was once the page is seen again (one read-only already stays so). Pure: the page hands its focused
+// element.
 
 type Field = { readOnly: boolean };
 

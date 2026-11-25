@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stateOf, staysOpen, timeText, type Bookmark, type BookmarkState } from "../../../core/src/shared/pane";
 import { keyText } from "../../vendor/keys.mjs";
+import type { ViewScope } from "../chat/scope";
 import { I, Icon, T } from "../util/icons";
 import { shell } from "../util/shell";
 import { IconButton } from "./IconButton";
@@ -18,7 +19,7 @@ import { IconButton } from "./IconButton";
 export const BESIDE_MIN = 1428;
 const FIRST = 24;   // (made at once: more than the card shows)
 
-export function BookmarkList({ marks, loaded, more, capped, settled, going, current, findOpen, besideOk = true, list, mac, onGo, onRemove, onClose }: {
+export function BookmarkList({ marks, loaded, more, capped, settled, going, current, findOpen, besideOk = true, list, scope, mac, onGo, onRemove, onClose }: {
   marks: readonly Bookmark[];
   loaded: ReadonlySet<string>; // the keys the tab shows now
   more: boolean; // Show earlier can read more
@@ -29,6 +30,7 @@ export function BookmarkList({ marks, loaded, more, capped, settled, going, curr
   findOpen: boolean;
   besideOk?: boolean; // false: the side questions are beside the chat, so it goes over the list's top right
   list: { current: HTMLDivElement | null };
+  scope: Pick<ViewScope, "width" | "point" | "onResize">; // its chat view's: its size, its root (where the card is placed)
   mac: boolean;
   onGo: (m: Bookmark, state: BookmarkState, stays: boolean) => void;
   onRemove: (m: Bookmark) => void;
@@ -41,30 +43,31 @@ export function BookmarkList({ marks, loaded, more, capped, settled, going, curr
   const remove = useRef(onRemove);
   remove.current = onRemove;
   // (placed once it's there, before it's drawn, and again while it's open as the tab or the list
-  // changes size: its style set here, so nothing is drawn twice; nothing runs while it's closed)
+  // changes size: its style set here, so nothing is drawn twice; nothing runs while it's closed. In its chat
+  // view's root, the card's containing block: the window for the chat page's, its tile for a tile's)
   useLayoutEffect(() => {
     const el = list.current, c = card.current;
     if (!el || !c) return undefined;
     const place = () => {
       const r = el.getBoundingClientRect();
-      const side = besideOk && window.innerWidth >= BESIDE_MIN;
+      const side = besideOk && scope.width() >= BESIDE_MIN;
       const bar = !side && findOpen ? el.querySelector<HTMLElement>(".pane-find") : null;
       const top = bar ? bar.getBoundingClientRect().bottom + 4 : r.top + 2;
       beside.current = side;
       c.classList.toggle("beside", side);
       // (as the find bar: 2 px in from the right of the list's text, clear of its scroll bar)
       const textRight = r.left + el.clientLeft + el.clientWidth - (parseFloat(getComputedStyle(el).paddingRight) || 0);
-      c.style.right = side ? "" : `${Math.round(document.documentElement.clientWidth - textRight + 2)}px`;
-      c.style.top = `${Math.round(top)}px`;
+      c.style.right = side ? "" : `${Math.round(scope.width() - scope.point(textRight, 0).x + 2)}px`;
+      c.style.top = `${Math.round(scope.point(0, top).y)}px`;
       c.style.maxHeight = `${Math.max(80, Math.round(r.bottom - top - (side ? 0 : 8)))}px`;
     };
     place();
     const watch = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
     watch?.observe(el);
-    window.addEventListener("resize", place);
+    const unsize = scope.onResize(place);
     return () => {
       watch?.disconnect();
-      window.removeEventListener("resize", place);
+      unsize();
     };
   }, [findOpen, besideOk]);
   // (a long list: the first ones, as many as the card shows, at once; the rest a frame later)

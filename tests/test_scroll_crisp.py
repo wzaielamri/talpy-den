@@ -122,6 +122,9 @@ class VsCodeCrispTests(unittest.TestCase):
     def test_the_scrollers_are_opaque_in_the_pages_own_background(self):
         page = css_rules("body.chat-page")
         self.assertIn("background: var(--vscode-editor-background, transparent);", page[0][1])
+        # (a Talpy Chat view's own, the chat page's or a tile's: chat/ChatView.tsx's root)
+        (_, view), = css_rules(".chat-view")
+        self.assertIn("background: var(--vscode-editor-background, transparent);", view)
         (_, conversation), = [r for r in css_rules(".pane-list") if r[0] == ".pane-list" and "overflow-y" in r[1]]
         self.assertIn("background: var(--vscode-editor-background, transparent);", conversation)
         side = [b for s, b in css_rules(".pane-side") if s == ".pane-side"][-1]

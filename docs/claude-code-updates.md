@@ -1221,7 +1221,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   key `<message id>/thinking`), dimmed in italics after `∴`; replies.py leaves it out of chips. Otherwise
   thinking blocks have no text.
   - Used in: pane.py conversation_items, THOUGHT; replies.py TurnEnd.assistant, whole_text, REPLY_WORDS;
-    core/src/shared/pane.ts THINKING_TIP; vscode/webview/chat.tsx; ChatPane.qml.
+    core/src/shared/pane.ts THINKING_TIP; vscode/webview/chat/ChatView.tsx; ChatPane.qml.
   - Check: `has thinkingDisplay`. On a background chat's transcript,
     `grep -c '"thinkingDisplay":"updates"' "$T"` and:
 
@@ -1737,7 +1737,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: QuickChatTests.test_your_pictures (test_pane.py).
 - [ ] **Colours in command output.** The output of local commands (`/context`, `!cmd`) keeps its ANSI colour
   codes. The front ends draw only SGR colour codes and drop every other escape (cursor moves, titles, links).
-  - Used in: ansi.mjs runs, html; CommandOutput.qml; vscode/webview/chat.tsx CommandOutput.
+  - Used in: ansi.mjs runs, html; CommandOutput.qml; vscode/webview/chat/ChatView.tsx CommandOutput.
   - Check: in a throwaway chat, run `!ls --color=always /` and `/context`, then:
 
     ```bash
@@ -1829,7 +1829,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   it. A typed answer replaces the options. Declining is a deny with a message and `interrupt: true`.
   - Used in: pane.py answer_text, question_answers, decision_of, answer_request; talpy_den.py question_view,
     ASK_TOOL; core/src/shared/pane.ts oneChoice, joinAnswer, answerText, answerKind, answersOf, chipsOf;
-    QuestionForm.qml, PermissionAsk.qml; vscode/webview/chat.tsx.
+    QuestionForm.qml, PermissionAsk.qml; vscode/webview/chat/ChatView.tsx.
   - Check: with the relay on, tell a throwaway chat 'Use AskUserQuestion to ask me two questions, one
     multiSelect'. Answer with
     `python3 -I $TD/pane.py --answer <id> --decision answer --answers '{"<q1>":["A","B, c"],"<q2>":["X"]}'`.
@@ -2478,7 +2478,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   background chat, and Shift+Tab changing the mode. A background chat can start in auto or bypass mode only
   once you turned it on in a terminal, and `--bg` only works in folders Claude already trusts.
   - Used in: core/src/shared/pane.ts THINKING_TIP, HOLD_MS, stopOf; core/src/actions.ts MODES;
-    vscode/webview/chat.tsx; ChatPane.qml; NewChatBox.qml, NewChatOptions.qml, keys.mjs.
+    vscode/webview/chat/ChatView.tsx; ChatPane.qml; NewChatBox.qml, NewChatOptions.qml, keys.mjs.
   - Check: in a throwaway chat, Shift+Tab cycles the modes and shows "Manual" for the default. Type during a
     turn and press ↑ to pull it back, and look for `∴` with thinking shown as updates. Run
     `claude --bg --permission-mode auto 'hi'` on a fresh profile and in an untrusted folder, and read the
@@ -2767,7 +2767,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   Talpy Chat shows such names as `[Image #1]`, `[Image #2]`…, as Claude's terminal does. The types are png,
   jpeg, webp and gif.
   - Used in: core/src/shared/pane.ts picturesIn, withoutPicture, numberedPictures, PICTURE_TYPES;
-    vscode/webview/chat.tsx; ChatPane.qml, NewChatBox.qml, PictureStrip.qml; talpy_den.py picture_options.
+    vscode/webview/chat/ChatView.tsx; ChatPane.qml, NewChatBox.qml, PictureStrip.qml; talpy_den.py picture_options.
   - Check:
 
     ```bash
@@ -2802,7 +2802,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   (`state.json` `fan`) lists `{"id", "kind": "shell", "label", "startedAt"}` while one runs; it also lists a
   command that runs long in the foreground, and a subagent's shells. Checked on 2.1.326.
   - Used in: shells.py (START, NOTE, STOPS, started, ended, running); pane.py chat_conversation "shells";
-    ShellLines.qml, ChatPane.qml; core/src/shared/pane.ts BackgroundShell, vscode/webview/chat.tsx
+    ShellLines.qml, ChatPane.qml; core/src/shared/pane.ts BackgroundShell, vscode/webview/chat/ChatView.tsx
     ShellLines.
   - Check: in a throwaway chat, have Claude run `sleep 120` in the background; then
     `grep -c backgroundTaskId $C/projects/*/<chat id>.jsonl`, and the job's `jq .fan $C/jobs/<id8>/state.json`
@@ -2822,7 +2822,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
     here).
 - [ ] **File mentions.** `@path`, or `@"path with spaces"` quoted, attaches a file. Dropped and completed
   files are put in that way.
-  - Used in: core/src/shared/pane.ts fileMention, suggestFor; vscode/webview/chat.tsx;
+  - Used in: core/src/shared/pane.ts fileMention, suggestFor; vscode/webview/chat/ChatView.tsx;
     core/src/chatPanes.ts.
   - Check: `d=$(mktemp -d); echo 'the word is plum' > "$d/a b.txt"`. In a throwaway chat in `$d`, send
     `What word is in @"a b.txt"?`. It should answer plum without searching.

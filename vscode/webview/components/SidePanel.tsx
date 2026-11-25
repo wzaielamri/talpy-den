@@ -17,16 +17,18 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { foldedLine, SIDE_ACTIONS, SIDE_AGAIN, SIDE_FOLD_TIP, SIDE_FROM_SHOW, SIDE_UNFOLD_TIP, SIDE_ASK_WHOLE, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS,
          SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TITLE, SIDE_WHOLE, SIDE_WHOLE_TIP, sideModelLabel, sidePickLabel, sideSaw, sideState, timeText,
          type ShownSide, type SidePick } from "../../../core/src/shared/pane";
+import type { ViewScope } from "../chat/scope";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { IconButton } from "./IconButton";
 import { TalpyIcon } from "./TalpyIcon";
 
-export function SidePanel({ items, wide, anchor, shown, loaded, asked, draft, pick, pickOpen, setPickOpen, line, part, note, style,
+export function SidePanel({ items, wide, anchor, scope, shown, loaded, asked, draft, pick, pickOpen, setPickOpen, line, part, note, style,
                             onAsk, onPick, onRemove, onRemoveAll, onAgain, onAskWhole, onCopy, onQuote, onCopyCode, onWhole, onShowPart, onFold, onClose }: {
   items: readonly ShownSide[];
   wide: boolean; // beside the chat, else over it under its tabs (anchor)
   anchor: { current: HTMLElement | null };
+  scope: Pick<ViewScope, "point" | "onResize">; // its chat view's: placed in its root, again as that changes size
   shown: boolean; // the view in front (Talpy moves only then)
   loaded: boolean; // the chat was read: none listed means none
   asked: number; // questions asked here: each one goes to the list's end
@@ -68,17 +70,18 @@ export function SidePanel({ items, wide, anchor, shown, loaded, asked, draft, pi
     const t = setTimeout(() => setCopied(""), 1500);
     return () => clearTimeout(t);
   }, [copied]);
-  // (over the chat: from under its tabs, which a header that wraps or a task strip moves; placed before it's drawn)
+  // (over the chat: from under its tabs, which a header that wraps or a task strip moves; placed before it's drawn,
+  // in its chat view's root, again as the view changes size: the window's, a tile's)
   useLayoutEffect(() => {
     const c = card.current;
     if (!c) return undefined;
     const place = () => {
-      c.style.top = wide ? "" : `${Math.round(anchor.current?.getBoundingClientRect().bottom ?? 0)}px`;
+      const under = anchor.current?.getBoundingClientRect().bottom;
+      c.style.top = wide ? "" : `${Math.round(under === undefined ? 0 : scope.point(0, under).y)}px`;
     };
     place();
     if (wide) return undefined;
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return scope.onResize(place);
   });
   // (the box has the focus once it's open)
   useEffect(() => {

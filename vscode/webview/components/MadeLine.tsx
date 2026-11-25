@@ -13,21 +13,16 @@ import { words } from "../util/words";
 
 type Shown = Extract<PaneHostMessage, { type: "made" }>;
 
-// The answers the extension sends ("made", by id), to the line that asked
+// The answers the extension sends ("made", by id: one count for every chat view on the page), to the line that
+// asked: each view hands on those its channel brings (ChatView.tsx)
 const waiting = new Map<number, (m: Shown) => void>();
 let lastId = 0;
-let listening = false;
+export function madeTold(m: Shown): void {
+  const cb = waiting.get(m.id);
+  waiting.delete(m.id);
+  cb?.(m);
+}
 function ask(post: (m: PaneMessage) => void, path: string, step: string | undefined, done: (m: Shown) => void): number {
-  if (!listening) {
-    listening = true;
-    window.addEventListener("message", (e: MessageEvent) => {
-      const m = e.data as PaneHostMessage | null;
-      if (!m || m.type !== "made") return;
-      const cb = waiting.get(m.id);
-      waiting.delete(m.id);
-      cb?.(m);
-    });
-  }
   const id = ++lastId;
   waiting.set(id, done);
   post({ type: "made", id, path, ...(step ? { step } : {}) });

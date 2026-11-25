@@ -57,7 +57,7 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 
 // A chat's subagents as a tree: what each one is doing; click one for more.
 // Under a chat's row (SessionRow.tsx: its Agents tag) and in its chat tab's
-// strip (chat.tsx: the header's Agents tag), which keep what's unfolded
+// strip (chat/ChatView.tsx: the header's Agents tag), which keep what's unfolded
 // (opened: by agentDetailKey) and open an agent's whole run (onOpenRun).
 export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun }: {
   tree: Agent[]; now: number; rowKey: string; host?: string;

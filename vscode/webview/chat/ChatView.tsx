@@ -1,28 +1,30 @@
-// The chat tab's page (src/chatPane.ts): a chat's conversation as it goes,
-// drawn the way Claude's terminal draws it (a dot before each reply and tool
-// call, a tool call's outcome under it, your prompts set off), a box to
-// reply, what it asks while it waits for a permission, and its review. It
-// shows what the extension sends and says what you clicked.
+// Talpy Chat: a chat's conversation as it goes, drawn the way Claude's
+// terminal draws it (a dot before each reply and tool call, a tool call's
+// outcome under it, your prompts set off), a box to reply, what it asks while
+// it waits for a permission, and its review. It shows what its host sends and
+// says what you clicked.
+//
+// A view one page can show several times (scope.ts): the chat page shows one
+// (place "page": VS Code's Talpy Chat tab, src/chatPane.ts, and the app's chat
+// windows; its entry is webview/chat.tsx), the dashboard's page one per tile of
+// its chat area (place "tile"). Each has its own channel (what it says and is
+// told), config, state, keys (they act only while it has the keyboard), find
+// bar, menus and panels, and size (its root's, .chat-view, which holds its
+// fixed panels); the page's dialogs and command menu are the page's.
 
-// (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
-// order the page draws in; a box's keys must never reach the page's own listeners)
-import { DialogLayer } from "../components/DialogLayer";
-import { type ComponentChildren, Fragment, render } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
 import { AskBox } from "../components/AskBox";
-import { CommandMenu } from "../components/CommandMenu";
-import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
-import { commandsTold } from "../util/appCommands";
 import { BookmarkList } from "../components/BookmarkList";
-import { ChatDot, ChatMenuButton } from "../components/ChatMenu";
+import { ChatDot, ChatMenuButton, chatActTold } from "../components/ChatMenu";
 import { Diff, Listing, ToolDetail } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
-import { MadeLine } from "../components/MadeLine";
+import { MadeLine, madeTold } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
@@ -37,6 +39,7 @@ import { words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
 import { DARK, LIGHT, runs as ansiRuns } from "../../vendor/ansi.mjs";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../../vendor/keys.mjs";
+import { type ChatChannel, clearFindMarks, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 
 declare global {
   interface Window {
@@ -46,17 +49,15 @@ declare global {
   }
 }
 
-const api = acquireVsCodeApi();
-const fields = new FieldHold(); // (while nobody sees the page, the focused field has no caret to blink)
-const post = (m: PaneMessage) => api.postMessage(m);
-const copyCode = (code: string) => post({ type: "copy", text: clipboardCode(code) });
-const config = window.CLAUDE_CHAT;
+// What a view starts with (core/src/ports.ts ChatPage: the chat page's window.CLAUDE_CHAT, a tile's from its tileOpen)
+export type ChatConfig = Window["CLAUDE_CHAT"];
+
 // (the keys of the shell showing the page: VS Code's, on a Mac Cmd for Ctrl; the app's)
 const MAC = /Mac/.test(navigator.platform);
 const keyed = (title: string, id: string) => withKey(title, id, shell, MAC);
 // In the app (no VS Code to bind them), the keys VS Code's commands give a chat tab (keys.mjs's commands: package.json
-// binds them while the tab has the focus) are the page's: [binding, the id of what its {type: "key"} message runs]
-const APP_BINDINGS: [string, string][] = shell === "app"
+// binds them while the tab has the focus) are the view's: [binding, the id of what its {type: "key"} message runs]
+const appBindings = (): [string, string][] => shell === "app"
   ? KEYS.flatMap((k) => k.commands ?? []).flatMap(([command, binding]) => (CHAT_KEYS[command] ? [[binding, CHAT_KEYS[command]]] : []))
   : [];
 
@@ -102,8 +103,10 @@ type EditAt = { where: "list" | "box"; x: number; y: number; it: PaneItem | null
 type EditDo = "copy" | "quote" | "explain" | "askFrom" | "copyMessage" | "bookmark" | "selectAll" | "undo" | "redo" | "cut" | "paste";
 const EDIT_KEYS: Record<string, string> = { copy: "Ctrl+C", bookmark: "Ctrl+D", selectAll: "Ctrl+A", undo: "Ctrl+Z", redo: MAC ? "Ctrl+Shift+Z" : "Ctrl+Y", cut: "Ctrl+X", paste: "Ctrl+V" };
 // (explain: the chat can have side questions, Explain this after Quote in reply, then Ask from here on a
-// message of yours or Claude's reply)
-function EditMenu({ at, marked, explain, onDo }: { at: EditAt; marked: boolean; explain: boolean; onDo: (what: EditDo) => void }) {
+// message of yours or Claude's reply; at: the point in the view's root, room: the view's size)
+function EditMenu({ at, room, marked, explain, onDo }: {
+  at: EditAt; room: { width: number; height: number }; marked: boolean; explain: boolean; onDo: (what: EditDo) => void;
+}) {
   const mark = at.where === "list" && !!at.it && canBookmark(at.it);   // (yours, or Claude's reply, once it's in the chat)
   const from = explain && mark && fromKeyOk(at.it!.key);
   const tall = at.where === "box" ? 190 : (mark ? 120 : 90) + (explain ? 26 : 0) + (from ? 26 : 0);
@@ -115,7 +118,7 @@ function EditMenu({ at, marked, explain, onDo }: { at: EditAt; marked: boolean; 
   );
   // (no focus taken: the box keeps its cursor and the conversation its selection)
   return (
-    <div class="pane-chip-menu pane-edit-menu" role="menu" style={{ left: `${Math.min(at.x, window.innerWidth - 220)}px`, top: `${Math.min(at.y, window.innerHeight - tall)}px` }}
+    <div class="pane-chip-menu pane-edit-menu" role="menu" style={{ left: `${Math.min(at.x, room.width - 220)}px`, top: `${Math.min(at.y, room.height - tall)}px` }}
          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       {at.where === "list" ? (
         <>
@@ -309,11 +312,10 @@ function FindBar({ query, count, input, onQuery, onStep, onClose }: {
 }
 
 // The matches in the rows near what you read, marked without touching the page (the CSS Custom
-// Highlight API: nothing moves, nothing is made again), the one gone to in its own colour. A row's
-// text as it shows, without what isn't its words (a code block's language and Copy, a fold's button,
-// line numbers, the gutter's marks, "Sending…")
+// Highlight API: nothing moves, nothing is made again), the one gone to in its own colour; every view's
+// in one highlight of the page's (scope.ts setFindMarks). A row's text as it shows, without what isn't
+// its words (a code block's language and Copy, a fold's button, line numbers, the gutter's marks, "Sending…")
 const FIND_SKIP = ".pane-gutter, .md-code-head, .pane-fold-more, .cv-no, .cv-prompt, .pane-you-state, .pane-you-queue, .pane-you-pics, .pane-asked-toggle, .pane-asked-mark";
-const marking = typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined";
 function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
   const k = CSS.escape(key);
   return [...list.querySelectorAll<HTMLElement>(`:scope > [data-key="${k}"], :scope > [data-of="${k}"]`)];
@@ -380,9 +382,9 @@ function rangesIn(rows: HTMLElement[], query: string, max: number): Range[] {
   }
   return out;
 }
-// (marks the rows with matches within half a screen of the view, at most about 1000 at once; the
-// nth of the one gone to, or the last one it shows: its Range, to go to)
-function markFound(list: HTMLElement, hits: readonly FindHit[], now: FindHit | null, query: string): Range | null {
+// (marks the rows with matches within half a screen of the view, at most about 1000 at once, as the
+// view's (owner: its id); the nth of the one gone to, or the last one it shows: its Range, to go to)
+function markFound(list: HTMLElement, hits: readonly FindHit[], now: FindHit | null, query: string, owner: number): Range | null {
   const view = list.getBoundingClientRect();
   const keys = [...new Set(hits.map((h) => h.key))];
   const all: Range[] = [];
@@ -398,16 +400,8 @@ function markFound(list: HTMLElement, hits: readonly FindHit[], now: FindHit | n
     if (near) all.push(...ranges.filter((r) => r !== current));
     if (all.length > 1000) break;
   }
-  if (marking) {
-    CSS.highlights.set("talpy-find", new Highlight(...all));
-    CSS.highlights.set("talpy-find-now", current ? new Highlight(current) : new Highlight());
-  }
+  setFindMarks(owner, all, current);
   return current;
-}
-function unmark() {
-  if (!marking) return;
-  CSS.highlights.delete("talpy-find");
-  CSS.highlights.delete("talpy-find-now");
 }
 // The rows in view, by their place in the list (findStep starts there)
 function viewOf(list: HTMLElement, items: readonly PaneItem[]): { first: number; last: number; order: Map<string, number> } {
@@ -484,8 +478,9 @@ export interface StripOpen {
   agents: boolean;
 }
 
-function TaskStrip({ tasks, agents, open, setOpen, host }: {
+function TaskStrip({ tasks, agents, open, setOpen, host, post }: {
   tasks: PaneChat["tasks"]; agents: PaneChat["agents"]; open: StripOpen; setOpen: (open: StripOpen) => void; host: string;
+  post: (m: PaneMessage) => void;
 }) {
   const [details, setDetails] = useState<Record<string, boolean>>({}); // (a subagent unfolded: its task, steps and report)
   const unfolded = (open.tasks && !!tasks) || (open.agents && !!agents);
@@ -542,7 +537,7 @@ function gapOf(kind: PaneItem["kind"], prev: PaneItem["kind"] | undefined, answe
 // it: the header and the question, its options folded (the ones you picked
 // marked ✓); a plan's title, the plan folded. Your answer comes under it, as
 // yours; a question you declined, or chose to chat about, says so here
-function AskedCard({ item, open, onToggle, gap }: { item: PaneItem; open: boolean; onToggle: () => void; gap: string }) {
+function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; open: boolean; onToggle: () => void; gap: string; copyCode: (code: string) => void }) {
   const a = item.asked!;
   const state = a.state === "declined" ? "Declined" : a.state === "chat" ? "Chat about this" : "";
   return (
@@ -599,7 +594,7 @@ function AskedCard({ item, open, onToggle, gap }: { item: PaneItem; open: boolea
 
 // A new chat's ⚙ line: the model, effort and permission mode it starts with (the new-chat ones,
 // as New Chat… has them; a change is kept for the next new chat)
-function NewChatOptions({ fresh }: { fresh: NonNullable<PaneChat["fresh"]> }) {
+function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>; post: (m: PaneMessage) => void }) {
   const pick = (label: string, title: string, options: [string, string][], value: string, set: (v: string) => void) => (
     <select class="pane-option" aria-label={label} title={`${label}\n${title}`} value={value}
       onChange={(e) => set((e.currentTarget as HTMLSelectElement).value)}>
@@ -643,7 +638,16 @@ function CommandOutput({ of, output, error, more }: { of: string; output: string
   );
 }
 
-function ChatApp() {
+// A chat's view (channel: what it says and is told; config: what it starts with; place: the chat page's one, or a
+// tile of the dashboard's chat area)
+export function ChatView({ channel, config, place }: { channel: ChatChannel; config: ChatConfig; place: ViewPlace }) {
+  // its root (.chat-view: its size, its fixed panels' place) and what it has of its page (scope.ts)
+  const root = useRef<HTMLDivElement>(null);
+  const scope = useViewScope(root, place);
+  const post = useMemo(() => (m: PaneMessage) => channel.post(m), [channel]);
+  const copyCode = (code: string) => post({ type: "copy", text: clipboardCode(code) });
+  const fields = useMemo(() => new FieldHold(), []); // (while nobody sees the view, its focused field has no caret to blink)
+  const APP_BINDINGS = useMemo(appBindings, []);
   const [chat, setChat] = useState<PaneChat | null>(null);
   const [items, setItems] = useState<PaneItem[]>([]);
   const [more, setMore] = useState(false);
@@ -753,9 +757,16 @@ function ChatApp() {
   // (asked) till the chat's list (pane.py's, newer versions only: newerSides) has them, several at once;
   // one removed is hidden at once (removing) till its answer's list comes. The panel's open (made only
   // then) and its pick are kept for every Talpy Chat (the extension's); a remembered open one opens only
-  // where it sits beside the chat (over it, it would hide each chat you open)
-  const [sideOpen, setSideOpen] = useState(() => !!config.side?.open && !config.fresh && window.innerWidth >= SIDE_WIDE);
-  const [sideWide, setSideWide] = useState(() => window.innerWidth >= SIDE_WIDE);
+  // where it sits beside the chat (over it, it would hide each chat you open). (A tile's size is its root's, known once
+  // it's laid out: then, before it's drawn)
+  const [sideOpen, setSideOpen] = useState(() => !!config.side?.open && !config.fresh && scope.width() >= SIDE_WIDE);
+  const [sideWide, setSideWide] = useState(() => scope.width() >= SIDE_WIDE);
+  useLayoutEffect(() => {
+    if (place !== "tile") return;
+    const wide = scope.width() >= SIDE_WIDE;
+    setSideWide(wide);
+    if (wide && !!config.side?.open && !config.fresh) setSideOpen(true);
+  }, []);
   const [sides, setSides] = useState<{ list: Side[]; v: number }>({ list: [], v: 0 });
   const sidesNow = useRef(sides);
   const putSides = (next: { list: Side[]; v: number }) => {
@@ -794,10 +805,9 @@ function ChatApp() {
   const sideShows = sideOpen && sideCan;
   useEffect(() => {   // (beside the chat or over it, as the view is now: only while it's open)
     if (!sideOpen) return undefined;
-    const sized = () => setSideWide(window.innerWidth >= SIDE_WIDE);
+    const sized = () => setSideWide(scope.width() >= SIDE_WIDE);
     sized();
-    window.addEventListener("resize", sized);
-    return () => window.removeEventListener("resize", sized);
+    return scope.onResize(sized);
   }, [sideOpen]);
   useEffect(() => {
     if (!sideNote) return undefined;
@@ -811,7 +821,7 @@ function ChatApp() {
   // Opened or closed with its toggle, its ×, Esc in it: kept (keep false: hidden for a moment, over the chat,
   // for what you went to under it: the box, a tab, the bookmarks)
   const openSide = () => {
-    const wide = window.innerWidth >= SIDE_WIDE;
+    const wide = scope.width() >= SIDE_WIDE;
     setSideWide(wide);
     setQuoteAt(null);
     if (!wide) setMarksOn(false);   // (over the chat: their card would be under it)
@@ -1040,13 +1050,16 @@ function ChatApp() {
   useEffect(() => {
     if (!chipMenu && !editMenu && !ctxMenu) return undefined;
     const close = () => { setChipMenu(null); setEditMenu(null); setCtxMenu(null); };   // (Esc: escTarget's "menu")
+    // (a press anywhere on the page, the window's focus gone; a scroll in the view: a tile's menu stays while
+    // another tile's chat comes in below)
+    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current;
     window.addEventListener("mousedown", close);
     window.addEventListener("blur", close);
-    window.addEventListener("scroll", close, true);
+    scrolls?.addEventListener("scroll", close, true);
     return () => {
       window.removeEventListener("mousedown", close);
       window.removeEventListener("blur", close);
-      window.removeEventListener("scroll", close, true);
+      scrolls?.removeEventListener("scroll", close, true);
     };
   }, [chipMenu, editMenu, ctxMenu]);
 
@@ -1138,17 +1151,23 @@ function ChatApp() {
   const zoomNow = useRef(zoom);
   zoomNow.current = zoom;
 
+  // (the page's focused element; a tile's, only while it's in the tile)
+  const focusedHere = (): Element | null => {
+    const at = document.activeElement;
+    return place === "page" || (!!at && !!root.current?.contains(at)) ? at : null;
+  };
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const m = event.data as PaneHostMessage | null;
+    const onMessage = (m: PaneHostMessage) => {
       if (!m || typeof m !== "object") return;
       if (m.type === "chat") setChat(m.chat);
       else if (m.type === "textSize") setScale(m.scale);
       else if (m.type === "font") setFont(m.family);
       else if (m.type === "visible") {
         setShown(m.visible);
-        beatShown(m.visible);   // (nothing moves while another tab is in front)
-        fields.seen(document.activeElement, m.visible);   // (no caret blinks either)
+        // (nothing moves while another tab is in front: the page's beat, the chat page's to say; a tile's own Talpy holds
+        // still by shown, as the dashboard's page says for its beat)
+        if (place === "page") beatShown(m.visible);
+        fields.seen(focusedHere(), m.visible);   // (no caret blinks either)
         if (!m.visible) {
           setAway(null);   // (shown again: what it did meanwhile, asked again)
           setNewSince((was) => newSinceAfterHide(was));
@@ -1163,7 +1182,7 @@ function ChatApp() {
         window.setTimeout(() => reply.current?.focus(), 0);
       }
       else if (m.type === "focusReply")   // (opened: to write in; it asks you something: out of the box, typing won't answer it)
-        window.setTimeout(() => (m.asking ? (document.activeElement as HTMLElement | null)?.blur() : reply.current?.focus()), 0);
+        window.setTimeout(() => (m.asking ? (focusedHere() as HTMLElement | null)?.blur() : reply.current?.focus()), 0);
       else if (m.type === "diffLayout") setSplit(m.split);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
@@ -1197,6 +1216,10 @@ function ChatApp() {
       else if (m.type === "copied") copiedNow.current(m);
       else if (m.type === "bookmarks") marksTookNow.current(m);
       else if (m.type === "side") sideTookNow.current(m);
+      // (what a made file shows, to the line that asked; a header ⋯ act's answer, to the menu: theirs come through the
+      // view's channel too)
+      else if (m.type === "made") madeTold(m);
+      else if (m.type === "chatActDone") chatActTold(m.id, m.ok === true);
       else if (m.type === "suggest") {
         setSuggest(m.on);
         if (!m.on) setUsual(null);
@@ -1354,18 +1377,33 @@ function ChatApp() {
         setInfo(m.message ? { ok: m.ok, message: m.message } : null);
       }
     };
-    window.addEventListener("message", onMessage);
+    const unlisten = channel.listen(onMessage);
     post({ type: "ready" });
-    // (in the side bar's view VS Code doesn't say which view has the focus: the page does, for its keys)
+    // (in the side bar's view VS Code doesn't say which view has the focus: the page does, for its keys; the window's
+    // focus is the chat page's, a tile's is the focus coming into its root or going out of it)
     const focused = () => post({ type: "focus", on: true });
     const blurred = () => post({ type: "focus", on: false });
-    window.addEventListener("focus", focused);
-    window.addEventListener("blur", blurred);
-    if (document.hasFocus()) focused();
+    if (place === "page") {
+      window.addEventListener("focus", focused);
+      window.addEventListener("blur", blurred);
+      if (document.hasFocus()) focused();
+      return () => {
+        unlisten();
+        window.removeEventListener("focus", focused);
+        window.removeEventListener("blur", blurred);
+      };
+    }
+    const el = root.current;
+    const outside = (e: FocusEvent) => !el?.contains(e.relatedTarget as Node | null);
+    const focusIn = (e: FocusEvent) => { if (outside(e)) focused(); };
+    const focusOut = (e: FocusEvent) => { if (outside(e)) blurred(); };
+    el?.addEventListener("focusin", focusIn);
+    el?.addEventListener("focusout", focusOut);
+    if (document.hasFocus() && !!el?.contains(document.activeElement)) focused();
     return () => {
-      window.removeEventListener("message", onMessage);
-      window.removeEventListener("focus", focused);
-      window.removeEventListener("blur", blurred);
+      unlisten();
+      el?.removeEventListener("focusin", focusIn);
+      el?.removeEventListener("focusout", focusOut);
     };
   }, []);
 
@@ -1450,7 +1488,7 @@ function ChatApp() {
       if (it) topItem.current = { key: it.dataset.key ?? "", at: it.getBoundingClientRect().top - top };
     }
     setTab(t);
-    if (window.innerWidth < SIDE_WIDE) setSideOpen(false);   // (side questions over the chat: the tab you went to shows)
+    if (scope.width() < SIDE_WIDE) setSideOpen(false);   // (side questions over the chat: the tab you went to shows)
   };
   useLayoutEffect(() => {
     const el = list.current;
@@ -2029,7 +2067,7 @@ function ChatApp() {
   };
   const openFind = () => {
     if (!conversation) return;
-    if (window.innerWidth < SIDE_WIDE) setSideOpen(false);   // (side questions over the chat: the find bar is under them)
+    if (scope.width() < SIDE_WIDE) setSideOpen(false);   // (side questions over the chat: the find bar is under them)
     setFind((f) => (f.open ? f : { ...f, open: true }));
     requestAnimationFrame(() => {
       findInput.current?.focus();
@@ -2040,12 +2078,12 @@ function ChatApp() {
     setFind((f) => ({ ...f, open: false }));
     findHit.current = null;
     setFindAt(-1);
-    unmark();
+    clearFindMarks(scope.id);
     reply.current?.focus();
   };
   const findKeyNow = useRef((_back: boolean) => {});
   findKeyNow.current = (back) => (find.open && conversation ? stepFind(back) : openFind());
-  useEffect(() => unmark, []);
+  useEffect(() => () => clearFindMarks(scope.id), []);
 
   // (Ask from here: a line above the message side questions see the chat from, whenever a part is picked,
   // the panel open or not: over a narrow view's chat, the open panel hid it)
@@ -2124,13 +2162,13 @@ function ChatApp() {
   // (the matches marked in the rows near the view, again as they're drawn again or you scroll)
   useEffect(() => {
     const el = list.current;
-    if (!find.open || !find.query || !found.hits.length || !el || !conversation) unmark();
-    else markFound(el, found.hits, findAt >= 0 ? found.hits[findAt] : null, find.query);
+    if (!find.open || !find.query || !found.hits.length || !el || !conversation) clearFindMarks(scope.id);
+    else markFound(el, found.hits, findAt >= 0 ? found.hits[findAt] : null, find.query, scope.id);
   }, [find.open, find.query, found, findAt, steps, markAgain, conversation]);
   useLayoutEffect(() => {   // (a step: to its match, if it isn't in view, a third down the list)
     const el = list.current, h = findHit.current;
     if (!findGo || !el || !h) return;
-    const r = markFound(el, found.hits, h, find.query);
+    const r = markFound(el, found.hits, h, find.query, scope.id);
     const box = r?.getBoundingClientRect() ?? rowsOf(el, h.key)[0]?.getBoundingClientRect();
     if (!box) return;
     const view = el.getBoundingClientRect();
@@ -2146,7 +2184,8 @@ function ChatApp() {
       if (p.close) closeMarks();
     } else if (!shownItems.some((it) => it.key === p.key)) setPendingJump(null);
   }, [steps, pendingJump]);
-  const ribbons = useMemo(() => ribbonCss(marks.list), [marks.list]);   // (the bookmarked messages' ribbons: util/ribbons.ts)
+  // (the bookmarked messages' ribbons: util/ribbons.ts; a tile's, its own rows')
+  const ribbons = useMemo(() => ribbonCss(marks.list, place === "tile" ? `:where([data-chat-view="${scope.id}"]) ` : ""), [marks.list]);
   const loadedKeys = useMemo(() => (marksOn ? new Set(shownItems.map((it) => String(it.key))) : new Set<string>()), [marksOn, shownItems]);
   const markedKeys = useMemo(() => keysOf(marks.list), [marks.list]);
   // Talpy Chat's keys (keys.mjs): VS Code's commands send them here (talpyDen.chat.*, bound only
@@ -2309,7 +2348,8 @@ function ChatApp() {
   };
   // Where the bar goes, from the live selection: under the bottom of its last line (whichever way it was
   // dragged), by its right end, inside the list's rect (y null: that line is out of the list's view, so the
-  // bar is hidden). Reply to this, and Explain this after it where the chat has side questions: as wide as both
+  // bar is hidden). Reply to this, and Explain this after it where the chat has side questions: as wide as both.
+  // (in the view's root, where the bar is placed)
   const barWhere = (h: number, w: number) => {
     const el = list.current, sel = window.getSelection();
     if (!el || !sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -2317,7 +2357,9 @@ function ChatApp() {
     let last = range.getBoundingClientRect();
     for (const r of Array.from(range.getClientRects())) if ((r.width > 0 || r.height > 0) && r.bottom >= last.bottom - 0.5) last = r;
     const view = el.getBoundingClientRect();
-    return { x: Math.max(view.left, Math.min(last.right, view.right - w)), y: barY(last.bottom, view.top, view.bottom, 6, view.bottom - h) };
+    const x = Math.max(view.left, Math.min(last.right, view.right - w)), y = barY(last.bottom, view.top, view.bottom, 6, view.bottom - h);
+    const at = scope.point(x, y ?? 0);
+    return { x: at.x, y: y === null ? null : at.y };
   };
   const offerQuote = () => {
     const el = list.current;
@@ -2345,7 +2387,11 @@ function ChatApp() {
   placeNow.current = placeQuote;
   useLayoutEffect(() => {
     if (!quoteAt) return undefined;
-    const gone = () => { const sel = window.getSelection(); if (!sel || sel.isCollapsed) setQuoteAt(null); };
+    // (the selection gone; a tile's, gone out of the tile: the page has one selection, and another tile's is its own)
+    const gone = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || (place === "tile" && !root.current?.contains(sel.anchorNode))) setQuoteAt(null);
+    };
     const away = () => setQuoteAt(null);
     let frame = 0;
     const follow = () => {
@@ -2441,8 +2487,11 @@ function ChatApp() {
   chipsNow.current = chips;
   const askingNow = useRef(false);
   askingNow.current = !!chat?.permission;
+  // (a view's keys act only while it has the keyboard: the chat page's always, a tile while the focus or the last
+  // press went into it, scope.ts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!scope.isActive()) return;
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
       if (e.key === "Escape" && plain) {
         if (escapeNow.current()) {
@@ -2508,7 +2557,7 @@ function ChatApp() {
   useEffect(() => {
     if (shell !== "app") return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (e.isComposing || !scope.isActive()) return;
       const bound = APP_BINDINGS.find(([binding]) => bindingMatches(binding, e, MAC));
       if (bound) {
         if (bound[1] === CHAT_KEYS["talpyDen.chat.find"]) e.preventDefault();
@@ -2592,7 +2641,8 @@ function ChatApp() {
       <MadeLine key={it.key} item={it} gap={gap} open={!!open[it.key]} local={config.local} post={post}
         onToggle={() => setOpen((was) => ({ ...was, [it.key]: !was[it.key] }))} />
     ) : it.kind === "tool" && askedShows(it, answeringFor.has(it.key)) ? (
-      <AskedCard key={it.key} item={it} gap={gap} open={open[it.key] ?? allOpen} onToggle={() => setOpen((was) => ({ ...was, [it.key]: !(was[it.key] ?? allOpen) }))} />
+      <AskedCard key={it.key} item={it} gap={gap} open={open[it.key] ?? allOpen} onToggle={() => setOpen((was) => ({ ...was, [it.key]: !(was[it.key] ?? allOpen) }))}
+        copyCode={copyCode} />
     ) : it.kind === "tool" ? (tab !== "steps" && it.asked?.state !== "denied" ? null :
       <ToolLine
         key={it.key}
@@ -2616,7 +2666,8 @@ function ChatApp() {
 
   const textStyle = { "--pane-scale": String(scale), ...(font ? { "--pane-font": font } : {}) };
   return (
-    <>
+    // (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
+    <div class="chat-view" ref={root} data-chat-view={scope.id}>
     <div class={"pane pane-grow" + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
       {big ? (
@@ -2716,12 +2767,15 @@ function ChatApp() {
             onClick={() => setStrip({ ...strip, agents: !strip.agents })} />
         ) : null}
         {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu}
-          onOpen={(r) => setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(r.left, window.innerWidth - 330)), y: r.bottom + 4 })} /> : null}
+          onOpen={(r) => {
+            const at = scope.point(r.left, r.bottom + 4);
+            setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, scope.width() - 330)), y: at.y });
+          }} /> : null}
         <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
       {chat?.tasks || (chat?.agents && chat.agents.total > 0) ? (
         <TaskStrip key={chat.chatId} tasks={chat.tasks} agents={chat.agents && chat.agents.total > 0 ? chat.agents : null} open={strip}
-          setOpen={setStrip} host={chat.host} />
+          setOpen={setStrip} host={chat.host} post={post} />
       ) : null}
       <div class="pane-tabs" role="tablist" ref={tabsRow}>
         {(["chat", "steps"] as const).map((t) => (
@@ -2794,7 +2848,7 @@ function ChatApp() {
               const it = row ? shownNow.current.find((i) => String(i.key) === row.dataset.key) ?? null : null;
               setChipMenu(null);
               const chosen = window.getSelection()?.toString() ?? "";
-              setEditMenu({ where: "list", x: e.clientX, y: e.clientY, it, chosen });
+              setEditMenu({ where: "list", ...scope.point(e.clientX, e.clientY), it, chosen });
             }}
           >
             {find.open ? (
@@ -2853,7 +2907,7 @@ function ChatApp() {
           {/* (the chat's bookmarks: over the list's top right, or beside it; outside it, so it's laid out alone) */}
           {marksOn ? (
             <BookmarkList marks={marks.list} loaded={loadedKeys} more={more} capped={capped} settled={settled} going={markGoing} current={current}
-              findOpen={find.open} besideOk={!(sideShows && sideWide)} list={list} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
+              findOpen={find.open} besideOk={!(sideShows && sideWide)} list={list} scope={scope} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
           ) : null}
           {/* (Since you last looked: a line under the list, above what it asks and your reply; not over the
               list, where it hid the working line. It comes with the tab's first read, before you read) */}
@@ -2910,20 +2964,21 @@ function ChatApp() {
               ))}
             </ul>
           ) : null}
-          {chat?.fresh && !starting ? <NewChatOptions fresh={chat.fresh} /> : null}
+          {chat?.fresh && !starting ? <NewChatOptions fresh={chat.fresh} post={post} /> : null}
           {chips.length ? (
             <div class="pane-chips" role="toolbar" aria-label="Suggested replies">
               {chips.map((c, i) => (
                 <button key={c.send} type="button" title={i < 4 ? `${c.title} (Alt+${i + 1}; with Shift: in the box first)` : c.title} aria-label={`${c.usual ? "Your usual reply" : "Answer"}: ${c.send}`}
                   class={`btn secondary small pane-chip${c.usual ? "" : " asked"}${c.recommended ? " recommended" : ""}`}
                   onClick={(e) => takeChip(c, e.shiftKey)}
-                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, x: e.clientX, y: e.clientY }); }}>
+                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, ...scope.point(e.clientX, e.clientY) }); }}>
                   {c.label}
                 </button>
               ))}
             </div>
           ) : null}
-          {editMenu ? <EditMenu at={editMenu} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]} explain={sideCan} onDo={editDo} /> : null}
+          {editMenu ? <EditMenu at={editMenu} room={{ width: scope.width(), height: scope.height() }} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]}
+            explain={sideCan} onDo={editDo} /> : null}
           {quoteAt ? (
             <div class="pane-quote-at" ref={quoteBar} style={{ left: `${quoteAt.x}px`, top: `${quoteAt.y}px` }}
               onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
@@ -2994,7 +3049,7 @@ function ChatApp() {
               e.preventDefault();
               const box = e.currentTarget;
               setChipMenu(null);
-              setEditMenu({ where: "box", x: e.clientX, y: e.clientY, it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
+              setEditMenu({ where: "box", ...scope.point(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
             }}
             onKeyDown={(e) => {
               const box = e.target as HTMLTextAreaElement;
@@ -3084,7 +3139,10 @@ function ChatApp() {
             <div class={`pane-hint pane-ctx-near lvl-high`}>
               {contextText(soFar.context)} ·{" "}
               <button type="button" class="linklike" onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCtxMenu({ x: Math.max(4, Math.min(r.left, window.innerWidth - 330)), y: Math.max(4, r.top - 190) }); }}>
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect(), at = scope.point(r.left, r.top);
+                  setCtxMenu({ x: Math.max(4, Math.min(at.x, scope.width() - 330)), y: Math.max(4, at.y - 190) });
+                }}>
                 Compact now…
               </button>
             </div>
@@ -3278,42 +3336,12 @@ function ChatApp() {
     </div>
     {/* (side questions: outside the chat's column, so it's laid out alone; made only while open) */}
     {sideShows ? (
-      <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} shown={shown} loaded={loaded} asked={askedCount} draft={sideDraft}
+      <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} loaded={loaded} asked={askedCount} draft={sideDraft}
         pick={sidePick} pickOpen={pickOpen} setPickOpen={setPickOpen} note={sideNote} style={textStyle}
         line={sideLine(sidePart, sides.list, sidePick, Date.now(), soFar.context?.used ?? 0)} part={!!sidePart}
         onAsk={(q) => askSide(q)} onPick={pickSide} onRemove={removeSide} onRemoveAll={removeAllSides} onAgain={againSide} onAskWhole={askWholeSide}
         onCopy={(s) => { if (s.a) post({ type: "copy", text: s.a }); }} onQuote={quoteSide} onCopyCode={copyCode} onWhole={wholeChat} onShowPart={showPart} onFold={foldSide} onClose={() => closeSide()} />
     ) : null}
-    </>
+    </div>
   );
 }
-
-function start(): void {
-  // (the app's commands, for its command menu: listened for before the page says "ready")
-  if (shell === "app") {
-    window.addEventListener("message", (event: MessageEvent) => {
-      const m = event.data as AppHostMessage | null;
-      if (m && typeof m === "object" && m.type === "appCommands") commandsTold.set(m);
-    });
-  }
-  const root = document.createElement("div");
-  root.id = "root";
-  document.body.appendChild(root);
-  render(<ChatApp />, root);
-  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one. Its capture listener
-  // for keys must stay the page's first: it is, registered as DialogLayer.tsx loads, not as this draws)
-  const dialogs = document.createElement("div");
-  dialogs.id = "dialogs";
-  document.body.appendChild(dialogs);
-  render(<DialogLayer post={post} />, dialogs);
-  // (the app's command menu, Talpy Chat's commands in it too: VS Code's own palette is VS Code's)
-  if (shell === "app") {
-    const commands = document.createElement("div");
-    commands.id = "commands";
-    document.body.appendChild(commands);
-    render(<CommandMenu post={(m: AppPageMessage) => api.postMessage(m)} inChat={true} />, commands);
-  }
-}
-
-if (document.body) start();
-else document.addEventListener("DOMContentLoaded", start, { once: true });

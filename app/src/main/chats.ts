@@ -20,7 +20,7 @@
 // - The page's state (VS Code's setState) is kept by chat while the app runs, as VS Code keeps a panel's; not on disk.
 // - The window's keys, before its page has them (keys.mjs's app column: "close", "chats"): Ctrl+W closes it; Ctrl+Tab
 //   and Ctrl+Shift+Tab bring up the chat window core/src/app/windowCycle.ts names (Plasma's order; the dashboard isn't
-//   one of them). The rest are the page's (chat.tsx: Talpy Chat's keys, as VS Code's commands give them a tab).
+//   one of them). The rest are the page's (chat/ChatView.tsx: Talpy Chat's keys, as VS Code's commands give them a tab).
 // - While a modal message box of the app's host is open on its page (modal: AppHost.modalOpen), its keys and its close
 //   (the window manager's) do nothing, as VS Code's dialog holds VS Code's keys and its tab's close; the session's
 //   dispose and the app's Quit (quitting) close it all the same.

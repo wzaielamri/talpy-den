@@ -259,19 +259,62 @@ test("an input box says what VS Code's says under it", () => {
   assert.equal(inputMessage("What should Claude do?"), "What should Claude do? (Press 'Enter' to confirm or 'Escape' to cancel)");
 });
 
-// (Talpy Chat's page never loads env.ts, which calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads)
-// (F6: env.ts calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads, which breaks Talpy Chat's page; what
-// its bundle takes in, all the way down, as esbuild's metafile lists it, as dist/chat.js is built)
-test("Talpy Chat's page never loads env.ts: its bundle takes in none", () => {
+// What a page's bundle takes in, all the way down, as esbuild's metafile lists it, as dist/chat.js is built
+function inputs(entry: string): string[] {
   const { buildSync } = createRequire(__filename)("esbuild") as typeof import("esbuild"); // (not bundled into this test)
-  const inputs = (entry: string) => Object.keys(buildSync({
+  return Object.keys(buildSync({
     entryPoints: [path.join(repo, "vscode", entry)], absWorkingDir: path.join(repo, "vscode"), bundle: true, write: false, metafile: true,
     outdir: "out/metafile", platform: "browser", format: "iife", target: "chrome114", jsx: "automatic", jsxImportSource: "preact",
     loader: { ".svg": "dataurl" }, logLevel: "silent",
   }).metafile!.inputs);
-  const env = (files: string[]) => files.filter((f) => f.replace(/\\/g, "/").endsWith("webview/env.ts"));
+}
+const env = (files: string[]) => files.filter((f) => f.replace(/\\/g, "/").endsWith("webview/env.ts"));
+
+// (Talpy Chat's page never loads env.ts, which calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads)
+// (F6: env.ts calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads, which breaks Talpy Chat's page; what
+// its bundle takes in, all the way down, as esbuild's metafile lists it, as dist/chat.js is built)
+test("Talpy Chat's page never loads env.ts: its bundle takes in none", () => {
   const chat = inputs("webview/chat.tsx");
   assert.ok(chat.some((f) => f.endsWith("components/DialogLayer.tsx")), "(the dialog layer is in it)");
   assert.deepEqual(env(chat), []);
   assert.equal(env(inputs("webview/main.tsx")).length, 1, "(the dashboard's page does load it: the check sees it)");
+});
+
+// Talpy Chat is a view one page can show several times (webview/chat/ChatView.tsx): the chat page's once, the
+// dashboard's page once per tile of its chat area. A page has one acquireVsCodeApi() (VS Code's webview gives it
+// once): the chat page's entry (webview/chat.tsx) calls it and hands its view a channel on the window's messages; the
+// view calls it nowhere, nor does what it takes in, and talks only through its channel (chat/scope.ts ChatChannel).
+// (calls, by TypeScript's own parser: not the words in comments)
+function apiCalls(file: string): number {
+  const ts = createRequire(__filename)("typescript") as typeof import("typescript"); // (not bundled into this test)
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  let calls = 0;
+  const visit = (node: import("typescript").Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "acquireVsCodeApi") calls++;
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return calls;
+}
+
+test("ChatView.tsx calls acquireVsCodeApi nowhere; the chat page's entry once", () => {
+  const webview = path.join(repo, "vscode", "webview");
+  assert.equal(apiCalls(path.join(webview, "chat", "ChatView.tsx")), 0);
+  assert.equal(apiCalls(path.join(webview, "chat.tsx")), 1, "the chat page's entry: once");
+  assert.equal(apiCalls(path.join(webview, "env.ts")), 1, "(the dashboard's page's, once: the check sees it)");
+  // (nor anything the view takes in, all the way down: a tile's view is in the dashboard's page, which has its own)
+  const taken = inputs("webview/chat/ChatView.tsx").map((f) => path.resolve(path.join(repo, "vscode"), f))
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes(`${path.sep}node_modules${path.sep}`));
+  assert.ok(taken.some((f) => f.endsWith(path.join("chat", "scope.ts"))), "(its scope is in it)");
+  assert.deepEqual(taken.filter((f) => apiCalls(f) > 0), []);
+});
+
+test("Talpy Chat's bundle still takes in no env.ts", () => {
+  const chat = inputs("webview/chat.tsx");
+  assert.ok(chat.some((f) => f.endsWith("chat/ChatView.tsx")) && chat.some((f) => f.endsWith("chat/scope.ts")),
+    "(its entry takes in the view and its scope)");
+  assert.deepEqual(env(chat), []);
+  // (the view alone, as the dashboard's page takes it in for its tiles: none of its own either)
+  assert.deepEqual(env(inputs("webview/chat/ChatView.tsx")), []);
 });

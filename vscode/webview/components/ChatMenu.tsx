@@ -38,17 +38,23 @@ const shown = createStore<Open | null>(null);
 let opened = 0;
 let layer: HTMLElement | null = null;
 
-// What the core answered of the acts sent (chatActDone: by id, whether it took), the latest few
+// What the core answered of the acts sent (chatActDone: by id, whether it took), the latest few: the page's (its
+// window's messages), and a Talpy Chat view's, which hands on those its channel brings (chat/ChatView.tsx: the chat
+// page's are the window's too, told again here as they were)
 const answered = createStore<ReadonlyMap<number, boolean>>(new Map());
 let acts = 0;
+export function chatActTold(id: number, ok: boolean): void {
+  if (answered.get().get(id) === ok) return;
+  const next = new Map(answered.get());
+  next.set(id, ok);
+  for (const k of next.keys()) if (next.size > 50) next.delete(k);
+  answered.set(next);
+}
 if (typeof window !== "undefined") {
   window.addEventListener("message", (e: MessageEvent) => {
     const m = e.data as { type?: unknown; id?: unknown; ok?: unknown } | null;
     if (m?.type !== "chatActDone" || typeof m.id !== "number") return;
-    const next = new Map(answered.get());
-    next.set(m.id, m.ok === true);
-    for (const id of next.keys()) if (next.size > 50) next.delete(id);
-    answered.set(next);
+    chatActTold(m.id, m.ok === true);
   });
 }
 

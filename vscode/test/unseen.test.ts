@@ -1,4 +1,4 @@
-// A page nobody sees draws no caret (webview/util/unseen.ts, which main.tsx and chat.tsx call as their host says
+// A page nobody sees draws no caret (webview/util/unseen.ts, which main.tsx and chat/ChatView.tsx call as their host says
 // whether the page is visible). A focused field's caret blinks, a frame drawn twice a second where nothing else moves
 // (Chromium on X11 keeps a window's focus under the lock screen's keyboard grab), and a caret made transparent blinks
 // all the same (Chromium repaints it: measured in the app's smoke test). While the page isn't visible the field with
