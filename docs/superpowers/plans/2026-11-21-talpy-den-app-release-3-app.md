@@ -91,12 +91,115 @@ Kept current after every task (the owner's rule: "always save and update the pla
 | 12 The command menu, the app's toolbar and its log | done | 35d6bf14, 866881a9, e622d9fa | clean after 2 fix rounds | **What it adds:** `core/src/app/commands.ts` (`SESSION_COMMANDS`, `APP_COMMANDS` = package.json's commands less `VSCODE_ONLY` plus the app's three, `when()`, `shownCommands()`, `viewTitle()`, `runAppCommand`, the history), `appCommands.ts` and `appLog.ts` (split from `appHost.ts`). Pages: `CommandMenu.tsx` + `util/commandMenu.ts` (VS Code 1.147's palette: its filter, ranking, recently used first, similar commands, its words and key labels), `AppToolbar.tsx` (the view's title buttons and the … menu ending with Command Palette...), `LogPanel.tsx` (Show Log in the dashboard's place), `util/popupKeys.ts`.<br>**Keys:** Ctrl+Shift+P opens the menu and Ctrl+, opens the settings, in the dashboard and in chat windows. The open command menu takes every key before the page's own listeners (Escape closes only the menu, never the find bar or the game). The … menu takes only the keys it acts on.<br>**Failures:** said in VS Code's words: a modal "Command '<Category: Title>' resulted in an error" from the menu or the tray (on the focused window, else the dashboard), an error toast from the toolbar, and one `[error]` log line each. Set Up Talpy Den Again… runs one first start at a time.<br>**Log:** follows new lines only while it is shown and seen: it stops on Back and while the dashboard is hidden, minimized or locked, and catches up when seen again.<br>**Carried items done:** the header's real gear, Toggle Demo Data and Answer Permission Prompts… by their titles, Default Claude Account… in the … menu, the tray's Open Settings shares the menu's action. 10 Differences listed.<br>**Tests:** core 563, VS Code 435, Python 1796, app 91 OK.<br>**Deferred minor (final review):** a log batch queued in the same turn as a hide is still posted once. |
 | 13 The one-time import | done | 559fc9d0, ed1ee69f, 798ff7fa | Approved, then a round of minors and one test, re-reviewed clean | **What it adds:** `core/src/app/importSettings.ts` (`plasmaFile`, `vscodeFiles`, `stripJsonc`, `importOnce`, `importCounts`), called in `app/src/main/main.ts` before the session starts; `PLASMA_DEFAULTS` in `plasmaKeys.ts`, checked against `main.xml` (typed as `talpy_den.py`'s `config_defaults()`).<br>**Rules:** each key once (`app.imported`); a key the app has been given a value for is never touched; Plasma's value where it isn't main.xml's default, else VS Code's where its settings.json sets it, else Plasma's — but a Plasma default that equals the app's own default writes nothing (so the settings page doesn't show ~45 untouched settings as modified, and later default changes still reach the user). A key is marked only after its write reads back; a refused value is skipped and marked. The log names keys, never values (errors included). Nothing it reads is written.<br>**First message:** the counts are kept in the state (`app.importCounts`) until the first start completes, so Not Now or a quit doesn't lose them.<br>**Tests:** core 581, VS Code 435, Python 1796, app 91 OK. Every test uses temporary HOME and XDG folders.<br>**Task 15 to check:** the import on the owner's real files (read-only).  |
 | 14 The rpm | done | 4e20f116, 82c16446, 00d0c2fe | Approved, then two rounds (upgrade-safe remove script; minors), re-reviewed clean | **What it adds:** `app/electron-builder.yml` (electron-builder 26.18.0), `npm run rpm`, `app/test/rpm.test.ts` (no-build checks; built-rpm checks with `TALPY_DEN_RPM`). The units are generated from `core/systemd/` (only ExecStart's paths and `Environment=ELECTRON_RUN_AS_NODE=1` differ) and the icon copied from VS Code's.<br>**The rpm:** `/opt/talpy-den` (owned folders, 0755), `/usr/bin/talpy-den`, `org.wzaielamri.talpyden.app.desktop`, the hicolor icon `talpy-den`, `/usr/lib/systemd/user/talpy-den-core.{socket,service}`; nothing of the widget, nothing in a home. Its remove script acts only on a real erase, so a reinstall or upgrade keeps `/usr/bin/talpy-den`. Electron's fuses: RunAsNode on (the core needs it), inspect, NODE_OPTIONS and file-protocol privileges off, the app only from its asar.<br>**Built without sudo:** in a throwaway rootless podman Fedora 45 container (docs/development.md gives both ways); checked there on real systemd 262: socket activation right after install, a preset-enabled and a failed socket, no systemd → exit 78. The autostart entry gains `TryExec`; the docs give uninstall steps.<br>**Tests:** core 581, VS Code 435, Python 1797, app 99 (with the built rpm) OK.<br>**For the owner:** `sudo dnf install app/release/talpy-den-1.23.0.x86_64.rpm` (later builds: `dnf reinstall`); building on the host needs `sudo dnf install rpm-build libxcrypt-compat`. Listed for the owner's veto: `i@izs.me` (an npm notice in package-lock) allowed in `tools/public-identities.txt`; the rpm ships electron-builder's AppArmor profile and is unsigned (release 4).<br>**Task 15 to check:** start the installed app (its minified main/preload aren't run by tests); `StartupWMClass` against the window's app id; a debugger by hand in RunAsNode mode is the user's own (ruled). |
-| 15 End to end, the budgets, docs, the owner's check | not started | | | |
+| 15 End to end, the budgets, docs, the owner's check | Steps 1, 2, 4–6 and the carried items done; Steps 3 and 7 wait for the owner | | | Task 15's notes, below the table: the end-to-end test, the counts, the rpm and the installed app, the import on your files, and the lists for Steps 3 and 7. |
 
 **Mechanical or judgment:**
 - Mechanical (a cheap model can do them): Task 2, Task 13, and Task 14 (but for its Step 4, the units' paths in the built rpm).
 - Judgment: Tasks 1, 3–12 and 15.
 - Task 4 (where every dialog and notification goes) and Task 7 (the shell's security and the connection) carry the most risk; give them the strongest model.
+
+**Task 15's notes** (the end-to-end test, the docs, the rpm and the carried items are done; Steps 3 and 7 wait for the owner's go-ahead, as releases 1 and 2's did: both run on your session, and Step 7 installs into your system):
+
+- **End to end** (`app/test/smoke.test.ts`, "end to end": ten steps, one world; Chromium's headless platform here, no Xvfb): green three runs out of three, about 23 s a run. What it showed: started with `--hidden` (a tray on the bus), no window and nothing asked; the tray's menu "Open Talpy Den, Bench turn chat — working, New Chat…, Find a Chat…, Open Settings, Quit Talpy Den"; the core's journal "Window #1 came: 1 open"; the dashboard from the tray's Open Talpy Den with the chat at work and "Recent chats (2)"; the first message "Set up Talpy Den", Not Now (nothing set up); Find a Chat… listing the three chats for "Bench"; Bench short chat's window ("Bench short chat — Talpy Chat") with its conversation; "hello" asking "Trust ~/repos/bench-app?", then the stand-in `claude` asked `claude --bg --resume <id> … hello` and the chat's line "claude --bg failed (exit code 97)", the message back in its box, no network tool; Notify when done off in `settings.json`; with no window focused, one desktop notification "Bench turn chat asks for a permission" / "npm test -- --grep live-1 · ~/repos/bench-app", its buttons Allow once, Deny, Deny with a note…, Open (a click on it: Open), and its Deny written as the hook's answer (`deny`); 0 paints in 2 s from either window with the dashboard hidden and the screen locked; the tray's Quit: the app's process gone, "Window #1 left: 0 open". No difference from VS Code's behaviour came up, so nothing was fixed.
+- **The four checks** (each under the plan's `iso`, after the installs): core 687, VS Code 494, Python 1885 OK, app 199 pass + 4 rpm-only skips (203; BASE 189 + 4: the ten end-to-end steps are the new ones). `TALPY_DEN_RPM=release/talpy-den-1.23.0.x86_64.rpm`: `rpm.test.ts` 8/8 on the built rpm.
+- **The builds:** `vscode/talpy-den-1.23.0.vsix` (1,069,566 bytes, 42 files); `app/release/talpy-den-1.23.0.x86_64.rpm` (91,090,637 bytes, sha256 `cff52734e627eb1618817ff09a16438d734dc543a75c45f707d3b33ba92c061a`), built in the throwaway rootless Fedora 45 container (docs/development.md's command).
+- **The installed app, started** (Fedora 45 container with systemd as PID 1, a user whose manager runs by lingering, an Xvfb of its own, no TCP): `systemctl --user enable --now talpy-den-core.socket` (as the first start does), then `talpy-den` on the Xvfb. In 25 s the dashboard showed, 440×780, with the first start's message over it (a screenshot); the core's journal: "Started talpy-den-core.service", "Talpy Den's core started (build 1.23.0+7f725523f7c3, …)", "Window #1 came: 1 open", "The screen's lock isn't followed (org.freedesktop.ScreenSaver didn't answer): …" (the container has no screen saver). A SIGTERM to its pid: exit status 0 at once, none of its processes left (its two gdbus monitors too), and the core's "Connection #1: closed: the other end closed", "Window #1 left: 0 open", the core still running for the next client (NRestarts=0). The app printed nothing on stdout or stderr. The dashboard window's X11 class is `org.wzaielamri.talpyden.app` (the desktop file's name, from `desktopName`), and Chromium's hidden 10×10 leader window's is `talpy-den`: the desktop file's `StartupWMClass=talpy-den` names the hidden one (Step 7 checks the grouping on a real desktop).
+- **The units on an older systemd:** Fedora 41's systemd 256.17, the rpm installed, `systemd-analyze --user --man=no --generators=no verify` of the socket and the service, as root and as a user: exit 0, no output.
+- **The import on your own files** (read-only copies of `~/.config/Code/User/settings.json` and `~/.config/plasma-org.kde.plasma.desktop-appletsrc` in a temp home, the dead bus, no display, the 8G cap; counts and keys only; the copies deleted afterwards). The import reads the widget's shared settings file (`$XDG_STATE_HOME/talpy-den/settings.json`, which every Plasma copy writes: Task 13), not the appletsrc, so it ran twice:
+  - the two copies as they are: from VS Code 9 (sshHosts, reopenIn, newChatModel, newChatEffort, recapCurrency, newChatMode, playfulTalpy, chatTextScale, oldChats), each written as VS Code has it; from the widget 0 (no shared file); a second start takes nothing;
+  - with the shared file made from the appletsrc copy as the widget writes it (two Talpy Den applets there, 15 keys set in each; 13 of them shared ones): from the widget 9 (idlePollInterval, recentChats, sshHosts converted from commas, reopenIn from openChatsIn, recapCurrency, newChatMode, and into the app's state talpyDen.sideQuestions.pick, talpyDen.runBest, talpyDen.digBest), from VS Code 5 (playfulTalpy, chatTextScale, newChatModel, newChatEffort, oldChats); 46 keys marked done; phoneWhileAway, phoneFinished, phoneDevice and paneTerminalFont left for 3b, as the log says. Every key was written as its source says. No key was imported wrongly.
+
+**Step 3, for the owner's go-ahead: the numbers on the laptop's display.** Nothing here has run yet. Each runs the app on your session (your display, your session bus, KWin), in a made-up home (`fake_chats.py`), with a core of its own, so it never sees your chats or your settings. Per-thread CPU from `/proc` over 120 s, KWin's repaints over the same 120 s, PSS at the end. The checkout's build (`cd app && npm run build`) or the installed rpm (`/opt/talpy-den/talpy-den` and `/opt/talpy-den/resources/core/talpy-den-core.js` in place of the checkout's Electron and `app/dist/core/talpy-den-core.js`).
+
+- **Setup**, once a scenario (`--extra 10` for the chat area's: ten more chats, "Bench tile chat 1" to 10):
+  ```bash
+  cd ~/repos/talpy-den && (cd app && npm run build)
+  M=$(mktemp -d -p ~/.cache) && mkdir -m 0700 "$M/run" "$M/bin" && python3 -I tools/bench/fake_chats.py "$M/den"   # [--extra 10]
+  printf '#!/bin/sh\nexit 97\n' > "$M/bin/claude" && chmod +x "$M/bin/claude"     # (nothing reaches Claude)
+  mkdir -p -m 0700 "$M/den/.local/state/talpy-den" && echo '{"app.setUp":"measure"}' > "$M/den/.local/state/talpy-den/app-state.json"
+  E=(env -u CLAUDE_CONFIG_DIR -u SSH_AUTH_SOCK PATH="$M/bin:$PATH" HOME="$M/den" XDG_CONFIG_HOME="$M/den/.config" XDG_CACHE_HOME="$M/den/.cache"
+     XDG_DATA_HOME="$M/den/.local/share" XDG_STATE_HOME="$M/den/.local/state" XDG_RUNTIME_DIR="$M/run" WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}")
+  "${E[@]}" python3 -I core/test/support/activate.py "$M/run/talpy-den/core.sock" -- node app/dist/core/talpy-den-core.js &   # its core, as systemd starts it
+  "${E[@]}" app/node_modules/electron/dist/electron app &        # the app on your display (--hidden: in the tray only)
+  ```
+  Afterwards: Quit Talpy Den from the tray, `kill <activate.py's pid>`, `rm -rf "$M"`.
+- **The helpers** (each of the scenario's pids: `grep -lz "HOME=$M/den" /proc/[0-9]*/environ | cut -d/ -f3`; the core's is the one whose cmdline names `talpy-den-core.js`, the app's the rest):
+  ```bash
+  # per-thread CPU over 120 s, in % of one core, each thread above 0.05 % and the total
+  threads() { python3 -c 'import glob, os, sys, time
+  def snap():
+      r = {}
+      for p in sys.argv[1:]:
+          for f in glob.glob("/proc/%s/task/*/stat" % p):
+              try:
+                  s = open(f).read()
+              except OSError:
+                  continue
+              x = s[s.rindex(")") + 2:].split()
+              r[(p, f.split("/")[4], s[s.index("(") + 1:s.rindex(")")])] = int(x[11]) + int(x[12])
+      return r
+  a = snap(); time.sleep(120); b = snap(); hz = os.sysconf("SC_CLK_TCK")
+  d = {k: (b[k] - a.get(k, b[k])) * 100.0 / hz / 120 for k in b}
+  for k in sorted(d, key=lambda k: -d[k]):
+      if d[k] >= 0.05: print("%6.2f %%  %s %s" % (d[k], k[0], k[2]))
+  print("total %.2f %%" % sum(d.values()))' "$@"; }
+  # PSS, summed
+  pss() { for p in "$@"; do awk '/^Pss:/ {s += $2} END {print s + 0}' "/proc/$p/smaps_rollup"; done | awk '{t += $1} END {printf "%.0f MB\n", t / 1024}'; }
+  # KWin's repaints of each Talpy Den and Talpy Chat window (its damaged signal) while it runs: load, run, count, unload
+  cat > "$M/repaints.js" <<'JS'
+  function hook(w) { if (/Talpy (Den|Chat)/.test(w.caption)) w.damaged.connect(function () { console.warn("T15REPAINT " + w.internalId + " " + w.caption); }); }
+  workspace.windowList().forEach(hook); workspace.windowAdded.connect(hook);
+  JS
+  repaints() { local id; id=$(busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting loadScript ss "$M/repaints.js" t15repaints | cut -d' ' -f2)
+    busctl --user call org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script run; local since; since=$(date '+%F %T'); sleep "${1:-120}"
+    busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting unloadScript s t15repaints >/dev/null
+    journalctl --user --since "$since" -o cat | grep -o 'T15REPAINT .*' | sort | uniq -c; }
+  ```
+  `threads` and `repaints` run side by side over the same 120 s. Don't run `eu-stack` or a debugger on a live process (it hung plasmashell once).
+- **What's measured** (targets from the Global Constraints, Q7 and the chat-area plan's Task 22):
+
+  | scenario | how it's reached | measured | target |
+  |---|---|---|---|
+  | the app idle in the tray | started with `--hidden`, nothing opened, 30 s settled | the app's threads; repaints (no window: none) | ~0 % and no repaint |
+  | the dashboard with the pets moving | Open Talpy Den from the tray, then the command menu's Toggle Demo Data (its pets move on the beat, `BEAT_MS` 30: Q7); the window in view, not covered | threads; the dashboard's repaints a second | under 10 % of a core |
+  | an idle chat window | Bench short chat opened (Recent chats), the dashboard hidden from the tray | threads; its repaints | under 1 %, no repaint |
+  | a chat window while a tool runs | Bench turn chat made live and at work with a tool call still going: `sleep 3600 & P=$!; "${E[@]}" python3 -I tools/bench/fake_chats.py --live "$M/den" b0000000-0000-4000-8000-000000000003 $P working`, then one more line in its transcript, a `tool_use` with no result (the last `tool_use` entry of `$M/den/.claude/projects/*bench-app/b0000000-0000-4000-8000-000000000003.jsonl` copied with a new `uuid`, message `id` and tool `id`, and a fresh `timestamp`); its window opened | its repaints a second; threads | at most 32 repaints a second (the beat) |
+  | the screen locked, the chat at work and its window shown (Task 9's carried question: on X11 a focused reply box's caret could paint while locked; Wayland's frame callbacks stop) | the scenario above, then lock the screen for the 120 s | threads | ~0 %, no repaint |
+  | opening a chat with ten chat windows open | ten chat windows opened (`--extra 10`, each from Recent chats), then one more chat clicked | from the click to its window shown: a screen recording at 60 fps (Spectacle), frames from the click's to the window's first | at most ~150 ms |
+  | the dashboard and one chat window's memory | the dashboard with Bench long chat's window open, 60 s settled | `pss` of the app's processes | under ~400 MB |
+  | the core with the app connected | the app shown, idle, 120 s | `threads` and `pss` of the core's pid | under 1 % and ~150 MB |
+  | the core with the app and a VS Code window connected | the same, and a VS Code window of this build in the same made-up home, so it connects to the same core: `"${E[@]}" code --user-data-dir "$M/code" --extensions-dir "$M/ext" --install-extension vscode/talpy-den-1.23.0.vsix`, then `"${E[@]}" code --user-data-dir "$M/code" --extensions-dir "$M/ext" "$M/den/repos/bench-app"` (the 1 s shared status answer is keyed on request and environment, so the two check twice: Q3) | the core's threads and PSS | under 1 % and ~150 MB |
+  | the chat area: ten idle tiles, view "area" | `--extra 10`; the ten tile chats added to the area (each chat's menu, Add to the chat area), two rows of five; Ctrl+B to the area alone | the dashboard window's repaints over 120 s; threads | 0 repaints; under 1 % |
+  | ten idle tiles beside the dashboard, view "both", the demo's pets moving | Ctrl+B to "both", Toggle Demo Data; then the same with the area empty (each tile closed) in the same window size | the CPU the ten tiles add (threads with them minus without) | **at most +1 point (Q15)**; offscreen it was +4.7 (Task 22: for the owner if over, with its levers) |
+  | a chat dropped into a tile, ten open | Bench short chat dragged from Recent chats onto the area's centre | from the drop to its conversation drawn (a screen recording at 60 fps) | under 150 ms; **offscreen 233 ms** |
+  | a chat's window, ten tiles open | Bench short chat clicked | from the click to its conversation drawn (a screen recording at 60 fps) | under 150 ms; **offscreen 247 ms** |
+  | a tile's frame dragged | a tile moved by its frame 400 px, slowly | the dashboard window's repaints a second while it moves, and KWin's frame gaps | within 1.5 frames (25 ms at 60 Hz) |
+  | the drag's start (Task 20) | a press on a row of Recent chats, moved 4 px | whether the drag begins at 4 px (VS Code's), not before, on your display's scale | as VS Code: 4 px |
+  | a sash dragged | the sash between two tiles dragged 400 px | as above | within 1.5 frames; **offscreen 33 ms apart, a frame every other screen frame** |
+  | the long chat scrolled in a tile | Bench long chat in a tile, scrolled end to top with the wheel | repaints a second; sharp text while it moves (by eye) | within 1.5 frames, sharp |
+  | typing in a tile's box | text typed into a tile's reply box (not sent) | each key to its frame (a screen recording) | one frame |
+  | PSS: the dashboard and ten idle tiles | `pss` of the app's processes, view "both" | | under ~600 MB (offscreen: 315 MB) |
+
+  Each number goes in this plan's notes, and the chat area's in the chat-area plan's notes too (its "Task 22's numbers" table gets a "laptop" column).
+
+**Step 7, the owner's check: a checklist.** With your go-ahead: it installs into your system. Anything that differs from the Plasma widget or from VS Code is a bug of this release, unless it's listed as 3b or in either plan's Differences.
+
+- [ ] `sudo dnf install ./app/release/talpy-den-1.23.0.x86_64.rpm` (it's unsigned: dnf says it skipped the OpenPGP checks; a later build installs over it with `sudo dnf reinstall`). Then Talpy Den from the menu.
+- [ ] The app's windows group under Talpy Den's icon in the task manager, the dashboard's and a chat's alike, on Wayland and on X11. (In the container the windows' X11 class was `org.wzaielamri.talpyden.app`, the desktop file's own name, which Chromium also gives as the Wayland app id; the desktop file's `StartupWMClass=talpy-den` names only Chromium's hidden leader window. If they don't group, `StartupWMClass` in `app/electron-builder.yml` should be `org.wzaielamri.talpyden.app`.)
+- [ ] First start: the first message lists the settings the import brought over (the check on copies of your files, above: 9 from the Plasma widget and 5 from VS Code, if the widget's shared file says what its config does); the core is turned on (`systemctl --user is-enabled talpy-den-core.socket`: enabled; Show Log: *Connected to Talpy Den's core*); the status line's step shows its change and applies it; the hooks as before; Start at login asked (Yes writes `~/.config/autostart/org.wzaielamri.talpyden.app.desktop`).
+- [ ] The dashboard shows your chats and usage. A chat opens in its own window, and a reply goes through.
+- [ ] A chat that waits notifies once: on the desktop while you're in another app, in the window while you're in it. Allow and Deny work from both.
+- [ ] The settings page: a change takes effect at once. The command menu (Ctrl+Shift+P) runs Live Mode… and Find a Chat….
+- [ ] The tray on Plasma: a click shows the dashboard, a second hides it; its tooltip has a line per item; its menu lists the chats that need you and those at work.
+- [ ] The old widget keeps working beside it, and both notify (Q2).
+- [ ] `talpy-den` again brings the window up; the tray's Quit Talpy Den ends it.
+- [ ] Log out and in: the app is in the tray (started `--hidden` by its autostart entry; its first start doesn't ask again).
+- [ ] The chat area: drag three chats into the area, split, move a tile by its frame, maximize one, show one as a card.
+- [ ] Colour two chats, and filter the dashboard by colour.
+- [ ] Notify me off on one: the app and VS Code (of this build) say nothing of it; the old widget still does (Q16).
+- [ ] Rename one (its name changes in every list once its turn is over).
+- [ ] The app's colours are your VS Code theme's (the settings page names it); change the theme in VS Code, and the open windows follow without a restart (Task 23).
+- [ ] If you have a GNOME session without the AppIndicator extension: the app starts, shows the dashboard, and closing it closes it (no tray); starting it again brings it back.
 
 **Release 2's LATER list, carried:**
 - Strings naming VS Code: Task 6.

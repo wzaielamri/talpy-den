@@ -21,11 +21,16 @@
 //   the world starts (and ends by pid), working or waiting for a permission; one waiting with ask: true has the
 //   permission hook's request in $XDG_STATE_HOME/talpy-den/permissions, as permission_hook.py writes it (its hook's
 //   pid the sleep's), so Talpy Den can answer it there (pane.py --answer writes <id>.answer.json beside it: answers());
-//   end(id) and work(id) turn one idle, or working again;
+//   end(id) and work(id) turn one idle, or working again; ask(id) turns one waiting for a permission its hook asks
+//   (the request first, then its state, as the hook writes it before Claude says it waits);
 // - the app's state saying its first start ran (app.setUp), so its first message doesn't ask over the dashboard;
 //   setUp: false, a state with none;
 // - no tray (gdbus says no StatusNotifierWatcher has the bus's name); tray: true, one (the app makes no icon on the
-//   headless platform all the same: tray.ts).
+//   headless platform all the same: tray.ts);
+// - no notification server (gdbus's Notify gets no id); notifications: true, one: each Notify is noted
+//   (notices(): its summary, body and actions, as notifications.ts calls it) and answered with the next id, and the
+//   server's signals are what invoke(id, key) writes (its ActionInvoked, as gdbus monitor prints it), which the app's
+//   monitor of org.freedesktop.Notifications hears from the start.
 // The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()); then what's
 // left of the world's own processes (every one with its HOME: the app's, its core's and what the core started, one that
 // outlived the core too, as a check under way when it ended) is waited for a moment and ended by pid; then the folder is
@@ -114,6 +119,13 @@ export interface LiveChat { id: string; state: "working" | "waiting"; ask?: bool
 // An answer pane.py wrote for one of the hook's requests: the request's id, its chat, and what it says
 export interface Answer { request: string; chat: string; decision: unknown }
 
+// A desktop notification the app asked for (notifications: true): the id the server gave it, its summary and body, and
+// its actions (each its key and title, in order: its buttons, then "default", a click on the notification itself)
+export interface Notice { id: number; summary: string; body: string; actions: { key: string; title: string }[] }
+
+// (GVariant's text format, as notifications.ts writes it: each '…' string, \ and ' unescaped)
+const gvariantStrings = (text: string): string[] => [...text.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\(.)/g, "$1"));
+
 export interface World {
   kind: "xvfb" | "headless";
   root: string;
@@ -128,13 +140,16 @@ export interface World {
   answers(): Answer[]; // the answers to the live chats' requests, as pane.py wrote them
   end(id: string): void; // a live chat's turn over: idle
   work(id: string): void; // a live chat at work again
+  ask(id: string): void; // a live chat waiting for a permission its hook asks: its request, then its state
+  notices(): Notice[]; // the desktop notifications the app asked for (notifications: true), in order
+  invoke(id: number, key: string): void; // an action of notification id clicked: the server's ActionInvoked
   launch(extra?: string[]): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose); extra: more args
   start(): ChildProcess; // the app, started plainly (ended at dispose if it's still there)
   dispose(): Promise<void>;
 }
 
 export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; extra?: number; settings?: Record<string, unknown>; setUp?: boolean; tray?: boolean;
-                                                                 live?: LiveChat[] } = {}): Promise<World> {
+                                                                 notifications?: boolean; live?: LiveChat[] } = {}): Promise<World> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -144,6 +159,8 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   const ranLog = path.join(root, "ran.log");
   const enginesLog = path.join(root, "engines.log");
   const screenSaver = path.join(root, "screensaver.signals");
+  const notifyLog = path.join(root, "notify.log");
+  const notifySignals = path.join(root, "notifications.signals");
   for (const dir of [home, bin, tmp]) fs.mkdirSync(dir, { recursive: true });
   if (o.extra && !o.chats) throw new Error("extra chats are more of the made-up ones: chats: true");
   if (o.chats) {
@@ -163,8 +180,24 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     const made = spawnSync("python3", ["-I", FAKE_CHATS, "--live", home, id, String(pid), state], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
     if (made.status !== 0) throw new Error(`fake_chats.py --live: ${made.stderr}`);
   };
+  // a live chat's permission request, as permission_hook.py writes it (its hook's pid: the chat's sleep, alive as long
+  // as it is), numbered for its id and command
+  let requests = 0;
+  const request = (id: string) => {
+    const pid = lives.get(id)?.pid;
+    if (pid === undefined) throw new Error(`no live chat ${id}`);
+    const n = requests++;
+    fs.mkdirSync(permissions, { recursive: true, mode: 0o700 });
+    const rid = `${Date.now()}-${(0xb0000000 + n).toString(16)}`;
+    const cwd = path.join(home, "repos", "bench-app");
+    fs.writeFileSync(path.join(permissions, `${rid}.json`), JSON.stringify({
+      id: rid, at: Date.now(), pid, hookPid: pid, sessionId: id,
+      transcript: path.join(home, ".claude", "projects", cwd.replace(/\//g, "-"), `${id}.jsonl`), cwd, mode: "default",
+      tool: "Bash", input: { command: `npm test -- --grep live-${n + 1}`, description: `Run the tests (${n + 1})` }, suggestions: [], toolUse: null,
+    }), { mode: 0o600 });
+  };
   try {
-    for (const [n, chat] of (o.live ?? []).entries()) {
+    for (const chat of o.live ?? []) {
       if (!o.chats) throw new Error("live chats are some of the made-up ones: chats: true");
       const sleep = spawn("sleep", ["3600"], { env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: home }, stdio: "ignore" });
       lives.set(chat.id, sleep);
@@ -177,16 +210,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
         }
       }, 5000);
       liveState(chat.id, chat.state);
-      if (chat.state === "waiting" && chat.ask) {
-        fs.mkdirSync(permissions, { recursive: true, mode: 0o700 });
-        const id = `${Date.now()}-${(0xb0000000 + n).toString(16)}`;
-        const cwd = path.join(home, "repos", "bench-app");
-        fs.writeFileSync(path.join(permissions, `${id}.json`), JSON.stringify({
-          id, at: Date.now(), pid: sleep.pid, hookPid: sleep.pid, sessionId: chat.id,
-          transcript: path.join(home, ".claude", "projects", cwd.replace(/\//g, "-"), `${chat.id}.jsonl`), cwd, mode: "default",
-          tool: "Bash", input: { command: `npm test -- --grep live-${n + 1}`, description: `Run the tests (${n + 1})` }, suggestions: [], toolUse: null,
-        }), { mode: 0o600 });
-      }
+      if (chat.state === "waiting" && chat.ask) request(chat.id);
     }
   } catch (error) {
     // (nothing left of it: its sleeps ended by pid, its folder gone)
@@ -226,12 +250,35 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   // (the screen saver's signals: what lock() wrote, from the start, as each LockWatch's monitor (the app's, its
   // core's) hears them)
   fs.writeFileSync(screenSaver, "");
+  // (the notification server's, with notifications: each Notify's arguments a JSON line, its id the line's number,
+  // counted under a lock; its signals, as the app's monitor of the server hears them)
+  fs.writeFileSync(notifyLog, "");
+  fs.writeFileSync(notifySignals, "");
+  const notifyServer = [
+    '    *org.freedesktop.Notifications.Notify*) exec python3 -I -c "',
+    "import fcntl, json, sys",
+    "with open(sys.argv[1], 'a+') as f:",
+    "    fcntl.flock(f, fcntl.LOCK_EX)",
+    "    f.seek(0)",
+    "    n = sum(1 for _ in f) + 1",
+    "    f.write(json.dumps(sys.argv[2:]) + '\\n')",
+    `print('(uint32 %d,)' % n)" '${notifyLog}' "$@" ;;`,
+  ];
   stub("gdbus", [
     'case "$1" in',
-    ...(o.tray ? ['  call) case "$*" in *NameHasOwner*org.kde.StatusNotifierWatcher*) echo "(true,)" ;; *) echo "(false,)" ;; esac ;;']
-      : ['  call) echo "(false,)" ;;']),
-    "  monitor) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
-    `           exec tail --pid="$PPID" -n +1 -f '${screenSaver}' ;;`,
+    '  call) case "$*" in',
+    ...(o.notifications ? notifyServer : []),
+    ...(o.tray ? ['    *NameHasOwner*org.kde.StatusNotifierWatcher*) echo "(true,)" ;;'] : []),
+    '    *) echo "(false,)" ;;',
+    "  esac ;;",
+    '  monitor) case "$*" in',
+    ...(o.notifications ? [
+      "    *org.freedesktop.Notifications*) echo 'Monitoring signals on object /org/freedesktop/Notifications owned by :1.7'",
+      `      exec tail --pid="$PPID" -n +1 -f '${notifySignals}' ;;`,
+    ] : []),
+    "    *) echo 'Monitoring signals on object /ScreenSaver owned by org.freedesktop.ScreenSaver'",
+    `      exec tail --pid="$PPID" -n +1 -f '${screenSaver}' ;;`,
+    "  esac ;;",
     "  *) exit 1 ;;",
     "esac",
   ]);
@@ -298,6 +345,20 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     answers,
     end: (id) => liveState(id, "idle"),
     work: (id) => liveState(id, "working"),
+    ask: (id) => {
+      request(id);
+      liveState(id, "waiting");
+    },
+    // (Notify's arguments after its method: app name, replaces id, icon, summary, body, actions, hints, timeout)
+    notices: () => fs.readFileSync(notifyLog, "utf8").split("\n").filter(Boolean).map((line, i): Notice => {
+      const args = JSON.parse(line) as string[];
+      const [summary = "", body = ""] = [args.at(-5), args.at(-4)].map((a) => gvariantStrings(a ?? "")[0]);
+      const keys = gvariantStrings(args.at(-3) ?? "");
+      const actions = keys.flatMap((key, k) => (k % 2 === 0 ? [{ key, title: keys[k + 1] ?? "" }] : []));
+      return { id: i + 1, summary, body, actions };
+    }),
+    invoke: (id, key) => fs.appendFileSync(notifySignals,
+      `/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 ${id}, '${key.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')\n`),
     lock: (locked) => fs.appendFileSync(screenSaver, `/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (${locked},)\n`),
     async launch(extra = []) {
       // (chromiumSandbox: Playwright otherwise adds --no-sandbox on Linux; the app runs sandboxed, its tests too)

@@ -3,7 +3,7 @@
 // (TALPY_DEN_APP_OFFSCREEN=1), so focus and visibility are read from AppPages and AppChats (globalThis.talpyDenTest,
 // set only then), where an offscreen window can't say them; what a page draws is its window's paint events. The
 // dashboard's tests run on an empty home; Talpy Chat's windows, after them, in a world of their own with made-up chats
-// (one app at a time).
+// (one app at a time); last, "end to end": the app from its start at login to its Quit, in one world.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -1562,5 +1562,246 @@ describe("first start", skip, () => {
     } finally {
       await fresh.dispose();
     }
+  });
+});
+
+// End to end (the plan's Task 15): what you'd do with the app from its start at login to its Quit, in one world, each
+// step asserting what you'd see. A home of made-up chats (fake_chats.py: one account, three chats), one of them at work
+// (a sleep its session file names); the first start not run yet; a desktop with a tray and a notification server (the
+// world's gdbus: it notes each Notify and says what's clicked), the screen's lock (the screen saver's signals) and a
+// systemctl that knows no unit. Started as the autostart entry starts it (--hidden). The tray's icon can't be clicked
+// here (Playwright can't reach a native menu, and on the headless platform no icon is made: tray.ts), so its menu's
+// items are clicked through the menu they're built into (talpyDenTest.tray.menuTemplate, with the view the tray shows)
+describe("end to end", skip, () => {
+  const SHORT = "b0000000-0000-4000-8000-000000000001";
+  const TURN = "b0000000-0000-4000-8000-000000000003";
+  let e2e: World | undefined;
+  let e2eApp: ElectronApplication;
+  let dash: Page;
+  let chat: Page;
+  type TrayItem = { label?: string; type?: string; click?: () => void };
+  type Test = {
+    talpyDenTest: {
+      pages: { visible: boolean; focused: boolean; hide(): void };
+      chats: { targets: unknown[]; focused: boolean };
+      tray: { view?: { context: Record<string, unknown>; chats: unknown[]; status: { overall: string } }; menuTemplate(needsYou: boolean, chats: unknown[]): TrayItem[] };
+    };
+  };
+  // (the tray's menu as it shows now: its items' labels, separators left out)
+  const trayMenu = () => e2eApp.evaluate(() => {
+    const tray = (globalThis as unknown as Test).talpyDenTest.tray;
+    return tray.menuTemplate(tray.view?.context["talpyDen.needsYou"] === true, tray.view?.chats ?? []).filter((i) => i.type !== "separator").map((i) => i.label);
+  });
+  // (an item of it clicked)
+  const trayClick = (label: string) => e2eApp.evaluate((_electron, l) => {
+    const tray = (globalThis as unknown as Test).talpyDenTest.tray;
+    tray.menuTemplate(tray.view?.context["talpyDen.needsYou"] === true, tray.view?.chats ?? []).find((i) => i.label === l)!.click!();
+  }, label);
+  const shownFocused = () => e2eApp.evaluate(() => {
+    const t = (globalThis as unknown as Test).talpyDenTest;
+    return { dashboard: { visible: t.pages.visible, focused: t.pages.focused }, chats: { open: t.chats.targets.length, focused: t.chats.focused } };
+  });
+  const comes = (journal: string[]) => journal.filter((l) => /Window #\d+ came: /.test(l));
+
+  before(async () => {
+    if ("skip" in shown) return;
+    e2e = await makeWorld(shown.kind, { chats: true, setUp: false, tray: true, notifications: true, live: [{ id: TURN, state: "working" }] });
+  }, { timeout: 120000 });
+
+  after(async () => {
+    await e2e?.dispose();
+  });
+
+  test("1. started with --hidden: no window, the tray shows the chats, the core has one session", { timeout: 120000 }, async () => {
+    e2eApp = await e2e!.launch(["--hidden"]);
+    assert.ok(await until(() => comes(e2e!.core.journal).length > 0, 60000), e2e!.core.journal.join("\n"));
+    // the tray: its menu, with the chat at work (the icon itself where the platform has one: not on the headless one)
+    assert.ok(await until(async () => (await trayMenu()).includes("Bench turn chat — working"), 60000), (await trayMenu()).join(" | "));
+    assert.deepEqual(await trayMenu(), ["Open Talpy Den", "Bench turn chat — working", "New Chat…", "Find a Chat…", "Open Settings", "Quit Talpy Den"]);
+    assert.equal(await e2eApp.evaluate(() => (globalThis as unknown as { talpyDenTest: { tray: { tray?: unknown } } }).talpyDenTest.tray.tray !== undefined),
+      e2e!.kind === "xvfb", "the icon made (none on the headless platform)");
+    assert.equal(await e2eApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.tray.view?.status.overall), "working");
+    // nothing shown, nothing asked yet (the first start waits for the dashboard's first show)
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.deepEqual(e2eApp.windows().map((p) => p.url()), [], "no window");
+    assert.deepEqual(await shownFocused(), { dashboard: { visible: false, focused: false }, chats: { open: 0, focused: false } });
+    assert.ok(!fs.readFileSync(e2e!.ranLog, "utf8").includes("UnitFileState"), "the first start waits");
+    // one session in the core: the app's
+    assert.equal(e2e!.core.out.filter((l) => l.startsWith("started ")).length, 1);
+    assert.deepEqual(comes(e2e!.core.journal).map((l) => l.replace(/^.*(Window #\d+ came: \d+ open).*$/, "$1")), ["Window #1 came: 1 open"]);
+  });
+
+  test("2. Open Talpy Den from the tray: the dashboard draws the three chats", { timeout: 120000 }, async () => {
+    const opened = e2eApp.waitForEvent("window", { timeout: 60000 });
+    await trayClick("Open Talpy Den");
+    dash = await opened;
+    assert.equal(await dash.title(), "Talpy Den");
+    assert.deepEqual((await shownFocused()).dashboard, { visible: true, focused: true });
+    // the chat at work, in its account's list; the other two under Recent chats
+    const row = dash.locator(".session", { has: dash.locator(".session-name", { hasText: "Bench turn chat" }) });
+    await row.waitFor({ timeout: 60000 });
+    assert.equal(await row.evaluate((e) => e.classList.contains("st-working")), true, "at work");
+    const recent = dash.locator("button.recent-toggle");
+    await recent.waitFor({ timeout: 30000 });
+    assert.equal(await recent.innerText(), "Recent chats (2)");
+  });
+
+  test("3. the first start's first message: Not Now", { timeout: 120000 }, async () => {
+    const box = dash.locator(".dialog-box");
+    await box.waitFor({ timeout: 60000 });
+    assert.equal(await box.locator(".dialog-message").innerText(), "Set up Talpy Den");
+    await box.getByRole("button", { name: "Not Now" }).click();
+    assert.ok(await until(async () => (await box.count()) === 0, 10000), "Not Now: gone");
+    const stateFile = path.join(e2e!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json");
+    const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) as Record<string, unknown> : {};
+    assert.equal(state["app.setUp"], undefined, "not set up: asked again at the next start");
+    // the dashboard under it, as it was: Recent chats opens on the other two
+    await dash.locator("button.recent-toggle").click();
+    assert.deepEqual((await dash.locator("button.recent-name").allInnerTexts()).sort(), ["Bench long chat", "Bench short chat"]);
+  });
+
+  test("4. Ctrl+Shift+P, Find a Chat…, \"Bench\": the three chats; Escape", { timeout: 120000 }, async () => {
+    await dash.keyboard.press("Control+Shift+P");
+    const input = dash.locator(".command-menu .quick-input-box");
+    await input.waitFor({ timeout: 10000 });
+    await input.fill("find a chat");
+    assert.equal(await dash.locator(".command-menu .quick-input-row").first().locator(".quick-input-label").innerText(), "Talpy Den: Find a Chat…");
+    await dash.keyboard.press("Enter");
+    const find = dash.locator(".quick-input", { has: dash.locator(".quick-input-title", { hasText: "Find a Chat" }) });
+    await find.waitFor({ timeout: 10000 });
+    assert.equal(await dash.locator(".command-menu .quick-input").count(), 0, "the command menu gave way to it");
+    const box = find.locator(".quick-input-box");
+    assert.ok(await until(() => box.evaluate((e) => document.activeElement === e), 5000), "what's typed goes to it");
+    await dash.keyboard.type("Bench");
+    const labels = () => find.locator(".quick-input-row .quick-input-label").allInnerTexts();
+    const found = async () => {
+      const shown = await labels();
+      return ["Bench short chat", "Bench long chat", "Bench turn chat"].every((n) => shown.includes(n));
+    };
+    assert.ok(await until(found, 30000), (await labels()).join(" | "));
+    await dash.keyboard.press("Escape");
+    assert.ok(await until(async () => (await find.count()) === 0, 5000), "Escape: gone");
+  });
+
+  test("5. a click on the short chat opens its Talpy Chat window, with its conversation", { timeout: 120000 }, async () => {
+    const opened = e2eApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await dash.locator("button.recent-name", { hasText: "Bench short chat" }).click();
+    chat = await opened;
+    await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
+    assert.equal(await chat.locator(".pane-head .pane-name").innerText(), "Bench short chat");
+    assert.deepEqual(await e2eApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()).sort()),
+      ["Bench short chat — Talpy Chat", "Talpy Den"]);
+    assert.deepEqual((await shownFocused()).chats, { open: 1, focused: true });
+  });
+
+  // (the made-up folder isn't one Claude trusts yet: Talpy Chat asks first, in Claude's words, as for any chat there)
+  test("6. \"hello\" from its box: the stand-in claude's refusal is the chat's result line, and nothing reached Claude", { timeout: 120000 }, async () => {
+    const box = chat.locator("textarea.pane-reply").first();
+    await box.click();
+    await box.pressSequentially("hello");
+    await chat.keyboard.press("Enter");
+    const modal = chat.locator(".dialog-box");
+    await modal.waitFor({ timeout: 30000 });
+    assert.equal(await modal.locator(".dialog-message").innerText(), "Trust ~/repos/bench-app?");
+    await modal.getByRole("button", { name: "Trust It and Send" }).click();
+    const said = chat.locator(".pane-info.bad");
+    await said.waitFor({ timeout: 60000 });
+    assert.equal(await said.innerText(), "claude --bg failed (exit code 97)");
+    assert.equal(await box.inputValue(), "hello", "back in its box, as a message that didn't go");
+    // the stand-in, asked to go on with the chat in the background with it; no network tool ran (git only listed the
+    // chat's folder's files, for the box's @ offers: commands.py)
+    const asked = fs.readFileSync(e2e!.ranLog, "utf8").split("\n").filter((l) => l.startsWith("claude "));
+    assert.equal(asked.length, 1, asked.join("\n"));
+    assert.match(asked[0], new RegExp(`^claude --bg --resume ${SHORT} .*hello$`));
+    assert.deepEqual(fs.readFileSync(e2e!.networkLog, "utf8").split("\n").filter((l) => l && !/^git -C \S+ ls-files -co --exclude-standard -z$/.test(l)), []);
+  });
+
+  test("7. the settings page: Notify when done off, and settings.json has it", { timeout: 120000 }, async () => {
+    await dash.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
+    const row = dash.locator('.setting-item[data-key="notifyDone"]');
+    await row.waitFor({ timeout: 10000 });
+    const box = row.locator('input[type="checkbox"]');
+    assert.equal(await box.isChecked(), true, "on by default");
+    await box.click();
+    const settingsFile = path.join(e2e!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json");
+    const written = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
+      } catch {
+        return {};
+      }
+    };
+    assert.ok(await until(() => written().notifyDone === false, 10000), JSON.stringify(Object.keys(written())));
+    await dash.locator('.setting-item.is-configured[data-key="notifyDone"]').waitFor({ timeout: 10000 });
+    assert.equal(await box.isChecked(), false);
+    await dash.getByRole("button", { name: "Back", exact: true }).click();
+    await dash.locator(".session", { has: dash.locator(".session-name", { hasText: "Bench turn chat" }) }).waitFor({ timeout: 10000 });
+  });
+
+  // (focus left every window of the app's, as the window manager says when you click elsewhere)
+  test("8. with no window focused, a chat that turns waiting notifies on the desktop: Allow once and Deny; Deny answers its hook", { timeout: 120000 }, async () => {
+    await e2eApp.evaluate(({ BrowserWindow }) => {
+      for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
+    });
+    assert.deepEqual(await shownFocused(), { dashboard: { visible: true, focused: false }, chats: { open: 1, focused: false } });
+    e2e!.ask(TURN);
+    assert.ok(await until(() => e2e!.notices().length > 0, 60000), "a desktop notification");
+    const [notice] = e2e!.notices();
+    // (VS Code's toast for it, its words and its buttons in their order; a click on the notification itself is Open)
+    assert.deepEqual([notice.summary, notice.body], ["Bench turn chat asks for a permission", "npm test -- --grep live-1 · ~/repos/bench-app"]);
+    assert.deepEqual(notice.actions.map((a) => [a.key, a.title]), [["0", "Allow once"], ["1", "Deny"], ["2", "Deny with a note…"], ["3", "Open"], ["default", ""]]);
+    assert.equal(await dash.locator(".dialog-toast").count(), 0, "not a toast in a window nobody looks at");
+    e2e!.invoke(notice.id, notice.actions.find((a) => a.title === "Deny")!.key);
+    assert.ok(await until(() => e2e!.answers().length > 0, 30000), "answered");
+    assert.deepEqual(e2e!.answers().map((a) => [a.chat, (a.decision as { behavior?: string }).behavior]), [[TURN, "deny"]]);
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.equal(e2e!.notices().length, 1, "notified once");
+  });
+
+  test("9. the dashboard hidden, then the screen locked: nothing is drawn", { timeout: 120000 }, async (t) => {
+    // (each page's last word on whether it's visible; each window's paints, counted in the main process)
+    for (const p of [dash, chat]) {
+      await p.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
+        if (e.data?.type === "visible") document.documentElement.dataset.told = String(e.data.visible);
+      }));
+    }
+    const told = (p: Page) => p.evaluate(() => document.documentElement.dataset.told ?? "nothing");
+    type Paints = { paints: Record<string, number> };
+    await e2eApp.evaluate(({ BrowserWindow }) => {
+      const g = globalThis as unknown as Paints;
+      g.paints = {};
+      for (const win of BrowserWindow.getAllWindows()) {
+        const name = win.getTitle();
+        g.paints[name] = 0;
+        win.webContents.on("paint", () => void g.paints[name]++);
+      }
+    });
+    await e2eApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.hide());
+    assert.ok(await until(async () => (await told(dash)) === "false", 5000), "the dashboard's page told it's hidden");
+    e2e!.lock(true);
+    try {
+      assert.ok(await until(async () => (await told(chat)) === "false", 10000), "the chat's page told the screen is locked");
+      await new Promise((done) => setTimeout(done, 100));
+      await e2eApp.evaluate(() => {
+        const g = globalThis as unknown as Paints;
+        for (const name of Object.keys(g.paints)) g.paints[name] = 0;
+      });
+      await new Promise((done) => setTimeout(done, 2000));
+      const paints = await e2eApp.evaluate(() => ({ ...(globalThis as unknown as Paints).paints }));
+      t.diagnostic(`paints in 2 s: ${JSON.stringify(paints)}`);
+      assert.deepEqual(paints, { "Talpy Den": 0, "Bench short chat — Talpy Chat": 0 });
+    } finally {
+      e2e!.lock(false);
+    }
+  });
+
+  test("10. Quit Talpy Den from the tray: the app is gone, and its session closed in the core", { timeout: 120000 }, async () => {
+    const child = e2eApp.process();
+    const pid = child.pid!;
+    const ended = new Promise<void>((done) => child.once("exit", () => done()));
+    await trayClick("Quit Talpy Den").catch(() => undefined); // (the app goes as its item runs)
+    await ended;
+    assert.equal(running(pid), false, "the app's process is gone");
+    assert.ok(await until(() => e2e!.core.journal.some((l) => /Window #1 left: 0 open/.test(l)), 10000), e2e!.core.journal.join("\n"));
   });
 });

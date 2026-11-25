@@ -61,6 +61,13 @@
   shows every chat again, and the view keeps the filter as it keeps Focus.
   Focus's button is now a target (VS Code's Zen Mode icon), so the two
   don't look alike.
+- **The view's pages can draw VS Code's dialogs, settings page and command
+  menu themselves,** for a window that has none of its own: quick picks,
+  input boxes, message boxes, toasts and progress with VS Code's look, keys
+  and words, a settings page laid out as VS Code's Settings editor, and a
+  command menu that works as VS Code's Command Palette. VS Code's own view
+  and Talpy Chat tabs never draw them: VS Code shows its own, so nothing you
+  see changes.
 
 ### Better
 
