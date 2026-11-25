@@ -9,10 +9,12 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { AppHost } from "../src/app/appHost";
 import { AreaKeeper } from "../src/app/areaState";
+import type { AppTheme } from "../src/app/followTheme";
 import { appActions, runAppCommand } from "../src/app/commands";
 import { SETTINGS } from "../src/app/schema";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
+import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { type AppPageMessage, isAppPageMessage } from "../src/shared/app";
 import { type AreaState, type AreaView, EMPTY_AREA } from "../src/shared/area";
@@ -420,6 +422,37 @@ test("appSettings: to each page as it opens, and to every page after each change
     assert.ok(await until(() => told().at(-1)?.broken === null, 5000), "the file fixed, told");
   } finally {
     dispose();
+  }
+});
+
+// The app's colours (Task 23: followTheme.ts ThemeFollower): the theme they follow goes to each page as it opens, and to
+// every page on each change, so the settings page says which it is
+test("appTheme: to each page as it opens, and to every page on each change", async () => {
+  const shell = new FakeShell();
+  const root = fs.mkdtempSync(path.join(testEnvironment().root, "app-theme-"));
+  const settings = new SettingsFile(path.join(root, "settings.json"), "app", () => undefined);
+  const state = new StateFile(path.join(root, "app-state.json"), () => undefined);
+  const area = new AreaKeeper(state, () => undefined);
+  const changed = new Emitter<AppTheme>();
+  const dark: AppTheme = { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark", file: "/settings.json" };
+  const light: AppTheme = { id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "partner", scheme: "light", partnerOf: "Dark+" };
+  const source = { theme: dark, onDidChange: changed.event };
+  const host = new AppHost(shell, { settings, state, notifications: new FakeNotices(), lock: new FakeLock(), variables: {}, area, theme: source });
+  try {
+    const pageTold = (page: FakePage) => page.posts.flatMap((m) => (m.type === "appTheme" ? [m.theme] : []));
+    shell.open(shell.dashboard);
+    shell.open(shell.chat);
+    assert.deepEqual([pageTold(shell.dashboard), pageTold(shell.chat)], [[dark], [dark]], "each page, as it opens");
+    source.theme = light;
+    changed.fire(light);
+    assert.deepEqual(shell.recorded.posts.flatMap((m) => (m.type === "appTheme" ? [m.theme] : [])), [light], "every page, on a change");
+    host.dispose();
+    changed.fire(dark);
+    assert.equal(shell.recorded.posts.filter((m) => m.type === "appTheme").length, 1, "disposed: no more");
+  } finally {
+    host.dispose();
+    area.dispose();
+    settings.dispose();
   }
 });
 

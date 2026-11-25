@@ -21,6 +21,7 @@ import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
 import { AppTray, menuName, quitApp } from "../src/main/tray";
+import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeTheme, Tray } from "./electron-stub";
 
 const APP = path.join(__dirname, "..", ".."); // (app/out/test: the app's folder)
@@ -472,6 +473,30 @@ test("a coloured chat in the tray menu has its dot icon on KDE, and ● before i
     }
   } finally {
     nativeTheme.shouldUseDarkColors = false;
+  }
+});
+
+// Task 23: the pages take your VS Code theme's colours (setAppTheme), but the tray's icon and its menu's dots sit in the
+// desktop's panel: they stay the desktop's dark or light
+test("the tray's icons follow the desktop's dark or light, not VS Code's theme", () => {
+  nativeTheme.shouldUseDarkColors = true;
+  try {
+    const t = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" } });
+    t.tray.show(view(withStates("waiting"), { needsYou: true, chats: [chat("Fix", "waiting", "red")] }));
+    const icon = () => path.basename(t.icon.image.path);
+    const dot = () => path.basename((t.icon.menu!.items.find((i) => i.label === "Fix — waiting") as { icon: { path: string } }).icon.path);
+    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-dark.png"]);
+    const [images, menus] = [t.icon.images, t.icon.menus];
+    setAppTheme({ id: "Light+", key: "light-plus", kind: "light", name: "Light+" });
+    assert.deepEqual([icon(), dot(), t.icon.images, t.icon.menus], ["waiting-dark.png", "dot-red-dark.png", images, menus], "VS Code's light theme: the desktop's dark");
+    nativeTheme.shouldUseDarkColors = false;
+    nativeTheme.emit("updated");
+    setAppTheme({ id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+" });
+    assert.deepEqual([icon(), dot()], ["waiting-light.png", "dot-red-light.png"], "the desktop's light, whatever VS Code's theme");
+    t.tray.dispose();
+  } finally {
+    nativeTheme.shouldUseDarkColors = false;
+    setAppTheme({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern" });
   }
 });
 

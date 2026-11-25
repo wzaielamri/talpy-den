@@ -24,6 +24,10 @@
 // The pages' commands (their command menu, the dashboard's toolbar and … menu) run through the host's runCommand: each
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
+// The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
+// VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
+// desktopOf); each change re-themes every open window (setAppTheme) and tells the pages (the host's appTheme). The
+// tray's icons stay the desktop's (tray.ts).
 // The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
 // size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
 // dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
@@ -33,10 +37,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { format } from "node:util";
-import { app, Menu, session as sessions, shell } from "electron";
+import { app, Menu, nativeTheme, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
+import { desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
@@ -62,7 +67,7 @@ import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
 import { AppTray, quitApp } from "./tray";
-import { OFFSCREEN, useTheme } from "./windows";
+import { OFFSCREEN, setAppTheme, useTheme } from "./windows";
 
 // ---------------------------------------------------------------- 1. before anything
 
@@ -105,6 +110,17 @@ if (!app.requestSingleInstanceLock()) {
     hardenSession(defaultSession);
     servePages(defaultSession, path.join(__dirname, "ui"), () => picturesDir(env));
     useTheme(path.join(__dirname, "ui", "theme.css")); // (the windows' backgrounds, as their pages have them)
+    // (the app's colours: your VS Code theme, by the desktop's dark or light, before any window; then each change)
+    const themes = new ThemeFollower(env, desktopOf(nativeTheme), say("info"));
+    setAppTheme(themes.theme);
+    const desktopChanged = () => themes.desktopChanged(desktopOf(nativeTheme));
+    nativeTheme.on("updated", desktopChanged);
+    const themeChanged = themes.onDidChange((theme) => setAppTheme(theme));
+    app.once("will-quit", () => {
+      nativeTheme.off("updated", desktopChanged);
+      themeChanged.dispose();
+      themes.dispose();
+    });
     const codeDir = app.isPackaged ? path.join(process.resourcesPath, "core", "code") : path.join(__dirname, "core", "code");
     const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
     const stateFile = new StateFile(statePath(env), say("warn"));
@@ -134,7 +150,7 @@ if (!app.requestSingleInstanceLock()) {
       chats.quitting();
     });
     const shellPort = new ElectronShell(dashboard, chats, log);
-    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env, area });
+    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env, area, theme: themes });
     route = host;
     const settings = settingsOf(host);
     const backend = new Backend(codeDir, () => settings.python(), env);

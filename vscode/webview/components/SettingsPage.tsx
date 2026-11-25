@@ -3,7 +3,8 @@
 // settings the app's host sends (appSettings: each page as it opens, every page after each change). It looks and works
 // as VS Code's Settings editor, in the same theme variables (--vscode-settings-*):
 // - the search box on top ("Search settings"; Escape clears it; "N Settings Found" while it searches), a Back link to
-//   the dashboard beside it (the app's: an editor tab closes instead);
+//   the dashboard beside it (the app's: an editor tab closes instead); under it, in the app, which theme the app's
+//   colours follow (appTheme, Task 23: themeLine);
 // - the sections in the schema's order, each a heading; each row its title with its section in bold ("General: Show
 //   tokens"), its description, its control (a checkbox with the description beside it, a choice, a number field with
 //   its bounds, a text field, a list's text one item a line); the bar at its left while the file sets it; its gear
@@ -21,8 +22,9 @@ import { Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
   brokenText, CLEAR_SEARCH, type Draft, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS, type Problem,
-  problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, TYPED_MS,
+  problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, themeLine, TYPED_MS,
 } from "../util/settingsPage";
+import type { AppTheme } from "../../../core/src/shared/theme";
 import { createStore, useStore } from "../util/store";
 import { pageScrollBy, pageScrollTo } from "../util/pageScroll";
 
@@ -32,6 +34,8 @@ export type ToldSettings = Extract<AppHostMessage, { type: "appSettings" }>;
 // time, so the same query asked again reveals its row again)
 export const settingsTold = createStore<ToldSettings | null>(null);
 export const settingsShown = createStore<{ key?: string; at: number } | null>(null);
+// (the theme the app's colours follow, as the app's host last told it: appTheme)
+export const themeTold = createStore<AppTheme | null>(null);
 
 // (VS Code's codicons: its checkbox's tick, its settings' gear)
 const TICK = CODICONS.check;
@@ -43,6 +47,7 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
 export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => void; onBack: () => void }) {
   const told = useStore(settingsTold);
   const shown = useStore(settingsShown);
+  const theme = useStore(themeTold);
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState<string | null>(null); // (the row the keyboard is in, or a link named)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({}); // (values set here the host hasn't told back yet)
@@ -146,6 +151,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
             </button>
           </div>
         </div>
+        {theme ? <div class="settings-theme">{themeLine(theme)}</div> : null}
       </div>
       {broken !== null ? <div class="msg error settings-broken" role="alert">{brokenText(broken)}</div> : null}
       <div class="settings-list">

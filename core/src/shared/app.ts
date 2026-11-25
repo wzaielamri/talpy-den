@@ -5,6 +5,7 @@
 import type { SettingSpec } from "../app/schema";
 import type { AreaState } from "./area";
 import { type DialogHostMessage, type DialogPageMessage, isDialogPageMessage } from "./dialogs";
+import type { AppTheme } from "./theme";
 
 export type AppShown = "settings" | "commands" | "log";
 
@@ -21,6 +22,9 @@ export type AppHostMessage = DialogHostMessage
   | { type: "appShow"; what: AppShown; key?: string }
   // the app's log, every line it keeps; more: lines that came after those (each new one, once Show Log was asked)
   | { type: "appLog"; lines: string[]; more?: boolean }
+  // the theme the app's colours follow (core/src/app/followTheme.ts: your VS Code theme, or why not): to each page as it
+  // opens and to every page on each change, for the settings page's line (Task 23)
+  | { type: "appTheme"; theme: AppTheme }
   // the chat area as the app keeps it (core/src/app/areaState.ts): to the dashboard's page as it opens, and after the
   // toolbar's Switch Dashboard and Chat Area (Task 19b); a chat window's page never gets it
   | { type: "appArea"; area: AreaState };
