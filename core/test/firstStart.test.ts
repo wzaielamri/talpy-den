@@ -396,6 +396,7 @@ test("start at login writes the autostart entry, and the setting off removes it"
     "Type=Application",
     "Name=Talpy Den",
     "Comment=Start Talpy Den in the tray when you log in",
+    "TryExec=/opt/talpy-den/talpy-den",
     "Exec=/opt/talpy-den/talpy-den --hidden",
     "Icon=talpy-den",
     "Terminal=false",
@@ -404,6 +405,9 @@ test("start at login writes the autostart entry, and the setting off removes it"
   ].join("\n"));
   // (a path a desktop entry must quote: in "…", with \, ", ` and $ escaped, and % doubled)
   assert.match(autostartEntry("/home/me/my apps/50%/talpy-den"), /^Exec="\/home\/me\/my apps\/50%%\/talpy-den" --hidden$/m);
+  // (TryExec, a string value, as it is but for \, doubled: a desktop passes over the entry once the binary is gone)
+  assert.match(autostartEntry("/home/me/my apps/50%/talpy-den"), /^TryExec=\/home\/me\/my apps\/50%\/talpy-den$/m);
+  assert.match(autostartEntry("/x/a\\b/talpy-den"), /^TryExec=\/x\/a\\\\b\/talpy-den$/m);
   // ", $, \ and ` escaped by the quoting rule (\" \$ \\ \`), then each \ doubled by the string's own escapes, read
   // first (the spec: a literal \ in a quoted argument is four), so `"$\`` reads back as typed
   const exec = (p: string) => autostartEntry(p).split("\n").find((l) => l.startsWith("Exec="));

@@ -65,7 +65,7 @@ export interface SetupReport { core: StepResult; statusLine: StepResult; relay: 
 const SET_UP_KEY = "app.setUp";
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
-const EXECUTABLE = "talpy-den"; // (the installed app's binary: /opt/talpy-den/talpy-den)
+export const EXECUTABLE = "talpy-den"; // (the installed app's binary: /opt/talpy-den/talpy-den; app/test/rpm.test.ts checks the rpm's)
 const SET_UP = "Set Up…";
 const NOT_NOW = "Not Now";
 const YES = "Yes";
@@ -116,14 +116,17 @@ function execWord(word: string): string {
   return `"${word.replace(/["`$\\]/g, "\\$&").replace(/\\/g, "\\\\").replace(/%/g, "%%")}"`;
 }
 
-// The autostart entry's text: the app started hidden (in the tray, core/src/app/trayHost.ts startsHidden)
+// The autostart entry's text: the app started hidden (in the tray, core/src/app/trayHost.ts startsHidden). TryExec is
+// its binary, so a desktop passes over the entry quietly once the app is gone (the rpm erased: the entry is in the home)
 export function autostartEntry(execPath: string): string {
+  const exec = `Exec=${execWord(execPath)} --hidden`; // (first: it refuses a control character)
   return [
     "[Desktop Entry]",
     "Type=Application",
     "Name=Talpy Den",
     "Comment=Start Talpy Den in the tray when you log in",
-    `Exec=${execWord(execPath)} --hidden`,
+    `TryExec=${execPath.replace(/\\/g, "\\\\")}`, // (a string value: its one escape here, \\ for \)
+    exec,
     "Icon=talpy-den",
     "Terminal=false",
     "X-GNOME-Autostart-enabled=true",

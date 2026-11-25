@@ -2,8 +2,9 @@
 # release/talpy-den-<version>.x86_64.rpm. It installs:
 # - the app in /opt/talpy-den: Electron as talpy-den, resources/app.asar (dist/ but its core) and resources/core
 #   (dist/core as plain files: the core's service runs it with the app's own Electron as Node, ELECTRON_RUN_AS_NODE,
-#   which reads files, never the asar; Electron's RunAsNode fuse stays on: no electronFuses here); /usr/bin/talpy-den
-#   is a link its after-install script makes, which only an erase removes (rpm.afterRemove);
+#   which reads files, never the asar; so Electron's RunAsNode fuse stays on, electronFuses below); its folders are
+#   the rpm's own, so an erase leaves none; /usr/bin/talpy-den is a link its after-install script makes, which only an
+#   erase removes (rpm.afterRemove);
 # - its desktop file, org.wzaielamri.talpyden.app.desktop (package.json's desktopName, which syncDesktopName takes:
 #   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy) in hicolor as talpy-den.png;
 # - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd).
@@ -23,6 +24,16 @@ files:
 extraResources:
   - from: dist/core
     to: core
+# The packaged Electron's fuses (the tests' npm Electron keeps its own: Playwright needs its inspector). RunAsNode
+# stays on for the core's service. Off: --inspect and NODE_OPTIONS, which would open a debugger's TCP port (no port,
+# the privacy rules say) or change how the core runs; file: URLs' extra privileges (the pages are talpy:'s). The app
+# loads from its app.asar alone. The rest stay as Electron has them. test/rpm.test.ts reads them from the rpm's binary.
+electronFuses:
+  runAsNode: true
+  enableNodeCliInspectArguments: false
+  enableNodeOptionsEnvironmentVariable: false
+  grantFileProtocolExtraPrivileges: false
+  onlyLoadAppFromAsar: true
 # (nothing published, and no update feed in the rpm, which updates through the system: with publish unset,
 # electron-builder writes resources/app-update.yml for a GitHub remote it finds)
 publish: null
@@ -56,5 +67,12 @@ rpm:
     - at-spi2-core
     - libuuid
   fpm:
+    # /opt/talpy-den and every folder below it are the rpm's own, 0755 whatever the build's umask, so an erase removes
+    # them (fpm lists files alone otherwise; not --rpm-auto-add-directories, which would claim systemd's and hicolor's
+    # folders too). Options before the src=dest mappings: fpm may read none after the first.
+    - --directories
+    - /opt/talpy-den
+    - --rpm-defattrdir
+    - "755"
     - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
     - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service

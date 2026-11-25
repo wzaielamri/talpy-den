@@ -6,7 +6,7 @@
 //   systemd-analyze verify on copies of them.
 // - On a built rpm, when TALPY_DEN_RPM names one (`npm run rpm`, then
 //   `TALPY_DEN_RPM=release/talpy-den-<version>.x86_64.rpm npm test`): what it installs (rpm -qlp, and its scripts,
-//   which make /usr/bin/talpy-den), what it needs, and its version.
+//   which make /usr/bin/talpy-den), its Electron's fuses, what it needs, and its version.
 // Each tool runs in an environment of its own, built from nothing: a made-up home and XDG folders, a runtime folder
 // (0700), a session bus that isn't there, no display, and first on PATH stand-ins for claude, systemctl and the
 // container engines. systemd-analyze verify loads the units offline (no user manager, no bus).
@@ -18,7 +18,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import { engineStubs } from "../../core/test/support/engines";
-import { autostartEntry } from "../../core/src/app/firstStart";
+import { autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
@@ -108,6 +108,7 @@ test("the core's service runs the app's Electron as Node on the app's core", () 
   const service = read(path.join(BUILT, SERVICE));
   const prefix = `/opt/${productName}`;
   assert.deepEqual(execStart(service), [`${prefix}/${executableName}`, `${prefix}/resources/core/talpy-den-core.js`]);
+  assert.equal(executableName, EXECUTABLE, "the binary is the one first start takes for the installed app's");
   assert.ok(sections(service).get("Service")?.includes("Environment=ELECTRON_RUN_AS_NODE=1"), "the service runs Electron as Node");
   // resources/core is dist/core, as plain files: extraResources, and left out of the asar
   assert.match(text, /^extraResources:\n {2}- from: dist\/core\n {4}to: core\n/m);
@@ -144,6 +145,15 @@ test("the units are release 2's but for ExecStart's paths and the Environment li
   }
 });
 
+test("the desktop entry's Comment is VS Code's description", () => {
+  // (electron-builder writes linux.description as the Comment: electron-builder.yml can't read vscode/package.json)
+  const { text } = builderConfig();
+  const linux = /^linux:\n((?: {2}.*\n|\n)*)/m.exec(text)?.[1] ?? "";
+  const description = /^ {2}description: (".*")$/m.exec(linux)?.[1];
+  assert.ok(description, "electron-builder.yml has linux.description, in double quotes");
+  assert.equal(JSON.parse(description), JSON.parse(read(path.join(ROOT, "vscode", "package.json"))).description);
+});
+
 const analyze = run("systemd-analyze", ["--version"]);
 test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? false : `systemd-analyze can't run here (${analyze.error?.message ?? analyze.stderr.trim()})` }, () => {
   // copies whose ExecStart names a real file: this Node for the app's Electron, the app's own build of the core
@@ -161,13 +171,31 @@ test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? fal
 
 // ---------------------------------------------------------------- a built rpm
 
-// The rpm's units and desktop files, taken out of its payload (into a folder of the test's: path.join(it, file))
+// The rpm's units, its desktop file and its Electron, taken out of its payload once (into a folder of the test's:
+// path.join(it, file))
+let unpacked: string | undefined;
 function payload(rpm: string): string {
+  if (unpacked) return unpacked;
   const into = path.join(temp, "payload");
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*"', "sh", into, rpm]);
-  return into;
+  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" ./opt/talpy-den/talpy-den',
+    "sh", into, rpm]);
+  return (unpacked = into);
 }
+
+// An Electron binary's fuse wire (@electron/fuses: after its sentinel, the wire's version, 1, its length, then a byte a
+// fuse, "1" on, "0" off, "r" removed), as a string
+const SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
+function fuseWire(binary: string): string {
+  const data = fs.readFileSync(binary);
+  const at = data.indexOf(SENTINEL);
+  assert.ok(at >= 0 && data.indexOf(SENTINEL, at + 1) < 0, `${binary} has one fuse wire`);
+  const wire = at + SENTINEL.length;
+  assert.equal(data[wire], 1, "fuse wire version 1");
+  return data.subarray(wire + 2, wire + 2 + data[wire + 1]).toString("latin1");
+}
+// (@electron/fuses's FuseV1Options: the fuses electron-builder.yml sets)
+const FUSES = { runAsNode: 0, enableNodeOptionsEnvironmentVariable: 2, enableNodeCliInspectArguments: 3, onlyLoadAppFromAsar: 5, grantFileProtocolExtraPrivileges: 7 };
 
 // A desktop entry's [Desktop Entry] keys
 function entry(text: string): Map<string, string> {
@@ -178,8 +206,7 @@ function entry(text: string): Map<string, string> {
 test("the rpm carries the app, the core and its units, and nothing of the widget", { skip: RPM ? false : NO_RPM }, () => {
   const rpm = RPM!;
   const files = ok("rpm", ["-qlp", rpm]).split("\n").filter(Boolean);
-  const unpacked = payload(rpm);
-  const fileOf = (file: string) => read(path.join(unpacked, file));
+  const fileOf = (file: string) => read(path.join(payload(rpm), file));
   const backend = fs.readdirSync(path.join(ROOT, "package", "contents", "code")).filter((f) => f.endsWith(".py"));
   for (const file of [
     "/opt/talpy-den/talpy-den",
@@ -200,8 +227,15 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.equal(fileOf(`/usr/lib/systemd/user/${SOCKET}`), read(path.join(RELEASE_2, SOCKET)));
   for (const file of execStart(fileOf(`/usr/lib/systemd/user/${SERVICE}`))) assert.ok(files.includes(file), `ExecStart's ${file} is in the rpm`);
   // each file readable by every user (the app, its core and its units run as the user), whatever the modes were
-  const modes = ok("rpm", ["-qp", "--queryformat", "[%{FILEMODES:perms} %{FILENAMES}\n]", rpm]).split("\n").filter(Boolean);
-  assert.deepEqual(modes.filter((l) => !/^[-d]r..r..r.. /.test(l)), []);
+  const entries = ok("rpm", ["-qp", "--queryformat", "[%{FILEMODES:perms} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES}\n]", rpm]).split("\n").filter(Boolean);
+  assert.deepEqual(entries.filter((l) => !/^[-d]r..r..r.. root:root /.test(l)), []);
+  // its folders are /opt/talpy-den and every one below it, the rpm's own (0755), so an erase leaves none; and none of
+  // the system's (systemd's, hicolor's, applications)
+  const below = new Set(["/opt/talpy-den"]);
+  for (const f of files.filter((f) => f.startsWith("/opt/talpy-den/"))) for (let d = path.dirname(f); d !== "/opt"; d = path.dirname(d)) below.add(d);
+  const folders = entries.filter((l) => l.startsWith("d"));
+  assert.deepEqual(folders.map((l) => l.slice(l.indexOf(" /") + 1)).sort(), [...below].sort());
+  assert.deepEqual(folders.filter((l) => !l.startsWith("drwxr-xr-x root:root /opt/talpy-den")), []);
   // only the app's own places: nothing under the widget's, GNOME Shell's or a home, and no update feed
   const own = ["/opt/talpy-den/", "/usr/share/applications/", "/usr/share/icons/hicolor/", "/usr/lib/systemd/user/", "/usr/lib/.build-id/"];
   assert.deepEqual(files.filter((f) => !own.some((dir) => f.startsWith(dir) || `${f}/` === dir)), []);
@@ -228,7 +262,22 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.ok(files.some((f) => new RegExp(`^/usr/share/icons/hicolor/[^/]+/apps/${desktop.get("Icon")}\\.(png|svg)$`).test(f)), "its Icon is in hicolor");
   const exec = desktop.get("Exec")?.split(" ")[0] ?? "";
   assert.ok(files.includes(exec), `Exec's ${exec} is in the rpm`);
-  assert.equal(path.basename(exec), "talpy-den", "the binary first start takes for the installed app");
+  assert.equal(path.basename(exec), EXECUTABLE, "the binary first start takes for the installed app's (firstStart.ts)");
+});
+
+test("its Electron's fuses: Node for the core; no inspector, NODE_OPTIONS or file: privileges; the app from its asar alone", { skip: RPM ? false : NO_RPM }, () => {
+  const packaged = fuseWire(path.join(payload(RPM!), "opt", "talpy-den", "talpy-den"));
+  // (the tests' npm Electron keeps its own: Playwright's _electron needs its inspector, smoke.test.ts)
+  const stock = fuseWire(path.join(APP, "node_modules", "electron", "dist", "electron"));
+  assert.equal(stock[FUSES.enableNodeCliInspectArguments], "1", "the npm Electron's inspector fuse is on");
+  const fuse = (wire: string) => Object.fromEntries(Object.entries(FUSES).map(([name, i]) => [name, wire[i]]));
+  assert.deepEqual(fuse(packaged), {
+    runAsNode: "1", enableNodeOptionsEnvironmentVariable: "0", enableNodeCliInspectArguments: "0", onlyLoadAppFromAsar: "1", grantFileProtocolExtraPrivileges: "0",
+  });
+  // every other fuse as Electron has it
+  const others = (wire: string) => [...wire].filter((_, i) => !Object.values(FUSES).includes(i)).join("");
+  assert.equal(packaged.length, stock.length);
+  assert.equal(others(packaged), others(stock));
 });
 
 test("it needs python3, glib2 and systemd", { skip: RPM ? false : NO_RPM }, () => {
