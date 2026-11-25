@@ -1,9 +1,10 @@
 // The app's colours follow your VS Code theme (core/src/app/followTheme.ts): the theme chosen from VS Code's settings
 // and the desktop's dark, light or high contrast, as VS Code's theme service chooses it, with the owner's rule on top
 // (with Auto Detect Color Scheme off, the app still follows the desktop's dark or light: a theme of the other type
-// gives its partner, a theme of an extension the preferred theme of the desktop's type), and ThemeFollower, which
-// reads VS Code's settings.json (read only) and follows it and the desktop. Every test runs in a temp home with its
-// own XDG folders: nothing here reads or writes the owner's VS Code settings.
+// gives its partner, a theme of an extension the preferred theme of the desktop's type), and VS Code's defaults where
+// its settings give none, as a fresh VS Code has them; and ThemeFollower, which reads VS Code's settings.json (read only)
+// and follows it, the desktop, and a VS Code installed meanwhile. Every test runs in a temp home with its own XDG
+// folders: nothing here reads or writes the owner's VS Code settings.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -22,6 +23,7 @@ const HC: Desktop = { dark: true, highContrast: true };
 function world() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-theme-"));
   const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+  fs.mkdirSync(env.XDG_CONFIG_HOME); // (a desktop's home has one)
   const lines: string[] = [];
   const log = (m: string) => void lines.push(m);
   const file = (edition = "Code") => path.join(env.XDG_CONFIG_HOME, edition, "User", "settings.json");
@@ -44,17 +46,17 @@ function world() {
   };
 }
 
-// (what a theme is, without why it was chosen)
-const picked = (t: AppTheme) => ({ id: t.id, key: t.key, kind: t.kind, name: t.name, follows: t.follows });
+// (which theme, and how it was chosen, without why)
+const picked = (t: AppTheme) => ({ id: t.id, key: t.key, how: t.how, scheme: t.scheme });
 
 test('workbench.colorTheme "Dark+": Dark+\'s palette, following VS Code', () => {
   const t = chooseTheme({ "workbench.colorTheme": "Dark+" }, DARK);
-  assert.deepEqual(t, { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", follows: "vscode" });
+  assert.deepEqual(t, { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark" });
   // each of VS Code's own ten, on a desktop of its own type
   for (const [id, key] of Object.entries(BUILT_IN_THEMES)) {
     const kind = themeKind(id);
     const desktop = kind === "light" || kind === "hc-light" ? LIGHT : DARK;
-    assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": id }, desktop)).key, key, id);
+    assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": id }, desktop)), { id, key, how: "yours", scheme: desktop.dark ? "dark" : "light" }, id);
   }
   assert.equal(chooseTheme({ "workbench.colorTheme": "Visual Studio Dark" }, DARK).name, "Dark (Visual Studio)", "VS Code's label");
   assert.equal(chooseTheme({ "workbench.colorTheme": "Default High Contrast" }, DARK).name, "Dark High Contrast");
@@ -63,13 +65,13 @@ test('workbench.colorTheme "Dark+": Dark+\'s palette, following VS Code', () => 
 // The owner's rule (2026-11-25): the app follows the desktop's dark or light, also with Auto Detect Color Scheme off
 test('"Dark+" on a light desktop gives Light+; on a dark desktop, Dark+', () => {
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Dark+" }, LIGHT),
-    { id: "Light+", key: "light-plus", kind: "light", name: "Light+", follows: "vscode", why: "Dark+ is a dark theme" });
+    { id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "partner", scheme: "light", partnerOf: "Dark+" });
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Dark+" }, DARK),
-    { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", follows: "vscode" });
+    { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark" });
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Light Modern" }, DARK),
-    { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", follows: "vscode", why: "Light Modern is a light theme" });
+    { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", how: "partner", scheme: "dark", partnerOf: "Light Modern" });
   assert.equal(chooseTheme({ "workbench.colorTheme": "Default High Contrast" }, LIGHT).id, "Default High Contrast Light");
-  assert.equal(chooseTheme({ "workbench.colorTheme": "Visual Studio Light" }, DARK).id, "Visual Studio Dark");
+  assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": "Visual Studio Light" }, DARK)), { id: "Visual Studio Dark", key: "dark-vs", how: "partner", scheme: "dark" });
 });
 
 // The five pairs VS Code 1.147 ships (extensions/theme-defaults: each label's Dark and Light swapped, of the other type)
@@ -99,7 +101,7 @@ test("an old id is renamed as VS Code renames it", () => {
   assert.equal(migrateThemeId("Experimental Light"), "Light 2026");
   assert.equal(migrateThemeId("VS Code Light"), "Light 2026");
   assert.equal(migrateThemeId("Monokai"), "Monokai");
-  assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Default Dark+" }, DARK), { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", follows: "vscode" });
+  assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Default Dark+" }, DARK), { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark" });
   // the preferred ones too
   assert.equal(chooseTheme({ "window.autoDetectColorScheme": true, "workbench.preferredLightColorTheme": "Default Light Modern" }, LIGHT).id, "Light Modern");
 });
@@ -110,20 +112,22 @@ test("autoDetectColorScheme on: the preferred dark theme on a dark desktop, the 
     "window.autoDetectColorScheme": true, "workbench.colorTheme": "Dark+",
     "workbench.preferredDarkColorTheme": "Visual Studio Dark", "workbench.preferredLightColorTheme": "Light+",
   };
-  assert.deepEqual(chooseTheme(settings, DARK), { id: "Visual Studio Dark", key: "dark-vs", kind: "dark", name: "Dark (Visual Studio)", follows: "vscode" });
-  assert.deepEqual(chooseTheme(settings, LIGHT), { id: "Light+", key: "light-plus", kind: "light", name: "Light+", follows: "vscode" });
+  assert.deepEqual(chooseTheme(settings, DARK), { id: "Visual Studio Dark", key: "dark-vs", kind: "dark", name: "Dark (Visual Studio)", how: "preferred", scheme: "dark" });
+  assert.deepEqual(chooseTheme(settings, LIGHT), { id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "preferred", scheme: "light" });
   // the preferred ones left out: VS Code's registered defaults
-  assert.equal(chooseTheme({ "window.autoDetectColorScheme": true }, DARK).id, "Dark 2026");
-  assert.equal(chooseTheme({ "window.autoDetectColorScheme": true }, LIGHT).id, "Light 2026");
+  assert.deepEqual(picked(chooseTheme({ "window.autoDetectColorScheme": true }, DARK)), { id: "Dark 2026", key: "dark-2026", how: "default", scheme: "dark" });
+  assert.deepEqual(picked(chooseTheme({ "window.autoDetectColorScheme": true }, LIGHT)), { id: "Light 2026", key: "light-2026", how: "default", scheme: "light" });
   // a preferred theme of the other type is taken as it is, as VS Code takes it
   assert.equal(chooseTheme({ "window.autoDetectColorScheme": true, "workbench.preferredLightColorTheme": "Dark+" }, LIGHT).id, "Dark+");
 });
 
 test("autoDetectHighContrast with a desktop asking for high contrast: the preferred high-contrast theme", () => {
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Dark+" }, HC),
-    { id: "Default High Contrast", key: "hc-black", kind: "hc-dark", name: "Dark High Contrast", follows: "vscode" }, "on by default");
-  assert.equal(chooseTheme({ "workbench.preferredHighContrastColorTheme": "Default High Contrast Light" }, HC).id, "Default High Contrast Light");
-  assert.equal(chooseTheme({}, { dark: false, highContrast: true }).id, "Default High Contrast Light", "a light one: the preferred light high-contrast theme");
+    { id: "Default High Contrast", key: "hc-black", kind: "hc-dark", name: "Dark High Contrast", how: "default", scheme: "hc-dark" }, "on by default");
+  assert.deepEqual(picked(chooseTheme({ "workbench.preferredHighContrastColorTheme": "Default High Contrast Light" }, HC)),
+    { id: "Default High Contrast Light", key: "hc-light", how: "preferred", scheme: "hc-dark" });
+  assert.deepEqual(picked(chooseTheme({}, { dark: false, highContrast: true })), { id: "Default High Contrast Light", key: "hc-light", how: "default", scheme: "hc-light" },
+    "a light one: the preferred light high-contrast theme");
   // off: the desktop's high contrast is only its dark or light
   assert.equal(chooseTheme({ "window.autoDetectHighContrast": false, "workbench.colorTheme": "Dark+" }, HC).id, "Dark+");
   // before auto detect
@@ -137,53 +141,59 @@ test("the desktop as VS Code reads it on Linux: high contrast is dark", () => {
   assert.deepEqual(desktopOf({ shouldUseDarkColors: false, shouldUseHighContrastColors: true }), HC);
 });
 
-test("no colorTheme in the file: VS Code's own default theme", () => {
-  assert.deepEqual(chooseTheme({}, DARK), { id: "Dark 2026", key: "dark-2026", kind: "dark", name: "Dark 2026", follows: "vscode" });
-  assert.deepEqual(chooseTheme({ "editor.fontSize": 14 }, LIGHT),
-    { id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", follows: "vscode", why: "Dark 2026 is a dark theme" });
+// As a fresh VS Code: workbench.colorTheme's registered default (Dark 2026), and by the owner's rule its partner, Light
+// 2026, on a light desktop: VS Code's default theme of the desktop's type
+test("no colorTheme in the file: VS Code's own default theme, for the desktop's type", () => {
+  assert.deepEqual(chooseTheme({}, DARK), { id: "Dark 2026", key: "dark-2026", kind: "dark", name: "Dark 2026", how: "default", scheme: "dark" });
+  assert.deepEqual(chooseTheme({ "editor.fontSize": 14 }, LIGHT), { id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", how: "default", scheme: "light" });
   assert.equal(chooseTheme({ "workbench.colorTheme": 7 }, DARK).id, "Dark 2026", "not a theme's id: as left out");
 });
 
 test("an extension's theme: the preferred theme of the desktop's type, and why", () => {
-  // an extension's dark theme on a light desktop gives the preferred light theme
+  // an extension's dark theme on a light desktop gives the preferred light theme (none set: VS Code's default)
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Monokai" }, LIGHT),
-    { id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", follows: "vscode", why: "Monokai isn't one of VS Code's own themes" });
+    { id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", how: "default", scheme: "light", why: "Monokai isn't one of VS Code's own themes" });
+  assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Monokai", "workbench.preferredLightColorTheme": "Light+" }, LIGHT),
+    { id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "preferred", scheme: "light", why: "Monokai isn't one of VS Code's own themes" });
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Monokai", "workbench.preferredDarkColorTheme": "Dark+" }, DARK),
-    { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", follows: "vscode", why: "Monokai isn't one of VS Code's own themes" });
+    { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "preferred", scheme: "dark", why: "Monokai isn't one of VS Code's own themes" });
 });
 
-test("a preferred theme from an extension: Dark Modern or Light Modern by the desktop, and why", () => {
+// As VS Code, which falls back to its default theme of the type when it can't find the one set
+test("a preferred theme from an extension: VS Code's default theme for the desktop's type, and why", () => {
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Monokai", "workbench.preferredLightColorTheme": "Solarized Light" }, LIGHT),
-    { id: "Light Modern", key: "light", kind: "light", name: "Light Modern", follows: "fallback", why: "Solarized Light isn't one of VS Code's own themes" });
+    { id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", how: "default", scheme: "light", why: "Solarized Light isn't one of VS Code's own themes" });
   assert.deepEqual(chooseTheme({ "window.autoDetectColorScheme": true, "workbench.preferredDarkColorTheme": "One Dark Pro" }, DARK),
-    { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", follows: "fallback", why: "One Dark Pro isn't one of VS Code's own themes" });
-  // a high-contrast one: Dark Modern or Light Modern too (the app has no other high-contrast palette)
-  assert.equal(chooseTheme({ "workbench.preferredHighContrastColorTheme": "Some HC" }, HC).key, "dark");
+    { id: "Dark 2026", key: "dark-2026", kind: "dark", name: "Dark 2026", how: "default", scheme: "dark", why: "One Dark Pro isn't one of VS Code's own themes" });
+  // a high-contrast one: VS Code's default high-contrast theme
+  assert.deepEqual(picked(chooseTheme({ "workbench.preferredHighContrastColorTheme": "Some HC" }, HC)), { id: "Default High Contrast", key: "hc-black", how: "default", scheme: "hc-dark" });
 });
 
-test("no VS Code settings file: Dark Modern or Light Modern, and why", () => {
+test("no VS Code settings file: VS Code's default theme for the desktop's type, and why", () => {
   const w = world();
   try {
-    assert.deepEqual(chooseTheme(null, DARK), { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", follows: "fallback", why: "no VS Code settings found" });
-    assert.deepEqual(chooseTheme(null, LIGHT), { id: "Light Modern", key: "light", kind: "light", name: "Light Modern", follows: "fallback", why: "no VS Code settings found" });
+    assert.deepEqual(chooseTheme(null, DARK), { id: "Dark 2026", key: "dark-2026", kind: "dark", name: "Dark 2026", how: "default", scheme: "dark", why: "no VS Code settings found" });
+    assert.deepEqual(chooseTheme(null, LIGHT), { id: "Light 2026", key: "light-2026", kind: "light", name: "Light 2026", how: "default", scheme: "light", why: "no VS Code settings found" });
+    assert.equal(chooseTheme(null, HC).id, "Default High Contrast", "Auto Detect High Contrast's default: on");
     const f = w.follow(LIGHT);
     assert.deepEqual(f.theme, chooseTheme(null, LIGHT));
     let told = 0;
     f.onDidChange(() => void told++);
     f.desktopChanged(DARK);
-    assert.deepEqual([f.theme.key, told], ["dark", 1], "the desktop's dark or light, followed");
+    assert.deepEqual([f.theme.key, told], ["dark-2026", 1], "the desktop's dark or light, followed");
   } finally {
     w.done();
   }
 });
 
-test("a broken file: the last theme read stays, else the fallback; one log line", async () => {
+test("a broken file: the last theme read stays, else VS Code's default; one log line", async () => {
   const w = world();
   try {
     w.vscode("{ broken");
     const f = w.follow(DARK);
-    assert.deepEqual(picked(f.theme), { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", follows: "fallback" });
+    assert.deepEqual(picked(f.theme), { id: "Dark 2026", key: "dark-2026", how: "default", scheme: "dark" });
     assert.match(f.theme.why ?? "", /can't be read/);
+    assert.equal(f.theme.file, w.file());
     assert.equal(w.lines.filter((l) => /can't be read/.test(l)).length, 1);
     // fixed: followed
     w.vscode('{ "workbench.colorTheme": "Dark+", }');
@@ -248,6 +258,33 @@ test("ThemeFollower: a change of the file reaches onDidChange once, and only whe
     w.vscode('{ "workbench.colorTheme": "Light+" }');
     await new Promise((done) => setTimeout(done, 300));
     assert.equal(told.length, 3, "disposed: no more");
+  } finally {
+    w.done();
+  }
+});
+
+// VS Code installed, or started for the first time, while the app runs: its folder (Code, then Code/User) comes in the
+// config folder, then its settings.json: followed, with no polling (the folders watched as they come)
+test("ThemeFollower: a VS Code installed while the app runs is followed", async () => {
+  const w = world();
+  try {
+    const f = w.follow(DARK);
+    assert.deepEqual(picked(f.theme), { id: "Dark 2026", key: "dark-2026", how: "default", scheme: "dark" });
+    // its first start: Code, then Code/User a moment later, then (once a setting is changed) its settings.json
+    fs.mkdirSync(path.join(w.env.XDG_CONFIG_HOME, "Code"));
+    await new Promise((done) => setTimeout(done, 300));
+    fs.mkdirSync(path.join(w.env.XDG_CONFIG_HOME, "Code", "User"));
+    await new Promise((done) => setTimeout(done, 300));
+    fs.writeFileSync(w.file(), '{ "workbench.colorTheme": "Dark+" }');
+    assert.ok(await until(() => f.theme.key === "dark-plus", 5000), `Dark+ once its settings are written: ${f.theme.key}`);
+    assert.equal(f.theme.file, w.file());
+    fs.writeFileSync(w.file(), '{ "workbench.colorTheme": "Visual Studio Dark" }');
+    assert.ok(await until(() => f.theme.key === "dark-vs", 5000), "and its changes after");
+    // all at once (mkdir -p and the file): VSCodium, read only while Code's is gone
+    fs.rmSync(path.join(w.env.XDG_CONFIG_HOME, "Code"), { recursive: true });
+    assert.ok(await until(() => f.theme.key === "dark-2026", 5000), "Code removed: VS Code's default again");
+    w.vscode('{ "workbench.colorTheme": "Dark Modern" }', "VSCodium");
+    assert.ok(await until(() => f.theme.key === "dark", 5000), `VSCodium's: ${f.theme.key}`);
   } finally {
     w.done();
   }

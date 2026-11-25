@@ -17,7 +17,7 @@ import { colorVar } from "../../core/src/shared/model";
 import { type ThemeKey, themeClasses } from "../../core/src/shared/theme";
 import { CHAT_COLORS } from "../../core/src/shared/types";
 import { paletteIds, PALETTE_KEYS, writePalettes } from "../build/themes";
-import { THEME_FILES, VSCODE_APP, vscodeColor, vscodeMissing, vscodeThemes, vscodeVersion } from "../build/vscodeTheme";
+import { THEME_FILES, VSCODE_APP, vscodeColor, vscodeMissing, vscodeSize, vscodeSizeIds, vscodeThemes, vscodeVersion } from "../build/vscodeTheme";
 
 const THEME_CSS = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 const missing = vscodeMissing();
@@ -84,6 +84,114 @@ test("each palette has the generator's ids, but those VS Code leaves unset in th
     if (!lacking.length) assert.deepEqual(has, wanted, `${key}: in the generator's order`);
   }
   assert.deepEqual(lacking, [], "run node esbuild.mjs --themes in app/");
+});
+
+// What the pages use of VS Code's variables (var(--vscode-*), and the one getPropertyValue reads): every page file's,
+// styles.css and the components (vscode/webview, theme.css aside), core's shared words (a chat's colour: colorVar) and
+// the app's pages' HTML
+function usedVariables(): Map<string, string> {
+  const repo = path.join(THEME_CSS, "..", "..", "..");
+  const files: string[] = [];
+  const walk = (dir: string, ext: RegExp, deep: boolean) => {
+    for (const name of fs.readdirSync(path.join(repo, dir))) {
+      const rel = path.join(dir, name);
+      if (fs.statSync(path.join(repo, rel)).isDirectory()) {
+        if (deep) walk(rel, ext, deep);
+      } else if (ext.test(name) && rel !== path.join("vscode", "webview", "theme.css")) files.push(rel);
+    }
+  };
+  walk(path.join("vscode", "webview"), /\.(css|tsx?)$/, true);
+  walk(path.join("core", "src", "shared"), /\.ts$/, false);
+  walk(path.join("app", "pages"), /\.html$/, false);
+  const used = new Map<string, string>();
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(repo, file), "utf8");
+    for (const m of text.matchAll(/var\(--vscode-([A-Za-z0-9-]+)|getPropertyValue\("--vscode-([A-Za-z0-9-]+)"\)/g)) {
+      const name = m[1] ?? m[2];
+      if (!used.has(name)) used.set(name, file);
+    }
+  }
+  for (const color of CHAT_COLORS) used.set(/^var\(--vscode-([\w-]+)\)$/.exec(colorVar(color))![1], "core/src/shared/model.ts colorVar");
+  return used;
+}
+
+// The block of VS Code's sizes the generator writes (every theme's), as variable -> its line's value and note
+function sizeBlock(): Map<string, { value: string; note: string }> {
+  const css = fs.readFileSync(THEME_CSS, "utf8");
+  const body = /\/\* \(VS Code's sizes, which its webviews get in every theme[^\n]*\nhtml \{([^}]*)\}/.exec(css)?.[1];
+  assert.ok(body, "no block of VS Code's sizes in theme.css");
+  return new Map([...body.matchAll(/^\s*(--vscode-[\w-]+):\s*([^;]+);\s*(?:\/\* (.*?) \*\/)?$/gm)].map((m) => [m[1], { value: m[2], note: m[3] ?? "" }]));
+}
+
+// Every variable of VS Code's the pages use is in theme.css wherever VS Code gives it a value in that theme: a colour in
+// each palette (theme.css's ids are the generator's: one added to a palette is written in all ten), a size in the
+// sizes' block, a font in the fonts' (html, before the palettes); a variable VS Code gives no webview fails, so a colour
+// can't go missing again
+test("every var(--vscode-*) the pages use is in theme.css, wherever VS Code gives it a value", { skip: missing ?? false }, () => {
+  const used = usedVariables();
+  assert.ok(used.size > 100, `${used.size} variables`);
+  const css = fs.readFileSync(THEME_CSS, "utf8");
+  const fonts = /^html \{([^}]*)\}/m.exec(css)![1];
+  const sized = new Map(vscodeSizeIds().map((id) => [id.replace(/\./g, "-"), id]));
+  const block = sizeBlock();
+  const lacking: string[] = [];
+  for (const [name, file] of used) {
+    if (new RegExp(`^\\s*--vscode-${name}:`, "m").test(fonts)) continue;
+    const size = sized.get(name);
+    if (size) {
+      if (!block.has(`--vscode-${name}`) && !KEYS.every((key) => palette(key).some((c) => c.variable === `--vscode-${name}`))) lacking.push(`${name} (${file}): a size of VS Code's`);
+      continue;
+    }
+    const id = name.replace("-", ".");
+    let colours: (string | undefined)[];
+    try {
+      colours = KEYS.map((key) => vscodeColor(key, id)?.css);
+    } catch {
+      lacking.push(`${name} (${file}): no colour, size or font VS Code gives its webviews`);
+      continue;
+    }
+    KEYS.forEach((key, i) => {
+      const shown = palette(key).find((c) => c.variable === `--vscode-${name}`);
+      if (colours[i] && !shown) lacking.push(`${key}: no ${id} (${file})`);
+      if (!colours[i] && shown) lacking.push(`${key}: ${id}, which VS Code leaves unset there`);
+    });
+  }
+  assert.deepEqual(lacking, [], "add each to one palette and run node esbuild.mjs --themes in app/");
+});
+
+// A registered default can name a Color constant of VS Code's code (diffEditor.insertedLineBackground's and
+// removedLineBackground's: X=new Color(new RGBA(155,185,85,.2))): it reads as that colour, and its note says it
+test("a default that names a Color constant reads as that colour: VS Code's diff editor's line backgrounds", { skip: missing ?? false }, () => {
+  const js = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.js"), "utf8");
+  const escape = (t: string) => t.replace(/[$.]/g, "\\$&");
+  for (const [id, rgba] of [["diffEditor.insertedLineBackground", [155, 185, 85, 0.2]], ["diffEditor.removedLineBackground", [255, 0, 0, 0.2]]] as const) {
+    const named = new RegExp(`[\\w$]+=[\\w$]+\\("${escape(id)}",\\{dark:([\\w$]+),light:\\1,hcDark:null,hcLight:null\\}`).exec(js);
+    assert.ok(named, `${id}: its default names one constant for dark and light`);
+    assert.match(js, new RegExp(`(?<![\\w$.])${escape(named[1])}=new [\\w$]+\\(new [\\w$]+\\(${rgba.slice(0, 3).join(",")},${String(rgba[3]).replace(/^0/, "")}\\)\\)`));
+    const css = `rgba(${rgba.join(", ")})`;
+    for (const key of ["dark", "light", "dark-plus", "light-2026"] as const) assert.deepEqual(vscodeColor(key, id), { css, from: `registry: ${css}` }, `${key} ${id}`);
+    assert.equal(vscodeColor("hc-black", id), undefined, "null in high contrast: unset");
+  }
+});
+
+// VS Code's sizes (webviews get them all: getSizes(), each "--vscode-" + its id with its dots dashes), as the size
+// registry resolves them (su(8,"px"): 8px; a reference: the size it names), in one block for every theme; the context
+// menu's rounding (styles.css: cornerRadius-large, -medium) among them
+test("theme.css has VS Code's sizes, as its webviews get them", { skip: missing ?? false }, () => {
+  const block = sizeBlock();
+  const ids = vscodeSizeIds();
+  assert.ok(ids.length >= 40, `${ids.length} sizes`);
+  for (const id of ids) {
+    const each = KEYS.map((key) => vscodeSize(key, id));
+    assert.ok(each.every((v) => v?.css === each[0]?.css), `${id}: the same in every theme (else in each palette)`);
+    assert.deepEqual(block.get(`--vscode-${id.replace(/\./g, "-")}`), each[0] && { value: each[0].css, note: each[0].from }, id);
+  }
+  assert.deepEqual(block.get("--vscode-cornerRadius-large"), { value: "8px", note: "registry: 8px" });
+  assert.deepEqual(block.get("--vscode-cornerRadius-medium"), { value: "6px", note: "registry: 6px" });
+  assert.deepEqual(block.get("--vscode-panels-cornerRadius"), { value: "8px", note: "registry: cornerRadius.large" }, "a reference");
+  assert.equal(block.size, ids.length, "nothing else");
+  const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
+  assert.match(styles, /border-radius: var\(--vscode-cornerRadius-large, 6px\)/, "the context menu's");
 });
 
 test("the palettes are as the generator writes them", { skip: missing ?? false }, () => {

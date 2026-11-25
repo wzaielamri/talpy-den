@@ -37,6 +37,7 @@ import { Markdown } from "../util/markdown";
 import { ribbonCss } from "../util/ribbons";
 import { shell } from "../util/shell";
 import { FieldHold } from "../util/unseen";
+import { useLightTheme } from "../util/lightTheme";
 import { words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
 import { DARK, LIGHT, runs as ansiRuns } from "../../vendor/ansi.mjs";
@@ -655,7 +656,7 @@ function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>
 // What a command you ran printed (pane.py commands.py), under it as Claude's terminal shows it:
 // ⎿ and its output in the code font, with its colours (ansi.mjs: Plasma's CommandOutput.qml the same)
 function CommandOutput({ of, output, error, more }: { of: string; output: string; error: boolean; more?: ComponentChildren }) {
-  const light = document.body.classList.contains("vscode-light") || document.body.classList.contains("vscode-high-contrast-light");
+  const light = useLightTheme(); // (followed: output on screen takes the other palette as the theme changes, Task 23)
   const parts = useMemo(() => ansiRuns(output, light ? LIGHT : DARK), [output, light]);
   return (
     <div data-of={of} class={`pane-command-out${error ? " bad" : ""}`}>

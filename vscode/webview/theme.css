@@ -10,9 +10,11 @@
      (extensions/theme-defaults/themes/<its file>) where its line says nothing; else what its note says: the theme file
      it includes that sets it, or "registry:" the default VS Code registers for it (colorRegistry.ts registerColor, as
      its workbench code has it; another colour's id there is that colour, in the same theme). An id VS Code leaves unset
-     in a theme isn't in its palette. app/test/theme.test.ts checks every one against an installed VS Code; when VS
-     Code's version changes, or a colour's id is added to a palette, the generator is run again, and writes it in all
-     ten (docs/development.md);
+     in a theme isn't in its palette. After the palettes, VS Code's sizes (--vscode-cornerRadius-large and the rest: its
+     size registry's, every one, as its webviews get them; the same in every theme), written by the generator too.
+     app/test/theme.test.ts checks every one against an installed VS Code, and that every --vscode-* a page uses is
+     here wherever VS Code gives it a value; when VS Code's version changes, or a colour's id is added to a palette, the
+     generator is run again, and writes it in all ten (docs/development.md);
    - VS Code's default webview stylesheet, word for word as VS Code 1.147.0 (the one the comparison is made with)
      puts it in every webview, in the same layer: src/vs/workbench/contrib/webview/browser/pre/index.html,
      defaultStyles (its scrollbars, links, code, kbd and quotes, and the body's font; the pages' own styles come after
@@ -41,11 +43,19 @@ html[data-theme="dark"] {
   --vscode-errorForeground: #f85149;
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-charts-red: #f14c4c; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #cca700; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-badge-background: #616161;
   --vscode-badge-foreground: #f8f8f8;
   --vscode-widget-border: #313131;
+  --vscode-panel-border: #2b2b2b;
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
+  --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
+  --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-dropBackground: #383b3d; /* dark_vs.json */
   --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-toolbar-activeBackground: rgba(99, 102, 103, 0.31); /* registry: lighten(toolbar.hoverBackground, 0.1) */
   --vscode-textLink-foreground: #4daafc;
   --vscode-textCodeBlock-background: #2b2b2b;
   --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
@@ -74,6 +84,9 @@ html[data-theme="dark"] {
   --vscode-checkbox-background: #313131;
   --vscode-checkbox-border: #3c3c3c;
   --vscode-checkbox-foreground: #cccccc; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #313131;
+  --vscode-dropdown-foreground: #cccccc;
+  --vscode-dropdown-border: #3c3c3c;
   --vscode-progressBar-background: #0078d4;
   --vscode-editorWidget-background: #202020;
   --vscode-editorWidget-foreground: #cccccc; /* registry: foreground */
@@ -83,6 +96,7 @@ html[data-theme="dark"] {
   --vscode-notifications-background: #1f1f1f;
   --vscode-notifications-foreground: #cccccc;
   --vscode-notifications-border: #2b2b2b;
+  --vscode-notificationToast-border: #313131; /* registry: widget.border */
   --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
@@ -144,6 +158,17 @@ html[data-theme="dark"] {
      under each tile's frame) */
   --vscode-editorGroup-border: rgba(255, 255, 255, 0.09);
   --vscode-editorGroupHeader-tabsBackground: #181818;
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(156, 204, 44, 0.2); /* registry: "#9ccc2c33" */
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(255, 0, 0, 0.2); /* registry: "#ff000033" */
+  --vscode-editorLineNumber-foreground: #6e7681;
+  --vscode-editorSuggestWidget-background: #202020; /* registry: editorWidget.background */
+  --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -166,11 +191,19 @@ html[data-theme="light"] {
   --vscode-errorForeground: #f85149;
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #388a34; /* registry: "#388A34" */
+  --vscode-charts-red: #e51400; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #0063d3; /* registry: editorInfo.foreground */
   --vscode-badge-background: #cccccc;
   --vscode-badge-foreground: #3b3b3b;
   --vscode-widget-border: #e5e5e5;
+  --vscode-panel-border: #e5e5e5;
   --vscode-list-hoverBackground: #f2f2f2;
+  --vscode-list-activeSelectionBackground: #e8e8e8;
+  --vscode-list-activeSelectionForeground: #000000;
+  --vscode-list-dropBackground: #d6ebff; /* registry: "#D6EBFF" */
   --vscode-toolbar-hoverBackground: rgba(184, 184, 184, 0.31); /* registry: "#b8b8b850" */
+  --vscode-toolbar-activeBackground: rgba(166, 166, 166, 0.31); /* registry: darken(toolbar.hoverBackground, 0.1) */
   --vscode-textLink-foreground: #005fb8;
   --vscode-textCodeBlock-background: #f8f8f8;
   --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
@@ -200,6 +233,9 @@ html[data-theme="light"] {
   --vscode-checkbox-background: #f8f8f8;
   --vscode-checkbox-border: #cecece;
   --vscode-checkbox-foreground: #3b3b3b; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #ffffff;
+  --vscode-dropdown-foreground: #3b3b3b;
+  --vscode-dropdown-border: #cecece;
   --vscode-progressBar-background: #005fb8;
   --vscode-editorWidget-background: #f8f8f8;
   --vscode-editorWidget-foreground: #3b3b3b; /* registry: foreground */
@@ -209,6 +245,7 @@ html[data-theme="light"] {
   --vscode-notifications-background: #ffffff;
   --vscode-notifications-foreground: #3b3b3b;
   --vscode-notifications-border: #e5e5e5;
+  --vscode-notificationToast-border: #e5e5e5; /* registry: widget.border */
   --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
@@ -271,6 +308,17 @@ html[data-theme="light"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #e5e5e5;
   --vscode-editorGroupHeader-tabsBackground: #f8f8f8;
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(156, 204, 44, 0.25); /* registry: "#9ccc2c40" */
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(255, 0, 0, 0.2); /* registry: "#ff000033" */
+  --vscode-editorLineNumber-foreground: #6e7681;
+  --vscode-editorSuggestWidget-background: #f8f8f8;
+  --vscode-editorSuggestWidget-selectedBackground: #e8e8e8; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #000000; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -293,11 +341,19 @@ html[data-theme="dark-2026"] {
   --vscode-errorForeground: #f48771;
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #86cf86;
+  --vscode-charts-red: #ef8773;
+  --vscode-charts-yellow: #e0b97f;
+  --vscode-charts-blue: #57a3f8;
   --vscode-badge-background: #307e9f;
   --vscode-badge-foreground: #ffffff;
   --vscode-widget-border: #2a2b2c;
+  --vscode-panel-border: #2a2b2c;
   --vscode-list-hoverBackground: rgba(255, 255, 255, 0.08);
+  --vscode-list-activeSelectionBackground: rgba(255, 255, 255, 0.13);
+  --vscode-list-activeSelectionForeground: #ededed;
+  --vscode-list-dropBackground: rgba(57, 148, 188, 0.1);
   --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-toolbar-activeBackground: rgba(255, 255, 255, 0.2);
   --vscode-textLink-foreground: #48a0c7;
   --vscode-textCodeBlock-background: #242526;
   --vscode-scrollbar-shadow: rgba(25, 27, 29, 0.3);
@@ -322,9 +378,13 @@ html[data-theme="dark-2026"] {
   --vscode-input-placeholderForeground: #555555;
   --vscode-inputValidation-errorBackground: #3a1d1d;
   --vscode-inputValidation-errorBorder: #be1100;
+  --vscode-inputValidation-errorForeground: #bfbfbf;
   --vscode-checkbox-background: #242526;
   --vscode-checkbox-border: #707070;
   --vscode-checkbox-foreground: #8c8c8c;
+  --vscode-dropdown-background: #191a1b;
+  --vscode-dropdown-foreground: #bfbfbf;
+  --vscode-dropdown-border: #333536;
   --vscode-progressBar-background: #878889;
   --vscode-editorWidget-background: #202122;
   --vscode-editorWidget-foreground: #bfbfbf;
@@ -334,6 +394,7 @@ html[data-theme="dark-2026"] {
   --vscode-notifications-background: #202122;
   --vscode-notifications-foreground: #bfbfbf;
   --vscode-notifications-border: #2a2b2c;
+  --vscode-notificationToast-border: #2a2b2c;
   --vscode-notificationsInfoIcon-foreground: #3a94bc;
   --vscode-notificationsWarningIcon-foreground: #cca700;
   --vscode-notificationsErrorIcon-foreground: #f48771;
@@ -397,6 +458,17 @@ html[data-theme="dark-2026"] {
      under each tile's frame) */
   --vscode-editorGroup-border: rgba(255, 255, 255, 0.09); /* dark_modern.json */
   --vscode-editorGroupHeader-tabsBackground: #191a1b;
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(52, 125, 57, 0.15);
+  --vscode-diffEditor-insertedTextBackground: rgba(87, 171, 90, 0.3);
+  --vscode-diffEditor-removedLineBackground: rgba(201, 60, 55, 0.15);
+  --vscode-diffEditor-removedTextBackground: rgba(244, 112, 103, 0.3);
+  --vscode-editorLineNumber-foreground: #858889;
+  --vscode-editorSuggestWidget-background: #202122;
+  --vscode-editorSuggestWidget-selectedBackground: rgba(255, 255, 255, 0.15);
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -419,11 +491,19 @@ html[data-theme="light-2026"] {
   --vscode-errorForeground: #ad0707;
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #388a34;
+  --vscode-charts-red: #ad0707;
+  --vscode-charts-yellow: #667309;
+  --vscode-charts-blue: #1a5cff;
   --vscode-badge-background: #0069cc;
   --vscode-badge-foreground: #ffffff;
   --vscode-widget-border: #e2e2e5;
+  --vscode-panel-border: #f0f1f2;
   --vscode-list-hoverBackground: rgba(0, 0, 0, 0.08);
+  --vscode-list-activeSelectionBackground: rgba(0, 0, 0, 0.14);
+  --vscode-list-activeSelectionForeground: #202020;
+  --vscode-list-dropBackground: rgba(0, 105, 204, 0.08);
   --vscode-toolbar-hoverBackground: rgba(0, 0, 0, 0.12);
+  --vscode-toolbar-activeBackground: #d6d6d8;
   --vscode-textLink-foreground: #0069cc;
   --vscode-textCodeBlock-background: #ececec;
   --vscode-scrollbar-shadow: rgba(0, 0, 0, 0);
@@ -449,9 +529,13 @@ html[data-theme="light-2026"] {
   --vscode-input-placeholderForeground: #999999;
   --vscode-inputValidation-errorBackground: #fdeded;
   --vscode-inputValidation-errorBorder: #ad0707;
+  --vscode-inputValidation-errorForeground: #202020;
   --vscode-checkbox-background: #eaeaea;
   --vscode-checkbox-border: #868686;
   --vscode-checkbox-foreground: #606060;
+  --vscode-dropdown-background: #ffffff;
+  --vscode-dropdown-foreground: #202020;
+  --vscode-dropdown-border: #d8d8d8;
   --vscode-progressBar-background: #0069cc;
   --vscode-editorWidget-background: #fafafd;
   --vscode-editorWidget-foreground: #202020;
@@ -461,6 +545,7 @@ html[data-theme="light-2026"] {
   --vscode-notifications-background: #fafafd;
   --vscode-notifications-foreground: #202020;
   --vscode-notifications-border: #f0f1f2;
+  --vscode-notificationToast-border: #f0f1f2;
   --vscode-notificationsInfoIcon-foreground: #0069cc;
   --vscode-notificationsWarningIcon-foreground: #b69500;
   --vscode-notificationsErrorIcon-foreground: #ad0707;
@@ -522,6 +607,17 @@ html[data-theme="light-2026"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #e5e5e5; /* light_modern.json */
   --vscode-editorGroupHeader-tabsBackground: #fafafd;
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(88, 124, 12, 0.15);
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(173, 7, 7, 0.15);
+  --vscode-editorLineNumber-foreground: #606060;
+  --vscode-editorSuggestWidget-background: #fafafd;
+  --vscode-editorSuggestWidget-selectedBackground: rgba(0, 0, 0, 0.14);
+  --vscode-editorSuggestWidget-selectedForeground: #202020;
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -544,11 +640,19 @@ html[data-theme="dark-plus"] {
   --vscode-errorForeground: #f48771; /* registry: "#F48771" */
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-charts-red: #f14c4c; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #cca700; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-badge-background: #4d4d4d; /* registry: "#4D4D4D" */
   --vscode-badge-foreground: #ffffff; /* registry: Color.white */
   --vscode-widget-border: #303031; /* dark_vs.json */
+  --vscode-panel-border: rgba(128, 128, 128, 0.35); /* registry: transparent("#808080", 0.35) */
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
+  --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
+  --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-dropBackground: #383b3d; /* dark_vs.json */
   --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-toolbar-activeBackground: rgba(99, 102, 103, 0.31); /* registry: lighten(toolbar.hoverBackground, 0.1) */
   --vscode-textLink-foreground: #3794ff; /* registry: "#3794FF" */
   --vscode-textCodeBlock-background: rgba(10, 10, 10, 0.4); /* registry: "#0a0a0a66" */
   --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
@@ -576,6 +680,9 @@ html[data-theme="dark-plus"] {
   --vscode-checkbox-background: #3c3c3c; /* registry: dropdown.background */
   --vscode-checkbox-border: #6b6b6b; /* dark_vs.json */
   --vscode-checkbox-foreground: #f0f0f0; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #3c3c3c; /* registry: "#3C3C3C" */
+  --vscode-dropdown-foreground: #f0f0f0; /* registry: "#F0F0F0" */
+  --vscode-dropdown-border: #3c3c3c; /* registry: dropdown.background */
   --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
   --vscode-editorWidget-background: #252526; /* registry: "#252526" */
   --vscode-editorWidget-foreground: #cccccc; /* registry: foreground */
@@ -585,6 +692,7 @@ html[data-theme="dark-plus"] {
   --vscode-notifications-background: #252526; /* registry: editorWidget.background */
   --vscode-notifications-foreground: #cccccc; /* registry: editorWidget.foreground */
   --vscode-notifications-border: #303031; /* registry: notificationCenterHeader.background */
+  --vscode-notificationToast-border: #303031; /* registry: widget.border */
   --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
@@ -642,6 +750,17 @@ html[data-theme="dark-plus"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #444444; /* registry: "#444444" */
   --vscode-editorGroupHeader-tabsBackground: #252526; /* registry: "#252526" */
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(156, 204, 44, 0.2); /* registry: "#9ccc2c33" */
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(255, 0, 0, 0.2); /* registry: "#ff000033" */
+  --vscode-editorLineNumber-foreground: #858585; /* registry: "#858585" */
+  --vscode-editorSuggestWidget-background: #252526; /* registry: editorWidget.background */
+  --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -664,11 +783,19 @@ html[data-theme="light-plus"] {
   --vscode-errorForeground: #a1260d; /* registry: "#A1260D" */
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #388a34; /* registry: "#388A34" */
+  --vscode-charts-red: #e51400; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #0063d3; /* registry: editorInfo.foreground */
   --vscode-badge-background: #c4c4c4; /* registry: "#C4C4C4" */
   --vscode-badge-foreground: #333333; /* registry: "#333" */
   --vscode-widget-border: #d4d4d4; /* light_vs.json */
+  --vscode-panel-border: rgba(128, 128, 128, 0.35); /* registry: transparent("#808080", 0.35) */
   --vscode-list-hoverBackground: #e8e8e8; /* light_vs.json */
+  --vscode-list-activeSelectionBackground: #0060c0; /* registry: "#0060C0" */
+  --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-dropBackground: #d6ebff; /* registry: "#D6EBFF" */
   --vscode-toolbar-hoverBackground: rgba(184, 184, 184, 0.31); /* registry: "#b8b8b850" */
+  --vscode-toolbar-activeBackground: rgba(166, 166, 166, 0.31); /* registry: darken(toolbar.hoverBackground, 0.1) */
   --vscode-textLink-foreground: #006ab1; /* registry: "#006AB1" */
   --vscode-textCodeBlock-background: rgba(220, 220, 220, 0.4); /* registry: "#dcdcdc66" */
   --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
@@ -697,6 +824,9 @@ html[data-theme="light-plus"] {
   --vscode-checkbox-background: #ffffff; /* registry: dropdown.background */
   --vscode-checkbox-border: #919191; /* light_vs.json */
   --vscode-checkbox-foreground: #616161; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #ffffff; /* registry: Color.white */
+  --vscode-dropdown-foreground: #616161; /* registry: foreground */
+  --vscode-dropdown-border: #cecece; /* registry: "#CECECE" */
   --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
   --vscode-editorWidget-background: #f3f3f3; /* registry: "#F3F3F3" */
   --vscode-editorWidget-foreground: #616161; /* registry: foreground */
@@ -706,6 +836,7 @@ html[data-theme="light-plus"] {
   --vscode-notifications-background: #f3f3f3; /* registry: editorWidget.background */
   --vscode-notifications-foreground: #616161; /* registry: editorWidget.foreground */
   --vscode-notifications-border: #e7e7e7; /* registry: notificationCenterHeader.background */
+  --vscode-notificationToast-border: #d4d4d4; /* registry: widget.border */
   --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
@@ -766,6 +897,17 @@ html[data-theme="light-plus"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #e7e7e7; /* registry: "#E7E7E7" */
   --vscode-editorGroupHeader-tabsBackground: #f3f3f3; /* registry: "#F3F3F3" */
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(156, 204, 44, 0.25); /* registry: "#9ccc2c40" */
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(255, 0, 0, 0.2); /* registry: "#ff000033" */
+  --vscode-editorLineNumber-foreground: #237893; /* registry: "#237893" */
+  --vscode-editorSuggestWidget-background: #f3f3f3; /* light_vs.json */
+  --vscode-editorSuggestWidget-selectedBackground: #0060c0; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -788,11 +930,19 @@ html[data-theme="dark-vs"] {
   --vscode-errorForeground: #f48771; /* registry: "#F48771" */
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-charts-red: #f14c4c; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #cca700; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-badge-background: #4d4d4d; /* registry: "#4D4D4D" */
   --vscode-badge-foreground: #ffffff; /* registry: Color.white */
   --vscode-widget-border: #303031;
+  --vscode-panel-border: rgba(128, 128, 128, 0.35); /* registry: transparent("#808080", 0.35) */
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
+  --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
+  --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-dropBackground: #383b3d;
   --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-toolbar-activeBackground: rgba(99, 102, 103, 0.31); /* registry: lighten(toolbar.hoverBackground, 0.1) */
   --vscode-textLink-foreground: #3794ff; /* registry: "#3794FF" */
   --vscode-textCodeBlock-background: rgba(10, 10, 10, 0.4); /* registry: "#0a0a0a66" */
   --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
@@ -820,6 +970,9 @@ html[data-theme="dark-vs"] {
   --vscode-checkbox-background: #3c3c3c; /* registry: dropdown.background */
   --vscode-checkbox-border: #6b6b6b;
   --vscode-checkbox-foreground: #f0f0f0; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #3c3c3c; /* registry: "#3C3C3C" */
+  --vscode-dropdown-foreground: #f0f0f0; /* registry: "#F0F0F0" */
+  --vscode-dropdown-border: #3c3c3c; /* registry: dropdown.background */
   --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
   --vscode-editorWidget-background: #252526; /* registry: "#252526" */
   --vscode-editorWidget-foreground: #cccccc; /* registry: foreground */
@@ -829,6 +982,7 @@ html[data-theme="dark-vs"] {
   --vscode-notifications-background: #252526; /* registry: editorWidget.background */
   --vscode-notifications-foreground: #cccccc; /* registry: editorWidget.foreground */
   --vscode-notifications-border: #303031; /* registry: notificationCenterHeader.background */
+  --vscode-notificationToast-border: #303031; /* registry: widget.border */
   --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
@@ -886,6 +1040,17 @@ html[data-theme="dark-vs"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #444444; /* registry: "#444444" */
   --vscode-editorGroupHeader-tabsBackground: #252526; /* registry: "#252526" */
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(156, 204, 44, 0.2); /* registry: "#9ccc2c33" */
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(255, 0, 0, 0.2); /* registry: "#ff000033" */
+  --vscode-editorLineNumber-foreground: #858585; /* registry: "#858585" */
+  --vscode-editorSuggestWidget-background: #252526; /* registry: editorWidget.background */
+  --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -908,11 +1073,19 @@ html[data-theme="light-vs"] {
   --vscode-errorForeground: #a1260d; /* registry: "#A1260D" */
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #388a34; /* registry: "#388A34" */
+  --vscode-charts-red: #e51400; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #0063d3; /* registry: editorInfo.foreground */
   --vscode-badge-background: #c4c4c4; /* registry: "#C4C4C4" */
   --vscode-badge-foreground: #333333; /* registry: "#333" */
   --vscode-widget-border: #d4d4d4;
+  --vscode-panel-border: rgba(128, 128, 128, 0.35); /* registry: transparent("#808080", 0.35) */
   --vscode-list-hoverBackground: #e8e8e8;
+  --vscode-list-activeSelectionBackground: #0060c0; /* registry: "#0060C0" */
+  --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-dropBackground: #d6ebff; /* registry: "#D6EBFF" */
   --vscode-toolbar-hoverBackground: rgba(184, 184, 184, 0.31); /* registry: "#b8b8b850" */
+  --vscode-toolbar-activeBackground: rgba(166, 166, 166, 0.31); /* registry: darken(toolbar.hoverBackground, 0.1) */
   --vscode-textLink-foreground: #006ab1; /* registry: "#006AB1" */
   --vscode-textCodeBlock-background: rgba(220, 220, 220, 0.4); /* registry: "#dcdcdc66" */
   --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
@@ -941,6 +1114,9 @@ html[data-theme="light-vs"] {
   --vscode-checkbox-background: #ffffff; /* registry: dropdown.background */
   --vscode-checkbox-border: #919191;
   --vscode-checkbox-foreground: #616161; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #ffffff; /* registry: Color.white */
+  --vscode-dropdown-foreground: #616161; /* registry: foreground */
+  --vscode-dropdown-border: #cecece; /* registry: "#CECECE" */
   --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
   --vscode-editorWidget-background: #f3f3f3; /* registry: "#F3F3F3" */
   --vscode-editorWidget-foreground: #616161; /* registry: foreground */
@@ -950,6 +1126,7 @@ html[data-theme="light-vs"] {
   --vscode-notifications-background: #f3f3f3; /* registry: editorWidget.background */
   --vscode-notifications-foreground: #616161; /* registry: editorWidget.foreground */
   --vscode-notifications-border: #e7e7e7; /* registry: notificationCenterHeader.background */
+  --vscode-notificationToast-border: #d4d4d4; /* registry: widget.border */
   --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
@@ -1010,6 +1187,17 @@ html[data-theme="light-vs"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #e7e7e7; /* registry: "#E7E7E7" */
   --vscode-editorGroupHeader-tabsBackground: #f3f3f3; /* registry: "#F3F3F3" */
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-diffEditor-insertedLineBackground: rgba(155, 185, 85, 0.2); /* registry: rgba(155, 185, 85, 0.2) */
+  --vscode-diffEditor-insertedTextBackground: rgba(156, 204, 44, 0.25); /* registry: "#9ccc2c40" */
+  --vscode-diffEditor-removedLineBackground: rgba(255, 0, 0, 0.2); /* registry: rgba(255, 0, 0, 0.2) */
+  --vscode-diffEditor-removedTextBackground: rgba(255, 0, 0, 0.2); /* registry: "#ff000033" */
+  --vscode-editorLineNumber-foreground: #237893; /* registry: "#237893" */
+  --vscode-editorSuggestWidget-background: #f3f3f3;
+  --vscode-editorSuggestWidget-selectedBackground: #0060c0; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  --vscode-terminal-ansiBrightBlue: #3b8eea; /* registry: "#3b8eea" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -1034,9 +1222,13 @@ html[data-theme="hc-black"] {
   --vscode-errorForeground: #f48771; /* registry: "#F48771" */
   --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
   --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-charts-red: #f48771; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #ffd370; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-badge-background: #000000; /* registry: Color.black */
   --vscode-badge-foreground: #ffffff; /* registry: Color.white */
   --vscode-widget-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-panel-border: #6fc3df; /* registry: contrastBorder */
   --vscode-list-hoverBackground: rgba(255, 255, 255, 0.1); /* registry: transparent(Color.white, 0.1) */
   --vscode-textLink-foreground: #21a6ff; /* registry: "#21A6FF" */
   --vscode-textCodeBlock-background: #000000; /* registry: Color.black */
@@ -1060,6 +1252,9 @@ html[data-theme="hc-black"] {
   --vscode-checkbox-background: #000000; /* registry: dropdown.background */
   --vscode-checkbox-border: #6fc3df; /* registry: dropdown.border */
   --vscode-checkbox-foreground: #ffffff; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #000000; /* registry: Color.black */
+  --vscode-dropdown-foreground: #ffffff; /* registry: Color.white */
+  --vscode-dropdown-border: #6fc3df; /* registry: contrastBorder */
   --vscode-progressBar-background: #6fc3df; /* registry: contrastBorder */
   --vscode-editorWidget-background: #0c141f; /* registry: "#0C141F" */
   --vscode-editorWidget-foreground: #ffffff; /* registry: foreground */
@@ -1069,6 +1264,7 @@ html[data-theme="hc-black"] {
   --vscode-notifications-background: #0c141f; /* registry: editorWidget.background */
   --vscode-notifications-foreground: #ffffff; /* registry: editorWidget.foreground */
   --vscode-notifications-border: #0c141f; /* registry: notificationCenterHeader.background */
+  --vscode-notificationToast-border: #6fc3df; /* registry: contrastBorder */
   --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #ffd370; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #f48771; /* registry: editorError.foreground */
@@ -1118,6 +1314,13 @@ html[data-theme="hc-black"] {
   /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #6fc3df; /* registry: contrastBorder */
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-editorLineNumber-foreground: #ffffff; /* registry: Color.white */
+  --vscode-editorSuggestWidget-background: #0c141f; /* registry: editorWidget.background */
+  --vscode-editorSuggestWidget-selectedBackground: #ffffff; /* registry: editorSuggestWidget.foreground */
+  --vscode-editorSuggestWidget-selectedForeground: #0c141f; /* registry: editorSuggestWidget.background */
+  --vscode-terminal-ansiBrightBlue: #5c5cff; /* registry: "#5c5cff" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -1142,10 +1345,15 @@ html[data-theme="hc-light"] {
   --vscode-errorForeground: #b5200d; /* registry: "#B5200D" */
   --vscode-testing-iconPassed: #007100; /* registry: "#007100" */
   --vscode-charts-green: #374e06; /* registry: "#374e06" */
+  --vscode-charts-red: #b5200d; /* registry: editorError.foreground */
+  --vscode-charts-yellow: #895503; /* registry: editorWarning.foreground */
+  --vscode-charts-blue: #0063d3; /* registry: editorInfo.foreground */
   --vscode-badge-background: #0f4a85; /* registry: "#0F4A85" */
   --vscode-badge-foreground: #ffffff; /* registry: Color.white */
   --vscode-widget-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-panel-border: #0f4a85; /* registry: contrastBorder */
   --vscode-list-hoverBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
+  --vscode-list-activeSelectionBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
   --vscode-textLink-foreground: #0f4a85; /* registry: "#0F4A85" */
   --vscode-textCodeBlock-background: #f2f2f2; /* registry: "#F2F2F2" */
   --vscode-sideBar-background: #ffffff; /* registry: "#FFFFFF" */
@@ -1165,9 +1373,13 @@ html[data-theme="hc-light"] {
   --vscode-input-placeholderForeground: rgba(41, 41, 41, 0.7); /* registry: transparent(foreground, 0.7) */
   --vscode-inputValidation-errorBackground: #ffffff; /* registry: Color.white */
   --vscode-inputValidation-errorBorder: #0f4a85; /* registry: contrastBorder */
+  --vscode-inputValidation-errorForeground: #292929; /* registry: foreground */
   --vscode-checkbox-background: #ffffff; /* registry: dropdown.background */
   --vscode-checkbox-border: #0f4a85; /* registry: dropdown.border */
   --vscode-checkbox-foreground: #292929; /* registry: dropdown.foreground */
+  --vscode-dropdown-background: #ffffff; /* registry: Color.white */
+  --vscode-dropdown-foreground: #292929; /* registry: foreground */
+  --vscode-dropdown-border: #0f4a85; /* registry: contrastBorder */
   --vscode-progressBar-background: #0f4a85; /* registry: contrastBorder */
   --vscode-editorWidget-background: #ffffff; /* registry: Color.white */
   --vscode-editorWidget-foreground: #292929; /* registry: foreground */
@@ -1177,6 +1389,7 @@ html[data-theme="hc-light"] {
   --vscode-notifications-background: #ffffff; /* registry: editorWidget.background */
   --vscode-notifications-foreground: #292929; /* registry: editorWidget.foreground */
   --vscode-notifications-border: #ffffff; /* registry: notificationCenterHeader.background */
+  --vscode-notificationToast-border: #0f4a85; /* registry: contrastBorder */
   --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
   --vscode-notificationsWarningIcon-foreground: #895503; /* registry: editorWarning.foreground */
   --vscode-notificationsErrorIcon-foreground: #b5200d; /* registry: editorError.foreground */
@@ -1230,6 +1443,13 @@ html[data-theme="hc-light"] {
   /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #0f4a85; /* registry: contrastBorder */
+  /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
+     pane's accent) */
+  --vscode-editorLineNumber-foreground: #292929; /* registry: "#292929" */
+  --vscode-editorSuggestWidget-background: #ffffff; /* registry: editorWidget.background */
+  --vscode-editorSuggestWidget-selectedBackground: #292929; /* registry: editorSuggestWidget.foreground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: editorSuggestWidget.background */
+  --vscode-terminal-ansiBrightBlue: #0451a5; /* registry: "#0451a5" */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry) */
@@ -1241,6 +1461,70 @@ html[data-theme="hc-light"] {
   --vscode-terminal-ansiMagenta: #bc05bc; /* registry: "#bc05bc" */
   --vscode-terminal-ansiCyan: #0598bc; /* registry: "#0598bc" */
   --vscode-terminal-ansiWhite: #555555; /* registry: "#555555" */
+}
+
+/* (VS Code's sizes, which its webviews get in every theme: its size registry's, registerSize) */
+html {
+  --vscode-agents-layout-floatingPanelGap: 4px; /* registry: 4px */
+  --vscode-agents-fontSize-heading1: 26px; /* registry: 26px */
+  --vscode-agents-fontSize-heading2: 18px; /* registry: 18px */
+  --vscode-agents-fontSize-heading3: 13px; /* registry: 13px */
+  --vscode-agents-fontSize-body1: 13px; /* registry: 13px */
+  --vscode-agents-fontSize-body2: 11px; /* registry: 11px */
+  --vscode-agents-fontSize-label1: 12px; /* registry: 12px */
+  --vscode-agents-fontSize-label2: 11px; /* registry: 11px */
+  --vscode-agents-fontSize-label3: 10px; /* registry: 10px */
+  --vscode-agents-fontWeight-regular: 400; /* registry: 400 */
+  --vscode-agents-fontWeight-semiBold: 600; /* registry: 600 */
+  --vscode-bodyFontSize: 13px; /* registry: 13px */
+  --vscode-bodyFontSize-small: 12px; /* registry: 12px */
+  --vscode-bodyFontSize-xSmall: 11px; /* registry: 11px */
+  --vscode-fontSize-heading1: 26px; /* registry: 26px */
+  --vscode-fontSize-heading2: 18px; /* registry: 18px */
+  --vscode-fontSize-heading3: 13px; /* registry: 13px */
+  --vscode-fontSize-body1: 13px; /* registry: 13px */
+  --vscode-fontSize-body2: 11px; /* registry: 11px */
+  --vscode-fontSize-label1: 12px; /* registry: 12px */
+  --vscode-fontSize-label2: 11px; /* registry: 11px */
+  --vscode-fontSize-label3: 10px; /* registry: 10px */
+  --vscode-fontWeight-regular: 400; /* registry: 400 */
+  --vscode-fontWeight-semiBold: 600; /* registry: 600 */
+  --vscode-codiconFontSize: 16px; /* registry: 16px */
+  --vscode-codiconFontSize-compact: 12px; /* registry: 12px */
+  --vscode-cornerRadius-medium: 6px; /* registry: 6px */
+  --vscode-cornerRadius-xSmall: 2px; /* registry: 2px */
+  --vscode-cornerRadius-small: 4px; /* registry: 4px */
+  --vscode-cornerRadius-large: 8px; /* registry: 8px */
+  --vscode-cornerRadius-xLarge: 12px; /* registry: 12px */
+  --vscode-cornerRadius-circle: 9999px; /* registry: 9999px */
+  --vscode-strokeThickness: 1px; /* registry: 1px */
+  --vscode-spacing-sizeNone: 0px; /* registry: 0px */
+  --vscode-spacing-size20: 2px; /* registry: 2px */
+  --vscode-spacing-size40: 4px; /* registry: 4px */
+  --vscode-spacing-size60: 6px; /* registry: 6px */
+  --vscode-spacing-size80: 8px; /* registry: 8px */
+  --vscode-spacing-size100: 10px; /* registry: 10px */
+  --vscode-spacing-size120: 12px; /* registry: 12px */
+  --vscode-spacing-size160: 16px; /* registry: 16px */
+  --vscode-spacing-size200: 20px; /* registry: 20px */
+  --vscode-spacing-size240: 24px; /* registry: 24px */
+  --vscode-spacing-size280: 28px; /* registry: 28px */
+  --vscode-spacing-size320: 32px; /* registry: 32px */
+  --vscode-spacing-size360: 36px; /* registry: 36px */
+  --vscode-spacing-size400: 40px; /* registry: 40px */
+  --vscode-panels-cornerRadius: 8px; /* registry: cornerRadius.large */
+  --vscode-agentsWindow-panels-cornerRadius: 8px; /* registry: panels.cornerRadius */
+  --vscode-toolsPanel-cornerRadius: 8px; /* registry: panels.cornerRadius */
+  --vscode-primarySideBar-cornerRadius: 8px; /* registry: panels.cornerRadius */
+  --vscode-secondarySideBar-cornerRadius: 8px; /* registry: panels.cornerRadius */
+  --vscode-editorArea-cornerRadius: 8px; /* registry: panels.cornerRadius */
+  --vscode-activityBar-cornerRadius: 8px; /* registry: primarySideBar.cornerRadius */
+  --vscode-agentsWindow-chatPanels-cornerRadius: 8px; /* registry: agentsWindow.panels.cornerRadius */
+  --vscode-agentsWindow-editorArea-cornerRadius: 8px; /* registry: agentsWindow.panels.cornerRadius */
+  --vscode-agentsWindow-toolsPanel-cornerRadius: 8px; /* registry: agentsWindow.panels.cornerRadius */
+  --vscode-agentsWindow-secondarySideBar-cornerRadius: 8px; /* registry: agentsWindow.panels.cornerRadius */
+  --vscode-panels-spacing: 4px; /* registry: spacing.size40 */
+  --vscode-agentsWindow-panels-spacing: 4px; /* registry: panels.spacing */
 }
 
 /* end of palettes */

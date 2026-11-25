@@ -127,20 +127,21 @@ test("no request leaves for the network", skip, async () => {
   assert.deepEqual(engines().filter((l) => !LISTINGS.includes(l)), []);
 });
 
+// (no VS Code settings in this world: VS Code's default theme for the desktop's type, as a fresh VS Code's, Task 23)
 test("the theme follows the system", skip, async () => {
   await app.evaluate(({ nativeTheme }) => {
     nativeTheme.themeSource = "light";
   });
-  await page.waitForFunction(() => document.body.classList.contains("vscode-light") && document.documentElement.dataset.theme === "light", undefined, { timeout: 10000 });
+  await page.waitForFunction(() => document.body.classList.contains("vscode-light") && document.documentElement.dataset.theme === "light-2026", undefined, { timeout: 10000 });
   await app.evaluate(({ nativeTheme }) => {
     nativeTheme.themeSource = "dark";
   });
   await page.waitForFunction(() => document.body.classList.contains("vscode-dark") && !document.body.classList.contains("vscode-light")
-    && document.documentElement.dataset.theme === "dark", undefined, { timeout: 10000 });
-  // VS Code's Dark Modern, from theme.css: the side bar's background behind the page, its foreground on it
+    && document.documentElement.dataset.theme === "dark-2026", undefined, { timeout: 10000 });
+  // VS Code's Dark 2026, from theme.css: the side bar's background behind the page, its foreground on it
   assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).color]),
-    ["rgb(24, 24, 24)", "rgb(204, 204, 204)"]);
-  // and VS Code's default webview stylesheet with Dark Modern's colours: the scrollbars, a link, inline code
+    ["rgb(25, 26, 27)", "rgb(191, 191, 191)"]);
+  // and VS Code's default webview stylesheet with Dark 2026's colours: the scrollbars, a link, inline code
   assert.deepEqual(await page.evaluate(() => {
     const link = document.createElement("a");
     link.href = "#";
@@ -150,7 +151,7 @@ test("the theme follows the system", skip, async () => {
     link.remove();
     code.remove();
     return shown;
-  }), ["rgba(121, 121, 121, 0.4) rgb(31, 31, 31)", "rgb(77, 170, 252)", "rgb(208, 208, 208)"]);
+  }), ["rgba(168, 169, 170, 0.52) rgb(18, 19, 20)", "rgb(72, 160, 199)", "rgb(140, 140, 140)"]);
 });
 
 // A link on the page (a plan's text, webview/util/markdown.tsx) goes to the browser, as VS Code's webview hands a
@@ -1333,10 +1334,10 @@ describe("Talpy Chat's windows", skip, () => {
 });
 
 // Task 23: the app's colours follow your VS Code theme, and the desktop's dark or light (the owner's rule). A world of
-// its own whose VS Code settings (its XDG_CONFIG_HOME/Code/User/settings.json, the test's) name Dark+: on a dark
-// desktop the pages take Dark+'s palette (theme.css's, as VS Code gives its webviews); a change of VS Code's settings,
-// and of the desktop, re-colours the open windows at once, with no reload (what the page keeps stays); the settings
-// page says which theme the colours follow, and why where they aren't the one VS Code's settings name
+// its own, with made-up chats, whose VS Code settings (its XDG_CONFIG_HOME/Code/User/settings.json, the test's) name
+// Dark+: on a dark desktop the pages take Dark+'s palette (theme.css's, as VS Code gives its webviews); a change of VS
+// Code's settings, and of the desktop, re-colours the open windows at once, with no reload (what the page keeps stays),
+// a chat's command output too; the settings page says which theme the colours are, and how it came
 describe("your VS Code theme", skip, () => {
   let themeWorld: World | undefined;
   let themeApp: ElectronApplication;
@@ -1350,13 +1351,24 @@ describe("your VS Code theme", skip, () => {
 
   before(async () => {
     if ("skip" in shown) return;
-    themeWorld = await makeWorld(shown.kind);
+    themeWorld = await makeWorld(shown.kind, { chats: true });
     vscodeSettings = path.join(themeWorld.env.XDG_CONFIG_HOME!, "Code", "User", "settings.json");
     fs.mkdirSync(path.dirname(vscodeSettings), { recursive: true });
     fs.writeFileSync(vscodeSettings, '{\n  // as VS Code writes it\n  "workbench.colorTheme": "Dark+",\n}\n');
+    // (the short made-up chat ran a shell command, as Claude Code writes one: !ls --color, and what it printed, in blue)
+    const home = themeWorld.env.HOME!;
+    const chatId = "b0000000-0000-4000-8000-000000000001";
+    const cwd = path.join(home, "repos", "bench-app");
+    const at = Date.now();
+    const entry = (n: number, content: string) => JSON.stringify({
+      parentUuid: null, isSidechain: false, userType: "external", cwd, sessionId: chatId, version: "2.1.318", gitBranch: "main", type: "user",
+      uuid: `${chatId}-9000${n}`, timestamp: new Date(at + n * 1000).toISOString(), message: { role: "user", content },
+    });
+    fs.appendFileSync(path.join(home, ".claude", "projects", cwd.replace(/\//g, "-"), `${chatId}.jsonl`),
+      entry(1, "<bash-input>ls --color</bash-input>") + "\n" + entry(2, "<bash-stdout>\u001b[34mblue.txt\u001b[0m</bash-stdout><bash-stderr></bash-stderr>") + "\n");
     themeApp = await themeWorld.launch();
     dash = await themeApp.firstWindow();
-    await dash.locator(".empty-title").waitFor({ timeout: 60000 });
+    await dash.locator("button.recent-toggle").waitFor({ timeout: 60000 });
   }, { timeout: 120000 });
 
   after(async () => {
@@ -1384,19 +1396,41 @@ describe("your VS Code theme", skip, () => {
     assert.equal(await themeApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()), "#f8f8f8");
   });
 
-  test("the settings page says which theme the colours follow", async () => {
+  test("the settings page says which theme the colours are, and how it came", async () => {
     await dash.keyboard.press("Control+,");
     const line = dash.locator(".settings-theme");
     await line.waitFor({ timeout: 10000 });
     const says = (text: string) => dash.waitForFunction((t) => document.querySelector(".settings-theme")?.textContent === t, text, { timeout: 10000 });
-    await says("Colors follow your VS Code theme: Light Modern.");
+    await says("Colors: Light Modern, your VS Code theme.");
     await desktop("dark");
-    await says("Colors follow your VS Code theme: Dark Modern, by the desktop's setting (Light Modern is a light theme).");
-    fs.writeFileSync(vscodeSettings, '{ "workbench.colorTheme": "Monokai" }\n');
-    await says("Colors follow your VS Code theme: Dark 2026, by the desktop's setting (Monokai isn't one of VS Code's own themes).");
+    await says("Colors: Dark Modern, Light Modern's dark partner, for the desktop's dark mode.");
+    fs.writeFileSync(vscodeSettings, '{ "workbench.colorTheme": "Monokai", "workbench.preferredDarkColorTheme": "Visual Studio Dark" }\n');
+    await says("Colors: Dark (Visual Studio), your preferred dark theme, for the desktop's dark mode (Monokai isn't one of VS Code's own themes).");
     fs.rmSync(vscodeSettings);
-    await says("Colors: Dark Modern, by the desktop's setting (no VS Code settings found).");
-    await themed("dark", "dark");
+    await says("Colors: Dark 2026, VS Code's default dark theme, for the desktop's dark mode (no VS Code settings found).");
+    await themed("dark-2026", "dark");
+    // VS Code's sizes too: the context menu's rounding is VS Code's 8 px (cornerRadius.large)
+    assert.equal(await dash.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--vscode-cornerRadius-large").trim()), "8px");
+    await dash.getByRole("button", { name: "Back", exact: true }).click();
+  });
+
+  // A command's output on screen in a chat's window (ansi.mjs's palettes, by the theme's light or dark) takes the other
+  // palette as the theme changes, with no reload
+  test("a chat's command output takes the new theme's colours as it changes", async () => {
+    await desktop("dark");
+    await dash.locator("button.recent-toggle").click();
+    const opened = themeApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await dash.locator("button.recent-name", { hasText: "Bench short chat" }).click();
+    const chat = await opened;
+    const blue = chat.locator(".pane-command-out pre span", { hasText: "blue.txt" });
+    await blue.waitFor({ timeout: 60000 });
+    const colour = () => blue.evaluate((e) => getComputedStyle(e).color);
+    assert.equal(await colour(), "rgb(110, 170, 242)", "ansi.mjs's dark blue");
+    await chat.evaluate(() => void ((window as unknown as { kept: number }).kept = 23));
+    await desktop("light");
+    await chat.waitForFunction(() => document.documentElement.dataset.theme === "light-2026", undefined, { timeout: 10000 });
+    assert.ok(await until(async () => (await colour()) === "rgb(37, 99, 201)", 5000), `ansi.mjs's light blue: ${await colour()}`);
+    assert.equal(await chat.evaluate(() => (window as unknown as { kept?: number }).kept), 23, "nothing reloaded");
     await desktop("system");
   });
 });

@@ -14,27 +14,34 @@
 //    the desktop's dark or light: a theme of the desktop's type as it is; one of the other type, its partner from the
 //    same built-in family (THEME_PARTNERS); one that has no partner (an extension's, or one VS Code doesn't know), the
 //    preferred theme of the desktop's type (workbench.preferredDarkColorTheme or workbench.preferredLightColorTheme).
-// - A setting left out takes VS Code's registered default for it (SETTING_DEFAULTS); an id goes through VS Code's
-//   renames of old ids first (migrateThemeId), as its findThemeBySettingsId takes it.
-// - The theme so chosen isn't one of VS Code's own ten (an extension's): Dark Modern on a dark desktop, Light Modern on a
-//   light one, and why; no VS Code settings file at all, the same.
+// - A setting left out takes VS Code's registered default for it (SETTING_DEFAULTS), as a fresh VS Code does: no
+//   workbench.colorTheme, or no settings file at all, is Dark 2026, or by the owner's rule Light 2026 on a light
+//   desktop. An id goes through VS Code's renames of old ids first (migrateThemeId), as its findThemeBySettingsId
+//   takes it.
+// - The theme so chosen isn't one of VS Code's own ten (a preferred theme from an extension): VS Code's registered
+//   default for that setting, the desktop's type's (Dark 2026, Light 2026, Default High Contrast…), and why: VS Code
+//   too falls back to its default of the type when it can't find the theme.
+// Each AppTheme says how it was chosen (how, scheme, partnerOf, why), for the settings page's line.
 // The desktop is read as VS Code's main process reads it on Linux (desktopOf: high contrast is a dark one).
 //
 // ThemeFollower reads the first of VS Code's settings files that exists (importSettings.ts vscodeFiles: Code, then
-// Code - Insiders, Code - OSS, VSCodium; JSON with comments, stripJsonc) and follows it: each edition's User folder that
-// exists is watched, as SettingsFile watches its own, and the file read again 100 ms after the last change. A file
-// that isn't JSON: the settings last read this run stay, else the fallback; the log says so once. The desktop's
-// changes come from the shell (nativeTheme's "updated": desktopChanged). onDidChange tells each change of the theme
-// chosen (or of why), never one that leaves it as it was. workbench.colorCustomizations and a theme's colours from an
-// extension aren't followed: the app can't run VS Code's theme extensions.
+// Code - Insiders, Code - OSS, VSCodium; JSON with comments, stripJsonc: the default profile's; a profile's own
+// settings aren't followed) and follows it: each edition's User folder is watched, as SettingsFile watches its own,
+// and the file read again 100 ms after the last change. VS Code installed, or started for the first time, while the app
+// runs is noticed with no polling: the config folder ($XDG_CONFIG_HOME) is watched for an edition's folder, the
+// edition's folder for its User folder, which is then followed. A file that isn't JSON: the settings last read this run
+// stay, else VS Code's defaults; the log says so once. The desktop's changes come from the shell (nativeTheme's
+// "updated": desktopChanged). onDidChange tells each change of the theme chosen (or of how), never one that leaves it as
+// it was. workbench.colorCustomizations and a theme's colours from an extension aren't followed: the app can't run VS
+// Code's theme extensions.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
-import type { AppTheme, ThemeKey, ThemeKind } from "../shared/theme";
+import type { AppTheme, ThemeKey, ThemeKind, ThemeScheme } from "../shared/theme";
 import { stripJsonc, vscodeFiles } from "./importSettings";
 
-export type { AppTheme, PageTheme, ThemeKey, ThemeKind } from "../shared/theme";
+export type { AppTheme, PageTheme, ThemeKey, ThemeKind, ThemeScheme } from "../shared/theme";
 
 // VS Code 1.147's built-in colour themes (extensions/theme-defaults/package.json contributes.themes): each one's id, as
 // workbench.colorTheme names it; its label (package.nls.json); its uiTheme as a kind (vs-dark: dark, vs: light,
@@ -108,40 +115,55 @@ export function desktopOf(native: { shouldUseDarkColors: boolean; shouldUseHighC
 
 const isDark = (kind: ThemeKind) => kind === "dark" || kind === "hc-dark";
 
-// Dark Modern on a dark desktop, Light Modern on a light one, and why
-function fallback(desktop: Desktop, why: string, file?: string): AppTheme {
-  const id = desktop.dark ? "Dark Modern" : "Light Modern";
-  const theme = THEMES[id];
-  return { id, key: theme.key, kind: theme.kind, name: theme.label, follows: "fallback", why, ...(file ? { file } : {}) };
-}
+// The preferred theme's setting for each of the desktop's modes (VS Code's Ums, getColorThemeSettingId's)
+const PREFERRED: Readonly<Record<ThemeScheme, ThemeSetting>> = {
+  dark: "workbench.preferredDarkColorTheme",
+  light: "workbench.preferredLightColorTheme",
+  "hc-dark": "workbench.preferredHighContrastColorTheme",
+  "hc-light": "workbench.preferredHighContrastLightColorTheme",
+};
 
-// One of VS Code's own themes, VS Code's theme the app follows (why: why it isn't the one the settings name); else the
-// fallback
-function builtIn(id: string, desktop: Desktop, why?: string): AppTheme {
-  const theme = THEMES[id];
-  if (!theme) return fallback(desktop, `${id} isn't one of VS Code's own themes`);
-  return { id, key: theme.key, kind: theme.kind, name: theme.label, follows: "vscode", ...(why ? { why } : {}) };
-}
+type Choice = Pick<AppTheme, "id" | "how" | "scheme" | "partnerOf" | "why">;
 
 // The theme for VS Code's settings (null: no settings file) and the desktop, in the order the header says
 export function chooseTheme(settings: Readonly<Record<string, unknown>> | null, desktop: Desktop): AppTheme {
-  if (!settings) return fallback(desktop, "no VS Code settings found");
-  // (a setting's value, as VS Code's getValue gives it: the file's, else its default; a theme's id, renamed)
+  return themeFor(settings ?? {}, desktop, settings ? undefined : "no VS Code settings found");
+}
+
+// (settings: as read, {} for none; missing: why there are none to read)
+function themeFor(settings: Readonly<Record<string, unknown>>, desktop: Desktop, missing?: string): AppTheme {
+  // (a setting's value, as VS Code's getValue gives it: the file's, else its default; a theme's id, renamed, and
+  // whether it's the file's own or VS Code's default)
   const on = (key: "window.autoDetectColorScheme" | "window.autoDetectHighContrast") => !!(settings[key] === undefined ? SETTING_DEFAULTS[key] : settings[key]);
-  const theme = (key: ThemeSetting) => {
+  const theme = (key: ThemeSetting, how: "yours" | "preferred", scheme: ThemeScheme, why?: string): Choice => {
     const set = settings[key];
-    return migrateThemeId(typeof set === "string" ? set : SETTING_DEFAULTS[key]);
+    return typeof set === "string"
+      ? { id: migrateThemeId(set), how, scheme, why }
+      : { id: SETTING_DEFAULTS[key], how: "default", scheme, why };
   };
-  const preferred = () => theme(desktop.dark ? "workbench.preferredDarkColorTheme" : "workbench.preferredLightColorTheme");
+  const scheme: ThemeScheme = desktop.dark ? "dark" : "light";
+  let chosen: Choice;
   if (on("window.autoDetectHighContrast") && desktop.highContrast) {
-    return builtIn(theme(desktop.dark ? "workbench.preferredHighContrastColorTheme" : "workbench.preferredHighContrastLightColorTheme"), desktop);
+    const hc: ThemeScheme = desktop.dark ? "hc-dark" : "hc-light";
+    chosen = theme(PREFERRED[hc], "preferred", hc);
+  } else if (on("window.autoDetectColorScheme")) {
+    chosen = theme(PREFERRED[scheme], "preferred", scheme);
+  } else {
+    const yours = theme("workbench.colorTheme", "yours", scheme);
+    const own = THEMES[yours.id];
+    if (!own) chosen = theme(PREFERRED[scheme], "preferred", scheme, `${yours.id} isn't one of VS Code's own themes`);
+    else if (isDark(own.kind) === desktop.dark) chosen = yours;
+    else if (yours.how === "default") chosen = { id: own.partner, how: "default", scheme }; // (Light 2026: VS Code's default light theme)
+    else chosen = { id: own.partner, how: "partner", scheme, partnerOf: own.label };
   }
-  if (on("window.autoDetectColorScheme")) return builtIn(preferred(), desktop);
-  const id = theme("workbench.colorTheme");
-  const own = THEMES[id];
-  if (!own) return builtIn(preferred(), desktop, `${id} isn't one of VS Code's own themes`);
-  if (isDark(own.kind) === desktop.dark) return builtIn(id, desktop);
-  return builtIn(own.partner, desktop, `${own.label} is a ${isDark(own.kind) ? "dark" : "light"} theme`);
+  // (one VS Code doesn't ship: VS Code's default for that mode, as VS Code falls back to its default of the type)
+  if (!THEMES[chosen.id]) chosen = { id: SETTING_DEFAULTS[PREFERRED[chosen.scheme]], how: "default", scheme: chosen.scheme, why: `${chosen.id} isn't one of VS Code's own themes` };
+  const t = THEMES[chosen.id];
+  const why = chosen.why ?? missing;
+  return {
+    id: chosen.id, key: t.key, kind: t.kind, name: t.label, how: chosen.how, scheme: chosen.scheme,
+    ...(chosen.partnerOf ? { partnerOf: chosen.partnerOf } : {}), ...(why ? { why } : {}),
+  };
 }
 
 const DEBOUNCE_MS = 100;
@@ -163,7 +185,7 @@ export class ThemeFollower implements Disposable {
   private seen: string | undefined; // (which file, and its stat, as last read)
   private brokenSaid = false;
   private chosen: AppTheme;
-  private readonly watchers: fs.FSWatcher[] = [];
+  private readonly watchers = new Map<string, fs.FSWatcher>(); // (by the folder watched)
   private timer: NodeJS.Timeout | undefined;
   private disposed = false;
   private readonly changed = new Emitter<AppTheme>();
@@ -173,7 +195,7 @@ export class ThemeFollower implements Disposable {
     this.desktop = { dark: desktop.dark, highContrast: desktop.highContrast };
     this.read();
     this.chosen = this.choose();
-    for (const dir of new Set(vscodeFiles(env).map((file) => path.dirname(file)))) this.watch(dir);
+    this.arm();
   }
 
   get theme(): AppTheme {
@@ -192,25 +214,54 @@ export class ThemeFollower implements Disposable {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    for (const watcher of this.watchers) watcher.close();
-    this.watchers.length = 0;
+    for (const watcher of this.watchers.values()) watcher.close();
+    this.watchers.clear();
     this.changed.dispose();
   }
 
-  private watch(dir: string): void {
-    if (!fs.existsSync(dir)) return;
+  // Each edition's User folder watched where it's there (its settings.json in it); else its edition's folder, for its
+  // User folder to come; and the config folder, for an edition's folder to come (VS Code installed, or started for the
+  // first time): each, once it's there, from then on
+  private arm(): void {
+    const users = vscodeFiles(this.env).map((file) => path.dirname(file));
+    const editions = users.map((user) => path.dirname(user));
+    const config = path.dirname(editions[0]);
+    const names = editions.map((edition) => path.basename(edition));
+    for (const [dir, watcher] of this.watchers) {
+      if (fs.existsSync(dir)) continue;
+      watcher.close(); // (gone, VS Code removed: watched again once it's there again)
+      this.watchers.delete(dir);
+    }
+    this.watch(config, (name) => name === null || names.includes(name));
+    users.forEach((user, i) => {
+      if (fs.existsSync(user)) this.watch(user, () => true);
+      else this.watch(editions[i], (name) => name === null || name === "User");
+    });
+  }
+
+  // dir watched, if it's there and isn't yet; a change of an entry that matters (by its name; null: unknown) reads the
+  // settings again, 100 ms after the last
+  private watch(dir: string, matters: (name: string | null) => boolean): void {
+    if (this.watchers.has(dir) || !fs.existsSync(dir)) return;
     try {
-      const watcher = fs.watch(dir, () => {
+      const watcher = fs.watch(dir, (_event, name) => {
+        if (!matters(name === null ? null : String(name))) return;
         if (this.timer) clearTimeout(this.timer);
         this.timer = setTimeout(() => {
           this.timer = undefined;
-          if (!this.disposed && this.read()) this.update();
+          if (this.disposed) return;
+          this.arm();
+          if (this.read()) this.update();
         }, DEBOUNCE_MS);
         this.timer.unref();
       });
-      watcher.on("error", (e) => this.log(`VS Code's theme: watching ${dir} failed: ${e.message}`));
+      watcher.on("error", (e) => {
+        this.log(`VS Code's theme: watching ${dir} failed: ${e.message}`);
+        watcher.close();
+        this.watchers.delete(dir); // (watched again once it's there again: the folder above's next change)
+      });
       watcher.unref();
-      this.watchers.push(watcher);
+      this.watchers.set(dir, watcher);
     } catch (error) {
       this.log(`VS Code's theme: can't watch ${dir}: ${(error as Error).message}`);
     }
@@ -240,7 +291,7 @@ export class ThemeFollower implements Disposable {
       this.settings = { file, broken: true };
       if (!this.brokenSaid) {
         this.brokenSaid = true;
-        this.log(`VS Code's settings (${file}) can't be read, not JSON: the app's colours stay ${this.last ? "those of the settings last read" : "Dark Modern or Light Modern, by the desktop's setting"}`);
+        this.log(`VS Code's settings (${file}) can't be read, not JSON: the app's colours stay ${this.last ? "those of the settings last read" : "VS Code's default theme's"}`);
       }
     }
     return true;
@@ -250,7 +301,7 @@ export class ThemeFollower implements Disposable {
     const now = this.settings;
     if (now === null) return chooseTheme(null, this.desktop);
     const read = "values" in now ? now : this.last;
-    if (!read) return fallback(this.desktop, "VS Code's settings file can't be read", now.file);
+    if (!read) return { ...themeFor({}, this.desktop, "VS Code's settings file can't be read"), file: now.file };
     return { ...chooseTheme(read.values, this.desktop), file: read.file };
   }
 

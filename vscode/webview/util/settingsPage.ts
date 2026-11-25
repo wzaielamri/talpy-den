@@ -29,11 +29,24 @@ export const DRAFT_MS = 3000;
 type Told = Extract<AppHostMessage, { type: "appSettings" }>;
 
 // The line under the search box in the app (Task 23: VS Code's settings editor has none; its theme is its own): the
-// theme the app's colours follow (appTheme), and why where it isn't the one VS Code's settings name (its partner on a
-// desktop of the other type; the preferred theme for an extension's), or where VS Code's settings give none
+// theme the app's colours are (appTheme), and how it came: your VS Code theme; its partner, for the desktop's mode;
+// your preferred theme for the desktop's mode, or VS Code's default for it; and why, where VS Code's settings name a
+// theme it doesn't ship, or give none
+const THEME_WORD: Record<AppTheme["scheme"], string> = { dark: "dark", light: "light", "hc-dark": "high contrast", "hc-light": "light high contrast" };
+const MODE_WORD: Record<AppTheme["scheme"], string> = { dark: "dark mode", light: "light mode", "hc-dark": "high contrast", "hc-light": "high contrast" };
 export function themeLine(theme: AppTheme): string {
-  if (theme.follows === "fallback") return `Colors: ${theme.name}, by the desktop's setting (${theme.why}).`;
-  return `Colors follow your VS Code theme: ${theme.name}${theme.why ? `, by the desktop's setting (${theme.why})` : ""}.`;
+  const why = theme.why ? ` (${theme.why})` : "";
+  const mode = `for the desktop's ${MODE_WORD[theme.scheme]}`;
+  switch (theme.how) {
+    case "yours":
+      return `Colors: ${theme.name}, your VS Code theme${why}.`;
+    case "partner":
+      return `Colors: ${theme.name}, ${theme.partnerOf}'s ${THEME_WORD[theme.scheme]} partner, ${mode}${why}.`;
+    case "preferred":
+      return `Colors: ${theme.name}, your preferred ${THEME_WORD[theme.scheme]} theme, ${mode}${why}.`;
+    case "default":
+      return `Colors: ${theme.name}, VS Code's default ${THEME_WORD[theme.scheme]} theme, ${mode}${why}.`;
+  }
 }
 
 // The settings in sections, in the order the schema lists them (each section where its first setting is), only those

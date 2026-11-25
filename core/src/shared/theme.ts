@@ -8,14 +8,23 @@ export type ThemeKey = "dark-2026" | "light-2026" | "dark-plus" | "light-plus" |
 // A theme's type: its uiTheme in VS Code (vs-dark, vs, hc-black, hc-light)
 export type ThemeKind = "dark" | "light" | "hc-dark" | "hc-light";
 
+// The desktop's mode a theme is chosen for: its dark or light (the owner's rule, and Auto Detect Color Scheme), or its
+// high contrast (Auto Detect High Contrast), dark or light, as VS Code's getPreferredColorScheme names them
+export type ThemeScheme = "dark" | "light" | "hc-dark" | "hc-light";
+
 export interface AppTheme {
   key: ThemeKey;
   kind: ThemeKind;
   id: string; // the theme's id, as workbench.colorTheme names it ("Dark+", "Default High Contrast")
   name: string; // its label, as VS Code shows it ("Dark+", "Dark High Contrast")
-  follows: "vscode" | "fallback"; // VS Code's theme, or Dark/Light Modern by the desktop's setting
-  // why it isn't the theme VS Code's settings name: "Dark+ is a dark theme" (on a light desktop: its partner);
-  // "Monokai isn't one of VS Code's own themes"; a fallback's: "no VS Code settings found"
+  // how it was chosen, as the settings page says it: your VS Code theme (workbench.colorTheme, of the desktop's
+  // type); its partner of the desktop's type (partnerOf: the label of the one your settings name); the preferred theme
+  // your settings name for the desktop's mode; VS Code's default theme for it (a setting left out, no settings at all)
+  how: "yours" | "partner" | "preferred" | "default";
+  scheme: ThemeScheme;
+  partnerOf?: string;
+  // why it isn't the theme your settings name, or why VS Code's default: "Monokai isn't one of VS Code's own themes",
+  // "no VS Code settings found", "VS Code's settings file can't be read"
   why?: string;
   file?: string; // the settings.json read
 }

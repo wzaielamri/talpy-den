@@ -375,6 +375,19 @@ function idOf(name: string): string | undefined {
   return r.ids.get(name) ?? undefined;
 }
 
+// A Color constant's value, by its name in the code (GGe=new Color(new RGBA(155,185,85,.2)): diffEditor's line
+// backgrounds' defaults name one), or undefined ("" where the name is bound to one twice)
+const constants = new Map<string, Node | "" | null>();
+function constantOf(name: string): Node | "" | undefined {
+  const r = readRegistry();
+  if (!constants.has(name)) {
+    const at = [...r.js.matchAll(new RegExp(`(?<![\\w$.])${escape(name)}=(?=new ${escape(r.color)}\\(new ${escape(r.rgbaClass)}\\()`, "g"))];
+    const values = new Set(at.map((m) => expressionAt(r.js, m.index + m[0].length)));
+    constants.set(name, values.size === 1 ? parse([...values][0]) : values.size ? "" : null);
+  }
+  return constants.get(name) ?? undefined;
+}
+
 // A transform's maker (function x(a,b){return{op:2,value:a,factor:b}}, function y(...a){return{op:4,values:a}}), or
 // undefined
 function helperOf(name: string) {
@@ -429,8 +442,10 @@ function evaluate(node: Node): Value {
       return node.v; // (a hex, or a colour's id)
     case "id": {
       const id = idOf(node.v);
-      if (!id) throw new Error(`${node.v}: no colour of that name in VS Code's code${id === "" ? " (used twice)" : ""}`);
-      return id;
+      if (id) return id;
+      const constant = id === undefined ? constantOf(node.v) : undefined; // (no registration of that name: a Color constant)
+      if (constant) return evaluate(constant);
+      throw new Error(`${node.v}: no colour or Color constant of that name in VS Code's code${id === "" || constant === "" ? " (used twice)" : ""}`);
     }
     case "member":
       if (node.of.k === "id" && node.of.v === reg.color) {
@@ -535,7 +550,10 @@ function describe(key: ThemeKey, node: Node): string {
       case "null": return "null";
       case "num": return String(n.v);
       case "str": return `"${n.v}"`;
-      case "id": return idOf(n.v) || n.v;
+      case "id": {
+        const constant = idOf(n.v) === undefined ? constantOf(n.v) : undefined;
+        return idOf(n.v) || (constant ? say(constant) : n.v);
+      }
       case "obj": return "{" + Object.entries(n.v).map(([k, v]) => `${k}: ${say(v)}`).join(", ") + "}";
       case "member": return `${n.of.k === "id" && n.of.v === reg.color ? "Color" : say(n.of)}.${n.name}`;
       case "new": return n.fn.k === "id" && n.fn.v === reg.rgbaClass ? `rgba(${n.args.map(say).join(", ")})` : say(n.args[0]);
@@ -549,4 +567,100 @@ function describe(key: ThemeKey, node: Node): string {
     }
   };
   return perType(node) ? say(node.v[typeOf(key)] ?? { k: "null" }) : say(node);
+}
+
+// ---------------------------------------------------------------- sizes, from the workbench code
+
+// VS Code's sizes, as its webviews get them (webviewThemeDataProvider: getSizes(), each "--vscode-" + its id with every
+// dot a dash, X0t: its value and its unit, none for a unit ""): registered by registerSize (Oc("cornerRadius.large",
+// su(8,"px"),…)), a default for each type of theme (su gives the same to all four), or another size's id (a
+// reference: panels.cornerRadius is cornerRadius.large), resolved as the size registry's resolveSize does. A size's
+// customization (workbench.sizeCustomizations) isn't followed, as workbench.colorCustomizations isn't.
+export interface SizeResolved { css: string; from: string } // from: "registry: <its default>"
+
+interface Sizes { reg: string; maker: string; value: string; names: Map<string, string>; ids: string[] }
+let sizes: Sizes | undefined;
+
+function readSizes(): Sizes {
+  if (sizes) return sizes;
+  const { js } = readRegistry();
+  const reg = /function ([\w$]+)\([\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\)\{return [\w$]+\.registerSize\(/.exec(js)?.[1];
+  const maker = /function ([\w$]+)\(([\w$]+),([\w$]+)="px"\)\{let ([\w$]+)=[\w$]+\(\2,\3\);return\{light:\4,dark:\4,hcDark:\4,hcLight:\4\}\}/.exec(js)?.[1];
+  const value = /function ([\w$]+)\(([\w$]+),([\w$]+)="px"\)\{return\{value:\2,unit:\3\}\}/.exec(js)?.[1];
+  if (!reg || !maker || !value) throw new Error("no registerSize, or no size maker, in VS Code's workbench code");
+  const names = new Map<string, string>();
+  const ids: string[] = [];
+  for (const m of js.matchAll(new RegExp(`(?<![\\w$.])([\\w$]+)=${escape(reg)}\\("([\\w.-]+)",`, "g"))) {
+    if (names.has(m[1]) && names.get(m[1]) !== m[2]) names.set(m[1], ""); // (a name used twice: no reference by it)
+    else names.set(m[1], m[2]);
+    if (!ids.includes(m[2])) ids.push(m[2]);
+  }
+  sizes = { reg, maker, value, names, ids };
+  return sizes;
+}
+
+// The sizes VS Code registers, by id, in the order its code registers them
+export function vscodeSizeIds(): string[] {
+  return [...readSizes().ids];
+}
+
+// A size's registered default, as the code writes it (read once)
+const sizeDefaults = new Map<string, Node>();
+function sizeDefault(id: string): Node {
+  if (!sizeDefaults.has(id)) {
+    const { js } = readRegistry();
+    const m = new RegExp(`(?<![\\w$.])[\\w$]+=${escape(readSizes().reg)}\\("${escape(id)}",`).exec(js);
+    if (!m) throw new Error(`${id} isn't a size VS Code registers`);
+    sizeDefaults.set(id, parse(expressionAt(js, m.index + m[0].length)));
+  }
+  return sizeDefaults.get(id)!;
+}
+
+// A number constant of the code, by its name (Ius=4: agents.layout.floatingPanelGap's), read once
+const numbers = new Map<string, number | undefined>();
+function numberOf(name: string): number | undefined {
+  if (!numbers.has(name)) {
+    const found = new RegExp(`(?<![\\w$.])${escape(name)}=(\\d+(?:\\.\\d+)?)[,;]`).exec(readRegistry().js)?.[1];
+    numbers.set(name, found === undefined ? undefined : Number(found));
+  }
+  return numbers.get(name);
+}
+
+// A size for a theme, by its palette's key (undefined: VS Code gives none)
+export function vscodeSize(key: ThemeKey, id: string, seen: string[] = []): SizeResolved | undefined {
+  if (seen.includes(id)) throw new Error(`a size that refers to itself: ${[...seen, id].join(" -> ")}`);
+  const s = readSizes();
+  const node = sizeDefault(id);
+  const number = (n: Node): number => {
+    const v = n.k === "num" ? n.v : n.k === "id" ? numberOf(n.v) : undefined;
+    if (v === undefined) throw new Error(`${id}: a size's value this can't read: ${JSON.stringify(n)}`);
+    return v;
+  };
+  const made = (n: Node): { value: number; unit: string } | undefined => {
+    if (n.k === "null") return undefined;
+    if (n.k === "call" && n.fn.k === "id" && (n.fn.v === s.maker || n.fn.v === s.value)) {
+      const unit = n.args[1] ? n.args[1] : { k: "str", v: "px" } as Node;
+      if (unit.k !== "str") throw new Error(`${id}: a size's unit this can't read: ${JSON.stringify(unit)}`);
+      return { value: number(n.args[0]), unit: unit.v };
+    }
+    throw new Error(`${id}: a size's default this can't read: ${JSON.stringify(n)}`);
+  };
+  const say = (n: Node): string => {
+    const v = made(n);
+    return v ? `${v.value}${v.unit}` : "null";
+  };
+  // (a reference: another size's id, by its registration's name or as a string)
+  const ref = node.k === "str" ? node.v : node.k === "id" ? s.names.get(node.v) : undefined;
+  if (ref !== undefined) {
+    if (!ref) throw new Error(`${id}: ${JSON.stringify(node)} names no one size`);
+    const to = vscodeSize(key, ref, [...seen, id]);
+    return to && { css: to.css, from: `registry: ${ref}` };
+  }
+  if (node.k === "obj" && "light" in node.v && "dark" in node.v) {
+    const picked = node.v[typeOf(key)];
+    const v = picked && made(picked);
+    return v && { css: v.unit === "" ? `${v.value}` : `${v.value}${v.unit}`, from: `registry: ${say(picked)}` };
+  }
+  const v = made(node); // (su: the same for every type)
+  return v && { css: v.unit === "" ? `${v.value}` : `${v.value}${v.unit}`, from: `registry: ${v.unit === "" ? `${v.value}` : `${v.value}${v.unit}`}` };
 }

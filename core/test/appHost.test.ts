@@ -434,8 +434,8 @@ test("appTheme: to each page as it opens, and to every page on each change", asy
   const state = new StateFile(path.join(root, "app-state.json"), () => undefined);
   const area = new AreaKeeper(state, () => undefined);
   const changed = new Emitter<AppTheme>();
-  const dark: AppTheme = { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", follows: "vscode", file: "/settings.json" };
-  const light: AppTheme = { id: "Light+", key: "light-plus", kind: "light", name: "Light+", follows: "vscode", why: "Dark+ is a dark theme" };
+  const dark: AppTheme = { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark", file: "/settings.json" };
+  const light: AppTheme = { id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "partner", scheme: "light", partnerOf: "Dark+" };
   const source = { theme: dark, onDidChange: changed.event };
   const host = new AppHost(shell, { settings, state, notifications: new FakeNotices(), lock: new FakeLock(), variables: {}, area, theme: source });
   try {

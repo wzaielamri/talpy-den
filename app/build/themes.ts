@@ -12,13 +12,17 @@
 //   VS Code registers for it. A note that would take the line past 120 characters goes on the line above it.
 // - An id VS Code leaves unset in a theme (a registered default of null for its type: in a high-contrast theme, say) is
 //   left out of that palette, as VS Code leaves its variable out of its webviews.
-// - No colour is written by hand: everything between the markers is this file's, the rest of theme.css as it was.
+// - VS Code's sizes (vscodeTheme.ts vscodeSize: every size it registers, as its webviews get them all, each noting its
+//   registered default): in one block for every theme after the palettes (html { … }), each that's the same in all
+//   ten; one that differs by theme in each palette instead (none does in VS Code 1.147).
+// - No colour or size is written by hand: everything between the markers is this file's, the rest of theme.css as it
+//   was.
 // The palettes come in PALETTE_KEYS' order: Dark Modern's and Light Modern's first, where they were before Task 23.
 
 import * as fs from "node:fs";
 import { BUILT_IN_THEMES } from "../../core/src/app/followTheme";
 import type { ThemeKey } from "../../core/src/shared/theme";
-import { THEME_FILES, vscodeColor, vscodeMissing, vscodeVersion } from "./vscodeTheme";
+import { THEME_FILES, vscodeColor, vscodeMissing, vscodeSize, vscodeSizeIds, vscodeVersion } from "./vscodeTheme";
 
 export const PALETTE_KEYS: readonly ThemeKey[] = ["dark", "light", "dark-2026", "light-2026", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc-black", "hc-light"];
 
@@ -80,8 +84,35 @@ export function paletteIds(css: string): string[] {
   return entries(css).map((e) => e.id);
 }
 
-// One theme's palette
-function palette(key: ThemeKey, list: { id: string; group: string | undefined }[]): string {
+// A variable's line, its note after it, or on the line above where it would take the line past WIDTH
+function line(variable: string, css: string, note: string): string[] {
+  const own = `  ${variable}: ${css};`;
+  if (!note) return [own];
+  return `${own} /* ${note} */`.length <= WIDTH ? [`${own} /* ${note} */`] : [`  /* ${note} */`, own];
+}
+
+// VS Code's sizes: those the same in every theme, and each theme's own (its variable's line, by key)
+const SIZES_GROUP = "/* (VS Code's sizes, which its webviews get in every theme: its size registry's, registerSize) */";
+function sizes(): { shared: string[]; own: Map<ThemeKey, string[]> } {
+  const shared: string[] = [];
+  const own = new Map<ThemeKey, string[]>(PALETTE_KEYS.map((key) => [key, []]));
+  for (const id of vscodeSizeIds()) {
+    const variable = `--vscode-${id.replace(/\./g, "-")}`;
+    const each = PALETTE_KEYS.map((key) => vscodeSize(key, id));
+    if (each.every((v) => v?.css === each[0]?.css && v?.from === each[0]?.from)) {
+      if (each[0]) shared.push(...line(variable, each[0].css, each[0].from));
+    } else {
+      PALETTE_KEYS.forEach((key, i) => {
+        const v = each[i];
+        if (v) own.get(key)!.push(...line(variable, v.css, v.from));
+      });
+    }
+  }
+  return { shared, own };
+}
+
+// One theme's palette (its own sizes last, where it has some)
+function palette(key: ThemeKey, list: { id: string; group: string | undefined }[], ownSizes: string[]): string {
   const lines = [`html[data-theme="${key}"] {`];
   let group: string | undefined;
   for (const { id, group: under } of list) {
@@ -89,12 +120,9 @@ function palette(key: ThemeKey, list: { id: string; group: string | undefined }[
     if (!colour) continue;
     if (under !== group && under) lines.push(`  ${under}`);
     group = under;
-    const line = `  --vscode-${id.replace(".", "-")}: ${colour.css};`;
-    const note = colour.from === THEME_FILES[key] ? "" : colour.from;
-    if (!note) lines.push(line);
-    else if (`${line} /* ${note} */`.length <= WIDTH) lines.push(`${line} /* ${note} */`);
-    else lines.push(`  /* ${note} */`, line);
+    lines.push(...line(`--vscode-${id.replace(".", "-")}`, colour.css, colour.from === THEME_FILES[key] ? "" : colour.from));
   }
+  if (ownSizes.length) lines.push("  /* (VS Code's sizes that differ by theme) */", ...ownSizes);
   lines.push("}");
   return lines.join("\n");
 }
@@ -107,7 +135,9 @@ export function writePalettes(css: string, version: string): string {
   const { from, to } = region(css);
   const list = entries(css);
   if (!list.length) throw new Error("theme.css's palettes have no colour: no ids to write");
-  return css.slice(0, from) + [start(version), ...PALETTE_KEYS.map((key) => palette(key, list)), END].join("\n\n") + css.slice(to);
+  const { shared, own } = sizes();
+  const sizeBlock = shared.length ? [`${SIZES_GROUP}\nhtml {\n${shared.join("\n")}\n}`] : [];
+  return css.slice(0, from) + [start(version), ...PALETTE_KEYS.map((key) => palette(key, list, own.get(key)!)), ...sizeBlock, END].join("\n\n") + css.slice(to);
 }
 
 // theme.css (file) with its palettes written from the VS Code installed here (esbuild.mjs --themes runs it)
