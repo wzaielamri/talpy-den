@@ -55,7 +55,7 @@ import {
   talpyPlace,
 } from "./shared/model";
 import { remoteControlPage } from "./shared/pane";
-import type { ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
+import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place } from "./terminal";
 
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
@@ -1494,6 +1494,21 @@ export class Actions {
     const flag = kind === "plans" ? (on ? "--star-plan" : "--unstar-plan") : on ? "--star" : "--unstar";
     this.report(await this.backend.action("jump.py", [flag, id, ...(host ? ["--host", host] : []), ...this.settings.configDirArgs()]), "Couldn't star it");
     this.refresh(host);
+  }
+
+  // A chat's colour (null: none) and Notify me (off: it never notifies, whatever the settings say), only what's
+  // given: kept beside its star (jump.py --mark), an SSH host's chat's here too. They're in this computer's status,
+  // whatever the chat's host: that's the check asked for after
+  async mark(chat: ChatRef, change: { color?: ChatColor | null; notify?: boolean }): Promise<void> {
+    if (this.demoOnly()) return;
+    const answer = await this.backend.action("jump.py", [
+      "--mark", chat.chatId || chat.sessionId,
+      ...(change.color !== undefined ? ["--color", change.color ?? "none"] : []),
+      ...(change.notify !== undefined ? ["--notify", change.notify ? "on" : "off"] : []),
+      ...(chat.host ? ["--host", chat.host] : []), ...this.settings.configDirArgs(),
+    ]);
+    this.report(answer, "Couldn't change it");
+    void this.dash.refresh(true);
   }
 
   // A queued task: cancelled (it doesn't start)

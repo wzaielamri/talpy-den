@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
-import type { Agent, ChangeSummary, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState } from "./types";
+import type { Agent, ChangeSummary, ChatColor, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
 // what needs you. A host whose last check failed still shows what it said
@@ -1101,6 +1101,39 @@ export function resetAtText(ms: number, now: number): string {
 // this computer's status lists them all, a host's too (kept here, they go on from here)
 export function keptChat(status: Pick<Status, "keep"> | null | undefined, chatId: string, host?: string): KeptChat | null {
   return status?.keep?.find((k) => k.chat === chatId && (k.host || "") === (host || "")) ?? null;
+}
+
+// A chat's colour (null: none) and Notify me (false: off, it never notifies), of host's chat or this computer's: this
+// computer's status lists them all, an SSH host's chats' too (kept here, as its star); one not listed has no colour and
+// Notify me on
+export function chatMark(status: Pick<Status, "marks"> | null | undefined, chatId: string, host?: string): { color: ChatColor | null; notify: boolean } {
+  const mark = status?.marks?.find((m) => m.chat === chatId && (m.host || "") === (host || ""));
+  return { color: mark?.color ?? null, notify: mark?.notify !== false };
+}
+
+// Each chat colour as VS Code 1.147's colour picker has it (out/vs/sessions/sessions.desktop.main.js: changeColor):
+// its words (out/nls.messages.json, the keys black … white of
+// vs/workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker), and the theme colour of its dot
+const CHAT_COLOR_OF: Record<ChatColor, { name: string; theme: string }> = {
+  black: { name: "Black", theme: "terminal.ansiBlack" },
+  red: { name: "Red", theme: "terminal.ansiRed" },
+  green: { name: "Green", theme: "terminal.ansiGreen" },
+  yellow: { name: "Yellow", theme: "terminal.ansiYellow" },
+  blue: { name: "Blue", theme: "terminal.ansiBlue" },
+  magenta: { name: "Magenta", theme: "terminal.ansiMagenta" },
+  cyan: { name: "Cyan", theme: "terminal.ansiCyan" },
+  white: { name: "White", theme: "terminal.ansiWhite" },
+};
+
+// A chat colour's name, VS Code's word for it: "Red"
+export function colorName(c: ChatColor): string {
+  return CHAT_COLOR_OF[c].name;
+}
+
+// Its theme colour as a CSS variable, as VS Code's webviews get theme colours (the id's dots as dashes):
+// "var(--vscode-terminal-ansiRed)"
+export function colorVar(c: ChatColor): string {
+  return `var(--vscode-${CHAT_COLOR_OF[c].theme.replace(/\./g, "-")})`;
 }
 
 // Kept chats and queued tasks of SSH hosts and containers that aren't shown

@@ -24,7 +24,7 @@ import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
@@ -633,7 +633,7 @@ export class Dashboard implements Disposable {
       if (this.disposed) return; // (the window closed while it ran: no notices, no queued task started for it)
       if (status) {
         this.errorText = status.errors.length ? status.errors.join("\n") : "";
-        const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(status, chat) };
+        const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(status, chat), quiet: (chat: string) => !chatMark(status, chat).notify };
         const changes = mergeChanges(
           mergeChanges(
             this.tracker.track("", status.groups, status.generatedAt, undefined, opts),
@@ -787,8 +787,9 @@ export class Dashboard implements Disposable {
       if (answer.ok && answer.result) {
         // on this computer's clock: the host's may be off
         const result = toLocalClock(answer.result, Date.now() - (answer.result.generatedAt || Date.now()));
-        // (its chats that keep going are kept here: this computer's status lists them)
-        const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(this.status, chat, host) };
+        // (its chats that keep going, and their marks, are kept here: this computer's status lists them)
+        const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(this.status, chat, host),
+                       quiet: (chat: string) => !chatMark(this.status, chat, host).notify };
         const changes = mergeChanges(
           mergeChanges(
             this.tracker.track("ssh:" + host, result.groups, result.generatedAt, host, opts),
@@ -896,7 +897,8 @@ export class Dashboard implements Disposable {
   // A reply whose chat's turn goes on after all is back in the queue where it was ("turnRuns"; one its
   // chat's service refused, "refused", too, tried again later): its answer's message is empty, nothing
   // to say (jump.py start_queued); a host's waits for the host's next answer (startDueTasks). While a
-  // reply is out being sent, none of its chat's others start (startingChats)
+  // reply is out being sent, none of its chat's others start (startingChats). A task of a chat with Notify me off
+  // says nothing of how it went, only what went wrong (its error)
   async startQueued(t: QueuedTask, now = false): Promise<void> {
     if (this.starting.has(t.id)) return;
     this.starting.add(t.id);
@@ -909,9 +911,11 @@ export class Dashboard implements Disposable {
       else this.heldBack.delete(t.id); // (sent, or whatever came of it: nothing of an earlier put-back kept)
       if (this.disposed) return; // (the window closed while it started: nothing to tell it)
       const what = queuedWhat(t, machineStatus(this.state(), t.host)).split("\n")[0];
+      // (Notify me off for its chat: its marks, an SSH host's chat's too, are in this computer's status)
+      const quiet = !!t.chat && !chatMark(this.status, t.chat, t.host).notify;
       if (t.afterTurn) {
         // your reply, sent as the chat's turn ended
-        if (answer.ok && answer.message && this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !this.visible)
+        if (answer.ok && answer.message && this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !this.visible && !quiet)
           void this.host.message("info", noLinks(`Sent to ${t.name || "the chat"}: ${t.prompt} — ${answer.message}`));
         else if (!answer.ok) {
           this.setActionError(`Couldn't send your reply to ${t.name || "the chat"}: ${answer.message}`);
@@ -923,7 +927,7 @@ export class Dashboard implements Disposable {
         // so): told once, as it starts waiting, as the widget does
         if (answer.notify) {
           this.setActionInfo(answer.message);
-          if (this.notifier.isLeader() && !this.visible) void this.host.message("warning", noLinks(answer.message));
+          if (this.notifier.isLeader() && !this.visible && !quiet) void this.host.message("warning", noLinks(answer.message));
         }
       } else if (answer.ok && answer.message) {
         // ("": another window, or the widget, started it)
@@ -931,8 +935,8 @@ export class Dashboard implements Disposable {
         if (answer.ended !== undefined) {
           // (it ended the background commands it waited for: told whatever the settings, as it began to wait)
           this.setActionInfo(answer.message);
-          if (this.notifier.isLeader() && !this.visible) void this.host.message("info", noLinks(answer.message));
-        } else if (this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack())
+          if (this.notifier.isLeader() && !this.visible && !quiet) void this.host.message("info", noLinks(answer.message));
+        } else if (this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !quiet)
           void this.host.message("info", noLinks(`Started on ${t.account}: ${what} — ${answer.message}${t.host ? ` · ${hostLabel(t.host)}` : ""}`));
       } else if (!answer.ok) {
         this.setActionError(`Couldn't start the queued task: ${answer.message}`);
@@ -1066,7 +1070,8 @@ export class Dashboard implements Disposable {
   // Back at VS Code after a while: what happened, in one notification
   private cameBack(now: number, lastUse: number): void {
     const st = this.state();
-    const digest = this.away.tracker.back(now, lastUse, allGroups(st.status, st.hosts), this.settings.awayMinutes() * 60000);
+    const digest = this.away.tracker.back(now, lastUse, allGroups(st.status, st.hosts), this.settings.awayMinutes() * 60000,
+                                          (chat, host) => !chatMark(st.status, chat, host).notify);
     if (!digest || this.demo || !this.settings.awayDigest()) return;
     // a card in the view; a notification too, unless notifications are off
     this.digest = { title: digest.title, lines: digest.lines, at: now, first: digest.first ? chatRef(digest.first.session, digest.first.host) : null };

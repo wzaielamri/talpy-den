@@ -163,6 +163,23 @@ export interface KeptChat {
   error: string; // it gave up: why
 }
 
+// VS Code's own colours for marking one item among many (its Sessions view's group colour picker, "Change Color...":
+// the terminal's eight ANSI colours, theme-aware), in its picker's order (VS Code 1.147's
+// out/vs/sessions/sessions.desktop.main.js: changeColor, the theme colours terminal.ansiBlack … terminal.ansiWhite).
+// talpy_den.py's MARK_COLORS
+export const CHAT_COLORS = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
+export type ChatColor = typeof CHAT_COLORS[number];
+
+// A chat's colour and Notify me (talpy_den.py: marked_chats; jump.py --mark changes them): marks.json's entries as
+// this computer's status lists them (a host's chat with its host), each under the id it goes on under now;
+// notify false: Notify me is off, the chat never notifies (missing: on)
+export interface ChatMark {
+  chat: string;
+  host?: string; // an SSH host's or a container's ("" or missing: this computer's); kept here, as its star
+  color?: ChatColor;
+  notify?: false;
+}
+
 // The plan a chat made (talpy_den.py: plan_of)
 export interface ChatPlan {
   slug: string;
@@ -590,6 +607,7 @@ export interface Status {
   homeId?: string; // which home folder it is: a container that shares this computer's answers the same
   queue?: QueuedTask[]; // this computer's status only: tasks waiting for a usage limit
   keep?: KeptChat[]; // this computer's status only: the chats that keep going
+  marks?: ChatMark[]; // this computer's status only (an SSH host's chats are kept here too, as keep): colours, Notify me
   moved?: Record<string, string>; // chat id -> the id it goes on under: chats Claude moved to the background under a new id
   // this computer's status only: chats marked reviewed ("[host|]chat id" ->
   // when; 0: marked not reviewed), and since when chats are to review at all

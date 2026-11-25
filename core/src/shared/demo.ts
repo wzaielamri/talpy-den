@@ -376,6 +376,8 @@ export function demoState(now: number, phase = 0): ViewState {
     errors: [],
     reviewed: {},
     reviewedSince: now - 24 * HOUR,
+    // two chats coloured (a host's too: kept here, as its star) and the nightly check with Notify me off (jump.py --mark)
+    marks: [{ chat: "demo-1", color: "blue" }, { chat: "demo-4", host: "build-server", color: "green" }, { chat: "demo-3", notify: false }],
     queue: [
       {
         id: "demo-q1", host: "", profile: ".claude", account: "personal · Max", folder: "/home/alice/projects/webapp",

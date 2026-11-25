@@ -1975,6 +1975,22 @@ def star(home, kind, item_id, host="", on=True):
     return True, ""
 
 
+def mark(home, chat_id, color=None, notify=None, host=""):
+    """A chat's colour (one of td.MARK_COLORS, "none": no colour) and Notify
+    me ("on" or "off") of this computer's or of host's, only what's given:
+    kept beside its star (td.change_mark), in this computer's status."""
+    if not td.valid_id(chat_id):
+        return False, f"Not a chat: {chat_id}"
+    if color is None and notify is None:
+        return False, "Nothing to change: give --color or --notify"
+    if color is not None and color != "none" and color not in td.MARK_COLORS:
+        return False, f"Not a colour: {color}"
+    td.change_mark(td.cache_dir(home), chat_id, host,  # (ValueError for a host that isn't one: said by main)
+                   color=td.KEEP if color is None else None if color == "none" else color,
+                   notify=td.KEEP if notify is None else notify == "on")
+    return True, ""
+
+
 def requeue(home, extra_dirs, task_id, start_at):
     """A queued task waits on, until start_at (its account is at its usage
     limit when its time came: it starts after that resets instead). Noted
@@ -3220,6 +3236,8 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --unqueue|--start-queued TASK_ID [--now]\n"
          "               (--now: Start it now; a chat's go-on ends the background commands it waits for at once)\n"
          "       jump.py --star|--unstar CHAT_ID [--host HOST]   (starred: listed under the account's Starred)\n"
+         "       jump.py --mark CHAT_ID [--color black|red|green|yellow|blue|magenta|cyan|white|none] [--notify on|off]\n"
+         "               [--host HOST]   (its colour and Notify me, only what's given; off: it never notifies)\n"
          "       jump.py --hide chats|plans|memories|projects ID | --show-hidden chats|plans|memories|projects\n"
          "       jump.py --delete-chat CHAT_ID | --delete-plan SLUG [--profile PROFILE] [--describe]\n"
          "       jump.py --delete-memory KEY [--describe]   (to the Trash; --describe: the question to ask first)\n"
@@ -3291,6 +3309,7 @@ def main(argv=None):
     into, back, setting, if_exists = None, False, True, None
     allow_vscode = False
     run_line, markdown_choice = None, None  # (--run-in-terminal's line; --markdown-app's app)
+    mark_color, mark_notify = None, None  # (--mark's --color and --notify: only what's given changes)
     while args:
         arg = args.pop(0)
         if arg == "--config-dir" and args:
@@ -3323,6 +3342,12 @@ def main(argv=None):
             action, session_id = requeue, args.pop(0)  # the task's id
         elif arg in ("--star", "--unstar", "--star-plan", "--unstar-plan") and args:
             action, session_id = arg, args.pop(0)  # the chat, or the plan's slug
+        elif arg == "--mark" and args:
+            action, session_id = arg, args.pop(0)  # the chat
+        elif arg == "--color" and args:
+            mark_color = args.pop(0)
+        elif arg == "--notify" and args and args[0] in ("on", "off"):
+            mark_notify = args.pop(0)
         elif arg in ("--unqueue", "--start-queued") and args:
             action, session_id = (unqueue if arg == "--unqueue" else start_queued), args.pop(0)  # the task's id
         elif arg == "--now":
@@ -3480,7 +3505,9 @@ def main(argv=None):
         sys.exit(USAGE)
     if (action in (queue_task, queue_continue, requeue)) != (start_at is not None) \
             or (queue_host and action not in (queue_task, queue_continue, keep_going, keep_off, user_stopped, "--star",
-                                              "--unstar", "--star-plan", "--unstar-plan")):
+                                              "--unstar", "--star-plan", "--unstar-plan", "--mark")):
+        sys.exit(USAGE)
+    if (mark_color is not None or mark_notify is not None) and action != "--mark":
         sys.exit(USAGE)
     if action is queue_continue and (task.plan or background):
         sys.exit(USAGE)
@@ -3546,6 +3573,8 @@ def main(argv=None):
         elif action in ("--star", "--unstar", "--star-plan", "--unstar-plan"):
             ok, message = star(Path.home(), "plans" if action.endswith("plan") else "chats", session_id, queue_host,
                                on=action.startswith("--star"))
+        elif action == "--mark":
+            ok, message = mark(Path.home(), session_id, mark_color, mark_notify, queue_host)
         elif action in (open_plan, edit_plan, unshare_plan):
             ok, message = action(Path.home(), extra, session_id, profile_dir)
         elif action in ("--delete-chat", "--delete-plan", "--delete-memory"):

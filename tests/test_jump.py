@@ -2603,3 +2603,46 @@ class DesktopHandOffTests(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual(len(self.ran("code")), 2)
         self.assertEqual(len(self.ran("xdg-open")), 1)
+
+
+class MarkTests(unittest.TestCase):
+    """jump.py --mark: a chat's colour and Notify me, of this computer's or of an SSH host's (kept here, as its star),
+    only what's given (td.change_mark)."""
+
+    ID = "0b1c2d3e-aaaa-bbbb-cccc-1234567890ab"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / "home"
+        self.home.mkdir()
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CACHE_HOME": str(Path(tmp.name) / "cache")})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("XDG_STATE_HOME", None)
+        self.root = td.cache_dir(self.home)
+
+    def mark(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            jump.main(["--mark", *args])
+        return json.loads(out.getvalue())
+
+    def test_mark_flags(self):
+        self.assertEqual(self.mark(self.ID, "--color", "blue", "--host", "box"), {"ok": True, "message": ""})
+        self.assertEqual(self.mark(self.ID, "--notify", "off", "--host", "box"), {"ok": True, "message": ""})
+        self.assertEqual(td.load_marks(self.root)["chats"], [{"id": self.ID, "host": "box", "color": "blue", "notify": False}])
+        self.assertEqual(self.mark(self.ID, "--color", "none", "--notify", "on", "--host", "box"), {"ok": True, "message": ""})
+        self.assertEqual(td.load_marks(self.root)["chats"], [])
+        # what isn't one is said, and changes nothing
+        self.assertEqual(self.mark(self.ID, "--color", "purple"), {"ok": False, "message": "Not a colour: purple"})
+        self.assertEqual(self.mark("-x", "--color", "red"), {"ok": False, "message": "Not a chat: -x"})
+        self.assertFalse(self.mark(self.ID, "--color", "red", "--host", "-oProxyCommand=x")["ok"])
+        self.assertEqual(td.load_marks(self.root)["chats"], [])
+        for bad in (["--mark", self.ID, "--notify", "maybe"], ["--star", self.ID, "--color", "red"], ["--keep-off", self.ID, "--notify", "off"]):
+            with self.subTest(argv=bad), self.assertRaises(SystemExit):
+                jump.main(bad)
+
+    def test_mark_needs_a_change(self):
+        self.assertEqual(self.mark(self.ID), {"ok": False, "message": "Nothing to change: give --color or --notify"})
+        self.assertFalse((td.state_dir(self.root) / "marks.json").exists())

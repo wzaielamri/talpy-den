@@ -5497,8 +5497,8 @@ def follow_host_moves(cache_root, host, moved, starred, kept):
     """An SSH host's (or a container's) chats Claude moved to the background
     there under a new id (its answer's "moved": {old id: new id}): what's
     kept of them here follows them, as this computer's do (collect,
-    look_after_kept), their stars, bookmarks, keeping going and queued
-    go-ons and replies. starred, kept: that host's (starred_of, keep.json's
+    look_after_kept), their stars, bookmarks, colours and Notify me, keeping
+    going and queued go-ons and replies. starred, kept: that host's (starred_of, keep.json's
     entries), as read for the check. Once per answer, and only when one of
     them moved."""
     moved = {old: new for old, new in moved.items() if valid_id(old) and valid_id(new) and old != new} \
@@ -5510,6 +5510,7 @@ def follow_host_moves(cache_root, host, moved, starred, kept):
     except OSError:
         pass
     seen_moved(cache_root, moved, host)   # (how far a Talpy Chat window showed it: "Since you last looked")
+    marks_moved(cache_root, moved, host)  # (its colour and Notify me, read here: remote.py's check doesn't)
     for old in [c for c in starred["chats"] if c in moved]:
         change_stars(cache_root, "chats", moved_chat(old, moved), host, on=True)
         change_stars(cache_root, "chats", old, host, on=False)
@@ -11250,8 +11251,9 @@ def cache_dir(home):
 # downloads), and must not be able to queue a task, keep a chat going, change
 # the settings every copy takes over, the rules the Permissions tab undoes,
 # which user Talpy Den works as in a container or the containers VS Code may
-# attach to, nor answer a permission prompt.
-STATE_FILES = ("queue.json", "keep.json", "settings.json", "rules.json", "containers.json")
+# attach to, nor answer a permission prompt, nor silence a chat's
+# notifications (marks.json: Notify me).
+STATE_FILES = ("queue.json", "keep.json", "settings.json", "rules.json", "containers.json", "marks.json")
 _STATE = {}  # (state_dir's answers)
 
 
@@ -11387,6 +11389,141 @@ def change_stars(cache_root, kind, item_id, host="", on=True):
 def starred_of(stars, host=""):
     """{"chats": ids, "plans": slugs} starred of this computer (or of host)."""
     return {kind: {i["id"] for i in stars[kind] if i["host"] == (host or "")} for kind in STAR_KINDS}
+
+
+# ---------------------------------------------------------------- a chat's colour and Notify me
+#
+# Kept with its star: a chat's colour (one of VS Code's terminal colours, as
+# its Sessions view's "Change Color...": MARK_COLORS, in its picker's order)
+# and Notify me (on unless switched off: then the chat never notifies, whatever
+# the notification settings say). They're this computer's, an SSH host's and a
+# container's chats' too (with their "host", kept here as their stars are), in
+# marks.json in the state folder, not the cache: Notify me changes what Talpy
+# Den does, and a program given ~/.cache mustn't silence a chat. jump.py --mark
+# changes them; this computer's status lists them ("marks": marked_chats), so
+# every client of the core shows the same. (The Plasma widget ignores them
+# until its list becomes the thin one.)
+
+MARK_COLORS = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
+KEEP = object()  # (change_mark: leave this part as it is)
+
+
+def load_marks(cache_root):
+    """{"chats": [{"id", "host", "color"?, "notify"?}]}: each chat's colour
+    (MARK_COLORS) and "notify": False when Notify me is off, in the order
+    they were first given ("host": "" for this computer's). Valid entries
+    only, and none that says nothing (no colour, Notify me on)."""
+    data = read_json(state_dir(cache_root) / "marks.json")
+    data = data if isinstance(data, dict) else {}
+    items = data.get("chats") if isinstance(data.get("chats"), list) else []
+    out, seen = [], set()
+    for i in items:
+        if not isinstance(i, dict) or not valid_id(i.get("id")):
+            continue
+        host = i.get("host") or ""
+        if not isinstance(host, str) or (host and not HOST_IDENT.match(host)) or (i["id"], host) in seen:
+            continue
+        entry = {"id": i["id"], "host": host}
+        if i.get("color") in MARK_COLORS:
+            entry["color"] = i["color"]
+        if i.get("notify") is False:
+            entry["notify"] = False
+        if len(entry) > 2:
+            seen.add((i["id"], host))
+            out.append(entry)
+    return {"chats": out}
+
+
+def change_marks(cache_root, change):
+    """Change marks.json under a lock (marks.lock in the state folder: every
+    copy of Talpy Den writes it): change(chats) changes load_marks's list in
+    place and says whether it did."""
+    state = state_dir(cache_root)
+    private_dir(state)
+    with open(state / "marks.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        marks = load_marks(cache_root)
+        if change(marks["chats"]):
+            write_json_atomic(state / "marks.json", marks)
+
+
+def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP):
+    """A chat's colour (one of MARK_COLORS, or None: none) and Notify me (a
+    bool) of this computer's or of host's, only what's given (KEEP: as it
+    is). An entry with no colour and Notify me on is taken out. ValueError,
+    and nothing written, for what isn't a chat, a host or a colour."""
+    host = host or ""
+    if not valid_id(chat_id):
+        raise ValueError(f"Not a chat: {chat_id!r}")
+    if host and not HOST_IDENT.match(host):
+        raise ValueError(f"Not a host: {host!r}")
+    if color is not KEEP and color is not None and color not in MARK_COLORS:
+        raise ValueError(f"Not a colour: {color!r}")
+    if notify is not KEEP and not isinstance(notify, bool):
+        raise ValueError(f"Notify me is on or off: {notify!r}")
+
+    def change(chats):
+        at = next((n for n, m in enumerate(chats) if (m["id"], m["host"]) == (chat_id, host)), None)
+        entry = dict(chats[at]) if at is not None else {"id": chat_id, "host": host}
+        if color is not KEEP:
+            entry.pop("color", None)
+            if color:
+                entry["color"] = color
+        if notify is not KEEP:
+            entry.pop("notify", None)
+            if not notify:
+                entry["notify"] = False
+        if at is not None and entry == chats[at]:
+            return False
+        if at is None and len(entry) == 2:
+            return False
+        if at is None:
+            chats.append(entry)
+        elif len(entry) == 2:
+            del chats[at]
+        else:
+            chats[at] = entry
+        return True
+    change_marks(cache_root, change)
+
+
+def marks_moved(cache_root, moved, host=""):
+    """Chats of this computer (or of host) Claude moved to the background
+    under a new id (moved: {old id: new id}, chat_moves or a host's answer):
+    their colour and Notify me follow them, once. One the chat was given
+    under its new id since (all a page knows of it) is the one kept."""
+    host = host or ""
+    if not any(m["host"] == host and m["id"] in moved for m in load_marks(cache_root)["chats"]):
+        return
+
+    def change(chats):
+        changed = False
+        for m in [m for m in chats if m["host"] == host and m["id"] in moved]:
+            new = moved_chat(m["id"], moved)
+            if new == m["id"]:
+                continue
+            if any(x["id"] == new and x["host"] == host for x in chats):
+                chats.remove(m)
+            else:
+                m["id"] = new
+            changed = True
+        return changed
+    change_marks(cache_root, change)
+
+
+def marked_chats(cache_root, moves=None):
+    """The chats' colours and Notify me, as this computer's status lists them
+    ("marks": [{"chat", "host", "color"?, "notify"?}]): this computer's each
+    under the id it goes on under now (moves, chat_moves); an SSH host's as
+    kept (its answers move them: follow_host_moves). Of two that come to one
+    chat, the one given under its own id."""
+    out = {}
+    for m in load_marks(cache_root)["chats"]:
+        chat = m["id"] if m["host"] else moved_chat(m["id"], moves or {})
+        if (chat, m["host"]) in out and chat != m["id"]:
+            continue
+        out[(chat, m["host"])] = dict({k: v for k, v in m.items() if k != "id"}, chat=chat)
+    return list(out.values())
 
 
 # ---------------------------------------------------------------- bookmarked messages
@@ -12571,6 +12708,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         "overall": overall,
         "queue": queue,  # tasks waiting for a usage limit to reset (queued_tasks)
         "keep": [],  # the chats that keep going (kept_chats, after look_after_kept)
+        "marks": [],  # the chats' colours and Notify me (marked_chats): this computer's status only
         # {chat id: the id it goes on under}: chats Claude moved to the background under a new id (chat_moves)
         "moved": {old: moved_chat(old, ctx.moves) for old in getattr(ctx, "moves", None) or {}},
         "counts": counts,
@@ -13811,6 +13949,11 @@ def main(argv=None):
                     result["keep"] = kept_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats that keep going: {exc}")
+                try:  # (an SSH host's chats' too, kept here as their stars; one Claude moved: its marks go with it)
+                    marks_moved(cache_root, result.get("moved") or {})
+                    result["marks"] = marked_chats(cache_root, result.get("moved"))
+                except Exception as exc:
+                    result["errors"].append(f"chats' colours and Notify me: {exc}")
             if (not remote or local) and (keep_going or cleanup_check or result.get("notifier") is True):
                 try:  # (this computer's chats and accounts for other programs: the jobs file, when they changed)
                     publish_jobs(jobs_file_path(home, cache_root), cache_root, "", place_jobs(result["groups"]),

@@ -104,3 +104,46 @@ test("while you're away, finished chats wait for the digest; chats that need you
   assert.deepEqual(vscode.recorded.messages, ["deploy waiting — ", "parser done — ", "deploy waiting — ", "parser stopped — "]);
   notifier.dispose();
 });
+
+// Notify me off for a chat: the digest says nothing of it, a turn it finished (track marks it quiet: note leaves it
+// out) or its waiting for you (back's quiet), and nothing at all when only quiet chats did anything
+test("the away digest leaves a quiet chat out, finished or waiting", () => {
+  const quiet = (chat: string) => chat === "c0" || chat === "c1";
+  const opts = { ...OPTS, quiet };
+  const tracker = new TransitionTracker();
+  const away = new AwayTracker();
+  tracker.track("", groups([{ name: "parser", state: "working" }, { name: "deploy", state: "working" }, { name: "train", state: "working" }]), NOW, undefined, opts);
+  away.leave(NOW);
+  const later = NOW + 30 * MIN;
+  const now = groups([
+    { name: "parser", state: "idle", since: later },
+    { name: "deploy", state: "waiting", since: NOW + 8 * MIN },
+    { name: "train", state: "done", reason: "failed", since: later },
+  ]);
+  away.note(tracker.track("", now, later, undefined, opts), [], later);
+  const d = away.back(NOW + 72 * MIN, NOW, now, 5 * MIN, quiet)!;
+  assert.deepEqual(d.lines, ["Failed: train"]);
+  assert.equal(d.first, null, "no chat that waits for you to open: the one that does is quiet");
+  // only quiet chats did anything: no digest
+  const still = new TransitionTracker();
+  still.track("", groups([{ name: "parser", state: "working" }, { name: "deploy", state: "working" }]), NOW, undefined, opts);
+  away.leave(NOW);
+  const quietOnes = groups([{ name: "parser", state: "idle", since: later }, { name: "deploy", state: "waiting", since: NOW + 8 * MIN }]);
+  away.note(still.track("", quietOnes, later, undefined, opts), [], later);
+  assert.equal(away.back(NOW + 72 * MIN, NOW, quietOnes, 5 * MIN, quiet), null);
+});
+
+test("back passes quiet to the digest", () => {
+  const away = new AwayTracker();
+  const g = groups([{ name: "deploy", state: "waiting", since: NOW + 8 * MIN }, { name: "review", state: "waiting", since: NOW + 9 * MIN }]);
+  away.leave(NOW);
+  assert.deepEqual(away.back(NOW + 60 * MIN, NOW, g, 5 * MIN, (chat) => chat === "c0")!.lines, ["Needs you: review (waiting 51m)"]);
+  away.leave(NOW);
+  assert.deepEqual(away.back(NOW + 60 * MIN, NOW, g, 5 * MIN)!.lines, ["Needs you: deploy (waiting 52m)", "Needs you: review (waiting 51m)"]);
+  // (a host's chat by its id and its host: a chat of that id elsewhere is another chat)
+  const asked: [string, string | undefined][] = [];
+  away.leave(NOW);
+  const d = away.back(NOW + 60 * MIN, NOW, g.map((x) => ({ ...x, host: "lab" })), 5 * MIN, (chat, host) => (asked.push([chat, host]), host === "lab" && chat === "c1"))!;
+  assert.deepEqual(asked, [["c0", "lab"], ["c1", "lab"]]);
+  assert.deepEqual(d.lines, ["Needs you: deploy · lab (waiting 52m)"]);
+});

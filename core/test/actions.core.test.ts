@@ -39,15 +39,17 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const hosts = opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : [];
   const errors: string[] = [];
   const watched: string[] = []; // (the hosts whose login is watched)
+  const refreshed: string[] = []; // (the checks asked for after an action: "" this computer's, else the host polled)
   const dash = {
     demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
     watchLogin: (host: string) => void watched.push(host),
-    refresh: async () => undefined, pollHost: async () => undefined, claudeCodeInfo: () => ({ available: false, profileKey: null }), answeringHosts: () => [],
+    refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
+    claudeCodeInfo: () => ({ available: false, profileKey: null }), answeringHosts: () => [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined),
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
-  return { fake, terminals, helpers, errors, watched, actions };
+  return { fake, terminals, helpers, errors, watched, refreshed, actions };
 };
 
 // A Delete is asked on its line, in the view: describeDelete gives it the question (the backend's
@@ -222,4 +224,26 @@ test("VS Code still says a host's plan or memory opens from a window connected t
   await actions.newChat("w", undefined, undefined, "Fix the flaky test");
   assert.equal(fake.recorded.inputs.at(-1)?.prompt,
     "The time it starts, e.g. 14:30. It starts in the background then (or as soon as VS Code or Talpy Den runs again).");
+});
+
+// A chat's colour and Notify me (its menu: Task 17b's chatAct): kept beside its star by jump.py --mark, which is
+// given only what changed. They're in this computer's status whatever the chat's host (an SSH host's are kept here,
+// as its star): that's the check asked for after, never the host's
+test("mark: jump.py --mark with the chat's id, its host, and only what changed; this computer's status refreshed", async () => {
+  const { helpers, refreshed, errors, actions } = setup({ answers: [{}, {}, {}, {}, { ok: false, message: "Not a colour: purple" }] });
+  const chat = { key: "k", sessionId: "s1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", kind: "chat", pid: null } as ChatRef;
+  await actions.mark(chat, { color: "red" });
+  await actions.mark({ ...chat, host: "box" }, { color: null });
+  await actions.mark(chat, { notify: false });
+  await actions.mark({ ...chat, host: "box" }, { color: "blue", notify: true });
+  await actions.mark(chat, { color: "purple" as never });
+  assert.deepEqual(helpers, [
+    ["jump.py", ["--mark", "c1", "--color", "red"]],
+    ["jump.py", ["--mark", "c1", "--color", "none", "--host", "box"]],
+    ["jump.py", ["--mark", "c1", "--notify", "off"]],
+    ["jump.py", ["--mark", "c1", "--color", "blue", "--notify", "on", "--host", "box"]],
+    ["jump.py", ["--mark", "c1", "--color", "purple"]],
+  ]);
+  assert.deepEqual(refreshed, ["", "", "", "", ""]);
+  assert.deepEqual(errors, ["Couldn't change it: Not a colour: purple"]);
 });

@@ -1689,6 +1689,79 @@ class StateTests(Fixture):
         self.assertEqual(td.load_keep(fresh)["chats"], [])
 
 
+class MarkTests(Fixture):
+    """A chat's colour and Notify me (marks.json): kept as its star and keep going are, every client of the core
+    shows them through this computer's status; with what Talpy Den acts on, since Notify me off silences a chat."""
+
+    ID = "0b1c2d3e-aaaa-bbbb-cccc-1234567890ab"
+    NEW = "9a8b7c6d-0000-4000-8000-000000000003"
+
+    def test_mark_round_trip(self):
+        td.change_mark(self.cache, self.ID, color="red")
+        td.change_mark(self.cache, self.ID, notify=False)  # (the colour kept: only what's given changes)
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.ID, "host": "", "color": "red", "notify": False}])
+        td.change_mark(self.cache, self.ID, color=None, notify=True)  # (no colour, Notify me on: nothing left to keep)
+        self.assertEqual(td.load_marks(self.cache)["chats"], [])
+        self.assertEqual(json.loads((td.state_dir(self.cache) / "marks.json").read_text()), {"chats": []})
+
+    def test_marks_kept_with_the_state_files(self):
+        # (a program given ~/.cache must not be able to silence a chat's notifications)
+        self.cache.mkdir(parents=True, exist_ok=True)
+        td.change_mark(self.cache, self.ID, notify=False)
+        self.assertIn("marks.json", td.STATE_FILES)
+        self.assertTrue((td.state_dir(self.cache) / "marks.json").is_file())
+        self.assertEqual([p.name for p in self.cache.rglob("marks.json")], [])
+
+    def test_marks_refuse_what_isnt_one(self):
+        td.change_mark(self.cache, self.ID, color="blue")
+        path = td.state_dir(self.cache) / "marks.json"
+        before = path.read_bytes()
+        for bad in ({"chat_id": self.ID, "color": "purple"}, {"chat_id": "../x", "color": "red"},
+                    {"chat_id": "--screenshot", "notify": False}, {"chat_id": self.ID, "host": "-oProxyCommand=x", "color": "red"}):
+            with self.subTest(**bad), self.assertRaises(ValueError):
+                td.change_mark(self.cache, **bad)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(td.MARK_COLORS, ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"))
+
+    def test_marks_follow_a_moved_chat(self):
+        # (Claude moved it to the background under a new id: its colour and Notify me go with it, as its star does)
+        td.change_mark(self.cache, self.ID, color="green")
+        self.assertEqual(td.marked_chats(self.cache, {self.ID: self.NEW}), [{"chat": self.NEW, "host": "", "color": "green"}])
+        # an SSH host's, kept here: its answer that says it moved moves it (this computer's of that id stays)
+        td.change_mark(self.cache, self.ID, "box", notify=False)
+        stars = td.starred_of(td.load_stars(self.cache), "box")
+        kept = [k for k in td.load_keep(self.cache)["chats"] if k["host"] == "box"]
+        td.follow_host_moves(self.cache, "box", {self.ID: self.NEW}, stars, kept)
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.ID, "host": "", "color": "green"},
+                                                                {"id": self.NEW, "host": "box", "notify": False}])
+        # this computer's: moved in the file too, by the check that says it moved; a mark given under the new id
+        # since (the only one a page knows) is the one kept
+        td.change_mark(self.cache, self.NEW, color="blue")
+        td.marks_moved(self.cache, {self.ID: self.NEW})
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.NEW, "host": "box", "notify": False},
+                                                                {"id": self.NEW, "host": "", "color": "blue"}])
+        self.assertEqual(td.marked_chats(self.cache, {self.ID: self.NEW}), [{"chat": self.NEW, "host": "box", "notify": False},
+                                                                           {"chat": self.NEW, "host": "", "color": "blue"}])
+
+    def test_status_lists_marks(self):
+        # this computer's status lists them, an SSH host's chats' too (kept here, as their stars); an SSH host's own
+        # status none, whatever its marks.json says
+        xdg = Path(self.tmp.name) / "xdg"
+        env = {k: v for k, v in os.environ.items() if k != "XDG_STATE_HOME"}
+        env.update(HOME=str(self.home), XDG_CACHE_HOME=str(xdg))
+        with mock.patch.dict(os.environ, env, clear=True):
+            td.change_mark(td.cache_dir(self.home), self.ID, color="red")
+            td.change_mark(td.cache_dir(self.home), self.ID, "box", notify=False)
+        for args, marks in (([], [{"chat": self.ID, "host": "", "color": "red"}, {"chat": self.ID, "host": "box", "notify": False}]),
+                            (["--remote"], [])):
+            out = subprocess.run([sys.executable, "-I", str(ROOT / "package/contents/code/talpy_den.py"), "--no-tokens", *args],
+                                 capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            answer = json.loads(out.stdout.rsplit("@@talpy-den@@", 1)[-1])
+            self.assertEqual(answer.get("marks", []), marks, args)
+            self.assertTrue(args or "marks" in answer)
+
+
 class RecentProjectTests(Fixture):
     def test_newest_first_skipping_gone_and_scratch_folders(self):
         real_a, real_b = self.home / "repos/a", self.home / "repos/b"

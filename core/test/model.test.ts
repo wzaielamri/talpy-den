@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoProjects, demoState } from "../src/shared/demo";
-import type { Group, HostState, Session, Status } from "../src/shared/types";
+import { CHAT_COLORS, type ChatMark, type Group, type HostState, type Session, type Status } from "../src/shared/types";
 import {
+  chatMark,
   clockText,
+  colorName,
+  colorVar,
   findProjectChat,
   movedText,
   findProjectMemory,
@@ -483,4 +486,23 @@ test("containers: ids, labels, the picker's lines and sections", async () => {
   assert.deepEqual(places[2].items.map((i) => i.label), ["x"]); // (not connected: only the one you picked, to unpick it)
   assert.equal(containerPlaces([], [], {}, [], [], 30, now)[0].empty, "No containers active in the last 30 days");
   assert.equal(containerPlaces([], [], {}, [], [], 0, now)[0].empty, "No running containers");
+});
+
+// A chat's colour and Notify me (jump.py --mark): this computer's status lists them all, an SSH host's chat's too
+// (kept here, as its star), each under its id and host; none listed: no colour, and Notify me on
+test("chatMark: a host's chat is looked up with its host; none means no colour and Notify me on", () => {
+  const marks: ChatMark[] = [{ chat: "c1", color: "red" }, { chat: "c1", host: "box", notify: false }, { chat: "c2", host: "", color: "blue", notify: false }];
+  const status = { marks };
+  assert.deepEqual(chatMark(status, "c1"), { color: "red", notify: true });
+  assert.deepEqual(chatMark(status, "c1", "box"), { color: null, notify: false });
+  assert.deepEqual(chatMark(status, "c1", "lab"), { color: null, notify: true });
+  assert.deepEqual(chatMark(status, "c2"), { color: "blue", notify: false });
+  assert.deepEqual(chatMark(status, "c2", ""), { color: "blue", notify: false });
+  assert.deepEqual(chatMark(status, "c3"), { color: null, notify: true });
+  assert.deepEqual(chatMark({}, "c1"), { color: null, notify: true }, "an older backend's status lists none");
+  assert.deepEqual(chatMark(null, "c1"), { color: null, notify: true });
+  // VS Code's own colours, in its picker's order, with its words and its theme's terminal colours
+  assert.deepEqual(CHAT_COLORS.map(colorName), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]);
+  assert.equal(colorVar("red"), "var(--vscode-terminal-ansiRed)");
+  assert.equal(colorVar("white"), "var(--vscode-terminal-ansiWhite)");
 });

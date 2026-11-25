@@ -407,3 +407,81 @@ test("checks asked for a reason get a fresh answer; paced ones within a second s
     workers.dispose();
   }
 });
+
+// Notify me off for a chat (its marks in this computer's status: jump.py --mark): what the polls notify says nothing
+// of it, no sound either, while it still counts in the badge and is the chat that needs you
+test("a chat with Notify me off notifies nothing; the badge still counts it", async () => {
+  const { fake, editor } = setup();
+  const told: Changes[] = [];
+  const notifier = { handle: (c: Changes) => void told.push(c), isLeader: () => false } as unknown as Notifier;
+  const base = demoState(NOW).status!;
+  const g = base.groups[0];
+  const row = (id: string, state: Session["state"], since: number): Session =>
+    ({ ...g.sessions[0], key: id, chatId: id, sessionId: id, name: id, state, since, reason: "", stopped: null, permission: null, overlaps: [] });
+  const status = (at: number, sessions: Session[], marks: Status["marks"]): Status =>
+    ({ ...structuredClone(base), generatedAt: at, queue: [], groups: [{ ...g, sessions }], marks });
+  const poll = async (marks: Status["marks"]) => {
+    const statuses = [status(NOW, [row("fin", "working", NOW - 60000), row("asks", "working", NOW - 60000)], marks),
+                      status(NOW + 120000, [row("fin", "idle", NOW + 120000), row("asks", "waiting", NOW + 110000)], marks)];
+    const backend = { status: async () => ({ status: statuses.shift() }) } as unknown as Backend;
+    const dash = new Dashboard(fake, editor, backend, notifier);
+    told.length = 0;
+    await dash.refresh();
+    await dash.refresh();
+    return dash;
+  };
+  const quiet = await poll([{ chat: "fin", notify: false }, { chat: "asks", color: "red", notify: false }, { chat: "asks", host: "lab" }]);
+  try {
+    assert.deepEqual(told.flatMap((c) => c.notices), [], "no notice");
+    assert.deepEqual(told.map((c) => c.sound), ["", ""], "no sound");
+    assert.deepEqual(told[1].finished.map((f) => [f.session.name, f.quiet]), [["fin", true]]);
+    assert.equal(quiet.unseenCount(), 1, "the badge counts its finished turn");
+    assert.deepEqual(quiet.needingYou().map((spot) => spot.session.name), ["asks", "fin"], "the chats that need you");
+  } finally {
+    quiet.dispose();
+  }
+  const loud = await poll([{ chat: "asks", color: "red" }, { chat: "fin", host: "lab", notify: false }]);
+  try {
+    assert.deepEqual(told.flatMap((c) => c.notices).map((n) => [n.session.name, n.kind]), [["fin", "done"], ["asks", "waiting"]],
+                     "Notify me on (a host's chat of that id is another chat): told");
+  } finally {
+    loud.dispose();
+  }
+});
+
+// A queued task of a chat with Notify me off (its go-on at a limit's reset, a reply sent as its turn ended, a go-on
+// that waits for its background commands) starts without a word; what went wrong with it is still said
+test("a quiet chat's go-on starts without a notification", async () => {
+  const fake = new FakeHost();
+  const answers: Record<string, unknown>[] = [];
+  const backend = {
+    action: async () => answers.shift(),
+    status: async () => ({ status: { ...structuredClone(demoState(NOW).status!), queue: [], marks: [{ chat: "q1", notify: false }] } }),
+  } as unknown as Backend;
+  const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  const priv = dash as unknown as { status: Status };
+  priv.status = { ...structuredClone(demoState(NOW).status!), queue: [], marks: [{ chat: "q1", notify: false }, { chat: "l1", color: "blue" }] };
+  const goOn = (id: string, chat: string, more: Partial<QueuedTask> = {}): QueuedTask => ({ ...queued(id), chat, name: chat, ...more });
+  const said = () => fake.recorded.messages.map((m) => m.level);
+  try {
+    answers.push({ ok: true, message: "It went on in the background" });
+    await dash.startQueued(goOn("t1", "q1"));
+    answers.push({ ok: true, message: "It went on in the background", ended: ["npm run watch"] });
+    await dash.startQueued(goOn("t2", "q1"));
+    answers.push({ ok: true, message: "Sent" });
+    await dash.startQueued(goOn("t3", "q1", { afterTurn: true }));
+    answers.push({ ok: false, message: "It waits for its background commands", waits: 1, notify: true });
+    await dash.startQueued(goOn("t4", "q1"));
+    await settle();
+    assert.deepEqual(said(), [], "nothing said of the quiet chat's tasks");
+    answers.push({ ok: false, message: "That chat isn't there any more" });
+    await dash.startQueued(goOn("t5", "q1"));
+    assert.deepEqual(said(), ["error"], "what went wrong is still said");
+    answers.push({ ok: true, message: "It went on in the background" });
+    await dash.startQueued(goOn("t6", "l1"));
+    assert.deepEqual(said(), ["error", "info"], "a chat with Notify me on: said");
+  } finally {
+    dash.dispose();
+  }
+});

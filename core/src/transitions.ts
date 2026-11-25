@@ -35,6 +35,7 @@ export interface Finished {
   took: number; // how long the turn ran, ms
   at: number;
   stop: Stop["kind"] | ""; // what broke it off (stopOf): then it didn't finish
+  quiet?: true; // its turn ended, quiet (Notify me off): the away digest leaves it out
 }
 
 export interface Changes {
@@ -49,6 +50,9 @@ export interface NotifyOptions {
   notifyDone: boolean;
   notifyDoneMinSeconds: number;
   kept?: (chatId: string) => boolean; // a chat that keeps going (goes on when a limit resets; in a host's poll, the host's)
+  // Notify me is off for it (in a host's poll, the host's chat): it never notifies, whatever the settings above say;
+  // its pet still reacts, and its finished turn still waits for you (the badge, the chat that needs you)
+  quiet?: (chatId: string) => boolean;
 }
 
 const SOUND_RANK: Record<SoundKind, number> = { "": 0, done: 1, failed: 2, waiting: 3 };
@@ -127,6 +131,7 @@ export class TransitionTracker {
         const sid = petKeyOf(s, host);
         if (next.has(sid)) continue;
         const prev = before?.get(sid);
+        const quiet = !!opts.quiet?.(s.chatId || s.sessionId);
         next.set(sid, s.state);
         // A turn runs from leaving idle/done until coming back to it.
         if (s.state === "working" || s.state === "waiting") starts.set(sid, startedAt.get(sid) ?? s.since ?? nowMs);
@@ -149,7 +154,7 @@ export class TransitionTracker {
           // the hook's request came a poll after the chat began to wait, or it
           // asks something else now (answered in the chat, then the next
           // prompt): told, with buttons that answer this prompt
-          if ((!told || !sameAsk(told, s.permission!)) && opts.notifyWaiting)
+          if ((!told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet)
             changes.notices.push({ key: sid, kind: "waiting", title: askTitle(s),
                                    body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
           this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
@@ -168,7 +173,7 @@ export class TransitionTracker {
           this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission) });
           changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: pk });
           if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!);
-          if (opts.notifyWaiting) {
+          if (opts.notifyWaiting && !quiet) {
             changes.notices.push({
               key: sid,
               kind: "waiting",
@@ -216,8 +221,9 @@ export class TransitionTracker {
     else if (s.reason === "failed") changes.petEvents.push({ kind: "failed", text: `${s.name} failed…`, key: pk });
     else if (s.reason === "stopped") changes.petEvents.push({ kind: "stopped", text: `${s.name} was stopped.`, key: pk });
     else changes.petEvents.push({ kind: "done", text: `${s.name} is done!`, key: pk });
-    changes.finished.push({ id: sid, session: s, host, took, at: nowMs, stop });
-    if (!opts.notifyDone || took < opts.notifyDoneMinSeconds * 1000) return;
+    const quiet = !!opts.quiet?.(s.chatId || s.sessionId);
+    changes.finished.push({ id: sid, session: s, host, took, at: nowMs, stop, ...(quiet ? { quiet: true as const } : {}) });
+    if (quiet || !opts.notifyDone || took < opts.notifyDoneMinSeconds * 1000) return;
     if (stop) {
       const kept = stop === "limit" && !!opts.kept?.(s.chatId || s.sessionId);
       changes.notices.push({
@@ -246,7 +252,8 @@ export class TransitionTracker {
 
   // Chats a usage limit stopped whose limit has reset since the last poll:
   // their pets cheer, and one notice per account says which can go on (with
-  // the "finished" notifications). The first poll of a source only learns.
+  // the "finished" notifications): of those with Notify me on, none when all
+  // of them have it off. The first poll of a source only learns.
   limitResets(source: string, groups: Group[], host: string | undefined, opts: NotifyOptions): Changes {
     const changes: Changes = { notices: [], petEvents: [], sound: "", finished: [] };
     const before = this.lastStops.get(source);
@@ -262,14 +269,15 @@ export class TransitionTracker {
       }
       if (!freed.length) continue;
       for (const s of freed) changes.petEvents.push({ kind: "reset", text: `${s.name} can go on!`, key: petKeyOf(s, host) });
-      if (!opts.notifyDone) continue;
-      const names = freed.slice(0, 4).map((s) => s.name).join(", ") + (freed.length > 4 ? ` +${freed.length - 4}` : "");
+      const told = freed.filter((s) => !opts.quiet?.(s.chatId || s.sessionId));
+      if (!opts.notifyDone || !told.length) continue;
+      const names = told.slice(0, 4).map((s) => s.name).join(", ") + (told.length > 4 ? ` +${told.length - 4}` : "");
       changes.notices.push({
         key: `limit-reset|${source}|${g.id}`,
         kind: "reset",
         title: `${host ? `${hostLabel(host)}: ` : ""}${g.name}: the usage limit reset`,
-        body: plural(freed.length, `${names} can go on`, `%1 chats can go on: ${names}`),
-        session: freed[0],
+        body: plural(told.length, `${names} can go on`, `%1 chats can go on: ${names}`),
+        session: told[0],
         host,
       });
       changes.sound = "done";
@@ -280,7 +288,8 @@ export class TransitionTracker {
 
   // Two chats with a process that started changing the same files (each
   // row's overlaps): their pets wave, and a notice names both and the files
-  // (with the "needs you" notifications). The first poll of a source only learns.
+  // (with the "needs you" notifications), unless both have Notify me off. The
+  // first poll of a source only learns.
   overlaps(source: string, groups: Group[], host: string | undefined, opts: NotifyOptions): Changes {
     const changes: Changes = { notices: [], petEvents: [], sound: "", finished: [] };
     const before = this.lastOverlaps.get(source);
@@ -289,12 +298,13 @@ export class TransitionTracker {
       for (const s of g.sessions)
         for (const o of s.overlaps ?? []) {
           // (by chat: one listed twice, open on two accounts, is one chat)
-          const pair = [s.chatId || s.sessionId, o.chatId || o.sessionId].sort().join("|");
+          const ids = [s.chatId || s.sessionId, o.chatId || o.sessionId];
+          const pair = [...ids].sort().join("|");
           if (next.has(pair)) continue;
           next.add(pair);
           if (!before || before.has(pair)) continue;
           changes.petEvents.push({ kind: "waiting", text: `${s.name} and ${o.name} change the same files!`, key: petKeyOf(s, host) });
-          if (opts.notifyWaiting)
+          if (opts.notifyWaiting && !ids.every((id) => opts.quiet?.(id)))
             changes.notices.push({
               key: `overlap|${source}|${pair}`,
               kind: "overlap",

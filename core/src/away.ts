@@ -37,10 +37,13 @@ function names(list: string[]): string {
   return list.slice(0, LISTED).join(", ") + (more > 0 ? ` +${more}` : "");
 }
 
-// The digest of an absence, or null when nothing happened that you'd want to hear about
-export function digestOf(away: number, happened: Happened[], resets: string[], groups: Group[], now: number): Digest | null {
+// The digest of an absence, or null when nothing happened that you'd want to hear about. quiet: Notify me is off for
+// that chat (of host, an SSH host's): it isn't said to wait for you (what it finished isn't noted: AwayTracker.note)
+export function digestOf(away: number, happened: Happened[], resets: string[], groups: Group[], now: number,
+                         quiet?: (chatId: string, host?: string) => boolean): Digest | null {
   const waiting: { session: Session; host?: string }[] = [];
-  for (const g of groups) for (const s of g.sessions) if (s.state === "waiting") waiting.push({ session: s, host: g.host });
+  for (const g of groups)
+    for (const s of g.sessions) if (s.state === "waiting" && !quiet?.(s.chatId || s.sessionId, g.host)) waiting.push({ session: s, host: g.host });
   waiting.sort((a, b) => (a.session.since ?? now) - (b.session.since ?? now));
   // each chat once, as it last ended (a usage limit that showed a poll after
   // its turn ended comes after the "finished")
@@ -92,6 +95,7 @@ export class AwayTracker {
   note(changes: Pick<Changes, "finished">, resets: PetEvent[], now: number): void {
     if (this.sinceMs === null) return;
     for (const f of changes.finished) {
+      if (f.quiet) continue; // (Notify me off: not in the digest)
       const kind =
         f.stop || (f.session.reason === "failed" ? "failed" : f.session.reason === "stopped" ? "stopped" : "finished");
       this.happened.push({ at: f.at, id: f.id, kind, name: f.session.name });
@@ -101,7 +105,8 @@ export class AwayTracker {
 
   // Back: the digest of the absence, counted from when any VS Code window was
   // last in use (lastUse), if it lasted at least minMs and something happened
-  back(now: number, lastUse: number, groups: Group[], minMs: number): Digest | null {
+  // (quiet: a chat with Notify me off, digestOf)
+  back(now: number, lastUse: number, groups: Group[], minMs: number, quiet?: (chatId: string, host?: string) => boolean): Digest | null {
     const since = Math.max(this.sinceMs ?? now, lastUse);
     const happened = this.happened.filter((h) => h.at >= since);
     const resets = this.resets.filter((r) => r.at >= since).map((r) => r.text);
@@ -109,7 +114,7 @@ export class AwayTracker {
     this.happened = [];
     this.resets = [];
     if (now - since < minMs) return null;
-    return digestOf(now - since, happened, resets, groups, now);
+    return digestOf(now - since, happened, resets, groups, now, quiet);
   }
 }
 
