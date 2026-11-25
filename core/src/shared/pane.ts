@@ -271,6 +271,7 @@ export interface PaneChat {
   state: SessionState;
   reason?: string; // its row's reason (stateClass: a failed chat in the failed colour, as its row; a tile's frame, Task 21)
   stateText: string;
+  ago?: string; // one no Claude runs (a recent or starred chat): when it was last active, as its dashboard line words it ("1h 0m ago"; a tile's frame)
   stateShort?: string; // the same without how long ("Working"): the header's while the working line says the turn's own time
   route: Session["reply"] | "vscodeTerminal"; // vscodeTerminal: one of this window's terminals (it types it in)
   busy: boolean; // working or waiting

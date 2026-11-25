@@ -19,7 +19,7 @@ import { settingNames } from "../src/legacySettings";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
-import { chatRefOf, clockText } from "../../core/src/shared/model";
+import { ago, chatRefOf, clockText, recentRef } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
@@ -519,6 +519,38 @@ test("Show earlier goes up to the most a tab shows, then the tab says only the l
   assert.deepEqual(limits, ["120", "240", "480", "960", "1920", "2000", "2000"]);
   assert.deepEqual([answers[0].more, answers[0].capped], [true, false]);
   assert.deepEqual([answers.at(-1)!.more, answers.at(-1)!.capped], [false, true]);
+});
+
+// What a tile's frame says of its chat (Task 21): a running chat's state and its row's reason (a failed one in the
+// failed colour, as its row), none of when it was last active; a chat no Claude runs (a recent one): "not running"
+// and when it was last active, as its dashboard line words it (ago)
+test("a pane's chat says its row's reason, and when a chat no Claude runs was last active", async () => {
+  const state = demoState(NOW);
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.reason)!;
+  const recent = state.status!.groups.flatMap((g) => g.recent ?? [])[0];
+  const backend = { pane: async (args: string[]) => (args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" }) };
+  const dash = { opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false };
+  const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const chatOf = async (ref: Parameters<typeof p.open>[0]) => {
+    p.open(ref);
+    const panel = recorded.panels.at(-1)!;
+    panel.show(true);
+    panel.receive({ type: "ready" });
+    await tick();
+    const said = panel.sent.filter((m) => (m as { type: string }).type === "chat").at(-1) as { chat: { reason?: string; stateText: string; ago?: string } };
+    panel.dispose();
+    return said.chat;
+  };
+  try {
+    const running = await chatOf(chatRefOf(row));
+    assert.deepEqual([running.reason, running.ago], [row.reason, ""]);
+    const old = await chatOf(recentRef(recent));
+    assert.deepEqual([old.stateText, old.ago], ["not running", ago(NOW - recent.lastActive)]);
+    assert.equal(old.ago, "5h 0m ago");
+  } finally {
+    p.dispose();
+  }
 });
 
 // A Markdown() tree as HTML (tags, their plain props and the text), to compare

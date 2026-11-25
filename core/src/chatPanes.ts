@@ -29,7 +29,7 @@ import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, Te
 import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
+import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
@@ -799,6 +799,7 @@ class Pane implements Disposable {
       reason: session?.reason ?? "",
       stateText: session ? stateText(session, state.now) : starting ? "starting" : this.fresh ? "new" : "not running",
       stateShort: session ? stateText({ ...session, since: null }, state.now) : "",
+      ago: !session && recent ? ago(state.now - recent.lastActive) : "",
       route: this.terminalHere ? "vscodeTerminal" : (session?.reply ?? "background"),
       busy: session?.state === "working" || session?.state === "waiting",
       atWork: session?.state === "working" && session.reason !== "background shell",

@@ -10,7 +10,7 @@ import { type AreaState, EMPTY_AREA, type TilePageMessage, tileKey, tilesOf } fr
 import type { ChatPage } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
-import { areaDrawn, followTiles, gotTileMessage, goneTiles, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
+import { areaDrawn, followTiles, gotTileMessage, goneTiles, openTiles, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -92,4 +92,34 @@ test("a tile on a host the core no longer shows: dropped at a restart, else show
   gotNewestState({ status: { groups: [] }, hosts: [{ name: "lab", result: { groups: [] } }] } as unknown as ViewState);
   tilesOnState();
   assert.deepEqual(asked.map((m) => (m as { chat: ChatRef }).chat.sessionId), ["s-y"]);
+});
+
+// One open, its SSH host taken off the list while the area shows it: the core keeps no pane working for a host it
+// doesn't show, so its view goes (its surface closed) and it says it's gone (Task 21's review: an open tile too), its
+// draft kept; the host back and answering, it's asked for again
+test("an open tile whose host leaves the list: its view closed, shown gone; the host back, asked for again", () => {
+  const told: TilePageMessage[] = [];
+  const asked: unknown[] = [];
+  tilesTalkTo((m) => told.push(m), (m) => asked.push(m));
+  const Z: ChatRef = { ...chat("s-z"), host: "box" };
+  changeArea({ ...EMPTY_AREA, view: "both", root: { tile: { key: tileKey(Z), chat: Z, card: false } }, active: tileKey(Z) });
+  const page = { shell: "app", tile: true } as unknown as ChatPage;
+  gotTileMessage({ type: "tileOpen", key: tileKey(Z), title: Z.name, page });
+  areaDrawn(); // (the area drawn: its tiles asked for at each state)
+  assert.equal(openTiles.get().has(tileKey(Z)), true, "open");
+  gotNewestState({ status: { groups: [] }, hosts: [{ name: "box", result: { groups: [] } }] } as unknown as ViewState);
+  tilesOnState();
+  assert.equal(goneTiles.get().has(tileKey(Z)), false, "its host listed: as it was");
+  gotNewestState({ status: { groups: [] }, hosts: [] } as unknown as ViewState);
+  tilesOnState();
+  assert.equal(openTiles.get().has(tileKey(Z)), false, "its view closed");
+  assert.ok(told.some((m) => m.type === "tileClose" && m.key === tileKey(Z)), "its surface closed");
+  assert.deepEqual([...goneTiles.get()], [tileKey(Z)], "it says it's gone");
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(Z)], "the tile stays, for its Close");
+  tilesOnState();
+  assert.deepEqual([...goneTiles.get()], [tileKey(Z)], "still gone at the next state");
+  gotNewestState({ status: { groups: [] }, hosts: [{ name: "box", result: { groups: [] } }] } as unknown as ViewState);
+  tilesOnState();
+  assert.deepEqual([...goneTiles.get()], []);
+  assert.deepEqual(asked.map((m) => (m as { chat: ChatRef }).chat.sessionId), ["s-z"], "asked for again");
 });

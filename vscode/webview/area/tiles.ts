@@ -53,7 +53,8 @@ export interface OpenTile { title: string; page: ChatPage; n: number }
 export const openTiles: Store<ReadonlyMap<string, OpenTile>> = createStore<ReadonlyMap<string, OpenTile>>(new Map());
 
 // The tiles whose chat is on a machine the core no longer shows (an SSH host taken off the list): gone, as a chat that
-// is; the tile says so, as a deleted chat's does (its view's note: GONE_LINE, the spec's words), with its Close
+// is (an open one's view closed: tilesOnState); the tile says so, as a deleted chat's does (GoneNote: GONE_LINE, the
+// spec's words), with its Close
 export const goneTiles: Store<ReadonlySet<string>> = createStore<ReadonlySet<string>>(new Set());
 export { GONE_LINE };
 function markGone(key: string, gone: boolean): void {
@@ -276,8 +277,17 @@ export function tilesOnState(): void {
   const state = newestState.get();
   if (!state?.status) return;
   for (const t of tilesOf(areaLayout.get())) {
-    if (openTiles.get().has(t.key) || asked.has(t.key)) continue;
     const host = t.chat.host;
+    // (an open tile whose machine the core no longer shows (an SSH host taken off the list): the core keeps no pane
+    // working for a host it doesn't show, so its view goes, its surface closed, and it says it's gone, with its Close;
+    // its draft kept, for when its host is back)
+    if (host && openTiles.get().has(t.key) && !state.hosts.some((h) => h.name === host)) {
+      unmount(t.key);
+      toTiles({ type: "tileClose", key: t.key });
+      markGone(t.key, true);
+      continue;
+    }
+    if (openTiles.get().has(t.key) || asked.has(t.key)) continue;
     // (its machine no longer one the core shows: gone, as a chat that is. A restart's: dropped without a word; one this
     // page showed: it says so, with its Close)
     if (host && !state.hosts.some((h) => h.name === host)) {

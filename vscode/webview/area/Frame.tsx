@@ -10,8 +10,9 @@
 //   VS Code's own CSS in Electron to check it: styles.css .area-frame.
 // - Its tab, the chat: its name in the tab's foreground (tab.activeForeground in the tile with the keyboard, VS Code's
 //   active group; tab.unfocusedActiveForeground in the others), then as a tab's description its state in its row's
-//   words and colour with the time its state gives (PaneChat.stateText, SessionRow's stateClass), and the machine it
-//   runs on (hostLabel: an SSH host, a container); on the editor's ground, connected to the chat's view under it.
+//   words and colour with the time its state gives (PaneChat.stateText, SessionRow's stateClass; one no Claude runs,
+//   "not running" and when it was last active, as its dashboard line words it: PaneChat.ago), and the machine it runs
+//   on (hostLabel: an SSH host, a container); on the editor's ground, connected to the chat's view under it.
 // - Its colour (the chat menu's, colorVar) as a 2 px line on the tab's top, where VS Code's tab.activeBorderTop sits
 //   (its connected tab draws its top accent so, 2 px: spacing.size20). While it waits for you, the whole tile has a 2 px
 //   outline in the waiting colour (--td-waiting, its row's): both show at once (the line over the outline). Black on a
@@ -20,11 +21,17 @@
 //   a 16 px icon, 4 px apart, toolbar.hoverBackground hovered, focusBorder's outline focused, a checked one in
 //   actionBar.toggledBackground; a press on one doesn't take the focus, as VS Code's action items stop their mousedown):
 //   Show as a Card / Show in Full, Maximize Tile (Unmaximize Tile, checked, while it is: Task 20), Open in its own
-//   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W).
+//   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W). Their keys are VS Code's ActionBar's (vs/base/browser/ui/
+//   actionbar, the bundle's So, as its editor title's toolbar makes it: horizontal, no preventLoopNavigation, no
+//   focusOnlyEnabledItems): one Tab stop (the item last focused, tabindex 0, the others -1: its items' focus() and
+//   blur()), ← and → to the one before and after, round from either end, Home and End to the first and last, Enter and
+//   Space run it; one that can't act now (Maximize Tile with one tile) is still there to the keys, as VS Code's
+//   disabled action items are (aria-disabled), and does nothing.
 // - A press on it (but its buttons) takes the keyboard into the tile and can drag it; a double-click expands it (Task
 //   20, kept).
 
 import type { JSX } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AreaTile } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { colorVar, hostLabel } from "../../../core/src/shared/model";
@@ -66,6 +73,25 @@ export function Frame(p: {
   const tone = chat ? stateClass(chat.state, chat.reason ?? "") : "";
   const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
+  const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";
+  const noMaximize = !!p.alone && !maximized;
+  // (its one Tab stop: the button last focused, the first at the start; kept on each draw, as VS Code's items keep
+  // their tabindex)
+  const bar = useRef<HTMLDivElement>(null);
+  const stop = useRef(0);
+  const buttons = () => Array.from(bar.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+  useLayoutEffect(() => {
+    const all = buttons();
+    if (stop.current >= all.length) stop.current = 0;
+    all.forEach((b, i) => (b.tabIndex = i === stop.current ? 0 : -1));
+  });
+  const focusAt = (i: number) => {
+    const all = buttons();
+    if (!all.length) return;
+    stop.current = (i + all.length) % all.length;
+    all.forEach((b, k) => (b.tabIndex = k === stop.current ? 0 : -1));
+    all[stop.current].focus();
+  };
   return (
     <div class="area-frame"
       onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
@@ -81,19 +107,32 @@ export function Frame(p: {
       onDblClick={(e) => onFrame(e) && p.onExpand()}>
       <div class={"area-frame-tab" + (color ? " colored" : "")} {...(color ? { "data-frame-color": color, style: { "--frame-color": colorVar(color) } } : {})}>
         <span class="area-frame-name" title={name}>{name}</span>
-        {chat ? <span class={`area-frame-state ${tone}`} title={chat.stateText}>{chat.stateText}</span> : null}
+        {chat ? <span class={`area-frame-state ${tone}`} title={said}>{said}</span> : null}
         {chat?.host ? <span class="area-frame-host" title={hostLabel(chat.host)}>{hostLabel(chat.host)}</span> : null}
       </div>
-      <div class="area-frame-actions" role="toolbar" aria-label={name} onMouseDown={keepFocus}>
+      <div class="area-frame-actions" role="toolbar" aria-label={name} ref={bar} onMouseDown={keepFocus}
+        onFocusIn={(e) => {
+          const i = buttons().indexOf(e.target as HTMLButtonElement);
+          if (i >= 0 && i !== stop.current) focusAt(i);
+        }}
+        onKeyDown={(e) => {
+          const i = buttons().indexOf(document.activeElement as HTMLButtonElement);
+          if (i < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          const to = e.key === "ArrowLeft" ? i - 1 : e.key === "ArrowRight" ? i + 1 : e.key === "Home" ? 0 : e.key === "End" ? -1 : null;
+          if (to === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          focusAt(to);
+        }}>
         <button type="button" class="icon-btn area-frame-card" title={card} aria-label={card} onClick={() => p.onCard(!tile.card)}>
           <Icon name={tile.card ? "unfold" : "fold"} />
         </button>
         <button type="button" class={"icon-btn area-frame-maximize" + (maximized ? " checked" : "")} title={maximize} aria-label={maximize} aria-pressed={maximized}
-          disabled={!!p.alone && !maximized} onClick={p.onMaximize}>
+          aria-disabled={noMaximize || undefined} onClick={() => !noMaximize && p.onMaximize()}>
           <Icon name="screenFull" />
         </button>
-        <button type="button" class="icon-btn area-frame-window" title={OWN_WINDOW_TITLE} aria-label={OWN_WINDOW_TITLE} disabled={!chat}
-          onClick={() => p.post({ act: "window" })}>
+        <button type="button" class="icon-btn area-frame-window" title={OWN_WINDOW_TITLE} aria-label={OWN_WINDOW_TITLE} aria-disabled={!chat || undefined}
+          onClick={() => chat && p.post({ act: "window" })}>
           <Icon name="window" />
         </button>
         {chat?.menu ? <ChatMenuButton facts={chat.menu} where="tile" post={(act, id) => p.post(act, id)} /> : null}

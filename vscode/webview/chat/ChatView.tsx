@@ -26,10 +26,10 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentTree } from "../components/AgentTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
+import { GoneNote } from "../components/GoneNote";
 import { ChatDot, ChatMenuButton, chatActTold } from "../components/ChatMenu";
 import { Diff, Listing, ToolDetail } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { GONE_LINE } from "../../../core/src/shared/area";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
@@ -69,6 +69,12 @@ const keyed = (title: string, id: string) => withKey(title, id, shell, MAC);
 const appBindings = (): [string, string][] => shell === "app"
   ? KEYS.flatMap((k) => k.commands ?? []).flatMap(([command, binding]) => (CHAT_KEYS[command] ? [[binding, CHAT_KEYS[command]]] : []))
   : [];
+
+// The keys a tile's card acts on (Task 21: only on what it draws): its box's (send now, when the turn ends, in the
+// background; clear), the list of keys, a copy of Claude's last reply (its last lines are the card's); Ctrl+F shows the
+// tile in full with its find bar. Never one that sends, allows or answers what it doesn't show (a suggested reply, the
+// view's prompt, a message held back)
+const CARD_KEYS: ReadonlySet<string> = new Set(["sendNow", "sendLater", "sendBackground", "clear", "help", "copyLast"]);
 
 // Chat (your messages and Claude's replies), Steps (its tool calls too) and
 // Review; its screen is in its window (Open its window)
@@ -684,11 +690,13 @@ function CommandOutput({ of, output, error, more }: { of: string; output: string
 
 // A chat's view (channel: what it says and is told; config: what it starts with; place: the chat page's one, or a
 // tile of the dashboard's chat area). A tile's: form, full or its card (row: the card's row, drawn by the area);
-// onClose: its Close, for a chat that's gone
-export function ChatView({ channel, config, place, form = "full", row, onClose }: {
-  channel: ChatChannel; config: ChatConfig; place: ViewPlace; form?: "full" | "card"; row?: ComponentChildren; onClose?(): void;
+// onClose: its Close, for a chat that's gone; onFull: shows it in full (Ctrl+F in its card)
+export function ChatView({ channel, config, place, form = "full", row, onClose, onFull }: {
+  channel: ChatChannel; config: ChatConfig; place: ViewPlace; form?: "full" | "card"; row?: ComponentChildren; onClose?(): void; onFull?(): void;
 }) {
   const card = form === "card" && place === "tile";
+  const cardNow = useRef(card); // (as the key handlers, made once, see it)
+  cardNow.current = card;
   // its root (.chat-view: its size, its fixed panels' place) and what it has of its page (scope.ts)
   const root = useRef<HTMLDivElement>(null);
   const scope = useViewScope(root, place);
@@ -1593,6 +1601,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
   useLayoutEffect(() => {
     if (card) topItem.current = null;
   }, [card]);
+  // Full and card draw their own box (its place differs): the caret and the selection go into the new one, and the
+  // keyboard too where the old one had it (read from the old box as the form changes, before it goes; its own undo
+  // history doesn't go with it)
+  const formWas = useRef(card);
+  const caret = useRef<{ start: number; end: number; focused: boolean } | null>(null);
+  if (formWas.current !== card) {
+    formWas.current = card;
+    const box = reply.current;
+    caret.current = box ? { start: box.selectionStart, end: box.selectionEnd, focused: document.activeElement === box } : null;
+  }
+  useLayoutEffect(() => {
+    const was = caret.current, box = reply.current;
+    caret.current = null;
+    if (!was || !box) return;
+    box.setSelectionRange(Math.min(was.start, box.value.length), Math.min(was.end, box.value.length));
+    if (was.focused) box.focus();
+  }, [card]);
 
   // Your message, at once where it goes to the chat itself (typed in, or on in
   // the background): in the conversation as being sent, the box empty for the
@@ -2251,14 +2276,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
     const onScroll = () => look(true);
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
-  }, [newSinceUnseen, newSince, newSinceSteps, newSincePlaced, steps]);
+  }, [newSinceUnseen, newSince, newSinceSteps, newSincePlaced, steps, card]);
   useEffect(() => () => window.clearTimeout(seenWait.current.timer), []);
   // (the matches marked in the rows near the view, again as they're drawn again or you scroll)
   useEffect(() => {
     const el = list.current;
     if (!find.open || !find.query || !found.hits.length || !el || !conversation) clearFindMarks(scope.id);
     else markFound(el, found.hits, findAt >= 0 ? found.hits[findAt] : null, find.query, scope.id);
-  }, [find.open, find.query, found, findAt, steps, markAgain, conversation]);
+  }, [find.open, find.query, found, findAt, steps, markAgain, conversation, card]);
   useLayoutEffect(() => {   // (a step: to its match, if it isn't in view, a third down the list)
     const el = list.current, h = findHit.current;
     if (!findGo || !el || !h) return;
@@ -2277,7 +2302,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
       goToRow(el, row, p.key);
       if (p.close) closeMarks();
     } else if (!shownItems.some((it) => it.key === p.key)) setPendingJump(null);
-  }, [steps, pendingJump]);
+  }, [steps, pendingJump, card]);
   // (the bookmarked messages' ribbons: util/ribbons.ts; a tile's, its own rows')
   const ribbons = useMemo(() => ribbonCss(marks.list, place === "tile" ? `:where([data-chat-view="${scope.id}"]) ` : ""), [marks.list]);
   const loadedKeys = useMemo(() => (marksOn ? new Set(shownItems.map((it) => String(it.key))) : new Set<string>()), [marksOn, shownItems]);
@@ -2296,6 +2321,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
   };
   const onKey = (k: string) => {
     const box = reply.current;
+    // (a card draws its row, its last lines, its box and its buttons: a key acts only on those, never sending, allowing
+    // or answering what it doesn't show; Ctrl+F shows the tile in full, its find bar open)
+    if (card) {
+      if (k === "find") {
+        onFull?.();
+        openFind();
+        return;
+      }
+      if (!CARD_KEYS.has(k) || (k === "sendNow" && !text.trim())) return;
+    }
     switch (k) {
       case "sendNow": {   // (in an empty box: the message waiting goes now)
         if (text.trim()) send("enter", false, undefined, true);
@@ -2520,7 +2555,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
       rows.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [quoteAt]);
+  }, [quoteAt, card]);
 
   const editDo = (what: EditDo) => {
     const at = editMenu;
@@ -2564,9 +2599,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
       return true;
     }
     const inBox = !!reply.current && document.activeElement === reply.current;
-    const what = escTarget({ menu: !!chipMenu || !!editMenu || !!ctxMenu, big: !!big, list: inBox && offered.items.length > 0, find: find.open && conversation,
-                             bookmarks: marksOn && conversation, help,
-                             ghost: inBox && !!ghost, stop: inBox && text === "" && stop.can && !stopping });
+    // (a card: only what it draws; its find bar, bookmarks and Stop line aren't)
+    const what = escTarget({ menu: !!chipMenu || !!editMenu || !!ctxMenu, big: !!big, list: inBox && offered.items.length > 0, find: find.open && conversation && !card,
+                             bookmarks: marksOn && conversation && !card, help,
+                             ghost: inBox && !!ghost, stop: inBox && text === "" && stop.can && !stopping && !card });
     if (what === "menu") { setChipMenu(null); setEditMenu(null); setCtxMenu(null); }
     else if (what === "find") closeFind();
     else if (what === "bookmarks") closeMarks();
@@ -2608,6 +2644,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
       }
       // F3 / Shift+F3: the next / previous match (the find bar closed: it opens)
       if (e.key === "F3" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (cardNow.current) return; // (a card has no find bar)
         e.preventDefault();
         e.stopPropagation();
         findKeyNow.current(e.shiftKey);
@@ -2845,8 +2882,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
         }
         const firstLine = box.value.lastIndexOf("\n", box.selectionStart - 1) < 0;
         const lastLine = box.value.indexOf("\n", box.selectionStart) < 0;
-        // (↑ in an empty box: your queued message, still held, back in it first)
-        if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && box.value === "") {
+        // (↑ in an empty box: your queued message, still held, back in it first; not in a card, which doesn't show it)
+        if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && box.value === "" && !card) {
           const last = outgoingNow.current.filter((x) => x.state === "held").at(-1);
           if (last && takeBack(last.id, true)) {
             e.preventDefault();
@@ -2931,15 +2968,20 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
     </button>
     </>
   );
+  // (a picture pasted or dropped in an SSH host's chat: copied there once you say so; one on its way into the box)
+  const pictureOffer = offer ? (
+    <div class="confirm pane-offer">
+      <img src={offer.url} alt="" />
+      <span>Copy this picture to {chat?.host}? Claude there can only open it there.</span>
+      <button type="button" class="btn secondary small" onClick={() => { savePicture(offer); setOffer(null); }}>Copy</button>
+      <button type="button" class="btn secondary small" onClick={() => setOffer(null)}>Cancel</button>
+    </div>
+  ) : null;
+  const pictureSaving = saving ? <div class="pane-hint">{chat?.host ? `Copying the picture to ${chat.host}…` : "Adding it to your reply…"}</div> : null;
   // (a tile's chat that's gone: its conversation missing and nothing runs it, deleted; not a running chat whose
   // transcript isn't written yet. Its note in either form, with the tile's Close)
   const gone = place === "tile" && loadMissing && (chat?.where ?? "closed") === "closed";
-  const goneNote = gone ? (
-    <div class="tile-gone" role="status">
-      <span>{GONE_LINE}</span>
-      {onClose ? <button type="button" class="btn secondary small" onClick={onClose}>Close</button> : null}
-    </div>
-  ) : null;
+  const goneNote = gone ? <GoneNote onClose={onClose} /> : null;
   // A tile's card: the dashboard's row for its chat (the area's), its last lines, and its reply box, two lines high,
   // with its send and attach buttons (what goes wrong said under them, as in full); nothing in it moves
   if (card) {
@@ -2959,6 +3001,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
           {editPopup}
           {replyBox}
           {pictures}
+          {pictureOffer}
+          {pictureSaving}
           <div class="pane-buttons">
             {attachButton}
             {sendButtons}
@@ -3321,15 +3365,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose }
           ) : null}
           {replyBox}
           {pictures}
-          {offer ? (
-            <div class="confirm pane-offer">
-              <img src={offer.url} alt="" />
-              <span>Copy this picture to {chat?.host}? Claude there can only open it there.</span>
-              <button type="button" class="btn secondary small" onClick={() => { savePicture(offer); setOffer(null); }}>Copy</button>
-              <button type="button" class="btn secondary small" onClick={() => setOffer(null)}>Cancel</button>
-            </div>
-          ) : null}
-          {saving ? <div class="pane-hint">{chat?.host ? `Copying the picture to ${chat.host}…` : "Adding it to your reply…"}</div> : null}
+          {pictureOffer}
+          {pictureSaving}
           {soFar.context && !chat?.fresh && contextLevel(soFar.context) === "high" && !ctxMenu ? (
             <div class={`pane-hint pane-ctx-near lvl-high`}>
               {contextText(soFar.context)} ·{" "}

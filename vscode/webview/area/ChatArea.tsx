@@ -37,26 +37,21 @@
 
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, rowOf, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDraggedOn, sashes, sashRange, tilesOf } from "../../../core/src/shared/area";
+import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDraggedOn, sashes, sashRange, tilesOf } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
-import type { ChatChannel } from "../chat/scope";
 import { ChatView } from "../chat/ChatView";
-import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "../components/ChatMenu";
-import { ViewContext } from "../components/context";
-import { RecentLine, reopenOf } from "../components/RecentLine";
-import { dotClass, SessionRow, stateClass } from "../components/SessionRow";
-import { IconButton } from "../components/IconButton";
+import { GoneNote } from "../components/GoneNote";
 import { commandsTold } from "../util/appCommands";
 import { appKeyOf, titleAndKey } from "../util/commandMenu";
 import { CODICONS } from "../util/dialogs";
-import { I, Icon } from "../util/icons";
+import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
-import { LiveViewsContext } from "../util/stores";
-import { areaLayout, changeArea, drawArea, newestLive, newestState } from "./areaStore";
+import { areaLayout, changeArea, drawArea } from "./areaStore";
+import { CardRow } from "./CardRow";
 import { dropShown } from "./drag";
 import { Frame, tileName } from "./Frame";
 import { dashMax, dashWidthIn } from "./layout";
-import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, GONE_LINE, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
+import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
 
 const SWITCH = "talpyDen.app.switchView";
 
@@ -196,68 +191,6 @@ function SwitchButton({ onSwitch }: { onSwitch(): void }) {
   );
 }
 
-// A card's row (spec, "The card": "the dashboard's own row for that chat"): the dashboard's SessionRow, else its
-// RecentLine (where "card": its ⋯ and the one button its state calls for, as on the dashboard), from the page's newest
-// state and live views (rowOf on newestState: current in every view, the area alone too, where the dashboard is held),
-// else its chat's own line (no list shows it now: its name, its colour, its state, its ⋯). Its own: a state that comes
-// draws this row, not its chat's view; nothing in it moves (no Talpy, no blinking dot: a row has none)
-function CardRow({ tileKey, channel }: { tileKey: string; channel: ChatChannel }) {
-  const state = useStore(newestState);
-  const chat = useStore(tileChat(tileKey));
-  const found = state ? rowOf(state, tileKey) : null;
-  if (state && found) {
-    return (
-      <ViewContext.Provider value={state}>
-        <LiveViewsContext.Provider value={newestLive}>
-          {"session" in found ? (
-            <div class="sessions card-row">
-              <SessionRow session={found.session} group={found.group} host={found.host} showProfile={false} where="card" />
-            </div>
-          ) : (
-            <ul class="recent-list card-row">
-              <RecentLine chat={found.recent} group={found.group} how={reopenOf(state, found.group)} where="card" />
-            </ul>
-          )}
-        </LiveViewsContext.Provider>
-      </ViewContext.Provider>
-    );
-  }
-  if (!chat) return null;
-  // (its chat's own line: the row's parts it has, its ⋯ the tile's, posted on its channel)
-  const menu = chat.menu ? { facts: chat.menu, where: "card" as const, post: (act: ChatAct, id: number) => channel.post({ type: "chatAct", act, id }) } : null;
-  const stop = chat.menu?.stop ?? null;
-  return (
-    <div class="sessions card-row">
-      <div class={`session ${stateClass(chat.state, chat.reason ?? "")}`} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(chat.menu?.color ?? null)}>
-        <span class="pet-bar" aria-hidden="true" />
-        <span class={`state-dot ${dotClass({ state: chat.state, reason: chat.reason ?? "", stopped: null })}`} aria-hidden="true" />
-        <div class="session-main">
-          <div class="session-line">
-            <span class="session-name">{chat.name}</span>
-            <ChatDot color={chat.menu?.color ?? null} />
-            <span class="state-text" title={chat.stateText}>{chat.stateText}</span>
-          </div>
-        </div>
-        <div class="row-actions">
-          {stop && chat.state === "working" ? <IconButton icon={I.stop} label={stop} onClick={() => channel.post({ type: "stop" })} /> : null}
-          {menu ? <ChatMenuButton {...menu} /> : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// A chat that's gone (its conversation missing while the area runs: deleted; or its machine off the list): the spec's
-// "the tile says so, with a Close button"
-function GoneNote({ onClose }: { onClose(): void }) {
-  return (
-    <div class="tile-gone" role="status">
-      <span>{GONE_LINE}</span>
-      <button type="button" class="btn secondary small" onClick={onClose}>Close</button>
-    </div>
-  );
-}
-
 // A tile: its frame (area/Frame.tsx) and its chat's view once it's open, at its place in the area (none: not shown,
 // under another maximized). Its frame's chat is its own (tileChat): another tile's changing draws none of it. Its view
 // is the same one, full or a card (its form: what's in its box stays), drawn anew only when it opens again. Smaller
@@ -275,7 +208,7 @@ function Tile({ tile, at, open, maximized, alone, active }: { tile: AreaTile; at
   // none of it; full or card, the same view drawn in that form)
   const form = tile.card ? "card" : "full";
   const view = useMemo(() => (open && channel && config
-    ? <ChatView key={open.n} channel={channel} config={config} place="tile" form={form} row={row} onClose={close} />
+    ? <ChatView key={open.n} channel={channel} config={config} place="tile" form={form} row={row} onClose={close} onFull={() => setTileCard(tile.key, false)} />
     : null), [open?.n, channel, config, form, row]);
   const name = tileName(tile, chat);
   const post = (act: ChatAct, id?: number) => channel?.post({ type: "chatAct", act, ...(id !== undefined ? { id } : {}) });

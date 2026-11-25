@@ -7,11 +7,14 @@
 // AppPages (globalThis.talpyDenTest).
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, before, describe, test } from "node:test";
-import type { ElectronApplication, Locator, Page } from "playwright-core";
-import { display, ELECTRON, makeWorld, until, type World } from "./support/world";
+import { _electron, type ElectronApplication, type Locator, type Page } from "playwright-core";
+import { APP, display, ELECTRON, makeWorld, until, type World } from "./support/world";
 
 const shown = display();
 const skip = { skip: "skip" in shown ? shown.skip : false };
@@ -1009,13 +1012,16 @@ describe("the tree of splits", () => {
 // colour with the time its state gives, its machine; its colour a 2 px line on the tab's top, and while it waits for
 // you the whole tile outlined in the waiting colour, both at once; its buttons VS Code's editor title actions. A tile
 // is the whole Talpy Chat or its card (the dashboard's row for its chat, its last lines, a small reply box), the same
-// view either way, so the draft and its pictures stay. In the area alone a card's row is current (the dashboard's is
-// held); a chat that ends leaves its tile showing it done, one deleted says so with Close. Made-up chats: the short one
-// waits for an answer, the long one works (both running: dashboard rows), the turn one is a recent chat's line
+// view either way, so the draft, its pictures and the caret stay. In the area alone a card's row is current (the
+// dashboard's is held); a chat that ends leaves its tile showing it done, one deleted says so with Close; keys in a
+// card act only on what it draws. Made-up chats: the short one waits for an answer, the long one works (both running:
+// dashboard rows), the turn one is a recent chat's line. Each test sets up what it needs (its tiles, their form, the
+// view, the window's size, the live chats' states), so one failing leaves the others as they'd be alone
 describe("the frame and the card", () => {
   const SHORT = "b0000000-0000-4000-8000-000000000001"; // ("Bench short chat", waiting for an answer)
   const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat", working)
   const TURN = "b0000000-0000-4000-8000-000000000003"; // ("Bench turn chat", a recent one)
+  const NAMES: Record<string, string> = { [SHORT]: "Bench short chat", [LONG]: "Bench long chat", [TURN]: "Bench turn chat" };
   let cw: World | undefined;
   let app3: ElectronApplication;
   let dash: Page;
@@ -1042,8 +1048,16 @@ describe("the frame and the card", () => {
   const frame = (id: string) => tile(id).locator(".area-frame");
   const box = (id: string) => tile(id).locator("textarea.pane-reply");
   const dashRow = (name: string) => dash.locator("#root div.session", { has: dash.locator("button.session-name", { hasText: name }) });
+  const recentLine = (name: string) => dash.locator("#root li.recent-item", { has: dash.locator("button.recent-name", { hasText: name }) });
   const menu = () => dash.locator(".toolbar-menu");
   const keptTiles = () => JSON.stringify((JSON.parse(fs.readFileSync(path.join(cw!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>)["ui.area"]);
+  // (a tile as the layout kept keeps its form: true a card, false full, null not there)
+  const keptCard = (id: string): boolean | null => {
+    const find = (n: { tile?: { key: string; card: boolean }; children?: unknown[] } | null): boolean | null =>
+      !n ? null : n.tile ? (n.tile.key === `|${id}` ? n.tile.card : null)
+        : (n.children ?? []).map((c) => find(c as never)).find((v) => v !== null) ?? null;
+    return find((JSON.parse(keptTiles()) as { root: never }).root);
+  };
   const shownView = () => dash.evaluate(() => ["dashboard", "both", "area"].filter((v) => document.documentElement.classList.contains(`area-${v}`)).join(" "));
   const style = (of: Locator, property: string, pseudo?: string) => of.evaluate((el, [p, ps]) => getComputedStyle(el, ps || null).getPropertyValue(p as string), [property, pseudo ?? ""]);
   // (a theme colour or token as the page resolves it, as a computed colour)
@@ -1055,21 +1069,46 @@ describe("the frame and the card", () => {
     probe.remove();
     return c;
   }, name);
-  const addFromMenu = async (name: Locator) => {
-    await name.click({ button: "right" }); // (its row's menu, at the pointer)
-    await dash.getByRole("menuitem", { name: "Add to the chat area" }).click();
+  const view = async (want: string) => {
+    for (let i = 0; i < 3 && (await shownView()) !== want; i++) await dash.keyboard.press("Control+B");
+    assert.ok(await until(async () => (await shownView()) === want, 10000), await shownView());
   };
   const showCard = async (id: string, card: boolean) => {
-    await frame(id).getByRole("button", { name: card ? "Show as a Card" : "Show in Full", exact: true }).click();
+    if ((await tile(id).locator(card ? ".chat-view.card" : ".chat-view:not(.card)").count()) === 0) {
+      await frame(id).getByRole("button", { name: card ? "Show as a Card" : "Show in Full", exact: true }).click();
+    }
     await tile(id).locator(card ? ".chat-view.card" : ".chat-view:not(.card) .pane-list").waitFor({ timeout: 10000 });
+  };
+  // What a test starts from: no menu open, the dashboard beside the area in a window wide enough for three tiles, these
+  // chats' tiles there (each added by its row's or line's menu if it isn't), each in the form asked
+  const ready = async (forms: Record<string, "full" | "card">) => {
+    if (await menu().count()) await dash.keyboard.press("Escape");
+    await menu().waitFor({ state: "detached", timeout: 5000 });
+    for (const [id, form] of Object.entries(forms)) {
+      if ((await tile(id).count()) === 0) {
+        const name = id === TURN ? recentLine(NAMES[id]).locator("button.recent-name") : dashRow(NAMES[id]).locator("button.session-name");
+        if (id === TURN && (await recentLine(NAMES[id]).count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
+        await name.click({ button: "right" }); // (its row's menu, at the pointer)
+        await dash.getByRole("menuitem", { name: "Add to the chat area" }).click();
+        await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+      }
+      if ((await shownView()) !== "both") await view("both");
+      if ((await dash.evaluate(() => innerWidth)) !== 1800) await windowTo(1800, 900);
+      await showCard(id, form === "card");
+    }
+    if ((await shownView()) !== "both") await view("both");
+    if ((await dash.evaluate(() => innerWidth)) !== 1800) await windowTo(1800, 900);
+  };
+  // (a live chat at work, or idle, as the frame says it)
+  const live = async (id: string, state: "work" | "end") => {
+    cw![state](id);
+    const said = frame(id).locator(".area-frame-state");
+    assert.ok(await until(async () => (state === "work" ? /^Working/ : /^Idle/).test(await said.innerText()), 30000), await said.innerText());
   };
 
   test("a tile's frame shows the chat's name, state, host and time, its colour on top, and an outline while it waits", skip, async () => {
-    await addFromMenu(dashRow("Bench short chat").locator("button.session-name"));
-    await tile(SHORT).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
-    await windowTo(1800, 900); // (room for three tiles side by side)
-    await addFromMenu(dashRow("Bench long chat").locator("button.session-name"));
-    await tile(LONG).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    await ready({ [SHORT]: "full", [LONG]: "full" });
+    await live(LONG, "work");
     // VS Code's editor group title with connected tabs: 32 px, its strip, its one tab on the editor's ground
     const f = frame(SHORT);
     const [fb, tb] = [(await f.boundingBox())!, (await tile(SHORT).boundingBox())!];
@@ -1121,10 +1160,12 @@ describe("the frame and the card", () => {
     await f.getByRole("button", { name: "Maximize Tile", exact: true }).waitFor({ timeout: 5000 });
     // its colour, given in the frame's ⋯: a 2 px line on its tab's top; it waits: the whole tile outlined, 2 px in the
     // waiting colour, under the line (both show)
-    await f.getByRole("button", { name: "More Actions...", exact: true }).click();
-    await menu().waitFor({ timeout: 10000 });
-    await menu().getByRole("menuitemradio", { name: "Red", exact: true }).click();
-    await menu().waitFor({ state: "detached", timeout: 5000 });
+    if ((await f.locator(".area-frame-tab.colored").count()) === 0) {
+      await f.getByRole("button", { name: "More Actions...", exact: true }).click();
+      await menu().waitFor({ timeout: 10000 });
+      await menu().getByRole("menuitemradio", { name: "Red", exact: true }).click();
+      await menu().waitFor({ state: "detached", timeout: 5000 });
+    }
     await f.locator(".area-frame-tab.colored").waitFor({ timeout: 30000 }); // (once the status says so)
     const line = await tab.evaluate((e) => {
       const c = getComputedStyle(e, "::before");
@@ -1141,10 +1182,13 @@ describe("the frame and the card", () => {
   });
 
   test("full and card keep the draft and its pictures; the card shows the row, the last lines and a small reply box", skip, async () => {
-    // a draft with a picture in it, as Ctrl+V or Attach files put one
+    await ready({ [LONG]: "full" });
+    await live(LONG, "work");
+    // a draft with a picture in it, as Ctrl+V or Attach files put one; the caret after "Check"
     const draft = "Check the parser [Image: /tmp/bench-picture.png] ";
     await box(LONG).fill(draft);
     await tile(LONG).locator(".pane-picture").waitFor({ timeout: 5000 });
+    await box(LONG).evaluate((b: HTMLTextAreaElement) => b.setSelectionRange(5, 5));
     const fullBox = (await box(LONG).boundingBox())!.height;
     const sends = async (of: Locator) => (await of.locator(".pane-buttons button.btn").allInnerTexts()).map((t) => t.trim());
     const fullSends = await sends(tile(LONG));
@@ -1174,22 +1218,25 @@ describe("the frame and the card", () => {
     assert.deepEqual(await sends(card), fullSends, "its send buttons, as in full");
     // nothing in it moves: no Talpy, no blinking dot
     assert.equal(await card.locator("canvas.talpy-icon, .pane-dot, .pane-working").count(), 0);
-    assert.ok(await until(() => keptTiles().includes(`"key":"|${LONG}"`) && /"card":true/.test(keptTiles()), 5000), "kept with the layout");
-    // typed in the card, then in full: one draft
-    await box(LONG).click();
-    await box(LONG).press("Control+End");
-    await box(LONG).pressSequentially("now");
+    assert.ok(await until(() => keptCard(LONG) === true, 5000), "kept with the layout");
+    // the caret where it was, the keyboard with it (a press on the frame's button keeps it): typed in the card, then in
+    // full again, each where the caret was
+    assert.equal(await dash.evaluate(() => document.activeElement?.classList.contains("pane-reply") ?? false), true, "the keyboard in the new box");
+    await dash.keyboard.type("X");
+    assert.equal(await box(LONG).inputValue(), `CheckX the parser [Image: /tmp/bench-picture.png] `);
     await showCard(LONG, false);
     assert.equal(await tile(LONG).locator(".chat-view[data-same]").count(), 1, "the same view, full again");
-    assert.equal(await box(LONG).inputValue(), `${draft}now`);
+    await dash.keyboard.type("Y");
+    assert.equal(await box(LONG).inputValue(), `CheckXY the parser [Image: /tmp/bench-picture.png] `);
     assert.equal(await tile(LONG).locator(".pane-picture").count(), 1);
     assert.equal(await box(LONG).getAttribute("rows"), "3");
-    assert.ok(await until(() => !/"card":true/.test(keptTiles()), 5000));
+    assert.ok(await until(() => keptCard(LONG) === false, 5000));
     await box(LONG).fill("");
   });
 
   test("a card's row has its ⋯ menu and its one state button", skip, async () => {
-    await showCard(LONG, true);
+    await ready({ [LONG]: "card", [TURN]: "card" });
+    await live(LONG, "work");
     const row = tile(LONG).locator(".card-row div.session");
     await row.hover();
     // working: Stop, then its ⋯, as its dashboard row
@@ -1203,13 +1250,12 @@ describe("the frame and the card", () => {
     assert.equal(await menu().getByRole("menuitem", { name: "Add to the chat area" }).count(), 0, "it's there");
     await dash.keyboard.press("Escape");
     await menu().waitFor({ state: "detached", timeout: 5000 });
-    // a recent chat's card: its dashboard line, its ⋯
-    if ((await dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench turn chat" }).count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
-    await addFromMenu(dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench turn chat" }));
-    await tile(TURN).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
-    await showCard(TURN, true);
+    // a recent chat's card: its dashboard line, its ⋯; its frame says when it was last active, as that line does
     const line = tile(TURN).locator(".card-row li.recent-item");
     assert.equal((await line.locator("button.recent-name").innerText()).trim(), "Bench turn chat");
+    const ago = (await recentLine("Bench turn chat").locator(".recent-ago").innerText()).trim();
+    assert.match(ago, /ago$/);
+    assert.equal(await frame(TURN).locator(".area-frame-state").innerText(), `not running · ${ago}`);
     await line.hover();
     await line.getByRole("button", { name: "More Actions...", exact: true }).click();
     await menu().waitFor({ timeout: 10000 });
@@ -1220,45 +1266,374 @@ describe("the frame and the card", () => {
   });
 
   test("in view \"area\", a card's row shows the chat's new state", { ...skip, timeout: 120000 }, async () => {
+    await ready({ [LONG]: "card" });
     const cardState = () => tile(LONG).locator(".card-row .state-text").innerText();
-    cw!.end(LONG);
+    await live(LONG, "end");
     assert.ok(await until(async () => /^Idle/.test(await cardState()), 30000), await cardState());
     // the area alone: the dashboard held, nobody sees it
-    for (let i = 0; i < 3 && (await shownView()) !== "area"; i++) await dash.keyboard.press("Control+B");
-    assert.ok(await until(async () => (await shownView()) === "area", 10000));
-    cw!.work(LONG);
-    assert.ok(await until(async () => /^Working/.test(await cardState()), 30000), await cardState());
-    assert.equal(await tile(LONG).locator(".card-row div.session").evaluate((e) => e.classList.contains("st-working")), true);
-    assert.match(await frame(LONG).locator(".area-frame-state").innerText(), /^Working/);
-    assert.match(await dashRow("Bench long chat").locator(".state-text").innerText(), /^Idle/, "the dashboard, held, as it was");
-    // the dashboard beside it again
-    for (let i = 0; i < 3 && (await shownView()) !== "both"; i++) await dash.keyboard.press("Control+B");
-    assert.ok(await until(async () => (await shownView()) === "both", 10000));
-    await windowTo(1800, 900);
+    await view("area");
+    try {
+      cw!.work(LONG);
+      assert.ok(await until(async () => /^Working/.test(await cardState()), 30000), await cardState());
+      assert.equal(await tile(LONG).locator(".card-row div.session").evaluate((e) => e.classList.contains("st-working")), true);
+      assert.match(await frame(LONG).locator(".area-frame-state").innerText(), /^Working/);
+      assert.match(await dashRow("Bench long chat").locator(".state-text").innerText(), /^Idle/, "the dashboard, held, as it was");
+    } finally {
+      await view("both"); // (the dashboard beside it again)
+    }
+  });
+
+  // In a card a key acts only on what the card draws: never sending, allowing or answering what it doesn't show (its
+  // view's prompt, a suggested reply). Ctrl+F alone does more: the tile in full, its find bar open
+  test("keys in a card: Alt+Y allows nothing; Ctrl+F shows it in full with its find bar", { ...skip, timeout: 120000 }, async () => {
+    await ready({ [SHORT]: "card" });
+    const answered = cw!.answers().length;
+    await box(SHORT).click();
+    await dash.keyboard.press("Alt+y");
+    await new Promise((done) => setTimeout(done, 2000));
+    assert.equal(cw!.answers().length, answered, "nothing allowed");
+    assert.equal(await tile(SHORT).locator(".chat-view.card").count(), 1, "still a card");
+    await box(SHORT).click();
+    await dash.keyboard.press("Control+f");
+    await tile(SHORT).locator(".chat-view:not(.card) .pane-find").waitFor({ timeout: 10000 });
+    assert.ok(await until(() => dash.evaluate(() => !!document.activeElement?.closest(".pane-find")), 5000), "the keyboard in its find bar");
+    assert.ok(await until(() => keptCard(SHORT) === false, 5000), "kept full");
+    await dash.keyboard.press("Escape");
   });
 
   test("a tile of a chat that ends stays and shows it done; one deleted says so with Close", { ...skip, timeout: 120000 }, async () => {
-    await showCard(LONG, false);
-    cw!.end(LONG);
+    await ready({ [LONG]: "full", [TURN]: "full" });
+    await live(LONG, "end");
     const state = frame(LONG).locator(".area-frame-state");
-    assert.ok(await until(async () => /^Idle/.test(await state.innerText()), 30000), await state.innerText());
     assert.equal(await style(state, "color"), await color("--td-idle"), "its row's done colour");
     assert.equal(await tile(LONG).count(), 1, "the tile stays");
     assert.ok(await until(async () => (await tile(LONG).locator(".pane-working").count()) === 0, 10000), "no working line");
     assert.equal(await tile(LONG).locator(".pane-you").count() > 0, true, "its conversation still there");
-    // the turn chat deleted while the area shows it: its tile says so, with Close (full, and as a card)
-    await showCard(TURN, false);
+    // the turn chat deleted while the area shows it: its tile says so, with Close (full, and as a card); its transcript
+    // back afterwards, for the tests after this one
     const transcript = path.join(cw!.env.HOME!, ".claude", "projects", path.join(cw!.env.HOME!, "repos", "bench-app").replace(/\//g, "-"), `${TURN}.jsonl`);
     assert.ok(fs.existsSync(transcript), transcript);
+    const kept = fs.readFileSync(transcript);
     fs.rmSync(transcript);
-    const gone = tile(TURN).locator(".tile-gone");
-    await gone.waitFor({ timeout: 60000 });
+    try {
+      const gone = tile(TURN).locator(".tile-gone");
+      await gone.waitFor({ timeout: 60000 });
+      assert.equal((await gone.locator("span").innerText()).trim(), "This chat is gone.");
+      await showCard(TURN, true);
+      await tile(TURN).locator(".chat-view.card .tile-gone").waitFor({ timeout: 5000 });
+      await tile(TURN).locator(".tile-gone").getByRole("button", { name: "Close", exact: true }).click();
+      assert.ok(await until(async () => (await tile(TURN).count()) === 0, 10000), "closed");
+      assert.ok(await until(() => !keptTiles().includes(TURN), 5000), "and out of the layout kept");
+    } finally {
+      fs.writeFileSync(transcript, kept);
+    }
+  });
+});
+
+// The frame and the card on a page of their own (vscode/dev/tileHarness.tsx: the real chat area, its tiles, frames,
+// cards and views, with made-up messages where the app's would come), for what the made-up world can't make: an SSH
+// host's chat (its machine named, its watcher's trouble, a picture pasted there), Black and White's edge in each
+// theme, the frame's buttons to the keys, a prompt and suggested replies a card mustn't answer, a card at a tile's
+// least size, a host leaving the list, a finished chat hidden. A window never shown, on Chromium's headless platform
+describe("the frame and the card, on a page of their own", () => {
+  const VSCODE = path.resolve(APP, "..", "vscode");
+  const hskip = { skip: fs.existsSync(ELECTRON) ? false : "no Electron binary (run node node_modules/electron/install.js)" };
+  let hroot = "";
+  let happ: ElectronApplication;
+  let hp: Page;
+  type Win = { tiles: Record<string, any>; hostPosts: unknown[] };
+
+  before(async () => {
+    if (hskip.skip) return;
+    hroot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-tiles-")));
+    // (its bundle in a folder of its own: another test reads vscode/dev/out meanwhile)
+    const built = spawnSync(process.execPath, [path.join(VSCODE, "esbuild.mjs"), "--harness", "--outdir", path.join(hroot, "out")], { cwd: VSCODE, encoding: "utf8" });
+    assert.equal(built.status, 0, built.stderr);
+    fs.writeFileSync(path.join(hroot, "tileHarness.html"), fs.readFileSync(path.join(VSCODE, "dev", "tileHarness.html"), "utf8")
+      .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
+    fs.writeFileSync(path.join(hroot, "package.json"), JSON.stringify({ name: "tile-harness", main: "main.js" }));
+    fs.writeFileSync(path.join(hroot, "main.js"), [
+      'const { app, BrowserWindow } = require("electron");',
+      "app.whenReady().then(() => {",
+      '  const w = new BrowserWindow({ show: false, width: 1000, height: 600, webPreferences: { sandbox: true } });',
+      '  w.loadFile(process.env.HARNESS);',
+      "});",
+    ].join("\n"));
+    const env = {
+      PATH: "/usr/local/bin:/usr/bin:/bin", HOME: hroot, XDG_CONFIG_HOME: path.join(hroot, "config"), XDG_RUNTIME_DIR: hroot, TMPDIR: hroot,
+      DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(hroot, "no-bus")}`, LANG: "C.UTF-8", HARNESS: path.join(hroot, "tileHarness.html"),
+    };
+    happ = await _electron.launch({ executablePath: ELECTRON, args: [hroot, "--ozone-platform=headless", "--disable-gpu"], env, cwd: hroot, timeout: 60000, chromiumSandbox: true });
+    hp = await happ.firstWindow();
+    await hp.waitForFunction(() => !!(window as unknown as Win).tiles, undefined, { timeout: 20000 });
+  }, { timeout: 120000 });
+
+  after(async () => {
+    await happ?.close();
+    if (hroot) fs.rmSync(hroot, { recursive: true, force: true });
+  });
+
+  // The page anew at a size (a window never shown is 1 × 1 till it's given one), its area with these tiles
+  const fresh = async (width = 1000, height = 600) => {
+    await hp.reload();
+    await hp.waitForFunction(() => !!(window as unknown as Win).tiles, undefined, { timeout: 20000 });
+    await happ.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height), { width, height });
+    await hp.waitForFunction((s) => innerWidth === s.width && innerHeight === s.height, { width, height });
+  };
+  const tileEl = () => hp.locator("#area .area-tile").first();
+  const frameEl = () => tileEl().locator(".area-frame");
+  const boxEl = () => tileEl().locator("textarea.pane-reply");
+  type Said = { type: string; key?: string; m?: { type: string; text?: string } & Record<string, unknown> };
+  const posts = (): Promise<Said[]> => hp.evaluate(() => (window as unknown as Win).tiles.posted.filter((p: { to: string }) => p.to === "tiles").map((p: { m: Said }) => p.m));
+  const viewSaid = async (type: string) => (await posts()).filter((m) => m.type === "tile" && m.m?.type === type).map((m) => m.m!);
+  const awhile = (ms: number) => hp.evaluate((t) => new Promise<void>((done) => setTimeout(done, t)), ms);
+  const colorOf = (name: string) => hp.evaluate((v) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${v})`;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, name);
+
+  test("an SSH host's chat: its frame names the host, its card the watcher's trouble; a picture pasted asks first, and Copy puts it in", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });
+      t.open(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", busy: true, atWork: true, watchTrouble: "check" });
+    });
+    await tileEl().locator(".chat-view.card").waitFor({ timeout: 10000 });
+    assert.equal((await frameEl().locator(".area-frame-host").innerText()).trim(), "build-server", "its machine");
+    // its host's watcher can't reach it: the tag its window's header has, in the card
+    const trouble = tileEl().locator(".pane-card .tag.caution");
+    assert.equal((await trouble.innerText()).trim(), "build-server");
+    assert.match((await trouble.getAttribute("title"))!, /can't watch build-server right now \(it couldn't be reached\)/);
+    // a container: its name and where it runs, as the rows name one
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, { host: "podman:web@lab", state: "working", stateText: "Working · 6m" });
+    });
+    assert.ok(await until(async () => (await frameEl().locator(".area-frame-host").innerText()).trim() === "web on lab", 5000));
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", busy: true, atWork: true });
+    });
+    // a picture pasted in the card's box: copied to the host once you say so, in the card
+    await boxEl().click();
+    await boxEl().evaluate((box) => {
+      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+      const data = new DataTransfer();
+      data.items.add(new File([png], "shot.png", { type: "image/png" }));
+      box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    const offer = tileEl().locator(".pane-card .pane-offer");
+    await offer.waitFor({ timeout: 5000 });
+    assert.match(await offer.innerText(), /Copy this picture to build-server\?/);
+    assert.deepEqual(await viewSaid("picture"), [], "nothing sent before you say so");
+    await offer.getByRole("button", { name: "Copy", exact: true }).click();
+    await tileEl().locator(".pane-card .pane-picture").waitFor({ timeout: 5000 });
+    assert.equal((await viewSaid("picture")).length, 1, "sent to the host");
+    assert.match(await boxEl().inputValue(), /\[Image: \/home\/alice\/\.cache\/talpy-den\/pictures\/pasted-1\.png\]/);
+    assert.equal(await offer.count(), 0);
+  });
+
+  test("Black on a dark theme and White on a light one are edged; a chat no list shows: its line and when it was last active", hskip, async () => {
+    for (const [theme, colour] of [["dark", "black"], ["light", "white"]] as const) {
+      await fresh();
+      await hp.evaluate(([th, c]) => {
+        const t = (window as unknown as Win).tiles;
+        t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }], theme: th });
+        t.open(t.HOST_CHAT, {}, { color: c });
+      }, [theme, colour]);
+      const tab = frameEl().locator(`.area-frame-tab[data-frame-color=${colour}]`);
+      await tab.waitFor({ timeout: 10000 });
+      const line = await tab.evaluate((e) => {
+        const c = getComputedStyle(e, "::before");
+        return [c.height, c.backgroundColor, c.backgroundImage];
+      });
+      const [fg, col] = [await colorOf("--vscode-foreground"), await colorOf(`--vscode-terminal-ansi${colour === "black" ? "Black" : "White"}`)];
+      assert.equal(line[0], "4px", theme);
+      assert.equal(line[2], `linear-gradient(${fg} 1px, ${col} 1px, ${col} 3px, ${fg} 3px)`, `${theme}: edged in the text's colour`);
+    }
+    // the other way round, no edge: Black on a light theme
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, {}, { color: "black" });
+    });
+    const plain = frameEl().locator(".area-frame-tab[data-frame-color=black]");
+    await plain.waitFor({ timeout: 5000 });
+    assert.deepEqual(await plain.evaluate((e) => [getComputedStyle(e, "::before").height, getComputedStyle(e, "::before").backgroundImage]), ["2px", "none"]);
+    // a chat no list shows (an older one): its card's line from what its chat says, and its frame, say when it was last
+    // active, as a dashboard line words it
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }], listed: false });
+      t.open(t.HOST_CHAT, { state: "done", stateText: "not running", ago: "2h 0m ago", where: "closed" }, { color: "green" });
+    });
+    const own = tileEl().locator(".pane-card .card-row div.session");
+    await own.waitFor({ timeout: 10000 });
+    assert.deepEqual([(await own.locator(".session-name").innerText()).trim(), (await own.locator(".state-text").innerText()).trim()],
+      ["Train the ranking model", "not running · 2h 0m ago"]);
+    assert.equal(await own.locator(".chat-dot").count(), 1, "its colour");
+    assert.equal(await own.getByRole("button", { name: "More Actions...", exact: true }).count(), 1, "its ⋯");
+    assert.equal(await frameEl().locator(".area-frame-state").innerText(), "not running · 2h 0m ago");
+  });
+
+  test("the frame's buttons are VS Code's action bar to the keys: one Tab stop, ← → round, Home End, focus outlined", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT);
+    });
+    await tileEl().locator(".chat-view .pane-list").waitFor({ timeout: 10000 });
+    const on = () => hp.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "");
+    const stops = () => frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => (b as HTMLElement).tabIndex));
+    assert.deepEqual(await stops(), [0, -1, -1, -1, -1], "one Tab stop: the first");
+    await hp.keyboard.press("Tab");
+    assert.equal(await on(), "Show as a Card", "the first Tab stop of the page");
+    // focused from the keys: VS Code's focusBorder, 1 px, inside it
+    const ring = await frameEl().getByRole("button", { name: "Show as a Card", exact: true }).evaluate((b) => {
+      const c = getComputedStyle(b);
+      return [c.outlineStyle, c.outlineWidth, c.outlineColor, c.outlineOffset];
+    });
+    assert.deepEqual(ring, ["solid", "1px", await colorOf("--vscode-focusBorder"), "-1px"]);
+    const path: string[] = [];
+    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "End", "Home", "ArrowLeft"]) {
+      await hp.keyboard.press(key);
+      path.push(await on());
+    }
+    assert.deepEqual(path, ["Maximize Tile", "Open in its own window", "More Actions...", "Close", "Show as a Card", "Close", "Close", "Show as a Card", "Close"],
+      "→ and ← round, the one that can't act now (Maximize Tile, one tile) still there, as VS Code's disabled items");
+    assert.deepEqual(await stops(), [-1, -1, -1, -1, 0], "the Tab stop moved with it");
+    assert.equal(await frameEl().getByRole("button", { name: "Maximize Tile", exact: true }).getAttribute("aria-disabled"), "true");
+    // Tab leaves the bar; Shift+Tab comes back to the one it left
+    await hp.keyboard.press("Tab");
+    assert.equal(await hp.evaluate(() => !!document.activeElement?.closest(".area-frame-actions")), false, "out of the bar");
+    await hp.keyboard.press("Shift+Tab");
+    assert.equal(await on(), "Close");
+    // Enter runs one; on the one that can't act now, nothing
+    await hp.keyboard.press("Home");
+    await hp.keyboard.press("ArrowRight");
+    await hp.keyboard.press("Enter");
+    await awhile(200);
+    assert.equal(await frameEl().getByRole("button", { name: "Maximize Tile", exact: true }).getAttribute("aria-pressed"), "false", "nothing maximized");
+    await hp.keyboard.press("Home");
+    await hp.keyboard.press("Enter");
+    await tileEl().locator(".chat-view.card").waitFor({ timeout: 5000 });
+    assert.equal(await on(), "Show in Full", "the keyboard stays on it");
+  });
+
+  test("keys in a card send, allow and answer nothing it doesn't show: Alt+1 and Alt+Y; in full they do", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });
+      t.open(t.HOST_CHAT, {}, {}, { ended: "asked", over: true, asks: { kind: "yesno", choices: [{ label: "Yes", send: "Yes", recommended: false }, { label: "No", send: "No", recommended: false }] } });
+    });
+    await tileEl().locator(".chat-view.card").waitFor({ timeout: 10000 });
+    await boxEl().click();
+    await hp.keyboard.press("Alt+1");
+    await awhile(400);
+    assert.deepEqual([...await viewSaid("send"), ...await viewSaid("hold")], [], "a suggested reply the card doesn't show: not sent");
+    // in full, with its suggested replies shown, it sends
+    await frameEl().getByRole("button", { name: "Show in Full", exact: true }).click();
+    await tileEl().locator(".pane-chip").first().waitFor({ timeout: 5000 });
+    await boxEl().click();
+    await hp.keyboard.press("Alt+1");
+    assert.ok(await until(async () => [...await viewSaid("send"), ...await viewSaid("hold")].some((m) => m.text === "Yes"), 5000), "in full: sent");
+    // a prompt (a permission it asks): in a card Alt+Y allows nothing; in full it does
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, { state: "waiting", stateText: "Needs input", busy: true, permission: { tool: "Edit", line: "Edit: train.py", command: "", file: "train.py",
+        diff: ["@@ -1,1 +1,1 @@", "-epochs = 10", "+epochs = 12"], always: "", request: "1-abcdef01", answer: "hook" } });
+    });
+    await frameEl().getByRole("button", { name: "Show as a Card", exact: true }).click();
+    await tileEl().locator(".chat-view.card").waitFor({ timeout: 5000 });
+    await boxEl().click();
+    await hp.keyboard.press("Alt+y");
+    await awhile(400);
+    assert.deepEqual(await viewSaid("answer"), [], "its prompt isn't in the card: nothing allowed");
+    await frameEl().getByRole("button", { name: "Show in Full", exact: true }).click();
+    await tileEl().locator(".chat-view:not(.card) .ask-box").waitFor({ timeout: 5000 });
+    await tileEl().locator(".chat-view").click({ position: { x: 30, y: 60 } });
+    await hp.keyboard.press("Alt+y");
+    assert.ok(await until(async () => (await viewSaid("answer")).length === 1, 5000), "in full: allowed");
+  });
+
+  test("a card at a tile's least size scrolls under its frame, its reply box still there to type in", hskip, async () => {
+    await fresh(280, 160);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });
+      t.open(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", route: "terminal", where: "terminal", busy: true, atWork: true });
+    });
+    const card = tileEl().locator(".pane-card");
+    await card.waitFor({ timeout: 10000 });
+    assert.deepEqual(await tileEl().evaluate((t) => [t.clientWidth, t.clientHeight]), [280, 160]);
+    assert.deepEqual((await card.locator(".pane-buttons button.btn").allInnerTexts()).map((b) => b.trim()),
+      ["Copy and open its terminal", "Send when this turn ends", "Send, go on in the background"], "a working terminal's three");
+    const at = async () => {
+      const [t, f] = [(await tileEl().boundingBox())!, (await frameEl().boundingBox())!];
+      return [Math.round(f.y - t.y), Math.round(f.height), await tileEl().evaluate((e) => e.scrollTop)];
+    };
+    assert.deepEqual(await at(), [0, 32, 0], "its frame at its top");
+    const scroller = await card.evaluate((c) => [getComputedStyle(c).overflowY, c.scrollHeight > c.clientHeight, getComputedStyle(c).backgroundColor]);
+    assert.deepEqual(scroller.slice(0, 2), ["auto", true], "the card scrolls, under the frame");
+    assert.notEqual(scroller[2], "rgba(0, 0, 0, 0)", "an opaque scroller");
+    await boxEl().click();
+    await hp.keyboard.type("hello");
+    assert.equal(await boxEl().inputValue(), "hello");
+    assert.deepEqual(await at(), [0, 32, 0], "its frame still at its top");
+    const [b, c] = [(await boxEl().boundingBox())!, (await card.boundingBox())!];
+    assert.ok(b.y >= c.y - 1 && b.y + 10 <= c.y + c.height, `the box in sight in the card (${JSON.stringify([b.y, c.y, c.height])})`);
+  });
+
+  test("an open tile whose SSH host leaves the list says it's gone, and its Close closes it", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT);
+    });
+    await tileEl().locator(".chat-view").waitFor({ timeout: 10000 });
+    await hp.evaluate(() => (window as unknown as Win).tiles.hostGone());
+    const gone = tileEl().locator(".area-tile-body > .tile-gone");
+    await gone.waitFor({ timeout: 5000 });
     assert.equal((await gone.locator("span").innerText()).trim(), "This chat is gone.");
-    await showCard(TURN, true);
-    await tile(TURN).locator(".chat-view.card .tile-gone").waitFor({ timeout: 5000 });
-    await tile(TURN).locator(".tile-gone").getByRole("button", { name: "Close", exact: true }).click();
-    assert.ok(await until(async () => (await tile(TURN).count()) === 0, 10000), "closed");
-    assert.ok(await until(() => !keptTiles().includes(TURN), 5000), "and out of the layout kept");
-    assert.deepEqual(await dash.locator("#area .area-tile").evaluateAll((all) => all.map((t) => t.getAttribute("data-tile")).sort()), [`|${SHORT}`, `|${LONG}`].sort());
+    assert.equal(await tileEl().locator(".chat-view").count(), 0, "its view closed");
+    assert.ok((await posts()).some((m) => m.type === "tileClose"), "its surface closed");
+    await gone.getByRole("button", { name: "Close", exact: true }).click();
+    assert.ok(await until(async () => (await hp.locator("#area .area-tile").count()) === 0, 5000), "the tile closed");
+  });
+
+  // Hide this chat (a finished one's) takes its row off its account's list; the backend lists it then as a recent line
+  // (talpy_den.py: rows hidden are dropped before recent_chats lists the chats no row shows). Its tile stays: its card
+  // shows that line, its frame its name and state
+  test("a tiled chat hidden on the dashboard: its tile stays, its card and frame keep its name and state", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.DONE_CHAT, card: true }] });
+      t.open(t.DONE_CHAT, { state: "done", stateText: "Done · 20m", where: "closed" });
+    });
+    const card = tileEl().locator(".chat-view.card");
+    await card.locator(".card-row div.session").waitFor({ timeout: 10000 });
+    const name = await hp.evaluate(() => (window as unknown as Win).tiles.DONE_CHAT.name);
+    assert.equal((await card.locator(".card-row button.session-name").innerText()).trim(), name, "its row");
+    const before = await frameEl().locator(".area-frame-state").evaluate((e) => getComputedStyle(e).color);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.hide(t.DONE_CHAT);
+      t.chat(t.DONE_CHAT, { state: "done", stateText: "not running", ago: "2h 0m ago", where: "closed" }); // (its pane, as the state comes)
+    });
+    await card.locator(".card-row li.recent-item").waitFor({ timeout: 5000 });
+    assert.equal((await card.locator(".card-row button.recent-name").innerText()).trim(), name, "its line now, its name");
+    assert.equal(await hp.locator("#area .area-tile").count(), 1, "the tile stays");
+    assert.equal((await frameEl().locator(".area-frame-name").innerText()).trim(), name);
+    assert.equal(await frameEl().locator(".area-frame-state").innerText(), "not running · 2h 0m ago");
+    assert.equal(await frameEl().locator(".area-frame-state").evaluate((e) => getComputedStyle(e).color), before, "done's colour still");
   });
 });

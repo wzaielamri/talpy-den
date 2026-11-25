@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import {
   changesTag,
@@ -140,13 +141,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
 
   return (
-    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey} {...chatMenuOn(menu)} {...chatStripe(menu.facts.color)}
-      ref={place === "row" ? (el) => dragSource(el, chat) : undefined}>
-      {/* A bar in the color of the chat's pet, to spot which pet is which (its colour, given in its menu: a stripe
-          left of it, on the row's very edge, and a dot after its name) */}
-      <span class="pet-bar" style={{ background: petColor || "transparent" }} aria-hidden="true" />
-      <span class="state-dot" aria-hidden="true" />
-      <div class="session-main">
+    <RowShell tone={`${stateClass(s.state, s.reason)}${stopped}`} flip={rowKey} menu={menu} petColor={petColor}
+      rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
+      stop={stop && s.state === "working" ? { label: stop, title: stopTitle(chat), onClick: () => post({ type: "stop", chat }) } : null}>
         <div class="session-line">
           <button
             type="button"
@@ -357,14 +354,34 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
         ) : null}
 
         {remove ? <DeleteAsk itemKey={`chat|${rowKey}`} /> : null}
+    </RowShell>
+  );
+}
+
+type RowMenu = Parameters<typeof ChatMenuButton>[0];
+
+// A chat's row, around what it says (children: its lines): its colour's stripe (its menu's colour), the bar in its
+// pet's colour, its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
+// (Stop while it works) and its ⋯: everything else, also on a right-click on it and Shift+F10. SessionRow's, and a chat
+// area card's line for a chat no list shows (area/CardRow.tsx). rowRef: a dashboard row's drag source; flip: its key
+export function RowShell({ tone, flip, menu, petColor, rowRef, stop, children }: {
+  tone: string; flip?: string; menu: RowMenu | null; petColor?: string; rowRef?: (el: HTMLDivElement | null) => void;
+  stop: { label: string; title?: string; onClick(): void } | null; children: ComponentChildren;
+}) {
+  return (
+    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(menu?.facts.color ?? null)} ref={rowRef}>
+      {/* A bar in the color of the chat's pet, to spot which pet is which (its colour, given in its menu: a stripe
+          left of it, on the row's very edge, and a dot after its name) */}
+      <span class="pet-bar" style={{ background: petColor || "transparent" }} aria-hidden="true" />
+      <span class="state-dot" aria-hidden="true" />
+      <div class="session-main">
+        {children}
       </div>
 
       {/* the one button its state calls for (Stop while it works), then its ⋯: everything else */}
       <div class="row-actions">
-        {stop && s.state === "working" ? (
-          <IconButton icon={I.stop} label={stop} title={stopTitle(chat)} onClick={() => post({ type: "stop", chat })} />
-        ) : null}
-        <ChatMenuButton {...menu} />
+        {stop ? <IconButton icon={I.stop} label={stop.label} title={stop.title} onClick={stop.onClick} /> : null}
+        {menu ? <ChatMenuButton {...menu} /> : null}
       </div>
     </div>
   );

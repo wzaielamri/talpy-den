@@ -35,6 +35,13 @@ const onlyVendor = process.argv.includes("--vendor");
 const onlyWebview = process.argv.includes("--webview");
 const outdirAt = process.argv.indexOf("--outdir");
 const webviewOut = onlyWebview && outdirAt >= 0 ? process.argv[outdirAt + 1] : "dist";
+// (--harness --outdir DIR: the dev pages' bundles there, not in dev/out: a test bundling them for itself, beside another
+// test reading dev/out)
+const harnessOut = harness && outdirAt >= 0 ? process.argv[outdirAt + 1] : "dev/out";
+if (harness && harnessOut !== "dev/out" && !path.isAbsolute(harnessOut ?? "")) {
+  console.error("vscode/esbuild.mjs: --outdir takes an absolute path");
+  process.exit(1);
+}
 if (!webviewOut || (webviewOut !== "dist" && !path.isAbsolute(webviewOut))) {
   console.error("vscode/esbuild.mjs: --outdir takes an absolute path");
   process.exit(1);
@@ -103,7 +110,7 @@ const builds = onlyWebview
   ? [{
       ...common,
       entryPoints: readdirSync("dev").filter((f) => f.endsWith(".tsx")).map((f) => `dev/${f}`),
-      outdir: "dev/out",
+      outdir: harnessOut,
       platform: "browser",
       format: "iife",
       target: "chrome114",

@@ -8171,7 +8171,7 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
   color: var(--vscode-icon-foreground, inherit);
 }
 
-.area-frame-actions .icon-btn:hover:not(:disabled) {
+.area-frame-actions .icon-btn:hover:not([aria-disabled="true"]) {
   background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
 }
 
@@ -8185,9 +8185,10 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
   background: var(--vscode-actionBar-toggledBackground, var(--vscode-toolbar-activeBackground));
 }
 
-.area-frame-actions .icon-btn:disabled {
+.area-frame-actions .icon-btn[aria-disabled="true"] {
   opacity: 0.6;
   background: transparent;
+  cursor: default;
 }
 
 /* Its chat's view, under its frame (a definite size: the view is a size container) */
@@ -8218,10 +8219,14 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
 
 /* A tile's card (Task 21; spec, "The card"): the dashboard's row for its chat, its last lines,
    its reply box two lines high with its send and attach buttons; in the tile's room, the last
-   lines taking what's left (their newest at its foot, the rest cut above), nothing that scrolls */
+   lines taking what's left (their newest at its foot, the rest cut above). A tile too small for
+   the rest (at its least, 280 × 160, under its frame: 128 px) scrolls the card under its frame,
+   its frame staying; an opaque scroller, in the editor's ground */
 .pane.pane-card {
   gap: 6px;
   padding: 8px 12px;
+  overflow-y: auto;
+  background: var(--vscode-editor-background, var(--td-bg));
 }
 
 .pane-card .card-row {
