@@ -150,6 +150,9 @@ html[data-theme="dark"] {
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
   --vscode-list-focusOutline: #0078d4; /* registry: focusBorder */
+  /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
+  --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
@@ -285,6 +288,9 @@ html[data-theme="light"] {
   --vscode-list-activeSelectionBackground: #e8e8e8;
   --vscode-list-activeSelectionForeground: #000000;
   --vscode-list-focusOutline: #005fb8; /* registry: focusBorder */
+  /* (Talpy Chat's offers, the chosen one: as the dark palette's) */
+  --vscode-editorSuggestWidget-selectedBackground: #e8e8e8; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #000000; /* registry: quickInputList.focusForeground */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */

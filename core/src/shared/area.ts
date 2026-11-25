@@ -427,9 +427,16 @@ export function resizeSplit(a: AreaState, path: number[], sizes: number[], size:
   const node = nodeAt(a.root, path);
   if ("tile" in node || node.children.length !== sizes.length || !sizes.every((s) => Number.isFinite(s) && s > 0)) return a;
   const r = rectAt(a.root, path, size);
-  const length = node.split === "row" ? r.width : r.height;
+  const shares = clampedShares(node, node.split === "row" ? r.width : r.height, sizes);
+  if (!shares || shares.every((s, i) => Math.abs(s - node.sizes[i]) < 1e-9)) return a;
+  return { ...a, root: changedAt(a.root, path, (n) => ({ ...(n as Split), sizes: shares })) };
+}
+
+// A split length px long given sizes (its children's shares asked): none of its children under its minimum, the others
+// sharing the rest in proportion to what was asked. null: too small for them all at their minimum
+function clampedShares(node: Split, length: number, sizes: readonly number[]): number[] | null {
   const mins = node.children.map((c) => minAlong(c, node.split));
-  if (length <= 0 || mins.reduce((s, m) => s + m, 0) > length) return a;
+  if (length <= 0 || mins.reduce((s, m) => s + m, 0) > length) return null;
   const asked = sizes.reduce((s, v) => s + v, 0);
   const want = sizes.map((s) => (s / asked) * length);
   const px = [...want];
@@ -446,9 +453,7 @@ export function resizeSplit(a: AreaState, path: number[], sizes: number[], size:
       px[i] = mins[i];
     }
   }
-  const shares = sharesOf(px);
-  if (shares.every((s, i) => Math.abs(s - node.sizes[i]) < 1e-9)) return a;
-  return { ...a, root: changedAt(a.root, path, (n) => ({ ...(n as Split), sizes: shares })) };
+  return sharesOf(px);
 }
 
 // A sash between two tiles (or two splits): the split's path, at its children's boundary before child at (1 … n−1),
@@ -505,6 +510,22 @@ export function sashRange(a: AreaState, sash: Sash, size: AreaSize): { min: numb
   const at = sashSides(a, sash, size);
   if (!at) return { min: 0, max: 0 };
   return { min: -at.up.reduce((s, i) => s + at.room(i), 0), max: at.down.reduce((s, i) => s + at.room(i), 0) };
+}
+
+// A sash dragged as sashDragged, applied to the area now (a change that came meanwhile, a tile opened or a gone one
+// dropped, kept): the sash's split as it was when the drag began (start), dragged by delta. Its split changed meanwhile
+// (another way, other children): the area as it is now
+export function sashDraggedOn(now: AreaState, start: AreaState, sash: Sash, delta: number, size: AreaSize): AreaState {
+  if (!now.root || !start.root) return now;
+  const was = nodeAt(start.root, sash.path);
+  const is = nodeAt(now.root, sash.path);
+  if ("tile" in was || "tile" in is || was.split !== is.split || was.children.length !== is.children.length) return now;
+  // (each child still the one it was: some tile of it there still, a tile added or gone within it notwithstanding)
+  const keysOf = (n: AreaNode) => tilesOf({ ...now, root: n }).map((t) => t.key);
+  if (!was.children.every((c, i) => keysOf(c).some((k) => keysOf(is.children[i]).includes(k)))) return now;
+  const base = { ...now, root: changedAt(now.root, sash.path, (n) => ({ ...(n as Split), sizes: [...was.sizes] })) };
+  const moved = sashDragged(base, sash, delta, size);
+  return moved === base && JSON.stringify(is.sizes) === JSON.stringify(was.sizes) ? now : moved;
 }
 
 // A sash's split: its children's lengths, those before it and after it (the nearest first), and the room each has over
@@ -579,21 +600,48 @@ export function isExpanded(a: AreaState, key: string, size: AreaSize): boolean {
   return pathSplits(a.root, path, size).splits.every(({ lengths, mins, i }) => lengths.every((l, k) => k === i || l <= mins[k] + 1));
 }
 
-// The splits on a tile's path shared evenly again, each child the same share (a double-click on an expanded tile's
-// frame); the area shown whole
-export function evenSplits(a: AreaState, key: string): AreaState {
-  const path = a.root ? pathOf(a.root, key) : null;
-  if (!a.root || !path) return a;
-  let root = a.root;
+// Every split shared evenly again, from the root down (a double-click on an expanded tile's frame): VS Code's
+// arrangeGroups(EVEN), its grid's distributeViewSizes() from the root, which evens every branch in turn
+// (root.distributeViewSizes(true)) and leaves a maximized group. Each child the same share, none under its minimum at
+// size (as VS Code's splitview clamps each to its minimum): the others sharing the rest; a split too small for its
+// children at their minimum as it is. key: the tile double-clicked (the area as it is when it isn't there). No size:
+// equal shares, unclamped
+export function evenSplits(a: AreaState, key: string, size?: AreaSize): AreaState {
+  if (!a.root || !pathOf(a.root, key)) return a;
   let changed = false;
-  for (let depth = 0; depth < path.length; depth++) {
-    const at = path.slice(0, depth);
-    const split = nodeAt(root, at) as Split;
-    if (split.sizes.every((s) => Math.abs(s - 1 / split.sizes.length) < 1e-9)) continue;
-    changed = true;
-    root = changedAt(root, at, (n) => ({ ...(n as Split), sizes: sharesOf((n as Split).sizes.map(() => 1)) }));
-  }
+  const even = (node: AreaNode, r: Rect): AreaNode => {
+    if ("tile" in node) return node;
+    const length = node.split === "row" ? r.width : r.height;
+    const ones = node.sizes.map(() => 1);
+    const shares = size ? clampedShares(node, length, ones) ?? node.sizes : sharesOf(ones);
+    const same = shares.every((v, i) => Math.abs(v - node.sizes[i]) < 1e-9);
+    if (!same) changed = true;
+    const sized: Split = same ? node : { ...node, sizes: shares };
+    const parts = partsOf(sized, r);
+    const children = sized.children.map((c, i) => even(c, parts[i]));
+    return children.every((c, i) => c === sized.children[i]) ? sized : { ...sized, children };
+  };
+  const root = even(a.root, wholeOf(size ?? { width: 0, height: 0 }));
   return !changed && a.maximized === null ? a : { ...a, root, maximized: null };
+}
+
+// The area's least width: its tree's, as VS Code's editor part is its grid's (root.minimumWidth): a row's tiles side by
+// side at 280 each, a column the widest of its children; an empty area a tile's. The dashboard's sash stops there
+export function areaMinWidth(a: AreaState): number {
+  return a.root ? minOf(a.root).width : TILE_MIN.width;
+}
+
+// The keyboard gone into a tile: it's the active one, restored as VS Code restores a group it makes active
+// (EditorPart's doSetGroupActive, only when the active group changes, then doRestoreGroup): another tile maximized, the
+// area shown whole again; the tile at its minimum width or height (an expand left it so), expanded
+// (arrangeGroups(EXPAND)). The active one already: the area as it is
+export function activate(a: AreaState, key: string, size: AreaSize): AreaState {
+  if (a.active === key || !tilesOf(a).some((t) => t.key === key)) return a;
+  let next: AreaState = { ...a, active: key };
+  if (next.maximized !== null && next.maximized !== key) next = { ...next, maximized: null };
+  const at = rects(next, size).get(key);
+  if (at && next.maximized === null && (at.width <= TILE_MIN.width || at.height <= TILE_MIN.height)) next = expandTile(next, key, size);
+  return next;
 }
 
 // The area without some tiles (a restart's tiles of chats that are gone), the others filling their places (closeTile)

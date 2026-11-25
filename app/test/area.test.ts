@@ -265,7 +265,7 @@ test("beside the chat area, the dashboard's narrow rules follow its own width", 
   await page.keyboard.press("Control+B");
   await page.keyboard.press("Control+B");
   assert.ok(await until(async () => (await view()) === "dashboard", 10000));
-  assert.equal(await classes(), "dash-max-640 dash-max-480", "the dashboard alone, 440 wide");
+  assert.ok(await until(async () => (await classes()) === "dash-max-640 dash-max-480", 5000), `the dashboard alone, 440 wide: ${await classes()}`);
   await setSize(800, 780);
   assert.ok(await until(async () => (await classes()) === "", 5000), await classes());
   assert.equal(await readout(), "wide");
@@ -273,6 +273,42 @@ test("beside the chat area, the dashboard's narrow rules follow its own width", 
 
 // The page starts with the area as the app keeps it (its config): its first frame already in its view, the dashboard
 // at its width beside the area, before any appArea (held back from the page here, after a reload)
+// Two quick switches whose resizes land out of order: both, then the area alone and at once the dashboard alone, the
+// window taking each size 300 ms late (the first test's setBounds: as a window manager may), so the area's size lands
+// while the dashboard's switch waits for its own. That late resize ends no hold: the dashboard is never drawn over the
+// window that held the area, only at its column's width till its own size lands (main.tsx, area/layout.ts switchLanded)
+test("two quick switches: a resize that lands late never ends the next switch's hold", skip, async () => {
+  for (let i = 0; i < 3 && (await view()) !== "both"; i++) await page.keyboard.press("Control+B");
+  assert.ok(await until(async () => (await view()) === "both", 10000));
+  assert.ok(await sizeIs(1300, 900), JSON.stringify(await windowSize()));
+  // (the window takes the area's size 200 ms late and the dashboard's 400 ms late, both within the page's wait for a
+  // switch's size: the area's lands while the dashboard's switch waits)
+  await app.evaluate(() => {
+    const win = (globalThis as { talpyDenTest?: { pages: { window?: { setBounds(b: unknown): void; lateBounds?: unknown } } } }).talpyDenTest!.pages.window!;
+    const set = win.setBounds.bind(win);
+    const delays = [200, 400];
+    win.lateBounds = set;
+    win.setBounds = (b: unknown) => void setTimeout(() => set(b), delays.shift() ?? 0);
+  });
+  let frames: Frame[];
+  try {
+    frames = await framesOf(async () => {
+      await page.keyboard.press("Control+B");
+      await page.keyboard.press("Control+B");
+      assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
+      assert.ok(await sizeIs(800, 780), JSON.stringify(await windowSize()));
+    });
+  } finally {
+    await app.evaluate(() => {
+      const win = (globalThis as { talpyDenTest?: { pages: { window?: { setBounds(b: unknown): void; lateBounds?: (b: unknown) => void } } } }).talpyDenTest!.pages.window!;
+      if (win.lateBounds) win.setBounds = win.lateBounds;
+    });
+  }
+  assert.ok(frames.some((f) => f.window === 1200), `the area's size landed meanwhile: ${JSON.stringify(frames.map((f) => f.window))}`);
+  assert.deepEqual(frames.filter((f) => f.root > 0 && f.window > 800 && f.root > 440), [], "never drawn wider than its column till its own size");
+  assert.ok(frames.some((f) => f.window === 800 && f.root >= 785), "then the dashboard alone's width");
+});
+
 test("the page starts in the view kept, its first frame the view's, before any appArea", skip, async () => {
   await page.addInitScript(() => {
     addEventListener("message", (e) => {
@@ -789,6 +825,25 @@ describe("the tree of splits", () => {
     assert.ok(await until(() => (keptArea().root as { split?: string })?.split === "column", 5000));
   });
 
+  // A press goes on as a press: on a tile's bar it takes the keyboard into that tile, as VS Code's press on a group's tab
+  // focuses it; on a dashboard row it takes it out of the tiles, as VS Code's list takes the focus
+  test("a press on a tile's bar takes the keyboard there; a press on a row takes it out of the tiles", skip, async () => {
+    const box = (id: string) => tile(id).locator("textarea.pane-reply").first();
+    await box(SHORT).click();
+    const name = (await tile(LONG).locator(".area-frame-name").boundingBox())!;
+    await dash.mouse.click(Math.round(name.x + 10), Math.round(name.y + name.height / 2));
+    await dash.keyboard.type("hi");
+    assert.equal(await box(LONG).inputValue(), "hi", "typed into the tile pressed");
+    assert.equal(await box(SHORT).inputValue(), "", "not the one the caret was in");
+    await box(SHORT).click();
+    const row = await handleOf(sessionRow("Bench short chat"));
+    await dash.mouse.click(row.x, row.y);
+    await dash.keyboard.type("zz");
+    assert.equal(await box(SHORT).inputValue(), "", "the row took the keyboard out of the tile");
+    assert.equal(await dash.evaluate(() => document.activeElement?.closest(".area-tile") ?? null), null);
+    await box(LONG).fill("");
+  });
+
   test("the sash between two tiles resizes them and stops at the minimum", skip, async () => {
     const area = await body();
     const sash = dash.locator("#area .area-tile-sash.horizontal");
@@ -903,7 +958,14 @@ describe("the tree of splits", () => {
     // VS Code's default for a double-click on a tab ("expand"): the tile as large as it can be, the other at its minimum
     assert.ok(await until(async () => (await boxOf(SHORT)).height === 160, 5000), String((await boxOf(SHORT)).height));
     assert.equal((await boxOf(LONG)).height, area.height - 160);
-    await dash.mouse.dblclick(Math.round(name.x + 10), Math.round(name.y + name.height / 2));
+    // a click into the one left at its minimum: it's expanded in turn, as VS Code restores a group it activates
+    const view = await viewOf(SHORT);
+    await dash.mouse.click(Math.round(view.x + 20), Math.round(view.y + 10));
+    assert.ok(await until(async () => (await boxOf(LONG)).height === 160, 5000), String((await boxOf(LONG)).height));
+    assert.equal((await boxOf(SHORT)).height, area.height - 160);
+    // a double-click on the expanded one's frame: every split even again
+    const own = (await tile(SHORT).locator(".area-frame-name").boundingBox())!;
+    await dash.mouse.dblclick(Math.round(own.x + 10), Math.round(own.y + own.height / 2));
     assert.ok(await until(async () => (await boxOf(SHORT)).height === area.height / 2, 5000), String((await boxOf(SHORT)).height));
     assert.equal((await boxOf(LONG)).height, area.height / 2);
   });

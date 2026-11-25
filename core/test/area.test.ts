@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AREA_FULL, AREA_VIEWS, addTile, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, sashDragged, sashes, sashRange, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
+import { activate, AREA_FULL, AREA_VIEWS, addTile, areaMinWidth, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, sashDragged, sashDraggedOn, sashes, sashRange, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import type { ChatRef } from "../src/shared/types";
@@ -399,7 +399,7 @@ test("maximize keeps the tile in the area; closing it unmaximizes", () => {
   assert.equal(moveTile(max, tileKey(B), { tile: tileKey(A), edge: "right" }, SIZE).area.maximized, null);
 });
 
-test("expandTile leaves its neighbours at their minimum; evenSplits shares its path evenly again", () => {
+test("expandTile leaves its neighbours at their minimum; evenSplits shares every split evenly again", () => {
   const size = { width: 1000, height: 600 };
   const layout = area(row([0.5, 0.5], keptTile(A), column([0.5, 0.5], keptTile(B), keptTile(C))), { maximized: tileKey(C) });
   const expanded = expandTile(layout, tileKey(B), size);
@@ -413,17 +413,27 @@ test("expandTile leaves its neighbours at their minimum; evenSplits shares its p
   assert.equal(isExpanded(expanded, tileKey(A), size), false);
   assert.equal(isExpanded(expanded, tileKey(C), size), false);
   assert.equal(isExpanded(layout, tileKey(B), size), false, "maximized: not expanded");
-  // evenSplits: the splits on its path even again
-  const even = evenSplits(expanded, tileKey(B));
+  // evenSplits: every split even again, as VS Code's arrangeGroups(EVEN) (distributeViewSizes from the root)
+  const even = evenSplits(expanded, tileKey(B), size);
   near(sizesAt(even, []), [0.5, 0.5]);
   near(sizesAt(even, [1]), [0.5, 0.5]);
   assert.equal(isExpanded(even, tileKey(B), size), false);
-  assert.equal(evenSplits(even, tileKey(B)), even, "even already: as it is");
-  // only its path's: a split beside it keeps its shares
-  const beside = area(row([0.3, 0.7], column([0.2, 0.8], keptTile(A), keptTile(B)), keptTile(C)));
-  const evened = evenSplits(beside, tileKey(C));
+  assert.equal(evenSplits(even, tileKey(B), size), even, "even already: as it is");
+  assert.equal(evenSplits(even, "|nowhere", size), even);
+  // the whole grid, not only the tile's path: a split beside it is evened too; a maximized tile shown whole again
+  const beside = area(row([0.3, 0.7], column([0.2, 0.8], keptTile(A), keptTile(B)), keptTile(C)), { maximized: tileKey(A) });
+  const evened = evenSplits(beside, tileKey(C), size);
   near(sizesAt(evened, []), [0.5, 0.5]);
-  near(sizesAt(evened, [0]), [0.2, 0.8]);
+  near(sizesAt(evened, [0]), [0.5, 0.5]);
+  assert.equal(evened.maximized, null);
+  // each share held to its child's minimum, top-down (a column holding a row is 560 wide at least): the others the rest
+  const nested = area(row([0.5, 0.5], keptTile(A), column([0.3, 0.7], row([0.2, 0.8], keptTile(B), keptTile(C)), keptTile(D))));
+  const held = evenSplits(nested, tileKey(A), { width: 900, height: 600 });
+  near(sizesAt(held, []), [340 / 900, 560 / 900]);
+  near(sizesAt(held, [1]), [0.5, 0.5]);
+  near(sizesAt(held, [1, 0]), [0.5, 0.5]);
+  assert.ok(validArea(held));
+  near(sizesAt(evenSplits(nested, tileKey(A)), []), [0.5, 0.5]); // (no size: equal shares)
   // a lone tile is as large as it can be already
   const one = area(keptTile(A));
   assert.equal(isExpanded(one, tileKey(A), size), true);
@@ -431,6 +441,55 @@ test("expandTile leaves its neighbours at their minimum; evenSplits shares its p
   // an area too small for its tiles at their minimum: each at its minimum's share
   near(sizesAt(expandTile(layout, tileKey(B), { width: 500, height: 300 }), []), [0.5, 0.5]);
   assert.equal(expandTile(layout, "|nowhere", size), layout);
+});
+
+// The keyboard gone into a tile makes it the active one, restored as VS Code restores a group it activates
+// (doSetGroupActive's doRestoreGroup): another maximized, the area shown whole; one at its minimum, expanded
+test("activate: the active tile, another maximized shown whole, one at its minimum expanded", () => {
+  const size = { width: 1000, height: 600 };
+  const two = area(column([0.5, 0.5], keptTile(A), keptTile(B)), { active: tileKey(A) });
+  assert.equal(activate(two, tileKey(A), size), two, "the active one already");
+  assert.equal(activate(two, "|nowhere", size), two);
+  const b = activate(two, tileKey(B), size);
+  assert.deepEqual([b.active, b.root], [tileKey(B), two.root], "not at its minimum: only the active one");
+  // at its minimum (another expanded): expanded in turn
+  const squeezed = expandTile(two, tileKey(A), size);
+  const restored = activate(squeezed, tileKey(B), size);
+  near(sizesAt(restored, []), [160 / 600, 440 / 600]);
+  assert.equal(restored.active, tileKey(B));
+  // another maximized: the area whole again
+  const max = maximize(two, tileKey(A));
+  assert.deepEqual([activate(max, tileKey(B), size).maximized, activate(max, tileKey(B), size).active], [null, tileKey(B)]);
+  // the maximized one itself: as it is, but active
+  assert.equal(activate({ ...max, active: tileKey(B) }, tileKey(A), size).maximized, tileKey(A));
+});
+
+test("areaMinWidth: the tree's least width, the dashboard's sash stops there", () => {
+  assert.equal(areaMinWidth(area(null)), 280, "an empty area: a tile's");
+  assert.equal(areaMinWidth(area(keptTile(A))), 280);
+  assert.equal(areaMinWidth(area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)))), 840, "three side by side");
+  assert.equal(areaMinWidth(area(column([0.5, 0.5], keptTile(A), row([0.5, 0.5], keptTile(B), keptTile(C))))), 560, "a column: its widest");
+});
+
+// A sash dragged while the layout changes elsewhere (a tile opened, a gone one dropped): the change kept, the drag on
+// the sash's split as it began
+test("sashDraggedOn keeps a change that came while the sash was dragged", () => {
+  const size = { width: 1200, height: 600 };
+  const start = area(row([0.5, 0.5], keptTile(A), column([0.5, 0.5], keptTile(B), keptTile(C))));
+  const [rootSash] = sashes(start, size);
+  // meanwhile, D split C (a tile opened)
+  const now = dropChat(start, D, { tile: tileKey(C), edge: "right" }, size).area;
+  assert.deepEqual(tilesOf(now).map((t) => t.key), [tileKey(A), tileKey(B), tileKey(C), tileKey(D)]);
+  const dragged = sashDraggedOn(now, start, rootSash, -100, size);
+  near(sizesAt(dragged, []), [500 / 1200, 700 / 1200]);
+  assert.deepEqual(tilesOf(dragged).map((t) => t.key), [tileKey(A), tileKey(B), tileKey(C), tileKey(D)], "D kept");
+  // frame after frame, from the start: the same place for the same delta; held to the new minimums (C and D side by
+  // side: 560)
+  assert.deepEqual(sashDraggedOn(dragged, start, rootSash, -100, size).root, dragged.root);
+  near(sizesAt(sashDraggedOn(dragged, start, rootSash, 200, size), []), [640 / 1200, 560 / 1200]);
+  // its split gone meanwhile (A closed: the root's another split): the area as it is now
+  const gone = closeTile(now, tileKey(A));
+  assert.equal(sashDraggedOn(gone, start, rootSash, -100, size), gone);
 });
 
 test("dropEdgeAt: the thresholds read from VS Code", () => {

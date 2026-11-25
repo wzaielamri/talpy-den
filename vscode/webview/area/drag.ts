@@ -74,11 +74,13 @@ export function tileDragStart(e: PointerEvent, key: string, name: string): void 
 // yours to select)
 const NOT_A_HANDLE = "button, a, input, textarea, select, [contenteditable], [role=button], [role=menuitem], .peek, .ask-box, .agent-detail";
 
+// (the press itself goes on as any press: the keyboard leaves the tile it was in, a row's press as VS Code's list takes
+// the focus, a tile's bar takes it into its tile (ChatArea.tsx); only a text selection is kept from starting while it's
+// pressed or dragged: selectstart cancelled)
 function press(e: PointerEvent, source: Source, name: string): void {
   if (e.button !== 0 || pressed || drag || areaLayout.get().view === "dashboard") return;
   const at = e.target as Element | null;
   if (at?.closest?.(NOT_A_HANDLE)) return;
-  e.preventDefault(); // (no text selected as it's dragged, as VS Code's sash)
   pressed = { id: e.pointerId, x: e.clientX, y: e.clientY, source, name };
   listen(true);
 }
@@ -92,6 +94,12 @@ function listen(on: boolean): void {
   way("pointercancel", cancel, true);
   way("keydown", key as EventListener, true);
   way("blur", cancel);
+  way("selectstart", noDefault, true);
+  way("dragstart", noDefault, true); // (nor an HTML drag of what's pressed: an image, a selection)
+}
+
+function noDefault(e: Event): void {
+  e.preventDefault();
 }
 
 function moved(e: PointerEvent): void {
@@ -128,8 +136,9 @@ function frame(): void {
   const d = drag;
   if (!d) return;
   d.frame = 0;
-  d.label.style.transform = `translate(${Math.round(d.x) + LABEL_OFFSET}px, ${Math.round(d.y) + LABEL_OFFSET}px)`;
+  // (what's under it read first, then the label moved: no layout forced between a write and a read)
   const target = targetAt(d.source, d.x, d.y);
+  d.label.style.transform = `translate(${Math.round(d.x) + LABEL_OFFSET}px, ${Math.round(d.y) + LABEL_OFFSET}px)`;
   const over = target ? `${target.key}|${"empty" in target.at ? "" : target.at.edge}|${JSON.stringify(target.shown)}` : "";
   if (over === d.over) return;
   d.over = over;

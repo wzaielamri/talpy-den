@@ -6,11 +6,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type AreaState, EMPTY_AREA, type TilePageMessage, tileKey } from "../../core/src/shared/area";
+import { type AreaState, EMPTY_AREA, type TilePageMessage, tileKey, tilesOf } from "../../core/src/shared/area";
 import type { ChatPage } from "../../core/src/shared/pane";
-import type { ChatRef } from "../../core/src/shared/types";
-import { areaLayout, areaTold } from "../webview/area/areaStore";
-import { followTiles, gotTileMessage, tilesTalkTo } from "../webview/area/tiles";
+import type { ChatRef, ViewState } from "../../core/src/shared/types";
+import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
+import { areaDrawn, followTiles, gotTileMessage, goneTiles, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -60,4 +60,36 @@ test("an add while the new tile's view can't take focus still leaves the new til
   activeView.set(2);
   assert.equal(areaLayout.get().active, tileKey(B));
   assert.ok(told.some((m) => m.type === "tileView"), "the app told what's seen");
+});
+
+// A tile whose chat is on an SSH host the core no longer shows (taken off the list) is gone, as a chat that is: as the
+// page starts (a restart) it's dropped without a word; one the page showed says so, with its Close; the host back, it's
+// asked for again once that host has answered
+test("a tile on a host the core no longer shows: dropped at a restart, else shown gone", () => {
+  const told: TilePageMessage[] = [];
+  const asked: unknown[] = [];
+  tilesTalkTo((m) => told.push(m), (m) => asked.push(m));
+  const onHost = (id: string): ChatRef => ({ ...chat(id), host: "lab" });
+  const [X, Y] = [onHost("s-x"), onHost("s-y")];
+  const tileOf = (c: ChatRef) => ({ tile: { key: tileKey(c), chat: c, card: false } });
+  changeArea({ ...EMPTY_AREA, view: "both", root: { split: "row", sizes: [0.5, 0.5], children: [tileOf(X), tileOf(Y)] }, active: tileKey(Y) });
+  // Y was open in this page (then its view went with a lost session); X never was
+  const page = { shell: "app", tile: true } as unknown as ChatPage;
+  gotTileMessage({ type: "tileOpen", key: tileKey(Y), title: Y.name, page });
+  gotTileMessage({ type: "tileClose", key: tileKey(Y) });
+  gotNewestState({ status: { groups: [] }, hosts: [] } as unknown as ViewState);
+  areaDrawn();
+  tilesOnState();
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(Y)], "X dropped, Y kept");
+  assert.ok(told.some((m) => m.type === "tileClose" && m.key === tileKey(X)), "X's surface closed");
+  assert.deepEqual([...goneTiles.get()], [tileKey(Y)], "Y says it's gone");
+  assert.deepEqual(asked, [], "neither asked for");
+  // the host on the list again: not gone; asked for once it has answered
+  gotNewestState({ status: { groups: [] }, hosts: [{ name: "lab", result: null }] } as unknown as ViewState);
+  tilesOnState();
+  assert.deepEqual([...goneTiles.get()], []);
+  assert.deepEqual(asked, [], "not before the host has answered");
+  gotNewestState({ status: { groups: [] }, hosts: [{ name: "lab", result: { groups: [] } }] } as unknown as ViewState);
+  tilesOnState();
+  assert.deepEqual(asked.map((m) => (m as { chat: ChatRef }).chat.sessionId), ["s-y"]);
 });

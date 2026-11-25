@@ -15,13 +15,14 @@
 //   a frame; told to the app once, as the drag ends). Hovered, it shows sash.hoverBorder after VS Code's hover delay;
 //   pressed, at once, till it's let go. A double-click gives the dashboard its first width back, as VS Code's grid
 //   gives a view its preferred size on its sash's double-click (onDidSashReset). The dashboard is never narrower than
-//   VS Code's side bar can be (DASH_MIN), nor the area than a tile (TILE_MIN.width); at either end the cursor says which
+//   VS Code's side bar can be (DASH_MIN), nor the area than its tiles at their least (areaMinWidth: VS Code's side bar's
+//   sash stops at its editor part's minimum, its grid's); at either end the cursor says which
 //   way it can go, as VS Code's sash's minimum and maximum.
 // - Task 20's tree of splits: a sash between each two neighbours (sashes(): VS Code's, upright between a row's tiles,
 //   across between a column's), dragged as VS Code's splitview drags one (sashDragged: one layout a frame, drawn and
 //   not told; told once, as the drag ends), a double-click sharing its split evenly, as VS Code's grid resets a split
 //   of editor groups (they have no preferred size: distributeViewSizes on that branch). A tile's frame drags it
-//   (area/drag.ts), its double-click expands it or shares its path evenly again (VS Code's double-click on a tab), its
+//   (area/drag.ts), its double-click expands it or shares the whole area evenly again (VS Code's double-click on a tab), its
 //   Maximize Tile and Open in its own window (VS Code's Maximize Group, with Tile; the chat's own Talpy Chat window).
 //   While something's dragged over the area, VS Code's drop overlay shows where it'd go (drag.ts dropShown). A tile
 //   smaller than a tile can be (a window made small: every tile shrinks in proportion, none hidden) scrolls.
@@ -30,7 +31,7 @@
 
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDragged, sashes, sashRange, TILE_MIN, tilesOf } from "../../../core/src/shared/area";
+import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDraggedOn, sashes, sashRange, tilesOf } from "../../../core/src/shared/area";
 import { ChatView } from "../chat/ChatView";
 import { ChatMenuButton } from "../components/ChatMenu";
 import { commandsTold } from "../util/appCommands";
@@ -40,8 +41,8 @@ import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
 import { areaLayout, changeArea, drawArea } from "./areaStore";
 import { dropShown, tileDragStart } from "./drag";
-import { dashWidthIn } from "./layout";
-import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, type OpenTile, openOwnWindow, openTiles, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
+import { dashMax, dashWidthIn } from "./layout";
+import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, GONE_LINE, goneTiles, type OpenTile, openOwnWindow, openTiles, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
 
 const SWITCH = "talpyDen.app.switchView";
 
@@ -192,9 +193,10 @@ export const OWN_WINDOW_TITLE = "Open in its own window";
 // A tile: its frame (the chat's name; Maximize Tile, Open in its own window, its ⋯, Close) and its chat's view once it's
 // open, at its place in the area (none: not shown, under another maximized). Its frame's chat is its own (tileChat):
 // another tile's changing draws none of it. The frame drags the tile (but its buttons), and a double-click on it expands
-// the tile (again: shares its path evenly). Smaller than a tile can be, it scrolls
+// the tile (again: shares the whole area evenly). Smaller than a tile can be, it scrolls
 function Tile({ tile, at, open, maximized, alone }: { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean }) {
   const chat = useStore(tileChat(tile.key));
+  const gone = useStore(goneTiles).has(tile.key);
   const channel = open ? tileChannel(tile.key) : null;
   // (what its view starts with: read once, as the chat page's window.CLAUDE_CHAT)
   const config = useMemo(() => (open ? { ...open.page } : null), [open?.n]);
@@ -209,6 +211,15 @@ function Tile({ tile, at, open, maximized, alone }: { tile: AreaTile; at: Rect |
       <div class="area-tile-in">
         <div class="area-frame"
           onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
+          onMouseDown={(e) => {
+            // (a press on its bar takes the keyboard into the tile, as VS Code focuses a group on a press on its tab;
+            // not the bar itself, which takes no focus, nor a text selection of its name)
+            if (!onFrame(e)) return;
+            e.preventDefault();
+            focusTile(tile.key, false);
+            const into = (e.currentTarget as HTMLElement).closest("[data-tile]");
+            if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)
+          }}
           onDblClick={(e) => onFrame(e) && toggleExpand(tile.key)}>
           <span class="area-frame-name" title={name}>{name}</span>
           <span class="area-frame-actions">
@@ -228,14 +239,15 @@ function Tile({ tile, at, open, maximized, alone }: { tile: AreaTile; at: Rect |
             </button>
           </span>
         </div>
-        <div class="area-tile-body">{view}</div>
+        <div class="area-tile-body">{view ?? (gone ? <div class="area-tile-gone muted center">{GONE_LINE}</div> : null)}</div>
       </div>
     </div>
   );
 }
 
-// A sash between two tiles (or two splits): where sashes() places it, dragged as VS Code's splitview drags one, from the
-// layout as the drag began (each frame drawn, not told; told as it ends); a double-click shares its split evenly
+// A sash between two tiles (or two splits): where sashes() places it, dragged as VS Code's splitview drags one, its split
+// as the drag began, on the layout as it is (a tile opened or dropped meanwhile kept; each frame drawn, not told; told
+// as it ends); a double-click shares its split evenly
 function TileSash({ sash, size }: { sash: SashAt; size: AreaSize }) {
   const from = useRef<AreaState | null>(null);
   const range = sashRange(areaLayout.get(), sash, size);
@@ -244,7 +256,7 @@ function TileSash({ sash, size }: { sash: SashAt; size: AreaSize }) {
     <Sash class="area-tile-sash" horizontal={sash.along === "column"} at={0} min={range.min} max={range.max}
       style={{ left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` }}
       start={() => void (from.current = areaLayout.get())}
-      move={(delta) => from.current && drawArea(sashDragged(from.current, sash, delta, size))}
+      move={(delta) => from.current && drawArea(sashDraggedOn(areaLayout.get(), from.current, sash, delta, size))}
       done={() => {
         from.current = null;
         changeArea(areaLayout.get());
@@ -311,7 +323,7 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
     <>
       {area.view === "area" ? <SwitchButton onSwitch={onSwitch} /> : null}
       {area.view === "both" ? (
-        <Sash class="area-sash" at={width} min={DASH_MIN} max={Math.max(DASH_MIN, windowWidth - TILE_MIN.width)}
+        <Sash class="area-sash" at={width} min={DASH_MIN} max={dashMax(area, windowWidth)}
           move={onDashWidth}
           done={(w) => changeArea({ ...areaLayout.get(), dashWidth: w })}
           reset={() => {

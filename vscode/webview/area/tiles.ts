@@ -31,7 +31,7 @@
 //   by its bare id, as the tile keeps it); a tile whose first conversation answer is "missing" and whose chat no list
 //   shows is dropped then, without a word (a restart's chats that are gone).
 
-import { addTile, type AreaSize, type AreaState, type DropAt, dropChat, evenSplits, expandTile, isExpanded, maximize, movedTile, moveTile, rects, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
+import { activate, addTile, type AreaSize, type AreaState, type DropAt, dropChat, evenSplits, expandTile, isExpanded, maximize, movedTile, moveTile, rects, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
 import type { ChatPage, PaneChat, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
@@ -49,6 +49,18 @@ const NOTICE_MS = 8000;
 // A tile whose view is drawn: its page's config, and n, a new one each time it opened (its view drawn anew)
 export interface OpenTile { title: string; page: ChatPage; n: number }
 export const openTiles: Store<ReadonlyMap<string, OpenTile>> = createStore<ReadonlyMap<string, OpenTile>>(new Map());
+
+// The tiles whose chat is on a machine the core no longer shows (an SSH host taken off the list): gone, as a chat that
+// is; the tile says so, as a missing conversation does (pane.py's NO_CHAT), with its Close (Task 21 words its note)
+export const goneTiles: Store<ReadonlySet<string>> = createStore<ReadonlySet<string>>(new Set());
+export const GONE_LINE = "This chat hasn't started yet, or it isn't there any more";
+function markGone(key: string, gone: boolean): void {
+  if (goneTiles.get().has(key) === gone) return;
+  const next = new Set(goneTiles.get());
+  if (gone) next.add(key);
+  else next.delete(key);
+  goneTiles.set(next);
+}
 
 // A line the area shows for a moment (a tile it had no room for)
 export const areaNotice: Store<{ text: string; n: number } | null> = createStore<{ text: string; n: number } | null>(null);
@@ -263,6 +275,14 @@ export function tilesOnState(): void {
   for (const t of tilesOf(areaLayout.get())) {
     if (openTiles.get().has(t.key) || asked.has(t.key)) continue;
     const host = t.chat.host;
+    // (its machine no longer one the core shows: gone, as a chat that is. A restart's: dropped without a word; one this
+    // page showed: it says so, with its Close)
+    if (host && !state.hosts.some((h) => h.name === host)) {
+      if (everAsked.has(t.key)) markGone(t.key, true);
+      else closeTileHere(t.key);
+      continue;
+    }
+    markGone(t.key, false);
     if (host && !state.hosts.some((h) => h.name === host && h.result)) continue;
     const listed = tileRow(state, t.key);
     const chat = listed ?? t.chat;
@@ -298,6 +318,7 @@ function closeTileHere(key: string): void {
   quiet.delete(key);
   restoring.delete(key);
   drafts.delete(key);
+  markGone(key, false);
   unmount(key);
   toTiles({ type: "tileClose", key });
 }
@@ -358,11 +379,11 @@ export function toggleMaximize(key: string): void {
 
 // A double-click on a tile's frame: VS Code's default for a double-click on a tab
 // (workbench.editor.doubleClickTabToToggleEditorGroupSizes "expand", its toggleExpandGroup): the tile as large as it
-// can be; once it is, the splits on its path shared evenly again
+// can be; once it is, every split shared evenly again (VS Code's arrangeGroups(EVEN): the whole grid)
 export function toggleExpand(key: string): void {
   const a = areaLayout.get();
   const size = sizeNow();
-  changeArea(isExpanded(a, key, size) ? evenSplits(a, key) : expandTile(a, key, size));
+  changeArea(isExpanded(a, key, size) ? evenSplits(a, key, size) : expandTile(a, key, size));
 }
 
 // Open in its own window: the chat's own Talpy Chat window (its menu's act, as the tile's ⋯ has it), the tile staying
@@ -400,7 +421,9 @@ export function focusTile(key: string, move = true): void {
 
 // What the page shows of its tiles, told on each change; the tile the keyboard goes into made the area's active one
 // (Add to the chat area splits it), only as it goes there: a tile an add, a reveal, a drop or a move made the active
-// one stays so till the keyboard really goes to another (its view may not be there yet to take it)
+// one stays so till the keyboard really goes to another (its view may not be there yet to take it). Made active, it's
+// restored as VS Code restores a group it activates (activate: another maximized, the area whole again; at its minimum,
+// expanded)
 let toldView = "";
 let lastFocused: string | null = null;
 function tellView(): void {
@@ -408,7 +431,7 @@ function tellView(): void {
   const a = areaLayout.get();
   const moved = focused !== lastFocused;
   lastFocused = focused;
-  if (moved && focused && focused !== a.active && tilesOf(a).some((t) => t.key === focused)) return changeArea({ ...a, active: focused }); // (told again)
+  if (moved && focused && focused !== a.active && tilesOf(a).some((t) => t.key === focused)) return changeArea(activate(a, focused, sizeNow())); // (told again)
   const seen = seenNow();
   const view = { type: "tileView" as const, seen: [...seen], focused };
   const said = JSON.stringify(view);

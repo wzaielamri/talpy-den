@@ -13,13 +13,21 @@
 //   The switch ends when the window's resize lands, or after SWITCH_WAIT_MS where none comes (a maximized window keeps
 //   its size; a window manager may refuse it): then the layout is the window's as it is.
 
-import { type AreaState, type AreaView, DASH_MIN, SIZE_MAX, TILE_MIN } from "../../../core/src/shared/area";
+import { areaMinWidth, type AreaState, type AreaView, DASH_MIN, SIZE_MAX } from "../../../core/src/shared/area";
 
 export const SWITCH_WAIT_MS = 500;
 
-// The dashboard's width beside the area in a window this wide: its own, kept inside the window
+// The dashboard's width beside the area in a window this wide: its own, kept inside the window, the area at least its
+// tiles' least width (areaMinWidth: its tree's, a tile's when empty), as VS Code's side bar gives way to its editor
+// part's minimum, its grid's
 export function dashWidthIn(area: AreaState, windowWidth: number): number {
-  return Math.round(Math.max(DASH_MIN, Math.min(area.dashWidth, windowWidth - TILE_MIN.width)));
+  return Math.round(Math.max(DASH_MIN, Math.min(area.dashWidth, dashMax(area, windowWidth))));
+}
+
+// The widest the dashboard's sash takes it in a window this wide: the area left its tiles' least width (VS Code's side
+// bar's sash stops at its editor part's minimum), the dashboard no narrower than VS Code's side bar can be
+export function dashMax(area: AreaState, windowWidth: number): number {
+  return Math.max(DASH_MIN, windowWidth - areaMinWidth(area));
 }
 
 // A switch under way: the dashboard's width as it was drawn as it began (its column's, or the window's when it was
@@ -29,6 +37,19 @@ export interface Switching { from: AreaView; drawn: number }
 export interface ViewLayout {
   dashWidth: number; // --dash-w
   held: boolean; // the dashboard alone held as a column --dash-w wide (html.area-switching)
+}
+
+// Whether a resize ends the switch under way: the window at the new view's size, not a resize of a switch before it
+// landing late (two quick switches: the first one's resize lands while the second waits for its own). rest: the
+// window's width as the page last saw each view at rest (the app keeps each view's size).
+// - to the dashboard alone: once the window is no wider than the dashboard's column was, or than the dashboard alone was;
+// - to both: once the window is as wide as both was;
+// - to the area alone: any (the area takes the window as it is).
+// Else the switch's timer ends it (SWITCH_WAIT_MS: a maximized window keeps its size, a window manager may refuse it)
+export function switchLanded(view: AreaView, switching: Switching, windowWidth: number, rest: Partial<Record<AreaView, number>>): boolean {
+  if (view === "dashboard") return windowWidth <= Math.max(switching.drawn, rest.dashboard ?? 0);
+  if (view === "both") return windowWidth >= (rest.both ?? 0);
+  return true;
 }
 
 export function viewLayout(area: AreaState, windowWidth: number, switching: Switching | null): ViewLayout {

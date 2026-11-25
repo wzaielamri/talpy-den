@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import type { ViewState } from "../../core/src/shared/types";
 import { gotNewestLive, gotNewestState, newestState } from "../webview/area/areaStore";
-import { areaSizeIn, dashWidthIn, drawnWidth, viewLayout } from "../webview/area/layout";
+import { areaSizeIn, dashMax, dashWidthIn, drawnWidth, switchLanded, viewLayout } from "../webview/area/layout";
 
 const area = (view: AreaState["view"], dashWidth = 440): AreaState => ({ ...EMPTY_AREA, view, dashWidth });
 
@@ -72,4 +72,35 @@ test("the area's size beside the dashboard, in a window of both's size", () => {
   assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, EMPTY_AREA), { width: 760, height: 860 });
   assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, { ...EMPTY_AREA, dashWidth: 700 }), { width: 500, height: 860 });
   assert.deepEqual(areaSizeIn({ width: 600, height: 400 }, { ...EMPTY_AREA, dashWidth: 500 }), { width: 280, height: 400 }, "the area a tile wide at least");
+});
+
+// Task 20: the dashboard beside the area gives way to the area's tiles at their least (a row of three: 840 px), as
+// VS Code's side bar gives way to its editor part's minimum, its grid's; its sash stops there too
+test("the dashboard's sash stops at the area's tiles at their least, not at one tile", () => {
+  const tile = (id: string) => ({ tile: { key: `|${id}`, chat: { key: id, sessionId: id, profileDir: "", name: id }, card: false } });
+  const three: AreaState = { ...area("both"), root: { split: "row", sizes: [1 / 3, 1 / 3, 1 / 3], children: [tile("a"), tile("b"), tile("c")] } };
+  assert.equal(dashMax(area("both"), 1200), 920, "an empty area: a tile's 280");
+  assert.equal(dashMax(three, 1200), 360, "three side by side: 840");
+  assert.equal(dashMax(three, 900), 170, "never under VS Code's side bar's 170");
+  assert.equal(dashWidthIn(three, 1200), 360, "the dashboard's 440 given way");
+  assert.equal(dashWidthIn({ ...three, dashWidth: 300 }, 1200), 300);
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, three), { width: 840, height: 860 });
+});
+
+// Two quick switches whose resizes land out of order (the first one's while the second waits for its own): a resize
+// ends a switch only once the window is at the new view's size, as the page last saw it at rest; else its timer does
+test("a switch's resize ends it; a resize of the switch before it landing late doesn't", () => {
+  const rest = { dashboard: 440, both: 1300, area: 1200 };
+  // both → the area alone → the dashboard alone, quickly: the area's 1200 lands while the dashboard's switch waits
+  const toDashboard = { from: "area" as const, drawn: 440 };
+  assert.equal(switchLanded("dashboard", toDashboard, 1200, rest), false, "the area's resize, late: still held");
+  assert.equal(switchLanded("dashboard", toDashboard, 440, rest), true, "its own");
+  assert.equal(switchLanded("dashboard", toDashboard, 800, { ...rest, dashboard: 800 }), true, "a dashboard alone kept wider");
+  // the dashboard alone → both → the dashboard alone → both: the dashboard's 440 lands while both waits
+  const toBoth = { from: "dashboard" as const, drawn: 440 };
+  assert.equal(switchLanded("both", toBoth, 440, rest), false, "the dashboard's resize, late: still held");
+  assert.equal(switchLanded("both", toBoth, 1300, rest), true, "its own");
+  assert.equal(switchLanded("both", toBoth, 440, {}), true, "never seen: any");
+  // the area alone takes the window as it is
+  assert.equal(switchLanded("area", { from: "both", drawn: 440 }, 900, rest), true);
 });

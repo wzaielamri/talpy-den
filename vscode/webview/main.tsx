@@ -27,7 +27,7 @@ import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
 import { bothSizeIs, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
-import { drawnWidth, SWITCH_WAIT_MS, type Switching, viewLayout } from "./area/layout";
+import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
@@ -132,6 +132,9 @@ let dashScroll = 0;
 let areaMade = false;
 let drawnColumn = 0;
 let switching: (Switching & { timer: ReturnType<typeof setTimeout> }) | null = null;
+// (the window's width as each view was last seen at rest, the app keeping each view's size: what a switch's resize
+// lands at, so one of a switch before it landing late ends no other: area/layout.ts switchLanded)
+const restWidth: Partial<Record<AreaView, number>> = {};
 const html = document.documentElement;
 const dashWidth = (px: number) => {
   drawnColumn = px;
@@ -325,6 +328,8 @@ function start(): void {
     if (both && typeof both.width === "number" && typeof both.height === "number") bothSizeIs({ width: both.width, height: both.height });
     if (kept) areaTold(kept);
     showArea(true);
+    restWidth[shownView] = innerWidth;
+    if (both && typeof both.width === "number" && restWidth.both === undefined) restWidth.both = both.width;
     areaLayout.subscribe(() => showArea());
   }
   // (the dashboard's narrow rules by its width now, before it's first drawn, so the first frame is as the media rules
@@ -356,6 +361,8 @@ function start(): void {
     });
     followTiles();
     window.addEventListener("resize", () => {
+      if (switching && !switchLanded(shownView, switching, innerWidth, restWidth)) return;
+      restWidth[shownView] = innerWidth;
       if (switching) switched();
       else if (shownView === "both") layOut();
     });
