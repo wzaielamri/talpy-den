@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { cancelBeat, nextBeat } from "../pets/beat";
 import { reducedMotion } from "../pets/motion";
 import { GLYPH_BEATS } from "./TalpyIcon";
@@ -22,18 +23,23 @@ export function useReducedMotion(): boolean {
   return still;
 }
 
+// Whether anyone sees the view a dot is in (Talpy Chat's shown: its tab in front, its tile in sight; Task 22): while
+// nobody does it holds still and asks for no beat, as the view's working Talpy does
+export const ViewSeen = createContext(true);
+
 // The ● before a tool call still going (or waiting for your answer): blinking,
 // on the page's beat in step with the working Talpy (pets/beat.ts, every third
 // beat: one frame for both), not on the compositor's clock, which drew the
 // whole page 60 times a second for it. Still with less motion asked for (also
 // when that's asked for while it blinks), as the CSS animation's media query
-// had it.
+// had it, and while nobody sees its view (ViewSeen).
 export function BlinkDot({ on }: { on: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const still = useReducedMotion();
+  const seen = useContext(ViewSeen);
   useEffect(() => {
     const dot = ref.current;
-    if (!dot || !on || still) return undefined;
+    if (!dot || !on || still || !seen) return undefined;
     const since = performance.now();
     let wish = 0;
     let stopped = false;
@@ -50,6 +56,6 @@ export function BlinkDot({ on }: { on: boolean }) {
       cancelBeat(wish);
       dot.style.opacity = "";
     };
-  }, [on, still]);
+  }, [on, still, seen]);
   return <span class="pane-dot" ref={ref} />;
 }

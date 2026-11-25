@@ -5166,21 +5166,22 @@ button.pane-side-from:hover {
 }
 
 /* "3 new ↓": at the bottom of the list while you're scrolled up and something came in below;
-   held there (sticky, no height of its own), over the list, so nothing moves */
+   held there (sticky, no height of its own), over the list, so nothing moves. Centred by its
+   anchor (an absolutely placed child of a flex box sits where justify-content puts it), not
+   moved by a transform: a translate of half its width put its text on half pixels, soft
+   (Task 22's sharp text) */
 .pane-below-at {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  align-self: center;
-  width: 0;
+  display: flex;
+  justify-content: center;
   height: 0;
 }
 
 .pane-below {
   position: absolute;
   bottom: 10px;
-  left: 0;
-  transform: translateX(-50%);
   padding: 2px 12px;
   border: 1px solid var(--vscode-button-border, transparent);
   border-radius: 999px;
@@ -5530,14 +5531,15 @@ button.pane-side-from:hover {
   color: var(--pane-you);
 }
 
-/* (the reply box draws its frame and focus around it; the Review tab's commit message keeps its own) */
+/* (the reply box draws its frame and focus around it; the Review tab's commit message keeps its own.
+   It scrolls on the box's own ground, opaque, as every scroller of a tile does: Task 22's sharp text) */
 .pane-replybox .pane-reply {
   flex: 1 1 auto;
   min-height: 3.6em;
   padding: 6px 10px 6px 0;
   border: none;
   outline: none;
-  background: transparent;
+  background: var(--vscode-input-background, transparent);
   line-height: 1.5;
   resize: vertical;
 }

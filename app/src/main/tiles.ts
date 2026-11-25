@@ -13,7 +13,10 @@
 //   one has the keyboard (tileView), and a tile you closed (tileClose: its surface goes, and its Pane).
 // - visible: the window shown and not minimized, the screen not locked, and the page shows the tile (tileView.seen:
 //   not in the dashboard alone, nor under another maximized); active: the window shown with the focus, and the tile has
-//   the keyboard. onDidChangeView on each change of either, and nothing else.
+//   the keyboard. onDidChangeView on each change of either, and nothing else. A tile nobody sees isn't visible, so the
+//   core reads nothing for it (Task 22).
+// - The app's session lost (the core gone, AppPages holding what the page says for the next): the page is told
+//   (tileSessionLost), so a tile it asked for that the core never opened is asked for again (the 19c review).
 // - Each surface is in the page it was told to (tileOpen): a page loaded again (a reload, the renderer gone) or gone
 //   (the window closed for real) closes the surfaces that were in it, telling the page nothing: the new page asks for
 //   its tiles from the layout it keeps. A tile opened while the window has no page (the app started hidden, the window
@@ -118,6 +121,7 @@ export class AppTiles implements Disposable {
         }
       }),
       pages.onDidChangeVisible(() => this.viewed()),
+      pages.onDidLoseSession(() => this.pages.postTile({ type: "tileSessionLost" })),
       pages.onDidChangeFocus(() => this.viewed()),
       lock.onDidChange(() => this.viewed()),
     );

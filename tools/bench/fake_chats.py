@@ -5,6 +5,10 @@ made-up work, the same each time (a fixed seed), so a step's numbers can be
 compared with the ones before it. Nothing here is real data.
 
     python3 fake_chats.py HOME            the chats (bench.py makes HOME)
+    python3 fake_chats.py HOME --extra N  and N more short ones (the app's budgets:
+                                          ten tiles), "Bench tile chat 1" on, ids
+                                          b0000000-0000-4000-8000-0000000001NN, older
+                                          than the three (N at most 99)
     python3 fake_chats.py --turn PATH N   one more turn, at once (a check)
     python3 fake_chats.py --live HOME ID PID STATE
                                           one of its chats running (the app's tests):
@@ -35,6 +39,8 @@ CHATS = {
 }
 SHORT, LONG, TURN = list(CHATS)
 FOLDS = "b0000000-0000-4000-8000-000000000004"   # (only for bench.py's find: long replies and messages, make_folds)
+EXTRA_ID = "b0000000-0000-4000-8000-0000000001%02d"   # (--extra's: the k-th, 1 to 99)
+EXTRA_MAX = 99
 FOLDER = "repos/bench-app"
 BOOKMARKED = 100   # (the long chat's bookmarks)
 MODEL = "claude-opus-5-5"
@@ -175,7 +181,14 @@ def transcript(home, sid):
     return home / ".claude/projects" / (str(home / FOLDER).replace("/", "-")) / f"{sid}.jsonl"
 
 
-def make(home):
+def extra_chats(n):
+    """--extra's chats, id -> name: n short ones, "Bench tile chat 1" on."""
+    return {EXTRA_ID % k: "Bench tile chat %d" % k for k in range(1, n + 1)}
+
+
+def make(home, extra=0):
+    """The three chats, and extra short ones (two turns each), each an hour older than the one before it, after the
+    three: the lists the tests read still start with those."""
     home = Path(home)
     (home / FOLDER).mkdir(parents=True, exist_ok=True)
     profile = home / ".claude"
@@ -196,6 +209,13 @@ def make(home):
         os.utime(path, (t, t))
         if sid == LONG:
             bookmarks(home, sid, lines, BOOKMARKED)
+    for k, (sid, name) in enumerate(extra_chats(extra).items(), 1):
+        w = Writer(sid, str(home / FOLDER), seed=100 + k, start=now - 2 * 86400 - k * 600)
+        lines = [{"type": "ai-title", "aiTitle": name, "sessionId": sid}] + w.turn() + w.turn()
+        path = transcript(home, sid)
+        path.write_text(dump(lines))
+        t = now - 3600 * (len(CHATS) + k)
+        os.utime(path, (t, t))
     return home
 
 
@@ -232,13 +252,14 @@ def proc_start(pid):
 def live(home, sid, pid, state):
     """One of the chats running as process pid, in state (LIVE_STATUS): its session file, as Claude Code writes it
     (tests/test_chats.py's live()), written whole each time (a new state replaces the one before)."""
-    if sid not in CHATS and sid != FOLDS:
+    extra = extra_chats(EXTRA_MAX)
+    if sid not in CHATS and sid != FOLDS and sid not in extra:
         raise SystemExit("not one of its chats: %s" % sid)
     if state not in LIVE_STATUS:
         raise SystemExit("not a state: %s (working, waiting or idle)" % state)
     home = Path(home)
     now = int(time.time() * 1000)
-    name = CHATS[sid][0] if sid in CHATS else "Bench folds chat"
+    name = CHATS[sid][0] if sid in CHATS else extra[sid] if sid in extra else "Bench folds chat"
     entry = {"pid": pid, "procStart": proc_start(pid), "sessionId": sid, "name": name, "cwd": str(home / FOLDER), "kind": "interactive",
              "entrypoint": "cli", "version": "2.1.318", "status": LIVE_STATUS[state], "statusUpdatedAt": now, "startedAt": now - 60000}
     if state == "waiting":
@@ -269,5 +290,7 @@ if __name__ == "__main__":
             f.writelines(turn_lines(Path(sys.argv[2]).parents[3], int(sys.argv[3])))
     elif len(sys.argv) == 2:
         make(sys.argv[1])
+    elif len(sys.argv) == 4 and sys.argv[2] == "--extra" and sys.argv[3].isdigit() and int(sys.argv[3]) <= EXTRA_MAX:
+        make(sys.argv[1], int(sys.argv[3]))
     else:
         sys.exit(__doc__)

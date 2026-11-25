@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
+import { ChatRead, LIMIT, LIMIT_MAX, type ReadPlace } from "./chatRead";
 import type { Backend } from "./agents/claudeCode/backend";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -30,7 +31,7 @@ import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings"
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
-import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -40,8 +41,6 @@ const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
 const TEXT_IN_ARGS = 32_000; // bytes of a message that go to pane.py as an argument
 type DictationState = Extract<PaneHostMessage, { type: "dictation" }>["state"];
 type HeldHow = "auto" | "background" | "enter"; // (how a held reply goes: the page holds no copy)
-const LIMIT = 120;
-const LIMIT_MAX = 2000;
 // A side question waits for its answer (pane.py: up to 240 s, an SSH host's a minute more to get there)
 const SIDE_TIMEOUT_MS = 300_000;
 const HOST_SIDE_TIMEOUT_MS = 360_000;
@@ -97,6 +96,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // ... -> its tile of the app's chat area (Task 19c): a pane per place, so a chat can be in its own window and in a tile
   // at once, each told what it does, each its own surface (its page a tile's: ChatPage.tile)
   private tiles = new Map<string, Pane>();
+  // ... and their chats' conversations, each read once for its panes (chatRead.ts), by "<host>|<chat id>"
+  private reads = new Map<string, ChatRead>();
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -133,6 +134,30 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // Every pane, its window's and its tile's (each once)
   private all(): Pane[] {
     return [...new Set([...this.panes.values(), ...this.tiles.values()])];
+  }
+
+  // A pane's chat's read (its other pane's, if that has one: once for both), the one it had left
+  readFor(pane: Pane, was?: ChatRead): ChatRead {
+    const key = `${pane.host}|${pane.chatIdNow}`;
+    let read = this.reads.get(key);
+    if (read === was && read) return read;
+    if (was) this.leaveRead(pane, was);
+    if (!read) {
+      read = new ChatRead(pane.host, pane.chatIdNow, {
+        backend: this.backend, dash: this.dash, suggest: () => suggests(this.host), configDirArgs: () => this.settings.configDirArgs(),
+      });
+      this.reads.set(key, read);
+    }
+    read.join(pane);
+    return read;
+  }
+
+  // A pane left its chat's read (closed, or its chat moved to a new id): the read ends with its last pane
+  leaveRead(pane: ReadPlace, read: ChatRead): void {
+    read.leave(pane);
+    if (!read.empty) return;
+    read.dispose();
+    for (const [k, r] of this.reads) if (r === read) this.reads.delete(k);
   }
 
   // A chat's panes (its window's, its tile's), by its "<host>|<chat id>"
@@ -627,23 +652,13 @@ function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
   return path.resolve(file).startsWith(picturesDir(env) + path.sep);
 }
 
-class Pane implements Disposable {
+class Pane implements Disposable, ReadPlace {
   private surface: PaneSurface;
   readonly host: string;   // (its chat's SSH host or container, "" for this computer)
   private chatId: string;
   private chat: ChatRef;
-  private stamp = "";
-  private limit = LIMIT;
-  private loading = false;
-  private loadAgain = false;
-  // (an SSH host's chat its host's watcher says was written there: read at most once per gap, 5 s or twice
-  // the last read, and the last change of a burst too; loadWritten)
-  writtenGap = 5000;
-  private lastReadMs = 0;
-  private writtenReadAt = 0;
-  private writtenTimer: NodeJS.Timeout | undefined;
-  private lastState: string | undefined; // (its state when the tab last heard)
-  private timer: NodeJS.Timeout | undefined;
+  // (its chat's conversation, read for every pane of it: its window's, its tile's; chatRead.ts)
+  private read: ChatRead;
   private disposables: Disposable[] = [];
   private closed = new Emitter<void>();
   readonly onClosed = this.closed.event;
@@ -653,16 +668,12 @@ class Pane implements Disposable {
   private held = new Map<number, { text: string; how: HeldHow; until: number }>(); // (the page's, till they go: ChatPanes.sendHeld)
   private terminalHere = false;
   private starting: Promise<{ ok: boolean; message: string; went?: boolean }> | null = null; // (a new chat's first message, on its way)
-  private startedAt = 0; // (it started: its transcript may not be there for a moment)
-  // Bookmarks: written one at a time, in click order (the last write on its way); a bookmark
-  // further back than what's shown, read far enough back for at the next read (--reach)
+  startedAt = 0; // (it started: its transcript may not be there for a moment)
+  // Bookmarks: written one at a time, in click order (the last write on its way)
   private bookmarkChain: Promise<unknown> = Promise.resolve();
-  private reachKey = "";
-  // Since you last looked: how far the tab has shown the chat (the newest item time it took: pane.py
-  // --seen, kept for every window and front end), and whether its next read asks what the chat did
-  // since a window last showed it (--away: the tab's first read, and its first once shown again)
-  private shownUpTo = 0;
-  private awayNext = true;
+  // Since you last looked: whether its next answer says what the chat did since a window last showed it (--away: the
+  // tab's first read, and its first once it's seen again after nobody saw the chat: chatRead.ts)
+  awayNext = true;
   // (its window's settings and environment)
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
@@ -688,20 +699,18 @@ class Pane implements Disposable {
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else a tab of its own)
     this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page);
     this.shown = this.surface.visible;
+    this.read = owner.readFor(this);
     this.disposables.push(
       this.surface.onDidReceive((m: unknown) =>
         void this.receive(m).catch((e) => services.log.warn(`Talpy Chat's request failed: ${e instanceof Error ? e.message : String(e)}`))),
-      // shown again: the conversation at once (nothing read it while hidden);
+      // shown again: the conversation at once if nobody saw the chat meanwhile (its other pane, seen, read it for both);
       // focus moving between editors changes nothing
       this.surface.onDidChangeView(() => {
         if (this.disposed || this.surface.visible === this.shown) return;
         this.shown = this.surface.visible;
         if (this.host) this.owner.watchesChanged();   // (an SSH host's chat shown: its host watched, or not)
-        if (this.shown) this.awayNext = true;   // (shown again: what it did meanwhile, Since you last looked)
         this.post({ type: "visible", visible: this.shown });
-        // (the look's pace once the read has started the watcher again: 15 s, not 1.5)
-        if (this.shown && this.ready) void this.load().finally(() => this.schedule());
-        else this.schedule();
+        this.read.viewChanged();
       }),
       this.surface.onDidDispose(() => this.dispose()),
       owner.ext.dash.onState(() => void this.pushChat()),
@@ -713,7 +722,7 @@ class Pane implements Disposable {
         const mine = e.changed.includes(this.chatId) || (!!this.chat.sessionId && e.changed.includes(this.chat.sessionId));
         if ((mine || this.starting) && !e.requests) this.owner.ext.dash.pollHostSoon(this.host);
         if (mine && this.surface.visible) void this.load();
-        else if ((e.wrote ?? []).includes(this.chatId) && this.surface.visible) this.loadWritten();
+        else if ((e.wrote ?? []).includes(this.chatId) && this.surface.visible && !this.fresh) this.read.loadWritten();
       })] : []),
       // live mode: the chat did a step: what it does now, and the conversation at once
       owner.ext.dash.onLive((e) => {
@@ -727,7 +736,7 @@ class Pane implements Disposable {
         if (keys.includes("diffSideBySide")) this.post({ type: "diffLayout", split: sideBySide(services) });
         if (keys.includes("suggestReplies")) {
           this.post({ type: "suggest", on: suggests(services) });
-          this.stamp = "";   // (read again, with or without how its turn ended)
+          this.read.stamp = "";   // (read again, with or without how its turn ended)
           void this.load();
         }
         if (this.fresh && (keys.includes("newChatModel") || keys.includes("newChatEffort") || keys.includes("newChatMode")))
@@ -849,9 +858,7 @@ class Pane implements Disposable {
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
-    // its turn began or ended, it asks something: the conversation now
-    if (this.lastState !== undefined && chat.state !== this.lastState && this.surface.visible) void this.load();
-    this.lastState = chat.state;
+    // (its turn beginning or ending reads the conversation: its read's, once for its panes)
   }
 
   // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a
@@ -872,169 +879,53 @@ class Pane implements Disposable {
     this.chatId = to;
     if ((this.chat.chatId || this.chat.sessionId) !== to) this.chat = { ...this.chat, chatId: to, sessionId: to }; // (its row may come a check later)
     if (this.host) this.owner.watchesChanged();   // (its host's watcher watches the new id)
-    this.stamp = "";
+    this.rejoin();
     void this.load();
   }
 
-  // The conversation, again while the tab shows (often for this computer's
-  // chats; with live mode it's read at each step, so this is a fallback)
-  private schedule(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (this.disposed || !this.surface.visible) return; // (closed: the reading stops)
-    this.timer = setTimeout(() => void this.load().finally(() => this.schedule()), this.lookEvery());
+  // (its chat's id now: Claude may move it to a new one, a new chat gets one as it starts)
+  get chatIdNow(): string {
+    return this.chatId;
   }
 
-  // How often it looks: with the watcher, only for what it can't see, a moment it wasn't running. An SSH
-  // host's chat: every minute while its host's watcher says when it's written there (dash.onHostChanged; each
-  // read sends the script there, 2026-11-22), else every 5 s, and every second just after you sent it
-  // something, till that shows (chaseUntil)
-  private lookEvery(): number {
-    if (this.host)
-      return this.owner.ext.dash.hostWatched?.(this.host, this.chatId) ? 60000 : Date.now() < this.chaseUntil ? 1000 : 5000;
-    return this.watchFailures === 0 && this.watching ? 15000 : this.owner.ext.dash.liveHook ? 5000 : 1500;
+  // Its chat's read: the one of its id now (moved to a new id, started), shared with its other pane's
+  private rejoin(): void {
+    const was = this.read;
+    this.read = this.owner.readFor(this, was);
   }
 
-  private chaseUntil = 0;
-  private made: ReturnType<typeof madeOf> = madeOf([]);   // (the files and Read steps the conversation shows as made)
-  private async load(): Promise<void> {
-    if (this.disposed) return;
-    if (this.fresh) {   // (nothing to read yet: it shows empty, ready for your first message)
+  // What the read reads for it (ReadPlace): its page's, for this place; a new chat has nothing to read till it starts
+  get visible(): boolean {
+    return !this.disposed && this.surface.visible;
+  }
+  get reading(): boolean {
+    return this.ready && !this.fresh;
+  }
+  get profileDir(): string {
+    return this.chat.profileDir;
+  }
+  // (your pictures, small: those in Talpy Den's folder of them, by the address its page can load; not an SSH host's)
+  show(answer: Record<string, any>): void {
+    if (this.disposed || this.fresh) return;
+    const items = answer.ok && Array.isArray(answer.items) && !this.host
+      ? (answer.items as Record<string, any>[]).map((it) => (Array.isArray(it.pictures)
+        ? { ...it, thumbs: it.pictures.filter((f: unknown): f is string => typeof f === "string" && inPictures(f, this.env))
+            .map((f: string) => ({ path: f, src: this.surface.resourceUri(f) })) } : it))
+      : undefined;
+    this.post({ type: "conversation", answer: (items ? { ...answer, items } : answer) as never });
+  }
+  away(away: unknown): void {
+    this.post({ type: "away", away: away as never });
+  }
+
+  // The conversation now: its read's (once for its panes), or a new chat's, empty, ready for your first message
+  private load(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    if (this.fresh) {
       this.post({ type: "conversation", answer: { ok: true, items: [], stamp: "", more: false } as never });
-      return;
+      return Promise.resolve();
     }
-    if (this.loading) {
-      this.loadAgain = true; // (something changed while it was read: read it again then)
-      return;
-    }
-    this.loading = true;
-    const chatId = this.chatId;
-    const away = this.awayNext;
-    const asked = Date.now();
-    try {
-      const r = await this.owner.ext.backend.pane([
-        "--conversation", chatId, "--limit", String(this.limit),
-        ...(this.reachKey ? ["--reach", this.reachKey] : this.stamp ? ["--if-changed", this.stamp] : []),
-        ...(suggests(this.owner.ext.host) ? ["--suggest"] : []), ...this.seenArgs(), ...(away ? ["--away"] : []),
-        ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
-      ], this.host ? 60000 : 30000);
-      if (this.disposed) return;
-      if (away && chatId === this.chatId) {   // (asked once: what it did since, or nothing new since it showed)
-        this.awayNext = false;
-        if (r.ok && !r.unchanged) this.post({ type: "away", away: r.away ?? null });
-      }
-      if (r.ok && r.unchanged) return void this.watch(); // (shown again, nothing new: it waits on it again)
-      // (a chat just started has no transcript for a moment: your message shows meanwhile)
-      if (!r.ok && r.missing && this.startedAt && Date.now() - this.startedAt < 60000) return;
-      if (chatId !== this.chatId) {
-        this.loadAgain = true; // (Claude moved it meanwhile: its new id's, follow)
-        return;
-      }
-      if (this.take(r) && r.ok) this.chaseUntil = 0; // (something new: your message, or what Claude writes)
-    } finally {
-      this.loading = false;
-      this.lastReadMs = Date.now() - asked;
-      if (this.loadAgain) {
-        this.loadAgain = false;
-        if (!this.disposed) void this.load();
-      }
-    }
-    void this.watch();
-  }
-
-  // An SSH host's chat its host's watcher says was written there: read at most once every writtenGap, or
-  // twice as long as the last read took, and the last change of a burst too. While Claude works it's
-  // written up to every 0.4 s, and each read sends the script there (~216 KB) and brings the chat back
-  private loadWritten(): void {
-    if (this.disposed || this.writtenTimer) return;
-    const wait = this.writtenReadAt + Math.max(this.writtenGap, 2 * this.lastReadMs) - Date.now();
-    if (wait > 0) {
-      // (hidden meanwhile: read when it shows again, as onDidChangeView does)
-      this.writtenTimer = setTimeout(() => ((this.writtenTimer = undefined), this.surface.visible && this.loadWritten()), wait);
-      return;
-    }
-    this.writtenReadAt = Date.now();
-    void this.load();
-  }
-
-  // A read's answer, or the watcher's (not one read before what's shown: stampFresher)
-  private take(r: Record<string, any>): boolean {
-    // (a reach's answer was read for the limit it needed: taken first, so its stamp is one to show; not
-    // one given up since, back at the newest: "latest")
-    if (r.ok && typeof r.reach === "string" && r.reach === this.reachKey && typeof r.limit === "number" && r.limit > 0) {
-      this.limit = Math.min(LIMIT_MAX, r.limit);
-      this.reachKey = "";
-    }
-    if (!r.ok) this.reachKey = "";
-    if (r.ok && !stampFresher(r.stamp, this.stamp, this.limit)) return false;
-    // (your pictures, small: those in Talpy Den's folder of them, by the address the tab can load; not an SSH host's)
-    if (r.ok && Array.isArray(r.items) && !this.host)
-      for (const it of r.items as Record<string, any>[])
-        if (Array.isArray(it.pictures))
-          it.thumbs = it.pictures.filter((f: unknown): f is string => typeof f === "string" && inPictures(f, this.env))
-            .map((f: string) => ({ path: f, src: this.surface.resourceUri(f) }));
-    if (r.ok && typeof r.stamp === "string") this.stamp = r.stamp;
-    if (r.ok && Array.isArray(r.items)) {
-      this.made = madeOf(r.items);   // (what the tab may unfold: madeOf)
-      this.shownUpTo = shownUpTo(r.items, this.shownUpTo);
-    }
-    // (at the most a tab shows: no Show earlier, it says so instead)
-    const capped = r.ok && !!r.more && this.limit >= LIMIT_MAX;
-    // (its side questions, each only as what it can be)
-    const sides = r.ok && r.sides !== undefined
-      ? { sides: sidesOf(r.sides), sidesV: typeof r.sidesV === "number" && Number.isFinite(r.sidesV) ? r.sidesV : 0 } : {};
-    this.post({ type: "conversation", answer: (r.ok ? { ...r, more: !!r.more && !capped, capped, ...sides } : r) as never });
-    return true;
-  }
-
-  // (how far the tab has shown it, with each read: pane.py keeps it before the read and its wait)
-  private seenArgs(): string[] {
-    return this.shownUpTo > 0 ? ["--seen", String(this.shownUpTo)] : [];
-  }
-
-  // The watcher: a chat of this computer is read the moment its transcript
-  // changes (pane.py --conversation --wait: it waits for that, up to 50 s,
-  // then again), so your message and what Claude writes show at once, not at
-  // the next look. Not for an SSH host's: its host's watcher says when it's
-  // written there (dash.onHostChanged), so the script goes there once per
-  // change, not with every look. Three failures in a row: looks only.
-  private watching = false;
-  private watchFailures = 0;
-  private readonly stopWatch = new AbortController(); // (aborted when the tab goes: its wait ends then)
-  private async watch(): Promise<void> {
-    if (this.watching || this.host || this.disposed || !this.stamp || this.watchFailures >= 3) return;
-    this.watching = true;
-    try {
-      // (a pause that doesn't keep VS Code's extension host, or a test, from ending)
-      const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref?.());
-      while (!this.disposed && this.surface.visible && this.stamp && this.watchFailures < 3) {
-        const limit = this.limit;
-        const stamp = this.stamp;
-        const chatId = this.chatId;
-        const asked = Date.now();
-        const r = await this.owner.ext.backend.pane([
-          "--conversation", chatId, "--limit", String(limit), "--if-changed", stamp, "--wait", "50", ...(suggests(this.owner.ext.host) ? ["--suggest"] : []),
-          ...this.seenArgs(), ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...this.settings.configDirArgs(),
-        ], 70000, this.stopWatch.signal);
-        if (this.disposed) return;
-        if (chatId !== this.chatId) continue; // (Claude moved it meanwhile: its new id's is waited on now)
-        if (!r.ok) {
-          this.watchFailures += 1;
-          await pause(5000);
-          continue;
-        }
-        this.watchFailures = 0;
-        const changed = !r.unchanged && typeof r.stamp === "string" && r.stamp !== stamp;
-        // (one read for another length, Show earlier meanwhile: read again)
-        if (changed && !this.take(r)) void this.load();
-        // (an answer at once is paced: a change that came meanwhile, the next ask a moment later; nothing
-        // new, a pane.py that doesn't wait, an old one on the way: in 5 s. Never again and again)
-        const spent = Date.now() - asked;
-        if (spent < 250) await pause(changed ? 250 - spent : 5000);
-      }
-    } finally {
-      this.watching = false;
-    }
+    return this.read.load();
   }
 
   // A new chat's first message: it starts in the background (pane.py --start: on its account, in
@@ -1078,7 +969,7 @@ class Pane implements Disposable {
       this.owner.moved(this, `${this.host}|${from}`, `${this.host}|${r.chat}`);
       this.chatId = r.chat;
       this.chat = { ...this.chat, key: r.chat, chatId: r.chat, sessionId: r.chat, profileDir: typeof r.profileDir === "string" ? r.profileDir : this.chat.profileDir };
-      this.stamp = "";
+      this.rejoin();
       this.owner.refresh(this.host);
       if (r.hooked === false) return { ok: true, message: unhookedText(r.hookWhy), went: true, warn: true };
       return { ok: true, message: "", went: true };
@@ -1122,8 +1013,9 @@ class Pane implements Disposable {
       case "ready":
         this.ready = true;
         await this.pushChat();
-        await this.load();
-        this.schedule();
+        // (its chat's answer, if its other pane has one; read, if nothing showed it: chatRead.ts)
+        if (this.fresh) await this.load();
+        else this.read.placeReady(this);
         if (this.wantsFocus) {
           this.wantsFocus = false;
           this.focusReply();
@@ -1145,25 +1037,25 @@ class Pane implements Disposable {
         if ([m.model, m.effort, m.mode].every((v) => typeof v === "string")) await this.settings.setChatOptions(m.model, m.effort, m.mode);
         break;
       case "more":
-        this.limit = Math.min(LIMIT_MAX, this.limit * 2);
-        this.stamp = "";
+        this.read.limit = Math.min(LIMIT_MAX, this.read.limit * 2);
+        this.read.stamp = "";
         await this.load();
         break;
       case "reach":
         // a bookmark further back than what's shown: read back far enough to show it (pane.py --reach)
         if (typeof m.key !== "string" || !canBookmark({ kind: "you", key: m.key, at: null }) || this.fresh) break;
-        this.reachKey = m.key;
-        this.stamp = "";
+        this.read.reachKey = m.key;
+        this.read.stamp = "";
         await this.load();
         break;
       case "latest":
         // back at the newest (the tab's ↓ Latest, or a key past the last message): read further back
         // (a bookmark's, Show earlier), it's read as at first again, so each read after is as quick as
         // before (2000 items took 0.4 s a read, each time Claude wrote a line); one on its way is given up
-        if (this.limit <= LIMIT && !this.reachKey) break;
-        this.limit = LIMIT;
-        this.reachKey = "";
-        this.stamp = "";
+        if (this.read.limit <= LIMIT && !this.read.reachKey) break;
+        this.read.limit = LIMIT;
+        this.read.reachKey = "";
+        this.read.stamp = "";
         await this.load();
         break;
       case "bookmark": {
@@ -1266,9 +1158,9 @@ class Pane implements Disposable {
         // (a new chat's first message starts it; one sent meanwhile waits for that, then goes to it)
         const r = this.fresh || this.starting ? await this.start(m.text) : await this.owner.send(this.chat, m.text, m.how, m.afterTurn === true);
         this.result(m.afterTurn ? "later" : "send", r, typeof m.id === "number" ? m.id : undefined);
-        if (this.host && r.went) this.chaseUntil = Date.now() + 10000; // (as Plasma: read every second for 10 s, till it shows)
+        if (this.host && r.went) this.read.chaseUntil = Date.now() + 10000; // (as Plasma: read every second for 10 s, till it shows)
         await this.load();   // (the watcher has it already, as it's written; an SSH host's chat now)
-        if (this.chaseUntil) this.schedule();
+        if (this.read.chaseUntil) this.read.schedule();
         break;
       }
       case "unqueue": {
@@ -1373,8 +1265,8 @@ class Pane implements Disposable {
         // a made file unfolded: only one the conversation shows (madeOf), read by pane.py --made (which
         // checks the transcript names it, and caps it); a picture as a data: URL, which the tab's CSP allows
         if (typeof m.id !== "number" || typeof m.path !== "string") break;
-        const step = typeof m.step === "string" && this.made.steps.has(m.step) ? m.step : undefined;
-        if (!this.made.paths.has(m.path) || (m.step !== undefined && !step)) {
+        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
+        if (!this.read.made.paths.has(m.path) || (m.step !== undefined && !step)) {
           this.post({ type: "made", id: m.id, ok: false, message: "Not a file this chat made" });
           break;
         }
@@ -1389,7 +1281,7 @@ class Pane implements Disposable {
       case "openMade": {
         // this computer's: a picture in VS Code's image viewer, a plan in its editor, a page in your browser, a PDF in its app
         // (by its file: URL, as the host opens a link)
-        if (typeof m.path !== "string" || this.host || !this.made.paths.has(m.path)) break;
+        if (typeof m.path !== "string" || this.host || !this.read.made.paths.has(m.path)) break;
         if (/\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(m.path)) await services.openFile(m.path);
         else await services.openExternal(pathToFileURL(m.path).href);
         break;
@@ -1631,11 +1523,7 @@ class Pane implements Disposable {
     // (a message it held a moment still goes, when its moment is up)
     for (const h of this.held.values()) this.owner.sendHeld(this.chat, h.text, h.how, h.until);
     this.held.clear();
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    this.stopWatch.abort(); // (its wait for news ends now, not up to 50 s on)
-    if (this.writtenTimer) clearTimeout(this.writtenTimer);
-    this.writtenTimer = undefined;
+    this.owner.leaveRead(this, this.read); // (its chat's read goes on for its other pane; with none, it ends)
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
     this.closed.fire(undefined);

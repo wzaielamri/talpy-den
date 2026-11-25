@@ -37,7 +37,7 @@ import { MadeLine, madeTold } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
-import { BlinkDot } from "../components/BlinkDot";
+import { BlinkDot, ViewSeen } from "../components/BlinkDot";
 import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -2987,6 +2987,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   if (card) {
     const lines = cardLines(items);
     return (
+      // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it)
+      <ViewSeen.Provider value={shown}>
       <div class="chat-view card" ref={root} data-chat-view={scope.id} tabIndex={-1}>
         <div class="pane pane-card" style={textStyle}>
           {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
@@ -3009,12 +3011,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </div>
         </div>
       </div>
+      </ViewSeen.Provider>
     );
   }
   return (
-    // (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
-    // (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
-    // does: nothing moves a tile's text with a transform)
+    // (its blinking dots hold still while nobody sees it, as its Talpy does)
+    <ViewSeen.Provider value={shown}>
+    {/* (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
+        (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
+        does: nothing moves a tile's text with a transform) */}
     <div class="chat-view" ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
     <div class={"pane" + (place === "page" ? " pane-grow" : "") + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
@@ -3543,5 +3548,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         onCopy={(s) => { if (s.a) post({ type: "copy", text: s.a }); }} onQuote={quoteSide} onCopyCode={copyCode} onWhole={wholeChat} onShowPart={showPart} onFold={foldSide} onClose={() => closeSide()} />
     ) : null}
     </div>
+    </ViewSeen.Provider>
   );
 }

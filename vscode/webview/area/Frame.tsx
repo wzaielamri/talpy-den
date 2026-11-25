@@ -21,7 +21,8 @@
 //   a 16 px icon, 4 px apart, toolbar.hoverBackground hovered, focusBorder's outline focused, a checked one in
 //   actionBar.toggledBackground; a press on one doesn't take the focus, as VS Code's action items stop their mousedown):
 //   Show as a Card / Show in Full, Maximize Tile (Unmaximize Tile, checked, while it is: Task 20), Open in its own
-//   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W). Their keys are VS Code's ActionBar's (vs/base/browser/ui/
+//   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W); the top-right tile's, in the area alone, first the area's
+//   Switch Dashboard and Chat Area (lead: ChatArea.tsx, Task 22). Their keys are VS Code's ActionBar's (vs/base/browser/ui/
 //   actionbar, the bundle's So, as its editor title's toolbar makes it: horizontal, no preventLoopNavigation, no
 //   focusOnlyEnabledItems): one Tab stop (the item last focused, tabindex 0, the others -1: its items' focus() and
 //   blur()), ← and → to the one before and after, round from either end, Home and End to the first and last, Enter and
@@ -63,7 +64,7 @@ export function tileName(tile: AreaTile, chat: PaneChat | null): string {
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
 export function Frame(p: {
-  tile: AreaTile; chat: PaneChat | null; maximized: boolean; alone?: boolean;
+  tile: AreaTile; chat: PaneChat | null; maximized: boolean; alone?: boolean; lead?: JSX.Element;
   onCard(card: boolean): void; onMaximize(): void; onExpand(): void; onClose(): void; post(act: ChatAct, id?: number): void;
 }): JSX.Element {
   const { tile, chat, maximized } = p;
@@ -124,6 +125,7 @@ export function Frame(p: {
           e.stopPropagation();
           focusAt(to);
         }}>
+        {p.lead}
         <button type="button" class="icon-btn area-frame-card" title={card} aria-label={card} onClick={() => p.onCard(!tile.card)}>
           <Icon name={tile.card ? "unfold" : "fold"} />
         </button>

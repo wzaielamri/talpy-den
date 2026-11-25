@@ -14,7 +14,9 @@
 // - the app's core under core/test/support/activate.py (a stand-in for systemd's socket activation) on that runtime
 //   folder, the app's own bundle (dist/core/talpy-den-core.js);
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
-//   work), which a click opens (the demo's chats open nothing);
+//   work), which a click opens (the demo's chats open nothing); extra: n more short ones (fake_chats.py --extra:
+//   "Bench tile chat 1" on, ids b0000000-0000-4000-8000-0000000001NN, older than the three; Task 22's ten tiles);
+// - settings: the app's settings.json, as you'd have set them (showPet: false, so the dashboard's pets don't move);
 // - live: some of them running (fake_chats.py --live): each a sessions/<pid>.json in the made-up account for a sleep
 //   the world starts (and ends by pid), working or waiting for a permission; one waiting with ask: true has the
 //   permission hook's request in $XDG_STATE_HOME/talpy-den/permissions, as permission_hook.py writes it (its hook's
@@ -131,7 +133,8 @@ export interface World {
   dispose(): Promise<void>;
 }
 
-export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; setUp?: boolean; tray?: boolean; live?: LiveChat[] } = {}): Promise<World> {
+export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; extra?: number; settings?: Record<string, unknown>; setUp?: boolean; tray?: boolean;
+                                                                 live?: LiveChat[] } = {}): Promise<World> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -142,8 +145,9 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   const enginesLog = path.join(root, "engines.log");
   const screenSaver = path.join(root, "screensaver.signals");
   for (const dir of [home, bin, tmp]) fs.mkdirSync(dir, { recursive: true });
+  if (o.extra && !o.chats) throw new Error("extra chats are more of the made-up ones: chats: true");
   if (o.chats) {
-    const made = spawnSync("python3", ["-I", FAKE_CHATS, home], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
+    const made = spawnSync("python3", ["-I", FAKE_CHATS, home, ...(o.extra ? ["--extra", String(o.extra)] : [])], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
     if (made.status !== 0) {
       fs.rmSync(root, { recursive: true, force: true });
       throw new Error(`fake_chats.py: ${made.stderr}`);
@@ -205,6 +209,11 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     const state = path.join(home, ".local", "state", "talpy-den");
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(state, "app-state.json"), JSON.stringify({ "app.setUp": "smoke" }) + "\n", { mode: 0o600 });
+  }
+  if (o.settings) {
+    const config = path.join(home, ".config", "talpy-den");
+    fs.mkdirSync(config, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(config, "settings.json"), JSON.stringify(o.settings) + "\n", { mode: 0o600 });
   }
   fs.writeFileSync(networkLog, "");
   fs.writeFileSync(ranLog, "");

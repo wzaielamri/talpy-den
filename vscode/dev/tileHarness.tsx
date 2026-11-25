@@ -5,18 +5,19 @@
 // newest state (the demo's: this computer's chats and the SSH host build-server's), a tile's chat opened (tileOpen) and
 // what its pane says (its chat, its conversation). What the page posts is kept in window.tiles.posted: to the app's
 // AppTiles (a tile's view's messages, which tiles it shows) and to the core (openPane). A picture a tile's view posts is
-// answered as the core does, its path on the chat's machine.
+// answered as the core does, its path on the chat's machine. What the page draws again is counted (window.tiles.renders:
+// each component's renders, Preact's own render hook, a tile's by its key), and its frames asked for (frames).
 
 import "../webview/styles.css";
-import { render } from "preact";
+import { options, render, type VNode } from "preact";
 import type { AreaNode, AreaState, TilePageMessage } from "../../core/src/shared/area";
-import { tileKey } from "../../core/src/shared/area";
+import { maximize, tileKey } from "../../core/src/shared/area";
 import type { ChatMenuFacts } from "../../core/src/shared/chatMenu";
 import { demoState } from "../../core/src/shared/demo";
 import { chatRefOf } from "../../core/src/shared/model";
 import type { Conversation, PaneChat, PaneHostMessage, PaneItem } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState, WebviewMessage } from "../../core/src/shared/types";
-import { areaTold, gotNewestState } from "../webview/area/areaStore";
+import { areaLayout, areaTold, changeArea, gotNewestState, newestState } from "../webview/area/areaStore";
 import { ChatArea } from "../webview/area/ChatArea";
 import { followTiles, gotTileMessage, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
 
@@ -30,6 +31,30 @@ const HOST_CHAT: ChatRef = chatRefOf(hostSession, "build-server");
 // (and this computer's finished one, a chat Hide can take off the list)
 const doneSession = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state === "done")!;
 const DONE_CHAT: ChatRef = chatRefOf(doneSession);
+// (this computer's others, for more tiles)
+const LOCAL_CHATS: ChatRef[] = state.status!.groups.flatMap((g) => g.sessions).filter((s) => s !== doneSession).map((s) => chatRefOf(s));
+
+// Each component's renders since the last reset, by its name (esbuild's: a clash numbered), a tile's (Tile, Frame,
+// CardRow) by its key too, as "Tile |demo-1": Preact's render hook (its options._render, __r once built), kept with
+// the hooks' own
+const renders = new Map<string, number>();
+const hooks = options as unknown as { __r?: (v: VNode) => void };
+const before = hooks.__r;
+hooks.__r = (v: VNode) => {
+  before?.(v);
+  if (typeof v.type !== "function") return;
+  const name = v.type.name.replace(/\d+$/, "");
+  const props = v.props as { tile?: { key?: string }; tileKey?: string };
+  const key = props.tile?.key ?? props.tileKey;
+  for (const k of key ? [name, `${name} ${key}`] : [name]) renders.set(k, (renders.get(k) ?? 0) + 1);
+};
+// (the frames the page asks for, since the last reset: requestAnimationFrame's callers)
+let frames = 0;
+const askFrame = window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame = (fn) => {
+  frames++;
+  return askFrame(fn);
+};
 
 const facts = (ref: ChatRef, patch: Partial<ChatMenuFacts> = {}): ChatMenuFacts => ({
   ref, fresh: false, color: null, notify: true, starred: false, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false,
@@ -47,11 +72,13 @@ function paneChat(ref: ChatRef, patch: Partial<PaneChat> = {}, menu: Partial<Cha
   } as PaneChat;
 }
 
-// Its conversation: a prompt and Claude's reply (with turnEnd: how the turn ended, what Claude asked)
-function conversation(turnEnd: Partial<Conversation> = {}): Conversation {
+// Its conversation: a prompt and Claude's reply (with turnEnd: how the turn ended, what Claude asked); going: a tool
+// call still going after it (its dot blinks while it's seen)
+function conversation(turnEnd: Partial<Conversation> = {}, going = false): Conversation {
   const items: PaneItem[] = [
     { kind: "you", key: "u1", text: "Train it on last week's data and tell me the holdout score.", at: NOW - 600_000 },
     { kind: "claude", key: "m1", text: "Training is done.\n\nThe holdout score is **0.912**, up from 0.897.\n\n- precision 0.93\n- recall 0.89\n\nShall I commit the new weights?", at: NOW - 120_000 },
+    ...(going ? [{ kind: "tool", key: "t1", name: "Bash", line: "Bash: npm test", status: "open", at: NOW - 5_000 } as PaneItem] : []),
   ];
   return { ok: true, items, stamp: "s1", more: false, ...turnEnd } as Conversation;
 }
@@ -75,6 +102,14 @@ const api = {
   posted,
   HOST_CHAT,
   DONE_CHAT,
+  LOCAL_CHATS,
+  // What was drawn again, and the frames asked for, since the last reset
+  renders: () => Object.fromEntries(renders),
+  frames: () => frames,
+  reset() {
+    renders.clear();
+    frames = 0;
+  },
   // The area with these tiles (side by side), in a theme; its newest state the demo's (or none listed)
   start(o: { tiles: { chat: ChatRef; card: boolean }[]; theme?: "dark" | "light"; listed?: boolean }) {
     const theme = o.theme ?? "dark";
@@ -88,12 +123,36 @@ const api = {
     render(<ChatArea onDashWidth={() => undefined} onSwitch={() => undefined} />, document.getElementById("area")!);
     followTiles();
   },
-  // A tile's chat opened (its view drawn), and what its pane says first
-  open(ref: ChatRef, chat: Partial<PaneChat> = {}, menu: Partial<ChatMenuFacts> = {}, turnEnd: Partial<Conversation> = {}) {
+  // A tile's chat opened (its view drawn), and what its pane says first (going: a tool call still going)
+  open(ref: ChatRef, chat: Partial<PaneChat> = {}, menu: Partial<ChatMenuFacts> = {}, turnEnd: Partial<Conversation> = {}, going = false) {
     const key = tileKey(ref);
     gotTileMessage({ type: "tileOpen", key, title: ref.name, page: { tab: "chat", local: false, shell: "app", tile: true } as never });
     api.chat(ref, chat, menu);
-    gotTileMessage({ type: "tile", key, m: { type: "conversation", answer: conversation(turnEnd) } as PaneHostMessage });
+    gotTileMessage({ type: "tile", key, m: { type: "conversation", answer: conversation(turnEnd, going) } as PaneHostMessage });
+  },
+  // Its pane says whether its surface shows (the app's window hidden or locked: false)
+  visible(ref: ChatRef, visible: boolean) {
+    gotTileMessage({ type: "tile", key: tileKey(ref), m: { type: "visible", visible } });
+  },
+  // A tile maximized (null: none), as its frame's Maximize Tile does
+  maximize(ref: ChatRef | null) {
+    changeArea(maximize(areaLayout.get(), ref ? tileKey(ref) : null));
+  },
+  // A state message that renames a chat of this computer (its rows say the new name), as the page gets it
+  rename(ref: ChatRef, name: string) {
+    const now = newestState.get()!;
+    const groups = now.status!.groups.map((g) => ({ ...g, sessions: g.sessions.map((s) => ((s.chatId || s.sessionId) === (ref.chatId || ref.sessionId) ? { ...s, name } : s)) }));
+    gotNewestState({ ...now, status: { ...now.status!, groups } } as ViewState);
+    tilesOnState();
+  },
+  // A state message as it was (the session's: its tiles not drawn asked for)
+  again() {
+    gotNewestState(newestState.get()!);
+    tilesOnState();
+  },
+  // The app's session lost (the core gone): what the page asked for won't come
+  lost() {
+    gotTileMessage({ type: "tileSessionLost" });
   },
   // What its pane says of the chat now
   chat(ref: ChatRef, chat: Partial<PaneChat> = {}, menu: Partial<ChatMenuFacts> = {}) {

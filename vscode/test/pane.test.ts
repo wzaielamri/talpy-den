@@ -2614,8 +2614,9 @@ test("the side questions panel's pick and whether it's open are kept for every T
   assert.deepEqual([...kept], [["talpyDen.sideQuestions.open", true], ["talpyDen.sideQuestions.pick", "haiku"]], "by the keys they always had");
   // the next tab starts with them
   p.open({ chatId: "pref-2", sessionId: "pref-2", profileDir: ".claude", name: "y" } as never);
-  const next = recorded.panels.at(-1)! as unknown as { webview: { html: string }; receive(m: unknown): void; sent: unknown[] };
+  const next = recorded.panels.at(-1)! as unknown as { webview: { html: string }; receive(m: unknown): void; show(v: boolean): void; sent: unknown[] };
   assert.ok(next.webview.html.includes('"side":{"open":true,"pick":"haiku"},"fresh":false'), next.webview.html);
+  next.show(true); // (shown, as VS Code shows a tab it opens: a chat nobody sees isn't read)
   next.receive({ type: "ready" });
   await new Promise((r) => setTimeout(r, 30));
   const read = next.sent.find((m) => (m as { type: string }).type === "conversation") as { answer: Record<string, unknown> };

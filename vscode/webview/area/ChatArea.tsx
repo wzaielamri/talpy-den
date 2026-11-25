@@ -12,10 +12,15 @@
 //   where "card"), from the page's newest state (rowOf on newestState: current in every view), else its chat's own
 //   line. A tile waiting for you has a coloured outline (the waiting colour); the one with the keyboard is VS Code's
 //   active group (its tab's foreground). A chat that's gone says so in its tile, with its Close.
-// - Alone, the dashboard's toolbar is hidden with it: the area has Switch Dashboard and Chat Area itself, in its top
-//   right corner, with VS Code's layout-sidebar-left-off (its layout controls' icon for a hidden side bar: codicon.ttf
-//   U+EC02), its title and key as the toolbar's (the app's commands as told); it goes on to the next view, the
-//   dashboard alone, as Ctrl+B does.
+// - Alone, the dashboard's toolbar is hidden with it: the area has Switch Dashboard and Chat Area itself, with VS
+//   Code's layout-sidebar-left-off (its layout controls' icon for a hidden side bar: codicon.ttf U+EC02), its title and
+//   key as the toolbar's (the app's commands as told); it goes on to the next view, the dashboard alone, as Ctrl+B does.
+//   Where it sits covers no tile's control (Task 22's ruling): VS Code 1.147 puts its layout toggles in its title bar
+//   (MenuId.LayoutControlMenu, workbench.layoutControl.enabled and .type "both" by default: .titlebar-right's
+//   .action-toolbar-container, workbench.desktop.main.js and .css) and a group's own actions in its title's action bar
+//   (.editor-actions, MenuId.EditorTitle). The app's window has no title bar of its own, so with tiles it's the first
+//   action of the top-right tile's frame, where the grid's top-right group has its action bar, under the title bar's
+//   layout controls; an empty area has it in its top right corner.
 // - The dashboard's sash: VS Code 1.147's side bar sash (vs/base/browser/ui/sash, as workbench.desktop.main.js and .css
 //   have it), 4 px across the dashboard's edge, dragging its width (AreaState.dashWidth: drawn as it moves, one layout
 //   a frame; told to the app once, as the drag ends). Hovered, it shows sash.hoverBorder after VS Code's hover delay;
@@ -33,9 +38,11 @@
 //   While something's dragged over the area, VS Code's drop overlay shows where it'd go (drag.ts dropShown). A tile
 //   smaller than a tile can be (a window made small: every tile shrinks in proportion, none hidden) scrolls.
 // - Nothing in it runs while nothing changes: the sash's timer only while the pointer is on it, its frame only while
-//   it's dragged.
+//   it's dragged. A layout or width that changes draws only the tiles whose place or size changed (TileMemo), never a
+//   tile's view (the same element while it's the same view and form): a sash dragged draws, each frame, the tiles of
+//   its split it resizes, a tile dragged by its frame none (only the drop overlay and its label move: drag.ts).
 
-import type { JSX } from "preact";
+import { Component, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDraggedOn, sashes, sashRange, tilesOf } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
@@ -176,26 +183,37 @@ function useWindowWidth(): number {
   return width;
 }
 
-// The area alone's Switch Dashboard and Chat Area (once the app has told its commands, as the toolbar's)
-function SwitchButton({ onSwitch }: { onSwitch(): void }) {
+// The area alone's Switch Dashboard and Chat Area (once the app has told its commands, as the toolbar's): in its top
+// right corner, or (inFrame) the first action of the top-right tile's frame
+function SwitchButton({ onSwitch, inFrame = false }: { onSwitch(): void; inFrame?: boolean }) {
   const told = useStore(commandsTold);
   const command = told?.toolbar.find((c) => c.id === SWITCH);
   if (!command) return null;
   const title = titleAndKey(command.title, appKeyOf(SWITCH, false));
-  return (
-    <div class="area-actions">
-      <button type="button" class="icon-btn area-switch" title={title} aria-label={title} onClick={onSwitch}>
-        <Icon name={CODICONS["layout-sidebar-left-off"]} />
-      </button>
-    </div>
+  const button = (
+    <button type="button" class="icon-btn area-switch" title={title} aria-label={title} onClick={onSwitch}>
+      <Icon name={CODICONS["layout-sidebar-left-off"]} />
+    </button>
   );
+  return inFrame ? button : <div class="area-actions">{button}</div>;
+}
+
+// The tile whose frame has the area alone's Switch button: the top-right one (of the top row, the one furthest right)
+function topRight(places: ReadonlyMap<string, Rect>): string | null {
+  let best: [string, Rect] | null = null;
+  for (const [key, r] of places) {
+    if (!best || r.y < best[1].y || (r.y === best[1].y && r.x + r.width > best[1].x + best[1].width)) best = [key, r];
+  }
+  return best?.[0] ?? null;
 }
 
 // A tile: its frame (area/Frame.tsx) and its chat's view once it's open, at its place in the area (none: not shown,
 // under another maximized). Its frame's chat is its own (tileChat): another tile's changing draws none of it. Its view
 // is the same one, full or a card (its form: what's in its box stays), drawn anew only when it opens again. Smaller
-// than a tile can be, it scrolls
-function Tile({ tile, at, open, maximized, alone, active }: { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean; active: boolean }) {
+// than a tile can be, it scrolls. switched: the area alone's Switch button is its frame's first action
+interface TileProps { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean; active: boolean;
+                      switched: (() => void) | null }
+function Tile({ tile, at, open, maximized, alone, active, switched }: TileProps) {
   const chat = useStore(tileChat(tile.key));
   const gone = useStore(goneTiles).has(tile.key);
   const channel = open ? tileChannel(tile.key) : null;
@@ -217,7 +235,7 @@ function Tile({ tile, at, open, maximized, alone, active }: { tile: AreaTile; at
       data-tile={tile.key} hidden={!at} aria-label={name}
       style={at ? { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` } : undefined}>
       <div class="area-tile-in">
-        <Frame tile={tile} chat={chat} maximized={maximized} alone={alone}
+        <Frame tile={tile} chat={chat} maximized={maximized} alone={alone} lead={switched ? <SwitchButton onSwitch={switched} inFrame /> : undefined}
           onCard={(card) => {
             setTileCard(tile.key, card);
             setTimeout(() => focusTile(tile.key, false), 0); // (the keyboard into it, as its other buttons take it)
@@ -227,6 +245,22 @@ function Tile({ tile, at, open, maximized, alone, active }: { tile: AreaTile; at
       </div>
     </div>
   );
+}
+
+// A tile drawn again only when what it's drawn with changed (its place by value: a layout that moves others, or the
+// window's width, leaves it as it is)
+const samePlace = (a: Rect | undefined, b: Rect | undefined) =>
+  a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
+class TileMemo extends Component<TileProps> {
+  shouldComponentUpdate(next: TileProps): boolean {
+    const p = this.props;
+    return !(p.tile === next.tile && samePlace(p.at, next.at) && p.open === next.open && p.maximized === next.maximized && p.alone === next.alone
+             && p.active === next.active && p.switched === next.switched);
+  }
+
+  render(p: TileProps) {
+    return <Tile {...p} />;
+  }
 }
 
 // A sash between two tiles (or two splits): where sashes() places it, dragged as VS Code's splitview drags one, its split
@@ -303,9 +337,11 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
   }, []);
   const places = rects(area, size);
   const all = tilesOf(area);
+  // (the area alone: its Switch button in the top-right tile's frame, else in its corner)
+  const switchIn = area.view === "area" && size.width > 0 ? topRight(places) : null;
   return (
     <>
-      {area.view === "area" ? <SwitchButton onSwitch={onSwitch} /> : null}
+      {area.view === "area" && !switchIn ? <SwitchButton onSwitch={onSwitch} /> : null}
       {area.view === "both" ? (
         <Sash class="area-sash" at={width} min={DASH_MIN} max={dashMax(area, windowWidth)}
           move={onDashWidth}
@@ -320,7 +356,8 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
             <p class="area-empty-line">{EMPTY_LINE}</p>
           </div>
         ) : inDrawnOrder(all).map((t) => (
-          <Tile key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2} active={area.active === t.key} />
+          <TileMemo key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2}
+            active={area.active === t.key} switched={switchIn === t.key ? onSwitch : null} />
         ))}
         {sashes(area, size).map((sash) => <TileSash key={`${sash.path.join(".")}/${sash.at}`} sash={sash} size={size} />)}
         <DropOverlay />

@@ -165,6 +165,65 @@ test("visible: the window shown, not locked, and the page sees it; active: the w
   w.tiles.dispose();
 });
 
+// (Task 22) Nobody sees a tile in the dashboard alone, under another maximized (the page says which it shows), in a
+// hidden or minimized window, or with the screen locked: its surface isn't visible then, so the core reads nothing for
+// it (core/src/chatRead.ts); seen again, it is, each change told once
+test("a tile nobody sees isn't visible to the core; seen again, it is", async () => {
+  const w = await world();
+  const one = w.open("|c-1");
+  const two = w.open("|c-2");
+  const visible = () => [one.surface.visible, two.surface.visible];
+  const told = () => [one.views, two.views];
+  w.say({ type: "tileView", seen: ["|c-1", "|c-2"], focused: null });
+  assert.deepEqual(visible(), [true, true], "the area shows both");
+  // (a change of what the page shows: each tile it changes told once, the others not)
+  const step = (why: string, want: boolean[], change: () => void) => {
+    const [was, views] = [visible(), told()];
+    change();
+    assert.deepEqual(visible(), want, why);
+    assert.deepEqual(told().map((n, i) => n - views[i]), want.map((v, i) => (v === was[i] ? 0 : 1)), `${why}: told once`);
+  };
+  step("the dashboard alone", [false, false], () => w.say({ type: "tileView", seen: [], focused: null }));
+  step("the area again", [true, true], () => w.say({ type: "tileView", seen: ["|c-1", "|c-2"], focused: null }));
+  step("the second maximized", [false, true], () => w.say({ type: "tileView", seen: ["|c-2"], focused: null }));
+  step("both again", [true, true], () => w.say({ type: "tileView", seen: ["|c-1", "|c-2"], focused: null }));
+  // the window minimized and restored, as the window manager says it
+  w.win.emit("minimize");
+  assert.deepEqual(visible(), [false, false], "minimized");
+  w.win.emit("restore");
+  assert.deepEqual(visible(), [true, true], "restored");
+  // hidden, shown
+  w.pages.hide();
+  assert.deepEqual(visible(), [false, false], "hidden");
+  await w.pages.show();
+  assert.deepEqual(visible(), [true, true], "shown");
+  // the screen locked, unlocked
+  const views = told();
+  w.setLocked(true);
+  assert.deepEqual(visible(), [false, false], "locked");
+  w.setLocked(false);
+  assert.deepEqual(visible(), [true, true], "unlocked");
+  assert.deepEqual(told().map((n, i) => n - views[i]), [2, 2], "each change told once");
+  w.tiles.dispose();
+});
+
+// (the 19c review) The app's session lost (the core gone, its pages' messages held for the next): the page is told,
+// once, so what it asked for and hasn't had (openPane, its tileOpen never coming) is asked for again
+test("the session lost: the page is told what it asked for won't come", async () => {
+  const w = await world();
+  const lost = () => w.sent().filter((m) => (m as { type: string }).type === "tileSessionLost").length;
+  assert.equal(lost(), 0);
+  w.pages.holdMessages(true);
+  assert.equal(lost(), 1, "told as it's lost");
+  w.pages.holdMessages(true);
+  assert.equal(lost(), 1, "once");
+  w.pages.holdMessages(false);
+  assert.equal(lost(), 1, "found again: nothing");
+  w.pages.holdMessages(true);
+  assert.equal(lost(), 2, "lost again");
+  w.tiles.dispose();
+});
+
 test("a page loaded again closes its tiles' surfaces", async () => {
   const w = await world();
   const one = w.open("|c-1");

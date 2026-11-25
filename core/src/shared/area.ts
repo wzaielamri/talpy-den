@@ -723,10 +723,11 @@ export function rowOf(state: ViewState, key: string): { session: Session; group:
 
 // The app's main process (AppTiles) to the dashboard's page: a tile's chat opened (its page's config, as a chat
 // window's: ChatPage, tile), what its Pane posts to it, brought up (Add to the chat area again, a notification), closed
-// (the core closed its pane: the session went)
+// (the core closed its pane: the session went), and the app's session lost (the core gone: what the page asked of it
+// and hasn't had won't come)
 export type TileHostMessage =
   | { type: "tileOpen"; key: string; title: string; page: ChatPage } | { type: "tile"; key: string; m: PaneHostMessage }
-  | { type: "tileReveal"; key: string } | { type: "tileClose"; key: string };
+  | { type: "tileReveal"; key: string } | { type: "tileClose"; key: string } | { type: "tileSessionLost" };
 
 // The dashboard's page to AppTiles, never the session: what a tile's view says, which tiles it shows and which one has
 // the keyboard (on every change of the view or the focus), and a tile you closed

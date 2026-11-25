@@ -73,6 +73,24 @@ Kept current after every task (the owner's rule: "always save and update the pla
   - turn Notify me off on one: the app and VS Code (of this build) say nothing of it; the old widget still does (Q16);
   - rename one;
   - the app's colours are your VS Code theme's (the settings page names it); change the theme in VS Code, and the open windows follow without a restart (Task 23).
+- **Task 22's numbers** (`app/test/budgets.test.ts` under `TALPY_DEN_BUDGETS=1`, run alone, 2026-11-25): the real app offscreen with software compositing (`--disable-gpu`, Chromium's headless platform: no Xvfb here), ten tiles of `fake_chats.py --extra 10` (two rows of five, 400 × 500 each; 2440 × 1000 beside the dashboard). The last of three runs, the others in brackets. Step 3 measures them again on the laptop, GPU compositing, against the targets:
+
+  | scenario | here | CI bound | laptop target | |
+  |---|---|---|---|---|
+  | ten idle tiles, view "area": paints over 2 s | 0 (0, 0) | 0 | 0 | |
+  | the same: CPU over 60 s, every app process | 0.48% of a core (0.67, 0.68) | under 5% | under 1% | |
+  | ten idle tiles, view "both", the demo's pets moving: CPU over the dashboard alone's | **+10.6 points** (+8.7, +8.0): 72.97% against 62.42% in the same 2440 × 1000 window with the area empty; the dashboard alone in its own 440 × 780 window 38.1% | at most +5 | at most +1 (Q15) | **over both: for the owner** |
+  | the dashboard and ten idle tiles: PSS | 319 MB (406; 834 measured after the demo's pets ran at 2440 × 1000) | under 900 MB | under ~600 MB | |
+  | a chat dropped into a tile, ten open: its view mounted / its first conversation drawn | 34 / 252 ms (35 / 303, 38 / 334) | under 500 ms | under 150 ms | **drawn: over the target** (the long chat's first read, pane.py's) |
+  | a chat's window, ten tiles open: open message to ready-to-show | 104 ms (355, 137) | under 500 ms | under 150 ms | |
+  | a tile's frame dragged, 400 px in 40 moves: frame gaps | p95 16.7, max 16.8 ms; no tile changed | p95 under 50 ms | within 1.5 frames (25 ms) | |
+  | a sash dragged, 400 px in 40 moves: frame gaps | p95 33.4, max 33.4 ms (the same in all three); only its split's five tiles changed | p95 under 50 ms | within 1.5 frames | **over the target: a frame every other screen frame** |
+  | the long chat scrolled end to top in a tile | p95 16.7, max 33.3 ms (max 66.6, 183.3) | p95 under 50 ms | within 1.5 frames | the max over it, the p95 not |
+  | typing in a tile's box: keydown to the next frame | p95 16.9, max 17.1 ms | under 50 ms | one frame | |
+  | sharp text while dragging, resizing, scrolling | nothing breaks it (the drag label `translate(138px, 56px)`) | none | none | |
+
+  - **The pets row, for the owner:** while anything on the page moves (the demo's pets), each visible idle tile costs a little every frame, though none of it is drawn again (the paints' dirty pixels are the same with and without the tiles): by process, the renderer +6.6 points, the GPU process +2.4, the main process +1.5; in the renderer's main thread the lifecycle outside script, style and layout (paint and compositing updates: +0.45 s of task time in 15 s, script +0.1, style and layout nothing). So it isn't a tile drawing: it's Chromium's per-frame work for ten tiles of laid-out text. Step 3 tells whether the laptop's GPU compositing keeps it within its 1 point; if it doesn't, fewer layers and paint chunks per tile is where to look (Task 22 changed none of that).
+  - **Two fixes the measurements found:** the "N new ↓" pill moved its text by `translateX(-50%)`, half pixels (now centred by its anchor), and the reply box scrolled on a see-through ground (now the box's own, opaque).
 - **The side-by-side check** holds the app to this plan's Differences as well as 3a's. It compares the app with VS Code in the same theme: since Task 23 that is your VS Code's own (Dark+ today), not only Dark Modern.
 
 Decisions taken during execution: none yet.
@@ -1310,6 +1328,8 @@ Each difference between the app (or the shared UI in VS Code) and VS Code 1.147,
 - Task 21: the frame's buttons are Show as a Card, Maximize Tile, Open in its own window, the chat's ⋯ and Close (Ctrl+W), as VS Code's editor title actions (its 22 px action items, `toolbar.hoverBackground`, a checked one on `actionBar.toggledBackground`, a press taking no focus) (VS Code's title has Split Editor Right and More Actions…, and its Close on the tab): the spec's three buttons, the chat's menu from its tile (Task 17b), and one chat per tile, no tab of its own to close.
 - Task 21: in a full tile, Talpy Chat's own header has no name, state dot, state or ⋯ (the frame has them); its chat window's header is as it was: one name and one menu per tile.
 - Task 21: a tile whose chat is gone (deleted while the area shows it, or its SSH host off the list) says "This chat is gone." with a Close button (VS Code keeps a deleted file's editor open: `workbench.editor.closeOnFileDelete` is off by default): the spec's "the tile says so, with a Close button".
+- Task 22: in the chat area alone, Switch Dashboard and Chat Area is the first action of the top-right tile's frame (an empty area: its top right corner, as Task 19b put it), so it covers no tile's control (VS Code 1.147 puts its layout toggles in its title bar, `MenuId.LayoutControlMenu` in `.titlebar-right`'s action toolbar, and a group's own actions in its title's action bar, `.editor-actions`): the app's window has no title bar of its own, and there VS Code's grid has its top-right group's action bar, under the layout controls (Task 22's ruling).
+- Task 22: a chat shown in its own window and in a tile is read once, and both get the same answer, so how far back it's read (Show earlier, a bookmark's reach, Latest) is the chat's: Show earlier or Latest in one is the other's too, each keeping its own scroll (VS Code's two editors of one file share its model, and each reveals its own range of it): the 19c review's ruling, one read while any of its surfaces shows.
 - Task 23: the app takes the colours of the theme your VS Code uses when it's one of VS Code's own ten. A theme from an extension, or no VS Code, gives Dark Modern or Light Modern by the desktop's setting, and `workbench.colorCustomizations` aren't applied (VS Code's webviews get any theme's colours, customized): the app reads VS Code's settings, but can't run VS Code's theme extensions.
 - Task 23: the settings page says which theme the colours follow, or why they fall back (VS Code's settings editor has no such line; its theme is its own): the app's colours come from another program's setting.
 - Task 23: the tray's icon and its menu's dots follow the desktop's dark or light, not VS Code's theme: they sit in the desktop's panel.

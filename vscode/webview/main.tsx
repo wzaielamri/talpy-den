@@ -298,6 +298,7 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "tile":
     case "tileReveal":
     case "tileClose":
+    case "tileSessionLost":
       if (shell === "app") gotTileMessage(msg);
       break;
   }

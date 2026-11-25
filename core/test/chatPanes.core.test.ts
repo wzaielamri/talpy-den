@@ -459,7 +459,8 @@ test("a host's tab: its watcher is told its chat, and it reads it when that was 
     await tick();
     assert.equal(reads.length, first + 1, "another chat's, another host's: nothing");
     // (its looks: every minute while the watcher answers for it, even just after a send; else 5 s, a second after a send)
-    const pane = [...(panes as unknown as { panes: Map<string, { lookEvery(): number; chaseUntil: number }> }).panes.values()][0];
+    // (its chat's read: chatRead.ts)
+    const pane = [...(panes as unknown as { reads: Map<string, { lookEvery(): number; chaseUntil: number }> }).reads.values()][0];
     pane.chaseUntil = Date.now() + 30000;
     assert.equal(pane.lookEvery(), 60000);
     watched = false;
@@ -521,7 +522,7 @@ test("a host's tab reads for what was written at most once per gap, and the last
                               { find: async () => undefined } as unknown as TerminalPort, {} as EditorPort);
   try {
     panes.open({ key: "h-1", chatId: "h-1", sessionId: "h-1", profileDir: ".claude", name: "on lab", host: "lab" } as ChatRef);
-    const pane = [...(panes as unknown as { panes: Map<string, { writtenGap: number }> }).panes.values()][0];
+    const pane = [...(panes as unknown as { reads: Map<string, { writtenGap: number }> }).reads.values()][0]; // (its chat's read: chatRead.ts)
     pane.writtenGap = 80;
     surfaces.opened[0].say({ type: "ready" });
     await tick();
@@ -546,6 +547,97 @@ test("a host's tab reads for what was written at most once per gap, and the last
     surfaces.opened[0].visible = false;
     await new Promise((r) => setTimeout(r, 150));
     assert.equal(reads.length, first + 4, "hidden: the burst's last change isn't read");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// (Task 22, the 19c review's ruling) A chat in its own window and in a tile has two panes, but the core reads its
+// conversation once while any of its surfaces shows, and both get the same answer: one read for an opening, one for
+// each step it takes, still one with either unseen (the one that shows reads for both), none with neither; seen again,
+// one, asking what it did meanwhile (--away), for the one shown again only. A tile opened beside a window that read it
+// already gets that answer, with no read of its own
+test("a chat in a tile and in its window is read once for both, while either shows", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args);
+      if (args.includes("--wait")) return { ok: true, unchanged: true };
+      const n = asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait")).length;
+      return { ok: true, items: [{ kind: "you", key: `u${n}`, text: `read ${n}`, at: NOW }], more: false, stamp: `${n}:1/120`,
+               ...(args.includes("--away") ? { away: { since: NOW - 60000, items: n } } : {}) };
+    },
+  } as unknown as Backend;
+  const state = demoState(NOW);
+  const live = new Emitter<{ changed: string[] }>();
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: live.event, liveHook: true, moreRecentChat: () => null,
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  const ref = chatRefOf(row);
+  const reads = () => asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait"));
+  const shown = (s: (typeof surfaces.opened)[number]) => s.of("conversation").map((m) => (m.answer as { stamp?: string }).stamp);
+  const step = async () => {
+    live.fire({ changed: [row.sessionId] });
+    await tick();
+  };
+  try {
+    panes.open(ref);
+    const window = surfaces.opened[0];
+    window.say({ type: "ready" });
+    await tick();
+    assert.equal(reads().length, 1, "its window reads it");
+    // a tile beside it: the window's answer, no read of its own
+    panes.open(ref, "chat", true);
+    const tile = surfaces.opened[1];
+    tile.say({ type: "ready" });
+    await tick();
+    assert.equal(reads().length, 1, "no read for the tile");
+    assert.deepEqual(shown(tile), ["1:1/120"], "the window's answer");
+    // a step it took: one read, both told the same
+    await step();
+    assert.equal(reads().length, 2, "one read for both");
+    assert.deepEqual([shown(window).at(-1), shown(tile).at(-1)], ["2:1/120", "2:1/120"]);
+    // the tile unseen (the dashboard alone, another maximized, its window locked): its window reads for both
+    tile.visible = false;
+    await step();
+    assert.equal(reads().length, 3, "still one");
+    assert.deepEqual([shown(window).at(-1), shown(tile).at(-1)], ["3:1/120", "3:1/120"], "the tile told too: it draws it once seen");
+    tile.visible = true;
+    await tick();
+    assert.equal(reads().length, 3, "seen again: its window showed it all along, nothing to read");
+    // the window unseen: the tile reads for both
+    window.visible = false;
+    await step();
+    assert.equal(reads().length, 4);
+    assert.deepEqual([shown(window).at(-1), shown(tile).at(-1)], ["4:1/120", "4:1/120"]);
+    // neither seen: nothing read
+    tile.visible = false;
+    await step();
+    await step();
+    assert.equal(reads().length, 4, "nobody sees it: no read");
+    // seen again: one read, what it did meanwhile asked for the one shown
+    const aways = [window.of("away").length, tile.of("away").length];
+    window.visible = true;
+    await tick();
+    assert.equal(reads().length, 5, "one read as it's seen again");
+    assert.ok(reads()[4].includes("--away"), reads()[4].join(" "));
+    assert.deepEqual([window.of("away").length - aways[0], tile.of("away").length - aways[1]], [1, 0],
+      "its window told what it did meanwhile, not the tile, still unseen");
+    assert.deepEqual(shown(tile).at(-1), "5:1/120", "but the same answer");
+    // Show earlier in the tile: both get the longer read
+    tile.visible = true;
+    await tick();
+    const before = reads().length;
+    tile.say({ type: "more" });
+    await tick();
+    assert.equal(reads().length, before + 1);
+    assert.equal(reads().at(-1)![reads().at(-1)!.indexOf("--limit") + 1], "240", "the chat's read, longer");
   } finally {
     panes.dispose();
   }

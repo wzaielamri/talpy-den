@@ -30,7 +30,8 @@
 //   neither).
 // - Each page that loads is told (onDidLoadPage, with its target: the shell's onDidOpenPage, for the app's host).
 // - The chat area's tiles (Task 19c, tiles.ts AppTiles): what the page says of them (isTilePageMessage) goes to tileRoute,
-//   before the session's (never held for it, never the session's); postTile sends the page what AppTiles tells it.
+//   before the session's (never held for it, never the session's); postTile sends the page what AppTiles tells it, and
+//   onDidLoseSession that the app's session went (its messages held from then on: AppTiles tells the page, Task 22).
 
 import type { BrowserWindow, WebContents } from "electron";
 import { DASHBOARD_SIZE, keptSize, VIEW_SIZES_KEY, type ViewSize, viewSize } from "../../../core/src/app/areaState";
@@ -131,7 +132,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   private readonly shown = new Emitter<void>();
   private readonly loadedPage = new Emitter<AppPage>();
   private readonly visibleChanged = new Emitter<void>();
+  private readonly sessionLost = new Emitter<void>();
   readonly onDidOpen = this.opened.event;
+  readonly onDidLoseSession = this.sessionLost.event; // (the app's session went: what the page says is held for the next)
   readonly onDidChangeVisible = this.visibleChanged.event; // (visible changed: shown, hidden, minimized, restored, closed)
   readonly onDidLoadPage = this.loadedPage.event; // (a page began loading: its target, what's posted to it waiting till it's ready)
   readonly onDidShow = this.shown.event; // (show was asked: by you, the tray, a second start or a dialog of the host's)
@@ -219,8 +222,10 @@ export class AppPages implements ViewSurfaces, Disposable {
   }
 
   holdMessages(on: boolean): void {
+    const lost = on && !this.holding;
     this.holding = on;
     this.open?.page?.hold(on);
+    if (lost) this.sessionLost.fire(undefined);
   }
 
   // The app quits (before-quit): its window closes when it's closed, as every window of the app
@@ -248,6 +253,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.closeAsked.dispose();
     this.shown.dispose();
     this.loadedPage.dispose();
+    this.sessionLost.dispose();
   }
 
   private make(): PageWindow<DashboardPage> {

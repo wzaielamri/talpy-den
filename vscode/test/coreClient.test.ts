@@ -435,6 +435,7 @@ test("the core gone for good with the dashboard open in the side bar and a tab: 
   page.receive({ type: "openPane", chat: { key: listed(page.sent).find((c) => c.name === "Bench short chat")!.key } });
   assert.ok(await until(() => stub.recorded.panels.length > tabs, 20000), "the chat's tab");
   const tab = stub.recorded.panels.at(-1)!;
+  tab.show(true); // (shown, as VS Code shows a tab it opens: a chat nobody sees isn't read)
   tab.receive({ type: "ready" });
   assert.ok(await until(() => tab.sent.some((m) => (m as { type: string }).type === "conversation"), 30000), "its conversation");
   const told = stub.recorded.messages.length;

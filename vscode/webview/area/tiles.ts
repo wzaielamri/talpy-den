@@ -16,6 +16,13 @@
 //   tile's view is told it's hidden as soon as the page doesn't show it, before the app says so (its own view and its
 //   window's are one: visible is both), so nothing in it moves while it isn't seen. The tile with the keyboard is the
 //   area's active one (Add to the chat area splits it), as VS Code's active group is the one you're in.
+// - A tile nobody sees draws nothing (Task 22): what comes for its view meanwhile is kept (its chat and its conversation
+//   the newest only), its frame's chat too, and its card's row draws no newer state (tileSeen); seen again, all of it
+//   is drawn, as heldView.ts holds the dashboard. Its view asks for no beat meanwhile (its Talpy and its blinking dot
+//   hold still: ChatView's shown), its focused box is read-only (FieldHold), and its surface isn't visible, so the core
+//   reads nothing for it.
+// - The app's session lost (the core gone: tileSessionLost), what the page asked for that hasn't opened won't: it's
+//   asked for again at the next state, as a restore asks (the 19c review).
 // - What's in a tile's box (draftChanged, either way) is kept here too: a tile whose view went with a lost session
 //   comes back with it, and the app has it again.
 // - A tile's chat Claude moved to a new id is asked for under that one, the tile keeping its place (movedTile).
@@ -81,6 +88,13 @@ export function tileChat(key: string): Store<PaneChat | null> {
   return store;
 }
 const framed = (c: PaneChat) => JSON.stringify([c.name, c.chatId, c.host, c.state, c.reason ?? "", c.stateText, !!c.permission, c.menu]);
+function frameChat(key: string, chat: PaneChat): void {
+  const store = tileChat(key);
+  const was = store.get();
+  if (!was || framed(was) !== framed(chat)) store.set(chat);
+}
+// (a tile's chat as its pane said it while nobody sees the tile: its frame draws it once it's seen)
+const heldChats = new Map<string, PaneChat>();
 
 // (the way to the app: main.tsx's; none in a test)
 let toTiles: (m: TilePageMessage) => void = () => undefined;
@@ -102,7 +116,7 @@ const keepDraft = (key: string, m: { type: string; text?: unknown }) => {
 
 interface Channel extends ChatChannel {
   heard: Set<(m: PaneHostMessage) => void>;
-  waiting: PaneHostMessage[];
+  waiting: PaneHostMessage[]; // (what came before its view listened, or while nobody sees it: drawn once it's seen)
   core: boolean; // (visible, as its surface last said)
   told: boolean; // (visible, as its view was last told: true till it's told otherwise, as a view starts)
 }
@@ -120,14 +134,13 @@ function channelOf(key: string): Channel {
     },
     listen(fn) {
       made.heard.add(fn);
-      const waited = made.waiting;
-      made.waiting = [];
-      for (const m of waited) fn(m);
-      tellVisible(key); // (seen or not as it starts)
+      tellVisible(key); // (seen or not as it starts: what waited for it drawn now, or once it's seen)
+      if (made.told) drawWaiting(made);
       return () => void made.heard.delete(fn);
     },
   };
   channels.set(key, made);
+  tileSeen(key).set(true);
   return made;
 }
 
@@ -136,20 +149,52 @@ export function tileChannel(key: string): ChatChannel {
   return channelOf(key);
 }
 
-function deliver(key: string, m: PaneHostMessage): void {
-  const c = channelOf(key);
-  if (c.heard.size) for (const fn of [...c.heard]) fn(m);
-  else if (c.waiting.length < WAITING_MAX) c.waiting.push(m);
+// Whether a tile is seen now, as its view was last told (its card's row draws no newer state while it isn't: CardRow)
+const seenTiles = new Map<string, Store<boolean>>();
+export function tileSeen(key: string): Store<boolean> {
+  let store = seenTiles.get(key);
+  if (!store) {
+    store = createStore(true);
+    seenTiles.set(key, store);
+  }
+  return store;
 }
 
-// A tile's view told whether it's seen: its surface's say, and the page's (it shows the tile now)
+// (kept for a view that isn't listening yet, or that nobody sees: of its chat and of a conversation read whole, the
+// newest only; the rest in order)
+const NEWEST_ONLY = new Set<string>(["chat", "conversation"]);
+const newestOnly = (m: PaneHostMessage) => NEWEST_ONLY.has(m.type) && (m.type !== "conversation" || (m.answer as { ok?: boolean }).ok === true);
+function deliver(key: string, m: PaneHostMessage): void {
+  const c = channelOf(key);
+  if (c.heard.size && c.told) {
+    for (const fn of [...c.heard]) fn(m);
+    return;
+  }
+  if (newestOnly(m)) c.waiting = c.waiting.filter((w) => w.type !== m.type);
+  if (c.waiting.length < WAITING_MAX) c.waiting.push(m);
+}
+
+function drawWaiting(c: Channel): void {
+  const waited = c.waiting;
+  c.waiting = [];
+  for (const m of waited) for (const fn of [...c.heard]) fn(m);
+}
+
+// A tile's view told whether it's seen: its surface's say, and the page's (it shows the tile now); seen again, what came
+// meanwhile drawn (its frame's chat first)
 function tellVisible(key: string): void {
   const c = channels.get(key);
   if (!c?.heard.size) return;
   const now = c.core && seenNow().has(key);
   if (now === c.told) return;
   c.told = now;
+  tileSeen(key).set(now);
   for (const fn of [...c.heard]) fn({ type: "visible", visible: now });
+  if (!now) return;
+  const chat = heldChats.get(key);
+  heldChats.delete(key);
+  if (chat) frameChat(key, chat);
+  drawWaiting(c);
 }
 
 // ---------------------------------------------------------------- what the app says
@@ -168,6 +213,7 @@ function setOpen(key: string, tile: OpenTile | null): void {
 // A tile's view gone (its channel with it: what comes for it after is dropped); its frame's chat forgotten
 function unmount(key: string): void {
   channels.delete(key);
+  heldChats.delete(key);
   chats.get(key)?.set(null);
   if (openTiles.get().has(key)) setOpen(key, null);
 }
@@ -227,9 +273,10 @@ export function gotTileMessage(m: TileHostMessage): void {
       }
       keepDraft(m.key, said);
       if (said.type === "chat") {
-        const store = tileChat(m.key);
-        const was = store.get();
-        if (!was || framed(was) !== framed(said.chat)) store.set(said.chat);
+        // (nobody sees it: its frame draws it once it's seen)
+        const c = channels.get(m.key);
+        if (c?.heard.size && !c.told) heldChats.set(m.key, said.chat);
+        else frameChat(m.key, said.chat);
       }
       if (said.type === "visible") {
         // (its surface's say; the view's own is both: tellVisible)
@@ -258,6 +305,11 @@ export function gotTileMessage(m: TileHostMessage): void {
       asked.delete(m.key);
       restoring.delete(m.key);
       unmount(m.key);
+      break;
+    case "tileSessionLost":
+      // (the core went: what it was asked for and didn't open won't open; asked for again at the next state, as the
+      // tiles whose views went with it are. What was asked meanwhile waits for the next session, the app's to give it)
+      asked.clear();
       break;
   }
 }

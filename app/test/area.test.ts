@@ -1328,6 +1328,248 @@ describe("the frame and the card", () => {
       fs.writeFileSync(transcript, kept);
     }
   });
+
+  // (Task 22's ruling) In the chat area alone its Switch Dashboard and Chat Area covers no tile's control: with tiles it's
+  // the first action of the top-right tile's frame (where VS Code's grid has that group's title action bar, under its
+  // title bar's layout controls; the app's window has no title bar of its own), its words, key and tooltip as the
+  // toolbar's
+  test("in the chat area alone, Switch Dashboard and Chat Area covers no tile's control: one tile, and a split", { ...skip, timeout: 120000 }, async () => {
+    const SWITCH = "Switch Dashboard and Chat Area (Ctrl+B)";
+    // (what lies under it: a control of a tile's, other than itself; at its centre, itself)
+    const under = () => dash.evaluate((name) => {
+      const sw = [...document.querySelectorAll<HTMLElement>("#area button")].filter((b) => b.getAttribute("aria-label") === name);
+      if (sw.length !== 1) return [`${sw.length} buttons`];
+      const r = sw[0].getBoundingClientRect();
+      const meets = (o: DOMRect) => o.width > 0 && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top;
+      const found = [...document.querySelectorAll<HTMLElement>("#area .area-tile :is(button, textarea, input, [role=tab], [tabindex])")]
+        .filter((el) => el !== sw[0] && !el.contains(sw[0]) && meets(el.getBoundingClientRect()))
+        .map((el) => el.getAttribute("aria-label") || el.className);
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return at && sw[0].contains(at) ? found : [...found, `at its centre: ${at?.className}`];
+    }, SWITCH);
+    const actions = (id: string) => frame(id).locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+    await ready({ [SHORT]: "full", [LONG]: "full" });
+    // one tile: the other closed
+    await frame(LONG).getByRole("button", { name: "Close", exact: true }).click();
+    assert.ok(await until(async () => (await tile(LONG).count()) === 0, 10000));
+    await view("area");
+    try {
+      assert.ok(await until(async () => (await actions(SHORT))[0] === SWITCH, 5000), JSON.stringify(await actions(SHORT)));
+      assert.deepEqual(await under(), [], "one tile: nothing under it");
+      assert.equal(await frame(SHORT).getByRole("button", { name: SWITCH, exact: true }).getAttribute("title"), SWITCH, "its tooltip, with its key");
+      // a split: two side by side, the right one's frame has it
+      await view("both");
+      await ready({ [SHORT]: "full", [LONG]: "full" });
+      await view("area");
+      const [s, l] = [(await tile(SHORT).boundingBox())!, (await tile(LONG).boundingBox())!];
+      const right = s.x > l.x ? SHORT : LONG;
+      const left = right === SHORT ? LONG : SHORT;
+      assert.ok(await until(async () => (await actions(right))[0] === SWITCH, 5000), JSON.stringify(await actions(right)));
+      assert.equal((await actions(left)).includes(SWITCH), false, "the left one's frame: not there");
+      assert.deepEqual(await under(), [], "a split: nothing under it");
+      // it still goes on to the next view, the dashboard alone, as Ctrl+B
+      await frame(right).getByRole("button", { name: SWITCH, exact: true }).click();
+      assert.ok(await until(async () => (await shownView()) === "dashboard", 10000), await shownView());
+    } finally {
+      await view("both");
+    }
+    assert.equal(await dash.locator("#area").getByRole("button", { name: SWITCH, exact: true }).count(), 0, "beside the dashboard: the toolbar's alone");
+  });
+});
+
+// Task 22: a tile nobody sees draws nothing (the view "dashboard", another tile maximized, the window hidden or the
+// screen locked): what comes for it is kept and drawn once it's seen again, its surface isn't visible (the core reads
+// nothing for it), and a card draws once, then nothing till its chat changes. Paints are the dashboard window's
+// offscreen paint events, each with the rectangle it drew again: in the window's own views only those meeting the chat
+// area count (Talpy moves in the dashboard's header while a chat works: Header.tsx), hidden or locked every one. The
+// dashboard's pets are off (showPet: false); the long chat runs, working, the short one is a recent chat, still
+describe("tiles nobody sees", () => {
+  const SHORT = "b0000000-0000-4000-8000-000000000001"; // ("Bench short chat", a recent one)
+  const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat", working)
+  type Rect = { x: number; y: number; width: number; height: number };
+  type Main = { talpyDenTest: { pages: { window: { webContents: { on(e: string, fn: (...a: unknown[]) => void): void; send(c: string, ...a: unknown[]): void } }; hide(): void; show(): Promise<void> } };
+                dirty: Rect[]; told: { key: string; state: string }[] };
+  let uw: World | undefined;
+  let app4: ElectronApplication;
+  let dash: Page;
+
+  before(async () => {
+    if ("skip" in shown) return;
+    uw = await makeWorld(shown.kind, { chats: true, settings: { showPet: false }, live: [{ id: LONG, state: "working" }] });
+    app4 = await uw.launch();
+    dash = await app4.firstWindow();
+    await dash.locator("div.session button.session-name", { hasText: "Bench long chat" }).waitFor({ timeout: 60000 });
+    // the window's paints (the rectangle each drew again) and what its tiles' chats say, kept in the main process
+    await app4.evaluate(() => {
+      const g = globalThis as unknown as Main;
+      g.dirty = [];
+      g.told = [];
+      const contents = g.talpyDenTest.pages.window.webContents;
+      contents.on("paint", (_e: unknown, d: unknown) => void g.dirty.push({ ...(d as Rect) }));
+      const send = contents.send.bind(contents);
+      contents.send = (channel: string, ...args: unknown[]) => {
+        const m = args[0] as { type?: string; key?: string; m?: { type?: string; chat?: { state?: string } } } | undefined;
+        if (channel === "talpy:message" && m?.type === "tile" && m.m?.type === "chat") g.told.push({ key: m.key!, state: m.m.chat!.state! });
+        send(channel, ...args);
+      };
+    });
+    await windowTo(440, 780); // (the headless platform's window is made at its minimum)
+  }, { timeout: 180000 });
+
+  after(async () => {
+    await uw?.dispose();
+  });
+
+  const windowTo = async (width: number, height: number) => {
+    await app4.evaluate((_electron, s) => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(s.width, s.height), { width, height });
+    await dash.waitForFunction((w) => innerWidth === w, width);
+  };
+  const tile = (id: string) => dash.locator(`#area .area-tile[data-tile="|${id}"]`);
+  const frame = (id: string) => tile(id).locator(".area-frame");
+  const shownView = () => dash.evaluate(() => ["dashboard", "both", "area"].filter((v) => document.documentElement.classList.contains(`area-${v}`)).join(" "));
+  const view = async (want: string) => {
+    for (let i = 0; i < 3 && (await shownView()) !== want; i++) await dash.keyboard.press("Control+B");
+    assert.ok(await until(async () => (await shownView()) === want, 10000), await shownView());
+  };
+  const rowName = (id: string) => (id === LONG ? dash.locator("#root div.session button.session-name", { hasText: "Bench long chat" })
+    : dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench short chat" }));
+  // These chats' tiles (each added by its row's or line's menu if it isn't there), the dashboard beside them, the window
+  // wide enough, nothing with the keyboard (a caret blinks)
+  const ready = async (ids: string[]) => {
+    await view("both");
+    if ((await dash.evaluate(() => innerWidth)) !== 1800) await windowTo(1800, 900);
+    for (const id of ids) {
+      if ((await tile(id).count()) > 0) continue;
+      if (id === SHORT && (await rowName(SHORT).count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
+      await rowName(id).click({ button: "right" });
+      await dash.getByRole("menuitem", { name: "Add to the chat area" }).click();
+      await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    }
+    await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  };
+  const areaRect = async (): Promise<Rect> => {
+    const r = (await dash.locator("#area").boundingBox())!;
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  };
+  const meets = (d: Rect, r: Rect) => d.x < r.x + r.width && d.x + d.width > r.x && d.y < r.y + r.height && d.y + d.height > r.y;
+  // (the long chat's state changed (working, or its turn over: idle), and the paints from then till 2 s after its tile
+  // was told of it, those meeting where (every one: null); and the tile's own element's changes meanwhile)
+  const whileItChanges = async (to: "work" | "end", where: Rect | null) => {
+    await dash.evaluate((id) => {
+      const w = window as unknown as { tileChanges: number; tileWatch?: MutationObserver };
+      w.tileWatch?.disconnect();
+      w.tileChanges = 0;
+      w.tileWatch = new MutationObserver((all) => void (w.tileChanges += all.length));
+      w.tileWatch.observe(document.querySelector(`#area .area-tile[data-tile="|${id}"]`)!, { subtree: true, childList: true, attributes: true, characterData: true });
+    }, LONG);
+    await new Promise((done) => setTimeout(done, 100));
+    const told = await app4.evaluate(() => (globalThis as unknown as Main).told.length);
+    await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
+    uw![to](LONG);
+    const state = to === "work" ? "working" : "idle";
+    assert.ok(await until(() => app4.evaluate((_e, a) => (globalThis as unknown as Main).told.slice(a.told).some((t) => t.key === `|${a.id}` && t.state === a.state),
+      { told, id: LONG, state }), 40000), `its tile told it's ${state}`);
+    await new Promise((done) => setTimeout(done, 2000));
+    const dirty = await app4.evaluate(() => (globalThis as unknown as Main).dirty.slice());
+    const changes = await dash.evaluate(() => {
+      const w = window as unknown as { tileChanges: number; tileWatch?: MutationObserver };
+      w.tileWatch?.disconnect();
+      return w.tileChanges;
+    });
+    return { paints: where ? dirty.filter((d) => meets(d, where)) : dirty, changes };
+  };
+
+  test("nothing is drawn by a tile nobody sees: the dashboard's view, another tile maximized, the window hidden or locked", { ...skip, timeout: 300000 }, async (t) => {
+    await ready([LONG, SHORT]);
+    const seen: Record<string, number> = {};
+    // the view "dashboard": the area hidden, where it was (the window narrows to the dashboard)
+    const was = await areaRect();
+    await view("dashboard");
+    await dash.waitForFunction(() => innerWidth === 440, undefined, { timeout: 10000 }).catch(() => undefined);
+    const dashboard = await whileItChanges("end", was);
+    seen.dashboard = dashboard.paints.length;
+    assert.deepEqual([dashboard.paints.length, dashboard.changes], [0, 0], `the view "dashboard": ${JSON.stringify(dashboard)}`);
+    // another tile maximized, the area alone: the long one under it changes, the short one still
+    await view("area");
+    await windowTo(1800, 900);
+    await frame(SHORT).getByRole("button", { name: "Maximize Tile", exact: true }).click();
+    await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    assert.equal(await tile(LONG).evaluate((e) => (e as HTMLElement).hidden), true, "under it: hidden");
+    const maximized = await whileItChanges("work", await areaRect());
+    seen.maximized = maximized.paints.length;
+    assert.deepEqual([maximized.paints.length, maximized.changes], [0, 0], `another maximized: ${JSON.stringify(maximized)}`);
+    await frame(SHORT).getByRole("button", { name: "Unmaximize Tile", exact: true }).click();
+    await view("both");
+    await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    // the window hidden: every paint
+    await app4.evaluate(() => (globalThis as unknown as Main).talpyDenTest.pages.hide());
+    try {
+      const hidden = await whileItChanges("end", null);
+      seen.hidden = hidden.paints.length;
+      assert.equal(hidden.paints.length, 0, `hidden: ${JSON.stringify(hidden)}`);
+    } finally {
+      await app4.evaluate(() => (globalThis as unknown as Main).talpyDenTest.pages.show());
+    }
+    await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    // the screen locked: every paint, the window shown
+    uw!.lock(true);
+    try {
+      await new Promise((done) => setTimeout(done, 1000));
+      const locked = await whileItChanges("work", null);
+      seen.locked = locked.paints.length;
+      assert.deepEqual([locked.paints.length, locked.changes], [0, 0], `locked: ${JSON.stringify(locked)}`);
+    } finally {
+      uw!.lock(false);
+      t.diagnostic(`paints of a tile nobody sees while its chat changes: ${JSON.stringify(seen)}`);
+    }
+  });
+
+  test("a tile shown again draws what came meanwhile", { ...skip, timeout: 180000 }, async () => {
+    await ready([LONG, SHORT]);
+    uw!.work(LONG);
+    const state = () => frame(LONG).locator(".area-frame-state").innerText();
+    assert.ok(await until(async () => /^Working/.test(await state()), 40000), await state());
+    // the view "dashboard": the long chat's turn over meanwhile, the dashboard's row says so; its tile, unseen, as it was
+    await view("dashboard");
+    uw!.end(LONG);
+    const row = dash.locator("#root div.session", { has: dash.locator("button.session-name", { hasText: "Bench long chat" }) });
+    assert.ok(await until(async () => /^Idle/.test(await row.locator(".state-text").innerText()), 40000), "the dashboard has it");
+    await new Promise((done) => setTimeout(done, 500));
+    assert.match(await state(), /^Working/, "the tile nobody sees: as it was");
+    assert.equal(await tile(LONG).locator(".pane-working").count(), 1, "its view too");
+    // seen again: what came
+    await view("both");
+    assert.ok(await until(async () => /^Idle/.test(await state()), 5000), await state());
+    assert.ok(await until(async () => (await tile(LONG).locator(".pane-working").count()) === 0, 5000), "its view, its turn over");
+    uw!.work(LONG);
+    assert.ok(await until(async () => /^Working/.test(await state()), 40000), "seen: at once");
+  });
+
+  test("a card of a working chat draws once, then nothing", { ...skip, timeout: 180000 }, async (t) => {
+    await ready([LONG, SHORT]);
+    if ((await tile(LONG).locator(".chat-view.card").count()) === 0) await frame(LONG).getByRole("button", { name: "Show as a Card", exact: true }).click();
+    await tile(LONG).locator(".chat-view.card .card-row div.session").waitFor({ timeout: 10000 });
+    uw!.work(LONG);
+    assert.ok(await until(async () => /^Working/.test(await tile(LONG).locator(".card-row .state-text").innerText()), 40000));
+    await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    await dash.mouse.move(5, 5);
+    // drawn: then nothing over 2 s where it is, while it works
+    const r = (await tile(LONG).boundingBox())!;
+    await new Promise((done) => setTimeout(done, 500));
+    await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
+    await new Promise((done) => setTimeout(done, 2000));
+    const paints = (await app4.evaluate(() => (globalThis as unknown as Main).dirty.slice())).filter((d) => meets(d, r));
+    t.diagnostic(`a working chat's card, paints in 2 s: ${paints.length}`);
+    assert.equal(paints.length, 0, JSON.stringify(paints));
+    // its chat changes: drawn once more, then nothing
+    const changed = await whileItChanges("end", r);
+    assert.ok(changed.paints.length > 0, "its turn over: drawn");
+    await new Promise((done) => setTimeout(done, 300));
+    await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
+    await new Promise((done) => setTimeout(done, 2000));
+    assert.equal((await app4.evaluate(() => (globalThis as unknown as Main).dirty.slice())).filter((d) => meets(d, r)).length, 0, "then nothing");
+    await frame(LONG).getByRole("button", { name: "Show in Full", exact: true }).click();
+  });
 });
 
 // The frame and the card on a page of their own (vscode/dev/tileHarness.tsx: the real chat area, its tiles, frames,
@@ -1355,7 +1597,7 @@ describe("the frame and the card, on a page of their own", () => {
     fs.writeFileSync(path.join(hroot, "main.js"), [
       'const { app, BrowserWindow } = require("electron");',
       "app.whenReady().then(() => {",
-      '  const w = new BrowserWindow({ show: false, width: 1000, height: 600, webPreferences: { sandbox: true } });',
+      '  const w = new BrowserWindow({ show: false, width: 1000, height: 600, webPreferences: { sandbox: true, offscreen: true } });',
       '  w.loadFile(process.env.HARNESS);',
       "});",
     ].join("\n"));
@@ -1607,6 +1849,170 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok((await posts()).some((m) => m.type === "tileClose"), "its surface closed");
     await gone.getByRole("button", { name: "Close", exact: true }).click();
     assert.ok(await until(async () => (await hp.locator("#area .area-tile").count()) === 0, 5000), "the tile closed");
+  });
+
+  // Task 22 (the 19c and 20 reviews): a layout that changes draws only the tiles whose place or size changed, never a
+  // tile's view (its Talpy Chat: the same element while it is), and a drag draws only what moves with it each frame:
+  // the sash's split (the tiles beside it), or for a tile dragged by its frame, the drop overlay and the label alone
+  test("a sash moved between two tiles draws neither the third tile nor any view; a tile dragged draws no tile", hskip, async () => {
+    await fresh(1200, 600);
+    const keys = await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      const chats = [t.HOST_CHAT, ...t.LOCAL_CHATS.slice(0, 2)];
+      t.start({ tiles: chats.map((chat: unknown) => ({ chat, card: false })) });
+      for (const chat of chats) t.open(chat);
+      return chats.map((c: { host?: string; chatId: string; sessionId: string }) => `${c.host ?? ""}|${c.chatId || c.sessionId}`);
+    });
+    assert.ok(await until(async () => (await hp.locator("#area .chat-view .pane-list").count()) === 3, 10000));
+    const renders = () => hp.evaluate(() => (window as unknown as Win).tiles.renders() as Record<string, number>);
+    const drawn = (all: Record<string, number>, name: string) => all[name] ?? 0;
+    // the sash between the second and the third, 100 px left in 20 moves
+    const sash = hp.locator("#area .area-tile-sash").nth(1);
+    const s = (await sash.boundingBox())!;
+    const [x, y] = [Math.round(s.x + s.width / 2), Math.round(s.y + s.height / 2)];
+    await hp.evaluate(() => (window as unknown as Win).tiles.reset());
+    await hp.mouse.move(x, y);
+    await hp.mouse.down();
+    for (let i = 1; i <= 20; i++) {
+      await hp.mouse.move(x - 5 * i, y);
+      await hp.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    }
+    await hp.mouse.up();
+    const sashed = await renders();
+    assert.equal(drawn(sashed, `Tile ${keys[0]}`), 0, `the first tile, not beside it: ${JSON.stringify(sashed)}`);
+    assert.equal(drawn(sashed, `Frame ${keys[0]}`), 0);
+    assert.ok(drawn(sashed, `Tile ${keys[1]}`) > 0 && drawn(sashed, `Tile ${keys[2]}`) > 0, "the two beside it, as they're resized");
+    assert.equal(drawn(sashed, "ChatView"), 0, "no tile's view");
+    // a tile dragged by its frame over the others, then let go where it was (Escape): each frame of the drag draws only
+    // the overlay and the label (its press took the keyboard into it first, drawing it once, as any press there)
+    const name = (await hp.locator(`#area .area-tile[data-tile="${keys[0]}"] .area-frame-name`).boundingBox())!;
+    const over = (await hp.locator(`#area .area-tile[data-tile="${keys[2]}"] .area-tile-body`).boundingBox())!;
+    const from = { x: Math.round(name.x + 10), y: Math.round(name.y + name.height / 2) };
+    await hp.mouse.move(from.x, from.y);
+    await hp.mouse.down();
+    await hp.mouse.move(from.x + 10, from.y + 10, { steps: 2 });
+    await hp.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(await hp.locator(".area-drag-label").count(), 1, "dragged");
+    await hp.evaluate(() => (window as unknown as Win).tiles.reset());
+    await hp.mouse.move(Math.round(over.x + over.width / 2), Math.round(over.y + 20), { steps: 20 });
+    await hp.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(await hp.locator("#area .area-drop").count(), 1, "the overlay shows where it'd go");
+    await hp.keyboard.press("Escape");
+    await hp.mouse.up();
+    const dragged = await renders();
+    for (const part of ["ChatArea", "Tile", "Frame", "ChatView"]) assert.equal(drawn(dragged, part), 0, `${part}: ${JSON.stringify(dragged)}`);
+    assert.ok(drawn(dragged, "DropOverlay") > 0);
+  });
+
+  // A tile nobody sees (another maximized; its window hidden or locked: its pane says it isn't visible) asks for no
+  // frame: its tool call's blinking dot holds still, as its working Talpy does (19c's review: BlinkDot by "shown")
+  test("a tile nobody sees asks for no frame: its blinking dot holds still", hskip, async () => {
+    await fresh(1000, 600);
+    const [a, b] = await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      const [one, two] = t.LOCAL_CHATS.slice(0, 2);
+      t.start({ tiles: [{ chat: one, card: false }, { chat: two, card: false }] });
+      t.open(one, { state: "working", stateText: "Working · 1m", busy: true, atWork: true }, {}, {}, true);
+      t.open(two);
+      return [one, two];
+    });
+    // (its tool calls on its Steps tab)
+    await hp.locator("#area .area-tile").first().getByRole("tab", { name: "Steps" }).click();
+    const dot = hp.locator("#area .area-tile").first().locator(".pane-tool .pane-dot");
+    await dot.waitFor({ timeout: 10000 });
+    await hp.mouse.move(5, 300); // (the pointer off its buttons)
+    const opacities = async (ms: number) => {
+      const seen = new Set<string>();
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        seen.add(await dot.evaluate((d) => (d as HTMLElement).style.opacity));
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      return seen.size;
+    };
+    assert.ok(await opacities(800) > 2, "seen: it blinks");
+    const still = async (why: string) => {
+      await hp.evaluate(() => new Promise<void>((done) => setTimeout(done, 300)));
+      await hp.evaluate(() => (window as unknown as Win).tiles.reset());
+      const before = await opacities(1000);
+      const frames = await hp.evaluate(() => (window as unknown as Win).tiles.frames() as number);
+      assert.deepEqual([frames, before], [0, 1], `${why}: no frame asked for, the dot still`);
+    };
+    // the other maximized
+    await hp.evaluate((two) => (window as unknown as Win).tiles.maximize(two), b);
+    await still("under another maximized");
+    await hp.evaluate(() => (window as unknown as Win).tiles.maximize(null));
+    assert.ok(await opacities(800) > 2, "seen again: it blinks again");
+    // its pane says it isn't visible (its window hidden, the screen locked): its focused box read-only too, no caret
+    // (FieldHold), the keyboard left where it is
+    const box = hp.locator("#area .area-tile").first().locator("textarea.pane-reply");
+    await box.focus();
+    await hp.evaluate((one) => (window as unknown as Win).tiles.visible(one, false), a);
+    await still("its window hidden or locked");
+    assert.deepEqual(await box.evaluate((b: HTMLTextAreaElement) => [document.activeElement === b, b.readOnly]), [true, true]);
+    await hp.evaluate((one) => (window as unknown as Win).tiles.visible(one, true), a);
+    assert.ok(await opacities(800) > 2);
+    assert.equal(await box.evaluate((b: HTMLTextAreaElement) => b.readOnly), false, "seen again: as it was");
+  });
+
+  // A tile nobody sees keeps what comes and draws none of it (its frame's chat, its card's row from the page's newest
+  // state: the 21 review's card rows), drawing it once it's seen again; a seen one draws it at once
+  test("a tile nobody sees draws none of what comes, its card's row neither; seen again, it shows it", hskip, async () => {
+    await fresh(1000, 600);
+    const [a, b] = await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      const [one, two] = t.LOCAL_CHATS.slice(0, 2);
+      t.start({ tiles: [{ chat: one, card: true }, { chat: two, card: false }] });
+      t.open(one, { state: "idle", stateText: "Idle · 2m" });
+      t.open(two);
+      return [one, two];
+    });
+    const card = hp.locator("#area .area-tile").first();
+    await card.locator(".card-row .session-name").waitFor({ timeout: 10000 });
+    const was = (await card.locator(".card-row .session-name").innerText()).trim();
+    const frameState = () => card.locator(".area-frame-state").innerText();
+    await hp.evaluate((two) => (window as unknown as Win).tiles.maximize(two), b);
+    await hp.evaluate(() => new Promise<void>((done) => setTimeout(done, 100)));
+    await hp.evaluate(() => (window as unknown as Win).tiles.reset());
+    // what comes while it's unseen: its chat renamed (the newest state), its pane's new state
+    await hp.evaluate((one) => {
+      const t = (window as unknown as Win).tiles;
+      t.rename(one, "Renamed while unseen");
+      t.chat(one, { state: "done", stateText: "Done · 1m" });
+    }, a);
+    await hp.evaluate(() => new Promise<void>((done) => setTimeout(done, 200)));
+    const meanwhile = await hp.evaluate(() => (window as unknown as Win).tiles.renders() as Record<string, number>);
+    const key = `${(a as { host?: string }).host ?? ""}|${(a as { chatId: string }).chatId || (a as { sessionId: string }).sessionId}`;
+    assert.deepEqual([meanwhile[`CardRow ${key}`] ?? 0, meanwhile[`Frame ${key}`] ?? 0, meanwhile[`Tile ${key}`] ?? 0], [0, 0, 0], JSON.stringify(meanwhile));
+    assert.equal((await card.locator(".card-row .session-name").innerText()).trim(), was, "its row as it was");
+    assert.match(await frameState(), /^Idle/, "its frame as it was");
+    // seen again: what came
+    await hp.evaluate(() => (window as unknown as Win).tiles.maximize(null));
+    assert.ok(await until(async () => (await card.locator(".card-row .session-name").innerText()).trim() === "Renamed while unseen", 5000));
+    assert.ok(await until(async () => /^Done · 1m/.test(await frameState()), 5000), await frameState());
+    // seen, it draws at once
+    await hp.evaluate((one) => (window as unknown as Win).tiles.rename(one, "Renamed in sight"), a);
+    assert.ok(await until(async () => (await card.locator(".card-row .session-name").innerText()).trim() === "Renamed in sight", 5000));
+  });
+
+  // (the 19c review) A tile asked for when the core went (openPane on its way, its tileOpen never coming): once the
+  // session's lost, the page drops what it asked for, and asks again at the next state, as a restore does
+  test("a tile asked for as the core went is asked for again once the session's back", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.LOCAL_CHATS[0], card: false }] });
+    });
+    const asks = () => hp.evaluate(() => (window as unknown as Win).tiles.posted.filter((p: { to: string; m: { type: string } }) => p.to === "core" && p.m.type === "openPane").length as number);
+    assert.ok(await until(async () => (await asks()) === 1, 5000), "asked for as the area's drawn");
+    await hp.evaluate(() => (window as unknown as Win).tiles.again());
+    assert.equal(await asks(), 1, "once, while it's on its way");
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.lost();
+      t.again();
+    });
+    assert.equal(await asks(), 2, "asked again once the session's back");
   });
 
   // Hide this chat (a finished one's) takes its row off its account's list; the backend lists it then as a recent line
