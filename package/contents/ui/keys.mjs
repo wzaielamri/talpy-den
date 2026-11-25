@@ -4,8 +4,9 @@
 // Claude's terminal has a key for the same thing, it's that one. plasma /
 // vscode / app: the key there ("": none; VS Code: the default of its
 // talpyDen.chat.* command, which anyone can change in Keyboard Shortcuts; on a
-// Mac, Cmd for Ctrl; the app: Plasma's, and two of its own, the command menu's
-// and the settings', on keys neither Plasma nor VS Code takes); commands:
+// Mac, Cmd for Ctrl; the app: Plasma's, and three of its own, the command
+// menu's, the settings' and the dashboard window's views', on keys neither
+// Plasma nor VS Code's table takes); commands:
 // [command, its default keybinding] (package.json has them, a test checks it;
 // the app's page takes these keys itself: bindingMatches). No translations:
 // Plasma reads the words through its own i18n, by id (KeysHelp.qml).
@@ -78,6 +79,9 @@ export const KEYS = [
     { id: "commands", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+Shift+P",
       what: "Talpy Den's and Talpy Chat's commands, by name" },
     { id: "settings", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+,", what: "Talpy Den's settings" },
+    // (the app's dashboard window: the dashboard, the dashboard beside the chat area, the chat area, in turn; VS
+    // Code's Toggle Primary Side Bar Visibility's key)
+    { id: "area", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+B", what: "Dashboard, both, chat area (the dashboard's window)" },
 
     { id: "help", group: "Help", plasma: "?", vscode: "?", app: "?", what: "These keys (in an empty box)" },
     { id: "escape", group: "Help", plasma: "Esc", vscode: "Esc", app: "Esc",

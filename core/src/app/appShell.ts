@@ -11,7 +11,8 @@
 // when the window with the focus has no page (one still loading, or none of the app's own): a toast then goes to the
 // dashboard's page, not brought up, and a dialog to the dashboard brought up. onDidOpenPage fires as a page's document
 // begins (a window made, a page loaded again), with its target: what's posted to it waits till its script is ready,
-// and goes first (the settings page's rows follow every page, AppHost).
+// and goes first (the settings page's rows follow every page, AppHost). onDidOpenDashboard fires after it for the
+// dashboard's page alone (its chat area goes to it: AppHost).
 //
 // The app's session tells VS Code's windows it's there (notify.ts, app-notify.json), and they leave the notifications to
 // it while it is. Connected to the core, that note carries the core's pid and the core's Notifier keeps it fresh, only
@@ -30,6 +31,7 @@ export interface AppTarget extends DialogTarget { post(m: AppHostMessage): void 
 export interface AppShell {
   readonly focused: boolean; // one of the app's windows has the focus
   readonly onDidOpenPage: Event<AppTarget>; // a page began loading (the dashboard's, a Talpy Chat window's)
+  readonly onDidOpenDashboard: Event<AppTarget>; // the dashboard's page began loading (after onDidOpenPage)
   readonly onDidChangeFocus: Event<void>; // (each change of which of its windows has it, or none)
   focusedTarget(): DialogTarget | undefined; // the page of the window with the focus
   dashboardTarget(bringUp: boolean): Promise<AppTarget>; // the dashboard's page (made if need be), its window shown and focused first when bringUp

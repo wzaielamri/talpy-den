@@ -66,6 +66,7 @@ test("every command VS Code's palette shows is in the app, with its title and ca
   // the app's own, after VS Code's: each "talpyDen.app.<name>", doing its AppAction
   const own = APP_COMMANDS.filter((c) => c.id.startsWith("talpyDen.app."));
   assert.deepEqual(own.map((c) => [c.id, c.category, c.title, c.run]), [
+    ["talpyDen.app.switchView", "Talpy Den", "Switch Dashboard and Chat Area", { app: "switchView" }],
     ["talpyDen.app.setUpAgain", "Talpy Den", "Set Up Talpy Den Again…", { app: "setUpAgain" }],
     ["talpyDen.app.showDashboard", "Talpy Den", "Show Talpy Den", { app: "showDashboard" }],
     ["talpyDen.app.quit", "Talpy Den", "Quit Talpy Den", { app: "quit" }],
@@ -122,7 +123,9 @@ test("every APP_COMMANDS when parses with when()'s subset", () => {
     const menuWhen = entry?.when?.replace(/^view == talpyDen\.view( && )?/, "") || undefined;
     assert.equal(c.menuWhen, menuWhen, c.id);
     const group = entry?.group;
-    if (group?.startsWith("navigation@")) assert.deepEqual([c.toolbar, c.menu], [Number(group.slice("navigation@".length)), undefined], c.id);
+    // (the app's own: in no view/title; Switch Dashboard and Chat Area is its toolbar's first button, 3b's layout control)
+    if (c.id === "talpyDen.app.switchView") assert.deepEqual([entry, c.toolbar, c.menu, c.icon], [undefined, 0, undefined, "layout-sidebar-left"], c.id);
+    else if (group?.startsWith("navigation@")) assert.deepEqual([c.toolbar, c.menu], [Number(group.slice("navigation@".length)), undefined], c.id);
     else assert.deepEqual([c.toolbar, c.menu], [undefined, group], c.id);
   }
   for (const odd of ["(talpyDen.needsYou)", "talpyDen.needsYou ||", "a =~ /b/", "a in b", "a != 'b'", ""]) {
@@ -171,9 +174,12 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.playfulOn", "talpyDen.playfulOff"]) assert.ok(shown({}).includes(id), id);
 });
 
-test("the toolbar has VS Code's view title buttons in their order", () => {
+// Switch Dashboard and Chat Area first (VS Code's layout control for its side bar has VS Code's layout-sidebar-left: the
+// app's window has no VS Code title bar to hold it), then VS Code's view title buttons
+test("the toolbar has VS Code's view title buttons in their order, Switch Dashboard and Chat Area first", () => {
   const { toolbar } = viewTitle({}, none);
   assert.deepEqual(toolbar.map((c) => [c.id, c.title, c.icon]), [
+    ["talpyDen.app.switchView", "Switch Dashboard and Chat Area", "layout-sidebar-left"],
     ["talpyDen.findChat", "Find a Chat…", "search"],
     ["talpyDen.pickHosts", "Show Claude on SSH Hosts and Containers…", "server"],
     ["talpyDen.refresh", "Refresh", "refresh"],
@@ -194,13 +200,14 @@ test("a command runs its session call or its app action; the app's actions do wh
   const calls: SessionCall[] = [];
   const done: string[] = [];
   const actions = Object.fromEntries((["openSettings", "showLog", "setUpUsageBars", "removeUsageBars", "openUsagePage", "playfulOn", "playfulOff",
-    "setUpAgain", "showDashboard", "quit"] as AppAction[]).map((a) => [a, () => void done.push(a)])) as Record<AppAction, () => void>;
+    "setUpAgain", "showDashboard", "quit", "switchView"] as AppAction[]).map((a) => [a, () => void done.push(a)])) as Record<AppAction, () => void>;
   const run = async (c: SessionCall) => void calls.push(c);
   assert.equal(await runAppCommand("talpyDen.findChat", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.chat.find", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.app.quit", run, actions), true);
+  assert.equal(await runAppCommand("talpyDen.app.switchView", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.openInEditor", run, actions), false, "VS Code's only");
-  assert.deepEqual([calls, done], [[{ call: "findChat" }, { call: "chatKey", key: "find" }], ["quit"]]);
+  assert.deepEqual([calls, done], [[{ call: "findChat" }, { call: "chatKey", key: "find" }], ["quit", "switchView"]]);
   // a call or an action that fails: the command fails with it, for the one who ran it to say (VS Code's words)
   await assert.rejects(runAppCommand("talpyDen.refresh", async () => {
     throw new Error("the core went");
@@ -219,7 +226,7 @@ test("a command runs its session call or its app action; the app's actions do wh
   const asked: string[] = [];
   const unwritable = appActions({
     openSettings: () => undefined, showLog: () => undefined, openExternal: async () => true, setUpUsageBars: () => undefined,
-    setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined,
+    setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined, switchView: () => undefined,
     setSetting: () => Promise.reject(new Error("settings.json isn't JSON")),
   });
   await assert.rejects(Promise.resolve(unwritable.playfulOff()), /isn't JSON/, "Playful's setting not written: the action fails");
@@ -235,9 +242,10 @@ test("a command runs its session call or its app action; the app's actions do wh
     setUpAgain: () => void asked.push("again"),
     showDashboard: () => void asked.push("dashboard"),
     quit: () => void asked.push("quit"),
+    switchView: () => void asked.push("switch"),
   });
   for (const a of Object.keys(made) as AppAction[]) made[a]();
   assert.deepEqual(urls, ["https://claude.ai/settings/usage"]);
   assert.deepEqual(written, [["playfulTalpy", true], ["playfulTalpy", false]]);
-  assert.deepEqual(asked, ["settings", "log", "bars", "remove bars", "again", "dashboard", "quit"]);
+  assert.deepEqual(asked, ["settings", "log", "bars", "remove bars", "again", "dashboard", "quit", "switch"]);
 });

@@ -20,6 +20,7 @@ import { FocusView } from "./FocusView";
 import { ProjectsView } from "./ProjectsView";
 import type { HeroInput } from "../pets/api";
 import { chatRefOf, contextFullText, groupKeyOf } from "../util/chat";
+import { onPageScroll, pageScrollTop } from "../util/pageScroll";
 import { useStore } from "../util/store";
 import { petColorsVersion, viewState } from "../util/stores";
 import { TAB_ORDER, uiState } from "../util/ui";
@@ -37,14 +38,14 @@ import { WeekView } from "./WeekView";
 
 const appClass = "app" + (editorTab ? " tab" : "");
 
-// A shadow under the sticky top once the list scrolls under it
+// A shadow under the sticky top once the list scrolls under it (the page's scroll: the document's, or beside the chat
+// area its body's, util/pageScroll.ts)
 function useScrolled(): boolean {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 0);
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const onScroll = () => setScrolled(pageScrollTop() > 0);
     onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
+    return onPageScroll(onScroll);
   }, []);
   return scrolled;
 }

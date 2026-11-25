@@ -84,10 +84,12 @@ export class FakeShell implements AppShell {
   private readonly logged = new Emitter<string>();
   private readonly viewChanged = new Emitter<void>();
   private readonly pageOpened = new Emitter<AppTarget>();
+  private readonly dashboardOpened = new Emitter<AppTarget>();
   private readonly dashboardChanged = new Emitter<void>();
   readonly onDidChangeDashboardShown = this.dashboardChanged.event;
   readonly onDidChangeFocus = this.focusChanged.event;
   readonly onDidOpenPage = this.pageOpened.event;
+  readonly onDidOpenDashboard = this.dashboardOpened.event;
   readonly onDidLog = this.logged.event;
   readonly onDidChangeView = this.viewChanged.event;
 
@@ -114,9 +116,10 @@ export class FakeShell implements AppShell {
     this.viewChanged.fire(undefined);
   }
 
-  // A page of the app's began loading (its window made, or loaded again)
+  // A page of the app's began loading (its window made, or loaded again): the dashboard's is told so too, after
   open(page: FakePage): void {
     this.pageOpened.fire(page);
+    if (page === this.dashboard) this.dashboardOpened.fire(page);
   }
 
   focusedTarget(): DialogTarget | undefined {

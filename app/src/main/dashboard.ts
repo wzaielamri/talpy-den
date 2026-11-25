@@ -15,6 +15,10 @@
 // - The page's state (VS Code's setState) is kept in the app's state file (ui.dashboard), written at most once a
 //   second; the window's bounds in ui.dashboardBounds (440×780 the first time; where it was when it's on a screen
 //   still).
+// - Its view (Task 19b: the dashboard, both, the chat area; the app's AreaKeeper says which, setView): each view at its
+//   own window size (Q13; core's viewSize), the window where it is. The "dashboard" view's size is ui.dashboardBounds'
+//   as before; "both"'s and "area"'s are ui.viewSizes', each written as that view's is changed (a second after the last
+//   move, and as the view changes or the window closes); ui.dashboardBounds keeps the window's place in every view.
 // - visible: shown and not minimized (show, hide, minimize, restore); focused: the window has the focus. Its page is
 //   told when it isn't visible (and, by the session's DashboardPages, while the screen is locked): its beat stops and
 //   what it's sent waits till it's seen (vscode/webview/util/heldView.ts), so it draws nothing. In the smoke tests
@@ -23,16 +27,18 @@
 // - Each page that loads is told (onDidLoadPage, with its target: the shell's onDidOpenPage, for the app's host).
 
 import type { BrowserWindow, WebContents } from "electron";
+import { DASHBOARD_SIZE, keptSize, VIEW_SIZES_KEY, type ViewSize, viewSize } from "../../../core/src/app/areaState";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import type { StateFile } from "../../../core/src/app/stateFile";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { ViewPage, ViewSurfaces } from "../../../core/src/ports";
 import type { AppPageMessage } from "../../../core/src/shared/app";
+import { type AreaView, EMPTY_AREA } from "../../../core/src/shared/area";
 import type { HostMessage } from "../../../core/src/shared/types";
 import { type AppPage, isReady, PageLoad, PageWindow } from "./pageWindow";
 import { keptBounds, onPage, type WindowBounds } from "./windows";
 
-export const DEFAULT_BOUNDS: WindowBounds = { width: 440, height: 780 };
+export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
 const STATE_KEY = "ui.dashboard";
 const BOUNDS_KEY = "ui.dashboardBounds";
 const WRITE_MS = 1000; // (the page's state: written at most this often; the bounds, this long after the last move)
@@ -105,6 +111,9 @@ export class AppPages implements ViewSurfaces, Disposable {
   private lastWrite = 0;
   private stateTimer: ReturnType<typeof setTimeout> | undefined;
   private boundsTimer: ReturnType<typeof setTimeout> | undefined;
+  private view: AreaView = "dashboard"; // (the area's view: setView)
+  private dashWidth = EMPTY_AREA.dashWidth; // (the dashboard's width beside the area: "both"'s first size)
+  private sizes: Partial<Record<AreaView, ViewSize>>; // (each view's size, as kept: the dashboard's from ui.dashboardBounds)
   private disposed = false;
   private readonly opened = new Emitter<ViewPage>();
   private readonly focusChanged = new Emitter<void>();
@@ -124,6 +133,13 @@ export class AppPages implements ViewSurfaces, Disposable {
   constructor(private readonly state: StateFile, private readonly route: (m: AppPageMessage, from: DialogTarget) => void,
               private readonly log: (m: string) => void = () => undefined) {
     this.saved = state.get<unknown>(STATE_KEY, undefined);
+    const bounds = keptBounds(state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, false);
+    this.sizes = { dashboard: { width: bounds.width, height: bounds.height } };
+    const kept = state.get<unknown>(VIEW_SIZES_KEY, undefined);
+    for (const view of ["both", "area"] as const) {
+      const size = keptSize(kept && typeof kept === "object" ? (kept as Record<string, unknown>)[view] : undefined);
+      if (size) this.sizes[view] = size;
+    }
   }
 
   get pages(): readonly ViewPage[] {
@@ -158,6 +174,20 @@ export class AppPages implements ViewSurfaces, Disposable {
 
   hide(): void {
     this.open?.hide();
+  }
+
+  // The window's view (the area's: the dashboard, both, the chat area), and the dashboard's width beside the area: the
+  // window takes the view's own size (the one it had in the view before is kept first), where it is; made later, it's
+  // made at that size
+  setView(view: AreaView, dashWidth = EMPTY_AREA.dashWidth): void {
+    this.dashWidth = dashWidth;
+    if (view === this.view || this.disposed) return;
+    const win = this.open?.win;
+    if (win && !win.isDestroyed()) this.writeBounds();
+    this.view = view;
+    if (!win || win.isDestroyed()) return;
+    const { width, height } = viewSize(view, this.sizes, dashWidth);
+    win.setSize(width, height);
   }
 
   // Its page once it's ready, the window made if need be (not shown)
@@ -207,8 +237,10 @@ export class AppPages implements ViewSurfaces, Disposable {
 
   private make(): PageWindow<DashboardPage> {
     if (this.open) return this.open;
+    // (where it was, at its view's size)
+    const bounds = { ...keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true), ...viewSize(this.view, this.sizes, this.dashWidth) };
     const open = new PageWindow<DashboardPage>({
-      page: "dashboard", title: "Talpy Den", bounds: keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true),
+      page: "dashboard", title: "Talpy Den", bounds,
       config: { editorTab: false, shell: "app" }, state: this.saved,
       load: (contents) => new DashboardPage(`app-${++this.made}`, contents, () => this.visible, this.holding),
       receive: (m, page, readied) => {
@@ -277,12 +309,20 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.boundsTimer = setTimeout(() => this.writeBounds(), WRITE_MS);
   }
 
+  // Where the window is (ui.dashboardBounds), and its size as its view's: the dashboard's there too, both's and the
+  // area's in ui.viewSizes (written when it changed)
   private writeBounds(): void {
     clearTimeout(this.boundsTimer);
     this.boundsTimer = undefined;
     const win = this.open?.win;
     if (!win || win.isDestroyed() || this.disposed) return;
     const { x, y, width, height } = win.getNormalBounds();
-    void this.state.update(BOUNDS_KEY, { x, y, width, height }).catch(() => undefined);
+    const before = this.sizes[this.view];
+    this.sizes[this.view] = { width, height };
+    const dashboard = this.sizes.dashboard ?? DEFAULT_BOUNDS;
+    void this.state.update(BOUNDS_KEY, { x, y, width: dashboard.width, height: dashboard.height }).catch(() => undefined);
+    if (this.view === "dashboard" || (before?.width === width && before.height === height)) return;
+    const { both, area } = this.sizes;
+    void this.state.update(VIEW_SIZES_KEY, { ...(both ? { both } : {}), ...(area ? { area } : {}) }).catch(() => undefined);
   }
 }

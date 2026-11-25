@@ -3,6 +3,7 @@
 // command menu, its log). Never the session's: the shell routes these to AppHost, and VS Code's pages never get one.
 
 import type { SettingSpec } from "../app/schema";
+import type { AreaState } from "./area";
 import { type DialogHostMessage, type DialogPageMessage, isDialogPageMessage } from "./dialogs";
 
 export type AppShown = "settings" | "commands" | "log";
@@ -19,7 +20,10 @@ export type AppHostMessage = DialogHostMessage
   | { type: "appCommands"; palette: AppCommandItem[]; inChat: AppCommandItem[]; recent: string[]; toolbar: AppCommandItem[]; menu: AppCommandItem[][] }
   | { type: "appShow"; what: AppShown; key?: string }
   // the app's log, every line it keeps; more: lines that came after those (each new one, once Show Log was asked)
-  | { type: "appLog"; lines: string[]; more?: boolean };
+  | { type: "appLog"; lines: string[]; more?: boolean }
+  // the chat area as the app keeps it (core/src/app/areaState.ts): to the dashboard's page as it opens, and after the
+  // toolbar's Switch Dashboard and Chat Area (Task 19b); a chat window's page never gets it
+  | { type: "appArea"; area: AreaState };
 
 // A command as a page shows it: VS Code's id, title and category, and the codicon of its toolbar button
 export interface AppCommandItem { id: string; title: string; category: string; icon?: string }
@@ -30,7 +34,8 @@ export type AppPageMessage = DialogPageMessage
   | { type: "appCommand"; id: string; palette?: boolean } // palette: run from the command menu, which remembers it
   | { type: "appForget"; id: string } // the command menu's Remove from Recently Used
   | { type: "appShow"; what: AppShown } // the page asks for it (its gear, Ctrl+Shift+P)
-  | { type: "appHide"; what: AppShown }; // the page put it away (its log panel's Back: the log stops following)
+  | { type: "appHide"; what: AppShown } // the page put it away (its log panel's Back: the log stops following)
+  | { type: "appArea"; area: AreaState }; // the dashboard's page changed its chat area (the view, Ctrl+B; the sash): the app keeps it
 
 const SHOWN: ReadonlySet<string> = new Set<AppShown>(["settings", "commands", "log"]);
 
@@ -49,6 +54,8 @@ export function isAppPageMessage(m: unknown): m is AppPageMessage {
     case "appShow":
     case "appHide":
       return typeof f.what === "string" && SHOWN.has(f.what);
+    case "appArea": // (whether it's a whole layout is the app's to say: AreaKeeper refuses one that isn't, and logs it)
+      return !!(m as { area?: unknown }).area && typeof (m as { area?: unknown }).area === "object";
     default:
       return false;
   }

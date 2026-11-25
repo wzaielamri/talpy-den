@@ -8,11 +8,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { AppHost } from "../src/app/appHost";
+import { AreaKeeper } from "../src/app/areaState";
+import { appActions, runAppCommand } from "../src/app/commands";
 import { SETTINGS } from "../src/app/schema";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { Notifier } from "../src/notify";
 import { type AppPageMessage, isAppPageMessage } from "../src/shared/app";
+import { type AreaState, type AreaView, EMPTY_AREA } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
 import type { DialogPageMessage } from "../src/shared/dialogs";
 import type { PaneMessage } from "../src/shared/pane";
@@ -34,13 +37,15 @@ function setup() {
   const settings = new SettingsFile(settingsFile, "app", (m) => void logs.push(m));
   const state = new StateFile(path.join(root, "app-state.json"), (m) => void logs.push(m));
   const variables = { ...process.env };
-  const host = new AppHost(shell, { settings, state, notifications: notices, lock, variables });
+  const area = new AreaKeeper(state, (m) => void logs.push(m));
+  const host = new AppHost(shell, { settings, state, notifications: notices, lock, variables, area });
   shell.route = (m, from) => host.receive(m, from);
   const dispose = () => {
     host.dispose();
+    area.dispose();
     settings.dispose();
   };
-  return { shell, notices, lock, host, settings, settingsFile, variables, dispose };
+  return { shell, notices, lock, host, settings, settingsFile, variables, area, logs, dispose };
 }
 
 const action = (title: string) => ({ title });
@@ -504,8 +509,8 @@ test("the pages are told the commands as the window's context and the settings s
     shell.open(shell.dashboard);
     const first = shell.dashboard.posts.find((m) => m.type === "appCommands");
     assert.ok(first && first.type === "appCommands");
-    assert.deepEqual(ids(first.toolbar), ["talpyDen.findChat", "talpyDen.pickHosts", "talpyDen.refresh", "talpyDen.openSettings"]);
-    assert.deepEqual(first.toolbar.map((i) => i.icon), ["search", "server", "refresh", "gear"]);
+    assert.deepEqual(ids(first.toolbar), ["talpyDen.app.switchView", "talpyDen.findChat", "talpyDen.pickHosts", "talpyDen.refresh", "talpyDen.openSettings"]);
+    assert.deepEqual(first.toolbar.map((i) => i.icon), ["layout-sidebar-left", "search", "server", "refresh", "gear"]);
     assert.ok(!ids(first.palette).includes("talpyDen.chat.find") && ids(first.inChat).includes("talpyDen.chat.find"));
     assert.ok(!ids(first.palette).includes("talpyDen.showRemoved"), "nothing hidden");
     assert.ok(!first.menu.flat().some((i) => i.id === "talpyDen.nextChat"), "nothing needs you");
@@ -745,6 +750,7 @@ test("a dialog answer from a page never reaches the session", () => {
     { type: "appShow", what: "settings" },
     { type: "appShow", what: "commands" },
     { type: "appShow", what: "log" },
+    { type: "appArea", area: EMPTY_AREA },
   ];
   for (const m of [...Object.values(dialogKinds), ...appKinds]) assert.equal(isAppPageMessage(m), true, JSON.stringify(m));
   const webview: Record<Exclude<WebviewMessage["type"], DialogPageMessage["type"]>, true> = {
@@ -770,7 +776,7 @@ test("a dialog answer from a page never reaches the session", () => {
     for (const m of [{ type }, { type, id: 1, key: "recentChats", what: "log", value: 1 }]) assert.equal(isAppPageMessage(m), false, JSON.stringify(m));
   }
   for (const odd of [null, undefined, "appShow", { type: "appShow", what: "everything" }, { type: "appCommand" }, { type: "appCommand", id: "a", palette: 1 },
-    { type: "appForget" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }])
+    { type: "appForget" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }, { type: "appArea" }, { type: "appArea", area: "both" }])
     assert.equal(isAppPageMessage(odd), false, JSON.stringify(odd));
 });
 
@@ -786,9 +792,72 @@ test("environment says the app, with no folders and no remote", () => {
     assert.deepEqual([env.remoteName, env.remoteAuthority], [undefined, undefined]);
     assert.deepEqual(host.workspaceFolders(), []);
     assert.equal(host.settings, settings);
-    const other = new AppHost(new FakeShell(), { settings, state: host.state as StateFile, notifications: new FakeNotices(), lock: new FakeLock(), variables });
+    const other = new AppHost(new FakeShell(), { settings, state: host.state as StateFile, notifications: new FakeNotices(), lock: new FakeLock(), variables,
+      area: new AreaKeeper(host.state as StateFile, () => undefined) });
     assert.notEqual(other.environment.sessionId, env.sessionId, "each app session its own");
     other.dispose();
+  } finally {
+    dispose();
+  }
+});
+
+// The chat area's layout and view (Task 19b): kept by the app (AreaKeeper, in its state file) as the dashboard's page
+// says it; the dashboard's page told it as it opens (before the session's first state), a chat window's never
+test("appArea from the page is kept; the dashboard's page gets it as it opens", async () => {
+  const { shell, area, logs, dispose } = setup();
+  try {
+    const told = (page: FakePage) => page.posts.flatMap((m) => (m.type === "appArea" ? [m.area] : []));
+    shell.open(shell.dashboard);
+    assert.deepEqual(told(shell.dashboard), [EMPTY_AREA]);
+    const kinds = shell.dashboard.posts.map((m) => m.type);
+    assert.ok(kinds.indexOf("appArea") > kinds.indexOf("appCommands"), "after what every page is told");
+    shell.open(shell.chat);
+    assert.deepEqual(told(shell.chat), [], "a chat window's page: none");
+    const both: AreaState = { ...EMPTY_AREA, view: "both", dashWidth: 520 };
+    shell.dashboard.say({ type: "appArea", area: both });
+    assert.deepEqual(area.area, both);
+    // the page loaded again: told the area as it's kept
+    shell.dashboard.reload();
+    shell.open(shell.dashboard);
+    assert.deepEqual(told(shell.dashboard).at(-1), both);
+    // one that isn't an area: refused and said in the log, the area as it was
+    const before = logs.length;
+    shell.dashboard.say({ type: "appArea", area: { ...both, view: "sideways" } as never });
+    assert.deepEqual(area.area, both);
+    assert.equal(logs.length, before + 1);
+    assert.deepEqual(told(shell.dashboard).at(-1), both, "nothing told back");
+  } finally {
+    dispose();
+  }
+});
+
+// The toolbar's first button (and the command menu's command): the next view, kept, and the dashboard's page told it,
+// which shows it as Ctrl+B does; the window's size follows the view (main.ts: AreaKeeper.onDidChangeView)
+test("Switch Dashboard and Chat Area moves the view on and tells the page", async () => {
+  const { shell, host, area, dispose } = setup();
+  try {
+    const views: AreaView[] = [];
+    area.onDidChangeView((v) => void views.push(v));
+    const told = () => shell.dashboard.posts.flatMap((m) => (m.type === "appArea" ? [m.area.view] : []));
+    await host.switchView();
+    assert.equal(area.area.view, "both");
+    await host.switchView();
+    await host.switchView();
+    assert.deepEqual(views, ["both", "area", "dashboard"]);
+    assert.deepEqual(told(), ["both", "area", "dashboard"]);
+    assert.deepEqual(shell.recorded.dashboardTargets, [false, false, false], "the dashboard's page, not brought up");
+    // run as the toolbar's button runs it: its command, the app's action
+    const ports = { openSettings: () => undefined, showLog: () => undefined, openExternal: async () => true, setSetting: async () => undefined,
+      setUpUsageBars: () => undefined, setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined };
+    const actions = appActions({ ...ports, switchView: () => host.switchView() });
+    host.runCommand = (id) => runAppCommand(id, () => undefined, actions);
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.app.switchView" });
+    assert.ok(await until(() => area.area.view === "both", 5000));
+    assert.deepEqual(told().at(-1), "both");
+    // the rest of the area as it was: only the view moves on
+    shell.dashboard.say({ type: "appArea", area: { ...area.area, dashWidth: 600 } });
+    await host.switchView();
+    assert.deepEqual(area.area, { ...EMPTY_AREA, view: "area", dashWidth: 600 });
   } finally {
     dispose();
   }

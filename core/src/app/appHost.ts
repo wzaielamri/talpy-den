@@ -19,6 +19,10 @@
 // - The app's commands: what the pages are told of them, the command menu's history and a command run are
 //   appCommands.ts's (AppCommands); runCommand is the app's (commands.ts runAppCommand).
 // - Show Log shows the app's log in the dashboard (its log panel): appLog.ts (AppLogView).
+// - The chat area (Task 19b): kept by area (areaState.ts AreaKeeper) as the dashboard's page says it (appArea), and
+//   told to the dashboard's page as it opens; Switch Dashboard and Chat Area (switchView, the toolbar's first button)
+//   moves the view on and tells that page, which shows it as its Ctrl+B does. The window's size follows the view
+//   (main.ts: area.onDidChangeView).
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
 import { randomUUID } from "node:crypto";
@@ -29,10 +33,12 @@ import type {
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
 import type { AppHostMessage, AppPageMessage } from "../shared/app";
+import { nextView, withView } from "../shared/area";
 import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
 import { AppCommands } from "./appCommands";
 import { AppLogView } from "./appLog";
 import type { AppShell } from "./appShell";
+import type { AreaKeeper } from "./areaState";
 import type { SessionCall } from "../session";
 import type { Running } from "./commands";
 import { Dialogs, type DialogTarget } from "./dialogs";
@@ -47,6 +53,7 @@ export interface AppHostOptions {
   notifications: Notices;
   lock: LockState;
   variables: NodeJS.ProcessEnv;
+  area: AreaKeeper; // the chat area, as the app keeps it
   runCommand?: (id: string) => Running;
 }
 
@@ -120,12 +127,14 @@ export class AppHost implements HostServices, Disposable {
   private settingsTold: { timer: NodeJS.Immediate; problems: Record<string, string> } | undefined; // (a post of appSettings to come)
   private readonly commands: AppCommands;
   private readonly logView: AppLogView;
+  private readonly area: AreaKeeper;
   private disposed = false;
 
   constructor(private readonly shell: AppShell, o: AppHostOptions) {
     this.settings = o.settings;
     this.state = o.state;
     this.notifications = o.notifications;
+    this.area = o.area;
     this.commands = new AppCommands({ shell, state: o.state, settings: o.settings, message: (level, text, options) => this.message(level, text, options) });
     this.commands.run = o.runCommand;
     this.logView = new AppLogView(shell, o.lock);
@@ -170,6 +179,8 @@ export class AppHost implements HostServices, Disposable {
         page.post(this.appSettings({}));
         this.commands.opened(page);
       }),
+      // (the chat area: to the dashboard's page as it opens, before the session's first state)
+      shell.onDidOpenDashboard((page) => page.post({ type: "appArea", area: this.area.area })),
       o.settings.onDidChange(() => this.tellSettings()),
       o.settings.onDidChangeFile(() => this.tellSettings()),
       this.commands,
@@ -228,7 +239,20 @@ export class AppHost implements HostServices, Disposable {
       case "appHide":
         if (m.what === "log") this.logView.hidden(from);
         break;
+      case "appArea":
+        this.area.update(m.area); // (one that isn't a whole layout: refused, and said in the log)
+        break;
     }
+  }
+
+  // Switch Dashboard and Chat Area: the next view (dashboard, both, the chat area, in turn), kept, and the dashboard's
+  // page told it (not brought up), which shows it as its Ctrl+B does
+  async switchView(): Promise<void> {
+    if (this.disposed) return;
+    const area = this.area.area;
+    this.area.update(withView(area, nextView(area.view)));
+    const page = await this.shell.dashboardTarget(false);
+    if (!this.disposed) page.post({ type: "appArea", area: this.area.area });
   }
 
   async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {

@@ -24,6 +24,7 @@ import {
   problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, TYPED_MS,
 } from "../util/settingsPage";
 import { createStore, useStore } from "../util/store";
+import { pageScrollBy, pageScrollTo } from "../util/pageScroll";
 
 export type ToldSettings = Extract<AppHostMessage, { type: "appSettings" }>;
 
@@ -82,7 +83,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
     setReveal(null);
     // (at the top, under the search box: as VS Code reveals a setting it was asked for)
     const under = document.querySelector(".settings-header")?.getBoundingClientRect().bottom ?? 0;
-    window.scrollBy(0, row.getBoundingClientRect().top - under);
+    pageScrollBy(row.getBoundingClientRect().top - under);
   }, [reveal, told]);
 
   const sections = useMemo(() => {
@@ -99,7 +100,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   // (what it finds, from the top: as VS Code's search shows its results)
   const searched = (text: string) => {
     setQuery(text);
-    window.scrollTo(0, 0);
+    pageScrollTo(0);
   };
   const set = (key: string, value: unknown) => {
     setDrafts((now) => ({ ...now, [key]: { value, at: performance.now() } }));

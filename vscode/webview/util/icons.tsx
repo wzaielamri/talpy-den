@@ -8,7 +8,7 @@ import type { JSX } from "preact";
 import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../vendor/icons.mjs";
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -73,6 +73,14 @@ const shapes: Record<IconName, JSX.Element> = {
   ),
   // VS Code's list-flat (its View as List, in the search and testing views): Show everything, out of Focus
   listFlat: <path d="M2.75 4h10.5M2.75 8h10.5M2.75 12h10.5" />,
+  // VS Code's layout-sidebar-left (U+EBF3 in its codicon.ttf, the icon its layout controls show for Toggle Primary Side
+  // Bar Visibility): a frame, its left part filled to 3/7 of it, as the glyph has it. Switch Dashboard and Chat Area
+  sidebarLeft: (
+    <>
+      <rect x="2.25" y="2.25" width="11.5" height="11.5" rx="1.75" />
+      <path d="M4 2.25H7v11.5H4A1.75 1.75 0 0 1 2.25 12V4A1.75 1.75 0 0 1 4 2.25z" fill="currentColor" />
+    </>
+  ),
   search: (
     <>
       <circle cx="7" cy="7" r="4.25" />

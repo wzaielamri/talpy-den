@@ -3,7 +3,10 @@
 // id, title and category, word for word (core/test/commands.test.ts reads them there), shown by VS Code's when clauses,
 // in VS Code's groups and order, each running what extension.ts runs for it: the session's call (SESSION_COMMANDS,
 // which extension.ts registers from), or what VS Code's extension does itself, done the app's way (appActions). Then
-// three of the app's own: Set Up Talpy Den Again…, Show Talpy Den and Quit Talpy Den. Four stay VS Code's (VSCODE_ONLY).
+// four of the app's own: Switch Dashboard and Chat Area (the dashboard's window's three views, Task 19b: the toolbar's
+// first button, VS Code's layout-sidebar-left, where VS Code has its side bar's toggle in its title bar's layout
+// controls; its key Ctrl+B, keys.mjs's "area", in the dashboard's window), Set Up Talpy Den Again…, Show Talpy Den
+// and Quit Talpy Den. Four stay VS Code's (VSCODE_ONLY).
 // - when: the palette's clause (package.json's commandPalette entry; none: always shown, as VS Code's palette shows a
 //   command with none). menuWhen: the view menu's (view/title's, without its view == talpyDen.view: the dashboard is
 //   the view). Talpy Chat's have neither: they show with a chat window in front (VS Code's activeWebviewPanelId ==
@@ -17,7 +20,7 @@ import { CHAT_KEYS } from "../shared/pane";
 
 // What the app does itself for a command (VS Code's extension does these through VS Code), and the app's own
 export type AppAction = "openSettings" | "showLog" | "setUpUsageBars" | "removeUsageBars" | "openUsagePage" | "playfulOn" | "playfulOff"
-  | "setUpAgain" | "showDashboard" | "quit";
+  | "setUpAgain" | "showDashboard" | "quit" | "switchView";
 
 export interface AppCommand {
   id: string; // VS Code's command id where VS Code has it; the app's own: "talpyDen.app.<name>"
@@ -149,6 +152,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.allowOldest", "Allow the Oldest Prompt"),
   session("talpyDen.denyOldest", "Deny the Oldest Prompt"),
   ...Object.entries(CHAT_TITLES).map(([id, title]): AppCommand => ({ id, title, category: "Talpy Chat", run: SESSION_COMMANDS[id] })),
+  app("talpyDen.app.switchView", "Switch Dashboard and Chat Area", "switchView", { icon: "layout-sidebar-left", toolbar: 0 }),
   app("talpyDen.app.setUpAgain", "Set Up Talpy Den Again…", "setUpAgain"),
   app("talpyDen.app.showDashboard", "Show Talpy Den", "showDashboard"),
   app("talpyDen.app.quit", "Quit Talpy Den", "quit"),
@@ -309,6 +313,7 @@ export interface ActionPorts {
   setUpAgain(): Running;
   showDashboard(): Running;
   quit(): Running;
+  switchView(): Running; // the host's (AppHost.switchView)
 }
 
 // Each action as VS Code's extension does it: Open Usage Page opens claude.ai's usage page in the browser; Playful
@@ -326,5 +331,6 @@ export function appActions(p: ActionPorts): Record<AppAction, () => Running> {
     setUpAgain: () => p.setUpAgain(),
     showDashboard: () => p.showDashboard(),
     quit: () => p.quit(),
+    switchView: () => p.switchView(),
   };
 }

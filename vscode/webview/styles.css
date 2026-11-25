@@ -2386,15 +2386,15 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 /* (a side bar's width: the hint in two lines, their room kept while you
-   point, so nothing under it moves) */
-@media (max-width: 640px) {
-  .week-section:not(.week-weeks) > .week-readout {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    min-height: 2.8em;
-    white-space: normal;
-  }
+   point, so nothing under it moves. The dashboard's own width, not the
+   window's: beside the app's chat area it's narrower than its window;
+   main.tsx sets the class, :where() adds no weight to the rule) */
+:where(html.dash-max-640) .week-section:not(.week-weeks) > .week-readout {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: 2.8em;
+  white-space: normal;
 }
 
 /* One grid for a list's rows: their bars start and end at the same place,
@@ -6085,19 +6085,18 @@ button.pane-side-from:hover {
 }
 
 /* (a side bar's width: narrower names, so the lanes keep room, and every
-   other hour named, so the hours don't run into each other) */
-@media (max-width: 480px) {
-  .week-lanes {
-    grid-template-columns: 8em minmax(0, 1fr) auto;
-  }
+   other hour named, so the hours don't run into each other. The dashboard's
+   own width, as above) */
+:where(html.dash-max-480) .week-lanes {
+  grid-template-columns: 8em minmax(0, 1fr) auto;
+}
 
-  .week-lanes + .week-readout {
-    padding-left: calc(8em + 6px);
-  }
+:where(html.dash-max-480) .week-lanes + .week-readout {
+  padding-left: calc(8em + 6px);
+}
 
-  .week-lanes-hours > span:nth-child(even) {
-    visibility: hidden;
-  }
+:where(html.dash-max-480) .week-lanes-hours > span:nth-child(even) {
+  visibility: hidden;
 }
 
 /* The Recap's card to share (WeekView.tsx ShareCard) */
@@ -7898,4 +7897,129 @@ body.vscode-light .log-error {
 
 body.vscode-light .log-debug {
   color: #0451a5;
+}
+
+/* ---------------------------------------------------------------------------
+   The app's dashboard window (Task 19b): the dashboard, the chat area beside
+   it, or the chat area alone, as <html>'s class says (main.tsx; VS Code's
+   page never has one, nor #area). Beside the area the dashboard is a column
+   --dash-w wide (its sash's: area/ChatArea.tsx) that scrolls on its own, its
+   scrollbar at its edge as VS Code's side bar has its own: the page's body
+   scrolls, not the window (util/pageScroll.ts). The area is fixed from there
+   to the window's right, an editor's ground as VS Code's editor area; alone,
+   the whole window, the dashboard and its panels hidden. */
+#area {
+  display: none;
+}
+
+html.area-both,
+html.area-area {
+  height: 100%;
+  overflow: hidden;
+}
+
+html.area-both body {
+  box-sizing: border-box;
+  width: var(--dash-w);
+  height: 100%;
+  overflow-y: auto;
+}
+
+html.area-area :is(#root, #settings, #log) {
+  display: none;
+}
+
+html.area-both #area,
+html.area-area #area {
+  display: block;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--dash-w);
+  /* (over the dashboard's edge, for its sash; under its menus and the dialogs) */
+  z-index: 35;
+  background: var(--vscode-editor-background, var(--td-bg));
+}
+
+html.area-area #area {
+  left: 0;
+}
+
+.area-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* An empty area's line, where VS Code's empty editor area has its
+   watermark (.editor-group-watermark: in the middle, at most 320 px wide) */
+.area-empty {
+  display: flex;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 24px;
+  align-items: center;
+  justify-content: center;
+}
+
+.area-empty-line {
+  max-width: 320px;
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
+}
+
+/* A sash: VS Code 1.147's .monaco-sash (workbench.desktop.main.css), its
+   size workbench.sash.size's default, 4 px, and its hover size the same (the
+   sash contribution clamps it to 1–8), as area/ChatArea.tsx's SASH_SIZE: over
+   everything near it (z-index 35), ew-resize, or e-resize and w-resize at its
+   minimum and maximum; hovered (after workbench.sash.hoverDelay, 300 ms) and
+   while it's dragged, sash.hoverBorder across it, faded in over 0.1 s as
+   VS Code's. Centred on the edge it moves, as VS Code places it (its left
+   less half its size) */
+.sash {
+  position: absolute;
+  z-index: 35;
+  touch-action: none;
+}
+
+.sash.vertical {
+  top: 0;
+  width: 4px;
+  height: 100%;
+  cursor: ew-resize;
+}
+
+.sash.vertical.minimum {
+  cursor: e-resize;
+}
+
+.sash.vertical.maximum {
+  cursor: w-resize;
+}
+
+.sash::before {
+  content: "";
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color 0.1s ease-out;
+}
+
+.sash.hover::before,
+.sash.active::before {
+  background: var(--vscode-sash-hoverBorder);
+}
+
+.sash.vertical::before {
+  width: 4px;
+  left: calc(50% - 2px);
+}
+
+/* (the dashboard's: across its right edge, the area's left) */
+.area-sash {
+  left: -2px;
 }

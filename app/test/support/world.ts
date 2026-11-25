@@ -237,7 +237,12 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     async dispose() {
       for (const child of started) await endByPid(child);
       for (const app of apps) {
-        const pid = app.process().pid;
+        let pid: number | undefined;
+        try {
+          pid = app.process().pid;
+        } catch {
+          continue; // (closed already: a test that started the app again closed it)
+        }
         const closed = app.close().catch(() => undefined); // (app.quit() in its main process)
         const done = await Promise.race([closed.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 15000))]);
         if (!done && pid) {

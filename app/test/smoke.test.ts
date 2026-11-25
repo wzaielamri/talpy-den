@@ -361,10 +361,10 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   await back().click();
 });
 
-// The app's toolbar, in the dashboard's header (AppToolbar.tsx): VS Code's view title buttons, its icons, its commands'
-// titles as tooltips (with the app's key for one, as VS Code's "Title (Key)"), in its order; then More Actions..., VS
-// Code's … menu of the view, its groups shown by their when; its keys VS Code's: ↑ ↓ round its items, Enter runs one,
-// the keyboard then back on the …
+// The app's toolbar, in the dashboard's header (AppToolbar.tsx): Switch Dashboard and Chat Area first (Task 19b), then
+// VS Code's view title buttons, its icons, its commands' titles as tooltips (with the app's key for one, as VS Code's
+// "Title (Key)"), in its order; then More Actions..., VS Code's … menu of the view, its groups shown by their when; its
+// keys VS Code's: ↑ ↓ round its items, Enter runs one, the keyboard then back on the …
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
 const moreButton = () => page.locator(".app-toolbar").getByRole("button", { name: "More Actions...", exact: true }); // (a row's ⋯ has its name too)
 const keyboardOn = () => page.evaluate(() => {
@@ -375,9 +375,9 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   const buttons = page.locator(".app-toolbar > button");
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
-    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+    ["Switch Dashboard and Chat Area (Ctrl+B)", "Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
-    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+    ["Switch Dashboard and Chat Area (Ctrl+B)", "Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();

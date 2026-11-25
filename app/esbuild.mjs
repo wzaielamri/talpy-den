@@ -21,9 +21,9 @@
 // (core/build/buildId.mjs), so the app and its core always match.
 //
 // --tests bundles test/*.test.ts into out/test for `node --test`, electron replaced by test/electron-stub.ts, except
-// smoke.test.ts and contextMenu.test.ts, which drive real Electron (electron and playwright-core stay external: require("electron") is then
-// the npm module that gives the binary's path); and, for session.test.ts, a core of another build
-// (out/test/other-core/talpy-den-core.js), which refuses the app.
+// the tests that drive real Electron, listed once in ELECTRON_TESTS (electron and playwright-core stay external:
+// require("electron") is then the npm module that gives the binary's path, and Playwright isn't bundled); and, for
+// session.test.ts, a core of another build (out/test/other-core/talpy-den-core.js), which refuses the app.
 import * as esbuild from "esbuild";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -34,8 +34,9 @@ import { buildId } from "../core/build/buildId.mjs";
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
-// (the tests that drive real Electron)
-const REAL = ["smoke.test.ts", "contextMenu.test.ts"];
+// The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; and
+// the context menu's page, Task 17a): every other test gets the Electron stub. budgets.test.ts comes with Task 22.
+const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts"];
 const tests = process.argv.includes("--tests");
 const production = process.argv.includes("--production");
 const define = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
@@ -125,8 +126,8 @@ if (tests) {
   const files = readdirSync("test").filter((f) => f.endsWith(".test.ts"));
   const entry = (f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") });
   await Promise.all([
-    esbuild.build({ ...node, entryPoints: files.filter((f) => !REAL.includes(f)).map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
-    esbuild.build({ ...node, entryPoints: files.filter((f) => REAL.includes(f)).map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
+    esbuild.build({ ...node, entryPoints: files.filter((f) => !ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
+    esbuild.build({ ...node, entryPoints: files.filter((f) => ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
     esbuild.build({ ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") }, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "out/test/other-core" }),
   ]);
 }

@@ -8,6 +8,7 @@
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { type LogLine, takeLog } from "../util/appLog";
+import { onPageScroll, pageScrollHeight, pageScrollTo, pageScrollTop, pageViewHeight } from "../util/pageScroll";
 import { createStore, useStore } from "../util/store";
 
 export const logTold = createStore<LogLine[]>([]);
@@ -42,14 +43,13 @@ export function LogPanel({ onBack }: { onBack: () => void }) {
   const atEnd = useRef(true);
   // (at the end before these lines came, or just shown: at the end again)
   useLayoutEffect(() => {
-    if (shown && atEnd.current) window.scrollTo(0, document.documentElement.scrollHeight);
+    if (shown && atEnd.current) pageScrollTo(pageScrollHeight());
   }, [lines, shown]);
   useLayoutEffect(() => {
-    const onScroll = () => {
-      atEnd.current = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // (the page's scroll: the document's, or beside the chat area its body's)
+    return onPageScroll(() => {
+      atEnd.current = pageScrollTop() + pageViewHeight() >= pageScrollHeight() - 4;
+    });
   }, []);
   return (
     <div class="log-panel">

@@ -251,6 +251,11 @@ export class BrowserWindow extends EventEmitter {
     this.emit("resize");
   }
 
+  // Its size set (its place as it is)
+  setSize(width: number, height: number): void {
+    this.setBounds({ width, height });
+  }
+
   loadURL(url: string): Promise<void> {
     this.webContents.url = url;
     return Promise.resolve();

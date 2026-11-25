@@ -33,6 +33,7 @@ import { askMove, MoveAsk } from "./MoveAsk";
 import { PlanLine } from "./PlanLine";
 import { Reading } from "./Reading";
 import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
+import { pageScrollBy } from "../util/pageScroll";
 import { dotClass } from "./SessionRow";
 
 export function ProjectsView() {
@@ -57,7 +58,7 @@ export function ProjectsView() {
     const edge = 40;
     const over = (e: DragEvent) => {
       const step = e.clientY < edge ? -12 : e.clientY > window.innerHeight - edge ? 12 : 0;
-      if (step) (document.scrollingElement ?? document.documentElement).scrollBy(0, step);
+      if (step) pageScrollBy(step); // (the page's scroll: the document's, or beside the chat area its body's)
     };
     document.addEventListener("dragover", over);
     return () => document.removeEventListener("dragover", over);

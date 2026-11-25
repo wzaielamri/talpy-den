@@ -12,7 +12,8 @@
 //   "other commands"), then by label; the similar ones by score.
 // The keys: a command's default key as VS Code's keybinding label shows it (Ctrl, Shift, Alt, then the key), where the
 // app has that key (keys.mjs's app column): Talpy Chat's in a chat window, whose page takes them; Open Settings' Ctrl+,
-// in every window of the app. VS Code's global keys (Go to the Chat That Needs You…) are Plasma's in the app, 3b's.
+// in every window of the app; Switch Dashboard and Chat Area's Ctrl+B in the dashboard's. VS Code's global keys (Go to
+// the Chat That Needs You…) are Plasma's in the app, 3b's.
 
 import { bindingsOf, KEYS } from "../../vendor/keys.mjs";
 import type { Match } from "./dialogs";
@@ -234,9 +235,11 @@ export function keyParts(binding: string): string[] {
   return [...MODIFIERS.filter(([m]) => parts.includes(m)).map(([, shown]) => shown), KEY_NAMES[key] ?? key.toUpperCase()];
 }
 
-// The key the app has for a command, as a binding (none: null): Talpy Chat's in a chat window; Open Settings' in any
+// The key the app has for a command, as a binding (none: null): Talpy Chat's in a chat window; Open Settings' in any;
+// Switch Dashboard and Chat Area's in the dashboard's window, where it switches
 export function appKeyOf(id: string, inChat: boolean): string | null {
   if (id === "talpyDen.openSettings") return bindingsOf("settings", "app")[0] ?? null;
+  if (id === "talpyDen.app.switchView") return inChat ? null : bindingsOf("area", "app")[0] ?? null;
   if (!inChat) return null;
   const key = KEYS.find((k) => k.app && k.commands?.some(([command]) => command === id));
   return key?.commands?.find(([command]) => command === id)?.[1] ?? null;

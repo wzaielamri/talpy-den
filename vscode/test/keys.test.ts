@@ -24,9 +24,16 @@ test("every Plasma key has an app key, equal to it", () => {
   assert.equal(keyText("needsYou", "app"), "", "Plasma's: none (a global shortcut there: 3b)");
 });
 
+// (area: the dashboard's window's views in turn, as VS Code's Toggle Primary Side Bar Visibility's key, Ctrl+B: the
+// dashboard, both, the chat area; Task 19b)
 test("the app's own keys are free in Plasma's and VS Code's tables", () => {
   const own = KEYS.filter((k) => !k.plasma && k.app);
-  assert.deepEqual(own.map((k) => [k.id, k.app, k.plasma, k.vscode]), [["commands", "Ctrl+Shift+P", "", ""], ["settings", "Ctrl+,", "", ""]]);
+  assert.deepEqual(own.map((k) => [k.id, k.app, k.plasma, k.vscode]), [["commands", "Ctrl+Shift+P", "", ""], ["settings", "Ctrl+,", "", ""],
+    ["area", "Ctrl+B", "", ""]]);
+  assert.equal(KEYS.find((k) => k.id === "area")?.what, "Dashboard, both, chat area (the dashboard's window)");
+  assert.deepEqual(bindingsOf("area", "app"), ["ctrl+b"]);
+  const press = (key: string, shift = false) => ({ key, code: "KeyB", ctrlKey: true, shiftKey: shift, altKey: false, metaKey: false });
+  assert.deepEqual([bindingMatches("ctrl+b", press("b")), bindingMatches("ctrl+b", press("B", true))], [true, false], "not the bookmarks' Ctrl+Shift+B");
   const taken = new Set(KEYS.flatMap((k) => [...named(k.plasma), ...named(k.vscode)]));
   // (and none of VS Code's bindings in package.json: its commands' keys, as the page takes them in the app)
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));

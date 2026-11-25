@@ -135,6 +135,9 @@ html[data-theme="dark"] {
   --vscode-menu-selectionForeground: #ffffff; /* registry: list.activeSelectionForeground */
   --vscode-menu-border: #454545; /* dark_vs.json */
   --vscode-menu-separatorBackground: #454545; /* dark_vs.json */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #0078d4; /* registry: focusBorder */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
@@ -256,6 +259,9 @@ html[data-theme="light"] {
   --vscode-menu-selectionForeground: #ffffff;
   --vscode-menu-border: #cecece;
   --vscode-menu-separatorBackground: rgba(59, 59, 59, 0.2); /* registry: transparent(foreground, 0.2) */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #005fb8; /* registry: focusBorder */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */

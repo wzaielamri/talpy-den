@@ -195,6 +195,51 @@ test("the window's bounds: 440×780 the first time; those kept where they're on 
   assert.deepEqual(d.state.writes.map((w) => w.key), ["ui.dashboardBounds"]);
 });
 
+// The dashboard's window shows the dashboard, both or the chat area (Task 19b), each view at its own size (Q13): the
+// dashboard alone as before (ui.dashboardBounds), beside the chat area or the area alone each its own (ui.viewSizes;
+// the first time both is the dashboard's width and a chat window's, 860 high, and the area alone both's as it was);
+// the window stays where it is, its place in ui.dashboardBounds whatever the view
+test("setView: each view's own size, the window's place kept", async () => {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: 3_000_000 });
+  try {
+    const d = dashboard({ "ui.dashboardBounds": { x: 100, y: 50, width: 460, height: 800 } });
+    await d.pages.show();
+    const size = (win = d.win()) => {
+      const { x, y, width, height } = win.options;
+      return { x, y, width, height };
+    };
+    assert.deepEqual(size(), { x: 100, y: 50, width: 460, height: 800 });
+    d.pages.setView("dashboard", 440);
+    assert.deepEqual(size(), { x: 100, y: 50, width: 460, height: 800 }, "the view it has: nothing changes");
+    d.pages.setView("both", 440);
+    assert.deepEqual(size(), { x: 100, y: 50, width: 1200, height: 860 }, "both's first: the dashboard's 440 and a chat window's 760, 860 high");
+    // you make it larger and move it
+    d.win().setBounds({ x: 200, y: 60, width: 1400, height: 900 });
+    mock.timers.tick(1000);
+    d.pages.setView("area", 440);
+    assert.deepEqual(size(), { x: 200, y: 60, width: 1400, height: 900 }, "the chat area's first: both's as you left it");
+    d.win().setBounds({ width: 900, height: 700 });
+    d.pages.setView("dashboard", 440);
+    assert.deepEqual(size(), { x: 200, y: 60, width: 460, height: 800 }, "the dashboard's own, where the window is now");
+    d.pages.setView("both", 440);
+    assert.deepEqual(size(), { x: 200, y: 60, width: 1400, height: 900 });
+    d.pages.setView("area", 440);
+    assert.deepEqual(size(), { x: 200, y: 60, width: 900, height: 700 });
+    // kept: the place and the dashboard's own size in ui.dashboardBounds; both's and the area's in ui.viewSizes
+    const last = (key: string) => d.state.writes.filter((w) => w.key === key).at(-1)?.value;
+    d.win().close();
+    assert.deepEqual(last("ui.dashboardBounds"), { x: 200, y: 60, width: 460, height: 800 });
+    assert.deepEqual(last("ui.viewSizes"), { both: { width: 1400, height: 900 }, area: { width: 900, height: 700 } });
+    // made again in a view: its size there, at the place kept
+    const again = dashboard({ "ui.dashboardBounds": last("ui.dashboardBounds"), "ui.viewSizes": last("ui.viewSizes") });
+    again.pages.setView("both", 440);
+    await again.pages.show();
+    assert.deepEqual(size(again.win()), { x: 200, y: 60, width: 1400, height: 900 });
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("visible is shown and not minimized, focused follows the window, and each change is told", async () => {
   const d = dashboard();
   let focusChanges = 0;

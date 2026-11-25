@@ -92,6 +92,9 @@ test("the keys the app has for a command, as VS Code's keybinding label shows th
   assert.equal(appKeyOf("talpyDen.chat.sendNow", false), null);
   assert.equal(appKeyOf("talpyDen.openSettings", false), "ctrl+,");
   assert.equal(appKeyOf("talpyDen.openSettings", true), "ctrl+,");
+  // Switch Dashboard and Chat Area's Ctrl+B in the dashboard's window, where it switches (Task 19b)
+  assert.equal(appKeyOf("talpyDen.app.switchView", false), "ctrl+b");
+  assert.equal(appKeyOf("talpyDen.app.switchView", true), null);
   // VS Code's own keys the app hasn't (the global ones are Plasma's, 3b)
   for (const id of ["talpyDen.nextChat", "talpyDen.talpyChatNeedsYou", "talpyDen.allowOldest", "talpyDen.denyOldest"]) {
     assert.equal(appKeyOf(id, true), null, id);
@@ -110,5 +113,6 @@ test("Ctrl+Shift+P and Ctrl+, are the app's keys, as a keydown matches them", ()
 // it ("{0} ({1})", appendKeybinding)
 test("a toolbar button's title has the app's key for it, as VS Code's \"Title (Key)\"", () => {
   assert.equal(titleAndKey("Open Settings", appKeyOf("talpyDen.openSettings", false)), "Open Settings (Ctrl+,)");
+  assert.equal(titleAndKey("Switch Dashboard and Chat Area", appKeyOf("talpyDen.app.switchView", false)), "Switch Dashboard and Chat Area (Ctrl+B)");
   assert.equal(titleAndKey("Refresh", appKeyOf("talpyDen.refresh", false)), "Refresh");
 });

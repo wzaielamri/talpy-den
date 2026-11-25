@@ -302,8 +302,13 @@ test("the chat view's CSS goes by its own size: container units, the window's fo
     for (; i < css.length && depth; i++) depth += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0;
     media.push(css.slice(from, i));
   }
-  assert.ok(media.length >= 2, "(the scan finds them)");
+  assert.ok(media.length >= 1, "(the scan finds them: the dialogs' on a narrow page)");
   assert.deepEqual(media.flatMap((block) => [...block.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter(ofView)), []);
+  // (nor under the dashboard's narrow classes, which follow the dashboard's own width, Task 19b: html.dash-max-640 and
+  // html.dash-max-480, the Recap's two that were media rules)
+  const narrow = rules.filter((r) => /dash-max-/.test(r.sel));
+  assert.ok(narrow.length >= 4, "(the scan finds them)");
+  assert.deepEqual(narrow.filter((r) => ofView(r.sel.replace(/:where\(html\.dash-max-\d+\)\s*/g, ""))).map((r) => r.sel), []);
 });
 
 // A bookmarked message's ribbon is one rule for the view's list (util/ribbons.ts): the chat page's as it was, a tile's

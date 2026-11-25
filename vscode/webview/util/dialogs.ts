@@ -39,6 +39,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   "folder-opened": "folder",
   gear: "gear",
   info: "info",
+  "layout-sidebar-left": "sidebarLeft",
   note: "note",
   package: "box",
   "person-add": "user",

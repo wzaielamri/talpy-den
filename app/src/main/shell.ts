@@ -58,6 +58,9 @@ export class ElectronShell implements AppShell, Disposable {
     return { dispose: () => both.forEach((d) => d.dispose()) };
   };
 
+  // (the dashboard's page alone; its own emitter's listeners are told in order, so after onDidOpenPage's)
+  readonly onDidOpenDashboard: Event<AppTarget> = (listener) => this.pages.onDidLoadPage(listener);
+
   focusedTarget(): DialogTarget | undefined {
     if (this.pages.focused) return this.pages.target;
     return this.chats.focused ? this.chats.focusedTarget() : undefined;

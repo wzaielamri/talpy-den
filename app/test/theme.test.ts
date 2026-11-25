@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { colorVar } from "../../core/src/shared/model";
 import { CHAT_COLORS } from "../../core/src/shared/types";
-import { THEME_FILES, type ThemeKind, vscodeColor, vscodeMissing, vscodeVersion } from "./support/vscodeTheme";
+import { THEME_FILES, type ThemeKind, VSCODE_APP, vscodeColor, vscodeMissing, vscodeVersion } from "./support/vscodeTheme";
 
 const THEME_CSS = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 const missing = vscodeMissing();
@@ -71,4 +71,22 @@ test("theme.css has VS Code's eight terminal colours a chat can have, light and 
       assert.equal(shown.note, vscode.from, `${kind} ${variable}`);
     }
   }
+});
+
+// The sash between the dashboard and the chat area (Task 19b; Task 20's between tiles too) is painted as VS Code paints
+// its sashes, hovered and while dragged, in sash.hoverBorder: VS Code has no other sash colour (no sashActiveBorder),
+// and registers it as focusBorder, which neither Modern theme sets apart
+test("theme.css has VS Code's sash.hoverBorder, light and dark", { skip: missing ?? false }, () => {
+  for (const kind of ["dark", "light"] as const) {
+    const shown = palette(kind).find((c) => c.variable === "--vscode-sash-hoverBorder");
+    assert.ok(shown, `${kind}: no --vscode-sash-hoverBorder in theme.css`);
+    const vscode = vscodeColor(kind, "sash.hoverBorder")!;
+    assert.equal(shown.value, vscode.css, kind);
+    assert.equal(shown.note, vscode.from === THEME_FILES[kind] ? "" : vscode.from, kind);
+  }
+  const workbench = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.css"), "utf8");
+  assert.ok(workbench.includes(".monaco-sash.hover:before,.monaco-sash.active:before{background:var(--vscode-sash-hoverBorder)}"), "VS Code's own rule");
+  assert.doesNotMatch(workbench, /sashActive/);
+  const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
+  assert.match(styles, /\.sash\.hover::before,\s*\.sash\.active::before\s*\{\s*background(?:-color)?: var\(--vscode-sash-hoverBorder\);/, "the pages' sash, the same way");
 });

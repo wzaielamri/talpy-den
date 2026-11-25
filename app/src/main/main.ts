@@ -24,6 +24,8 @@
 // The pages' commands (their command menu, the dashboard's toolbar and … menu) run through the host's runCommand: each
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
+// The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
+// size (AppPages.setView), from the start and on each change.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, cancelled }.
 
@@ -33,6 +35,7 @@ import { format } from "node:util";
 import { app, Menu, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
+import { AreaKeeper } from "../../../core/src/app/areaState";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
@@ -111,6 +114,10 @@ if (!app.requestSingleInstanceLock()) {
     let route: AppHost | undefined; // (the host, once it's made: what the pages say that's the app's)
     const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"));
     pages = dashboard;
+    // (the chat area as kept: the dashboard's window made at its view's size, and resized as the view changes)
+    const area = new AreaKeeper(stateFile, say("warn"));
+    dashboard.setView(area.area.view, area.area.dashWidth);
+    const viewChanged = area.onDidChangeView((view) => dashboard.setView(view, area.area.dashWidth));
     const chats = new AppChats(stateFile, (m, from) => route?.receive(m, from), lock,
       { modal: (page) => route?.modalOpen(page) ?? false, log: say("warn") });
     // (the app quits: the first start ends where it is, before its windows close, the dashboard's, and a chat's with a
@@ -122,7 +129,7 @@ if (!app.requestSingleInstanceLock()) {
       chats.quitting();
     });
     const shellPort = new ElectronShell(dashboard, chats, log);
-    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env });
+    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env, area });
     route = host;
     const settings = settingsOf(host);
     const backend = new Backend(codeDir, () => settings.python(), env);
@@ -171,6 +178,7 @@ if (!app.requestSingleInstanceLock()) {
       setUpAgain: () => setUp(true),
       showDashboard: () => dashboard.show(),
       quit,
+      switchView: () => host.switchView(),
     });
     host.runCommand = (id) => runAppCommand(id, (call) => session?.run(call), actions);
     // (first start, once the dashboard has first shown: at once, or once you open it from the tray)
@@ -182,8 +190,8 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [firstShown, startAtLogin, session, tray, dashboard, chats, shellPort, host, terminals, notifications, lock, trayWatch,
-      settingsFile];
+    const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, dashboard, chats, shellPort, host, area, terminals, notifications, lock,
+      trayWatch, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {

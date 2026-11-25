@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppHost } from "../../core/src/app/appHost";
+import { AreaKeeper } from "../../core/src/app/areaState";
 import { Emitter } from "../../core/src/events";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppPages } from "../src/main/dashboard";
@@ -78,6 +79,7 @@ function appHost() {
     settings: settings as never, state: {} as never, variables: process.env,
     notifications: { show: async (n) => (unshown.push(n.body), "unshown"), dispose: () => undefined },
     lock: { locked: false, onDidChange: () => ({ dispose: () => undefined }) },
+    area: new AreaKeeper({ get: <T>(_key: string, fallback: T) => fallback, update: async () => undefined } as never, () => undefined),
   });
   return { ...d, chat: c, shell, host, unshown };
 }
@@ -150,12 +152,13 @@ test("the file dialog opens over the focused chat window, else over the dashboar
 
 // A page that opens, the dashboard's or a chat window's, is told the settings page's rows (AppHost, through the shell's
 // onDidOpenPage): what's posted to it waits till it's ready (pageWindow.ts)
+// (the dashboard's, then its chat area: Task 19b; a chat window's, none)
 test("each page that opens, the dashboard's or a chat window's, is told the app's settings", () => {
   const { host, page, posts, chat, loaded } = appHost();
   loaded.fire(page);
   chat.loaded.fire(chat.page);
-  assert.deepEqual([posts.map((m) => m.type), chat.posts.map((m) => m.type)], [["appSettings"], ["appSettings"]]);
+  assert.deepEqual([posts.map((m) => m.type), chat.posts.map((m) => m.type)], [["appSettings", "appArea"], ["appSettings"]]);
   host.dispose();
   loaded.fire(page);
-  assert.equal(posts.length, 1, "not once the host is gone");
+  assert.equal(posts.length, 2, "not once the host is gone");
 });
