@@ -2,6 +2,7 @@
 // additions), and the messages between the extension and its webview.
 
 import type { AgentId } from "../agents";
+import type { ChatAct } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 
 export type SessionState = "waiting" | "working" | "idle" | "done";
@@ -1270,6 +1271,7 @@ export type WebviewMessage =
   | { type: "remoteControl"; chat: ChatRef; on: boolean } // Remote Control on or off in a background chat
   | { type: "openRemoteControl"; chat: ChatRef } // its page on claude.ai/code
   | { type: "star"; chat?: ChatRef; groupId?: string; host?: string; plan?: string; on: boolean } // a chat or an account's plan: starred, or not any more
+  | { type: "chatAct"; chat: ChatRef; act: ChatAct } // an item of the chat's menu (its ⋯, a right-click on its row): shared/chatMenu.ts
   | { type: "loginHost"; host: string }
   | { type: "startContainer"; host: string }
   | { type: "disconnectHost"; host: string }

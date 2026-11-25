@@ -2,6 +2,7 @@
 // chat, its conversation, and its review when the page asks for it.
 
 import "../webview/chat";
+import type { ChatColor } from "../../core/src/shared/types";
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
 
 const params = new URLSearchParams(location.search);
@@ -91,6 +92,14 @@ const chat: PaneChat = {
       { subject: "Run the parser tests", status: "in_progress" },
       { subject: "Add a test for 2026-12-31", status: "pending" },
     ],
+  },
+  // its header's ⋯: the menu of a chat at work in tmux (?color=red: one it was given)
+  menu: {
+    ref: { key: "demo-chat", sessionId: "demo-chat", chatId: "demo-chat", profileDir: ".claude", name: "Fix the date parser", kind: "interactive", pid: 4242,
+           state: ask ? "waiting" : "working", tmux: true },
+    fresh: false, color: (params.get("color") as ChatColor | null) ?? null, notify: true, starred: false, keep: ask ? "none" : "off", goOnAt: null,
+    place: "Switch to the terminal running this chat", rename: true, share: false, moveAccount: false, moveToClaudeCode: false, remote: null,
+    remoteCan: !ask, stop: "Interrupt or stop this chat…", working: !ask, hide: false, remove: false,
   },
 };
 // ?agents=one: one subagent runs (with ?tasks=0 the strip's line says its task, then the call it's on)
@@ -270,7 +279,8 @@ if (fresh)
   Object.assign(chat, { chatId: "new-1", sessionId: "", name: "New chat in ~/repos/app", cwd: "/home/alice/repos/app", state: "done",
                         stateText: "new", route: "background", busy: false, atWork: false, permission: null, changes: 0, where: "new",
                         attached: null, mode: "", plan: null, agents: null, tasks: null, queued: null, canMove: false,
-                        fresh: { account: "work · Team", folder: "~/repos/app", plan: "", model: "opus", effort: "xhigh", mode: "default" } });
+                        fresh: { account: "work · Team", folder: "~/repos/app", plan: "", model: "opus", effort: "xhigh", mode: "default" },
+                        menu: { ...chat.menu, fresh: true } });
 
 // ?chips=yesno|options|either|limit: its turn over, with suggested replies (Claude's question's,
 // then your usual ones); ?chipmenu=1: a chip's right-click menu; with ?type=co: what you type

@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { colorVar } from "../../core/src/shared/model";
+import { CHAT_COLORS } from "../../core/src/shared/types";
 import { THEME_FILES, type ThemeKind, vscodeColor, vscodeMissing, vscodeVersion } from "./support/vscodeTheme";
 
 const THEME_CSS = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
@@ -51,3 +53,22 @@ for (const kind of ["dark", "light"] as const) {
     assert.deepEqual(wrong, [], `VS Code ${vscodeVersion()}`);
   });
 }
+
+// A chat's colours (core/src/shared/model.ts colorVar: VS Code's terminal colours, which its sessions' group colours
+// are) in both palettes, as VS Code registers them: a table of the terminal's ANSI colours, each registered with its
+// light and dark default in a loop (vs/workbench/contrib/terminal/common/terminalColorRegistry), which neither Modern
+// theme, nor what it includes, sets
+test("theme.css has VS Code's eight terminal colours a chat can have, light and dark, as VS Code registers them", { skip: missing ?? false }, () => {
+  for (const kind of ["dark", "light"] as const) {
+    const colours = new Map(palette(kind).map((c) => [c.variable, c]));
+    for (const color of CHAT_COLORS) {
+      const variable = /^var\((--vscode-[\w-]+)\)$/.exec(colorVar(color))![1];
+      const shown = colours.get(variable);
+      assert.ok(shown, `${kind}: no ${variable} in theme.css`);
+      const vscode = vscodeColor(kind, variable.slice("--vscode-".length).replace(/-/g, "."))!;
+      assert.equal(shown.value, vscode.css, `${kind} ${variable}`);
+      assert.match(vscode.from, /^registry: "#[0-9A-Fa-f]{6}"$/, `${kind} ${variable}: the registry's own default`);
+      assert.equal(shown.note, vscode.from, `${kind} ${variable}`);
+    }
+  }
+});

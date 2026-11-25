@@ -1,0 +1,202 @@
+// The chat menu (shared/chatMenu.ts): what a chat's ⋯ offers in each state, by its row's facts (chatMenuFacts), in
+// the order and with the words the menu draws (chatMenu), for the app and for VS Code; a chat is its id, never its name.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bareMenuFacts, chatMenu, chatMenuFacts, isChatAct, type ChatMenuItem, type ChatMenuView } from "../src/shared/chatMenu";
+import { chatRefOf, startText } from "../src/shared/model";
+import type { Group, RecentChat, Session, Status } from "../src/shared/types";
+
+const NOW = 1_800_000_000_000;
+
+const row = (p: Partial<Session> = {}): Session => ({
+  key: ".claude/c1/live", profileDir: ".claude", sessionId: "c1", chatId: "c1", pid: 100, name: "Fix the parser", cwd: "/w/app", cwdShort: "~/app",
+  profile: "personal", kind: "interactive", entrypoint: "cli", state: "idle", reason: "", waitingFor: "", detail: "", since: NOW - 60_000,
+  startedAt: NOW - 600_000, context: null, model: null, costUsd: null, agents: null, shared: null, jobId: null, jobSessionId: null, ...p,
+});
+const recent = (p: Partial<RecentChat> = {}): RecentChat => ({
+  key: ".claude/r1/recent", sessionId: "r1", name: "Old chat", cwd: "/w/app", cwdShort: "~/app", lastActive: NOW - 3_600_000, profile: "personal",
+  profileDir: ".claude", shared: false, openCommand: "cd /w/app; claude --resume r1", ...p,
+});
+const account = (id: string, profile: string, five: number | null, p: Partial<Group> = {}): Group => ({
+  id, name: id, plan: "Max", title: `${id} · Max`, profiles: [id], profileKeys: [profile], sessions: [], chatProfile: profile, shareProfile: id,
+  limits: five === null ? null : { updatedAt: NOW, windows: [{ key: "five_hour", label: "5-hour", pct: five, resetsAt: NOW + 3_600_000, reset: false }] },
+  tokens: null, projects: [], sharedHere: [], recent: [], ...p,
+}) as Group;
+const personal = account("personal", ".claude", 40);
+const work = account("work", ".claude-work", 10);
+
+// The view a menu is reckoned from: this computer's status (its accounts, whether they share, what's queued and kept,
+// the colours), no SSH host, chats reopening in a terminal
+const view = (status: Partial<Status> = {}): ChatMenuView => ({
+  status: { ok: true, generatedAt: NOW, overall: "idle", counts: { waiting: 0, working: 0, idle: 0, done: 0, limit: 0 }, groups: [personal],
+            dismissed: 0, canShare: false, errors: [], cli: { installed: true }, ...status } as Status,
+  hosts: [],
+  settings: { showPet: true, chatPets: 3, showTokens: true, recentChats: 5, reopenIn: "terminal", clickOpensPane: true },
+  claudeCode: { available: false, profileKey: null },
+  now: NOW,
+});
+
+const ids = (groups: ChatMenuItem[][]) => groups.map((g) => g.map((i) => i.id));
+const item = (groups: ChatMenuItem[][], id: ChatMenuItem["id"]) => groups.flat().find((i) => i.id === id);
+const labels = (groups: ChatMenuItem[][]) => groups.flat().filter((i) => i.id !== "color").map((i) => i.label);
+const limit = (resetsAt: number) => ({ kind: "limit" as const, window: "five_hour", text: "You've hit your session limit", at: NOW - 60_000, resetsAt });
+
+test("a working chat: Stop and Keep going after limits in the menu", () => {
+  const s = row({ state: "working" });
+  const menu = chatMenu(chatMenuFacts({ session: s }, personal, undefined, view()), "row", "app", NOW);
+  assert.deepEqual(item(menu, "stop")?.label, "Interrupt or stop this chat…");
+  assert.deepEqual(item(menu, "stop")?.act, { act: "stop" });
+  const keep = item(menu, "keepGoing");
+  assert.deepEqual([keep?.label, keep?.toggle, keep?.on, keep?.act], ["Keep going after limits", true, false, { act: "keepGoing", on: true }]);
+  // the palette first (VS Code's eight colours, then Reset to default), the switches, where it opens, the rest
+  assert.deepEqual(menu[0].map((i) => i.label), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Reset to default"]);
+  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["window", "place"], ["rename"], ["stop"]]);
+  assert.equal(item(menu, "place")?.label, "Switch to the terminal running this chat");
+  // one that keeps going: its switch is on, and a click switches it off
+  const kept = view({ keep: [{ chat: "c1", profile: ".claude", name: "Fix the parser", since: NOW, wentOnAt: null, tries: 0, note: "", error: "" }] });
+  const on = item(chatMenu(chatMenuFacts({ session: s }, personal, undefined, kept), "row", "app", NOW), "keepGoing");
+  assert.deepEqual([on?.on, on?.act], [true, { act: "keepGoing", on: false }]);
+  // an idle chat in a terminal can be stopped, from its menu only
+  const idle = chatMenuFacts({ session: row() }, personal, undefined, view());
+  assert.deepEqual([idle.stop, idle.working, idle.keep], ["Stop this chat…", false, "none"]);
+  // a background job with no chat of its own (its id is the job's) can't be renamed; one with its chat can
+  const job = (p: Partial<Session>) => chatMenuFacts({ session: row({ kind: "bg", pid: null, state: "done", jobId: "j1", ...p }) }, personal, undefined, view());
+  assert.deepEqual([job({ jobSessionId: null }).rename, job({ jobSessionId: "c1" }).rename], [false, true]);
+});
+
+test("at a limit with nothing queued: Go on at …, and Keep going after limits off", () => {
+  const resets = NOW + 3_600_000;
+  const s = row({ pid: null, kind: "chat", state: "done", stopped: limit(resets) });
+  const facts = chatMenuFacts({ session: s }, personal, undefined, view());
+  assert.deepEqual([facts.goOnAt, facts.keep], [resets + 60_000, "off"]);
+  const menu = chatMenu(facts, "row", "app", NOW);
+  assert.equal(item(menu, "goOn")?.label, `Go on at ${startText(resets + 60_000, NOW)}`);
+  assert.deepEqual(item(menu, "goOn")?.act, { act: "goOn" });
+  assert.match(item(menu, "goOn")!.title!, /^Go on once, when the limit resets\n/);
+  assert.deepEqual([item(menu, "keepGoing")?.on, item(menu, "keepGoing")?.act], [false, { act: "keepGoing", on: true }]);
+  // its go-on queued: no Go on at (the row says Goes on at …), and nothing to keep going from
+  const queued = view({ queue: [{ id: "q1", host: "", profile: ".claude", account: "personal", folder: "/w/app", folderShort: "~/app", prompt: "", plan: null,
+                                   planProfile: null, planTitle: "", startAt: resets + 60_000, createdAt: NOW, error: "", due: false, chat: "c1" }] });
+  const later = chatMenuFacts({ session: s }, personal, undefined, queued);
+  assert.deepEqual([later.goOnAt, later.keep], [null, "none"]);
+  // a recent chat at a limit: the same
+  const line = chatMenuFacts({ recent: recent({ stopped: limit(resets) }) }, personal, undefined, view());
+  assert.deepEqual([line.goOnAt, line.keep], [resets + 60_000, "off"]);
+});
+
+test("a finished chat with two accounts: Share… and Move to another account…", () => {
+  const shares = view({ groups: [personal, work], canShare: true });
+  const s = row({ pid: null, kind: "chat", state: "done" });
+  const facts = chatMenuFacts({ session: s }, personal, undefined, shares);
+  assert.deepEqual([facts.share, facts.moveAccount, facts.remove, facts.hide], [true, true, true, true]);
+  const menu = chatMenu(facts, "row", "app", NOW);
+  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["window", "place"], ["rename", "share", "moveAccount"], ["hide", "delete"]]);
+  assert.deepEqual(labels(menu).slice(-5), ["Rename…", "Share…", "Move to another account…", "Hide this chat", "Delete this chat…"], "its words");
+  assert.match(item(menu, "share")!.title!, /^Continue on another account…\nShare this chat with your other accounts/);
+  // one account: neither
+  const alone = chatMenuFacts({ session: s }, personal, undefined, view({ canShare: true }));
+  assert.deepEqual([alone.share, alone.moveAccount], [false, false]);
+  // a recent chat with two accounts: both too
+  const line = chatMenuFacts({ recent: recent() }, personal, undefined, shares);
+  assert.deepEqual([line.share, line.moveAccount, line.remove, line.hide, line.stop], [true, true, true, false, null]);
+});
+
+test("Move to another account isn't offered for a waiting chat, nor one in a Claude Code panel", () => {
+  const shares = view({ groups: [personal, work], canShare: true });
+  const can = (p: Partial<Session>) => chatMenuFacts({ session: row(p) }, personal, undefined, shares).moveAccount;
+  assert.equal(can({}), true, "idle in its terminal: Claude there quits first");
+  assert.equal(can({ state: "waiting" }), false, "it waits for you");
+  assert.equal(can({ state: "working" }), false, "it's at work");
+  assert.equal(can({ entrypoint: "claude-vscode" }), false, "in a Claude Code panel");
+  assert.equal(can({ sessionId: "s2" }), false, "its session goes on another chat");
+  assert.equal(can({ pid: null, kind: "chat", state: "done" }), true, "no process");
+});
+
+test("Remote Control is shown disabled with why while it can't switch", () => {
+  const s = row({ kind: "bg", remoteSwitch: true, remoteControl: null, state: "waiting", waitingFor: "permission prompt" });
+  const facts = chatMenuFacts({ session: s }, personal, undefined, view());
+  assert.deepEqual([facts.remote, facts.remoteCan], ["off", false]);
+  const rc = item(chatMenu(facts, "row", "app", NOW), "remoteControl");
+  assert.deepEqual([rc?.label, rc?.disabled, rc?.act], ["Turn on Remote Control", true, { act: "remoteControl", on: true }]);
+  assert.match(rc!.title!, /Once its prompt is answered: Claude's dialog takes every key till then\.$/);
+  const on = chatMenuFacts({ session: { ...s, state: "working", waitingFor: "", remoteControl: "https://claude.ai/code/session_1" } }, personal, undefined, view());
+  const off = item(chatMenu(on, "row", "app", NOW), "remoteControl");
+  assert.deepEqual([off?.label, off?.disabled, off?.act], ["Turn off Remote Control", false, { act: "remoteControl", on: false }]);
+  // none for a chat Talpy Den can't switch
+  assert.equal(chatMenuFacts({ session: row() }, personal, undefined, view()).remote, null);
+});
+
+test("VS Code: Open in Talpy Chat in place of Open in its own window", () => {
+  const facts = chatMenuFacts({ session: row() }, personal, undefined, view());
+  const app = item(chatMenu(facts, "row", "app", NOW), "window");
+  const vscode = item(chatMenu(facts, "row", "vscode", NOW), "window");
+  assert.deepEqual([app?.label, app?.act], ["Open in its own window", { act: "window" }]);
+  assert.deepEqual([vscode?.label, vscode?.act], ["Open in Talpy Chat", { act: "window" }]);
+  assert.deepEqual(labels(chatMenu(facts, "row", "app", NOW)).filter((l) => l !== "Open in its own window"),
+                   labels(chatMenu(facts, "row", "vscode", NOW)).filter((l) => l !== "Open in Talpy Chat"), "the rest the same");
+});
+
+test("the header's menu has no Open in its own window; only the row's and the card's have Delete this chat…", () => {
+  const facts = chatMenuFacts({ session: row({ pid: null, kind: "chat", state: "done" }) }, personal, undefined, view());
+  const has = (where: "row" | "card" | "tile" | "header", id: ChatMenuItem["id"]) => !!item(chatMenu(facts, where, "app", NOW), id);
+  assert.deepEqual([has("row", "window"), has("card", "window"), has("tile", "window"), has("header", "window")], [true, true, true, false]);
+  assert.deepEqual([has("row", "delete"), has("card", "delete"), has("tile", "delete"), has("header", "delete")], [true, true, false, false]);
+  assert.equal(item(chatMenu(facts, "row", "app", NOW), "delete")?.act, undefined, "the page asks on the row (DeleteAsk)");
+});
+
+test("every action the row had is in its menu", () => {
+  // the old row's buttons, by the act each is now: Open its window / Open in Talpy Chat, Move to a Claude Code panel…,
+  // Star, Keep going, Continue on another account… (share), Delete, Hide, Remote Control, Stop; its handover line's
+  // Continue on … (moveAccount) and Go on at …; a recent line's Reopen (place), Star, Continue on another account…, Delete
+  const shares = view({ groups: [personal, work], canShare: true });
+  const code = { ...shares, claudeCode: { available: true, profileKey: ".claude" } };
+  const at = (s: Session, v: ChatMenuView) => chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "vscode", NOW).flat().map((i) => i.id);
+  const all = new Set<string>([
+    ...at(row({ state: "working", kind: "bg", remoteSwitch: true }), shares),
+    ...at(row(), code),
+    ...at(row({ pid: null, kind: "chat", state: "done" }), shares),
+    ...at(row({ pid: null, kind: "chat", state: "done", stopped: limit(NOW + 3_600_000) }), shares),
+  ]);
+  for (const was of ["window", "place", "moveToClaudeCode", "star", "keepGoing", "share", "delete", "hide", "remoteControl", "stop", "moveAccount", "goOn"])
+    assert.ok(all.has(was), was);
+  const line = new Set<string>(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "vscode", NOW).flat().map((i) => i.id));
+  for (const was of ["place", "star", "share", "delete"]) assert.ok(line.has(was), `a recent line's ${was}`);
+  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "app", NOW), "place")?.label,
+               "Reopen this chat in a terminal (claude --resume)");
+});
+
+test("a fresh chat's menu is empty", () => {
+  const ref = { key: "new-1", sessionId: "", chatId: "new-1", profileDir: ".claude", name: "New chat in ~/app" };
+  assert.deepEqual(chatMenu({ ...bareMenuFacts(ref, view().status), fresh: true }, "header", "app", NOW), []);
+  // a chat no list shows: its colour, star and Notify me, and where it opens
+  const bare = chatMenu(bareMenuFacts({ ...ref, chatId: "gone", sessionId: "gone", kind: "chat", openCommand: "claude --resume gone" }, view().status), "header", "app", NOW);
+  assert.deepEqual(ids(bare).slice(1), [["star", "notify"], ["place"]]);
+});
+
+test("two chats with one name keep their own colour, star and menu", () => {
+  const a = row({ key: ".claude/a/live", sessionId: "a", chatId: "a", starred: true });
+  const b = row({ key: ".claude/b/live", sessionId: "b", chatId: "b", state: "working" });
+  const marks = view({ marks: [{ chat: "a", color: "red" }, { chat: "b", notify: false }] });
+  const fa = chatMenuFacts({ session: a }, personal, undefined, marks);
+  const fb = chatMenuFacts({ session: b }, personal, undefined, marks);
+  assert.deepEqual([fa.ref.chatId, fa.color, fa.notify, fa.starred, fa.stop], ["a", "red", true, true, "Stop this chat…"]);
+  assert.deepEqual([fb.ref.chatId, fb.color, fb.notify, fb.starred, fb.stop], ["b", null, false, false, "Interrupt or stop this chat…"]);
+  assert.deepEqual(fa.ref, chatRefOf(a), "by its id: the ref its row's own buttons send");
+  const red = chatMenu(fa, "row", "app", NOW)[0];
+  assert.deepEqual(red.filter((i) => i.on).map((i) => i.act), [{ act: "color", color: "red" }]);
+  assert.deepEqual(chatMenu(fb, "row", "app", NOW)[0].filter((i) => i.on), []);
+  // another host's chat of that id is another chat
+  const there = chatMenuFacts({ session: a }, personal, "lab", marks);
+  assert.deepEqual([there.ref.host, there.color], ["lab", null]);
+});
+
+test("isChatAct takes only the menu's acts, each with what it needs", () => {
+  for (const ok of [{ act: "color", color: "red" }, { act: "color", color: null }, { act: "star", on: true }, { act: "keepGoing", on: false },
+                    { act: "notify", on: false }, { act: "window" }, { act: "place" }, { act: "goOn" }, { act: "rename" }, { act: "share" },
+                    { act: "moveAccount" }, { act: "moveToClaudeCode" }, { act: "remoteControl", on: true }, { act: "stop" }, { act: "hide" }])
+    assert.equal(isChatAct(ok), true, JSON.stringify(ok));
+  for (const bad of [null, "star", {}, { act: "color", color: "purple" }, { act: "color" }, { act: "star" }, { act: "notify", on: "off" },
+                     { act: "delete" }, { act: "tile" }, { act: "__proto__" }])
+    assert.equal(isChatAct(bad), false, JSON.stringify(bad));
+});

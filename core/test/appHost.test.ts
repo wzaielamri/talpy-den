@@ -753,14 +753,14 @@ test("a dialog answer from a page never reaches the session", () => {
     movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, openSettings: true, handOver: true,
     openPlan: true, sendPlanFeedback: true, openMemory: true, carryOutPlan: true, continuePlanChat: true, sharePlan: true, findChat: true,
     startQueued: true, openOverlap: true, unqueue: true, queueContinue: true, keepGoing: true, remoteControl: true, openRemoteControl: true,
-    star: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
+    star: true, chatAct: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
     hideHost: true, showHost: true, keepOff: true, pickHosts: true, setupUsageBars: true, openUsagePage: true, week: true, limits: true,
     openWeekChat: true, weekRule: true, weekRevoke: true, perms: true, projects: true, recentMore: true, newChatIn: true, copy: true, gameBest: true,
   };
   const pane: Record<Exclude<PaneMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,
     commit: true, reviewed: true, openWindow: true, handoff: true, stop: true, remoteControl: true, openRemoteControl: true, chatOptions: true,
-    openPlan: true, openAgentRun: true, moveToClaudeCode: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, latest: true,
+    openPlan: true, openAgentRun: true, moveToClaudeCode: true, chatAct: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, latest: true,
     sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, openPicture: true, made: true, openMade: true, textSize: true,
     diffLayout: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
     setOptions: true, replies: true, hideReply: true, dictate: true,

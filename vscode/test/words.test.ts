@@ -47,6 +47,10 @@ const ALLOWED: Record<string, string[]> = {
     "VS Code's changes view", // (a chat's changes, handed to VS Code)
     // (the reopen hint's VS Code branch: the app's names its toolbar's … menu and command menu, claudeCodeReopenHint)
     "“Talpy Den: Default Claude Account…” (or the link in the hover of Talpy Den's status bar item)",
+    // (where a chat opens, its row's and its menu's: VS Code's panel, or a window of it connected to the host; openHint)
+    "Reopen this chat in a Claude Code panel (VS Code connected to",
+    "Show this conversation in VS Code (connected to",
+    "Open this conversation in VS Code",
   ],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
   "core/src/statusline.ts": ['Remove it with "Talpy Den: Remove the'],
@@ -65,11 +69,6 @@ const ALLOWED: Record<string, string[]> = {
   "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
   "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)
   "vscode/webview/components/PeekPanel.tsx": ["VS Code's changes view"],
-  "vscode/webview/util/chat.ts": [
-    "Reopen this chat in a Claude Code panel (VS Code connected to",
-    "Show this conversation in VS Code (connected to",
-    "Open this conversation in VS Code",
-  ],
 };
 
 // The files scanned, by their path in the repository: the pages (vscode/webview), and the core's own files and its

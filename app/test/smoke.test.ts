@@ -366,7 +366,7 @@ test("a broken settings file: the page says so and changes nothing", skip, async
 // Code's … menu of the view, its groups shown by their when; its keys VS Code's: ↑ ↓ round its items, Enter runs one,
 // the keyboard then back on the …
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
-const moreButton = () => page.getByRole("button", { name: "More Actions...", exact: true });
+const moreButton = () => page.locator(".app-toolbar").getByRole("button", { name: "More Actions...", exact: true }); // (a row's ⋯ has its name too)
 const keyboardOn = () => page.evaluate(() => {
   const at = document.activeElement;
   return !at || at === document.body ? "(the page)" : at.getAttribute("aria-label") ?? at.textContent ?? at.tagName;
@@ -378,7 +378,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
     ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
     ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
-  await page.getByRole("button", { name: "More Actions...", exact: true }).click();
+  await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
   // (an empty home, the pet and Playful Talpy on: the defaults; nothing hidden, nothing that needs you)
@@ -510,6 +510,40 @@ test("the command menu takes its keys before the page's own listeners", skip, as
     window.removeEventListener("keydown", w.hear, true);
     return w.heard;
   }), []);
+});
+
+// The row keeps only the one button its state calls for (spec, "The chat menu"): Stop while its chat works, then its
+// ⋯ (More Actions..., VS Code's), which has everything else. The demo's chats: one at work, one waiting for you, one
+// done (its story moves on every 8 s: each row is read as it is at one moment)
+test("the row keeps only Stop while the chat works", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  const demo = async (on: boolean) => {
+    await page.keyboard.press("Control+Shift+P");
+    await menu().waitFor({ timeout: 10000 });
+    await page.locator(".command-menu .quick-input-box").fill("toggle demo");
+    await page.keyboard.press("Enter");
+    await (on ? page.locator(".session").first() : page.locator(".empty-title")).waitFor({ timeout: 30000 });
+  };
+  await demo(true);
+  try {
+    const rows = () => page.locator(".session").evaluateAll((all) => all.map((r) => ({
+      name: r.querySelector(".session-name")?.textContent ?? "",
+      working: r.classList.contains("st-working"),
+      buttons: [...r.querySelectorAll(":scope > .row-actions > button")].map((b) => b.getAttribute("aria-label")),
+    })));
+    assert.ok(await until(async () => (await rows()).some((r) => r.name === "Fix the date parser" && r.working), 30000), "a chat at work");
+    const now = await rows();
+    assert.deepEqual(now.find((r) => r.name === "Fix the date parser")!.buttons, ["Interrupt or stop this chat…", "More Actions..."]);
+    for (const r of now) {
+      // (at work: its Stop, where it has one)
+      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or stop|Stop) this/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
+      else assert.deepEqual(r.buttons, ["More Actions..."], r.name);
+      assert.equal(r.buttons.at(-1), "More Actions...", r.name);
+    }
+    assert.ok(now.some((r) => !r.working), "and rows that don't work");
+  } finally {
+    await demo(false);
+  }
 });
 
 // Show Log (VS Code's: the Talpy Den output channel): the app's log, in the dashboard's place, each line as VS Code's
@@ -775,6 +809,150 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(await until(async () => (await chats()).pages === 0, 10000));
     assert.equal((await chatsApp.windows()).filter((p) => p.url().endsWith("/chat.html")).length, 0);
     assert.deepEqual(await chatsApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle())), ["Talpy Den"], "the dashboard stays");
+  });
+
+  // The chat menu (core/src/shared/chatMenu.ts; webview/components/ChatMenu.tsx): VS Code's context menu, a chat's
+  // ⋯ under its button (its end at the button's), a right-click at the pointer, Shift+F10 or the ContextMenu key at
+  // the row; its words, in its order. Star, Keep going after limits and Notify me switch in place, the menu left
+  // open; the row follows once the status says so (jump.py --star on the made-up home)
+  const line = () => dash.locator("li.recent-item", { has: dash.locator("button.recent-name", { hasText: "Bench short chat" }) });
+  const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
+  const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
+  // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide)
+  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in its own window", "Reopen this chat in a terminal (claude --resume)",
+    "Rename…", "Delete this chat…"];
+  const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
+  // The menu at a point: after it where it fits, else flipped before it or pushed in from the window's far edge, along
+  // each axis (util/menuPlace.ts, as VS Code places its context menu; this window is narrow, the menu nearly as wide)
+  const placedAt = async (at: { x: number; y: number }, what: string) => {
+    const m = (await chatMenuOn(dash).boundingBox())!;
+    const [width, height] = await dash.evaluate(() => [innerWidth, innerHeight]);
+    const along = (room: number, size: number, offset: number) => (size <= room - offset ? offset : size <= offset ? offset - size : Math.max(room - size, 0));
+    assert.deepEqual([Math.round(m.x), Math.round(m.y)], [Math.round(along(width, m.width, at.x)), Math.round(along(height, m.height, at.y))],
+      `${what}: ${at.x},${at.y}, the menu ${JSON.stringify(m)} in ${width} x ${height}`);
+    assert.ok(m.height < height / 2, `${what}: it has room (${m.height} in ${height})`);
+  };
+  // (a menu a test before left open, as it failed, closed: it would cover the line)
+  const noMenu = async (p: Page) => {
+    if (await chatMenuOn(p).count()) await p.keyboard.press("Escape");
+    await chatMenuOn(p).waitFor({ state: "detached", timeout: 5000 });
+  };
+
+  test("the ⋯ on a row opens the chat menu; Star switches in place and the menu stays open", async () => {
+    await noMenu(dash);
+    // (the dashboard at its own size: a window that's never shown is as small as Chromium makes it)
+    await chatsApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.setContentSize(440, 780));
+    await dash.waitForFunction(() => innerWidth === 440 && innerHeight === 780, undefined, { timeout: 10000 });
+    await line().hover();
+    const more = line().getByRole("button", { name: "More Actions...", exact: true });
+    await more.click();
+    const open = chatMenuOn(dash);
+    await open.waitFor({ timeout: 10000 });
+    assert.deepEqual(await menuLabels(dash), MENU);
+    assert.equal(await open.locator("[role=separator]").count(), 4, "a line between its groups");
+    assert.deepEqual(await open.getByRole("menuitemradio").evaluateAll((all) => all.map((s) => [s.getAttribute("aria-label"), s.getAttribute("aria-checked")])),
+      ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"].map((c) => [c, "false"]), "VS Code's colours, none given");
+    // a black dot on a dark theme and a white one on a light theme get an edge in the text's colour, so each reads
+    // (the others none: their edge is their colour)
+    const edged = () => open.locator("[data-chat-color]").evaluateAll((all) => all.filter((d) => {
+      const circle = getComputedStyle(d.querySelector("circle")!);
+      return circle.stroke !== circle.fill;
+    }).map((d) => (d as HTMLElement).dataset.chatColor));
+    for (const [theme, colours] of [["dark", ["black"]], ["light", ["white"]]] as const) {
+      await chatsApp.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
+      await dash.waitForFunction((t) => document.body.classList.contains(`vscode-${t}`), theme, { timeout: 10000 });
+      assert.deepEqual(await edged(), colours, theme);
+    }
+    await chatsApp.evaluate(({ nativeTheme }) => void (nativeTheme.themeSource = "system"));
+    const [b, m] = [(await more.boundingBox())!, (await open.boundingBox())!];
+    assert.equal(Math.round(m.x + m.width), Math.round(b.x + b.width), "its end at the button's");
+    assert.ok(m.y >= b.y + b.height - 1, "under it");
+    const star = open.getByRole("menuitemcheckbox", { name: "Star" });
+    assert.equal(await star.getAttribute("aria-checked"), "false");
+    await star.click();
+    assert.equal(await star.getAttribute("aria-checked"), "true", "switched at once");
+    assert.equal(await open.count(), 1, "the menu stays open");
+    await starred(true);
+    assert.equal(await star.getAttribute("aria-checked"), "true", "and stays so as the line follows");
+    await star.click();
+    assert.equal(await star.getAttribute("aria-checked"), "false");
+    await starred(false);
+    await dash.keyboard.press("Escape");
+    await open.waitFor({ state: "detached", timeout: 5000 });
+  });
+
+  test("a right-click on a row opens it at the pointer; Shift+F10 on its name opens it at the row; Escape gives the keyboard back", async () => {
+    await noMenu(dash);
+    const open = chatMenuOn(dash);
+    const box = (await line().boundingBox())!;
+    const at = { x: Math.round(box.x + 30), y: Math.round(box.y + box.height / 2) };
+    await dash.mouse.click(at.x, at.y, { button: "right" });
+    await open.waitFor({ timeout: 10000 });
+    assert.deepEqual(await menuLabels(dash), MENU);
+    await placedAt(at, "after the pointer");
+    await dash.keyboard.press("Escape");
+    await open.waitFor({ state: "detached", timeout: 5000 });
+    // over a selection, the page's own menu, not this one
+    const folder = line().locator(".recent-folder");
+    await folder.evaluate((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+    });
+    const f = (await folder.boundingBox())!;
+    await dash.mouse.click(f.x + 4, f.y + f.height / 2, { button: "right" });
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(await open.count(), 0, "a selection keeps the page's own menu");
+    await dash.evaluate(() => getSelection()!.removeAllRanges());
+    // Shift+F10 on its name: under it, the keyboard in the menu; Escape: back on its name
+    const name = line().locator("button.recent-name");
+    for (const key of ["Shift+F10", "ContextMenu"]) {
+      await name.focus();
+      await dash.keyboard.press(key);
+      await open.waitFor({ timeout: 10000 });
+      const n = (await name.boundingBox())!;
+      await placedAt({ x: n.x, y: n.y + n.height }, `${key}: at the row`);
+      assert.ok(await open.evaluate((e) => e.contains(document.activeElement)), `${key}: the keyboard in it`);
+      await dash.keyboard.press("Escape");
+      await open.waitFor({ state: "detached", timeout: 5000 });
+      assert.ok(await name.evaluate((e) => document.activeElement === e), `${key}: the keyboard back on its name`);
+    }
+  });
+
+  test("a chat window's header has the same menu", async () => {
+    await noMenu(dash);
+    await line().hover();
+    await line().getByRole("button", { name: "More Actions...", exact: true }).click();
+    await chatMenuOn(dash).waitFor({ timeout: 10000 });
+    const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in its own window" }).click();
+    chat = await opened;
+    const head = chat.locator(".pane-head");
+    const more = head.getByRole("button", { name: "More Actions...", exact: true });
+    await more.waitFor({ timeout: 60000 });
+    assert.equal(await head.locator("button").last().getAttribute("aria-label"), "More Actions...", "after its buttons");
+    await more.click();
+    const open = chatMenuOn(chat);
+    await open.waitFor({ timeout: 10000 });
+    assert.deepEqual(await menuLabels(chat), MENU.filter((l) => l !== "Open in its own window" && l !== "Delete this chat…"));
+    // Star there: the dashboard's line follows, and back
+    const star = open.getByRole("menuitemcheckbox", { name: "Star" });
+    await star.click();
+    assert.equal(await star.getAttribute("aria-checked"), "true");
+    await starred(true);
+    await star.click();
+    await starred(false);
+    await chat.keyboard.press("Escape");
+    await open.waitFor({ state: "detached", timeout: 5000 });
+    assert.ok(await more.evaluate((e) => document.activeElement === e), "the keyboard back on the ⋯");
+    // (closed again, as the tests after it expect)
+    const closed = chat.waitForEvent("close", { timeout: 10000 });
+    await chatsApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!;
+      win.webContents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: ["control"] });
+    });
+    await closed;
   });
 
   // Nothing drawn that nobody sees (the plan's performance rule). Offscreen, each frame Chromium draws of a page is a

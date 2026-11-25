@@ -1881,6 +1881,12 @@ button.pane-ctx[aria-expanded="true"] {
   visibility: hidden;
 }
 
+/* (a chat's line: its one hover button, its ⋯, stands past the time, so its ★ stays: its Star is in the menu) */
+.recent-item.chat-line:hover > .star-mark,
+.recent-item.chat-line:has(:focus-visible) > .star-mark {
+  visibility: visible;
+}
+
 /* "Show N more" under a list shown a page at a time (MoreButton.tsx) */
 .more-button {
   display: inline-flex;
@@ -7734,6 +7740,26 @@ button.pane-side-from:hover {
 
 .toolbar-menu .menu-swatch.checked {
   box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.toolbar-menu .menu-swatch-dot {
+  display: inline-flex;
+}
+
+/* A chat's colour as a dot (the chat menu's swatches; Task 18a's dot and stripe by its name take the same rule): VS
+   Code's circle-filled in the colour, its edge the colour too. VS Code draws its group colours as they are
+   (sessionGroupAppearancePicker: circle-filled in the colour), but its Black (terminal.ansiBlack, #000000) all but
+   vanishes on a dark theme's backgrounds, and its White on a light theme's: those get an edge in the text's colour,
+   so every colour reads in both (Task 16's review) */
+[data-chat-color] .icon circle {
+  stroke: var(--chat-color-edge, currentColor);
+}
+
+body.vscode-dark [data-chat-color="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="black"],
+body.vscode-light [data-chat-color="white"],
+body.vscode-high-contrast-light [data-chat-color="white"] {
+  --chat-color-edge: var(--vscode-foreground);
 }
 
 /* The app's log (LogPanel.tsx): VS Code's Output view on the Talpy Den channel, in the editor's font; the date and time

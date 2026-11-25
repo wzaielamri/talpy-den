@@ -223,14 +223,32 @@ function readRegistry(): Registry {
   return registry;
 }
 
-// A colour's registered default (undefined: VS Code registers no such colour)
+// A colour's registered default (undefined: VS Code registers no such colour): its own registration's, else a
+// table's that registers each of its colours in a loop (tableDefaults)
 function defaultOf(id: string): Node | undefined {
   const r = readRegistry();
   if (!r.defaults.has(id)) {
     const m = new RegExp(`(?<![\\w$.])[\\w$]+=${escape(r.reg)}\\("${escape(id)}",`).exec(r.js);
-    r.defaults.set(id, m ? parse(expressionAt(r.js, m.index + m[0].length)) : null);
+    r.defaults.set(id, m ? parse(expressionAt(r.js, m.index + m[0].length)) : tableDefaults().get(id) ?? null);
   }
   return r.defaults.get(id) ?? undefined;
+}
+
+// The colours registered from a table, by id: X={"id":{index:N,defaults:{light:…,dark:…}},…} registered in a loop,
+// for(let s in X){let o=X[s],…=<registerColor>(s,o.defaults,…)} (the terminal's ANSI colours:
+// vs/workbench/contrib/terminal/common/terminalColorRegistry); a table no such loop registers is left out
+let tables: Map<string, Node> | undefined;
+function tableDefaults(): Map<string, Node> {
+  if (tables) return tables;
+  const r = readRegistry();
+  tables = new Map();
+  const entry = String.raw`"[\w.-]+":\{index:\d+,defaults:\{[^{}]*\}\}`;
+  for (const t of r.js.matchAll(new RegExp(String.raw`(?<![\w$.])([\w$]+)=\{(${entry}(?:,${entry})*)\}`, "g"))) {
+    const name = escape(t[1]);
+    if (!new RegExp(String.raw`for\(let (\w+) in ${name}\)\{let (\w+)=${name}\[\1\][^}]*?${escape(r.reg)}\(\1,\2\.defaults[,)]`).test(r.js)) continue;
+    for (const e of t[2].matchAll(/"([\w.-]+)":\{index:\d+,defaults:(\{[^{}]*\})\}/g)) tables.set(e[1], parse(e[2]));
+  }
+  return tables;
 }
 
 // The colour a registration's name in the code stands for ("" where two registrations have it)

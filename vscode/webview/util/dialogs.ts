@@ -21,6 +21,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   checklist: "task",
   "chevron-down": "chevron", // (turned down: DialogLayer)
   "chevron-right": "chevron",
+  "circle-filled": "circleFilled",
   "circle-slash": "deny",
   "clear-all": "clearAll",
   clock: "clock",

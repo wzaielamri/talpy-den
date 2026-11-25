@@ -330,6 +330,39 @@ test("a bigger check's recent chat a limit stopped is queued to go on, and one n
   assert.deepEqual(calls.map((c) => c.name), ["queueContinue", "setActionError"]);
 });
 
+// The chat menu's acts (a row's ⋯, its right-click): only for a chat the dashboard knows (its row, or one of a bigger
+// check's recent chats), as it knows it (its id and its commands from its own state, never the page's), and only
+// the menu's acts; Go on at … reckons its time as the row's Go on at did (queueContinueOf)
+test("chatAct is taken only for a chat the dashboard knows", () => {
+  const state = demoState(NOW);
+  const g = state.status!.groups[0];
+  const local = g.sessions[0];
+  const old: RecentChat = { ...g.recent![0], key: "dir/0ld/chat", sessionId: "0ld", stopped: { kind: "limit", window: "five_hour", text: "limit", at: NOW, resetsAt: NOW + 3_600_000 } };
+  const { calls, receive } = setup(state, demoProjects(NOW), [{ chat: old, groupId: g.id }]);
+  receive({ type: "chatAct", chat: { key: "dir/gone/chat" }, act: { act: "star", on: true } });
+  receive({ type: "chatAct", chat: { key: local.key, host: "evil" }, act: { act: "star", on: true } });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "tile" } });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "star", on: "yes" } });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "color", color: "purple" } });
+  receive({ type: "chatAct", chat: { key: local.key } });
+  assert.equal(calls.length, 0, "nothing for a chat it doesn't know, nor for what isn't an act");
+  receive({ type: "chatAct", chat: { key: local.key, chatId: "someone-else", name: "evil" }, act: { act: "star", on: true } });
+  receive({ type: "chatAct", chat: { key: local.key, openCommand: "rm -rf ~" }, act: { act: "place" } });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "color", color: "green" } });
+  assert.deepEqual(calls.splice(0).map((c) => [c.name, c.args]), [
+    ["star", ["chats", local.chatId || local.sessionId, undefined, true]],
+    ["open", [chatRefOf(local)]],
+    ["mark", [chatRefOf(local), { color: "green" }]],
+  ]);
+  // Show N more's: Go on at … and Keep going after limits, as the row's
+  receive({ type: "chatAct", chat: { key: old.key }, act: { act: "goOn" } });
+  receive({ type: "chatAct", chat: { key: old.key }, act: { act: "keepGoing", on: true } });
+  assert.deepEqual(calls.splice(0).map((c) => [c.name, c.args.slice(1)]), [
+    ["queueContinue", [NOW + 3_660_000, g.title, false]],
+    ["queueContinue", [NOW + 3_660_000, g.title, true]],
+  ]);
+});
+
 // A core that starts after the window showed its pages (a window that connects to the core later): the
 // pages already open are the core's too, and one whose script said "ready" before gets all a page gets then
 test("a page open before the pages began gets the whole state when adopted", () => {

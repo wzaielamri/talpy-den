@@ -4,7 +4,9 @@
 // the host's state: vscode/test/pane.test.ts, on VsCodeHost and VS Code's surfaces.)
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import * as os from "node:os";
+import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import type { Actions } from "../src/actions";
@@ -12,6 +14,7 @@ import type { Backend } from "../src/agents/claudeCode/backend";
 import { ChatPanes } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { demoState } from "../src/shared/demo";
+import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf } from "../src/shared/model";
 import type { PaneItem } from "../src/shared/pane";
 import type { ChatRef } from "../src/shared/types";
@@ -150,4 +153,119 @@ test("a message held a moment goes after its tab closes, not after its window's 
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(sent, ["after the tab"]);
   open.dispose();
+});
+
+// A chat pane's page and the core: the chat menu in its header (chatAct, PaneChat.menu) and Rename's read of the
+// commands. Panes over a backend that records what pane.py was asked, and actions that record each call
+const menuSetup = () => {
+  const fake = new FakeHost();
+  // (an SSH host's message goes to pane.py in a file of its own, in the cache: the test's)
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-panes-"));
+  fake.environment.variables.XDG_CACHE_HOME = cache;
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"));
+      if (args[0] === "--complete") return { ok: true, commands: [{ name: "/rename", about: "Rename the chat", kind: "Claude", run: "here" }], files: [], history: [] };
+      return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" };
+    },
+  } as unknown as Backend;
+  const state = demoState(NOW);
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false, moreRecentChat: () => null,
+  } as unknown as Dashboard;
+  const calls: { name: string; args: unknown[] }[] = [];
+  const actions = new Proxy({}, {
+    get: (_t, name: string) => (name === "canMoveToClaudeCode" || name === "demoOnly" ? () => false
+      : (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve())),
+  }) as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const dispose = () => {
+    panes.dispose();
+    fs.rmSync(cache, { recursive: true, force: true });
+  };
+  return { fake, surfaces, asked, state, calls, panes, dispose };
+};
+
+test("a pane's chatAct runs for its own chat", async () => {
+  const { surfaces, state, calls, panes, dispose } = menuSetup();
+  const rows = state.status!.groups.flatMap((g) => g.sessions);
+  try {
+    panes.open(chatRefOf(rows[0]));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    calls.length = 0;
+    surface.say({ type: "chatAct", act: { act: "star", on: true } });
+    surface.say({ type: "chatAct", act: { act: "notify", on: false } });
+    // (a message names no chat: another chat's ref in it is nothing to it)
+    surface.say({ type: "chatAct", chat: chatRefOf(rows[1]), act: { act: "hide" } });
+    surface.say({ type: "chatAct", act: { act: "tile" } });
+    await tick();
+    assert.deepEqual(calls.map((c) => [c.name, c.args]), [
+      ["star", ["chats", rows[0].chatId, undefined, true]],
+      ["mark", [chatRefOf(rows[0]), { notify: false }]],
+      ["dismiss", [chatRefOf(rows[0])]],
+    ]);
+  } finally {
+    dispose();
+  }
+});
+
+test("PaneChat carries its row's menu facts, bare where no list shows it", async () => {
+  const { surfaces, state, panes, dispose } = menuSetup();
+  const group = state.status!.groups[0];
+  const row = group.sessions[0];
+  const menuOf = (surface: (typeof surfaces.opened)[number]) => {
+    const said = surface.of("chat").at(-1);
+    return said?.type === "chat" ? said.chat.menu : undefined;
+  };
+  try {
+    panes.open(chatRefOf(row));
+    surfaces.opened[0].say({ type: "ready" });
+    await tick();
+    assert.deepEqual(menuOf(surfaces.opened[0]), chatMenuFacts({ session: row }, group, undefined, state));
+    // a chat no list shows: its colour, its star, Notify me and where it opens
+    const gone = { key: "x/gone/recent", sessionId: "gone", chatId: "gone", profileDir: ".claude", name: "Gone", kind: "chat", openCommand: "claude --resume gone" } as ChatRef;
+    panes.open(gone);
+    surfaces.opened[1].say({ type: "ready" });
+    await tick();
+    assert.deepEqual(menuOf(surfaces.opened[1]), bareMenuFacts(gone, state.status));
+    // a new chat: nothing in it yet
+    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    surfaces.opened[2].say({ type: "ready" });
+    await tick();
+    const fresh = menuOf(surfaces.opened[2]);
+    assert.equal(fresh?.fresh, true);
+    assert.deepEqual(chatMenu(fresh!, "header", "app"), []);
+  } finally {
+    dispose();
+  }
+});
+
+test("rename and the pane's completions read the commands the same way", async () => {
+  const { fake, surfaces, asked, panes, dispose } = menuSetup();
+  fake.answer.input = () => "Parser fix";
+  try {
+    for (const chat of [{ key: "k1", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "here" },
+                        { key: "k2", sessionId: "c2", chatId: "c2", profileDir: ".claude", name: "on lab", host: "lab" }] as ChatRef[]) {
+      panes.open(chat);
+      const surface = surfaces.opened.at(-1)!;
+      surface.say({ type: "ready" });
+      await tick();
+      asked.length = 0;
+      surface.say({ type: "complete" });
+      await tick();
+      await panes.rename(chat);
+      const reads = asked.filter((a) => a[0] === "--complete");
+      assert.equal(reads.length, 2, chat.name);
+      assert.deepEqual(reads[0], reads[1], chat.name);
+      assert.deepEqual(reads[0], ["--complete", chat.chatId, "--profile", chat.profileDir, ...(chat.host ? ["--host", chat.host] : [])]);
+      assert.deepEqual(surface.of("offers").at(-1)?.offers?.commands.map((c) => c.name), ["/rename"]);
+    }
+  } finally {
+    dispose();
+  }
 });

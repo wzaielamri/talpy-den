@@ -6,6 +6,7 @@
 import { clockText, formatTokens, hostLabel } from "./model";
 import type { Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
+import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 
@@ -299,6 +300,7 @@ export interface PaneChat {
   // its account, folder, the plan it carries out, and the model, effort and mode it starts with (its ⚙ line)
   fresh?: NewChat | null;
   starting?: boolean; // your first message started it, and it isn't listed yet: "Starting…"
+  menu: ChatMenuFacts; // what its ⋯ offers (its row's, chatMenuFacts; bare where no list shows it; a new chat's: nothing)
 }
 
 export interface NewChat {
@@ -452,6 +454,7 @@ export type PaneMessage =
   | { type: "openPlan" } // the plan it made
   | { type: "openAgentRun"; agentId: string } // a subagent's whole run, in the Markdown preview (its strip)
   | { type: "moveToClaudeCode" } // Claude quits in its terminal, the chat reopens in a Claude Code panel (asks first)
+  | { type: "chatAct"; act: ChatAct } // an item of the chat's menu, the ⋯ in its header (shared/chatMenu.ts): for this chat
   | { type: "copy"; text: string } // a code block of a reply, to the clipboard
   | { type: "paste" } // the right-click menu's Paste in the reply box: VS Code's paste, as Ctrl+V (a picture too)
   // Copy on a message, or Ctrl+Shift+C: its text (copyText), all of it: one shown cut (copyCut) is

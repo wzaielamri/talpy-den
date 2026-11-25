@@ -6,6 +6,7 @@
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
+import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
@@ -14,11 +15,15 @@ import type { LockState } from "./platform/linux/lock";
 import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, goOnAt, keptChat, machineStatus, nextBest, shareAccounts } from "./shared/model";
+import { isChatAct } from "./shared/chatMenu";
+import { findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
 import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, WebviewMessage } from "./shared/types";
 import { isDecision } from "./shared/types";
+
+// (the go-on's reckoning, which a chat's menu queues too: chatActs.ts; DashboardPages and Talpy Chat's panes call it)
+export { queueContinueOf, queueGoOn } from "./chatActs";
 
 const CHAT_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const PROFILE_DIR = /^[A-Za-z0-9._-]{1,100}$/;
@@ -167,6 +172,11 @@ export class DashboardPages implements Disposable {
     page.post({ type: "gameBest", game: "run", best: this.gameBest("run") });
     page.post({ type: "gameBest", game: "dig", best: this.gameBest("dig") });
     this.shownTab = null;
+  }
+
+  // What a chat's menu acts with (chatActs.ts): this window's actions and Talpy Chat's panes
+  private acts(): ChatActDeps {
+    return { actions: this.actions, panes: this.panes, dash: this.dash, queueContinue: (chat, keep) => queueGoOn(this.dash, this.actions, chat, keep) };
   }
 
   // A chat the page names, as the extension knows it: what runs for it (its
@@ -454,25 +464,16 @@ export class DashboardPages implements Disposable {
       case "openRemoteControl":
         if (chat) void this.actions.openRemoteControl(chat);
         break;
-      case "queueContinue": {
+      case "queueContinue":
         // (found in the extension's own state: the row or recent chat, when it can go on, and its account;
-        // or one of the recent chats a bigger check listed, Show N more)
-        const state = this.dash.state();
-        const where = chat?.host ? state.hosts.find((h) => h.name === chat.host)?.result : state.status;
-        let found: { at: number; account: string } | null = null;
-        for (const g of where?.groups ?? []) {
-          const item = [...(g.sessions ?? []), ...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.key === chat?.key);
-          if (!item) continue;
-          found = { at: goOnAt(item), account: g.title };
-          break;
-        }
-        const more = chat && !found ? this.dash.moreRecentChat(chat.host, chat.key) : null;
-        const group = more && where?.groups.find((g) => g.id === more.groupId);
-        if (more && group) found = { at: goOnAt(more.chat), account: group.title };
-        if (chat && found?.at) void this.actions.queueContinue(chat, found.at, found.account, m.keep === true);
+        // or one of the recent chats a bigger check listed, Show N more: queueContinueOf)
+        if (chat) queueGoOn(this.dash, this.actions, chat, m.keep === true);
         else this.dash.setActionError("Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now.");
         break;
-      }
+      case "chatAct":
+        // (an item of the chat's menu: only for a chat it knows, as it knows it, and only one of the menu's acts)
+        if (chat && isChatAct(m.act)) void runChatAct(this.acts(), chat, m.act);
+        break;
       case "loginHost":
         if (text(m.host) && this.dash.shownHosts().includes(m.host)) void this.actions.loginHost(m.host);
         break;

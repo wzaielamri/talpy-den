@@ -306,6 +306,75 @@ export function canMoveToClaudeCode(s: { kind?: string; pid?: number | null; sta
   return codeHere && canEndChat(s) && s.entrypoint !== "claude-vscode";
 }
 
+// ---------------------------------------------------------------- what can be done to a chat
+
+// The rules a chat's row had for its buttons, which its menu offers now (shared/chatMenu.ts; the page's rows,
+// vscode/webview/util/chat.ts, take them from here)
+
+// A finished chat can be shared, continued on another account or kept on
+// one, between the accounts of its own machine (this computer, or its SSH
+// host: status is that machine's); not while a session has it open.
+export function canShare(s: Session, status: Status | null | undefined): boolean {
+  return s.pid === null && s.state === "done" && !!s.chatId && shareAccounts(status).length >= 2;
+}
+
+export function canShareRecent(status: Status | null | undefined): boolean {
+  return shareAccounts(status).length >= 2;
+}
+
+export function shareTitle(host?: string): string {
+  return `Continue on another account…\nShare this chat with your other accounts${containerOf(host) ? ` in ${hostLabel(host!)}` : host ? ` on ${host}` : ""} and pick it up there, or keep it on one account only.`;
+}
+
+// Removing only hides a finished row, also one whose process is still there,
+// as in the Plasma widget (it comes back once it runs again)
+export function canRemove(s: Session): boolean {
+  return s.state === "done";
+}
+
+// Hide: a finished row, and one no process runs that a usage limit or an
+// expired login stopped, or that waits for you (talpy_den.row_over: it had no
+// button that took it off the list; it comes back once it runs again)
+export function canHide(s: Session): boolean {
+  return canRemove(s) || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
+}
+
+// Background jobs with a running process (`claude stop`; a host's come with
+// the command that stops them there), and idle chats in a terminal (canEndChat)
+export function canStop(s: Session, host?: string): boolean {
+  return canEndChat(s) || !!s.stopCommand || (!host && !!s.jobId && s.pid !== null);
+}
+
+export function isBackground(s: Pick<Session, "kind">): boolean {
+  return s.kind === "bg" || s.kind === "job";
+}
+
+// inCode: a chat no Claude has open reopens in a Claude Code panel (the switch
+// of Recent chats)
+export function openHint(s: Pick<Session, "kind" | "entrypoint"> & { pid?: number | null; openCommand?: string | null }, host?: string, inCode = false,
+                         inTalpy = false): string {
+  if (inTalpy) return s.kind === "chat" ? "Reopen this chat in Talpy Chat" : "Open this background chat in Talpy Chat (no terminal shows it)";
+  if (s.kind === "chat" && inCode) return host ? `Reopen this chat in a Claude Code panel (VS Code connected to ${hostLabel(host)})` : "Reopen this chat in a Claude Code panel";
+  if (containerOf(host)) {
+    const name = hostLabel(host!);
+    if (s.entrypoint === "claude-vscode" && !s.openCommand) return `Show this conversation in VS Code (connected to ${name})`;
+    if (!s.openCommand) return `Switch to the terminal open in ${name}`;
+    if (s.kind === "chat") return `Reopen this chat in ${name} in a terminal`;
+    return `Open this background chat in ${name} in a terminal`;
+  }
+  if (host) {
+    if (s.entrypoint === "claude-vscode" && !s.openCommand) return `Show this conversation in VS Code (connected to ${host})`;
+    if (!s.openCommand) return `Switch to the terminal with the ssh connection to ${host}`;
+    if (s.kind === "chat") return `Reopen this chat on ${host} in a terminal (ssh)`;
+    return `Open this background chat on ${host} in a terminal (ssh)`;
+  }
+  if (s.entrypoint === "claude-vscode") return "Open this conversation in VS Code";
+  if (s.kind === "chat") return "Reopen this chat in a terminal (claude --resume)";
+  if (isBackground(s) && s.pid === null) return "Reopen this background chat in a terminal";
+  if (isBackground(s)) return "Show this background chat in a terminal";
+  return "Switch to the terminal running this chat";
+}
+
 // The recent chats' switch: what each half does, or why it's greyed out
 export function terminalReopenHint(host: string | undefined, cliHere: boolean): string {
   if (!cliHere)

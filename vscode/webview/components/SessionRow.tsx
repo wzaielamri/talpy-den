@@ -1,14 +1,11 @@
+import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import {
-  canEndChat,
-  canMoveToClaudeCode,
   changesTag,
   changesTitle,
   claudeCodeHere,
   cliInstalled,
   goOnAt,
-  handoverTarget,
   hasPeek,
-  hasTurn,
   hostLabel,
   keptChat,
   keptTitle,
@@ -25,20 +22,20 @@ import {
   talpyPlace,
   reopensInClaudeCode,
   resetAtText,
-  shareAccounts,
   startText,
   stateText,
   tasksTitle,
   usageLevel,
 } from "../../../core/src/shared/model";
-import { attachedTag, chatWhere, remoteControlPage, remoteSwitchCan, remoteSwitchTitle, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewPending, shownAsk, testsText, whereTag } from "../../../core/src/shared/pane";
+import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewPending, shownAsk, testsText, whereTag } from "../../../core/src/shared/pane";
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
-import { canHide, canRemove, canShare, canStop, chatRefOf, deleteHint, hideHint, isBackground, openHint, rowKeyOf, sharedTagTitle, shareTitle } from "../util/chat";
+import { chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
 import { toggleAgentDetail, toggleAgents, togglePeek, uiState } from "../util/ui";
+import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { AgentTree } from "./AgentTree";
 import { AskBox } from "./AskBox";
@@ -90,8 +87,11 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 
 // One chat: state, name (click to open), tags, folder, model, context fill,
 // what it's doing or needs or said last (click it for more), and its
-// subagents. With `host`, the chat is on that SSH host.
-export function SessionRow({ session: s, group, host, showProfile }: { session: Session; group: Group; host?: string; showProfile: boolean }) {
+// subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
+// Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
+// at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same)
+export function SessionRow({ session: s, group, host, showProfile, where: place = "row" }:
+    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card" }) {
   const view = useView();
   const ui = useStore(uiState);
   const now = view.now;
@@ -108,28 +108,24 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
   const tasks = s.tasks;
   const changes = s.changes;
 
-  const share = canShare(s, machineStatus(view, host));
-  const remove = canRemove(s);
-  const stop = canStop(s, host);
+  // its menu: what can be done to it (shared/chatMenu.ts), for the chat by its id
+  const menu = { facts: chatMenuFacts({ session: s }, group, host, view), where: place, post: (act: ChatAct) => post({ type: "chatAct", chat, act }),
+                 onDelete: () => askDelete(`chat|${rowKey}`, { kind: "chat", chat }) };
+  const { stop, remove } = menu.facts;
   const codeHere = claudeCodeHere({ ...group, host }, view.claudeCode);
-  const move = canMoveToClaudeCode(s, codeHere);
   const reopenInCode = s.kind === "chat" && reopensInClaudeCode(view.settings.reopenIn, cliInstalled(machineStatus(view, host)), codeHere);
   // (Talpy Chat picked in Open in: a chat that isn't running, or a background one no terminal shows, opens there)
   const inTalpy = opensInTalpyChat(s, view.settings.reopenIn, talpyPlace(view, host), host, codeHere);
   const mode = modeText(s.peek?.mode);
   const ultracode = s.peek?.ultracode === true;
   const ctxFill = s.contextLeft != null ? 100 - s.contextLeft : s.context ?? null;   // (its context bar: up to where Claude compacts it)
-  // A usage limit stopped it: it can go on on another account with room left
-  const handover = handoverTarget(s, shareAccounts(machineStatus(view, host)));
-  // or by itself once the limit resets (queued; again: cancelled)
+  // A usage limit stopped it: it can go on by itself once the limit resets (its menu's Go on at …, Move to another
+  // account…; queued: Goes on at …, a click cancels it)
   const goOn = goOnAt(s);
   const goingOn = goOn || s.stopped ? queuedChat(view.status, s.chatId || s.sessionId, host) : null;
   // it keeps going (after every usage limit, on by itself, until you switch it off); one at work can
   // (an SSH host's and a container's too: kept here, they go on from here over ssh)
   const kept = keptChat(view.status, s.chatId || s.sessionId, host);
-  const canKeep = !kept && s.state === "working" && s.entrypoint !== "claude-vscode";
-  // (the row's actions show it keeps going too, as a switch that's on: a click switches it off)
-  const keepSwitch = canKeep || !!kept;
   const ending =
     (s.pid === null ? "" : s.kind === "bg" ? " This background chat is stopped first (claude stop)." : " Claude here quits first (its terminal stays open).") +
     " It goes on in the permission mode it had.";
@@ -142,7 +138,7 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
 
   return (
-    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey}>
+    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey} {...chatMenuOn(menu)}>
       {/* A bar in the color of the chat's pet, to spot which pet is which */}
       <span class="pet-bar" style={{ background: petColor || "transparent" }} aria-hidden="true" />
       <span class="state-dot" aria-hidden="true" />
@@ -301,28 +297,8 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
           )
         ) : null}
 
-        {handover || goOn || goingOn || kept ? (
+        {goOn || goingOn || kept ? (
           <div class="handover small">
-            {handover ? (
-            <IconButton
-              icon={I.continueOn}
-              class="text-btn"
-              label={`Continue on ${handover.title}`}
-              title={
-                (handover.pct !== null
-                  ? `${handover.title} has used ${Math.round(handover.pct)}% of its ${handover.label} limit.`
-                  : `${handover.title}'s plan usage isn't known here.`) +
-                (s.pid !== null
-                  ? s.kind === "bg"
-                    ? ` This background chat is stopped first (claude stop); then the chat is shared with ${handover.title} and reopens there in a terminal.`
-                    : ` Claude here quits first (its terminal stays open); then the chat is shared with ${handover.title} and reopens there in a terminal.`
-                  : ` The chat is shared with ${handover.title} and reopens there in a terminal.`)
-              }
-              onClick={() => post({ type: "handOver", chat, profile: handover.shareProfile })}
-            >
-              <span class="btn-words">Continue on {handover.title}</span>
-            </IconButton>
-            ) : null}
             {goingOn ? (
               <IconButton
                 icon={I.goOnAt}
@@ -336,16 +312,6 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
                 onClick={() => post({ type: "unqueue", id: goingOn.id })}
               >
                 <span class="btn-words">{goingOn.waits && !goingOn.error ? "Waits to go on" : `Goes on at ${startText(goingOn.startAt, now)}`}</span>
-              </IconButton>
-            ) : goOn ? (
-              <IconButton
-                icon={I.goOnAt}
-                class="text-btn"
-                label={`Go on at ${startText(goOn, now)}`}
-                title={`Go on once, when the limit resets\nAt ${startText(goOn, now)}, a minute after the limit resets, the chat goes on in the background, telling Claude that the limit has reset.${ending} If it went on before then, nothing happens.\n\nThis happens once: to have it go on after every later limit too, choose Keep going.`}
-                onClick={() => post({ type: "queueContinue", chat })}
-              >
-                <span class="btn-words">Go on at {startText(goOn, now)}</span>
               </IconButton>
             ) : null}
             {goOn && !goingOn && !kept ? (
@@ -388,95 +354,13 @@ export function SessionRow({ session: s, group, host, showProfile }: { session: 
         {remove ? <DeleteAsk itemKey={`chat|${rowKey}`} /> : null}
       </div>
 
-      {
-        <div class="row-actions">
-          {/* the other way to open it than a click on its name: its window, or its tab */}
-          <IconButton
-            icon={paneFirst ? I.openWindow : I.openPane}
-            label={paneFirst ? "Open its window" : "Open in Talpy Chat"}
-            title={paneFirst ? openHint(s, host, reopenInCode, inTalpy) : "Open in Talpy Chat\nIts conversation as it goes, a box to reply, and what it changed."}
-            onClick={() => post(paneFirst ? { type: "openWindow", chat } : { type: "openPane", chat })}
-          />
-          {move ? (
-            <IconButton
-              icon={I.moveTo}
-              label="Move to a Claude Code panel…"
-              title={"Move to a Claude Code panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so."}
-              onClick={() => post({ type: "moveToClaudeCode", chat })}
-            />
-          ) : null}
-          {s.starred ? null : (
-            <IconButton
-              icon={I.star}
-              label="Star this chat"
-              title={"Star this chat\nOnce it isn't listed here any more, a starred chat stays under ★ Starred chats, however old it is."}
-              onClick={() => post({ type: "star", chat, on: true })}
-            />
-          )}
-          {keepSwitch ? (
-            <IconButton
-              icon={I.keepGoing}
-              pressed={!!kept}
-              label={kept ? "Keeps going after every usage limit: switch it off" : "Keep going after every usage limit"}
-              title={kept ? keptTitle(kept)
-                : "Keep going after every usage limit\nWhen a usage limit stops this chat, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one, until you switch Keep going off. Claude here quits first then (its terminal stays open)."}
-              onClick={() => post({ type: "keepGoing", chat, on: !kept })}
-            />
-          ) : null}
-          {share ? (
-            <IconButton
-              icon={I.share}
-              label="Continue on another account…"
-              title={shareTitle(host)}
-              onClick={() => post({ type: "share", chat })}
-            />
-          ) : null}
-          {remove ? (
-            <IconButton icon={I.delete} tone={T.delete} label="Delete this chat…" title={`Delete this chat…\n${deleteHint("chat")}`}
-              onClick={() => askDelete(`chat|${rowKey}`, { kind: "chat", chat })} />
-          ) : null}
-          {canHide(s) ? (
-            <IconButton icon={I.hide} label="Hide this chat" title={`Hide this chat\n${hideHint("chats", host)}`}
-              onClick={() => post({ type: "dismiss", chat })} />
-          ) : null}
-          {s.remoteSwitch && s.pid != null ? (
-            // Remote Control on or off in a background chat (pressed while it's on)
-            <IconButton
-              icon={I.remoteControl}
-              label={s.remoteControl ? "Turn off Remote Control" : "Turn on Remote Control"}
-              title={remoteSwitchTitle(!!s.remoteControl, remoteSwitchCan(s))}
-              pressed={!!s.remoteControl}
-              disabled={!remoteSwitchCan(s)}
-              onClick={() => post({ type: "remoteControl", chat, on: !s.remoteControl })}
-            />
-          ) : null}
-          {stop ? (
-            canEndChat(s) ? (
-              <IconButton
-                icon={I.stop}
-                label={hasTurn(s) ? "Interrupt or stop this chat…" : "Stop this chat…"}
-                title={
-                  s.entrypoint === "claude-vscode"
-                    ? "Stop this chat…\nAsks first; its Claude Code panel shows it as interrupted and goes on with your next message."
-                    : hasTurn(s)
-                      ? `Interrupt or stop this chat…\nAsks first. Interrupting is like Ctrl+C or the stop button of a Claude Code panel (${words(shell).interruptWhere}): its subagents stop too and the chat stays open. Stopping cuts off the current step, Claude quits and its terminal stays open.`
-                      : "Stop this chat…\nAsks first; Claude quits and its terminal stays open. The chat is kept and shows under Recent chats."
-                }
-                onClick={() => post({ type: "stop", chat })}
-              />
-            ) : (
-              <IconButton
-                icon={I.stop}
-                label={hasTurn(s) && s.bgStop ? "Interrupt or stop this background chat…" : "Stop this background chat…"}
-                title={hasTurn(s) && s.bgStop
-                  ? "Interrupt or stop this background chat…\nAsks first. Interrupting is like Esc in its terminal: the current step and its subagents stop, and the chat stays and takes your next message. Stopping ends its process; the conversation is kept and claude attach resumes it."
-                  : "Stop this background chat…\nAsks first; the conversation is kept and claude attach resumes it."}
-                onClick={() => post({ type: "stop", chat })}
-              />
-            )
-          ) : null}
-        </div>
-      }
+      {/* the one button its state calls for (Stop while it works), then its ⋯: everything else */}
+      <div class="row-actions">
+        {stop && s.state === "working" ? (
+          <IconButton icon={I.stop} label={stop} title={stopTitle(chat)} onClick={() => post({ type: "stop", chat })} />
+        ) : null}
+        <ChatMenuButton {...menu} />
+      </div>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
+import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
 import type { Backend } from "./agents/claudeCode/backend";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -26,9 +27,10 @@ import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
 import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings";
+import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { chatRefOf, doingText, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
-import { answersOf, askShownOf, canBookmark, chatWhere, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -436,6 +438,46 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return { ok: true, message: r.how === "copy" ? `It's in the clipboard. ${String(r.message ?? "")}` : String(r.message ?? "") };
   }
 
+  // What a chat's reply box offers (pane.py --complete): Claude's commands and how each runs there, the project's files,
+  // your prompts; null: they couldn't be read. freshCwd: a new chat's folder (its commands and your prompts there).
+  // Talpy Chat's / list and Rename read them the same way
+  async offersOf(chat: ChatRef, freshCwd?: string): Promise<Offers | null> {
+    const host = chat.host ?? "";
+    const r = await this.backend.pane([...(freshCwd !== undefined ? ["--complete", "-", "--cwd", freshCwd] : ["--complete", chat.chatId || chat.sessionId]),
+      ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000);
+    return r.ok ? { commands: Array.isArray(r.commands) ? r.commands : [], files: Array.isArray(r.files) ? r.files : [],
+                    history: Array.isArray(r.history) ? r.history : [], typed: r.typed && typeof r.typed === "object" ? r.typed : {} } : null;
+  }
+
+  // Rename… (the chat's menu): the name asked, then Claude Code's /rename <name> sent to the chat as Talpy Chat sends
+  // that command (commandRun on what its box offers there): by its route, once its turn is over ("here"); into its
+  // terminal for you to press Enter there ("terminal"); where its route can't take it, it says why and sends nothing.
+  // Claude Code keeps the name in the chat, so every list and client shows it; Talpy Den keeps none of its own (spec)
+  async rename(chat: ChatRef): Promise<void> {
+    const id = chat.chatId || chat.sessionId;
+    const was = chat.name || id.slice(0, 8);
+    const typed = await this.host.input({ title: `Rename “${was}”`, value: chat.name, prompt: "Claude Code keeps the name (/rename): every list shows it" });
+    const name = typed?.replace(/\s+/g, " ").trim();
+    if (!name) return;
+    const text = `/rename ${name}`;
+    const host = chat.host ?? "";
+    const { session } = findPaneRow(this.dash.state(), host, id);
+    const terminalHere = session ? await this.routeHere(session, host) : false;
+    const ran = commandRun(text, await this.offersOf(chat), { where: chatWhere(session, terminalHere), route: terminalHere ? "vscodeTerminal" : (session?.reply ?? "background") });
+    if (ran?.run !== "here" && ran?.run !== "terminal") {
+      void this.host.message("error", noLinks(ran?.run === "off" && ran.why ? ran.why : "This chat can't take /rename where it runs"));
+      return;
+    }
+    const r = ran.run === "here" ? await this.send(chat, text, "auto", true) : await this.typeIn(chat, text);
+    if (!r.ok) void this.host.message("error", noLinks(`Couldn't rename ${was}: ${r.message}`));
+    else if (r.message) this.dash.setActionInfo(r.message);
+  }
+
+  // What the chat menu's acts in a pane's header act with (chatActs.ts): as a dashboard row's
+  acts(): ChatActDeps {
+    return { actions: this.actions, panes: this, dash: this.dash, queueContinue: (chat, keep) => queueGoOn(this.dash, this.actions, chat, keep) };
+  }
+
   // /permissions (commandRun "page"): Talpy Den's Permissions tab (set by what makes the panes, which has the view)
   openPermissions: () => Promise<void> = async () => undefined;
 
@@ -743,12 +785,23 @@ class Pane implements Disposable {
       fresh: this.fresh ? { account: this.fresh.account, folder: this.fresh.short, plan: this.fresh.plan?.title ?? "",
                             model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode() } : null,
       starting,
+      menu: this.menuOf(state, session, recent),
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
     // its turn began or ended, it asks something: the conversation now
     if (this.lastState !== undefined && chat.state !== this.lastState && this.surface.visible) void this.load();
     this.lastState = chat.state;
+  }
+
+  // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a
+  // new chat's has nothing yet
+  private menuOf(state: ViewState, session: Session | undefined, recent: RecentChat | undefined): PaneChat["menu"] {
+    if (this.fresh) return { ...bareMenuFacts(this.chat, state.status), fresh: true };
+    const group = session || recent ? paneGroup(state, this.host, this.chatId, this.chat.profileDir) : undefined;
+    if (group && session) return chatMenuFacts({ session }, group, this.host || undefined, state);
+    if (group && recent) return chatMenuFacts({ recent }, group, this.host || undefined, state);
+    return bareMenuFacts(this.chat, state.status);
   }
 
   // Claude moved the chat to the background under a new id (its terminal
@@ -1215,6 +1268,14 @@ class Pane implements Disposable {
       case "moveToClaudeCode":
         await actions.moveToClaudeCode(this.chat);
         break;
+      case "chatAct": {
+        // (an item of its header's menu: for this chat, as its row has it now; a new chat's menu has none)
+        if (this.fresh || !isChatAct(m.act)) break;
+        const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+        const chat = session ? chatRefOf(session, this.host || undefined) : recent ? recentRef(recent, this.host || undefined) : this.chat;
+        await runChatAct(this.owner.acts(), chat, m.act);
+        break;
+      }
       case "openPicture":
         if (typeof m.path === "string" && !this.host && inPictures(m.path, this.env))
           await services.openFile(m.path);
@@ -1312,17 +1373,11 @@ class Pane implements Disposable {
       case "dictate":
         await this.dictate(m.action);
         break;
-      case "complete": {
-        // (a new chat's: its folder's, and your prompts there)
-        const r = await backend.pane([...(this.fresh ? ["--complete", "-", "--cwd", this.fresh.cwd] : ["--complete", this.chatId]),
-          ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
-          ...(this.host ? ["--host", this.host] : this.settings.configDirArgs())], this.host ? 60000 : 20000);
-        // (null: they couldn't be read: a command waiting for them goes as a message)
-        this.post({ type: "offers", offers: r.ok ? { commands: Array.isArray(r.commands) ? r.commands : [],
-          files: Array.isArray(r.files) ? r.files : [], history: Array.isArray(r.history) ? r.history : [],
-          typed: r.typed && typeof r.typed === "object" ? r.typed : {} } : null });
+      case "complete":
+        // (a new chat's: its folder's, and your prompts there; null: they couldn't be read: a command waiting for them
+        // goes as a message)
+        this.post({ type: "offers", offers: await this.owner.offersOf({ ...this.chat, chatId: this.chatId, host: this.host || undefined }, this.fresh?.cwd) });
         break;
-      }
       case "typeIn":
         if (typeof m.text === "string" && m.text.trim() && !this.fresh) this.result("typein", await this.owner.typeIn(this.chat, m.text.trim()));
         break;

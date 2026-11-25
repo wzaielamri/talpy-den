@@ -37,6 +37,7 @@ import {
   containerPlaces,
   defaultGroup,
   groupLabel,
+  handoverTarget,
   hostLabel,
   hostWhere,
   hasTurn,
@@ -692,6 +693,27 @@ export class Actions {
     if (this.report(answer, "Couldn't continue it there") && answer.command)
       await this.inTerminal(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), this.chatOn(host));
     this.refresh(host);
+  }
+
+  // Move to another account… (the chat's menu): the hand-over above, to an account you pick among its machine's
+  // others (the chat's own left out): the one the hand-over would pick first (room left in the limit that stopped
+  // it, handoverTarget), each with its 5-hour use
+  async moveAccount(chat: ChatRef): Promise<void> {
+    if (this.demoOnly()) return;
+    const status = machineStatus(this.dash.state(), chat.host);
+    const accounts = shareAccounts(status);
+    const others = accounts.filter((g) => !(g.profileKeys ?? []).includes(chat.profileDir));
+    if (!others.length) return this.fail(`${chat.name} has no other account to move to ${chat.host ? hostWhere(chat.host) : "on this computer"}.`);
+    const row = status?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
+    const first = row ? handoverTarget(row, accounts)?.shareProfile : undefined;
+    const ordered = [...others.filter((g) => g.shareProfile === first), ...others.filter((g) => g.shareProfile !== first)];
+    type Item = PickItem & { shareProfile: string };
+    const items: Item[] = ordered.map((g) => {
+      const used = (g.limits ?? g.accountLimits)?.windows.find((w) => w.key === "five_hour")?.pct;
+      return { label: g.title, ...(used !== undefined ? { description: `${Math.round(used)}% used` } : {}), shareProfile: g.shareProfile! };
+    });
+    const picked = await this.host.pick(items, { placeHolder: `Move “${chat.name}” to which account?` });
+    if (picked) await this.handOver(chat, picked.shareProfile);
   }
 
   // ---------------------------------------------------------------- plans

@@ -23,6 +23,31 @@
   window's own terminal, which it no longer reaches (its journal says so). The
   windows and the core talk over a Unix socket only you can reach, never a
   network port, and the service's journal gets lifecycle lines only.
+- **A menu for each chat.** Everything you can do to a chat is in one menu,
+  VS Code's context menu: the ⋯ on its row (on hover), a right-click on the
+  row (not in a text box, nor over a selection), Shift+F10 on it, or the ⋯
+  in its Talpy Chat tab's header. It has the chat's colour (VS Code's eight,
+  then Reset to default), Star, Keep going after limits and Notify me for
+  this chat (switches: they flip at once and leave the menu open), Open in
+  Talpy Chat and where the chat runs, Go on at …, Rename…, Share…, Move to
+  another account…, Move to a Claude Code panel…, Remote Control, Stop, Hide
+  and Delete. A row keeps only the button its state calls for: Stop while
+  the chat works, Keep going at a usage limit; what tells its state stays
+  (Goes on at …, Keeps going, the ★). A recent chat's buttons are in its ⋯
+  too.
+- **Notify me for this chat.** Switched off in a chat's menu, Talpy Den
+  never notifies of that chat (waiting for you, done, usage limits),
+  whatever the notification settings say; it still counts in the badge.
+- **Rename a chat.** Rename… asks for the name, then sends Claude Code's
+  /rename to the chat once its turn is over, the way your messages go:
+  Claude Code keeps the name, so every list shows it. Talpy Den keeps no
+  name of its own and still finds, opens and resumes the chat by its id, so
+  two chats can share a name. A chat whose route can't take the command
+  says so, and nothing is sent.
+- **Move to another account….** A chat's menu moves it to one of its
+  machine's other accounts, each with its 5-hour use, the one with the most
+  room left in the limit that stopped it first: the hand-over the row's
+  Continue on … did, now for any chat no Claude is busy with.
 
 ### Better
 

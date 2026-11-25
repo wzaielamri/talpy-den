@@ -953,6 +953,25 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     followed.
   - Test: CommandKindsTests.test_each_builtin_commands_kind, test_typed_names_not_listed (test_pane.py; they
     pin the table, not Claude's behaviour).
+- [ ] **`/rename <name>`, the chat menu's Rename….** Rename… (a chat's ⋯ menu, in VS Code and the app)
+  sends `/rename <name>` to the chat as Talpy Chat sends a "here" command (BUILTIN_COMMANDS: it runs where
+  the chat runs and prints into it), by the chat's route and once its turn is over (`pane.py --send
+  --after-turn`: a background chat's queue, its tmux pane, its Claude Code panel's input). Claude Code keeps
+  the name as a `custom-title` record, which every list reads (Chat names, under Transcripts). Talpy Den
+  writes no name of its own and goes on finding the chat by its id. Where the chat's route can't take the
+  command, Rename says so and sends nothing.
+  - Used in: core/src/chatPanes.ts rename, offersOf; core/src/shared/pane.ts commandRun; commands.py
+    BUILTIN_COMMANDS ("rename"); pane.py --complete, --send --after-turn.
+  - Check: Rename… a throwaway background chat from its ⋯ menu.
+    `tail -c 65536 "$T" | grep -c '"type":"custom-title"'` grows by one, its row shows the new name at the
+    next check, and it isn't left waiting in a dialog (its row doesn't say it needs you). Then `/rename`
+    with a name, typed into a throwaway chat in tmux: the same.
+  - Breaks: Rename… opens Claude's dialog in a chat nobody sees (a background chat stuck waiting), or the
+    name goes as a message Claude answers, or it never shows because Claude no longer writes `custom-title`.
+  - Test: chatActs.test.ts "rename asks the name, then /rename goes after the turn; a route that can't take
+    it says why and sends nothing", chatPanes.core.test.ts "rename and the pane's completions read the
+    commands the same way" (core/test); CommandKindsTests.test_each_builtin_commands_kind (test_pane.py).
+    They pin Talpy Den's side, not Claude's behaviour.
 - [ ] **Plan usage fetch.** Talpy Den runs
   `claude -p /usage --no-session-persistence --setting-sources user --strict-mcp-config --settings '{"disableAllHooks":true}' --output-format json`
   in `~/.cache/talpy-den/usage-check`. It refreshes `cachedUsageUtilization`, uses no tokens and saves no

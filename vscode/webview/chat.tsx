@@ -16,6 +16,7 @@ import { CommandMenu } from "./components/CommandMenu";
 import type { AppHostMessage, AppPageMessage } from "../../core/src/shared/app";
 import { commandsTold } from "./util/appCommands";
 import { BookmarkList } from "./components/BookmarkList";
+import { ChatMenuButton } from "./components/ChatMenu";
 import { Diff, Listing, ToolDetail } from "./components/CodeView";
 import type { Answers, Decision, Session } from "../../core/src/shared/types";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../core/src/shared/model";
@@ -2680,6 +2681,8 @@ function ChatApp() {
             />
           )
         ) : null}
+        {/* its menu, after its buttons: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
+        {chat?.menu ? <ChatMenuButton facts={chat.menu} where="header" post={(act) => post({ type: "chatAct", act })} /> : null}
       </div>
       <div class="pane-folder">
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}

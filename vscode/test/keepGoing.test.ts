@@ -66,9 +66,13 @@ test("an SSH host's and a container's chats keep going too, each found under its
   const src = (f: string) => readFileSync(path.join(path.resolve(__dirname, "..", ".."), f), "utf8");
   const row = src("webview/components/SessionRow.tsx");
   assert.match(row, /const kept = keptChat\(view\.status, s\.chatId \|\| s\.sessionId, host\);/);
-  assert.match(row, /const canKeep = !kept && s\.state === "working"/);
   assert.match(row, /\{goOn && !goingOn && !kept \? \(/);
   assert.doesNotMatch(row, /!host && !kept|kept && !host|host \? null : keptChat/);
+  // (its switch, on while it keeps going: its menu's, shared/chatMenu.ts)
+  const menu = src("../core/src/shared/chatMenu.ts");
+  assert.match(menu, /const kept = keptChat\(view\.status, id, host\);/);
+  assert.match(menu, /keep: kept \? "on" : atLimit \|\| \(s\.state === "working" && s\.entrypoint !== "claude-vscode"\) \? "off" : "none",/);
+  assert.doesNotMatch(menu, /!host && !kept|kept && !host|host \? null : keptChat/);
   const recent = src("webview/components/RecentLine.tsx");
   assert.match(recent, /const kept = keptChat\(view\.status, c\.sessionId, group\.host\);/);
   assert.match(recent, /const canKeep = !kept && !goingOn && goOn > 0;/);

@@ -1,0 +1,218 @@
+// What each act of the chat menu does (chatActs.ts runChatAct, the same for a row's message and a chat pane's): the
+// action the row's button ran, once, for the chat by its id and host; a colour and Notify me through jump.py --mark;
+// Rename by /rename sent after the turn, Move to another account by a pick of the machine's other accounts, then the
+// hand-over. A chat's name is for display only: what runs goes by its id.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { AccountSwitch } from "../src/accountSwitch";
+import { Actions } from "../src/actions";
+import type { Answer, Backend } from "../src/agents/claudeCode/backend";
+import { runChatAct, type ChatActDeps } from "../src/chatActs";
+import { ChatPanes } from "../src/chatPanes";
+import type { Dashboard } from "../src/dashboard";
+import { queueGoOn } from "../src/dashboardPages";
+import type { ChatAct } from "../src/shared/chatMenu";
+import type { ChatRef, Group, RecentChat, Session, ViewState } from "../src/shared/types";
+import { FakeHost } from "./fakeHost";
+import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
+
+const NOW = 1_800_000_000_000;
+
+const account = (id: string, five: number | null, p: Partial<Group> = {}): Group => ({
+  id, name: id, plan: "Max", title: `${id} · Max`, profiles: [id], profileKeys: [`.claude-${id}`], sessions: [], chatProfile: `.claude-${id}`, shareProfile: id,
+  limits: five === null ? null : { updatedAt: NOW, windows: [{ key: "five_hour", label: "5-hour", pct: five, resetsAt: NOW + 3_600_000, reset: false }] },
+  tokens: null, projects: [], sharedHere: [], recent: [], ...p,
+}) as Group;
+const limit = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit", at: NOW - 60_000, resetsAt: NOW + 3_600_000 };
+const session = (p: Partial<Session> = {}): Session => ({
+  key: ".claude-personal/c1/live", profileDir: ".claude-personal", sessionId: "c1", chatId: "c1", pid: null, name: "Fix it", cwd: "/w/app", cwdShort: "~/app",
+  profile: "personal", kind: "chat", entrypoint: "", state: "done", reason: "", waitingFor: "", detail: "", since: null, startedAt: null, context: null,
+  model: null, costUsd: null, agents: null, shared: null, jobId: null, jobSessionId: null, ...p,
+});
+const stateOf = (groups: Group[], more: Partial<ViewState> = {}): ViewState => ({
+  status: { ok: true, generatedAt: NOW, overall: "idle", counts: { waiting: 0, working: 0, idle: 0, done: 0, limit: 0 }, groups, dismissed: 0,
+            canShare: true, errors: [], cli: { installed: true } },
+  errorText: "", hosts: [], settings: { showPet: true, chatPets: 3, showTokens: true, recentChats: 5, reopenIn: "terminal", clickOpensPane: true },
+  demo: false, platformNote: "", claudeCode: { available: false, profileKey: null }, actionError: "", actionInfo: "", now: NOW, ...more,
+});
+
+// A dashboard over state (no visible page: an action's failure is a message too); its errors and the checks asked for
+function dashOf(state: ViewState) {
+  const errors: string[] = [];
+  const dash = {
+    demo: false, currentHost: undefined, state: () => state, opened() {}, isVisible: () => true, setActionError: (m: string) => void errors.push(m),
+    setActionInfo() {}, refresh: async () => undefined, pollHost: async () => undefined, hostCheckedAt: () => undefined,
+    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null,
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+  } as unknown as Dashboard;
+  return { dash, errors };
+}
+
+// The real Actions over a FakeHost and a backend that records what it ran (without the --config-dir of the machine
+// the tests run on)
+function realActions(state: ViewState, answers: Partial<Answer>[] = []) {
+  const fake = new FakeHost();
+  const terminals = new FakeTerminals();
+  const helpers: [string, string[]][] = [];
+  const backend = {
+    action: async (script: string, args: string[]) => {
+      helpers.push([script, args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")]);
+      return { ok: true, message: "", ...answers.shift() };
+    },
+  } as unknown as Backend;
+  const { dash, errors } = dashOf(state);
+  const actions = new Actions(fake, terminals, new FakeEditor(), backend, dash, {} as AccountSwitch);
+  const deps: ChatActDeps = { actions, panes: undefined, dash, queueContinue: (chat, keep) => queueGoOn(dash, actions, chat, keep) };
+  return { fake, terminals, helpers, errors, actions, deps };
+}
+
+test("each act runs its action once, with the chat's id and host", async () => {
+  const calls: { name: string; args: unknown[] }[] = [];
+  const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve());
+  const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
+  const panes = { open: record("panes.open"), rename: record("panes.rename") } as unknown as ChatPanes;
+  const { dash } = dashOf(stateOf([account("personal", 40)]));
+  const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => void calls.push({ name: "queueContinue", args: [chat, keep] }) };
+  const chat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab", pid: 7 } as ChatRef;
+  const runs: [ChatAct, string, unknown[]][] = [
+    [{ act: "color", color: "red" }, "mark", [chat, { color: "red" }]],
+    [{ act: "color", color: null }, "mark", [chat, { color: null }]],
+    [{ act: "notify", on: false }, "mark", [chat, { notify: false }]],
+    [{ act: "star", on: true }, "star", ["chats", "c1", "lab", true]],
+    [{ act: "keepGoing", on: true }, "keepGoing", [chat, true]],
+    [{ act: "keepGoing", on: false }, "keepGoing", [chat, false]],
+    [{ act: "window" }, "panes.open", [chat, "chat"]],
+    [{ act: "place" }, "open", [chat]],
+    [{ act: "goOn" }, "queueContinue", [chat, false]],
+    [{ act: "rename" }, "panes.rename", [chat]],
+    [{ act: "share" }, "share", [chat]],
+    [{ act: "moveAccount" }, "moveAccount", [chat]],
+    [{ act: "moveToClaudeCode" }, "moveToClaudeCode", [chat]],
+    [{ act: "remoteControl", on: true }, "remoteControl", [chat, true]],
+    [{ act: "stop" }, "stop", [chat]],
+    [{ act: "hide" }, "dismiss", [chat]],
+  ];
+  for (const [act, name, args] of runs) {
+    calls.length = 0;
+    await runChatAct(deps, chat, act);
+    assert.deepEqual(calls, [{ name, args }], JSON.stringify(act));
+  }
+  // at a usage limit with nothing queued, Keep going queues its go-on and keeps going after (as the row's Keep going)
+  const stopped = session({ stopped: limit });
+  const atLimit: ChatActDeps = { ...deps, dash: dashOf(stateOf([account("personal", 40, { sessions: [stopped] })])).dash };
+  calls.length = 0;
+  const ref = { ...chat, host: undefined, pid: null };
+  await runChatAct(atLimit, ref, { act: "keepGoing", on: true });
+  assert.deepEqual(calls, [{ name: "queueContinue", args: [ref, true] }]);
+});
+
+test("color and notify are one jump.py --mark each", async () => {
+  const { helpers, deps } = realActions(stateOf([account("personal", 40)]));
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab" } as ChatRef;
+  await runChatAct(deps, chat, { act: "color", color: "blue" });
+  await runChatAct(deps, chat, { act: "notify", on: false });
+  await runChatAct(deps, { ...chat, host: undefined }, { act: "color", color: null });
+  assert.deepEqual(helpers, [
+    ["jump.py", ["--mark", "c1", "--color", "blue", "--host", "lab"]],
+    ["jump.py", ["--mark", "c1", "--notify", "off", "--host", "lab"]],
+    ["jump.py", ["--mark", "c1", "--color", "none"]],
+  ]);
+});
+
+// Talpy Chat's panes over a FakeHost, with a backend whose pane.py answers --complete with offers (null: it fails)
+// and records the messages sent
+function panesOf(offers: Record<string, unknown> | null) {
+  const fake = new FakeHost();
+  const panes: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      panes.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"));
+      if (args[0] === "--complete") return offers ? { ok: true, ...offers } : { ok: false, message: "it couldn't be read" };
+      return { ok: true, how: "background", message: "Sent: it goes once its turn is over" };
+    },
+  } as unknown as Backend;
+  const state = stateOf([account("personal", 40)]);
+  const { dash } = dashOf(state);
+  const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
+  return { fake, panes, chats: new ChatPanes(fake, backend, dash, new FakeSurfaces(), actions, new FakeTerminals(), new FakeEditor()) };
+}
+
+test("rename asks the name, then /rename goes after the turn; a route that can't take it says why and sends nothing", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "chat", pid: null } as ChatRef;
+  const here = panesOf({ commands: [{ name: "/rename", about: "Rename the chat", kind: "Claude", run: "here" }], files: [], history: [] });
+  here.fake.answer.input = () => "  Parser fix  ";
+  try {
+    await here.chats.rename(chat);
+    assert.deepEqual(here.fake.recorded.inputs.map((o) => [o.title, o.value, o.prompt]),
+      [["Rename “Fix it”", "Fix it", "Claude Code keeps the name (/rename): every list shows it"]]);
+    assert.deepEqual(here.panes.map((a) => a[0]), ["--complete", "--send"], "the commands read, then the message sent");
+    const sent = here.panes[1];
+    assert.equal(sent[sent.indexOf("--text") + 1], "/rename Parser fix");
+    assert.equal(sent[1], "c1", "to the chat by its id");
+    assert.equal(sent[sent.indexOf("--how") + 1], "auto");
+    assert.ok(sent.includes("--after-turn"), "once its turn is over");
+    assert.equal(here.fake.recorded.messages.filter((m) => m.level === "error").length, 0);
+  } finally {
+    here.chats.dispose();
+  }
+  // Escape: nothing
+  const left = panesOf({ commands: [], files: [], history: [] });
+  try {
+    await left.chats.rename(chat);
+    assert.deepEqual(left.panes, []);
+  } finally {
+    left.chats.dispose();
+  }
+  // the commands couldn't be read: it says so, and nothing goes (Talpy Den writes no name of its own)
+  const unread = panesOf(null);
+  unread.fake.answer.input = () => "Parser fix";
+  try {
+    await unread.chats.rename(chat);
+    assert.deepEqual(unread.panes.map((a) => a[0]), ["--complete"]);
+    assert.deepEqual(unread.fake.recorded.messages.map((m) => [m.level, m.text]), [["error", "This chat can't take /rename where it runs"]]);
+  } finally {
+    unread.chats.dispose();
+  }
+});
+
+test("move to another account picks among the machine's other accounts, then hands over to the one picked", async () => {
+  const stopped = session({ stopped: limit });
+  const personal = account("personal", 97, { sessions: [stopped] });
+  const { fake, helpers, deps } = realActions(stateOf([personal, account("team", null), account("work", 10)]));
+  fake.answer.pick = (items) => items.find((i) => i.label === "team · Max");
+  const chat = { key: stopped.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "chat", pid: null } as ChatRef;
+  await runChatAct(deps, chat, { act: "moveAccount" });
+  assert.equal(fake.recorded.picks.length, 1);
+  const { items, options } = fake.recorded.picks[0];
+  assert.equal(options?.placeHolder, "Move “Fix it” to which account?");
+  // the chat's own account left out; the one the hand-over would pick (room left in the limit that stopped it) first
+  assert.deepEqual(items.map((i) => [i.label, i.description]), [["work · Max", "10% used"], ["team · Max", undefined]]);
+  assert.deepEqual(helpers, [["jump.py", ["--continue", "c1", "--profile", "team", "--print-command"]]]);
+  // Escape: nothing moves
+  const none = realActions(stateOf([personal, account("work", 10)]));
+  await runChatAct(none.deps, chat, { act: "moveAccount" });
+  assert.deepEqual(none.helpers, []);
+});
+
+test("a renamed chat (its name changed in the state) opens, resumes, queues and stars by its id, as before", async () => {
+  // its row now says the name /rename gave it; another chat has the name it had
+  const renamed = session({ name: "Parser fix", stopped: limit, openCommand: "cd /w/app; claude --resume c1" });
+  const other: RecentChat = { key: ".claude-personal/c2/recent", sessionId: "c2", name: "Fix it", cwd: "/w/app", cwdShort: "~/app", lastActive: NOW,
+                              profile: "personal", profileDir: ".claude-personal", shared: false };
+  const { helpers, terminals, deps } = realActions(stateOf([account("personal", 40, { sessions: [renamed], recent: [other] })]));
+  const chat = { key: renamed.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Parser fix", kind: "chat", pid: null,
+                 cwd: "/w/app", openCommand: renamed.openCommand } as ChatRef;
+  await runChatAct(deps, chat, { act: "place" });
+  await runChatAct(deps, chat, { act: "star", on: true });
+  await runChatAct(deps, chat, { act: "goOn" });
+  await runChatAct(deps, { ...chat, openCommand: null }, { act: "place" }); // (no command for it: jump.py --resume prints one)
+  assert.deepEqual(terminals.runs.map((r) => [r.key, r.command]), [["|.claude-personal/c1/live", "cd /w/app; claude --resume c1"]]);
+  assert.deepEqual(helpers.map(([script, args]) => [script, args.slice(0, 2)]), [
+    ["jump.py", ["--star", "c1"]],
+    ["jump.py", ["--queue-continue", "c1"]],
+    ["jump.py", ["--resume", "c1"]],
+  ]);
+  // the name only ever goes as a name (the queue's line, the terminal's title), never as the chat
+  for (const [, args] of helpers) for (const [i, a] of args.entries()) if (a === "Parser fix" || a === "Fix it") assert.equal(args[i - 1], "--name");
+});

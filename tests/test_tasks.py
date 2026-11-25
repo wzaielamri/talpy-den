@@ -2905,9 +2905,11 @@ class KeepGoingOnHostsTests(TaskFixture):
                         'i18n("It keeps going after usage limits. Stop alone leaves that on: it goes on again only after '
                         'its next usage limit.")'):
             self.assertTrue(snippet in row, snippet[:60])
-        for snippet in ("pressed={!!kept}", 'onClick={() => post({ type: "keepGoing", chat, on: !kept })}',
-                        "`Go on once, when the limit resets\\n"):
-            self.assertTrue(snippet in tsx, snippet[:60])
+        # (VS Code's: the row's switch and Go on at… are its ⋯ menu's since Task 17b, shared/chatMenu.ts)
+        menu = (top / "core/src/shared/chatMenu.ts").read_text()
+        for snippet in ('id: "keepGoing" as const, label: "Keep going after limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },',
+                        "`Go on once, when the limit resets\\n", "until you switch Keep going off"):
+            self.assertTrue(snippet in menu, snippet[:60])
 
     def test_plasma_checks_an_unseen_host_with_only_idle_kept_chats_less_often(self):
         # (2026-11-22, the review; as VS Code's unseenQuiet) every 5 minutes, until something is queued for it

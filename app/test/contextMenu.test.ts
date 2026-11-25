@@ -88,7 +88,11 @@ test("the rows' roles and ARIA", skip, async () => {
   assert.equal(await swatches.count(), 3);
   assert.deepEqual(await swatches.evaluateAll((all) => all.map((s) => [s.getAttribute("aria-label"), s.getAttribute("title"), s.getAttribute("aria-checked")])),
     [["No colour", "No colour", "true"], ["Red", "Red", "false"], ["Blue", "Blue", "false"]]);
-  assert.deepEqual(await swatches.evaluateAll((all) => all.map((s) => s.querySelector("circle")?.getAttribute("fill"))), ["none", "#f14c4c", "#3794ff"]);
+  // (VS Code's circle-filled in its colour; none: an empty ring)
+  assert.deepEqual(await swatches.evaluateAll((all) => all.map((s) => {
+    const dot = s.querySelector<HTMLElement>("[data-chat-color]");
+    return dot ? [dot.dataset.chatColor, getComputedStyle(dot.querySelector("circle")!).fill] : ["", s.querySelector("circle")?.getAttribute("fill")];
+  })), [["", "none"], ["red", "rgb(241, 76, 76)"], ["blue", "rgb(55, 148, 255)"]]);
   assert.equal(await on(), "Rename", "the keyboard on the first row");
   await page.keyboard.press("Escape");
   await gone();

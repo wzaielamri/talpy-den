@@ -263,7 +263,8 @@ class RowButtonsTests(unittest.TestCase):
                      "row.handover !== null", "row.goOnAt > 0"):
             self.assertIn(part, visible)
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
-        self.assertIn("{handover || goOn || goingOn || kept ? (", tsx)
+        # (VS Code's: its Continue on… is its ⋯ menu's Move to another account… since Task 17b, so it shows with the rest)
+        self.assertIn("{goOn || goingOn || kept ? (", tsx)
         # and at the line's right end in both, as Plasma's step line puts them after its text
         css = (repo / "vscode/webview/styles.css").read_text()
         rule = css[css.index(".handover {"):]
@@ -287,7 +288,8 @@ class RowButtonsTests(unittest.TestCase):
         self.assertIn('post({ type: "deleteDescribe", key, ...what })', ask)
         for name, kind in (("SessionRow.tsx", "chat"), ("RecentLine.tsx", "chat"), ("PlanLine.tsx", "plan"), ("MemoryLine.tsx", "memory")):
             text = (comp / name).read_text()
-            self.assertRegex(text, r'onClick=\{\(\) => askDelete\([^,]+, \{ kind: "%s"' % kind, name)
+            # (a chat's: its ⋯ menu's Delete this chat…, ChatMenu.tsx onDelete)
+            self.assertRegex(text, r'on(?:Click=\{|Delete: )\(\) => askDelete\([^,]+, \{ kind: "%s"' % kind, name)
             self.assertIn("<DeleteAsk itemKey=", text, name)
             self.assertNotIn('post({ type: "delete"', text, name)
         actions = (repo / "core/src/actions.ts").read_text()
@@ -482,6 +484,12 @@ class StarMarkTests(unittest.TestCase):
                 self.assertLess(star, ago)
                 self.assertIn(': <span class="star-mark" aria-hidden="true" />}', tsx)   # (its room on every line)
                 self.assertIn("tabIndex={-1}", tsx)   # (the buttons' star has the keyboard)
+                if name == "RecentLine.tsx":
+                    # (a chat's Star is its ⋯ menu's since Task 17b: a switch, on while it's starred)
+                    menu = (components.parent.parent.parent / "core/src/shared/chatMenu.ts").read_text()
+                    self.assertIn('{ id: "star", label: "Star", toggle: true, on: f.starred, act: { act: "star", on: !f.starred },', menu)
+                    self.assertIn("<ChatMenuButton {...menu} />", tsx)
+                    continue
                 self.assertIn("icon={%s.starred ? I.starred : I.star}" % item, tsx)
                 self.assertIn("tone={%s.starred ? T.starred : undefined}" % item, tsx)
                 self.assertIn("on: !%s.starred" % item, tsx)
@@ -491,6 +499,8 @@ class StarMarkTests(unittest.TestCase):
         css = (components.parent / "styles.css").read_text()
         self.assertRegex(css, r"\.recent-item > \.star-mark \{\s+width: 16px;")
         self.assertRegex(css, r"\.recent-item:hover > \.star-mark,\s+\.recent-item:has\(:focus-visible\) > \.star-mark \{\s+visibility: hidden;")
+        # (a chat's line keeps its ★: its one hover button, its ⋯, stands past the time)
+        self.assertRegex(css, r"\.recent-item\.chat-line:hover > \.star-mark,\s+\.recent-item\.chat-line:has\(:focus-visible\) > \.star-mark \{\s+visibility: visible;")
 
     @NEEDS_PLASMA_QML
     def test_a_line_without_a_star_keeps_its_room_and_makes_nothing_in_it(self):
@@ -614,8 +624,10 @@ class HoverButtonTests(unittest.TestCase):
         for rule in ("min-width: 0;", "overflow: hidden;", "text-overflow: ellipsis;"):
             self.assertIn(rule, words[:words.index("}")])
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
-        self.assertEqual(tsx.count('class="text-btn"'), 4)
-        self.assertEqual(tsx.count('<span class="btn-words">'), 4)
+        # (VS Code's line keeps what shows its state: Goes on at… and Keep going; Continue on… and Go on at… are in
+        # its ⋯ menu, as Move to another account… and Go on at…, Task 17b)
+        self.assertEqual(tsx.count('class="text-btn"'), 2)
+        self.assertEqual(tsx.count('<span class="btn-words">'), 2)
         self.assertIn("x: tag.icon !== \"\" ? mark.x + mark.width + Kirigami.Units.smallSpacing / 2", (UI / "Tag.qml").read_text())
 
     @NEEDS_PLASMA_QML

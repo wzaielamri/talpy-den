@@ -6,11 +6,13 @@
 // the pointer (after it, flipped before it where it does not fit, as VS Code places it: util/menuPlace.ts), or under a
 // button with its end at the button's; kept inside the window, what doesn't fit scrolls.
 // Rows: an entry (a check where `checked`, its key after it, `keepOpen` runs it without closing the menu) or a palette
-// row of colour swatches (a `circle-filled` each, in its colour, its label the tooltip and the name, the checked one
-// marked). The classes `toolbar-menu`, `toolbar-menu-label`, `toolbar-menu-keybinding` and `[role=separator]` stay
-// beside VS Code's (`monaco-menu`, `action-item`, `keybinding`) for the app's smoke tests.
+// row of colour swatches (VS Code's `circle-filled` each, in its colour, its label the tooltip and the name, the
+// checked one marked; one with no colour an empty ring). The classes `toolbar-menu`, `toolbar-menu-label`,
+// `toolbar-menu-keybinding` and `[role=separator]` stay beside VS Code's (`monaco-menu`, `action-item`, `keybinding`)
+// for the app's smoke tests.
 
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { CODICONS } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
 import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
 import { placeAtPoint } from "../util/menuPlace";
@@ -124,9 +126,14 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
             {row.palette.map((c) => (
               <button key={c.id} type="button" class={`menu-swatch${c.checked ? " checked" : ""}`} role="menuitemradio" aria-checked={c.checked}
                 aria-label={c.label} title={c.label} onClick={() => choose(c.run)}>
-                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                  <circle cx="8" cy="8" r="5" fill={c.color ?? "none"} stroke={c.color ?? "currentColor"} stroke-width="1" />
-                </svg>
+                {c.color ? (
+                  // (data-chat-color: its id, for the edge a black or white dot gets where it would vanish, styles.css)
+                  <span class="menu-swatch-dot" data-chat-color={c.id} style={{ color: c.color }}><Icon name={CODICONS["circle-filled"]} /></span>
+                ) : (
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1" />
+                  </svg>
+                )}
               </button>
             ))}
           </div>

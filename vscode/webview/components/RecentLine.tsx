@@ -1,13 +1,14 @@
 import { ago, claudeCodeHere, claudeCodeReopenHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewPending, testsText } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
-import { canShareRecent, deleteHint, recentRef, shareTitle } from "../util/chat";
+import { recentRef } from "../util/chat";
 import { useWoken } from "../util/lazy";
+import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { Elided } from "./Elided";
-import { IconButton } from "./IconButton";
 import { Tag, TestsTag } from "./Tag";
 import { I, Icon, T } from "../util/icons";
 import { shell } from "../util/shell";
@@ -16,8 +17,7 @@ import { shell } from "../util/shell";
 // a terminal, or in a Claude Code panel (the switch above Recent chats, kept
 // in talpyDen.reopenIn), and whether they can at all (Talpy Chat on an SSH
 // host, no claude command on the chat's machine, Claude Code not here or on
-// another account); what its reopen button says, and whether a chat of it can
-// move to another account
+// another account); what reopening one says (its menu's item, its name's tooltip)
 export interface Reopen {
   talpyHere: boolean;
   cliHere: boolean;
@@ -30,7 +30,6 @@ export interface Reopen {
   terminalHint: string;
   codeHint: string;
   reopen: string;
-  share: boolean;
 }
 
 export function reopenOf(view: ViewState, group: Group): Reopen {
@@ -47,24 +46,24 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
   const canOpen = inCode || cliHere;
   const reopen = !canOpen ? `${terminalHint}\n${codeHint}` : inCode ? codeHint : inTalpy ? talpyHint : terminalHint;
   return { talpyHere: talpyChatHere(place, group.host, true), cliHere, codeHere, inTalpy, inCode, canOpen,
-           talpyTitle: talpyChatTitle(place, group.host, true), talpyHint, terminalHint, codeHint, reopen, share: canShareRecent(status) };
+           talpyTitle: talpyChatTitle(place, group.host, true), talpyHint, terminalHint, codeHint, reopen };
 }
 
 // One of an account's chats that no Claude has open (Recent chats, ★ Starred
 // chats, a project's chats): a click opens its tab (else the chat itself);
-// on hover, reopen it, star it, continue it on another account, delete it.
+// its ⋯ (on hover), a right-click on it or Shift+F10 open its menu (ChatMenu.tsx: reopen it, star it, share it or
+// continue it on another account, delete it…); at a limit, Keep going stays on the line.
 // In a project (project: its folder) the folder says only the part below the
-// project's, and accountTag the account it's on when the project is on several.
-export function RecentLine({ chat: c, group, how, project, accountTag }:
-    { chat: RecentChat; group: Group; how: Reopen; project?: string; accountTag?: string }) {
+// project's, and accountTag the account it's on when the project is on several. where: a dashboard line, or a card's
+export function RecentLine({ chat: c, group, how, project, accountTag, where = "row" }:
+    { chat: RecentChat; group: Group; how: Reopen; project?: string; accountTag?: string; where?: "row" | "card" }) {
   const view = useView();
   const [woken, wake] = useWoken(); // (its buttons: made the first time they show)
   const chat = recentRef(c, group.host);
-  const { canOpen, inCode, inTalpy, reopen, share } = how;
+  const { canOpen, inCode, inTalpy, reopen } = how;
   const goOn = goOnAt(c);
   const goingOn = queuedChat(view.status, c.sessionId, group.host);
   const kept = keptChat(view.status, c.sessionId, group.host);
-  const later = " Once: Keep going beside it goes on after every later limit too, until you switch it off.";
   const canKeep = !kept && !goingOn && goOn > 0;
   // a click opens its tab (else the chat itself, as the switch above says)
   const paneFirst = view.settings.clickOpensPane !== false;
@@ -74,9 +73,12 @@ export function RecentLine({ chat: c, group, how, project, accountTag }:
   // (in a project: only the part of its folder below the project's)
   const folder = project !== undefined ? folderIn(c.cwd, project, c.cwdShort || "~") : c.cwdShort || "~";
   const askKey = `chat|${group.host ?? ""}|${c.profileDir}/${c.sessionId}`; // (Delete?'s line: the same chat in two lists asks once)
+  // its menu: what can be done to it (shared/chatMenu.ts), for the chat by its id
+  const menu = { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, post: (act: ChatAct) => post({ type: "chatAct", chat, act }),
+                 onDelete: () => askDelete(askKey, { kind: "chat", chat }) };
   return (
     <>
-    <li class={"recent-item" + (canOpen || paneFirst ? "" : " unavailable")} {...wake}>
+    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...chatMenuOn(menu)}>
       <button
         type="button"
         class="link recent-name"
@@ -84,7 +86,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag }:
         title={
           `${c.name}\n` +
           (paneFirst
-            ? "Click to open it in Talpy Chat: its conversation, a box to reply, and what it changed." + (canOpen && !inTalpy ? `\nThe reopen button (on hover): ${reopen}` : "")
+            ? "Click to open it in Talpy Chat: its conversation, a box to reply, and what it changed." + (canOpen && !inTalpy ? `\nIts menu (⋯, or a right-click) reopens it: ${reopen}` : "")
             : reopen) +
           (c.cwd ? `\nFolder: ${group.host ? `${hostLabel(group.host)}:` : ""}${c.cwd}` : "") +
           (c.shared ? `\nShared between accounts; last used on ${c.profile}.` : "") +
@@ -112,8 +114,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag }:
         <Tag
           text="Limit"
           warning
-          title={`A usage limit stopped it\n${c.stopped.text}` + (goOn ? `\n\nClick to have it go on by itself in the background at ${startText(goOn, view.now)}, a minute after the limit resets.${later}` : "")}
-          onClick={goOn ? () => post({ type: "queueContinue", chat }) : undefined}
+          title={`A usage limit stopped it\n${c.stopped.text}` + (goOn ? `\n\nIts menu's Go on at ${startText(goOn, view.now)} has it go on by itself in the background then, a minute after the limit resets, once.` : "")}
         />
       ) : null}
       {kept ? (
@@ -151,30 +152,10 @@ export function RecentLine({ chat: c, group, how, project, accountTag }:
         </button>
       ) : <span class="star-mark" aria-hidden="true" />}
       <span class="recent-ago small muted nowrap">{ago(view.now - c.lastActive)}</span>
+      {/* its ⋯: everything that can be done to it (its state's one button, Keep going, is on the line) */}
       {woken ? (
         <div class="row-actions">
-          {paneFirst && canOpen && !inTalpy ? (
-            <IconButton icon={I.openWindow} label="Reopen this chat" title={`Reopen this chat\n${reopen}`} onClick={reopenIt} />
-          ) : null}
-          {/* (a starred one's yellow ★ unstars it: the line's own ★ hides while these show) */}
-          <IconButton
-            icon={c.starred ? I.starred : I.star}
-            tone={c.starred ? T.starred : undefined}
-            label={c.starred ? "Unstar this chat" : "Star this chat"}
-            title={c.starred ? "Unstar this chat\nA starred chat stays listed under its account's ★ Starred chats, however old it is. Click to unstar it."
-              : "Star this chat\nIt stays listed under its account's ★ Starred chats, however old it is."}
-            onClick={() => post({ type: "star", chat, on: !c.starred })}
-          />
-          {share ? (
-            <IconButton
-              icon={I.share}
-              label="Continue on another account…"
-              title={shareTitle(group.host)}
-              onClick={() => post({ type: "share", chat })}
-            />
-          ) : null}
-          <IconButton icon={I.delete} tone={T.delete} label="Delete this chat…" title={`Delete this chat…\n${deleteHint("chat")}`}
-            onClick={() => askDelete(askKey, { kind: "chat", chat })} />
+          <ChatMenuButton {...menu} />
         </div>
       ) : null}
     </li>
