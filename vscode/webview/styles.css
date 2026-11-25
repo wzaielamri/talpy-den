@@ -7356,6 +7356,18 @@ button.pane-side-from:hover {
   outline-offset: -1px;
 }
 
+/* The app's line under the search box (Task 23: the theme the app's colours follow), in the header, a row of its own,
+   as VS Code's settings editor has its scope's row under its search box; in the description's colour */
+.settings-header:has(> .settings-theme) {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.settings-theme {
+  flex: 0 0 100%;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+}
+
 .settings-broken {
   margin: 4px 14px 8px 38px;
 }

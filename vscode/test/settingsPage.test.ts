@@ -9,7 +9,7 @@ import { SETTINGS, specOf, type SettingSpec } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import {
   brokenText, DRAFT_MS, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, problemAbout, queriedKey, rowTitle, settingMenu,
-  settingSections, type SettingRow,
+  settingSections, type SettingRow, themeLine,
 } from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
@@ -114,6 +114,18 @@ test("a row's draft stays while its write is on its way; an unrelated post doesn
   assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: true }), 1500, "app"), {});
   assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: false }), 1500, "app"),
     { showTokens: { value: undefined, at: 1000 } });
+});
+
+// The line under the search box (Task 23): the theme the app's colours follow (appTheme, core/src/app/followTheme.ts),
+// and why where it isn't the one VS Code's settings name, or where VS Code's settings give none
+test("the settings page says which theme the colours follow, and why", () => {
+  assert.equal(themeLine({ id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", follows: "vscode", file: "/s.json" }), "Colors follow your VS Code theme: Dark+.");
+  assert.equal(themeLine({ id: "Light+", key: "light-plus", kind: "light", name: "Light+", follows: "vscode", why: "Dark+ is a dark theme" }),
+    "Colors follow your VS Code theme: Light+, by the desktop's setting (Dark+ is a dark theme).");
+  assert.equal(themeLine({ id: "Light Modern", key: "light", kind: "light", name: "Light Modern", follows: "fallback", why: "no VS Code settings found" }),
+    "Colors: Light Modern, by the desktop's setting (no VS Code settings found).");
+  assert.equal(themeLine({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", follows: "fallback", why: "Monokai isn't one of VS Code's own themes" }),
+    "Colors: Dark Modern, by the desktop's setting (Monokai isn't one of VS Code's own themes).");
 });
 
 // Why a row's value isn't written stays while it's about what is: gone once the row's value changes (an outside

@@ -1,10 +1,12 @@
 // The app's windows: each loads one of its pages (talpy://ui/<page>.html) with the preload, locked down
 // (security.ts webPreferences), and answers its page's preload: its config (what the page starts with: the
 // dashboard's window.TALPY_DEN, a chat's window.CLAUDE_CHAT; a function's answer as each page asks, so a reload starts
-// with what's so then), the state the page set last (VS Code's getState across a reload) and the theme; the theme again whenever the system's changes (nativeTheme). The window keeps its own title
-// (not the page's). Every message from a page is taken only from the main frame of one of the app's pages
+// with what's so then), the state the page set last (VS Code's getState across a reload) and the app's theme; the
+// theme again whenever it changes (setAppTheme: your VS Code theme, by the desktop's dark or light, as main.ts follows
+// it with the core's ThemeFollower, Task 23), to every open window at once, with no reload. The window keeps its own
+// title (not the page's). Every message from a page is taken only from the main frame of one of the app's pages
 // (fromPage); one that isn't is dropped (a synchronous one answered null). Its background is its page's, as theme.css
-// has it for the system's theme (useTheme), from before the page paints and on each change of the theme.
+// has it in the app's theme's palette (useTheme), from before the page paints and on each change of the theme.
 //
 // What the dashboard's window and each Talpy Chat window have alike, their page one load at a time, is pageWindow.ts's
 // (PageWindow), on makeWindow. keptBounds: a window's bounds as kept (its size, and its place when it's on a screen
@@ -17,7 +19,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BrowserWindow, type IpcMainEvent, nativeTheme, screen, type WebContents } from "electron";
+import { BrowserWindow, type IpcMainEvent, screen, type WebContents } from "electron";
+import type { PageTheme } from "../../../core/src/shared/theme";
 import { SCHEME } from "./pages";
 import { webPreferences } from "./security";
 
@@ -31,7 +34,7 @@ export type PageName = "dashboard" | "chat";
 export interface WindowBounds { width: number; height: number; x?: number; y?: number }
 
 // What a page's preload asks first (talpy:config), synchronously
-export interface PageStart { page: PageName; config: unknown; state: unknown; dark: boolean }
+export interface PageStart { page: PageName; config: unknown; state: unknown; theme: PageTheme }
 
 // Whether an IPC message came from one of the app's pages: the main frame of a page at talpy://ui/
 export function fromPage(event: IpcMainEvent): boolean {
@@ -47,15 +50,20 @@ export function onPage(contents: WebContents, channel: string, listener: (event:
   });
 }
 
-// The open windows, each told when the system's theme changes (one listener on nativeTheme for them all: ten chat
-// windows and the dashboard are more than an emitter's listeners before Node warns of a leak)
+// The app's theme (Dark Modern until main.ts sets the one it follows), and the open windows, each told when it changes
+let appTheme: PageTheme = { key: "dark", kind: "dark", id: "Dark Modern", name: "Dark Modern" };
 const themed = new Set<() => void>();
-const themeChanged = () => {
-  for (const theme of [...themed]) theme();
-};
+
+// The app's theme, for every open window (its background, and its page's theme) and each one made after
+export function setAppTheme(theme: PageTheme): void {
+  const next: PageTheme = { key: theme.key, kind: theme.kind, id: theme.id, name: theme.name };
+  if (JSON.stringify(next) === JSON.stringify(appTheme)) return;
+  appTheme = next;
+  for (const retheme of [...themed]) retheme();
+}
 
 export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown | (() => unknown); state: unknown }): BrowserWindow {
-  const shade = background(o.page, nativeTheme.shouldUseDarkColors);
+  const shade = background(o.page, appTheme.key);
   const win = new BrowserWindow({
     ...o.bounds,
     ...(shade ? { backgroundColor: shade } : {}),
@@ -70,7 +78,7 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
   let state = o.state;
   onPage(contents, "talpy:config", (event) => {
     const config = typeof o.config === "function" ? (o.config as () => unknown)() : o.config;
-    const start: PageStart = { page: o.page, config, state, dark: nativeTheme.shouldUseDarkColors };
+    const start: PageStart = { page: o.page, config, state, theme: appTheme };
     event.returnValue = start;
   });
   onPage(contents, "talpy:state", (_event, next) => {
@@ -78,16 +86,12 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
   });
   win.on("page-title-updated", (event) => event.preventDefault());
   const theme = () => {
-    const now = background(o.page, nativeTheme.shouldUseDarkColors);
+    const now = background(o.page, appTheme.key);
     if (now && !win.isDestroyed()) win.setBackgroundColor(now);
-    if (!contents.isDestroyed()) contents.send("talpy:theme", nativeTheme.shouldUseDarkColors);
+    if (!contents.isDestroyed()) contents.send("talpy:theme", appTheme);
   };
   themed.add(theme);
-  if (themed.size === 1) nativeTheme.on("updated", themeChanged);
-  win.once("closed", () => {
-    themed.delete(theme);
-    if (!themed.size) nativeTheme.off("updated", themeChanged);
-  });
+  win.once("closed", () => themed.delete(theme));
   void win.loadURL(`${PAGES}${o.page}.html`).catch(() => undefined); // (a load that fails: did-fail-load; the window stays)
   return win;
 }
@@ -118,17 +122,18 @@ export function fitScreen(b: Required<WindowBounds>): Required<WindowBounds> {
 }
 
 // The background VS Code paints behind each page (theme.css: the side bar's behind the dashboard, an editor
-// tab's behind Talpy Chat's page), read once from the ui folder's theme.css (useTheme)
-type Backgrounds = Record<"dark" | "light", { sideBar?: string; editor?: string }>;
+// tab's behind Talpy Chat's page), in each theme's palette, by its key: read once from the ui folder's theme.css
+// (useTheme)
+type Backgrounds = Partial<Record<string, { sideBar?: string; editor?: string }>>;
 let backgrounds: Backgrounds | undefined;
 
 export function themeBackgrounds(css: string): Backgrounds {
-  const of = (theme: "dark" | "light") => {
-    const block = new RegExp(`html\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+  const out: Backgrounds = {};
+  for (const [, key, block] of css.matchAll(/html\[data-theme="([\w-]+)"\]\s*\{([^}]*)\}/g)) {
     const value = (name: string) => new RegExp(`--vscode-${name}:\\s*([^;]+);`).exec(block)?.[1].trim();
-    return { sideBar: value("sideBar-background"), editor: value("editor-background") };
-  };
-  return { dark: of("dark"), light: of("light") };
+    out[key] = { sideBar: value("sideBar-background"), editor: value("editor-background") };
+  }
+  return out;
 }
 
 // The pages' theme.css (main.ts: the ui folder's), whose backgrounds the windows take
@@ -140,7 +145,7 @@ export function useTheme(file: string): void {
   }
 }
 
-function background(page: PageName, dark: boolean): string | undefined {
-  const theme = backgrounds?.[dark ? "dark" : "light"];
+function background(page: PageName, key: string): string | undefined {
+  const theme = backgrounds?.[key];
   return page === "chat" ? theme?.editor : theme?.sideBar;
 }

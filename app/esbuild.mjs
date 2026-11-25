@@ -20,6 +20,10 @@
 // All three bundles are of one build (core/src/protocol/version.ts's BUILD, which the hello compares): buildId("..")
 // (core/build/buildId.mjs), so the app and its core always match.
 //
+// --themes writes theme.css's palettes (vscode/webview/theme.css, between its markers), one for each of VS Code's own ten
+// colour themes, from the VS Code installed here: it bundles build/themes.ts (with build/vscodeTheme.ts, which reads VS
+// Code) into out/build and runs it on theme.css (Task 23; docs/development.md says when).
+//
 // --tests bundles test/*.test.ts into out/test for `node --test`, electron replaced by test/electron-stub.ts, except
 // the tests that drive real Electron, listed once in ELECTRON_TESTS (electron and playwright-core stay external:
 // require("electron") is then the npm module that gives the binary's path, and Playwright isn't bundled); and, for
@@ -38,6 +42,7 @@ process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 // the context menu's page, Task 17a): every other test gets the Electron stub. budgets.test.ts comes with Task 22.
 const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts"];
 const tests = process.argv.includes("--tests");
+const themes = process.argv.includes("--themes");
 const production = process.argv.includes("--production");
 const define = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
 
@@ -94,6 +99,13 @@ function rpmFiles() {
   rmSync(join("build", "icons"), { recursive: true, force: true });
   mkdirSync(join("build", "icons"), { recursive: true });
   write(join("build", "icons", "256x256.png"), readFileSync(join("..", "vscode", "media", "icon.png")));
+}
+
+if (themes) {
+  const run = 'import { writeThemeCss } from "./build/themes"; writeThemeCss(process.argv[2]);';
+  await esbuild.build({ ...node, stdin: { contents: run, resolveDir: process.cwd(), loader: "ts", sourcefile: "themes-run.ts" }, outfile: "out/build/themes.js" });
+  const written = spawnSync(process.execPath, [join("out", "build", "themes.js"), join("..", "vscode", "webview", "theme.css")], { stdio: "inherit" });
+  process.exit(written.status ?? 1);
 }
 
 if (!tests) {

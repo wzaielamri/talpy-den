@@ -33,7 +33,7 @@ import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
-import { SettingsPage, settingsShown, settingsTold } from "./components/SettingsPage";
+import { SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { isDark, post, postApp, postTile } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
@@ -279,6 +279,9 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     case "appLog":
       gotLog(msg);
+      break;
+    case "appTheme": // (the theme the app's colours follow: the settings page's line)
+      themeTold.set(msg.theme);
       break;
     case "appCommands":
       commandsTold.set(msg);

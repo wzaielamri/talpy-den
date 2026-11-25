@@ -7,6 +7,7 @@
 
 import { defaultFor, descriptionFor, problemWith, type SettingSpec } from "../../../core/src/app/schema";
 import type { AppHostMessage } from "../../../core/src/shared/app";
+import type { AppTheme } from "../../../core/src/shared/theme";
 import type { Shell } from "./shell";
 
 export interface SettingRow { spec: SettingSpec; value: unknown; set: boolean; problem?: string }
@@ -26,6 +27,14 @@ export const TYPED_MS = 1000;
 export const DRAFT_MS = 3000;
 
 type Told = Extract<AppHostMessage, { type: "appSettings" }>;
+
+// The line under the search box in the app (Task 23: VS Code's settings editor has none; its theme is its own): the
+// theme the app's colours follow (appTheme), and why where it isn't the one VS Code's settings name (its partner on a
+// desktop of the other type; the preferred theme for an extension's), or where VS Code's settings give none
+export function themeLine(theme: AppTheme): string {
+  if (theme.follows === "fallback") return `Colors: ${theme.name}, by the desktop's setting (${theme.why}).`;
+  return `Colors follow your VS Code theme: ${theme.name}${theme.why ? `, by the desktop's setting (${theme.why})` : ""}.`;
+}
 
 // The settings in sections, in the order the schema lists them (each section where its first setting is), only those
 // the shell shows; each row's value the host's (the default where it sent none), and whether the file sets it

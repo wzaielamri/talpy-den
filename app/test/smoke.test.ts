@@ -1332,6 +1332,75 @@ describe("Talpy Chat's windows", skip, () => {
   });
 });
 
+// Task 23: the app's colours follow your VS Code theme, and the desktop's dark or light (the owner's rule). A world of
+// its own whose VS Code settings (its XDG_CONFIG_HOME/Code/User/settings.json, the test's) name Dark+: on a dark
+// desktop the pages take Dark+'s palette (theme.css's, as VS Code gives its webviews); a change of VS Code's settings,
+// and of the desktop, re-colours the open windows at once, with no reload (what the page keeps stays); the settings
+// page says which theme the colours follow, and why where they aren't the one VS Code's settings name
+describe("your VS Code theme", skip, () => {
+  let themeWorld: World | undefined;
+  let themeApp: ElectronApplication;
+  let dash: Page;
+  let vscodeSettings = "";
+  const desktop = (to: "dark" | "light" | "system") => themeApp.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), to);
+  // (the page in a theme's palette, its body with the classes of its type)
+  const themed = (key: string, kind: "dark" | "light") => dash.waitForFunction(([k, cls]) => document.documentElement.dataset.theme === k
+    && document.body.classList.contains(`vscode-${cls}`) && !document.body.classList.contains(`vscode-${cls === "dark" ? "light" : "dark"}`), [key, kind], { timeout: 10000 });
+  const colours = () => dash.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).color]);
+
+  before(async () => {
+    if ("skip" in shown) return;
+    themeWorld = await makeWorld(shown.kind);
+    vscodeSettings = path.join(themeWorld.env.XDG_CONFIG_HOME!, "Code", "User", "settings.json");
+    fs.mkdirSync(path.dirname(vscodeSettings), { recursive: true });
+    fs.writeFileSync(vscodeSettings, '{\n  // as VS Code writes it\n  "workbench.colorTheme": "Dark+",\n}\n');
+    themeApp = await themeWorld.launch();
+    dash = await themeApp.firstWindow();
+    await dash.locator(".empty-title").waitFor({ timeout: 60000 });
+  }, { timeout: 120000 });
+
+  after(async () => {
+    await themeWorld?.dispose();
+  });
+
+  test("the app takes VS Code's Dark+ colours, and a change to Light Modern in VS Code's settings re-colours the open windows without a reload", async () => {
+    await desktop("dark");
+    await themed("dark-plus", "dark");
+    // Dark+'s (theme.css's dark-plus palette: its side bar behind the dashboard, its foreground on it)
+    assert.deepEqual(await colours(), ["rgb(37, 37, 38)", "rgb(204, 204, 204)"]);
+    assert.deepEqual(await dash.evaluate(() => [document.body.dataset.vscodeThemeKind, document.body.dataset.vscodeThemeId, document.body.dataset.vscodeThemeName]),
+      ["vscode-dark", "Dark+", "Dark+"], "as VS Code's webview marks its body");
+    await dash.evaluate(() => void ((window as unknown as { kept: number }).kept = 23));
+    // Light Modern in VS Code, on a dark desktop: its partner, Dark Modern
+    fs.writeFileSync(vscodeSettings, '{ "workbench.colorTheme": "Light Modern" }\n');
+    await themed("dark", "dark");
+    assert.deepEqual(await colours(), ["rgb(24, 24, 24)", "rgb(204, 204, 204)"]);
+    // the desktop's light: Light Modern itself
+    await desktop("light");
+    await themed("light", "light");
+    assert.deepEqual(await colours(), ["rgb(248, 248, 248)", "rgb(59, 59, 59)"]);
+    assert.equal(await dash.evaluate(() => (window as unknown as { kept?: number }).kept), 23, "nothing reloaded");
+    // the window's own background, behind the page: the theme's side bar
+    assert.equal(await themeApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()), "#f8f8f8");
+  });
+
+  test("the settings page says which theme the colours follow", async () => {
+    await dash.keyboard.press("Control+,");
+    const line = dash.locator(".settings-theme");
+    await line.waitFor({ timeout: 10000 });
+    const says = (text: string) => dash.waitForFunction((t) => document.querySelector(".settings-theme")?.textContent === t, text, { timeout: 10000 });
+    await says("Colors follow your VS Code theme: Light Modern.");
+    await desktop("dark");
+    await says("Colors follow your VS Code theme: Dark Modern, by the desktop's setting (Light Modern is a light theme).");
+    fs.writeFileSync(vscodeSettings, '{ "workbench.colorTheme": "Monokai" }\n');
+    await says("Colors follow your VS Code theme: Dark 2026, by the desktop's setting (Monokai isn't one of VS Code's own themes).");
+    fs.rmSync(vscodeSettings);
+    await says("Colors: Dark Modern, by the desktop's setting (no VS Code settings found).");
+    await themed("dark", "dark");
+    await desktop("system");
+  });
+});
+
 // A world disposed as soon as its app's session began (its core's checks still under way): every process of its own
 // ended (the app, its core and what the core started, one that outlived the core too), by pid, and nothing writes into
 // its folder once it's removed

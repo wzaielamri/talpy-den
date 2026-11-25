@@ -1,17 +1,18 @@
 /* What VS Code gives its webviews, for a page VS Code doesn't show: the dev pages (dev/harness.html, dev/chat.html:
-   their High Contrast palettes are their own) and the app's (app/pages/, whose preload sets html[data-theme] and
-   body.vscode-dark or body.vscode-light by the system's theme). VS Code's own webviews never load this file: VS Code
-   gives them all of it itself. In it:
-   - the variables VS Code puts on <html> for Dark Modern and Light Modern (the fonts', and each theme's colours: the
-     theme's own, else VS Code's colour registry's default), so the --cs-* and --td-* tokens resolve the same way.
-     Each colour is VS Code 1.147.0's, as Color.toString writes it: Dark Modern's or Light Modern's own
-     (extensions/theme-defaults/themes/dark_modern.json, light_modern.json) where its line says nothing; else what its
-     note says: the theme file it includes that sets it (dark_vs.json, light_vs.json, through dark_plus.json and
-     light_plus.json), or "registry:" the default VS Code registers for it (colorRegistry.ts registerColor, as its
-     workbench code has it; another colour's id there is that colour, in the same theme). app/test/theme.test.ts
-     checks every one against an installed VS Code. When VS Code's version changes, the palettes are redone from it:
-     that test lists each colour that differs, with VS Code's value and where it comes from, and the header's version
-     with them;
+   their High Contrast palettes are their own) and the app's (app/pages/, whose preload sets html[data-theme] to the
+   app's theme, your VS Code theme, and the body's classes as VS Code's webview sets them: app/src/preload/preload.ts).
+   VS Code's own webviews never load this file: VS Code gives them all of it itself. In it:
+   - the variables VS Code puts on <html> (the fonts', and each theme's colours: the theme's own, else VS Code's colour
+     registry's default), so the --cs-* and --td-* tokens resolve the same way: a palette for each of VS Code's own ten
+     colour themes (html[data-theme="<key>"], core/src/shared/theme.ts ThemeKey; "dark" and "light" are Dark Modern's
+     and Light Modern's), written between the markers below by app/build/themes.ts (node esbuild.mjs --themes in app/)
+     from an installed VS Code, never by hand. Each colour is VS Code's, as Color.toString writes it: the theme's own
+     (extensions/theme-defaults/themes/<its file>) where its line says nothing; else what its note says: the theme file
+     it includes that sets it, or "registry:" the default VS Code registers for it (colorRegistry.ts registerColor, as
+     its workbench code has it; another colour's id there is that colour, in the same theme). An id VS Code leaves unset
+     in a theme isn't in its palette. app/test/theme.test.ts checks every one against an installed VS Code; when VS
+     Code's version changes, or a colour's id is added to a palette, the generator is run again, and writes it in all
+     ten (docs/development.md);
    - VS Code's default webview stylesheet, word for word as VS Code 1.147.0 (the one the comparison is made with)
      puts it in every webview, in the same layer: src/vs/workbench/contrib/webview/browser/pre/index.html,
      defaultStyles (its scrollbars, links, code, kbd and quotes, and the body's font; the pages' own styles come after
@@ -28,6 +29,8 @@ html {
   --vscode-editor-font-size: 14px;
   --text-link-decoration: none;
 }
+
+/* palettes: written by app/build/themes.ts from VS Code 1.147.0: don't edit by hand */
 
 html[data-theme="dark"] {
   --vscode-foreground: #cccccc;
@@ -109,8 +112,7 @@ html[data-theme="dark"] {
   --vscode-scrollbarSlider-activeBackground: rgba(191, 191, 191, 0.4); /* registry: transparent("#BFBFBF", 0.4) */
   --vscode-editor-findMatchBackground: #9e6a03;
   --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33); /* registry: "#EA5C0055" */
-  /* (the settings page's: VS Code's Settings editor, Dark Modern's own where it sets them, else the colour registry's
-     defaults; its gear's menu) */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
   --vscode-settings-headerForeground: #ffffff;
   --vscode-settings-headerBorder: #2b2b2b; /* registry: panel.border */
   --vscode-settings-modifiedItemIndicator: rgba(187, 128, 9, 0.4);
@@ -143,8 +145,8 @@ html[data-theme="dark"] {
   --vscode-editorGroup-border: rgba(255, 255, 255, 0.09);
   --vscode-editorGroupHeader-tabsBackground: #181818;
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
-     colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
-     terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
   --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
   --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
   --vscode-terminal-ansiGreen: #0dbc79; /* registry: "#0DBC79" */
@@ -236,8 +238,7 @@ html[data-theme="light"] {
   --vscode-scrollbarSlider-activeBackground: rgba(0, 0, 0, 0.6); /* registry: transparent("#000000", 0.6) */
   --vscode-editor-findMatchBackground: #a8ac94; /* registry: "#A8AC94" */
   --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33); /* registry: "#EA5C0055" */
-  /* (the settings page's: VS Code's Settings editor, Light Modern's own where it sets them, else the colour registry's
-     defaults; its gear's menu) */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
   --vscode-settings-headerForeground: #1f1f1f;
   --vscode-settings-headerBorder: #e5e5e5; /* registry: panel.border */
   --vscode-settings-modifiedItemIndicator: rgba(187, 128, 9, 0.4);
@@ -271,8 +272,8 @@ html[data-theme="light"] {
   --vscode-editorGroup-border: #e5e5e5;
   --vscode-editorGroupHeader-tabsBackground: #f8f8f8;
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
-     colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
-     terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
   --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
   --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
   --vscode-terminal-ansiGreen: #107c10; /* registry: "#107C10" */
@@ -282,6 +283,967 @@ html[data-theme="light"] {
   --vscode-terminal-ansiCyan: #0598bc; /* registry: "#0598bc" */
   --vscode-terminal-ansiWhite: #555555; /* registry: "#555555" */
 }
+
+html[data-theme="dark-2026"] {
+  --vscode-foreground: #bfbfbf;
+  --vscode-descriptionForeground: #8c8c8c;
+  --vscode-disabledForeground: #555555;
+  --vscode-focusBorder: rgba(57, 148, 188, 0.7);
+  --vscode-charts-orange: #cd861a;
+  --vscode-errorForeground: #f48771;
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #86cf86;
+  --vscode-badge-background: #307e9f;
+  --vscode-badge-foreground: #ffffff;
+  --vscode-widget-border: #2a2b2c;
+  --vscode-list-hoverBackground: rgba(255, 255, 255, 0.08);
+  --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-textLink-foreground: #48a0c7;
+  --vscode-textCodeBlock-background: #242526;
+  --vscode-scrollbar-shadow: rgba(25, 27, 29, 0.3);
+  --vscode-sideBar-background: #191a1b;
+  --vscode-editor-background: #121314;
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #8c8c8c;
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.36); /* registry: transparent(Color.black, 0.36) */
+  --vscode-quickInput-background: #202122;
+  --vscode-quickInput-foreground: #bfbfbf;
+  --vscode-quickInputTitle-background: #202122;
+  --vscode-quickInputList-focusBackground: #297aa0;
+  --vscode-quickInputList-focusForeground: #ffffff;
+  --vscode-quickInputList-focusIconForeground: #ffffff;
+  --vscode-list-highlightForeground: #48a0c7;
+  --vscode-list-focusHighlightForeground: #48a0c7; /* registry: list.highlightForeground */
+  --vscode-pickerGroup-foreground: #bfbfbf;
+  --vscode-pickerGroup-border: #2a2b2c;
+  --vscode-input-background: #191a1b;
+  --vscode-input-foreground: #bfbfbf;
+  --vscode-input-border: #333536;
+  --vscode-input-placeholderForeground: #555555;
+  --vscode-inputValidation-errorBackground: #3a1d1d;
+  --vscode-inputValidation-errorBorder: #be1100;
+  --vscode-checkbox-background: #242526;
+  --vscode-checkbox-border: #707070;
+  --vscode-checkbox-foreground: #8c8c8c;
+  --vscode-progressBar-background: #878889;
+  --vscode-editorWidget-background: #202122;
+  --vscode-editorWidget-foreground: #bfbfbf;
+  --vscode-problemsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
+  --vscode-notifications-background: #202122;
+  --vscode-notifications-foreground: #bfbfbf;
+  --vscode-notifications-border: #2a2b2c;
+  --vscode-notificationsInfoIcon-foreground: #3a94bc;
+  --vscode-notificationsWarningIcon-foreground: #cca700;
+  --vscode-notificationsErrorIcon-foreground: #f48771;
+  --vscode-button-background: #297aa0;
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: #2b7da3;
+  --vscode-button-border: #297aa0;
+  --vscode-button-secondaryBackground: rgba(0, 0, 0, 0); /* dark_modern.json */
+  --vscode-button-secondaryForeground: #cccccc; /* dark_modern.json */
+  --vscode-button-secondaryHoverBackground: rgba(255, 255, 255, 0.06);
+  --vscode-statusBar-background: #191a1b;
+  --vscode-statusBar-foreground: #8c8c8c;
+  --vscode-statusBar-border: #2a2b2c;
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #bbbebf;
+  --vscode-textLink-activeForeground: #53a5ca;
+  --vscode-textPreformat-foreground: #8c8c8c;
+  --vscode-textPreformat-background: #262626;
+  --vscode-textBlockQuote-background: #242526;
+  --vscode-textBlockQuote-border: #2a2b2c;
+  --vscode-keybindingLabel-background: rgba(128, 128, 128, 0.17); /* registry: rgba(128, 128, 128, 0.17) */
+  --vscode-keybindingLabel-foreground: #cccccc; /* dark_modern.json */
+  --vscode-keybindingLabel-border: rgba(51, 51, 51, 0.6); /* registry: rgba(51, 51, 51, 0.6) */
+  --vscode-keybindingLabel-bottomBorder: rgba(68, 68, 68, 0.6); /* registry: rgba(68, 68, 68, 0.6) */
+  --vscode-scrollbarSlider-background: rgba(168, 169, 170, 0.52);
+  --vscode-scrollbarSlider-hoverBackground: rgba(168, 169, 170, 0.56);
+  --vscode-scrollbarSlider-activeBackground: rgba(168, 169, 170, 0.61);
+  --vscode-editor-findMatchBackground: rgba(39, 103, 130, 0.56);
+  --vscode-editor-findMatchHighlightBackground: rgba(39, 103, 130, 0.5);
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #ffffff; /* dark_modern.json */
+  --vscode-settings-headerBorder: #2a2b2c; /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: rgba(187, 128, 9, 0.4); /* dark_modern.json */
+  --vscode-settings-dropdownBackground: #313131; /* dark_modern.json */
+  --vscode-settings-dropdownForeground: #bfbfbf; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #3c3c3c; /* dark_modern.json */
+  --vscode-settings-checkboxBackground: #242526; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #8c8c8c; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #707070; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #191a1b; /* registry: input.background */
+  --vscode-settings-textInputForeground: #bfbfbf; /* registry: input.foreground */
+  --vscode-settings-textInputBorder: #333536; /* registry: input.border */
+  --vscode-settings-numberInputBackground: #191a1b; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #bfbfbf; /* registry: input.foreground */
+  --vscode-settings-numberInputBorder: #333536; /* registry: input.border */
+  /* registry: transparent(list.hoverBackground, 0.6) */
+  --vscode-settings-focusedRowBackground: rgba(255, 255, 255, 0.05);
+  /* registry: transparent(list.hoverBackground, 0.3) */
+  --vscode-settings-rowHoverBackground: rgba(255, 255, 255, 0.02);
+  --vscode-settings-focusedRowBorder: rgba(57, 148, 188, 0.7); /* registry: focusBorder */
+  --vscode-menu-background: #202122;
+  --vscode-menu-foreground: #bfbfbf;
+  --vscode-menu-selectionBackground: rgba(57, 148, 188, 0.15);
+  --vscode-menu-selectionForeground: #bfbfbf;
+  --vscode-menu-border: #2a2b2c;
+  --vscode-menu-separatorBackground: #2a2b2c;
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: rgba(57, 148, 188, 0.7); /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: rgba(255, 255, 255, 0.09); /* dark_modern.json */
+  --vscode-editorGroupHeader-tabsBackground: #191a1b;
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #0dbc79; /* registry: "#0DBC79" */
+  --vscode-terminal-ansiYellow: #e5e510; /* registry: "#e5e510" */
+  --vscode-terminal-ansiBlue: #2472c8; /* registry: "#2472c8" */
+  --vscode-terminal-ansiMagenta: #bc3fbc; /* registry: "#bc3fbc" */
+  --vscode-terminal-ansiCyan: #11a8cd; /* registry: "#11a8cd" */
+  --vscode-terminal-ansiWhite: #e5e5e5; /* registry: "#e5e5e5" */
+}
+
+html[data-theme="light-2026"] {
+  --vscode-foreground: #202020;
+  --vscode-descriptionForeground: #606060;
+  --vscode-disabledForeground: #bbbbbb;
+  --vscode-focusBorder: #0069cc;
+  --vscode-charts-orange: #d18616;
+  --vscode-errorForeground: #ad0707;
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #388a34;
+  --vscode-badge-background: #0069cc;
+  --vscode-badge-foreground: #ffffff;
+  --vscode-widget-border: #e2e2e5;
+  --vscode-list-hoverBackground: rgba(0, 0, 0, 0.08);
+  --vscode-toolbar-hoverBackground: rgba(0, 0, 0, 0.12);
+  --vscode-textLink-foreground: #0069cc;
+  --vscode-textCodeBlock-background: #ececec;
+  --vscode-scrollbar-shadow: rgba(0, 0, 0, 0);
+  --vscode-sideBar-background: #fafafd;
+  --vscode-editor-background: #ffffff;
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #606060;
+  --vscode-widget-shadow: rgba(0, 0, 0, 0);
+  --vscode-quickInput-background: #fafafd;
+  --vscode-quickInput-foreground: #202020;
+  --vscode-quickInputTitle-background: #fafafd;
+  --vscode-quickInputList-focusBackground: #0069cc;
+  --vscode-quickInputList-focusForeground: #ffffff;
+  --vscode-quickInputList-focusIconForeground: #ffffff;
+  --vscode-list-highlightForeground: #0069cc;
+  /* registry: ifDefinedThenElse(list.activeSelectionBackground, list.highlightForeground, "#BBE7FF") */
+  --vscode-list-focusHighlightForeground: #0069cc;
+  --vscode-pickerGroup-foreground: #202020;
+  --vscode-pickerGroup-border: #eeeef1;
+  --vscode-input-background: #ffffff;
+  --vscode-input-foreground: #202020;
+  --vscode-input-border: rgba(216, 216, 216, 0.4);
+  --vscode-input-placeholderForeground: #999999;
+  --vscode-inputValidation-errorBackground: #fdeded;
+  --vscode-inputValidation-errorBorder: #ad0707;
+  --vscode-checkbox-background: #eaeaea;
+  --vscode-checkbox-border: #868686;
+  --vscode-checkbox-foreground: #606060;
+  --vscode-progressBar-background: #0069cc;
+  --vscode-editorWidget-background: #fafafd;
+  --vscode-editorWidget-foreground: #202020;
+  --vscode-problemsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #895503;
+  --vscode-problemsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
+  --vscode-notifications-background: #fafafd;
+  --vscode-notifications-foreground: #202020;
+  --vscode-notifications-border: #f0f1f2;
+  --vscode-notificationsInfoIcon-foreground: #0069cc;
+  --vscode-notificationsWarningIcon-foreground: #b69500;
+  --vscode-notificationsErrorIcon-foreground: #ad0707;
+  --vscode-button-background: #0069cc;
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: #0063c1;
+  --vscode-button-border: #0069cc;
+  --vscode-button-secondaryBackground: #eaeaea;
+  --vscode-button-secondaryForeground: #202020;
+  --vscode-button-secondaryHoverBackground: #f2f3f4;
+  --vscode-statusBar-background: #fafafd;
+  --vscode-statusBar-foreground: #606060;
+  --vscode-statusBar-border: #f0f1f2;
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #202020;
+  --vscode-textLink-activeForeground: #0069cc;
+  --vscode-textPreformat-foreground: #3b3b3b; /* light_modern.json */
+  --vscode-textPreformat-background: rgba(0, 0, 0, 0.12); /* light_modern.json */
+  --vscode-textBlockQuote-background: #eaeaea;
+  --vscode-textBlockQuote-border: #f0f1f2;
+  --vscode-keybindingLabel-background: rgba(221, 221, 221, 0.4); /* registry: rgba(221, 221, 221, 0.4) */
+  --vscode-keybindingLabel-foreground: #3b3b3b; /* light_modern.json */
+  --vscode-keybindingLabel-border: rgba(204, 204, 204, 0.4); /* registry: rgba(204, 204, 204, 0.4) */
+  --vscode-keybindingLabel-bottomBorder: rgba(187, 187, 187, 0.4); /* registry: rgba(187, 187, 187, 0.4) */
+  --vscode-scrollbarSlider-background: rgba(100, 100, 100, 0.75);
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.82);
+  --vscode-scrollbarSlider-activeBackground: rgba(100, 100, 100, 0.88);
+  --vscode-editor-findMatchBackground: rgba(0, 105, 204, 0.25);
+  --vscode-editor-findMatchHighlightBackground: rgba(0, 105, 204, 0.1);
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #1f1f1f; /* light_modern.json */
+  --vscode-settings-headerBorder: #f0f1f2; /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: rgba(187, 128, 9, 0.4); /* light_modern.json */
+  --vscode-settings-dropdownBackground: #ffffff; /* light_modern.json */
+  --vscode-settings-dropdownForeground: #202020; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #cecece; /* light_modern.json */
+  --vscode-settings-checkboxBackground: #eaeaea; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #606060; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #868686; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-textInputForeground: #202020; /* registry: input.foreground */
+  --vscode-settings-textInputBorder: #cecece; /* light_modern.json */
+  --vscode-settings-numberInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #202020; /* registry: input.foreground */
+  --vscode-settings-numberInputBorder: #cecece; /* light_modern.json */
+  --vscode-settings-focusedRowBackground: rgba(0, 0, 0, 0.05); /* registry: transparent(list.hoverBackground, 0.6) */
+  --vscode-settings-rowHoverBackground: rgba(0, 0, 0, 0.02); /* registry: transparent(list.hoverBackground, 0.3) */
+  --vscode-settings-focusedRowBorder: #0069cc; /* registry: focusBorder */
+  --vscode-menu-background: #fafafd;
+  --vscode-menu-foreground: #202020;
+  --vscode-menu-selectionBackground: rgba(0, 105, 204, 0.1);
+  --vscode-menu-selectionForeground: #202020;
+  --vscode-menu-border: #e4e5e6;
+  --vscode-menu-separatorBackground: #eeeef1;
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #0069cc; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #e5e5e5; /* light_modern.json */
+  --vscode-editorGroupHeader-tabsBackground: #fafafd;
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #107c10; /* registry: "#107C10" */
+  --vscode-terminal-ansiYellow: #949800; /* registry: "#949800" */
+  --vscode-terminal-ansiBlue: #0451a5; /* registry: "#0451a5" */
+  --vscode-terminal-ansiMagenta: #bc05bc; /* registry: "#bc05bc" */
+  --vscode-terminal-ansiCyan: #0598bc; /* registry: "#0598bc" */
+  --vscode-terminal-ansiWhite: #555555; /* registry: "#555555" */
+}
+
+html[data-theme="dark-plus"] {
+  --vscode-foreground: #cccccc; /* registry: "#CCCCCC" */
+  --vscode-descriptionForeground: rgba(204, 204, 204, 0.7); /* registry: transparent(foreground, 0.7) */
+  --vscode-disabledForeground: rgba(204, 204, 204, 0.5); /* registry: "#CCCCCC80" */
+  --vscode-focusBorder: #007fd4; /* registry: "#007FD4" */
+  --vscode-charts-orange: #d18616; /* registry: "#D18616" */
+  --vscode-errorForeground: #f48771; /* registry: "#F48771" */
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-badge-background: #4d4d4d; /* registry: "#4D4D4D" */
+  --vscode-badge-foreground: #ffffff; /* registry: Color.white */
+  --vscode-widget-border: #303031; /* dark_vs.json */
+  --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
+  --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-textLink-foreground: #3794ff; /* registry: "#3794FF" */
+  --vscode-textCodeBlock-background: rgba(10, 10, 10, 0.4); /* registry: "#0a0a0a66" */
+  --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
+  --vscode-sideBar-background: #252526; /* registry: "#252526" */
+  --vscode-editor-background: #1e1e1e; /* dark_vs.json */
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #c5c5c5; /* registry: "#C5C5C5" */
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.36); /* registry: transparent(Color.black, 0.36) */
+  --vscode-quickInput-background: #252526; /* registry: editorWidget.background */
+  --vscode-quickInput-foreground: #cccccc; /* registry: editorWidget.foreground */
+  --vscode-quickInputTitle-background: rgba(255, 255, 255, 0.1); /* registry: rgba(255, 255, 255, 0.105) */
+  /* registry: oneOf(quickInput.list.focusBackground, list.activeSelectionBackground) */
+  --vscode-quickInputList-focusBackground: #04395e;
+  --vscode-quickInputList-focusForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-quickInputList-focusIconForeground: #ffffff; /* registry: list.activeSelectionIconForeground */
+  --vscode-list-highlightForeground: #2aaaff; /* registry: "#2AAAFF" */
+  --vscode-list-focusHighlightForeground: #2aaaff; /* registry: list.highlightForeground */
+  --vscode-pickerGroup-foreground: #3794ff; /* registry: "#3794FF" */
+  --vscode-pickerGroup-border: #3f3f46; /* registry: "#3F3F46" */
+  --vscode-input-background: #3c3c3c; /* registry: "#3C3C3C" */
+  --vscode-input-foreground: #cccccc; /* registry: foreground */
+  --vscode-input-placeholderForeground: #a6a6a6; /* dark_vs.json */
+  --vscode-inputValidation-errorBackground: #5a1d1d; /* registry: "#5A1D1D" */
+  --vscode-inputValidation-errorBorder: #be1100; /* registry: "#BE1100" */
+  --vscode-checkbox-background: #3c3c3c; /* registry: dropdown.background */
+  --vscode-checkbox-border: #6b6b6b; /* dark_vs.json */
+  --vscode-checkbox-foreground: #f0f0f0; /* registry: dropdown.foreground */
+  --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
+  --vscode-editorWidget-background: #252526; /* registry: "#252526" */
+  --vscode-editorWidget-foreground: #cccccc; /* registry: foreground */
+  --vscode-problemsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
+  --vscode-notifications-background: #252526; /* registry: editorWidget.background */
+  --vscode-notifications-foreground: #cccccc; /* registry: editorWidget.foreground */
+  --vscode-notifications-border: #303031; /* registry: notificationCenterHeader.background */
+  --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-notificationsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
+  --vscode-notificationsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
+  --vscode-button-background: #0e639c; /* registry: "#0E639C" */
+  --vscode-button-foreground: #ffffff; /* registry: Color.white */
+  --vscode-button-hoverBackground: #1177bb; /* registry: lighten(button.background, 0.2) */
+  --vscode-button-secondaryBackground: #2a2d2e; /* registry: list.hoverBackground */
+  --vscode-button-secondaryForeground: #cccccc; /* registry: foreground */
+  --vscode-button-secondaryHoverBackground: #333637; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
+  --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #d4d4d4; /* dark_vs.json */
+  --vscode-textLink-activeForeground: #3794ff; /* registry: "#3794FF" */
+  --vscode-textPreformat-foreground: #d7ba7d; /* registry: "#D7BA7D" */
+  --vscode-textPreformat-background: rgba(255, 255, 255, 0.1); /* registry: "#FFFFFF1A" */
+  --vscode-textBlockQuote-background: #222222; /* registry: "#222222" */
+  --vscode-textBlockQuote-border: rgba(0, 122, 204, 0.5); /* registry: "#007acc80" */
+  --vscode-keybindingLabel-background: rgba(128, 128, 128, 0.17); /* registry: rgba(128, 128, 128, 0.17) */
+  --vscode-keybindingLabel-foreground: #cccccc; /* registry: "#CCCCCC" */
+  --vscode-keybindingLabel-border: rgba(51, 51, 51, 0.6); /* registry: rgba(51, 51, 51, 0.6) */
+  --vscode-keybindingLabel-bottomBorder: rgba(68, 68, 68, 0.6); /* registry: rgba(68, 68, 68, 0.6) */
+  --vscode-scrollbarSlider-background: rgba(121, 121, 121, 0.4); /* registry: transparent("#797979", 0.4) */
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7); /* registry: transparent("#646464", 0.7) */
+  --vscode-scrollbarSlider-activeBackground: rgba(191, 191, 191, 0.4); /* registry: transparent("#BFBFBF", 0.4) */
+  --vscode-editor-findMatchBackground: #515c6a; /* registry: "#515C6A" */
+  --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33); /* registry: "#EA5C0055" */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #e7e7e7; /* registry: "#e7e7e7" */
+  --vscode-settings-headerBorder: rgba(128, 128, 128, 0.35); /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: #0c7d9d; /* registry: rgba(12, 125, 157) */
+  --vscode-settings-dropdownBackground: #3c3c3c; /* registry: dropdown.background */
+  --vscode-settings-dropdownForeground: #f0f0f0; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #3c3c3c; /* registry: dropdown.border */
+  --vscode-settings-checkboxBackground: #3c3c3c; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #f0f0f0; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #6b6b6b; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #3c3c3c; /* registry: input.background */
+  --vscode-settings-textInputForeground: #cccccc; /* registry: input.foreground */
+  --vscode-settings-numberInputBackground: #3c3c3c; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #cccccc; /* registry: input.foreground */
+  --vscode-settings-focusedRowBackground: rgba(42, 45, 46, 0.6); /* registry: transparent(list.hoverBackground, 0.6) */
+  --vscode-settings-rowHoverBackground: rgba(42, 45, 46, 0.3); /* registry: transparent(list.hoverBackground, 0.3) */
+  --vscode-settings-focusedRowBorder: #007fd4; /* registry: focusBorder */
+  --vscode-menu-background: #252526; /* dark_vs.json */
+  --vscode-menu-foreground: #cccccc; /* dark_vs.json */
+  --vscode-menu-selectionBackground: #0078d4; /* dark_vs.json */
+  --vscode-menu-selectionForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-menu-border: #454545; /* dark_vs.json */
+  --vscode-menu-separatorBackground: #454545; /* dark_vs.json */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #007fd4; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #444444; /* registry: "#444444" */
+  --vscode-editorGroupHeader-tabsBackground: #252526; /* registry: "#252526" */
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #0dbc79; /* registry: "#0DBC79" */
+  --vscode-terminal-ansiYellow: #e5e510; /* registry: "#e5e510" */
+  --vscode-terminal-ansiBlue: #2472c8; /* registry: "#2472c8" */
+  --vscode-terminal-ansiMagenta: #bc3fbc; /* registry: "#bc3fbc" */
+  --vscode-terminal-ansiCyan: #11a8cd; /* registry: "#11a8cd" */
+  --vscode-terminal-ansiWhite: #e5e5e5; /* registry: "#e5e5e5" */
+}
+
+html[data-theme="light-plus"] {
+  --vscode-foreground: #616161; /* registry: "#616161" */
+  --vscode-descriptionForeground: #717171; /* registry: "#717171" */
+  --vscode-disabledForeground: rgba(97, 97, 97, 0.5); /* registry: "#61616180" */
+  --vscode-focusBorder: #0090f1; /* registry: "#0090F1" */
+  --vscode-charts-orange: #d18616; /* registry: "#D18616" */
+  --vscode-errorForeground: #a1260d; /* registry: "#A1260D" */
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #388a34; /* registry: "#388A34" */
+  --vscode-badge-background: #c4c4c4; /* registry: "#C4C4C4" */
+  --vscode-badge-foreground: #333333; /* registry: "#333" */
+  --vscode-widget-border: #d4d4d4; /* light_vs.json */
+  --vscode-list-hoverBackground: #e8e8e8; /* light_vs.json */
+  --vscode-toolbar-hoverBackground: rgba(184, 184, 184, 0.31); /* registry: "#b8b8b850" */
+  --vscode-textLink-foreground: #006ab1; /* registry: "#006AB1" */
+  --vscode-textCodeBlock-background: rgba(220, 220, 220, 0.4); /* registry: "#dcdcdc66" */
+  --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
+  --vscode-sideBar-background: #f3f3f3; /* registry: "#F3F3F3" */
+  --vscode-editor-background: #ffffff; /* light_vs.json */
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #424242; /* registry: "#424242" */
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.16); /* registry: transparent(Color.black, 0.16) */
+  --vscode-quickInput-background: #f3f3f3; /* registry: editorWidget.background */
+  --vscode-quickInput-foreground: #616161; /* registry: editorWidget.foreground */
+  --vscode-quickInputTitle-background: rgba(0, 0, 0, 0.06); /* registry: rgba(0, 0, 0, 0.06) */
+  /* registry: oneOf(quickInput.list.focusBackground, list.activeSelectionBackground) */
+  --vscode-quickInputList-focusBackground: #0060c0;
+  --vscode-quickInputList-focusForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-quickInputList-focusIconForeground: #ffffff; /* registry: list.activeSelectionIconForeground */
+  --vscode-list-highlightForeground: #0066bf; /* registry: "#0066BF" */
+  /* registry: ifDefinedThenElse(list.activeSelectionBackground, list.highlightForeground, "#BBE7FF") */
+  --vscode-list-focusHighlightForeground: #bbe7ff;
+  --vscode-pickerGroup-foreground: #0066bf; /* registry: "#0066BF" */
+  --vscode-pickerGroup-border: #cccedb; /* registry: "#CCCEDB" */
+  --vscode-input-background: #ffffff; /* registry: Color.white */
+  --vscode-input-foreground: #616161; /* registry: foreground */
+  --vscode-input-placeholderForeground: #767676; /* light_vs.json */
+  --vscode-inputValidation-errorBackground: #f2dede; /* registry: "#F2DEDE" */
+  --vscode-inputValidation-errorBorder: #be1100; /* registry: "#BE1100" */
+  --vscode-checkbox-background: #ffffff; /* registry: dropdown.background */
+  --vscode-checkbox-border: #919191; /* light_vs.json */
+  --vscode-checkbox-foreground: #616161; /* registry: dropdown.foreground */
+  --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
+  --vscode-editorWidget-background: #f3f3f3; /* registry: "#F3F3F3" */
+  --vscode-editorWidget-foreground: #616161; /* registry: foreground */
+  --vscode-problemsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
+  --vscode-notifications-background: #f3f3f3; /* registry: editorWidget.background */
+  --vscode-notifications-foreground: #616161; /* registry: editorWidget.foreground */
+  --vscode-notifications-border: #e7e7e7; /* registry: notificationCenterHeader.background */
+  --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-notificationsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-notificationsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
+  --vscode-button-background: #007acc; /* registry: "#007ACC" */
+  --vscode-button-foreground: #ffffff; /* registry: Color.white */
+  --vscode-button-hoverBackground: #0062a3; /* registry: darken(button.background, 0.2) */
+  --vscode-button-secondaryBackground: #e8e8e8; /* registry: list.hoverBackground */
+  --vscode-button-secondaryForeground: #616161; /* registry: foreground */
+  --vscode-button-secondaryHoverBackground: #ffffff; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
+  --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #000000; /* light_vs.json */
+  --vscode-textLink-activeForeground: #006ab1; /* registry: "#006AB1" */
+  --vscode-textPreformat-foreground: #a31515; /* registry: "#A31515" */
+  --vscode-textPreformat-background: rgba(0, 0, 0, 0.1); /* registry: "#0000001A" */
+  --vscode-textBlockQuote-background: #f2f2f2; /* registry: "#f2f2f2" */
+  --vscode-textBlockQuote-border: rgba(0, 122, 204, 0.5); /* registry: "#007acc80" */
+  --vscode-keybindingLabel-background: rgba(221, 221, 221, 0.4); /* registry: rgba(221, 221, 221, 0.4) */
+  --vscode-keybindingLabel-foreground: #555555; /* registry: "#555555" */
+  --vscode-keybindingLabel-border: rgba(204, 204, 204, 0.4); /* registry: rgba(204, 204, 204, 0.4) */
+  --vscode-keybindingLabel-bottomBorder: rgba(187, 187, 187, 0.4); /* registry: rgba(187, 187, 187, 0.4) */
+  --vscode-scrollbarSlider-background: rgba(100, 100, 100, 0.4); /* registry: transparent("#646464", 0.4) */
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7); /* registry: transparent("#646464", 0.7) */
+  --vscode-scrollbarSlider-activeBackground: rgba(0, 0, 0, 0.6); /* registry: transparent("#000000", 0.6) */
+  --vscode-editor-findMatchBackground: #a8ac94; /* registry: "#A8AC94" */
+  --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33); /* registry: "#EA5C0055" */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #444444; /* registry: "#444444" */
+  --vscode-settings-headerBorder: rgba(128, 128, 128, 0.35); /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: #66afe0; /* registry: rgba(102, 175, 224) */
+  --vscode-settings-dropdownBackground: #ffffff; /* registry: dropdown.background */
+  --vscode-settings-dropdownForeground: #616161; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #cecece; /* registry: dropdown.border */
+  --vscode-settings-checkboxBackground: #ffffff; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #616161; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #919191; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-textInputForeground: #616161; /* registry: input.foreground */
+  --vscode-settings-textInputBorder: #cecece; /* light_vs.json */
+  --vscode-settings-numberInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #616161; /* registry: input.foreground */
+  --vscode-settings-numberInputBorder: #cecece; /* light_vs.json */
+  /* registry: transparent(list.hoverBackground, 0.6) */
+  --vscode-settings-focusedRowBackground: rgba(232, 232, 232, 0.6);
+  --vscode-settings-rowHoverBackground: rgba(232, 232, 232, 0.3); /* registry: transparent(list.hoverBackground, 0.3) */
+  --vscode-settings-focusedRowBorder: #0090f1; /* registry: focusBorder */
+  --vscode-menu-background: #ffffff; /* registry: dropdown.background */
+  --vscode-menu-foreground: #616161; /* registry: dropdown.foreground */
+  --vscode-menu-selectionBackground: #0060c0; /* registry: list.activeSelectionBackground */
+  --vscode-menu-selectionForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-menu-border: #d4d4d4; /* light_vs.json */
+  --vscode-menu-separatorBackground: rgba(97, 97, 97, 0.2); /* registry: transparent(foreground, 0.2) */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #0090f1; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #e7e7e7; /* registry: "#E7E7E7" */
+  --vscode-editorGroupHeader-tabsBackground: #f3f3f3; /* registry: "#F3F3F3" */
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #107c10; /* registry: "#107C10" */
+  --vscode-terminal-ansiYellow: #949800; /* registry: "#949800" */
+  --vscode-terminal-ansiBlue: #0451a5; /* registry: "#0451a5" */
+  --vscode-terminal-ansiMagenta: #bc05bc; /* registry: "#bc05bc" */
+  --vscode-terminal-ansiCyan: #0598bc; /* registry: "#0598bc" */
+  --vscode-terminal-ansiWhite: #555555; /* registry: "#555555" */
+}
+
+html[data-theme="dark-vs"] {
+  --vscode-foreground: #cccccc; /* registry: "#CCCCCC" */
+  --vscode-descriptionForeground: rgba(204, 204, 204, 0.7); /* registry: transparent(foreground, 0.7) */
+  --vscode-disabledForeground: rgba(204, 204, 204, 0.5); /* registry: "#CCCCCC80" */
+  --vscode-focusBorder: #007fd4; /* registry: "#007FD4" */
+  --vscode-charts-orange: #d18616; /* registry: "#D18616" */
+  --vscode-errorForeground: #f48771; /* registry: "#F48771" */
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-badge-background: #4d4d4d; /* registry: "#4D4D4D" */
+  --vscode-badge-foreground: #ffffff; /* registry: Color.white */
+  --vscode-widget-border: #303031;
+  --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
+  --vscode-toolbar-hoverBackground: rgba(90, 93, 94, 0.31); /* registry: "#5a5d5e50" */
+  --vscode-textLink-foreground: #3794ff; /* registry: "#3794FF" */
+  --vscode-textCodeBlock-background: rgba(10, 10, 10, 0.4); /* registry: "#0a0a0a66" */
+  --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
+  --vscode-sideBar-background: #252526; /* registry: "#252526" */
+  --vscode-editor-background: #1e1e1e;
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #c5c5c5; /* registry: "#C5C5C5" */
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.36); /* registry: transparent(Color.black, 0.36) */
+  --vscode-quickInput-background: #252526; /* registry: editorWidget.background */
+  --vscode-quickInput-foreground: #cccccc; /* registry: editorWidget.foreground */
+  --vscode-quickInputTitle-background: rgba(255, 255, 255, 0.1); /* registry: rgba(255, 255, 255, 0.105) */
+  /* registry: oneOf(quickInput.list.focusBackground, list.activeSelectionBackground) */
+  --vscode-quickInputList-focusBackground: #04395e;
+  --vscode-quickInputList-focusForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-quickInputList-focusIconForeground: #ffffff; /* registry: list.activeSelectionIconForeground */
+  --vscode-list-highlightForeground: #2aaaff; /* registry: "#2AAAFF" */
+  --vscode-list-focusHighlightForeground: #2aaaff; /* registry: list.highlightForeground */
+  --vscode-pickerGroup-foreground: #3794ff; /* registry: "#3794FF" */
+  --vscode-pickerGroup-border: #3f3f46; /* registry: "#3F3F46" */
+  --vscode-input-background: #3c3c3c; /* registry: "#3C3C3C" */
+  --vscode-input-foreground: #cccccc; /* registry: foreground */
+  --vscode-input-placeholderForeground: #a6a6a6;
+  --vscode-inputValidation-errorBackground: #5a1d1d; /* registry: "#5A1D1D" */
+  --vscode-inputValidation-errorBorder: #be1100; /* registry: "#BE1100" */
+  --vscode-checkbox-background: #3c3c3c; /* registry: dropdown.background */
+  --vscode-checkbox-border: #6b6b6b;
+  --vscode-checkbox-foreground: #f0f0f0; /* registry: dropdown.foreground */
+  --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
+  --vscode-editorWidget-background: #252526; /* registry: "#252526" */
+  --vscode-editorWidget-foreground: #cccccc; /* registry: foreground */
+  --vscode-problemsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
+  --vscode-notifications-background: #252526; /* registry: editorWidget.background */
+  --vscode-notifications-foreground: #cccccc; /* registry: editorWidget.foreground */
+  --vscode-notifications-border: #303031; /* registry: notificationCenterHeader.background */
+  --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-notificationsWarningIcon-foreground: #cca700; /* registry: editorWarning.foreground */
+  --vscode-notificationsErrorIcon-foreground: #f14c4c; /* registry: editorError.foreground */
+  --vscode-button-background: #0e639c; /* registry: "#0E639C" */
+  --vscode-button-foreground: #ffffff; /* registry: Color.white */
+  --vscode-button-hoverBackground: #1177bb; /* registry: lighten(button.background, 0.2) */
+  --vscode-button-secondaryBackground: #2a2d2e; /* registry: list.hoverBackground */
+  --vscode-button-secondaryForeground: #cccccc; /* registry: foreground */
+  --vscode-button-secondaryHoverBackground: #333637; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
+  --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #d4d4d4;
+  --vscode-textLink-activeForeground: #3794ff; /* registry: "#3794FF" */
+  --vscode-textPreformat-foreground: #d7ba7d; /* registry: "#D7BA7D" */
+  --vscode-textPreformat-background: rgba(255, 255, 255, 0.1); /* registry: "#FFFFFF1A" */
+  --vscode-textBlockQuote-background: #222222; /* registry: "#222222" */
+  --vscode-textBlockQuote-border: rgba(0, 122, 204, 0.5); /* registry: "#007acc80" */
+  --vscode-keybindingLabel-background: rgba(128, 128, 128, 0.17); /* registry: rgba(128, 128, 128, 0.17) */
+  --vscode-keybindingLabel-foreground: #cccccc; /* registry: "#CCCCCC" */
+  --vscode-keybindingLabel-border: rgba(51, 51, 51, 0.6); /* registry: rgba(51, 51, 51, 0.6) */
+  --vscode-keybindingLabel-bottomBorder: rgba(68, 68, 68, 0.6); /* registry: rgba(68, 68, 68, 0.6) */
+  --vscode-scrollbarSlider-background: rgba(121, 121, 121, 0.4); /* registry: transparent("#797979", 0.4) */
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7); /* registry: transparent("#646464", 0.7) */
+  --vscode-scrollbarSlider-activeBackground: rgba(191, 191, 191, 0.4); /* registry: transparent("#BFBFBF", 0.4) */
+  --vscode-editor-findMatchBackground: #515c6a; /* registry: "#515C6A" */
+  --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33); /* registry: "#EA5C0055" */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #e7e7e7; /* registry: "#e7e7e7" */
+  --vscode-settings-headerBorder: rgba(128, 128, 128, 0.35); /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: #0c7d9d; /* registry: rgba(12, 125, 157) */
+  --vscode-settings-dropdownBackground: #3c3c3c; /* registry: dropdown.background */
+  --vscode-settings-dropdownForeground: #f0f0f0; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #3c3c3c; /* registry: dropdown.border */
+  --vscode-settings-checkboxBackground: #3c3c3c; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #f0f0f0; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #6b6b6b; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #3c3c3c; /* registry: input.background */
+  --vscode-settings-textInputForeground: #cccccc; /* registry: input.foreground */
+  --vscode-settings-numberInputBackground: #3c3c3c; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #cccccc; /* registry: input.foreground */
+  --vscode-settings-focusedRowBackground: rgba(42, 45, 46, 0.6); /* registry: transparent(list.hoverBackground, 0.6) */
+  --vscode-settings-rowHoverBackground: rgba(42, 45, 46, 0.3); /* registry: transparent(list.hoverBackground, 0.3) */
+  --vscode-settings-focusedRowBorder: #007fd4; /* registry: focusBorder */
+  --vscode-menu-background: #252526;
+  --vscode-menu-foreground: #cccccc;
+  --vscode-menu-selectionBackground: #0078d4;
+  --vscode-menu-selectionForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-menu-border: #454545;
+  --vscode-menu-separatorBackground: #454545;
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #007fd4; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #444444; /* registry: "#444444" */
+  --vscode-editorGroupHeader-tabsBackground: #252526; /* registry: "#252526" */
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #0dbc79; /* registry: "#0DBC79" */
+  --vscode-terminal-ansiYellow: #e5e510; /* registry: "#e5e510" */
+  --vscode-terminal-ansiBlue: #2472c8; /* registry: "#2472c8" */
+  --vscode-terminal-ansiMagenta: #bc3fbc; /* registry: "#bc3fbc" */
+  --vscode-terminal-ansiCyan: #11a8cd; /* registry: "#11a8cd" */
+  --vscode-terminal-ansiWhite: #e5e5e5; /* registry: "#e5e5e5" */
+}
+
+html[data-theme="light-vs"] {
+  --vscode-foreground: #616161; /* registry: "#616161" */
+  --vscode-descriptionForeground: #717171; /* registry: "#717171" */
+  --vscode-disabledForeground: rgba(97, 97, 97, 0.5); /* registry: "#61616180" */
+  --vscode-focusBorder: #0090f1; /* registry: "#0090F1" */
+  --vscode-charts-orange: #d18616; /* registry: "#D18616" */
+  --vscode-errorForeground: #a1260d; /* registry: "#A1260D" */
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #388a34; /* registry: "#388A34" */
+  --vscode-badge-background: #c4c4c4; /* registry: "#C4C4C4" */
+  --vscode-badge-foreground: #333333; /* registry: "#333" */
+  --vscode-widget-border: #d4d4d4;
+  --vscode-list-hoverBackground: #e8e8e8;
+  --vscode-toolbar-hoverBackground: rgba(184, 184, 184, 0.31); /* registry: "#b8b8b850" */
+  --vscode-textLink-foreground: #006ab1; /* registry: "#006AB1" */
+  --vscode-textCodeBlock-background: rgba(220, 220, 220, 0.4); /* registry: "#dcdcdc66" */
+  --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
+  --vscode-sideBar-background: #f3f3f3; /* registry: "#F3F3F3" */
+  --vscode-editor-background: #ffffff;
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #424242; /* registry: "#424242" */
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.16); /* registry: transparent(Color.black, 0.16) */
+  --vscode-quickInput-background: #f3f3f3; /* registry: editorWidget.background */
+  --vscode-quickInput-foreground: #616161; /* registry: editorWidget.foreground */
+  --vscode-quickInputTitle-background: rgba(0, 0, 0, 0.06); /* registry: rgba(0, 0, 0, 0.06) */
+  /* registry: oneOf(quickInput.list.focusBackground, list.activeSelectionBackground) */
+  --vscode-quickInputList-focusBackground: #0060c0;
+  --vscode-quickInputList-focusForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-quickInputList-focusIconForeground: #ffffff; /* registry: list.activeSelectionIconForeground */
+  --vscode-list-highlightForeground: #0066bf; /* registry: "#0066BF" */
+  /* registry: ifDefinedThenElse(list.activeSelectionBackground, list.highlightForeground, "#BBE7FF") */
+  --vscode-list-focusHighlightForeground: #bbe7ff;
+  --vscode-pickerGroup-foreground: #0066bf; /* registry: "#0066BF" */
+  --vscode-pickerGroup-border: #cccedb; /* registry: "#CCCEDB" */
+  --vscode-input-background: #ffffff; /* registry: Color.white */
+  --vscode-input-foreground: #616161; /* registry: foreground */
+  --vscode-input-placeholderForeground: #767676;
+  --vscode-inputValidation-errorBackground: #f2dede; /* registry: "#F2DEDE" */
+  --vscode-inputValidation-errorBorder: #be1100; /* registry: "#BE1100" */
+  --vscode-checkbox-background: #ffffff; /* registry: dropdown.background */
+  --vscode-checkbox-border: #919191;
+  --vscode-checkbox-foreground: #616161; /* registry: dropdown.foreground */
+  --vscode-progressBar-background: #0e70c0; /* registry: "#0E70C0" */
+  --vscode-editorWidget-background: #f3f3f3; /* registry: "#F3F3F3" */
+  --vscode-editorWidget-foreground: #616161; /* registry: foreground */
+  --vscode-problemsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
+  --vscode-notifications-background: #f3f3f3; /* registry: editorWidget.background */
+  --vscode-notifications-foreground: #616161; /* registry: editorWidget.foreground */
+  --vscode-notifications-border: #e7e7e7; /* registry: notificationCenterHeader.background */
+  --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-notificationsWarningIcon-foreground: #bf8803; /* registry: editorWarning.foreground */
+  --vscode-notificationsErrorIcon-foreground: #e51400; /* registry: editorError.foreground */
+  --vscode-button-background: #007acc; /* registry: "#007ACC" */
+  --vscode-button-foreground: #ffffff; /* registry: Color.white */
+  --vscode-button-hoverBackground: #0062a3; /* registry: darken(button.background, 0.2) */
+  --vscode-button-secondaryBackground: #e8e8e8; /* registry: list.hoverBackground */
+  --vscode-button-secondaryForeground: #616161; /* registry: foreground */
+  --vscode-button-secondaryHoverBackground: #ffffff; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
+  --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #000000;
+  --vscode-textLink-activeForeground: #006ab1; /* registry: "#006AB1" */
+  --vscode-textPreformat-foreground: #a31515; /* registry: "#A31515" */
+  --vscode-textPreformat-background: rgba(0, 0, 0, 0.1); /* registry: "#0000001A" */
+  --vscode-textBlockQuote-background: #f2f2f2; /* registry: "#f2f2f2" */
+  --vscode-textBlockQuote-border: rgba(0, 122, 204, 0.5); /* registry: "#007acc80" */
+  --vscode-keybindingLabel-background: rgba(221, 221, 221, 0.4); /* registry: rgba(221, 221, 221, 0.4) */
+  --vscode-keybindingLabel-foreground: #555555; /* registry: "#555555" */
+  --vscode-keybindingLabel-border: rgba(204, 204, 204, 0.4); /* registry: rgba(204, 204, 204, 0.4) */
+  --vscode-keybindingLabel-bottomBorder: rgba(187, 187, 187, 0.4); /* registry: rgba(187, 187, 187, 0.4) */
+  --vscode-scrollbarSlider-background: rgba(100, 100, 100, 0.4); /* registry: transparent("#646464", 0.4) */
+  --vscode-scrollbarSlider-hoverBackground: rgba(100, 100, 100, 0.7); /* registry: transparent("#646464", 0.7) */
+  --vscode-scrollbarSlider-activeBackground: rgba(0, 0, 0, 0.6); /* registry: transparent("#000000", 0.6) */
+  --vscode-editor-findMatchBackground: #a8ac94; /* registry: "#A8AC94" */
+  --vscode-editor-findMatchHighlightBackground: rgba(234, 92, 0, 0.33); /* registry: "#EA5C0055" */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #444444; /* registry: "#444444" */
+  --vscode-settings-headerBorder: rgba(128, 128, 128, 0.35); /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: #66afe0; /* registry: rgba(102, 175, 224) */
+  --vscode-settings-dropdownBackground: #ffffff; /* registry: dropdown.background */
+  --vscode-settings-dropdownForeground: #616161; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #cecece; /* registry: dropdown.border */
+  --vscode-settings-checkboxBackground: #ffffff; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #616161; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #919191; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-textInputForeground: #616161; /* registry: input.foreground */
+  --vscode-settings-textInputBorder: #cecece;
+  --vscode-settings-numberInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #616161; /* registry: input.foreground */
+  --vscode-settings-numberInputBorder: #cecece;
+  /* registry: transparent(list.hoverBackground, 0.6) */
+  --vscode-settings-focusedRowBackground: rgba(232, 232, 232, 0.6);
+  --vscode-settings-rowHoverBackground: rgba(232, 232, 232, 0.3); /* registry: transparent(list.hoverBackground, 0.3) */
+  --vscode-settings-focusedRowBorder: #0090f1; /* registry: focusBorder */
+  --vscode-menu-background: #ffffff; /* registry: dropdown.background */
+  --vscode-menu-foreground: #616161; /* registry: dropdown.foreground */
+  --vscode-menu-selectionBackground: #0060c0; /* registry: list.activeSelectionBackground */
+  --vscode-menu-selectionForeground: #ffffff; /* registry: list.activeSelectionForeground */
+  --vscode-menu-border: #d4d4d4;
+  --vscode-menu-separatorBackground: rgba(97, 97, 97, 0.2); /* registry: transparent(foreground, 0.2) */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #0090f1; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #e7e7e7; /* registry: "#E7E7E7" */
+  --vscode-editorGroupHeader-tabsBackground: #f3f3f3; /* registry: "#F3F3F3" */
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #107c10; /* registry: "#107C10" */
+  --vscode-terminal-ansiYellow: #949800; /* registry: "#949800" */
+  --vscode-terminal-ansiBlue: #0451a5; /* registry: "#0451a5" */
+  --vscode-terminal-ansiMagenta: #bc05bc; /* registry: "#bc05bc" */
+  --vscode-terminal-ansiCyan: #0598bc; /* registry: "#0598bc" */
+  --vscode-terminal-ansiWhite: #555555; /* registry: "#555555" */
+}
+
+html[data-theme="hc-black"] {
+  --vscode-foreground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-descriptionForeground: rgba(255, 255, 255, 0.7); /* registry: transparent(foreground, 0.7) */
+  --vscode-disabledForeground: #a5a5a5; /* registry: "#A5A5A5" */
+  --vscode-focusBorder: #f38518; /* registry: "#F38518" */
+  --vscode-contrastBorder: #6fc3df; /* registry: "#6FC3DF" */
+  --vscode-contrastActiveBorder: #f38518; /* registry: focusBorder */
+  --vscode-charts-orange: #ab5a00; /* registry: "#AB5A00" */
+  --vscode-errorForeground: #f48771; /* registry: "#F48771" */
+  --vscode-testing-iconPassed: #73c991; /* registry: "#73c991" */
+  --vscode-charts-green: #89d185; /* registry: "#89D185" */
+  --vscode-badge-background: #000000; /* registry: Color.black */
+  --vscode-badge-foreground: #ffffff; /* registry: Color.white */
+  --vscode-widget-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-list-hoverBackground: rgba(255, 255, 255, 0.1); /* registry: transparent(Color.white, 0.1) */
+  --vscode-textLink-foreground: #21a6ff; /* registry: "#21A6FF" */
+  --vscode-textCodeBlock-background: #000000; /* registry: Color.black */
+  --vscode-sideBar-background: #000000; /* registry: "#000000" */
+  --vscode-editor-background: #000000;
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-quickInput-background: #0c141f; /* registry: editorWidget.background */
+  --vscode-quickInput-foreground: #ffffff; /* registry: editorWidget.foreground */
+  --vscode-quickInputTitle-background: #000000; /* registry: "#000000" */
+  --vscode-list-highlightForeground: #f38518; /* registry: focusBorder */
+  --vscode-list-focusHighlightForeground: #f38518; /* registry: list.highlightForeground */
+  --vscode-pickerGroup-foreground: #ffffff; /* registry: Color.white */
+  --vscode-pickerGroup-border: #ffffff; /* registry: Color.white */
+  --vscode-input-background: #000000; /* registry: Color.black */
+  --vscode-input-foreground: #ffffff; /* registry: foreground */
+  --vscode-input-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-input-placeholderForeground: rgba(255, 255, 255, 0.7); /* registry: transparent(foreground, 0.7) */
+  --vscode-inputValidation-errorBackground: #000000; /* registry: Color.black */
+  --vscode-inputValidation-errorBorder: #6fc3df; /* registry: contrastBorder */
+  --vscode-checkbox-background: #000000; /* registry: dropdown.background */
+  --vscode-checkbox-border: #6fc3df; /* registry: dropdown.border */
+  --vscode-checkbox-foreground: #ffffff; /* registry: dropdown.foreground */
+  --vscode-progressBar-background: #6fc3df; /* registry: contrastBorder */
+  --vscode-editorWidget-background: #0c141f; /* registry: "#0C141F" */
+  --vscode-editorWidget-foreground: #ffffff; /* registry: foreground */
+  --vscode-problemsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #ffd370; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #f48771; /* registry: editorError.foreground */
+  --vscode-notifications-background: #0c141f; /* registry: editorWidget.background */
+  --vscode-notifications-foreground: #ffffff; /* registry: editorWidget.foreground */
+  --vscode-notifications-border: #0c141f; /* registry: notificationCenterHeader.background */
+  --vscode-notificationsInfoIcon-foreground: #59a4f9; /* registry: editorInfo.foreground */
+  --vscode-notificationsWarningIcon-foreground: #ffd370; /* registry: editorWarning.foreground */
+  --vscode-notificationsErrorIcon-foreground: #f48771; /* registry: editorError.foreground */
+  --vscode-button-background: #000000; /* registry: Color.black */
+  --vscode-button-foreground: #ffffff; /* registry: Color.white */
+  --vscode-button-hoverBackground: #000000; /* registry: button.background */
+  --vscode-button-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-button-secondaryForeground: #ffffff; /* registry: Color.white */
+  --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-statusBar-border: #6fc3df; /* registry: contrastBorder */
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #ffffff;
+  --vscode-textLink-activeForeground: #21a6ff; /* registry: "#21A6FF" */
+  --vscode-textPreformat-foreground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-textBlockQuote-border: #ffffff; /* registry: Color.white */
+  --vscode-keybindingLabel-background: rgba(0, 0, 0, 0); /* registry: Color.transparent */
+  --vscode-keybindingLabel-foreground: #ffffff; /* registry: Color.white */
+  --vscode-keybindingLabel-border: #6fc3df; /* registry: rgba(111, 195, 223) */
+  --vscode-keybindingLabel-bottomBorder: #6fc3df; /* registry: rgba(111, 195, 223) */
+  --vscode-scrollbarSlider-background: rgba(111, 195, 223, 0.6); /* registry: transparent(contrastBorder, 0.6) */
+  --vscode-scrollbarSlider-hoverBackground: rgba(111, 195, 223, 0.8); /* registry: transparent(contrastBorder, 0.8) */
+  --vscode-scrollbarSlider-activeBackground: #6fc3df; /* registry: contrastBorder */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #ffffff; /* registry: "#ffffff" */
+  --vscode-settings-headerBorder: #6fc3df; /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: #00497a; /* registry: rgba(0, 73, 122) */
+  --vscode-settings-dropdownBackground: #000000; /* registry: dropdown.background */
+  --vscode-settings-dropdownForeground: #ffffff; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #6fc3df; /* registry: dropdown.border */
+  --vscode-settings-checkboxBackground: #000000; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #ffffff; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #6fc3df; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #000000; /* registry: input.background */
+  --vscode-settings-textInputForeground: #ffffff; /* registry: input.foreground */
+  --vscode-settings-textInputBorder: #6fc3df; /* registry: input.border */
+  --vscode-settings-numberInputBackground: #000000; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #ffffff; /* registry: input.foreground */
+  --vscode-settings-numberInputBorder: #6fc3df; /* registry: input.border */
+  --vscode-settings-focusedRowBorder: #f38518; /* registry: focusBorder */
+  --vscode-menu-background: #000000; /* registry: dropdown.background */
+  --vscode-menu-foreground: #ffffff; /* registry: dropdown.foreground */
+  --vscode-menu-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-menu-separatorBackground: #6fc3df; /* registry: contrastBorder */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #f38518; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #6fc3df; /* registry: contrastBorder */
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #000000; /* registry: "#000000" */
+  --vscode-terminal-ansiRed: #cd0000; /* registry: "#cd0000" */
+  --vscode-terminal-ansiGreen: #00cd00; /* registry: "#00cd00" */
+  --vscode-terminal-ansiYellow: #cdcd00; /* registry: "#cdcd00" */
+  --vscode-terminal-ansiBlue: #0000ee; /* registry: "#0000ee" */
+  --vscode-terminal-ansiMagenta: #cd00cd; /* registry: "#cd00cd" */
+  --vscode-terminal-ansiCyan: #00cdcd; /* registry: "#00cdcd" */
+  --vscode-terminal-ansiWhite: #e5e5e5; /* registry: "#e5e5e5" */
+}
+
+html[data-theme="hc-light"] {
+  --vscode-foreground: #292929; /* registry: "#292929" */
+  --vscode-descriptionForeground: rgba(41, 41, 41, 0.7); /* registry: transparent(foreground, 0.7) */
+  --vscode-disabledForeground: #7f7f7f; /* registry: "#7F7F7F" */
+  --vscode-focusBorder: #006bbd; /* registry: "#006BBD" */
+  --vscode-contrastBorder: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-contrastActiveBorder: #006bbd; /* registry: focusBorder */
+  --vscode-charts-orange: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-errorForeground: #b5200d; /* registry: "#B5200D" */
+  --vscode-testing-iconPassed: #007100; /* registry: "#007100" */
+  --vscode-charts-green: #374e06; /* registry: "#374e06" */
+  --vscode-badge-background: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-badge-foreground: #ffffff; /* registry: Color.white */
+  --vscode-widget-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-list-hoverBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
+  --vscode-textLink-foreground: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-textCodeBlock-background: #f2f2f2; /* registry: "#F2F2F2" */
+  --vscode-sideBar-background: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-editor-background: #ffffff; /* registry: Color.white */
+  /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
+  --vscode-icon-foreground: #292929; /* registry: "#292929" */
+  --vscode-quickInput-background: #ffffff; /* registry: editorWidget.background */
+  --vscode-quickInput-foreground: #292929; /* registry: editorWidget.foreground */
+  --vscode-quickInputTitle-background: #ffffff; /* registry: Color.white */
+  --vscode-list-highlightForeground: #006bbd; /* registry: focusBorder */
+  --vscode-list-focusHighlightForeground: #006bbd; /* registry: list.highlightForeground */
+  --vscode-pickerGroup-foreground: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-pickerGroup-border: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-input-background: #ffffff; /* registry: Color.white */
+  --vscode-input-foreground: #292929; /* registry: foreground */
+  --vscode-input-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-input-placeholderForeground: rgba(41, 41, 41, 0.7); /* registry: transparent(foreground, 0.7) */
+  --vscode-inputValidation-errorBackground: #ffffff; /* registry: Color.white */
+  --vscode-inputValidation-errorBorder: #0f4a85; /* registry: contrastBorder */
+  --vscode-checkbox-background: #ffffff; /* registry: dropdown.background */
+  --vscode-checkbox-border: #0f4a85; /* registry: dropdown.border */
+  --vscode-checkbox-foreground: #292929; /* registry: dropdown.foreground */
+  --vscode-progressBar-background: #0f4a85; /* registry: contrastBorder */
+  --vscode-editorWidget-background: #ffffff; /* registry: Color.white */
+  --vscode-editorWidget-foreground: #292929; /* registry: foreground */
+  --vscode-problemsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-problemsWarningIcon-foreground: #895503; /* registry: editorWarning.foreground */
+  --vscode-problemsErrorIcon-foreground: #b5200d; /* registry: editorError.foreground */
+  --vscode-notifications-background: #ffffff; /* registry: editorWidget.background */
+  --vscode-notifications-foreground: #292929; /* registry: editorWidget.foreground */
+  --vscode-notifications-border: #ffffff; /* registry: notificationCenterHeader.background */
+  --vscode-notificationsInfoIcon-foreground: #0063d3; /* registry: editorInfo.foreground */
+  --vscode-notificationsWarningIcon-foreground: #895503; /* registry: editorWarning.foreground */
+  --vscode-notificationsErrorIcon-foreground: #b5200d; /* registry: editorError.foreground */
+  --vscode-button-background: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-button-foreground: #ffffff; /* registry: Color.white */
+  --vscode-button-hoverBackground: #0f4a85; /* registry: button.background */
+  --vscode-button-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-button-secondaryBackground: #ffffff; /* registry: Color.white */
+  --vscode-button-secondaryForeground: #292929; /* registry: foreground */
+  --vscode-statusBar-foreground: #292929; /* registry: editor.foreground */
+  --vscode-statusBar-border: #0f4a85; /* registry: contrastBorder */
+  /* (what VS Code's default webview stylesheet uses) */
+  --vscode-editor-foreground: #292929; /* registry: foreground */
+  --vscode-textLink-activeForeground: #0f4a85; /* registry: "#0F4A85" */
+  --vscode-textPreformat-foreground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-textPreformat-background: #09345f; /* registry: "#09345f" */
+  --vscode-textBlockQuote-background: #f2f2f2; /* registry: "#F2F2F2" */
+  --vscode-textBlockQuote-border: #292929; /* registry: "#292929" */
+  --vscode-keybindingLabel-background: rgba(0, 0, 0, 0); /* registry: Color.transparent */
+  --vscode-keybindingLabel-foreground: #292929; /* registry: foreground */
+  --vscode-keybindingLabel-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-keybindingLabel-bottomBorder: #292929; /* registry: foreground */
+  --vscode-scrollbarSlider-background: rgba(15, 74, 133, 0.4); /* registry: transparent(contrastBorder, 0.4) */
+  --vscode-scrollbarSlider-hoverBackground: rgba(15, 74, 133, 0.8); /* registry: transparent(contrastBorder, 0.8) */
+  --vscode-scrollbarSlider-activeBackground: #0f4a85; /* registry: contrastBorder */
+  /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
+  --vscode-settings-headerForeground: #292929; /* registry: "#292929" */
+  --vscode-settings-headerBorder: #0f4a85; /* registry: panel.border */
+  --vscode-settings-modifiedItemIndicator: #66afe0; /* registry: rgba(102, 175, 224) */
+  --vscode-settings-dropdownBackground: #ffffff; /* registry: dropdown.background */
+  --vscode-settings-dropdownForeground: #292929; /* registry: dropdown.foreground */
+  --vscode-settings-dropdownBorder: #0f4a85; /* registry: dropdown.border */
+  --vscode-settings-checkboxBackground: #ffffff; /* registry: checkbox.background */
+  --vscode-settings-checkboxForeground: #292929; /* registry: checkbox.foreground */
+  --vscode-settings-checkboxBorder: #0f4a85; /* registry: checkbox.border */
+  --vscode-settings-textInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-textInputForeground: #292929; /* registry: input.foreground */
+  --vscode-settings-textInputBorder: #0f4a85; /* registry: input.border */
+  --vscode-settings-numberInputBackground: #ffffff; /* registry: input.background */
+  --vscode-settings-numberInputForeground: #292929; /* registry: input.foreground */
+  --vscode-settings-numberInputBorder: #0f4a85; /* registry: input.border */
+  --vscode-settings-focusedRowBorder: #006bbd; /* registry: focusBorder */
+  --vscode-menu-background: #ffffff; /* registry: dropdown.background */
+  --vscode-menu-foreground: #292929; /* registry: dropdown.foreground */
+  --vscode-menu-selectionBackground: rgba(15, 74, 133, 0.1); /* registry: list.activeSelectionBackground */
+  --vscode-menu-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-menu-separatorBackground: #0f4a85; /* registry: contrastBorder */
+  /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
+     only sash colour) */
+  --vscode-sash-hoverBorder: #006bbd; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #0f4a85; /* registry: contrastBorder */
+  /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
+     colours, each with its default for each type of theme, registered in a loop: vs/workbench/contrib/terminal/common/
+     terminalColorRegistry) */
+  --vscode-terminal-ansiBlack: #292929; /* registry: "#292929" */
+  --vscode-terminal-ansiRed: #cd3131; /* registry: "#cd3131" */
+  --vscode-terminal-ansiGreen: #136c13; /* registry: "#136C13" */
+  --vscode-terminal-ansiYellow: #949800; /* registry: "#949800" */
+  --vscode-terminal-ansiBlue: #0451a5; /* registry: "#0451a5" */
+  --vscode-terminal-ansiMagenta: #bc05bc; /* registry: "#bc05bc" */
+  --vscode-terminal-ansiCyan: #0598bc; /* registry: "#0598bc" */
+  --vscode-terminal-ansiWhite: #555555; /* registry: "#555555" */
+}
+
+/* end of palettes */
 
 @layer vscode-default {
   html {

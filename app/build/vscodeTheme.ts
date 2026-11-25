@@ -1,14 +1,16 @@
-// The colours VS Code gives its webviews (--vscode-<id>) for a theme, read from an installed VS Code (read only): the
-// theme's own (its JSON, after the files it includes), else the default VS Code registered for the colour
-// (registerColor in its workbench code), resolved as VS Code resolves it (colorRegistry.ts resolveColorValue: a
+// The colours VS Code gives its webviews (--vscode-<id>) for each of its own ten colour themes, read from an installed VS
+// Code (read only): the theme's own (its JSON, after the files it includes), else the default VS Code registered for
+// the colour for the theme's type (registerColor in its workbench code; the type the theme's uiTheme in
+// extensions/theme-defaults/package.json), resolved as VS Code resolves it (colorRegistry.ts resolveColorValue: a
 // colour's id, a hex, a Color, transparent / oneOf / ifDefinedThenElse and the rest), and written as VS Code writes it
-// (Color.toString: #rrggbb when opaque, else rgba(r, g, b, a) with a to two places). theme.test.ts holds theme.css to
-// it. The workbench code is minified: a colour's registration is found, as it's asked for, by its shape
-// (X=<registerColor>("id",default,…)), and a construct this doesn't know is an error, never a guess. VS Code is looked
-// for where its packages put it (INSTALLS).
+// (Color.toString: #rrggbb when opaque, else rgba(r, g, b, a) with a to two places). The palettes' generator
+// (themes.ts) writes theme.css with it, and theme.test.ts holds theme.css to it. The workbench code is minified: a
+// colour's registration is found, as it's asked for, by its shape (X=<registerColor>("id",default,…)), and a construct
+// this doesn't know is an error, never a guess. VS Code is looked for where its packages put it (INSTALLS).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { ThemeKey } from "../../core/src/shared/theme";
 
 // Where VS Code's packages put its resources/app: Microsoft's rpm and deb, Arch's, the snap, the system's flatpak
 export const INSTALLS = [
@@ -18,12 +20,18 @@ export const INSTALLS = [
   "/var/lib/flatpak/app/com.visualstudio.code/current/active/files/extra/vscode/resources/app",
 ];
 
-export const THEME_FILES = { dark: "dark_modern.json", light: "light_modern.json" } as const;
-export type ThemeKind = keyof typeof THEME_FILES;
+// Each palette's theme file (extensions/theme-defaults/themes/), by its key in theme.css (core/src/shared/theme.ts;
+// followTheme.ts BUILT_IN_THEMES has each one's id: theme.test.ts checks both against VS Code's package.json)
+export const THEME_FILES: Readonly<Record<ThemeKey, string>> = {
+  "dark-2026": "2026-dark.json", "light-2026": "2026-light.json", "dark-plus": "dark_plus.json", "light-plus": "light_plus.json",
+  dark: "dark_modern.json", light: "light_modern.json", "dark-vs": "dark_vs.json", "light-vs": "light_vs.json",
+  "hc-black": "hc_black.json", "hc-light": "hc_light.json",
+};
 
-const themesIn = (app: string) => path.join(app, "extensions", "theme-defaults", "themes");
+const packageIn = (app: string) => path.join(app, "extensions", "theme-defaults");
+const themesIn = (app: string) => path.join(packageIn(app), "themes");
 const workbenchIn = (app: string) => path.join(app, "out", "vs", "workbench", "workbench.desktop.main.js");
-const complete = (app: string) => [path.join(themesIn(app), THEME_FILES.dark), path.join(themesIn(app), THEME_FILES.light), workbenchIn(app)]
+const complete = (app: string) => [...Object.values(THEME_FILES).map((file) => path.join(themesIn(app), file)), path.join(packageIn(app), "package.json"), workbenchIn(app)]
   .every((file) => fs.existsSync(file));
 
 // The VS Code installed here (its resources/app), or undefined
@@ -42,14 +50,120 @@ export function vscodeVersion(): string {
   return (JSON.parse(fs.readFileSync(path.join(app(), "package.json"), "utf8")) as { version: string }).version;
 }
 
-// ---------------------------------------------------------------- colours, as VS Code's Color and RGBA
+// VS Code's own colour themes (extensions/theme-defaults/package.json contributes.themes), each with its label as VS
+// Code shows it (package.nls.json), its uiTheme and its file
+export interface VsCodeTheme { id: string; label: string; uiTheme: string; file: string }
 
-interface Rgba { r: number; g: number; b: number; a: number }
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+export function vscodeThemes(): VsCodeTheme[] {
+  const read = (name: string) => JSON.parse(fs.readFileSync(path.join(packageIn(app()), name), "utf8")) as unknown;
+  const pkg = read("package.json") as { contributes: { themes: { id: string; label: string; uiTheme: string; path: string }[] } };
+  const nls = read("package.nls.json") as Record<string, string>;
+  return pkg.contributes.themes.map((t) => ({
+    id: t.id, label: /^%(.*)%$/.test(t.label) ? nls[t.label.slice(1, -1)] : t.label, uiTheme: t.uiTheme, file: path.basename(t.path),
+  }));
+}
+
+// The type of theme a palette is, as the registry's defaults are picked by it (ColorThemeData.type: its uiTheme)
+type ThemeType = "light" | "dark" | "hcDark" | "hcLight";
+const types = new Map<ThemeKey, ThemeType>();
+function typeOf(key: ThemeKey): ThemeType {
+  if (!types.has(key)) {
+    const theme = vscodeThemes().find((t) => t.file === THEME_FILES[key]);
+    const type = ({ vs: "light", "vs-dark": "dark", "hc-black": "hcDark", "hc-light": "hcLight" } as Record<string, ThemeType>)[theme?.uiTheme ?? ""];
+    if (!type) throw new Error(`${THEME_FILES[key]}: no theme of VS Code's has it, or its uiTheme isn't one this knows`);
+    types.set(key, type);
+  }
+  return types.get(key)!;
+}
+
+// ---------------------------------------------------------------- colours, as VS Code's Color, RGBA and HSLA
+
+// A colour: its RGBA, and its HSLA where it was made from one (VS Code's Color keeps the HSLA it was made with, and a
+// darken or lighten after takes that one, not one worked out again from the RGBA)
+interface Rgba { r: number; g: number; b: number; a: number; hsla?: Hsla }
+interface Hsla { h: number; s: number; l: number; a: number }
+const roundTo = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places; // (VS Code's roundFloat)
+const round3 = (n: number) => roundTo(n, 3);
 const rgba = (r: number, g: number, b: number, a = 1): Rgba => ({
   r: Math.min(255, Math.max(0, r)) | 0, g: Math.min(255, Math.max(0, g)) | 0, b: Math.min(255, Math.max(0, b)) | 0,
   a: round3(Math.max(Math.min(1, a), 0)),
 });
+const hsla = (h: number, s: number, l: number, a: number): Hsla => ({
+  h: Math.max(Math.min(360, h), 0) | 0, s: round3(Math.max(Math.min(1, s), 0)), l: round3(Math.max(Math.min(1, l), 0)), a: round3(Math.max(Math.min(1, a), 0)),
+});
+
+// HSLA.fromRGBA
+function hslaOf(c: Rgba): Hsla {
+  if (c.hsla) return c.hsla;
+  const [r, g, b] = [c.r / 255, c.g / 255, c.b / 255];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (min + max) / 2;
+  const chroma = max - min;
+  let h = 0;
+  let s = 0;
+  if (chroma > 0) {
+    s = Math.min(l <= 0.5 ? chroma / (2 * l) : chroma / (2 - 2 * l), 1);
+    switch (max) {
+      case r: h = (g - b) / chroma + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / chroma + 2; break;
+      case b: h = (r - g) / chroma + 4; break;
+    }
+    h = Math.round(h * 60);
+  }
+  return hsla(h, s, l, c.a);
+}
+
+// A colour made from an HSLA (HSLA.toRGBA, the HSLA kept)
+function fromHsla(c: Hsla): Rgba {
+  const hue2rgb = (p: number, q: number, t: number) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+  };
+  const h = c.h / 360;
+  let [r, g, b] = [c.l, c.l, c.l];
+  if (c.s !== 0) {
+    const q = c.l < 0.5 ? c.l * (1 + c.s) : c.l + c.s - c.l * c.s;
+    const p = 2 * c.l - q;
+    [r, g, b] = [hue2rgb(p, q, h + 1 / 3), hue2rgb(p, q, h), hue2rgb(p, q, h - 1 / 3)];
+  }
+  return { ...rgba(Math.round(r * 255), Math.round(g * 255), Math.round(b * 255), c.a), hsla: c };
+}
+
+// Color's lighten, darken, transparent, mix, makeOpaque, getRelativeLuminance, getLighterColor and getDarkerColor
+const lighten = (c: Rgba, factor: number) => {
+  const x = hslaOf(c);
+  return fromHsla(hsla(x.h, x.s, x.l + x.l * factor, x.a));
+};
+const darken = (c: Rgba, factor: number) => {
+  const x = hslaOf(c);
+  return fromHsla(hsla(x.h, x.s, x.l - x.l * factor, x.a));
+};
+const transparent = (c: Rgba, factor: number) => rgba(c.r, c.g, c.b, c.a * factor);
+const mix = (c: Rgba, other: Rgba, factor = 0.5) => {
+  const f = Math.min(Math.max(factor, 0), 1);
+  return rgba(c.r + (other.r - c.r) * f, c.g + (other.g - c.g) * f, c.b + (other.b - c.b) * f, c.a + (other.a - c.a) * f);
+};
+const makeOpaque = (c: Rgba, under: Rgba) =>
+  c.a === 1 || under.a !== 1 ? c : rgba(under.r - c.a * (under.r - c.r), under.g - c.a * (under.g - c.g), under.b - c.a * (under.b - c.b), 1);
+const luminance = (c: Rgba) => {
+  const one = (v: number) => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  };
+  return roundTo(0.2126 * one(c.r) + 0.7152 * one(c.g) + 0.0722 * one(c.b), 4);
+};
+const lighterColor = (c: Rgba, than: Rgba, factor: number) => {
+  if (luminance(c) > luminance(than)) return c;
+  const [l1, l2] = [luminance(c), luminance(than)];
+  return lighten(c, ((factor || 0.5) * (l2 - l1)) / l2);
+};
+const darkerColor = (c: Rgba, than: Rgba, factor: number) => {
+  if (luminance(c) < luminance(than)) return c;
+  const [l1, l2] = [luminance(c), luminance(than)];
+  return darken(c, ((factor || 0.5) * (l1 - l2)) / l1);
+};
 
 // Color.Format.CSS.parseHex (#rgb, #rgba, #rrggbb, #rrggbbaa; anything else: red, as Color.fromHex)
 function fromHex(hex: string): Rgba {
@@ -281,19 +395,28 @@ type Value = Rgba | { op: number; [field: string]: unknown } | string | null | u
 
 export interface Resolved { css: string; from: string } // from: the theme file that sets it, or "registry: <its default>"
 
-// The colour the webviews get for id in a theme (undefined: none, as VS Code leaves the variable out)
-export function vscodeColor(kind: ThemeKind, id: string): Resolved | undefined {
-  const own = themeColors(THEME_FILES[kind]).get(id);
+// The colour the webviews get for id in a theme, by its palette's key (undefined: none, as VS Code leaves the variable
+// out)
+export function vscodeColor(key: ThemeKey, id: string): Resolved | undefined {
+  const own = themeColors(THEME_FILES[key]).get(id);
   if (own) return { css: cssColor(fromHex(own.hex)), from: own.file };
   const node = defaultOf(id);
   if (!node) throw new Error(`${id} isn't a colour VS Code registers`);
-  const c = resolveColor(kind, valueOf(kind, node));
-  return c ? { css: cssColor(c), from: `registry: ${describe(kind, node)}` } : undefined;
+  const c = resolveColor(key, valueOf(key, node));
+  return c ? { css: cssColor(c), from: `registry: ${describe(key, node)}` } : undefined;
 }
 
-// A registration's default for a theme kind, as a value (the {dark, light, hcDark, hcLight} object picked)
-function valueOf(kind: ThemeKind, node: Node): Value {
-  if (node.k === "obj" && ("dark" in node.v || "light" in node.v)) return node.v[kind] ? evaluate(node.v[kind]) : null;
+// Whether a registration's default is one for each type of theme (colorRegistry's isColorDefaults: an object with light
+// and dark), which a theme's type picks from (one it has no entry for: unset)
+const perType = (node: Node): node is { k: "obj"; v: Record<string, Node> } => node.k === "obj" && "light" in node.v && "dark" in node.v;
+
+// A registration's default for a theme, as a value (resolveDefaultColor: the {light, dark, hcDark, hcLight} object
+// picked by the theme's type)
+function valueOf(key: ThemeKey, node: Node): Value {
+  if (perType(node)) {
+    const picked = node.v[typeOf(key)];
+    return picked ? evaluate(picked) : null;
+  }
   return evaluate(node);
 }
 
@@ -343,39 +466,68 @@ function evaluate(node: Node): Value {
 }
 
 // resolveColorValue: a hex, a colour's id (the theme's, else its default), a Color, or a transform
-function resolveColor(kind: ThemeKind, value: Value): Rgba | undefined {
+function resolveColor(key: ThemeKey, value: Value): Rgba | undefined {
   if (value === null || value === undefined) return undefined;
-  if (typeof value === "string") return value.startsWith("#") ? fromHex(value) : getColor(kind, value);
+  if (typeof value === "string") return value.startsWith("#") ? fromHex(value) : getColor(key, value);
   if ("r" in value) return value as Rgba;
   const t = value as { op: number; [field: string]: unknown };
   switch (t.op) {
+    case 0: { // darken
+      const c = resolveColor(key, t.value as Value);
+      return c && darken(c, t.factor as number);
+    }
+    case 1: { // lighten
+      const c = resolveColor(key, t.value as Value);
+      return c && lighten(c, t.factor as number);
+    }
     case 2: { // transparent
-      const c = resolveColor(kind, t.value as Value);
-      return c && rgba(c.r, c.g, c.b, c.a * (t.factor as number));
+      const c = resolveColor(key, t.value as Value);
+      return c && transparent(c, t.factor as number);
+    }
+    case 3: { // opaque: made opaque over its background, where there's one
+      const under = resolveColor(key, t.background as Value);
+      const c = resolveColor(key, t.value as Value);
+      return under ? c && makeOpaque(c, under) : c;
     }
     case 4: // oneOf
       for (const v of t.values as Value[]) {
-        const c = resolveColor(kind, v);
+        const c = resolveColor(key, v);
         if (c) return c;
       }
       return undefined;
+    case 5: { // lessProminent
+      const c = resolveColor(key, t.value as Value);
+      if (!c) return undefined;
+      const under = resolveColor(key, t.background as Value);
+      const [factor, transparency] = [t.factor as number, t.transparency as number];
+      if (!under) return transparent(c, factor * transparency);
+      return transparent(luminance(c) < luminance(under) ? lighterColor(c, under, factor) : darkerColor(c, under, factor), transparency);
+    }
     case 6: // ifDefinedThenElse: whether the theme itself sets it
-      return resolveColor(kind, (themeColors(THEME_FILES[kind]).has(t.if as string) ? t.then : t.else) as Value);
+      return resolveColor(key, (themeColors(THEME_FILES[key]).has(t.if as string) ? t.then : t.else) as Value);
+    case 7: { // mix
+      const none = rgba(0, 0, 0, 0);
+      return mix(resolveColor(key, t.color as Value) ?? none, resolveColor(key, t.with as Value) ?? none, t.ratio as number);
+    }
+    case 8: { // opacity: the colour with that alpha
+      const c = resolveColor(key, t.value as Value);
+      return c && rgba(c.r, c.g, c.b, t.opacity as number);
+    }
     default:
       throw new Error(`a colour transform this doesn't do: op ${t.op}`);
   }
 }
 
-// ColorTheme.getColor: the theme's own, else the registered default for its kind
-function getColor(kind: ThemeKind, id: string): Rgba | undefined {
-  const own = themeColors(THEME_FILES[kind]).get(id);
+// ColorTheme.getColor: the theme's own, else the registered default for its type
+function getColor(key: ThemeKey, id: string): Rgba | undefined {
+  const own = themeColors(THEME_FILES[key]).get(id);
   if (own) return fromHex(own.hex);
   const node = defaultOf(id);
-  return node ? resolveColor(kind, valueOf(kind, node)) : undefined;
+  return node ? resolveColor(key, valueOf(key, node)) : undefined;
 }
 
 // A default as colorRegistry.ts writes it: ids for the code's names, transparent() and oneOf() for its makers
-function describe(kind: ThemeKind, node: Node): string {
+function describe(key: ThemeKey, node: Node): string {
   const reg = readRegistry();
   const names: Record<number, string> = { 0: "darken", 1: "lighten", 2: "transparent", 3: "opaque", 4: "oneOf", 5: "lessProminent", 6: "ifDefinedThenElse", 7: "mix", 8: "opacity" };
   const say = (n: Node): string => {
@@ -396,5 +548,5 @@ function describe(kind: ThemeKind, node: Node): string {
       }
     }
   };
-  return node.k === "obj" && ("dark" in node.v || "light" in node.v) ? say(node.v[kind] ?? { k: "null" }) : say(node);
+  return perType(node) ? say(node.v[typeOf(key)] ?? { k: "null" }) : say(node);
 }

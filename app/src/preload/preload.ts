@@ -6,17 +6,23 @@
 //   and shell "app"), from the window's config, asked once as the page begins ("talpy:config").
 // - What the main process sends ("talpy:message") is posted to the page's window (window.postMessage), so the pages'
 //   message listeners take it as they take VS Code's.
-// - The theme as VS Code sets it: html[data-theme] (theme.css's palettes) and body.vscode-dark or body.vscode-light, at
-//   DOMContentLoaded and on each change of the system's ("talpy:theme").
-// Electron is the only module (the bundle's one external): a sandboxed preload can require nothing else.
+// - The app's theme (your VS Code theme, Task 23): html[data-theme] its palette's key (theme.css), before the first
+//   paint, and the body's classes and attributes as VS Code's webview sets them for the theme (VS Code's
+//   src/vs/workbench/contrib/webview/browser/pre/index.html applyStyles: the four theme classes off, the theme's type's
+//   on, vscode-high-contrast too for a light high-contrast theme; data-vscode-theme-kind, -name and -id), at
+//   DOMContentLoaded and on each change ("talpy:theme"), with no reload.
+// Electron is the only module (the bundle's one external): a sandboxed preload can require nothing else (the theme's
+// classes, core/src/shared/theme.ts, are bundled in).
 
 import { contextBridge, ipcRenderer } from "electron";
+import { type PageTheme, THEME_CLASSES, themeClasses } from "../../../core/src/shared/theme";
 
-interface PageStart { page: "dashboard" | "chat"; config: unknown; state: unknown; dark: boolean }
+interface PageStart { page: "dashboard" | "chat"; config: unknown; state: unknown; theme: PageTheme }
 
 const start = ipcRenderer.sendSync("talpy:config") as PageStart | null;
 let state: unknown = start?.state;
-let dark = start?.dark === true;
+// (no answer: Light Modern, as before the app had a theme of its own)
+let theme: PageTheme = start?.theme ?? { key: "light", kind: "light", id: "Light Modern", name: "Light Modern" };
 
 contextBridge.exposeInMainWorld("acquireVsCodeApi", () => ({
   postMessage: (message: unknown) => ipcRenderer.send("talpy:post", message),
@@ -33,17 +39,24 @@ else if (start?.page === "chat") contextBridge.exposeInMainWorld("CLAUDE_CHAT", 
 
 ipcRenderer.on("talpy:message", (_event, message: unknown) => window.postMessage(message, "*"));
 
-function theme(): void {
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  if (!document.body) return;
-  document.body.classList.toggle("vscode-dark", dark);
-  document.body.classList.toggle("vscode-light", !dark);
+function themed(): void {
+  document.documentElement.dataset.theme = theme.key;
+  const body = document.body;
+  if (!body) return;
+  const classes = themeClasses(theme.kind);
+  body.classList.remove(...THEME_CLASSES);
+  body.classList.add(...classes);
+  body.dataset.vscodeThemeKind = classes[0];
+  body.dataset.vscodeThemeName = theme.name;
+  body.dataset.vscodeThemeId = theme.id;
 }
 
 // (html's at once where it's there: its palette before the first paint)
-if (document.documentElement) document.documentElement.dataset.theme = dark ? "dark" : "light";
-window.addEventListener("DOMContentLoaded", theme, { once: true });
-ipcRenderer.on("talpy:theme", (_event, isDark: unknown) => {
-  dark = isDark === true;
-  theme();
+if (document.documentElement) document.documentElement.dataset.theme = theme.key;
+window.addEventListener("DOMContentLoaded", themed, { once: true });
+ipcRenderer.on("talpy:theme", (_event, next: unknown) => {
+  const t = next as Partial<PageTheme> | null;
+  if (!t || typeof t.key !== "string" || typeof t.id !== "string" || typeof t.name !== "string" || !["dark", "light", "hc-dark", "hc-light"].includes(t.kind as string)) return;
+  theme = t as PageTheme;
+  themed();
 });
