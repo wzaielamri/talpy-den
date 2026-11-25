@@ -15,7 +15,7 @@ import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
-import type { QueuedTask, Session, Status } from "../src/shared/types";
+import type { HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor } from "./support/fakePorts";
@@ -481,6 +481,93 @@ test("a quiet chat's go-on starts without a notification", async () => {
     answers.push({ ok: true, message: "It went on in the background" });
     await dash.startQueued(goOn("t6", "l1"));
     assert.deepEqual(said(), ["error", "info"], "a chat with Notify me on: said");
+  } finally {
+    dash.dispose();
+  }
+});
+
+// The marks of an SSH host's chats are kept here, in this computer's status with their host (as their stars): the
+// host's poll asks it. A chat of the same id on this computer with Notify me off is another chat
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const lab = (result: Status | null): HostState => ({ name: "lab", loading: false, ok: true, error: "", result, updatedAt: NOW, current: false });
+const rowOf = (id: string, state: Session["state"], since: number): Session => {
+  const g = demoState(NOW).status!.groups[0];
+  return { ...g.sessions[0], key: id, chatId: id, sessionId: id, name: id, state, since, reason: "", stopped: null, permission: null, overlaps: [] };
+};
+const statusOf = (at: number, sessions: Session[], marks: Status["marks"] = []): Status =>
+  ({ ...structuredClone(demoState(NOW).status!), generatedAt: at, queue: [], groups: [{ ...demoState(NOW).status!.groups[0], sessions }], marks });
+
+test("a host's chat with Notify me off is silent in the host's poll", async () => {
+  const { fake, editor } = setup();
+  const told: Changes[] = [];
+  const notifier = { handle: (c: Changes) => void told.push(c), isLeader: () => false } as unknown as Notifier;
+  const answers = [statusOf(NOW, [rowOf("quiet", "working", NOW - MIN), rowOf("loud", "working", NOW - MIN)]),
+                   statusOf(NOW + 2 * MIN, [rowOf("quiet", "idle", NOW + 2 * MIN), rowOf("loud", "idle", NOW + 2 * MIN)])];
+  const backend = { hostStatus: async () => ({ ok: true, result: answers.shift() }) } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  priv.status = statusOf(NOW, [], [{ chat: "quiet", host: "lab", notify: false }, { chat: "loud", notify: false }]);
+  priv.hosts.set("lab", lab(null));
+  try {
+    await dash.pollHost("lab");
+    await dash.pollHost("lab");
+    assert.deepEqual(told.flatMap((c) => c.notices).map((n) => [n.session.name, n.kind, n.host]), [["loud", "done", "lab"]]);
+    assert.deepEqual(told.map((c) => c.sound), ["", "done"]);
+    assert.deepEqual(told[1].finished.map((f) => [f.session.name, f.quiet ?? false]), [["quiet", true], ["loud", false]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// Back after a while (AwayWatch's onBack): the digest, its card and its notification, leaves out a chat with Notify
+// me off that waits for you, a host's by its host
+test("coming back, the away digest leaves out a quiet chat that waits for you", () => {
+  const { fake, editor } = setup();
+  const digests: { lines: string[] }[] = [];
+  const notifier = { handle() {}, isLeader: () => false, digest: (d: { lines: string[] }) => void digests.push(d) } as unknown as Notifier;
+  fake.values.set("sshHosts", ["lab"]); // (a host picked: the view lists it)
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as {
+    status: Status; hosts: Map<string, HostState>; digest: { lines: string[] } | null;
+    away: { tracker: { leave(now: number): void } }; cameBack(now: number, lastUse: number): void;
+  };
+  priv.status = statusOf(NOW, [rowOf("quiet", "waiting", NOW), rowOf("loud", "waiting", NOW + MIN), rowOf("twin", "waiting", NOW + 2 * MIN)],
+                         [{ chat: "quiet", notify: false }, { chat: "twin", notify: false }, { chat: "quiet-lab", host: "lab", notify: false }]);
+  priv.hosts.set("lab", lab(statusOf(NOW, [rowOf("quiet-lab", "waiting", NOW + 3 * MIN), rowOf("twin", "waiting", NOW + 4 * MIN)])));
+  try {
+    priv.away.tracker.leave(NOW);
+    priv.cameBack(NOW + 2 * HOUR, 0);
+    const lines = ["Needs you: loud (waiting 1h 59m)", "Needs you: twin · lab (waiting 1h 56m)"];
+    assert.deepEqual(digests.map((d) => d.lines), [lines], "its notification");
+    assert.deepEqual(priv.digest?.lines, lines, "its card");
+  } finally {
+    dash.dispose();
+  }
+});
+
+// A host's queued task: its chat's marks, kept here with its host, say whether it's quiet
+test("a host's quiet chat's go-on starts without a notification", async () => {
+  const fake = new FakeHost();
+  const answers: Record<string, unknown>[] = [];
+  const marks: Status["marks"] = [{ chat: "q1", host: "lab", notify: false }, { chat: "l1", notify: false }];
+  const backend = { action: async () => answers.shift(), status: async () => ({ status: statusOf(NOW, [], marks) }) } as unknown as Backend;
+  const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, [], marks);
+  const onLab = (id: string, chat: string): QueuedTask => ({ ...queued(id), host: "lab", chat, name: chat });
+  const said = () => fake.recorded.messages.map((m) => [m.level, m.text.endsWith(" · lab")]);
+  try {
+    answers.push({ ok: true, message: "It went on in the background" });
+    await dash.startQueued(onLab("t1", "q1"));
+    await settle();
+    assert.deepEqual(said(), [], "lab's quiet chat: nothing said");
+    answers.push({ ok: false, message: "lab couldn't be reached" });
+    await dash.startQueued(onLab("t2", "q1"));
+    answers.push({ ok: true, message: "It went on in the background" });
+    await dash.startQueued(onLab("t3", "l1"));
+    await settle();
+    assert.deepEqual(said(), [["error", false], ["info", true]], "its error said; lab's l1 (this computer's l1 is quiet): said");
   } finally {
     dash.dispose();
   }

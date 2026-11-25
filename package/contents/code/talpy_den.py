@@ -5510,7 +5510,10 @@ def follow_host_moves(cache_root, host, moved, starred, kept):
     except OSError:
         pass
     seen_moved(cache_root, moved, host)   # (how far a Talpy Chat window showed it: "Since you last looked")
-    marks_moved(cache_root, moved, host)  # (its colour and Notify me, read here: remote.py's check doesn't)
+    try:  # (its colour and Notify me, read here: remote.py's check doesn't; one that can't move yet does at the next answer)
+        marks_moved(cache_root, moved, host)
+    except OSError:
+        pass
     for old in [c for c in starred["chats"] if c in moved]:
         change_stars(cache_root, "chats", moved_chat(old, moved), host, on=True)
         change_stars(cache_root, "chats", old, host, on=False)
@@ -11511,6 +11514,19 @@ def marks_moved(cache_root, moved, host=""):
     change_marks(cache_root, change)
 
 
+def forget_mark(cache_root, chat_id, host=""):
+    """A deleted chat (of host's) loses its colour and Notify me, as its
+    star (forget_deleted)."""
+    host = host or ""
+    if not any((m["id"], m["host"]) == (chat_id, host) for m in load_marks(cache_root)["chats"]):
+        return
+
+    def change(chats):
+        chats[:] = [m for m in chats if (m["id"], m["host"]) != (chat_id, host)]
+        return True
+    change_marks(cache_root, change)
+
+
 def marked_chats(cache_root, moves=None):
     """The chats' colours and Notify me, as this computer's status lists them
     ("marks": [{"chat", "host", "color"?, "notify"?}]): this computer's each
@@ -12354,9 +12370,9 @@ def plan_tasks_go(tasks):
 
 def forget_deleted(cache_root, kind, item_id, host=""):
     """A chat, a plan or a memory was deleted (sharing.delete_chat, …):
-    the stars, a chat's bookmarks, the queue, keep going and what's hidden
-    here forget it (of host: its stars, bookmarks, queued tasks and keep
-    going, kept here; the rest is the host's). A plan's queued tasks go too,
+    the stars, a chat's bookmarks, colour and Notify me, the queue, keep
+    going and what's hidden here forget it (of host: its stars, bookmarks,
+    marks, queued tasks and keep going, kept here; the rest is the host's). A plan's queued tasks go too,
     as a chat's go-ons (Delete's question says so: plan_tasks_go)."""
     if kind in ("chats", "plans"):
         change_stars(cache_root, kind, item_id, host, on=False)
@@ -12372,6 +12388,7 @@ def forget_deleted(cache_root, kind, item_id, host=""):
         keep_chat(cache_root, "", item_id, on=False, host=host)
         forget_bookmarks(cache_root, item_id, host)
         forget_seen(cache_root, [item_id], host)
+        forget_mark(cache_root, item_id, host)
     if host:
         return
     if kind == "chats":
@@ -13949,8 +13966,12 @@ def main(argv=None):
                     result["keep"] = kept_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats that keep going: {exc}")
-                try:  # (an SSH host's chats' too, kept here as their stars; one Claude moved: its marks go with it)
+                try:  # (a chat Claude moved: its colour and Notify me go with it in the file, as its star)
                     marks_moved(cache_root, result.get("moved") or {})
+                except Exception as exc:
+                    result["errors"].append(f"chats' colours and Notify me: {exc}")
+                try:  # (listed whatever the move did, each under the id it goes on under: a quiet chat stays quiet;
+                    # an SSH host's chats' too, kept here as their stars)
                     result["marks"] = marked_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats' colours and Notify me: {exc}")

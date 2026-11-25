@@ -1743,6 +1743,47 @@ class MarkTests(Fixture):
         self.assertEqual(td.marked_chats(self.cache, {self.ID: self.NEW}), [{"chat": self.NEW, "host": "box", "notify": False},
                                                                            {"chat": self.NEW, "host": "", "color": "blue"}])
 
+    def test_a_deleted_chat_takes_its_mark_along(self):
+        # (as its star: sharing.delete_chat here, remote.delete for a host's, forget_deleted)
+        td.change_mark(self.cache, self.ID, color="red")
+        td.change_mark(self.cache, self.ID, "box", notify=False)
+        td.change_mark(self.cache, "other", color="green")
+        td.forget_deleted(self.cache, "chats", self.ID, "box")
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.ID, "host": "", "color": "red"},
+                                                                {"id": "other", "host": "", "color": "green"}])
+        td.forget_deleted(self.cache, "chats", self.ID)
+        td.forget_deleted(self.cache, "plans", "other")  # (a plan of that name isn't the chat)
+        td.forget_deleted(self.cache, "memories", "other")
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": "other", "host": "", "color": "green"}])
+
+    def test_marks_hold_when_moving_them_fails(self):
+        # (a move that can't be written, a read-only state folder say: the status still lists every mark, so no quiet
+        # chat notifies, and a host's other moves still go on; its next answer that says it moved moves the mark)
+        td.change_mark(self.cache, self.ID, "box", notify=False)
+        td.change_stars(self.cache, "chats", self.ID, "box")
+        td.keep_chat(self.cache, ".claude", self.ID, "Fix it", "/tmp/x", host="box")
+        stars = td.starred_of(td.load_stars(self.cache), "box")
+        kept = [k for k in td.load_keep(self.cache)["chats"] if k["host"] == "box"]
+        with mock.patch.object(td, "marks_moved", side_effect=OSError("Read-only file system")):
+            td.follow_host_moves(self.cache, "box", {self.ID: self.NEW}, stars, kept)
+        self.assertEqual(td.starred_of(td.load_stars(self.cache), "box")["chats"], {self.NEW})
+        self.assertEqual([k["chat"] for k in td.load_keep(self.cache)["chats"]], [self.NEW])
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.ID, "host": "box", "notify": False}])
+        td.follow_host_moves(self.cache, "box", {self.ID: self.NEW}, stars, kept)
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.NEW, "host": "box", "notify": False}])
+        # this computer's status
+        xdg = Path(self.tmp.name) / "xdg"
+        env = {k: v for k, v in os.environ.items() if k != "XDG_STATE_HOME"}
+        env.update(HOME=str(self.home), XDG_CACHE_HOME=str(xdg))
+        with mock.patch.dict(os.environ, env, clear=True):
+            td.change_mark(td.cache_dir(self.home), self.ID, notify=False)
+            with mock.patch.object(td, "marks_moved", side_effect=OSError("Read-only file system")), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                td.main(["--no-tokens", "--usage-refresh", "0"])
+        answer = json.loads(out.getvalue().rsplit("@@talpy-den@@", 1)[-1])
+        self.assertEqual(answer["marks"], [{"chat": self.ID, "host": "", "notify": False}])
+        self.assertIn("chats' colours and Notify me: Read-only file system", answer["errors"])
+
     def test_status_lists_marks(self):
         # this computer's status lists them, an SSH host's chats' too (kept here, as their stars); an SSH host's own
         # status none, whatever its marks.json says
