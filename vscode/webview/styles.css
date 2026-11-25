@@ -3593,6 +3593,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   padding: 4px 10px;
   border: 1px solid var(--td-border);
   border-radius: 4px;
+  background: var(--pane-ground, transparent); /* (a scroller, on the ground it sits on: opaque) */
 }
 
 .pane-made-source {
@@ -3657,10 +3658,14 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   margin-top: 2px;
 }
 
-/* In the chat tab, what it asks takes at most half the height: the conversation stays in sight */
+/* In the chat tab, what it asks takes at most half the height: the conversation stays in sight. It
+   scrolls on its tint already laid over the view's ground (.ask-box's 8%, opaque), so its text stays
+   sharp; what scrolls inside it sits on that */
 .chat-view .ask-box {
   max-height: 50cqh;
   overflow-y: auto;
+  --pane-ground: color-mix(in srgb, var(--td-waiting) 8%, var(--vscode-editor-background, var(--td-bg)));
+  background: var(--pane-ground);
 }
 
 .ask-note,
@@ -3686,6 +3691,9 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   /* (the side questions panel's width, beside the chat: SidePanel.tsx) */
   --side-w: clamp(280px, 38cqw, 520px);
   background: var(--vscode-editor-background, transparent);
+  /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque: Task 22's sharp text. A part
+     with a ground of its own sets its own) */
+  --pane-ground: var(--vscode-editor-background, transparent);
 }
 
 /* The chat page's view: the whole window */
@@ -4760,6 +4768,7 @@ body.vscode-high-contrast-light .pane-popups {
   min-height: 0;
   overflow-y: auto;
   padding: 2px 0;
+  background-color: inherit; /* (a scroller, on its panel's ground: opaque) */
 }
 
 .pane-bookmarks-empty {
@@ -5461,8 +5470,10 @@ button.pane-side-from:hover {
   border-top: 1px solid var(--td-border);
 }
 
+/* (a scroller: on the ground it sits on, opaque, in Talpy Chat: --pane-ground) */
 .md-table {
   overflow-x: auto;
+  background: var(--pane-ground, transparent);
 }
 
 .md-table table {

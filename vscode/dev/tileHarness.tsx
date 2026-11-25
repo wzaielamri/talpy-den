@@ -130,6 +130,10 @@ const api = {
     api.chat(ref, chat, menu);
     gotTileMessage({ type: "tile", key, m: { type: "conversation", answer: conversation(turnEnd, going) } as PaneHostMessage });
   },
+  // What its pane says, as it says it
+  say(ref: ChatRef, m: PaneHostMessage) {
+    gotTileMessage({ type: "tile", key: tileKey(ref), m });
+  },
   // Its pane says whether its surface shows (the app's window hidden or locked: false)
   visible(ref: ChatRef, visible: boolean) {
     gotTileMessage({ type: "tile", key: tileKey(ref), m: { type: "visible", visible } });

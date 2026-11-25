@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
-import { ChatRead, LIMIT, LIMIT_MAX, type ReadPlace } from "./chatRead";
+import { ChatRead, type ReadPlace } from "./chatRead";
 import type { Backend } from "./agents/claudeCode/backend";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -166,9 +166,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // tile: in a tile of the app's chat area (Add to the chat area; the page asking for a tile it shows again), a pane
-  // of its own beside its window's (where there's no chat area, VS Code, its tab as an open does)
-  open(chat: ChatRef, tab: "chat" | "review" = "chat", tile = false): void {
-    this.opened(chat, tab, tile);
+  // of its own beside its window's (where there's no chat area, VS Code, its tab as an open does). restore: the page
+  // asks again for a tile it keeps (the session gone and back, the page loaded again: area/tiles.ts tilesOnState),
+  // which, there already, stays as it is, not brought up (an ask that crossed the core's loss can come twice: the
+  // 22 review)
+  open(chat: ChatRef, tab: "chat" | "review" = "chat", tile = false, restore = false): void {
+    this.opened(chat, tab, tile, !restore);
   }
 
   // Add to the chat area (the chat menu's): its tile made (open's), or brought up, and shown either way: the
@@ -183,8 +186,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return `${chat.host ?? ""}|${findPaneRow(this.dash.state(), chat.host ?? "", chatId).movedTo ?? chatId}`;
   }
 
-  // (open's: true when its pane was made now, false when it was there, brought up)
-  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean): boolean {
+  // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false)
+  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true): boolean {
     if (tile && !this.tilesHere) tile = false;
     // (the side bar's view is made first: chatPlace; a tile is in the dashboard's window, made already)
     if (!tile && this.surfaces.openLater(() => this.open(chat, tab))) return false;
@@ -193,7 +196,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const place = tile ? this.tiles : this.panes;
     const pane = place.get(key);
     if (pane) {
-      pane.reveal(tab);
+      if (reveal) pane.reveal(tab);
       return false;
     }
     const created = new Pane(this, chat, tab, null, tile);
@@ -671,9 +674,6 @@ class Pane implements Disposable, ReadPlace {
   startedAt = 0; // (it started: its transcript may not be there for a moment)
   // Bookmarks: written one at a time, in click order (the last write on its way)
   private bookmarkChain: Promise<unknown> = Promise.resolve();
-  // Since you last looked: whether its next answer says what the chat did since a window last showed it (--away: the
-  // tab's first read, and its first once it's seen again after nobody saw the chat: chatRead.ts)
-  awayNext = true;
   // (its window's settings and environment)
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
@@ -710,7 +710,7 @@ class Pane implements Disposable, ReadPlace {
         this.shown = this.surface.visible;
         if (this.host) this.owner.watchesChanged();   // (an SSH host's chat shown: its host watched, or not)
         this.post({ type: "visible", visible: this.shown });
-        this.read.viewChanged();
+        this.read.viewChanged(this);
       }),
       this.surface.onDidDispose(() => this.dispose()),
       owner.ext.dash.onState(() => void this.pushChat()),
@@ -736,8 +736,9 @@ class Pane implements Disposable, ReadPlace {
         if (keys.includes("diffSideBySide")) this.post({ type: "diffLayout", split: sideBySide(services) });
         if (keys.includes("suggestReplies")) {
           this.post({ type: "suggest", on: suggests(services) });
-          this.read.stamp = "";   // (read again, with or without how its turn ended)
-          void this.load();
+          // (read again, with or without how its turn ended)
+          if (this.fresh) void this.load();
+          else void this.read.readWhole();
         }
         if (this.fresh && (keys.includes("newChatModel") || keys.includes("newChatEffort") || keys.includes("newChatMode")))
           void this.pushChat();   // (its ⚙ line)
@@ -1037,26 +1038,19 @@ class Pane implements Disposable, ReadPlace {
         if ([m.model, m.effort, m.mode].every((v) => typeof v === "string")) await this.settings.setChatOptions(m.model, m.effort, m.mode);
         break;
       case "more":
-        this.read.limit = Math.min(LIMIT_MAX, this.read.limit * 2);
-        this.read.stamp = "";
-        await this.load();
+        // Show earlier: read further back (its chat's read, for this pane: chatRead.ts)
+        if (this.fresh) await this.load();
+        else await this.read.more(this);
         break;
       case "reach":
-        // a bookmark further back than what's shown: read back far enough to show it (pane.py --reach)
+        // a bookmark further back than what's shown: read back far enough to show it (pane.py --reach), where to go
+        // told to this pane alone
         if (typeof m.key !== "string" || !canBookmark({ kind: "you", key: m.key, at: null }) || this.fresh) break;
-        this.read.reachKey = m.key;
-        this.read.stamp = "";
-        await this.load();
+        await this.read.reach(this, m.key);
         break;
       case "latest":
-        // back at the newest (the tab's ↓ Latest, or a key past the last message): read further back
-        // (a bookmark's, Show earlier), it's read as at first again, so each read after is as quick as
-        // before (2000 items took 0.4 s a read, each time Claude wrote a line); one on its way is given up
-        if (this.read.limit <= LIMIT && !this.read.reachKey) break;
-        this.read.limit = LIMIT;
-        this.read.reachKey = "";
-        this.read.stamp = "";
-        await this.load();
+        // back at the newest (the tab's ↓ Latest, or a key past the last message): it wants it read as at first again
+        if (!this.fresh) await this.read.latest(this);
         break;
       case "bookmark": {
         // kept by pane.py on this computer (a host's chat's too, as stars are), one write at a time
@@ -1158,9 +1152,9 @@ class Pane implements Disposable, ReadPlace {
         // (a new chat's first message starts it; one sent meanwhile waits for that, then goes to it)
         const r = this.fresh || this.starting ? await this.start(m.text) : await this.owner.send(this.chat, m.text, m.how, m.afterTurn === true);
         this.result(m.afterTurn ? "later" : "send", r, typeof m.id === "number" ? m.id : undefined);
-        if (this.host && r.went) this.read.chaseUntil = Date.now() + 10000; // (as Plasma: read every second for 10 s, till it shows)
-        await this.load();   // (the watcher has it already, as it's written; an SSH host's chat now)
-        if (this.read.chaseUntil) this.read.schedule();
+        // (the watcher has it already, as it's written; an SSH host's chat now, then every second for 10 s, till it shows)
+        if (this.fresh) await this.load();
+        else await this.read.sent(!!this.host && !!r.went);
         break;
       }
       case "unqueue": {

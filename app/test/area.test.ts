@@ -1437,6 +1437,8 @@ describe("tiles nobody sees", () => {
   // wide enough, nothing with the keyboard (a caret blinks)
   const ready = async (ids: string[]) => {
     await view("both");
+    const unmaximize = dash.locator("#area .area-frame").getByRole("button", { name: "Unmaximize Tile", exact: true });
+    if ((await unmaximize.count()) > 0) await unmaximize.first().click();
     if ((await dash.evaluate(() => innerWidth)) !== 1800) await windowTo(1800, 900);
     for (const id of ids) {
       if ((await tile(id).count()) > 0) continue;
@@ -1482,17 +1484,25 @@ describe("tiles nobody sees", () => {
   test("nothing is drawn by a tile nobody sees: the dashboard's view, another tile maximized, the window hidden or locked", { ...skip, timeout: 300000 }, async (t) => {
     await ready([LONG, SHORT]);
     const seen: Record<string, number> = {};
-    // the view "dashboard": the area hidden, where it was (the window narrows to the dashboard)
-    const was = await areaRect();
+    // the view "dashboard": the area hidden (the window narrows to the dashboard). While the long chat's turn ends there,
+    // the dashboard draws its own row and its header's Talpy stops (Header.tsx), so then the unseen tile's own changes
+    // (its element's) carry the case; once the dashboard is still (nothing works, the pets off), every paint of the
+    // window counts: none
     await view("dashboard");
     await dash.waitForFunction(() => innerWidth === 440, undefined, { timeout: 10000 }).catch(() => undefined);
-    const dashboard = await whileItChanges("end", was);
-    seen.dashboard = dashboard.paints.length;
-    assert.deepEqual([dashboard.paints.length, dashboard.changes], [0, 0], `the view "dashboard": ${JSON.stringify(dashboard)}`);
+    const dashboard = await whileItChanges("end", null);
+    assert.equal(dashboard.changes, 0, `the view "dashboard": the unseen tile changed ${dashboard.changes} times`);
+    await new Promise((done) => setTimeout(done, 1000));
+    await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
+    await new Promise((done) => setTimeout(done, 2000));
+    seen.dashboard = (await app4.evaluate(() => (globalThis as unknown as Main).dirty.length));
+    assert.equal(seen.dashboard, 0, "the view \"dashboard\", nothing working: no paint in 2 s");
     // another tile maximized, the area alone: the long one under it changes, the short one still
     await view("area");
     await windowTo(1800, 900);
     await frame(SHORT).getByRole("button", { name: "Maximize Tile", exact: true }).click();
+    // (Maximize takes the keyboard into the tile a moment later: out of it again, or its caret blinks there)
+    await until(() => dash.evaluate(() => document.activeElement?.tagName === "TEXTAREA"), 2000);
     await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     assert.equal(await tile(LONG).evaluate((e) => (e as HTMLElement).hidden), true, "under it: hidden");
     const maximized = await whileItChanges("work", await areaRect());
@@ -1993,6 +2003,80 @@ describe("the frame and the card, on a page of their own", () => {
     // seen, it draws at once
     await hp.evaluate((one) => (window as unknown as Win).tiles.rename(one, "Renamed in sight"), a);
     assert.ok(await until(async () => (await card.locator(".card-row .session-name").innerText()).trim() === "Renamed in sight", 5000));
+  });
+
+  // Task 22's sharp text: every scroller a tile has (whether it overflows now or not) scrolls on an opaque ground, for a
+  // see-through one scrolls its text soft: what it asks (its ask box), a reply's code block and table, its bookmarks
+  // list. Its colour's alpha as a canvas paints it, whatever its form (rgba(), color(srgb … / a), a color-mix())
+  test("every scroller of a tile scrolls on an opaque ground", hskip, async () => {
+    await fresh(1000, 600);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      const [one] = t.LOCAL_CHATS;
+      t.start({ tiles: [{ chat: one, card: false }] });
+      const reply = "Here it is:\n\n```python\ndef holdout(score):\n    return round(score, 3) + 0.000000000000000000000000000000000000001\n```\n\n"
+        + "| Model | Holdout | Recall | Precision | Notes on the run, long enough to scroll sideways in a narrow tile |\n|---|---|---|---|---|\n| new | 0.912 | 0.89 | 0.93 | trained on last week's data, every feature |\n";
+      t.open(one, { state: "waiting", stateText: "Needs input", busy: true, permission: { tool: "Bash", line: "Bash: npm test", command: "npm test", file: "",
+        diff: [], always: "", request: "1-abcdef01", answer: "hook" } }, {}, { items: [
+        { kind: "you", key: "u1", text: "Compare the models.", at: Date.now() - 60_000 },
+        { kind: "claude", key: "m1", text: reply, at: Date.now() - 30_000 },
+      ], bookmarks: [{ key: "m1", kind: "claude", at: Date.now() - 30_000, text: "Here it is:", made: Date.now() }], bookmarksV: 1 });
+    });
+    const view = hp.locator("#area .area-tile .chat-view");
+    await view.locator(".md-table").waitFor({ timeout: 10000 });
+    await view.locator(".ask-box").waitFor({ timeout: 10000 });
+    // its bookmarks too (Ctrl+Shift+B in the tile)
+    await view.locator("textarea.pane-reply").focus();
+    await hp.keyboard.press("Control+Shift+B");
+    await view.locator(".pane-bookmarks").waitFor({ timeout: 5000 });
+    const seeThrough = await hp.evaluate(() => {
+      const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const alpha = (color: string) => {
+        probe.clearRect(0, 0, 1, 1);
+        probe.fillStyle = "#000";
+        probe.fillStyle = color;
+        probe.fillRect(0, 0, 1, 1);
+        return probe.getImageData(0, 0, 1, 1).data[3];
+      };
+      const scrollers = [...document.querySelectorAll<HTMLElement>("#area *")].filter((el) => {
+        const c = getComputedStyle(el);
+        return [c.overflowX, c.overflowY].some((o) => o === "auto" || o === "scroll");
+      });
+      return {
+        count: scrollers.length,
+        classes: [...new Set(scrollers.map((el) => el.classList[0] ?? el.tagName.toLowerCase()))].sort(),
+        bad: scrollers.filter((el) => alpha(getComputedStyle(el).backgroundColor) < 255)
+          .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} on ${getComputedStyle(el).backgroundColor}`),
+      };
+    });
+    for (const part of ["ask-box", "md-table", "md-code", "pane-list", "pane-reply"]) assert.ok(seeThrough.classes.includes(part), `${part}: ${seeThrough.classes.join(" ")}`);
+    assert.ok(seeThrough.classes.includes("pane-bookmarks-list"), seeThrough.classes.join(" "));
+    assert.deepEqual(seeThrough.bad, [], `of ${seeThrough.count} scrollers`);
+  });
+
+  // A tile nobody sees for hours keeps what comes in order, at most so much of it (WAITING_MAX: 1000): full, the oldest
+  // goes, so what's drawn once it's seen is the newest (the 22 review)
+  test("a tile nobody sees long keeps the newest of what comes", hskip, async () => {
+    await fresh(1000, 600);
+    const [a, b] = await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      const [one, two] = t.LOCAL_CHATS.slice(0, 2);
+      t.start({ tiles: [{ chat: one, card: false }, { chat: two, card: false }] });
+      t.open(one);
+      t.open(two);
+      return [one, two];
+    });
+    const view = hp.locator("#area .area-tile").first().locator(".chat-view .pane");
+    await view.waitFor({ timeout: 10000 });
+    await hp.evaluate((two) => (window as unknown as Win).tiles.maximize(two), b);
+    await hp.evaluate((one) => {
+      const t = (window as unknown as Win).tiles;
+      for (let i = 0; i < 1000; i++) t.say(one, { type: "font", family: "serif" });
+      t.say(one, { type: "font", family: "monospace" });
+    }, a);
+    await hp.evaluate(() => (window as unknown as Win).tiles.maximize(null));
+    assert.ok(await until(async () => (await view.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--pane-font"))) !== "", 5000));
+    assert.equal(await view.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--pane-font").trim()), "monospace", "the newest kept");
   });
 
   // (the 19c review) A tile asked for when the core went (openPane on its way, its tileOpen never coming): once the

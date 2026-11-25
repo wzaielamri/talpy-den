@@ -323,9 +323,10 @@ export class DashboardPages implements Disposable {
         // (tile: in a tile of the app's chat area, Task 19c; one the page shows asked again, the session gone and back,
         // may name a row's key the chat has no more: a tile is its chat's id, so it's found by that; one no list shows,
         // by its bare id, Task 20)
+        // (restore: a tile the page keeps, asked for again: there already, it isn't brought up)
         const tile = m.tile === true;
         const found = chat ?? (tile ? this.tileChatOf(m) ?? this.bareTileChat(m) : null);
-        if (found && this.panes && !this.actions.demoOnly()) this.panes.open(found, m.tab === "review" ? "review" : "chat", tile);
+        if (found && this.panes && !this.actions.demoOnly()) this.panes.open(found, m.tab === "review" ? "review" : "chat", tile, tile && m.restore === true);
         break;
       }
       case "openWindow":

@@ -5,12 +5,15 @@
 // - While any place shows the chat (its page ready, its surface visible), it's read once for each change, and every
 //   place gets that answer: one that doesn't show it now too (its page keeps it, drawn once it's seen), one that opens
 //   after it at once, with no read of its own. While none shows it, nothing is read: no look, no wait.
-// - What a read asks is the chat's, so its places can't ask for different answers: how far back (Show earlier doubles
-//   it, a bookmark's --reach, Latest back at the first length), the stamp it has (--if-changed), how far a window has
-//   shown it (--seen).
+// - How far back it's read is what the place that wants the most wants (each place's own: Show earlier doubles what it
+//   sees, Latest takes its own back to the first length, leaving another's history as it is), so every place gets the
+//   same answer; the stamp it has (--if-changed) and how far a window has shown it (--seen) are the chat's.
+// - A bookmark further back than what's shown (--reach) is the place's that asked: its answer's reach (where to go, or
+//   that it's gone) goes to that place alone; the others, and a place that opens later, get the conversation without it
+//   (each keeps its own scroll: the 22 review).
 // - Seen again after nobody saw it: read at once, asking what it did meanwhile (--away) for the places that show it now
 //   (a place shown while another showed it all along has nothing to catch up on: no read). A place's first read asks
-//   the same.
+//   the same; a place nobody sees is never asked for.
 // - load() is one read however many ask for it at once (a chat's window and its tile both told of the same change, by
 //   the same emitter); a read under way when another is asked: once more, after it.
 // - How it's read again as before, now for the chat rather than each place: the watcher (this computer's chats: pane.py
@@ -33,10 +36,13 @@ export interface ReadPlace {
   readonly reading: boolean; // (its page listens, and it has a chat to read: not a new one that hasn't started)
   readonly profileDir: string;
   readonly startedAt: number; // (a new chat it started: its transcript may not be there for a moment)
-  awayNext: boolean; // (its next answer says what the chat did since a window last showed it: --away)
   show(answer: Record<string, any>): void; // the conversation, to its page
   away(away: unknown): void; // what the chat did meanwhile, to its page
 }
+
+// (what a reach's answer says of where to go: its asker's alone)
+const REACHED = ["reach", "reached"];
+const withoutReach = (answer: Record<string, any>) => Object.fromEntries(Object.entries(answer).filter(([k]) => !REACHED.includes(k)));
 
 // What a read needs of its window: pane.py, the dashboard (its state, an SSH host's watcher, live mode), whether
 // replies are suggested (--suggest), this computer's extra Claude folders
@@ -48,17 +54,19 @@ export interface ReadDeps {
 }
 
 export class ChatRead implements Disposable {
-  stamp = "";
-  limit = LIMIT;
-  reachKey = ""; // (a bookmark further back than what's shown, read far enough back for at the next read)
   chaseUntil = 0; // (an SSH host's chat you sent something: read every second till it shows)
   // (an SSH host's chat its host's watcher says was written there: read at most once per gap, 5 s or twice the last
   // read, and the last change of a burst too; loadWritten)
   writtenGap = 5000;
   made: ReturnType<typeof madeOf> = madeOf([]); // (the files and Read steps the conversation shows as made)
   private readonly places = new Set<ReadPlace>();
-  private answer: Record<string, any> | null = null; // (the last one shown: a place that opens after it gets it)
+  private stamp = "";
+  private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it read)
+  private reaching: { place: ReadPlace; key: string } | null = null; // (a bookmark further back, read for at the next read)
+  private readonly awayFor = new Set<ReadPlace>(); // (the places whose next answer says what it did meanwhile: --away)
+  private answer: Record<string, any> | null = null; // (the last one shown, without a reach: a place that opens after it gets it)
   private seen = false; // (a place showed it, at the last look)
+  private seenAgain = false; // (it was seen again just now, after nobody saw it)
   private asked: Promise<void> | null = null; // (a read asked for, about to start)
   private loading = false;
   private loadAgain = false;
@@ -92,14 +100,27 @@ export class ChatRead implements Disposable {
     return this.places.size === 0;
   }
 
-  // A place that shows the chat now; one whose page is ready gets the last answer at once
+  // How far back it's read: as far as the place that wants the most wants it
+  get limit(): number {
+    return Math.max(LIMIT, ...this.wants.values());
+  }
+
+  // A place that shows the chat now (its first answer says what it did since a window last showed it); one whose page
+  // is ready gets the last answer at once
   join(place: ReadPlace): void {
     this.places.add(place);
+    this.wants.set(place, LIMIT);
+    this.awayFor.add(place);
     this.placeReady(place);
   }
 
   leave(place: ReadPlace): void {
+    const before = this.limit;
     this.places.delete(place);
+    this.wants.delete(place);
+    this.awayFor.delete(place);
+    if (this.reaching?.place === place) this.reaching = null;
+    if (this.limit !== before) this.stamp = ""; // (the next read at the length the others want)
     this.viewChanged();
   }
 
@@ -108,21 +129,75 @@ export class ChatRead implements Disposable {
   placeReady(place: ReadPlace): void {
     if (!place.reading || !this.places.has(place)) return;
     if (this.answer) {
-      if (this.seen) place.awayNext = false;
+      if (this.seen) this.awayFor.delete(place);
       place.show(this.answer);
     }
     this.viewChanged();
   }
 
   // A place shown or hidden (or ready, or gone): seen again after nobody saw it, read at once (what it did meanwhile
-  // asked for the places that show it), then looked at again as it's read; nobody sees it: no more reads
-  viewChanged(): void {
+  // asked for the places that show it), then looked at again as it's read; nobody sees it: no more reads. A place
+  // shown while another shows it (not as the chat is seen again: its places told at once, as by one emitter) has
+  // nothing to catch up on
+  viewChanged(place?: ReadPlace): void {
     const now = [...this.places].some((p) => p.reading && p.visible);
-    if (now === this.seen) return;
+    if (now === this.seen) {
+      if (now && place?.visible && !this.seenAgain) this.awayFor.delete(place);
+      return;
+    }
     this.seen = now;
-    if (now && this.answer) for (const p of this.places) if (p.reading && p.visible) p.awayNext = true;
+    if (now && this.answer) {
+      for (const p of this.places) if (p.reading && p.visible) this.awayFor.add(p);
+      this.seenAgain = true;
+      queueMicrotask(() => void (this.seenAgain = false));
+    }
     if (now) void this.load().finally(() => this.schedule());
     else this.schedule();
+  }
+
+  // Show earlier (a place's): read twice as far back as it sees now
+  more(place: ReadPlace): Promise<void> {
+    if (!this.places.has(place)) return Promise.resolve();
+    this.wants.set(place, Math.min(LIMIT_MAX, this.limit * 2));
+    this.stamp = "";
+    return this.load();
+  }
+
+  // A bookmark further back than what a place shows: read far enough back to show it (pane.py --reach), where to go
+  // told to that place alone
+  reach(place: ReadPlace, key: string): Promise<void> {
+    if (!this.places.has(place)) return Promise.resolve();
+    this.reaching = { place, key };
+    this.stamp = "";
+    return this.load();
+  }
+
+  // Back at the newest (a place's ↓ Latest, or a key past the last message): it wants it read as at first again, so
+  // each read after is as quick as before (2000 items took 0.4 s a read, each time Claude wrote a line); its reach on
+  // its way given up. Read again only if that shortens the read (another place may want more of it)
+  latest(place: ReadPlace): Promise<void> {
+    const reached = this.reaching?.place === place;
+    if ((this.wants.get(place) ?? LIMIT) <= LIMIT && !reached) return Promise.resolve();
+    const before = this.limit;
+    this.wants.set(place, LIMIT);
+    if (reached) this.reaching = null;
+    if (this.limit === before && !reached) return Promise.resolve();
+    this.stamp = "";
+    return this.load();
+  }
+
+  // Your message went: read now (the watcher has it already, as it's written; an SSH host's chat now); an SSH host's
+  // chat (chase) every second for 10 s, till it shows, as Plasma does
+  async sent(chase: boolean): Promise<void> {
+    if (chase) this.chaseUntil = Date.now() + 10000;
+    await this.load();
+    if (this.chaseUntil) this.schedule();
+  }
+
+  // Read whole again (with or without how its turn ended: suggested replies turned on or off)
+  readWhole(): Promise<void> {
+    this.stamp = "";
+    return this.load();
   }
 
   // Read it (once for every ask made before the next microtask: what tells its places of a change tells them all at
@@ -186,18 +261,19 @@ export class ChatRead implements Disposable {
       return;
     }
     this.loading = true;
-    const away = [...this.places].filter((p) => p.reading && p.awayNext);
+    // (what it did meanwhile: for the places that show it now and want it)
+    const away = [...this.awayFor].filter((p) => this.places.has(p) && p.reading && p.visible);
     const asked = Date.now();
     try {
       const r = await this.deps.backend.pane([
         "--conversation", this.chatId, "--limit", String(this.limit),
-        ...(this.reachKey ? ["--reach", this.reachKey] : this.stamp ? ["--if-changed", this.stamp] : []),
+        ...(this.reaching ? ["--reach", this.reaching.key] : this.stamp ? ["--if-changed", this.stamp] : []),
         ...(this.deps.suggest() ? ["--suggest"] : []), ...this.seenArgs(), ...(away.length ? ["--away"] : []),
         ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
       ], this.host ? 60000 : 30000);
       if (this.disposed) return;
       for (const p of away) {   // (asked once: what it did since, or nothing new since it showed)
-        p.awayNext = false;
+        this.awayFor.delete(p);
         if (r.ok && !r.unchanged && this.places.has(p)) p.away(r.away ?? null);
       }
       if (r.ok && r.unchanged) return void this.watch(); // (seen again, nothing new: it waits on it again)
@@ -216,15 +292,19 @@ export class ChatRead implements Disposable {
     void this.watch();
   }
 
-  // A read's answer, or the watcher's (not one read before what's shown: stampFresher), to every place
+  // A read's answer, or the watcher's (not one read before what's shown: stampFresher), to every place; where a reach
+  // goes, to the place that asked alone
   private take(r: Record<string, any>): boolean {
-    // (a reach's answer was read for the limit it needed: taken first, so its stamp is one to show; not one given up
-    // since, back at the newest: "latest")
-    if (r.ok && typeof r.reach === "string" && r.reach === this.reachKey && typeof r.limit === "number" && r.limit > 0) {
-      this.limit = Math.min(LIMIT_MAX, r.limit);
-      this.reachKey = "";
+    // (a reach's answer was read for the limit it needed: what its place wants now, taken first, so its stamp is one to
+    // show; not one given up since, back at the newest: "latest")
+    const reaching = this.reaching;
+    let reacher: ReadPlace | null = null;
+    if (r.ok && reaching && typeof r.reach === "string" && r.reach === reaching.key && typeof r.limit === "number" && r.limit > 0) {
+      if (this.places.has(reaching.place)) this.wants.set(reaching.place, Math.min(LIMIT_MAX, r.limit));
+      this.reaching = null;
+      reacher = reaching.place;
     }
-    if (!r.ok) this.reachKey = "";
+    if (!r.ok) this.reaching = null;
     if (r.ok && !stampFresher(r.stamp, this.stamp, this.limit)) return false;
     if (r.ok && typeof r.stamp === "string") this.stamp = r.stamp;
     if (r.ok && Array.isArray(r.items)) {
@@ -237,8 +317,9 @@ export class ChatRead implements Disposable {
     const sides = r.ok && r.sides !== undefined
       ? { sides: sidesOf(r.sides), sidesV: typeof r.sidesV === "number" && Number.isFinite(r.sidesV) ? r.sidesV : 0 } : {};
     const answer = r.ok ? { ...r, more: !!r.more && !capped, capped, ...sides } : r;
-    this.answer = answer;
-    for (const p of this.places) if (p.reading) p.show(answer);
+    const shared = withoutReach(answer);
+    this.answer = shared;
+    for (const p of this.places) if (p.reading) p.show(p === reacher ? answer : shared);
     return true;
   }
 

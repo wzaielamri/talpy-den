@@ -52,7 +52,7 @@ import { areaSizeIn } from "./layout";
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 const CLOSE_KEYS = bindingsOf("close", "app"); // (Ctrl+W)
 const CHATS_KEYS = bindingsOf("chats", "app"); // (Ctrl+Tab, then Ctrl+Shift+Tab: back)
-const WAITING_MAX = 1000; // (what waits for a tile's view to listen, at most)
+const WAITING_MAX = 1000; // (what waits for a tile's view to listen, or to be seen, at most)
 const NOTICE_MS = 8000;
 
 // A tile whose view is drawn: its page's config, and n, a new one each time it opened (its view drawn anew)
@@ -161,7 +161,7 @@ export function tileSeen(key: string): Store<boolean> {
 }
 
 // (kept for a view that isn't listening yet, or that nobody sees: of its chat and of a conversation read whole, the
-// newest only; the rest in order)
+// newest only; the rest in order, at most WAITING_MAX of them, the oldest going first: a tile can be unseen for hours)
 const NEWEST_ONLY = new Set<string>(["chat", "conversation"]);
 const newestOnly = (m: PaneHostMessage) => NEWEST_ONLY.has(m.type) && (m.type !== "conversation" || (m.answer as { ok?: boolean }).ok === true);
 function deliver(key: string, m: PaneHostMessage): void {
@@ -171,7 +171,11 @@ function deliver(key: string, m: PaneHostMessage): void {
     return;
   }
   if (newestOnly(m)) c.waiting = c.waiting.filter((w) => w.type !== m.type);
-  if (c.waiting.length < WAITING_MAX) c.waiting.push(m);
+  if (c.waiting.length >= WAITING_MAX) {
+    const oldest = c.waiting.findIndex((w) => !newestOnly(w));
+    c.waiting.splice(oldest >= 0 ? oldest : 0, 1);
+  }
+  c.waiting.push(m);
 }
 
 function drawWaiting(c: Channel): void {
@@ -364,7 +368,7 @@ export function tilesOnState(): void {
     everAsked.add(key);
     asked.add(key);
     quiet.add(key);
-    toCore({ type: "openPane", chat, tile: true });
+    toCore({ type: "openPane", chat, tile: true, restore: true }); // (there already, as an ask that crossed a lost core: not brought up)
   }
 }
 

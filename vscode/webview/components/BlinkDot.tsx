@@ -1,7 +1,7 @@
-import { createContext } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { cancelBeat, nextBeat } from "../pets/beat";
 import { reducedMotion } from "../pets/motion";
+import { ViewSeen } from "../util/unseen";
 import { GLYPH_BEATS } from "./TalpyIcon";
 
 // How a blinking dot fades: to a quarter and back in 1.2 s, easing in and out
@@ -22,10 +22,6 @@ export function useReducedMotion(): boolean {
   }, []);
   return still;
 }
-
-// Whether anyone sees the view a dot is in (Talpy Chat's shown: its tab in front, its tile in sight; Task 22): while
-// nobody does it holds still and asks for no beat, as the view's working Talpy does
-export const ViewSeen = createContext(true);
 
 // The ● before a tool call still going (or waiting for your answer): blinking,
 // on the page's beat in step with the working Talpy (pets/beat.ts, every third

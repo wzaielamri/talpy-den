@@ -642,3 +642,149 @@ test("a chat in a tile and in its window is read once for both, while either sho
     panes.dispose();
   }
 });
+
+// (the 22 review) Each place keeps its own scroll: a bookmark one of them reaches for (--reach) goes there alone, the
+// other getting the same conversation without where to go, and so does a place that opens after it; Show earlier is
+// read for both, but Latest in one leaves the history the other still shows (each place wants its own length, read at
+// the longest); what a chat did meanwhile (--away) is asked only for a place that shows it
+const twoPlaces = () => {
+  const fake = new FakeHost({ client: "app" });
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args);
+      if (args.includes("--wait")) return { ok: true, unchanged: true };
+      const n = asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait")).length;
+      const limit = Number(args[args.indexOf("--limit") + 1]);
+      const at = args.indexOf("--reach");
+      return { ok: true, items: [{ kind: "you", key: `u${n}`, text: `read ${n}`, at: NOW }], more: true, stamp: `${n}:1/${at >= 0 ? 480 : limit}`,
+               ...(at >= 0 ? { reach: args[at + 1], reached: "here", limit: 480 } : {}),
+               ...(args.includes("--away") ? { away: { since: NOW - 60000, items: n } } : {}) };
+    },
+  } as unknown as Backend;
+  const state = demoState(NOW);
+  const live = new Emitter<{ changed: string[] }>();
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: live.event, liveHook: true, moreRecentChat: () => null,
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  const reads = () => asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait"));
+  const limitOf = (a: string[]) => a[a.indexOf("--limit") + 1];
+  const step = async () => {
+    live.fire({ changed: [row.sessionId] });
+    await tick();
+  };
+  return { surfaces, panes, ref: chatRefOf(row), reads, limitOf, step };
+};
+
+test("a bookmark reached in one place is that place's alone; the other, and one opened after, get the conversation", async () => {
+  const { surfaces, panes, ref, reads } = twoPlaces();
+  try {
+    panes.open(ref);
+    panes.open(ref, "chat", true);
+    const [window, tile] = surfaces.opened;
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    tile.say({ type: "reach", key: "u0" });
+    await tick();
+    assert.ok(reads().at(-1)!.includes("--reach"), reads().at(-1)!.join(" "));
+    const last = (s: (typeof surfaces.opened)[number]) => s.of("conversation").at(-1)!.answer as unknown as Record<string, unknown>;
+    assert.deepEqual([last(tile).reach, last(tile).reached], ["u0", "here"], "where to go, in the place that asked");
+    assert.deepEqual([last(window).stamp, "reach" in last(window), "reached" in last(window)], [last(tile).stamp, false, false], "the same conversation, nowhere to go");
+    // a tile opened after it: the conversation, without the reach
+    tile.dispose();
+    panes.open(ref, "chat", true);
+    const again = surfaces.opened.at(-1)!;
+    again.say({ type: "ready" });
+    await tick();
+    assert.equal("reach" in last(again), false);
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("Show earlier is read for both places; Latest in one leaves the other's history", async () => {
+  const { surfaces, panes, ref, reads, limitOf } = twoPlaces();
+  try {
+    panes.open(ref);
+    panes.open(ref, "chat", true);
+    const [window, tile] = surfaces.opened;
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    window.say({ type: "more" });
+    await tick();
+    assert.equal(limitOf(reads().at(-1)!), "240", "Show earlier in the window");
+    tile.say({ type: "more" });
+    await tick();
+    assert.equal(limitOf(reads().at(-1)!), "480", "then in the tile: further than both see");
+    const count = reads().length;
+    tile.say({ type: "latest" });
+    await tick();
+    assert.equal(limitOf(reads().at(-1)!), "240", "Latest in the tile: read as far as the window wants, not shorter");
+    assert.equal(reads().length, count + 1);
+    window.say({ type: "latest" });
+    await tick();
+    assert.equal(limitOf(reads().at(-1)!), "120", "Latest in the window too: as at first");
+    window.say({ type: "latest" });
+    await tick();
+    assert.equal(reads().length, count + 2, "Latest at the first length already: nothing to read");
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("what a chat did meanwhile is asked only for a place that shows it", async () => {
+  const { surfaces, panes, ref, reads, step } = twoPlaces();
+  try {
+    // its tile opened where nobody sees it (another maximized, the dashboard alone): no read for it
+    panes.open(ref, "chat", true);
+    const tile = surfaces.opened[0];
+    tile.visible = false;
+    tile.say({ type: "ready" });
+    await tick();
+    assert.equal(reads().length, 0, "nobody sees it: no read");
+    // its window opened, shown: its first read asks what it did meanwhile, for the window alone
+    panes.open(ref);
+    const window = surfaces.opened[1];
+    window.say({ type: "ready" });
+    await tick();
+    assert.equal(reads().length, 1);
+    assert.ok(reads()[0].includes("--away"));
+    assert.deepEqual([window.of("away").length, tile.of("away").length], [1, 0], "the window told, not the tile nobody sees");
+    await step();
+    assert.equal(reads().at(-1)!.includes("--away"), false, "not asked again for the tile nobody sees");
+    // the tile seen while its window shows it: nothing to catch up on, no read
+    const count = reads().length;
+    tile.visible = true;
+    await tick();
+    assert.deepEqual([reads().length, tile.of("away").length], [count, 0]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// (the 22 review) A tile the page asks for again (restore: after a lost core, or a page loaded again) is opened if it
+// isn't there and left as it is if it is: an ask that crossed the core's loss can come twice, and the second mustn't
+// bring the dashboard's window up or take the keyboard; one you ask for (a drop, Add to the chat area) is brought up
+test("a tile asked for again as a restore isn't brought up when it's there", async () => {
+  const { surfaces, panes, state } = tileSetup();
+  const ref = chatRefOf(state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!);
+  try {
+    panes.open(ref, "chat", true, true);
+    assert.equal(surfaces.opened.length, 1, "not there: opened");
+    const tile = surfaces.opened[0];
+    tile.say({ type: "ready" });
+    await tick();
+    const focused = tile.of("focusReply").length;
+    panes.open(ref, "chat", true, true);
+    assert.deepEqual([surfaces.opened.length, tile.revealed, tile.of("focusReply").length], [1, 0, focused], "there: as it is");
+    panes.open(ref, "chat", true);
+    assert.deepEqual([surfaces.opened.length, tile.revealed], [1, 1], "asked for by you: brought up");
+  } finally {
+    panes.dispose();
+  }
+});

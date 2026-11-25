@@ -127,7 +127,8 @@ describe("the chat area's numbers, ten tiles", skip, () => {
     let used = 0;
     for (const key of Object.keys(byType)) delete byType[key];
     for (const [pid, type] of all) {
-      const own = ticks(pid) - (from.get(pid) ?? 0);
+      // (one gone meanwhile reads no ticks: none counted for it, never less than none)
+      const own = Math.max(0, ticks(pid) - (from.get(pid) ?? 0));
       used += own;
       byType[type] = round(((byType[type] ?? 0) + (own / CLK_TCK / seconds) * 100), 2);
     }
@@ -181,10 +182,20 @@ describe("the chat area's numbers, ten tiles", skip, () => {
       return w.tileChanges;
     });
   };
-  // (the sharp text rule, as #area is drawn now: what breaks it)
+  // (the sharp text rule, as #area is drawn now: what breaks it. Every scroller, whether it overflows now or not, on an
+  // opaque ground, its colour's alpha read whatever its form (rgba(), color(srgb … / a), a color-mix(): as a canvas
+  // paints it), for one see-through scrolls its text soft)
   const blurred = () => dash.evaluate(() => {
     const out: string[] = [];
     const name = (el: Element) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`;
+    const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const alpha = (color: string) => {
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillStyle = "#000";
+      probe.fillStyle = color;
+      probe.fillRect(0, 0, 1, 1);
+      return probe.getImageData(0, 0, 1, 1).data[3];
+    };
     for (const el of [document.querySelector("#area")!, ...document.querySelectorAll("#area *"), ...document.querySelectorAll(".area-drag-label")]) {
       const c = getComputedStyle(el);
       // (an icon's SVG geometry is drawn, not text: its own transforms aren't the rule's)
@@ -193,10 +204,8 @@ describe("the chat area's numbers, ten tiles", skip, () => {
         if (!whole) out.push(`${name(el)} transform ${c.transform}`);
       }
       if (c.willChange !== "auto") out.push(`${name(el)} will-change ${c.willChange}`);
-      const scrolls = (/(auto|scroll)/.test(c.overflowY) && el.scrollHeight > el.clientHeight) || (/(auto|scroll)/.test(c.overflowX) && el.scrollWidth > el.clientWidth);
-      if (scrolls) {
-        const alpha = /rgba\([^)]*,\s*([\d.]+)\)$/.exec(c.backgroundColor);
-        if (c.backgroundColor === "transparent" || (alpha && Number(alpha[1]) < 1)) out.push(`${name(el)} scrolls on ${c.backgroundColor}`);
+      if ([c.overflowX, c.overflowY].some((o) => o === "auto" || o === "scroll") && alpha(c.backgroundColor) < 255) {
+        out.push(`${name(el)} scrolls on ${c.backgroundColor}`);
       }
     }
     return [...new Set(out)];
@@ -306,6 +315,44 @@ describe("the chat area's numbers, ten tiles", skip, () => {
       return o.shown! - o.said!;
     });
     t.diagnostic(`a chat's window, ten tiles open: from the click's open message to ready-to-show ${Math.round(took)} ms`);
+    await chat.close();
+    assert.ok(took > 0 && took < 500, `${Math.round(took)} ms`);
+  });
+
+  // A chat's own window, opened to be shown, is seen from its creation: its chat is read as its page says it's ready, not
+  // once the window is drawn (the 22 review). From the click's open message, as the main process hears it, to the
+  // window's first conversation drawn (the frame after its first message is there, as its page sees it)
+  test("a chat's window, ten tiles open: from the click's open message to its first conversation drawn under 500 ms (target: 150)", { timeout: 120000 }, async (t) => {
+    await view("both", BOTH_SIZE);
+    const name = dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench short chat" });
+    if ((await name.count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
+    await name.waitFor({ timeout: 30000 });
+    // (each page that loads from now: when its first message is drawn, by the wall clock)
+    await app.context().addInitScript(() => {
+      const w = window as unknown as { firstDrawn?: number };
+      const watch = new MutationObserver(() => {
+        if (!document.querySelector(".pane-you")) return;
+        watch.disconnect();
+        requestAnimationFrame(() => void (w.firstDrawn ??= Date.now()));
+      });
+      watch.observe(document, { subtree: true, childList: true });
+    });
+    await app.evaluate(({ BrowserWindow }) => {
+      const g = globalThis as { asked?: number };
+      g.asked = undefined;
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.ipc.on("talpy:post", (_event, m: { type?: string }) => {
+          if ((m?.type === "openPane" || m?.type === "open") && g.asked === undefined) g.asked = Date.now();
+        });
+      }
+    });
+    const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await name.click();
+    const chat = await opened;
+    assert.ok(await until(async () => (await chat.evaluate(() => (window as unknown as { firstDrawn?: number }).firstDrawn)) !== undefined, 30000), "drawn");
+    const drawnAt = await chat.evaluate(() => (window as unknown as { firstDrawn: number }).firstDrawn);
+    const took = drawnAt - (await app.evaluate(() => (globalThis as unknown as { asked: number }).asked));
+    t.diagnostic(`a chat's window, ten tiles open: from the click's open message to its first conversation drawn ${Math.round(took)} ms`);
     await chat.close();
     assert.ok(took > 0 && took < 500, `${Math.round(took)} ms`);
   });
@@ -451,11 +498,15 @@ describe("the chat area's numbers, ten tiles", skip, () => {
     assert.deepEqual(found, { dragging: [], resizing: [], scrolling: [], still: [] });
   });
 
-  // (last: its like-for-like baseline closes the tiles) The tiles' CPU beside the dashboard while the demo's pets move,
-  // against the dashboard alone in the same window (the area empty beside it): offscreen, compositing in software,
-  // every frame of a window is copied whole into its paint event, so a window five times the size costs more for the
-  // same pets, tiles or not (the dashboard alone in its own 440 × 780 window is said too, for the record)
-  test("ten idle tiles, view \"both\", the demo's pets moving: CPU at most 5 points over the dashboard alone's (target: 1)", { timeout: 300000 }, async (t) => {
+  // (last: its baseline closes the tiles) What ten idle tiles cost beside the dashboard while the demo's pets move. Its
+  // baseline is the dashboard with the area left empty in the same window: that difference is the tiles' own; the
+  // dashboard alone in its own 440 × 780 window (the brief's words) differs by the window's size as well, and is said
+  // for the record. CI's offscreen software compositing makes and copies the whole frame each frame, so its CPU grows
+  // with the window's layers, not with what changed: here the row holds the spec's property, idle tiles draw nothing
+  // (the pixels the paints drew again, with the tiles and without, within 2% over the same minute), and says the CPU
+  // they add, held only to a sanity bound (15 points). The binding CPU check is 3a's Task 15's, on the laptop with GPU
+  // compositing, at most 1 point (Q15)
+  test("ten idle tiles, view \"both\", the demo's pets moving: they draw nothing; the CPU they add said (sanity: at most 15 points)", { timeout: 300000 }, async (t) => {
     await app.evaluate(() => void (globalThis as unknown as Main).talpyDenTest.session.run({ call: "toggleDemo" }));
     try {
       await view("dashboard", { width: 440, height: 780 });
@@ -487,8 +538,11 @@ describe("the chat area's numbers, ten tiles", skip, () => {
         + `paints over the minute and the pixels they drew again: ${JSON.stringify(tilesDrawn)} and ${JSON.stringify(aloneDrawn)}`);
       t.diagnostic(`the demo's pets moving, CPU in % of a core over 60 s: the dashboard alone ${round(own, 2)} (its own 440 × 780 window), `
         + `${round(alone, 2)} (the ${BOTH_SIZE.width} × ${BOTH_SIZE.height} window, the area empty); beside ten idle tiles ${round(tiles, 2)} `
-        + `(${round(tiles - alone, 2)} points over the dashboard alone in the same window)`);
-      assert.ok(tiles - alone <= 5, `${round(tiles, 2)} − ${round(alone, 2)}`);
+        + `(${round(tiles - alone, 2)} points over the dashboard alone in the same window); the pets' frames: ${round(tilesDrawn.paints / 60)} a second, `
+        + `${Math.round(tilesDrawn.dirty / Math.max(1, tilesDrawn.paints))} px each`);
+      const more = Math.abs(tilesDrawn.dirty - aloneDrawn.dirty) / Math.max(1, aloneDrawn.dirty);
+      assert.ok(more <= 0.02, `the pixels drawn again with ten idle tiles ${tilesDrawn.dirty}, without ${aloneDrawn.dirty}: ${round(more * 100)}% apart`);
+      assert.ok(tiles - alone <= 15, `${round(tiles, 2)} − ${round(alone, 2)}`);
     } finally {
       await app.evaluate(() => void (globalThis as unknown as Main).talpyDenTest.session.run({ call: "toggleDemo" }));
     }

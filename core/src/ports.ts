@@ -87,8 +87,9 @@ export interface EditorPort {
 // without importing chatPanes.ts
 export interface ChatPanesPort {
   // The chat's pane, opened or brought up (notify's handle, askQuestions, told and openChat; actions' open and nextChat);
-  // tile: its pane in a tile of the app's chat area (the chat menu's Add to the chat area), beside its window's
-  open(chat: ChatRef, tab?: "chat" | "review", tile?: boolean): void;
+  // tile: its pane in a tile of the app's chat area (the chat menu's Add to the chat area), beside its window's;
+  // restore: a tile the page asks for again, which isn't brought up if it's there
+  open(chat: ChatRef, tab?: "chat" | "review", tile?: boolean, restore?: boolean): void;
   // A new chat in a pane of its own, nothing started yet; plan: one it carries out (actions' newChat)
   openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem): void;
   // An answer to what a waiting chat asks, to the prompt shown and no other; changed: it asks something

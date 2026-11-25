@@ -9,7 +9,9 @@
 //   drawn on the one before), a link it follows leaves it as it is, the renderer gone it loads again (three times a
 //   minute at most, then not till its chat is opened again: reveal). What's posted to it waits till it's ready, also
 //   what's posted before its first document began.
-// - The surface (PaneSurface): visible is shown, not minimized and the screen not locked; active, focused;
+// - The surface (PaneSurface): visible is shown, not minimized and the screen not locked (a window opened to be shown
+//   counts as shown from the start, till it shows or is hidden or minimized first: its chat is read as its page is
+//   ready, not once it's drawn; Task 22's review); active, focused;
 //   onDidChangeView on each of show, hide, minimize, restore, focus and blur, and on each change of the lock (a
 //   chat's beat and blinking dot then hold still). title sets the window's. reveal() restores, shows and focuses it;
 //   dispose() closes it; closed (by you, Ctrl+W, or dispose), onDidDispose. resourceUri(path):
@@ -85,6 +87,7 @@ class ChatWindow implements PaneSurface {
   private early: unknown[] | undefined = []; // (posted before its first document began; undefined once it has)
   private closed = false;
   private letGo = false; // (closed by the session: a modal box doesn't keep it open)
+  private opening = true; // (opened to be shown, and nothing of its view said yet: seen)
   private readonly received = new Emitter<PaneMessage>();
   private readonly changed = new Emitter<void>();
   private readonly gone = new Emitter<void>();
@@ -113,6 +116,7 @@ class ChatWindow implements PaneSurface {
     });
     let wasActive = false;
     this.window.onDidChangeView(() => {
+      this.opening = false; // (shown now, or hidden or minimized before it showed: as it is from here)
       if (this.active && !wasActive) this.inFrontAt = ++fronts;
       wasActive = this.active;
       this.changed.fire(undefined);
@@ -158,7 +162,7 @@ class ChatWindow implements PaneSurface {
   }
 
   get visible(): boolean {
-    return this.window.visible && !this.o.lock.locked;
+    return (this.window.visible || (this.opening && !this.closed)) && !this.o.lock.locked;
   }
 
   get active(): boolean {

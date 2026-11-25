@@ -85,8 +85,9 @@ test("a chat opens in a window of its own with its page", () => {
   // what the page starts with: the core's page, and the shell it's in
   const start = one.begin();
   assert.deepEqual([start.page, start.config], ["chat", { ...PAGE, shell: "app" }]);
-  // shown once it's drawn (ready-to-show), in front
-  assert.deepEqual([one.surface.visible, one.surface.active], [false, false]);
+  // shown once it's drawn (ready-to-show), in front; seen from the start (a window opened to be shown: its chat read as
+  // its page is ready, not once it shows: Task 22's review), with no keyboard till then
+  assert.deepEqual([one.surface.visible, one.surface.active], [true, false]);
   one.win.emit("ready-to-show");
   assert.deepEqual([one.win.shown, one.surface.visible, one.surface.active], [true, true, true]);
   // its name, as the core changes it: the window's title
@@ -111,6 +112,27 @@ test("a chat opens in a window of its own with its page", () => {
   two.win.webContents.url = "https://example.com/";
   two.say({ type: "more" });
   assert.equal(two.heard.length, 2);
+});
+
+// (Task 22's review) A chat window opened to be shown is seen from its creation, so its chat is read as its page is
+// ready, as before tiles; hidden or minimized before it shows, or with the screen locked, it isn't
+test("a chat window is seen as it opens, unless it's hidden, minimized or locked before it shows", () => {
+  const c = chats();
+  const one = c.open("|o-1");
+  assert.equal(one.surface.visible, true, "opened to be shown");
+  one.win.minimize();
+  assert.equal(one.surface.visible, false, "minimized before it showed");
+  one.win.restore();
+  one.win.emit("ready-to-show");
+  assert.equal(one.surface.visible, true);
+  const two = c.open("|o-2");
+  two.win.hide();
+  assert.equal(two.surface.visible, false, "hidden before it showed");
+  c.setLocked(true);
+  const three = c.open("|o-3");
+  assert.equal(three.surface.visible, false, "the screen locked");
+  c.setLocked(false);
+  assert.equal(three.surface.visible, true);
 });
 
 test("visible and active follow the window", () => {

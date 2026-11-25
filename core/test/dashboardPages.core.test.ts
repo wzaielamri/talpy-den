@@ -546,11 +546,15 @@ test("openPane with tile opens the chat in a tile, found by its id when its row'
   receive({ type: "openPane", chat: { key: local.key }, tile: true });
   receive({ type: "openPane", chat: { key: local.key } });
   receive({ type: "openPane", chat: { key: local.key }, tab: "review", tile: "yes" });
-  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true], [chatRefOf(local), "chat", false], [chatRefOf(local), "review", false]]);
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, false], [chatRefOf(local), "chat", false, false], [chatRefOf(local), "review", false, false]]);
+  // (a tile the page asks for again: a restore, not brought up if it's there (Task 22); only a tile is one)
+  receive({ type: "openPane", chat: { key: local.key }, tile: true, restore: true });
+  receive({ type: "openPane", chat: { key: local.key }, restore: true });
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, true], [chatRefOf(local), "chat", false, false]]);
   // asked again with the key it had: by its id (a running chat's, a recent one's)
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: local.sessionId, chatId: local.chatId || local.sessionId }, tile: true });
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId }, tile: true });
-  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true], [recentRef(recent), "chat", true]]);
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, false], [recentRef(recent), "chat", true, false]]);
   // not for a window (a page's open names a row), nor for a chat it doesn't know, nor another host's under this one's id
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId } });
   receive({ type: "openPane", chat: { key: "dir/gone/chat", sessionId: "gone" }, tile: true });
@@ -573,8 +577,8 @@ test("openPane with tile opens a kept chat no list shows by its bare id", () => 
   receive({ type: "openPane", chat: gone, tile: true });
   receive({ type: "openPane", chat: { ...gone, chatId: "c0ffee00-0000-4000-8000-0000000000aa", profileDir: "/somewhere/else" }, tile: true });
   assert.deepEqual(opened.splice(0), [
-    [{ key: gone.sessionId, sessionId: gone.sessionId, chatId: gone.sessionId, profileDir: g.chatProfile, name: "An older chat" }, "chat", true],
-    [{ key: "c0ffee00-0000-4000-8000-0000000000aa", sessionId: gone.sessionId, chatId: "c0ffee00-0000-4000-8000-0000000000aa", profileDir: "", name: "An older chat" }, "chat", true],
+    [{ key: gone.sessionId, sessionId: gone.sessionId, chatId: gone.sessionId, profileDir: g.chatProfile, name: "An older chat" }, "chat", true, false],
+    [{ key: "c0ffee00-0000-4000-8000-0000000000aa", sessionId: gone.sessionId, chatId: "c0ffee00-0000-4000-8000-0000000000aa", profileDir: "", name: "An older chat" }, "chat", true, false],
   ]);
   // not for a window, nor by what isn't an id, nor for a host it doesn't know, nor without what a tile keeps
   receive({ type: "openPane", chat: gone });
