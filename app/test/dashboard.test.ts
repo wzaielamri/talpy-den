@@ -271,13 +271,19 @@ test("the dashboard's page starts with the chat area as it's kept, each page as 
   const d = dashboard({}, () => area);
   await d.pages.show();
   const config = () => (d.win().webContents.fromPage("talpy:config") as { config: unknown }).config;
-  assert.deepEqual(config(), { editorTab: false, shell: "app", area });
+  // (bothSize: the window's in "both", as viewSize has it: the first time, the dashboard's width and 760, 860 high)
+  assert.deepEqual(config(), { editorTab: false, shell: "app", area, bothSize: { width: 1260, height: 860 } });
   area = { ...area, view: "both" };
-  assert.deepEqual(config(), { editorTab: false, shell: "app", area: { ...EMPTY_AREA, view: "both", dashWidth: 500 } }, "a reload's");
+  assert.deepEqual(config(), { editorTab: false, shell: "app", area: { ...EMPTY_AREA, view: "both", dashWidth: 500 }, bothSize: { width: 1260, height: 860 } },
+    "a reload's");
   const plain = dashboard();
   await plain.pages.show();
-  assert.deepEqual((plain.win().webContents.fromPage("talpy:config") as { config: unknown }).config, { editorTab: false, shell: "app", area: EMPTY_AREA },
-    "none given: the dashboard alone");
+  assert.deepEqual((plain.win().webContents.fromPage("talpy:config") as { config: unknown }).config,
+    { editorTab: false, shell: "app", area: EMPTY_AREA, bothSize: { width: 1200, height: 860 } }, "none given: the dashboard alone");
+  const kept = dashboard({ "ui.viewSizes": { both: { width: 1300, height: 900 } } });
+  await kept.pages.show();
+  assert.deepEqual(((kept.win().webContents.fromPage("talpy:config") as { config: { bothSize: unknown } }).config).bothSize, { width: 1300, height: 900 },
+    "both's kept size");
 });
 
 test("visible is shown and not minimized, focused follows the window, and each change is told", async () => {

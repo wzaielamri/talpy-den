@@ -7,7 +7,7 @@ import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
-import { type ChatPanes, findPaneRow } from "./chatPanes";
+import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import type { HostServices } from "./host";
@@ -16,7 +16,7 @@ import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
-import { chatRefOf, findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
+import { chatRefOf, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
 import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, WebviewMessage } from "./shared/types";

@@ -374,11 +374,14 @@ describe("tiles", () => {
       const kept = (JSON.parse(fs.readFileSync(path.join(tw!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, { root?: { tile?: { key: string; chat: object } } }>)["ui.area"];
       return kept?.root?.tile?.key === `|${SHORT}` && !("pid" in kept.root.tile.chat) && !("state" in kept.root.tile.chat);
     }, 5000), "kept in ui.area, by its id");
-    // its own ⋯ has no Add to the chat area (it's there), but Open in its own window
-    await tile(SHORT).locator(".area-frame .chat-menu-button").click();
-    assert.equal(await dash.getByRole("menuitem", { name: "Add to the chat area" }).count(), 0);
-    assert.equal(await dash.getByRole("menuitem", { name: "Open in its own window" }).count(), 1);
-    await dash.keyboard.press("Escape");
+    // its own ⋯ has no Add to the chat area (it's there), but Open in its own window; nor its Talpy Chat's header's
+    for (const more of [".area-frame .chat-menu-button", ".chat-view .chat-menu-button"]) {
+      await tile(SHORT).locator(more).click();
+      await dash.getByRole("menuitem", { name: "Open in its own window" }).waitFor({ timeout: 5000 });
+      assert.equal(await dash.getByRole("menuitem", { name: "Add to the chat area" }).count(), 0, more);
+      await dash.keyboard.press("Escape");
+      assert.ok(await until(async () => (await dash.getByRole("menuitem", { name: "Open in its own window" }).count()) === 0, 5000));
+    }
   });
 
   test("two tiles: Ctrl+F opens the find bar in the tile with the keyboard only; Alt+Y answers only that tile's chat", skip, async () => {
@@ -414,6 +417,23 @@ describe("tiles", () => {
     }
     assert.equal(tw!.answers().length, answers, "nothing answered");
     assert.equal(await dash.evaluate(() => document.activeElement?.closest(".area-tile") ?? null), null, "the keyboard stays in the dashboard");
+    // the command menu there lists no Talpy Chat command; in a tile with the keyboard it does, as in a chat window, for
+    // that tile (VS Code's palette follows the focus)
+    const rows = () => dash.locator(".command-menu .quick-input-row .quick-input-label").allInnerTexts();
+    await dash.keyboard.press("Control+Shift+P");
+    await dash.locator(".command-menu .quick-input-row").first().waitFor({ timeout: 10000 });
+    assert.deepEqual((await rows()).filter((r) => r.startsWith("Talpy Chat:")), [], "the dashboard's");
+    await dash.keyboard.press("Escape");
+    await tile(LONG).locator(".pane-list").click({ position: { x: 20, y: 20 } });
+    await dash.keyboard.press("Control+Shift+P");
+    await dash.locator(".command-menu .quick-input-row").first().waitFor({ timeout: 10000 });
+    assert.ok((await rows()).includes("Talpy Chat: Find in the Chat"), (await rows()).join(" | "));
+    await dash.keyboard.type("Find in the Chat");
+    await dash.keyboard.press("Enter");
+    await tile(LONG).locator(".pane-find").waitFor({ timeout: 10000 });
+    assert.equal(await tile(SHORT).locator(".pane-find").count(), 0, "that tile's");
+    await dash.keyboard.press("Escape");
+    assert.ok(await until(async () => (await tile(LONG).locator(".pane-find").count()) === 0, 5000));
   });
 
   test("a tile's menus draw over the other tiles, inside the window; its overlays in it; its Copy only its own selection", skip, async () => {
@@ -447,6 +467,8 @@ describe("tiles", () => {
     await keys.waitFor({ timeout: 5000 });
     const [k, v] = [(await keys.boundingBox())!, (await tile(SHORT).locator(".chat-view").boundingBox())!];
     assert.deepEqual([k.x, k.y, k.width, k.height].map(Math.round), [v.x, v.y, v.width, v.height].map(Math.round), "over its view alone");
+    assert.equal(await keys.getByText("Close the tile", { exact: true }).count(), 1, "Ctrl+W, a tile's");
+    assert.equal(await keys.getByText("The next tile of the chat area, in order (with Shift: the one before)", { exact: true }).count(), 1);
     await dash.keyboard.press("Escape");
   });
 
@@ -510,6 +532,31 @@ describe("tiles", () => {
     assert.ok(await until(async () => (await keyboardIn()) === `|${LONG}`, 5000), String(await keyboardIn()));
   });
 
+  test("the tile with the keyboard is the one Add to the chat area splits", skip, async () => {
+    // (room for three: the window wider, as you'd make it)
+    await tiles.evaluate(() => {
+      const win = (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!;
+      win.setSize(1800, 900);
+    });
+    await dash.waitForFunction(() => innerWidth === 1800);
+    const x = async (id: string) => Math.round((await tile(id).boundingBox())!.x);
+    assert.ok((await x(LONG)) < (await x(SHORT)), "LONG left of SHORT, the one added last");
+    // the keyboard in the left one: it's the area's active one, and it splits
+    await tile(LONG).locator(".pane-list").click({ position: { x: 20, y: 20 } });
+    const recent = dash.locator("button.recent-toggle").first();
+    if ((await dash.locator("li.recent-item button.recent-name", { hasText: "Bench turn chat" }).count()) === 0) await recent.click();
+    await dash.locator("li.recent-item button.recent-name", { hasText: "Bench turn chat" }).click({ button: "right" });
+    await dash.getByRole("menuitem", { name: "Add to the chat area" }).click();
+    const TURN = "b0000000-0000-4000-8000-000000000003";
+    await tile(TURN).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    const [l, t, r] = [await x(LONG), await x(TURN), await x(SHORT)];
+    assert.ok(l < t && t < r, `split on the left one's right: ${l}, ${t}, ${r}`);
+    // closed again (it has the keyboard: brought up), for the next test
+    await tile(TURN).locator(".pane-list").click({ position: { x: 20, y: 20 } });
+    await dash.keyboard.press("Control+w");
+    assert.ok(await until(async () => (await tile(TURN).count()) === 0, 10000));
+  });
+
   test("the core killed mid-session, the view \"area\": the tiles come back in their places", { ...skip, timeout: 120000 }, async () => {
     for (let i = 0; i < 3 && (await shownView()) !== "area"; i++) await dash.keyboard.press("Control+B");
     assert.ok(await until(async () => (await shownView()) === "area", 10000));
@@ -517,6 +564,10 @@ describe("tiles", () => {
     await until(async () => (await tile(SHORT).boundingBox())!.x === 0, 5000);
     const before = await places();
     await dash.evaluate(() => document.querySelectorAll(".area-tile .chat-view").forEach((v) => v.setAttribute("data-before", "")));
+    // half a reply in one of them, kept with it
+    await box(tile(SHORT)).click();
+    await box(tile(SHORT)).pressSequentially("Half a reply");
+    await new Promise((done) => setTimeout(done, 400));
     // a crash: activate.py starts it again (Restart=on-failure); the app joins it again, the tiles' views went with it
     const started = () => tw!.core.out.filter((l) => l.startsWith("started "));
     const count = started().length;
@@ -527,6 +578,7 @@ describe("tiles", () => {
     for (const id of [SHORT, LONG]) await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
     assert.deepEqual(await places(), before, "where they were");
     assert.equal(await shownView(), "area");
+    assert.ok(await until(async () => (await box(tile(SHORT)).inputValue()) === "Half a reply", 10000), "its draft with it");
     // the dashboard alone: the tiles stay, unseen (their surfaces not visible: the core reads nothing for them), and
     // seen again beside it
     const visible = () => tiles.evaluate((_electron, ids) => {

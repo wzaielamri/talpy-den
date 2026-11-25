@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AREA_FULL, AREA_VIEWS, addTile, type AreaNode, type AreaState, closeTile, EMPTY_AREA, isTilePageMessage, nextView, rects, tileChatOf, tileKey, tileRow, tilesOf, validArea, withView } from "../src/shared/area";
+import { AREA_FULL, AREA_VIEWS, addTile, type AreaNode, type AreaState, closeTile, EMPTY_AREA, isTilePageMessage, movedTile, nextView, rects, tileChatOf, tileKey, tileRow, tilesOf, validArea, withView } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import type { ChatRef } from "../src/shared/types";
@@ -200,4 +200,25 @@ test("a tile's chat, from its key: as the state lists it, by its id", () => {
   assert.deepEqual(tileRow(state, `|${r.sessionId}`), kept(recentRef(r)));
   assert.equal(tileRow(state, "|gone"), null);
   assert.equal(tileRow({ ...state, status: null }, tileKey(chatRefOf(s))), null);
+});
+
+// A tiled chat Claude moved to the background under a new id (its terminal closed: the status's "moved") is found
+// under that one, as Talpy Chat's panes find theirs; its tile keeps its place, under its new key
+test("a tile's chat Claude moved to a new id is found there, and its tile keeps its place", () => {
+  const state = demoState(NOW);
+  const g = state.status!.groups[0];
+  const moved = { ...g.sessions[0], pid: null };
+  const was = "old-id-before-it-moved";
+  state.status = { ...state.status!, moved: { [was]: moved.chatId || moved.sessionId }, groups: [{ ...g, sessions: [moved, ...g.sessions.slice(1)] }, ...state.status!.groups.slice(1)] };
+  assert.deepEqual(tileRow(state, `|${was}`), kept(chatRefOf(moved)));
+  const [a, b] = [chat(was), chat("s-b")];
+  const layout = area({ split: "row", sizes: [0.4, 0.6], children: [keptTile(a), keptTile(b)] }, { active: tileKey(a), maximized: tileKey(a) });
+  const now = movedTile(layout, tileKey(a), chatRefOf(moved));
+  assert.deepEqual(now.root, { split: "row", sizes: [0.4, 0.6], children: [keptTile(chatRefOf(moved)), keptTile(b)] }, "its place, its new key");
+  assert.deepEqual([now.active, now.maximized], [tileKey(chatRefOf(moved)), tileKey(chatRefOf(moved))]);
+  assert.ok(validArea(now));
+  assert.equal(movedTile(layout, tileKey(b), b), layout, "the same key: as it is");
+  // a tile of the new key there already: the old one's place goes to the others
+  const both = area({ split: "row", sizes: [0.5, 0.5], children: [keptTile(a), keptTile(chatRefOf(moved))] });
+  assert.deepEqual(tilesOf(movedTile(both, tileKey(a), chatRefOf(moved))).map((t) => t.key), [tileKey(chatRefOf(moved))]);
 });

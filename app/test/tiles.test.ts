@@ -195,3 +195,50 @@ test("paste in a tile pastes in the dashboard's window", async () => {
   assert.deepEqual(one.heard, [], "the surface's own");
   w.tiles.dispose();
 });
+
+// Add to the chat area while the dashboard's window has no page (the app started hidden, in its tray; the window closed
+// for real where the desktop has no tray): the window is made, and the tile is the page that loads in it, tileOpen first
+// and what came after it, in order. Its surface isn't closed by that page's coming
+test("a tile opened while the window has no page is the next page's, the window made for it", async () => {
+  const pages = new AppPages(stateFile() as never, () => undefined, () => undefined);
+  const lock = { locked: false, onDidChange: new Emitter<boolean>().event };
+  const tiles = new AppTiles(pages, lock, () => undefined);
+  const before = BrowserWindow.made.length;
+  // started hidden: no window yet
+  const one = tiles.open("|c-1", "Fix the parser", PAGE);
+  let gone = 0;
+  one.onDidDispose(() => void gone++);
+  assert.equal(BrowserWindow.made.length, before + 1, "the window made");
+  const win = BrowserWindow.made.at(-1)!;
+  assert.equal(win.shown, false, "not shown by that alone");
+  one.post({ type: "focusReply", asking: false });
+  one.reveal(); // (Add to the chat area: shown)
+  assert.equal(win.shown, true);
+  const sent = () => win.webContents.of("talpy:message").filter((m) => String((m as { type: string }).type).startsWith("tile"));
+  win.webContents.fromPage("talpy:config");
+  win.webContents.fromPage("talpy:post", { type: "ready" });
+  assert.equal(gone, 0, "its surface stays");
+  assert.deepEqual(sent(), [{ type: "tileOpen", key: "|c-1", title: "Fix the parser", page: PAGE },
+                            { type: "tile", key: "|c-1", m: { type: "focusReply", asking: false } }, { type: "tileReveal", key: "|c-1" }]);
+  win.webContents.fromPage("talpy:post", { type: "tile", key: "|c-1", m: { type: "more" } });
+  const heard: unknown[] = [];
+  one.onDidReceive((m) => void heard.push(m));
+  win.webContents.fromPage("talpy:post", { type: "tile", key: "|c-1", m: { type: "more" } });
+  assert.deepEqual(heard, [{ type: "more" }], "what its page says reaches it");
+  // the window closed for real (no tray): its page and its tile with it; a tile opened then has it made again
+  pages.hide();
+  pages.closeWindow();
+  assert.equal(gone, 1);
+  const two = tiles.open("|c-2", "Write the docs", PAGE);
+  let twoGone = 0;
+  two.onDidDispose(() => void twoGone++);
+  assert.equal(BrowserWindow.made.length, before + 2, "made again");
+  const again = BrowserWindow.made.at(-1)!;
+  again.webContents.fromPage("talpy:config");
+  again.webContents.fromPage("talpy:post", { type: "ready" });
+  assert.equal(twoGone, 0);
+  assert.deepEqual(again.webContents.of("talpy:message").filter((m) => String((m as { type: string }).type).startsWith("tile")),
+    [{ type: "tileOpen", key: "|c-2", title: "Write the docs", page: PAGE }]);
+  tiles.dispose();
+  pages.dispose();
+});

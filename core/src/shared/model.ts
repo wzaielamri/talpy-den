@@ -76,6 +76,24 @@ export function sharedRef(p: SharedPointer, host?: string): ChatRef {
   };
 }
 
+// A chat's row now, by its id (a Talpy Chat pane's, a tile's): a listed session, else one of its account's recent or
+// starred chats. One Claude moved to the background under a new id (its terminal closed: the status's "moved") is that
+// one's, movedTo, unless a chat still runs under the old (chatPanes.ts's, and the dashboard's page's for its tiles)
+export function findPaneRow(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, follow = true): { session?: Session; recent?: RecentChat; movedTo?: string } {
+  const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
+  for (const g of where?.groups ?? []) {
+    const s = (g.sessions ?? []).find((x) => (x.chatId || x.sessionId) === chatId || x.sessionId === chatId);
+    if (s && (!follow || s.pid != null || !where?.moved?.[chatId])) return { session: s };
+  }
+  const to = follow ? where?.moved?.[chatId] : undefined;
+  if (to && to !== chatId) return { ...findPaneRow(state, host, to, false), movedTo: to };
+  for (const g of where?.groups ?? []) {
+    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === chatId);
+    if (c) return { recent: c };
+  }
+  return {};
+}
+
 // The chat a click from the webview means, as the extension knows it now:
 // found by host and row key, so the commands it runs are its own (from the
 // status), never ones the page sent. null when it's gone (or never was). A

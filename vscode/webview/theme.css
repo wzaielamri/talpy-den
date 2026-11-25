@@ -138,6 +138,10 @@ html[data-theme="dark"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #0078d4; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: rgba(255, 255, 255, 0.09);
+  --vscode-editorGroupHeader-tabsBackground: #181818;
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
@@ -262,6 +266,10 @@ html[data-theme="light"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #005fb8; /* registry: focusBorder */
+  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+     under each tile's frame) */
+  --vscode-editorGroup-border: #e5e5e5;
+  --vscode-editorGroupHeader-tabsBackground: #f8f8f8;
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */

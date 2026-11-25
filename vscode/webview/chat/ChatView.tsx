@@ -233,8 +233,13 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { l
 }
 
 // The keys of Talpy Chat (? in an empty box, or Talpy Chat: Keys): keys.mjs's table, the shell's keys (VS Code's
-// defaults, a Mac's with Cmd; the app's); drawn only while it's open. Esc or a click outside closes it
-function KeysHelp({ onClose }: { onClose: () => void }) {
+// defaults, a Mac's with Cmd; the app's); drawn only while it's open. Esc or a click outside closes it. In a tile of the
+// app's chat area, the keys that act on the window there act on the tile (TILE_WHAT: keys.mjs's words are Plasma's too)
+const TILE_WHAT: Record<string, string> = {
+  chats: "The next tile of the chat area, in order (with Shift: the one before)",
+  close: "Close the tile",
+};
+function KeysHelp({ onClose, place }: { onClose: () => void; place: ViewPlace }) {
   return (
     <div class="pane-keys-at" onClick={onClose}>
       <div class="pane-keys" role="dialog" aria-label="Talpy Chat's keys" onClick={(e) => e.stopPropagation()}>
@@ -249,7 +254,7 @@ function KeysHelp({ onClose }: { onClose: () => void }) {
               {KEYS.filter((k) => k.group === g && keyText(k.id, shell)).map((k) => (
                 <Fragment key={k.id}>
                   <dt><kbd>{keyText(k.id, shell, MAC)}</kbd></dt>
-                  <dd>{k.what}</dd>
+                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || k.what}</dd>
                 </Fragment>
               ))}
             </Fragment>
@@ -2759,7 +2764,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
           </div>
         </div>
       ) : null}
-      {help ? <KeysHelp onClose={() => setHelp(false)} /> : null}
+      {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
       <div class="pane-head">
         <span class={`state-dot st-${headState}`} aria-hidden="true" />
         <h2 class="pane-name">{chat?.name ?? ""}</h2>
@@ -2812,7 +2817,8 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
           )
         ) : null}
         {/* its menu, after its buttons: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
-        {chat?.menu ? <ChatMenuButton facts={chat.menu} where="header" post={(act, id) => post({ type: "chatAct", act, id })} /> : null}
+        {/* (a tile's: the tile's menu, which has no Add to the chat area: it's there) */}
+        {chat?.menu ? <ChatMenuButton facts={chat.menu} where={place === "tile" ? "tile" : "header"} post={(act, id) => post({ type: "chatAct", act, id })} /> : null}
       </div>
       <div class="pane-folder">
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}

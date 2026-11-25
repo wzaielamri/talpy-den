@@ -8,7 +8,7 @@
 // - A layout is kept only when it's a whole one (validArea): a split has two children or more, their shares summing
 //   to 1; one tile per chat; maximized and active name a tile that's there.
 
-import { chatRefOf, recentRef } from "./model";
+import { chatRefOf, findPaneRow, recentRef } from "./model";
 import type { ChatPage, PaneHostMessage, PaneMessage } from "./pane";
 import type { ChatRef, ViewState } from "./types";
 
@@ -288,22 +288,28 @@ export function closeTile(a: AreaState, key: string): AreaState {
   };
 }
 
-// A tile's chat (its key: tileKey's "<host>|<chat id>") as the state lists it, by its id as a tile is: its running
-// chat's row, else its recent or starred line (kept as a tile keeps it); null: no list shows it now
+// A tile's chat (its key: tileKey's "<host>|<chat id>") as the state lists it, by its id as a tile is, as Talpy Chat's
+// panes find theirs (findPaneRow): its running chat's row, else its recent or starred line, one Claude moved to a new
+// id found under that (its key then another: movedTile); kept as a tile keeps it. null: no list shows it now
 export function tileRow(state: Pick<ViewState, "status" | "hosts"> | null, key: string): ChatRef | null {
   const at = key.indexOf("|");
   const host = key.slice(0, Math.max(0, at));
   const id = key.slice(at + 1);
-  const where = host ? state?.hosts.find((h) => h.name === host)?.result : state?.status;
-  for (const g of where?.groups ?? []) {
-    const s = (g.sessions ?? []).find((x) => (x.chatId || x.sessionId) === id);
-    if (s) return keptChat(chatRefOf(s, host || undefined));
-  }
-  for (const g of where?.groups ?? []) {
-    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === id);
-    if (c) return keptChat(recentRef(c, host || undefined));
-  }
-  return null;
+  if (!state || (host && !state.hosts.some((h) => h.name === host))) return null;
+  const { session, recent } = findPaneRow(state, host, id);
+  return session ? keptChat(chatRefOf(session, host || undefined)) : recent ? keptChat(recentRef(recent, host || undefined)) : null;
+}
+
+// A tile's chat found under another key (Claude moved it to a new id): the tile keeps its place, by its chat's key now
+// (maximized and active with it); a tile of that key there already, this one closes into it. The same key: as it is
+export function movedTile(a: AreaState, from: string, chat: ChatRef): AreaState {
+  const to = tileKey(chat);
+  if (to === from || !tilesOf(a).some((t) => t.key === from)) return a;
+  if (tilesOf(a).some((t) => t.key === to)) return closeTile(a, from);
+  const rekey = (node: AreaNode): AreaNode => ("tile" in node
+    ? (node.tile.key === from ? { tile: { key: to, chat: keptChat(chat), card: node.tile.card } } : node)
+    : { ...node, children: node.children.map(rekey) });
+  return { ...a, root: a.root && rekey(a.root), maximized: a.maximized === from ? to : a.maximized, active: a.active === from ? to : a.active };
 }
 
 // ... else one of that id with name (its window's title: a chat no list shows)

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import type { ViewState } from "../../core/src/shared/types";
 import { gotNewestLive, gotNewestState, newestState } from "../webview/area/areaStore";
-import { dashWidthIn, drawnWidth, viewLayout } from "../webview/area/layout";
+import { areaSizeIn, dashWidthIn, drawnWidth, viewLayout } from "../webview/area/layout";
 
 const area = (view: AreaState["view"], dashWidth = 440): AreaState => ({ ...EMPTY_AREA, view, dashWidth });
 
@@ -64,4 +64,12 @@ test("the area's newest state is every state's and live message's, a live one be
   const later = { "s-3": { at: 3 } } as never;
   gotNewestLive(later);
   assert.deepEqual(newestState.get(), { ...own, live: later });
+});
+
+// A tile added while the area isn't drawn (the dashboard alone: it becomes both) is placed for the area it'll have:
+// the "both" view's window, less the dashboard's width there
+test("the area's size beside the dashboard, in a window of both's size", () => {
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, EMPTY_AREA), { width: 760, height: 860 });
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, { ...EMPTY_AREA, dashWidth: 700 }), { width: 500, height: 860 });
+  assert.deepEqual(areaSizeIn({ width: 600, height: 400 }, { ...EMPTY_AREA, dashWidth: 500 }), { width: 280, height: 400 }, "the area a tile wide at least");
 });

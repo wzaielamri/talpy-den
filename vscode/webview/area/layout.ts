@@ -42,3 +42,9 @@ export function viewLayout(area: AreaState, windowWidth: number, switching: Swit
 export function drawnWidth(area: AreaState, view: AreaView, windowWidth: number, column: number): number {
   return view === "dashboard" ? windowWidth : view === "both" ? column : Math.round(Math.max(DASH_MIN, Math.min(area.dashWidth, SIZE_MAX)));
 }
+
+// The area's size beside the dashboard in a window of the "both" view's size (the app keeps it: the page's config):
+// what the area has when it's drawn there, for a tile added while it isn't (the dashboard alone becomes both)
+export function areaSizeIn(both: { width: number; height: number }, area: AreaState): { width: number; height: number } {
+  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width)), height: Math.max(0, Math.round(both.height)) };
+}

@@ -29,7 +29,7 @@ import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, Te
 import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { chatRefOf, doingText, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
+import { chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
@@ -67,23 +67,8 @@ function chatTextScale(host: HostServices): number {
   return textScale(host.settings.get<unknown>("chatTextScale", undefined));
 }
 
-// The chat's row now: a listed session, else one of its account's recent chats.
-// One Claude moved to the background under a new id (its terminal closed: the
-// status's "moved") is that one's, movedTo, unless a chat still runs under the old
-export function findPaneRow(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, follow = true): { session?: Session; recent?: RecentChat; movedTo?: string } {
-  const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
-  for (const g of where?.groups ?? []) {
-    const s = (g.sessions ?? []).find((x) => (x.chatId || x.sessionId) === chatId || x.sessionId === chatId);
-    if (s && (!follow || s.pid != null || !where?.moved?.[chatId])) return { session: s };
-  }
-  const to = follow ? where?.moved?.[chatId] : undefined;
-  if (to && to !== chatId) return { ...findPaneRow(state, host, to, false), movedTo: to };
-  for (const g of where?.groups ?? []) {
-    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === chatId);
-    if (c) return { recent: c };
-  }
-  return {};
-}
+// The chat's row now (shared/model.ts, where the dashboard's page finds a tile's chat the same way)
+export { findPaneRow } from "./shared/model";
 
 // A new chat Talpy Chat starts (New Chat… in a Talpy Chat tab), till its first message starts it
 interface Fresh {

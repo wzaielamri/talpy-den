@@ -90,3 +90,23 @@ test("theme.css has VS Code's sash.hoverBorder, light and dark", { skip: missing
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
   assert.match(styles, /\.sash\.hover::before,\s*\.sash\.active::before\s*\{\s*background(?:-color)?: var\(--vscode-sash-hoverBorder\);/, "the pages' sash, the same way");
 });
+
+// The chat area's tiles (Task 19c) are drawn as VS Code's editor groups: between two, the border VS Code draws between
+// its groups (editorGroup.border), and each tile's frame on its group header's ground (editorGroupHeader.tabsBackground),
+// both the Modern themes' own
+test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackground, light and dark", { skip: missing ?? false }, () => {
+  for (const kind of ["dark", "light"] as const) {
+    for (const id of ["editorGroup.border", "editorGroupHeader.tabsBackground"]) {
+      const variable = `--vscode-${id.replace(/\./g, "-")}`;
+      const shown = palette(kind).find((c) => c.variable === variable);
+      assert.ok(shown, `${kind}: no ${variable} in theme.css`);
+      const vscode = vscodeColor(kind, id)!;
+      assert.equal(vscode.from, THEME_FILES[kind], `${kind} ${id}: the Modern theme's own`);
+      assert.equal(shown.value, vscode.css, `${kind} ${id}`);
+      assert.equal(shown.note, "", `${kind} ${id}`);
+    }
+  }
+  const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
+  assert.match(styles, /\.area-tile\.after-left \{\s*border-left: 1px solid var\(--vscode-editorGroup-border/, "between two tiles");
+  assert.match(styles, /\.area-frame \{[^}]*background: var\(--vscode-editorGroupHeader-tabsBackground/, "under a tile's frame");
+});

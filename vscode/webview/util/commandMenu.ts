@@ -235,11 +235,12 @@ export function keyParts(binding: string): string[] {
   return [...MODIFIERS.filter(([m]) => parts.includes(m)).map(([, shown]) => shown), KEY_NAMES[key] ?? key.toUpperCase()];
 }
 
-// The key the app has for a command, as a binding (none: null): Talpy Chat's in a chat window; Open Settings' in any;
-// Switch Dashboard and Chat Area's in the dashboard's window, where it switches
-export function appKeyOf(id: string, inChat: boolean): string | null {
+// The key the app has for a command, as a binding (none: null): Talpy Chat's in a chat window or a tile with the
+// keyboard (inChat); Open Settings' in any; Switch Dashboard and Chat Area's in the dashboard's window, where it
+// switches (dashboard: a tile's is that window's too)
+export function appKeyOf(id: string, inChat: boolean, dashboard = !inChat): string | null {
   if (id === "talpyDen.openSettings") return bindingsOf("settings", "app")[0] ?? null;
-  if (id === "talpyDen.app.switchView") return inChat ? null : bindingsOf("area", "app")[0] ?? null;
+  if (id === "talpyDen.app.switchView") return dashboard ? bindingsOf("area", "app")[0] ?? null : null;
   if (!inChat) return null;
   const key = KEYS.find((k) => k.app && k.commands?.some(([command]) => command === id));
   return key?.commands?.find(([command]) => command === id)?.[1] ?? null;

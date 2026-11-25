@@ -4,7 +4,8 @@
 //   host shows it (appShow commands): util/appCommands.ts openCommandMenu. Ctrl+, runs Open Settings (keys.mjs's
 //   "settings"), as VS Code's opens its settings.
 // - What it lists is the host's (appCommands, as the page sets util/appCommands.ts's commandsTold: the commands the
-//   window's context and the settings show; Talpy Chat's in a chat window only), as VS Code's palette lists them: "Category: Title", what's typed matched and its letters in
+//   window's context and the settings show; Talpy Chat's in a chat window, and in the dashboard's window while a tile of
+//   its chat area has the keyboard: tileChat, as VS Code's palette follows the focus), as VS Code's palette lists them: "Category: Title", what's typed matched and its letters in
 //   bold, the recently used first under "recently used", with Remove from Recently Used, the rest under "other
 //   commands", "similar commands" last, and the key the app has for one (util/commandMenu.ts; VS Code 1.147's words).
 // - It looks and works as VS Code's quick input (DialogLayer.tsx's, the same parts and styles): at the top, the
@@ -42,7 +43,7 @@ export function KeyLabel({ binding }: { binding: string }) {
   );
 }
 
-export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => void; inChat: boolean }) {
+export function CommandMenu({ post, inChat, tileChat }: { post: (m: AppPageMessage) => void; inChat: boolean; tileChat?: () => boolean }) {
   const told = useStore(commandsTold);
   const opens = useStore(menuAsked);
   const [open, setOpen] = useState(false);
@@ -113,7 +114,9 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
   });
 
   if (!open) return null;
-  const items: AppCommandItem[] = (inChat ? told?.inChat : told?.palette) ?? [];
+  // (a chat's commands: a chat window's, or a tile's with the keyboard, which keeps it while the menu is open)
+  const chatHere = inChat || !!tileChat?.();
+  const items: AppCommandItem[] = (chatHere ? told?.inChat : told?.palette) ?? [];
   const rows = commandRows(items, value, told?.recent ?? []);
   const at = rows.length ? Math.min(active, rows.length - 1) : -1;
 
@@ -188,7 +191,7 @@ export function CommandMenu({ post, inChat }: { post: (m: AppPageMessage) => voi
         <div class="quick-input-list" id={id("list")} ref={list} role="listbox">
           {rows.length ? rows.map((row, k) => {
             const item = items[row.index];
-            const binding = appKeyOf(item.id, inChat);
+            const binding = appKeyOf(item.id, chatHere, !inChat);
             return (
               <div key={item.id} id={id(`row-${k}`)} role="option" aria-selected={k === at}
                 class={"quick-input-row" + (k === at ? " active" : "") + (row.heading && k > 0 ? " heading-border" : "")}

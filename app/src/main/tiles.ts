@@ -14,8 +14,11 @@
 // - visible: the window shown and not minimized, the screen not locked, and the page shows the tile (tileView.seen:
 //   not in the dashboard alone, nor under another maximized); active: the window shown with the focus, and the tile has
 //   the keyboard. onDidChangeView on each change of either, and nothing else.
-// - A page loaded again (a reload, the renderer gone) or gone (the window closed for real) closes every tile's surface,
-//   telling the page nothing: the new page asks for its tiles from the layout it keeps.
+// - Each surface is in the page it was told to (tileOpen): a page loaded again (a reload, the renderer gone) or gone
+//   (the window closed for real) closes the surfaces that were in it, telling the page nothing: the new page asks for
+//   its tiles from the layout it keeps. A tile opened while the window has no page (the app started hidden, the window
+//   closed for real where there's no tray: Add to the chat area from a chat's window) has the window made, and is the
+//   next page's: what it's told waits for that page, tileOpen first.
 
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { LockState } from "../../../core/src/platform/linux/lock";
@@ -25,9 +28,13 @@ import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane
 import type { AppPages } from "./dashboard";
 import { SCHEME } from "./pages";
 
+const WAITING_MAX = 1000; // (what waits for a page, at most: as a page that isn't ready keeps, pageWindow.ts)
+
 // A tile's surface: the dashboard's page under its key
 class TileSurface implements PaneSurface {
   closed = false;
+  page: ViewPage | null = null; // (the page it's in; none yet: the next one, its messages waiting meanwhile)
+  waiting: TileHostMessage[] = [];
   seen = { visible: false, active: false }; // (as last told: onDidChangeView only on a change)
   readonly received = new Emitter<PaneMessage>();
   private readonly changed = new Emitter<void>();
@@ -39,11 +46,11 @@ class TileSurface implements PaneSurface {
   constructor(readonly key: string, public title: string, private readonly owner: AppTiles) {}
 
   post(message: PaneHostMessage): void {
-    if (!this.closed) this.owner.post({ type: "tile", key: this.key, m: message });
+    if (!this.closed) this.owner.send(this, { type: "tile", key: this.key, m: message });
   }
 
   reveal(): void {
-    if (!this.closed) this.owner.reveal(this.key);
+    if (!this.closed) this.owner.reveal(this);
   }
 
   get visible(): boolean {
@@ -93,15 +100,22 @@ export class AppTiles implements Disposable {
   // pages: the dashboard's window (its page, its view); lock: the screen's; log: the app's
   constructor(private readonly pages: AppPages, private readonly lock: LockState, private readonly log: (m: string) => void) {
     pages.tileRoute = (m) => this.receive(m);
-    // (a page loaded, or gone: the tiles' surfaces were the page before's)
+    // (a page gone: the surfaces in it; a page loaded: those waiting for one are in it now)
     const watch = (page: ViewPage) => {
-      this.disposables.push(page.onDidClose(() => this.closeAll()));
+      this.disposables.push(page.onDidClose(() => this.closeIn(page)));
     };
     for (const page of pages.pages) watch(page);
     this.disposables.push(
       pages.onDidOpen((page) => {
-        this.closeAll();
+        for (const surface of [...this.tiles.values()]) if (surface.page && surface.page !== page) this.close(surface, false);
         watch(page);
+        for (const surface of [...this.tiles.values()]) {
+          if (surface.page) continue;
+          surface.page = page;
+          const waited = surface.waiting;
+          surface.waiting = [];
+          for (const m of waited) this.send(surface, m);
+        }
       }),
       pages.onDidChangeVisible(() => this.viewed()),
       pages.onDidChangeFocus(() => this.viewed()),
@@ -109,14 +123,17 @@ export class AppTiles implements Disposable {
     );
   }
 
-  // A tile's surface in the dashboard's page (one per chat: another for the same key takes its place), the page told
+  // A tile's surface in the dashboard's page (one per chat: another for the same key takes its place), the page told;
+  // no page: the window made (not shown), the tile the page that loads in it
   open(key: string, title: string, page: ChatPage): PaneSurface {
     const before = this.tiles.get(key);
     if (before) this.close(before, false);
     const surface = new TileSurface(key, title, this);
+    surface.page = this.pages.pages[0] ?? null;
     surface.seen = { visible: surface.visible, active: surface.active };
     this.tiles.set(key, surface);
-    this.post({ type: "tileOpen", key, title, page });
+    this.send(surface, { type: "tileOpen", key, title, page });
+    if (!surface.page) void this.pages.ready();
     return surface;
   }
 
@@ -162,13 +179,20 @@ export class AppTiles implements Disposable {
 
   // ---- the surfaces'
 
-  post(m: TileHostMessage): void {
-    if (!this.disposed) this.pages.postTile(m);
+  // To the page a surface is in (the page there now: one that went, its surfaces closed with it), or waiting for the
+  // page that loads
+  send(surface: TileSurface, m: TileHostMessage): void {
+    if (this.disposed) return;
+    if (!surface.page) {
+      if (surface.waiting.length < WAITING_MAX) surface.waiting.push(m);
+      return;
+    }
+    if (this.pages.pages[0] === surface.page) this.pages.postTile(m);
   }
 
-  reveal(key: string): void {
+  reveal(surface: TileSurface): void {
     void this.pages.show().catch((e: unknown) => this.log(`The dashboard didn't show: ${e instanceof Error ? e.message : String(e)}`));
-    this.post({ type: "tileReveal", key });
+    this.send(surface, { type: "tileReveal", key: surface.key });
   }
 
   visibleOf(key: string): boolean {
@@ -180,18 +204,24 @@ export class AppTiles implements Disposable {
     return this.pages.visible && this.pages.focused && this.focused === key;
   }
 
-  // A tile's surface closed; tell: the page is told (the core closed it), else it said so itself, or it's gone
+  // A tile's surface closed; tell: the page is told (the core closed it; one still waiting for a page: nothing to tell),
+  // else it said so itself, or it's gone
   close(surface: TileSurface, tell: boolean): void {
     if (surface.closed) return;
     if (this.tiles.get(surface.key) === surface) this.tiles.delete(surface.key);
-    if (tell) this.post({ type: "tileClose", key: surface.key });
+    if (tell && surface.page) this.send(surface, { type: "tileClose", key: surface.key });
+    surface.waiting = [];
     surface.end();
   }
 
-  // (the page they were in went: what it said of them with it)
-  private closeAll(): void {
+  // (a page went: the surfaces in it, and what it said of them)
+  private closeIn(page: ViewPage): void {
     this.seen = new Set();
     this.focused = null;
+    for (const surface of [...this.tiles.values()]) if (surface.page === page) this.close(surface, false);
+  }
+
+  private closeAll(): void {
     for (const surface of [...this.tiles.values()]) this.close(surface, false);
   }
 

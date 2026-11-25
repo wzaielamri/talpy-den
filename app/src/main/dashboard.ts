@@ -21,7 +21,8 @@
 //   view's size is ui.dashboardBounds' as before; "both"'s and "area"'s are ui.viewSizes', each written as that view's
 //   is changed (a second after the last move, and as the view changes or the window closes); ui.dashboardBounds keeps
 //   the window's place in every view. Its page starts with the area as it is (config.area: area(), asked as each page
-//   begins), so its first frame is already its view's.
+//   begins), so its first frame is already its view's, and with the window's size in "both" (config.bothSize), the
+//   area's place for a tile added before the area is drawn.
 // - visible: shown and not minimized (show, hide, minimize, restore); focused: the window has the focus. Its page is
 //   told when it isn't visible (and, by the session's DashboardPages, while the screen is locked): its beat stops and
 //   what it's sent waits till it's seen (vscode/webview/util/heldView.ts), so it draws nothing. In the smoke tests
@@ -255,7 +256,12 @@ export class AppPages implements ViewSurfaces, Disposable {
     const bounds = { ...keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true), ...viewSize(this.view, this.sizes, this.dashWidth) };
     const open = new PageWindow<DashboardPage>({
       page: "dashboard", title: "Talpy Den", bounds,
-      config: () => ({ editorTab: false, shell: "app", area: this.area() }), state: this.saved,
+      // (bothSize: the window's in the "both" view, for a tile added while the area isn't drawn: Task 19c)
+      config: () => {
+        const area = this.area();
+        return { editorTab: false, shell: "app", area, bothSize: viewSize("both", this.sizes, area.dashWidth) };
+      },
+      state: this.saved,
       load: (contents) => new DashboardPage(`app-${++this.made}`, contents, () => this.visible, this.holding),
       receive: (m, page, readied) => {
         // (the tiles', never the session's: one of their kinds that isn't one of them, nobody's)

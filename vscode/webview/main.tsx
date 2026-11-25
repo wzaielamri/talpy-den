@@ -26,7 +26,7 @@ import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
-import { followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
+import { bothSizeIs, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
 import { drawnWidth, SWITCH_WAIT_MS, type Switching, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
@@ -319,7 +319,10 @@ function start(): void {
   if (shell === "app") {
     tellAreaTo(postApp);
     tilesTalkTo(postTile, post);
-    const kept = validArea((window as { TALPY_DEN?: { area?: unknown } }).TALPY_DEN?.area);
+    const told = (window as { TALPY_DEN?: { area?: unknown; bothSize?: { width?: unknown; height?: unknown } } }).TALPY_DEN;
+    const kept = validArea(told?.area);
+    const both = told?.bothSize;
+    if (both && typeof both.width === "number" && typeof both.height === "number") bothSizeIs({ width: both.width, height: both.height });
     if (kept) areaTold(kept);
     showArea(true);
     areaLayout.subscribe(() => showArea());
@@ -340,7 +343,7 @@ function start(): void {
     const commands = document.createElement("div");
     commands.id = "commands";
     document.body.appendChild(commands);
-    render(<CommandMenu post={postApp} inChat={false} />, commands);
+    render(<CommandMenu post={postApp} inChat={false} tileChat={() => focusedTile() !== null} />, commands);
     // (Ctrl+B anywhere in the window, as VS Code's Toggle Primary Side Bar Visibility, once a press; the window's
     // size: a switch's landed, else the dashboard's width beside the area kept inside the window)
     window.addEventListener("keydown", (e) => {
