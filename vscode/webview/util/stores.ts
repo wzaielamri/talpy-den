@@ -1,8 +1,9 @@
 // What the extension last sent, and whether anyone can see the view.
 
 import type { DeleteTarget, HostMessage, LiveView, MoveAnswer, MoveTarget, ViewState } from "../../../core/src/shared/types";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { createStore } from "./store";
+import { createContext } from "preact";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { createStore, type Store } from "./store";
 
 export const viewState = createStore<ViewState | null>(null);
 
@@ -10,6 +11,10 @@ export const viewState = createStore<ViewState | null>(null);
 // each state, and between states as each step comes (its own message, so a
 // step doesn't send the whole state)
 export const liveViews = createStore<Record<string, LiveView>>({});
+
+// The live views a row reads (useLiveView): the dashboard's (liveViews, held as the dashboard's drawing is while nobody
+// sees it), or a chat area card's, the newest ones (area/areaStore.ts newestLive: the area is never held)
+export const LiveViewsContext = createContext<Store<Record<string, LiveView>>>(liveViews);
 
 // The extension says when the view is hidden (another view in front, the
 // sidebar closed); the page's own visibility covers a minimized window.
@@ -58,7 +63,8 @@ export function useReadAgain(visible: boolean, read: () => void, recap = false):
 // One chat's live view: a row re-renders when its own view changes, not at
 // every other chat's step
 export function useLiveView(sessionId: string, on: boolean): LiveView | undefined {
-  const pick = () => (on ? liveViews.get()[sessionId] : undefined);
+  const views = useContext(LiveViewsContext);
+  const pick = () => (on ? views.get()[sessionId] : undefined);
   const [, bump] = useState(0);
   const current = pick();
   useEffect(() => {
@@ -72,8 +78,8 @@ export function useLiveView(sessionId: string, on: boolean): LiveView | undefine
       }
     };
     check(); // (it may have changed between this render and subscribing)
-    return liveViews.subscribe(check);
-  }, [sessionId, on]);
+    return views.subscribe(check);
+  }, [sessionId, on, views]);
   return current;
 }
 

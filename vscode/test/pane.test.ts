@@ -20,7 +20,7 @@ import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
 import { chatRefOf, clockText } from "../../core/src/shared/model";
-import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
+import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ViewState } from "../../core/src/shared/types";
@@ -2168,6 +2168,20 @@ test("Copy copies all of it: a reply shown cut is read whole first, and Copied i
   assert.equal(lastReply([{ kind: "claude", key: "m3", text: "three", at: 3 },
                           { kind: "claude", key: "m4/thinking", text: "Pushing it.", thinking: true, at: 4 }])?.key, "m3");
   p.dispose();
+});
+
+// A card's last lines (Task 21; spec, "The card": "the last few lines of the chat (usually Claude's latest reply)"):
+// Claude's last reply, as plain text (its Markdown's marks and fences out: find.mjs plainOf), its last four lines
+// with words in them, "…" before them when there were more; none before Claude has replied
+test("a card's last lines: Claude's last reply, its last four lines as text, cut with …", () => {
+  assert.equal(CARD_LINES, 4);
+  const reply = (text: string, key = "m1"): PaneItem => ({ kind: "claude", key, text, at: 1 });
+  assert.equal(cardLines([reply("Done: **all** tests pass.")]), "Done: all tests pass.");
+  assert.equal(cardLines([reply("one\n\ntwo\nthree\n\nfour\n")]), "one\ntwo\nthree\nfour", "four lines: all of them, no …");
+  assert.equal(cardLines([reply("## Summary\n\n- one\n- two\n\n```\nnpm test\n```\n\nThat's it.")]), "… one\ntwo\nnpm test\nThat's it.", "its last four, as text, cut");
+  assert.equal(cardLines([reply("old"), { kind: "you", key: "u2", text: "next?", at: 2 }, reply("new", "m3"), { kind: "tool", key: "t4", name: "Bash", at: 4 }]), "new", "its last reply");
+  assert.equal(cardLines([{ kind: "you", key: "u1", text: "hello", at: 1 }]), "", "no reply yet");
+  assert.equal(cardLines([]), "");
 });
 
 // Search (A3) and folding (A6): find.mjs, the widget's too, so Plasma and VS Code count the same

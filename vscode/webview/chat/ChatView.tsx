@@ -13,16 +13,23 @@
 // fixed panels); the page's dialogs and command menu are the page's. A tile's
 // menus draw in a layer over the page, in the window (Popup); in the app, what's
 // in its box is its chat's other place's too (draftChanged: its window, its tile).
+//
+// A tile (Task 21) is either form of one view, its frame (area/Frame.tsx) over it: full, the whole Talpy Chat but
+// its header's name, state and ⋯ (the frame has them); or its card (spec, "The card"): the dashboard's row for its
+// chat (row: the area's), its last lines (cardLines: Claude's last reply's last four) and its own reply box, two lines
+// high, with its send and attach buttons. The same view either way, so what's in its box and its pictures stay. A
+// tile's chat that's gone (its conversation missing: deleted) says so, with a Close that closes the tile (onClose).
 
 import { type ComponentChildren, Fragment, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { ChatDot, ChatMenuButton, chatActTold } from "../components/ChatMenu";
 import { Diff, Listing, ToolDetail } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
+import { GONE_LINE } from "../../../core/src/shared/area";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
@@ -676,8 +683,12 @@ function CommandOutput({ of, output, error, more }: { of: string; output: string
 }
 
 // A chat's view (channel: what it says and is told; config: what it starts with; place: the chat page's one, or a
-// tile of the dashboard's chat area)
-export function ChatView({ channel, config, place }: { channel: ChatChannel; config: ChatConfig; place: ViewPlace }) {
+// tile of the dashboard's chat area). A tile's: form, full or its card (row: the card's row, drawn by the area);
+// onClose: its Close, for a chat that's gone
+export function ChatView({ channel, config, place, form = "full", row, onClose }: {
+  channel: ChatChannel; config: ChatConfig; place: ViewPlace; form?: "full" | "card"; row?: ComponentChildren; onClose?(): void;
+}) {
+  const card = form === "card" && place === "tile";
   // its root (.chat-view: its size, its fixed panels' place) and what it has of its page (scope.ts)
   const root = useRef<HTMLDivElement>(null);
   const scope = useViewScope(root, place);
@@ -1551,7 +1562,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
     });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [conversation]);
+  }, [conversation, card]);
   // Back on the Chat or Steps tab (its list is made again), or from one to
   // the other: at its end, following it, if it was when you left, else on the
   // message that was at its top (Steps has tool calls between them, so the
@@ -1577,7 +1588,11 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
     el.scrollTop = follow.current ? el.scrollHeight
       : it && was ? el.scrollTop + it.getBoundingClientRect().top - el.getBoundingClientRect().top - was.at
       : listTop.current;
-  }, [tab]);
+  }, [tab, card]);
+  // (a tile shown as its card has no list: back in full, at its end if it was, else where you were)
+  useLayoutEffect(() => {
+    if (card) topItem.current = null;
+  }, [card]);
 
   // Your message, at once where it goes to the chat itself (typed in, or on in
   // the background): in the conversation as being sent, the box empty for the
@@ -2744,6 +2759,214 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
   }
 
   const textStyle = { "--pane-scale": String(scale), ...(font ? { "--pane-font": font } : {}) };
+  // (the reply box and what goes with it, in either form: what it offers, its right-click menu, the box, its
+  // pictures, its attach and send buttons)
+  const offersList = offered.items.length ? (
+    <ul class="pane-offers" role="listbox">
+      {offered.items.map((o, i) => (
+        <li key={o.text} role="option" aria-selected={i === offerAt} class={(i === offerAt ? "on" : "") + (o.off ? " off" : "")}
+          title={o.tip || undefined} onMouseDown={(e) => { e.preventDefault(); take(o); }}>
+          {o.run ? <span class="pane-offer-now" aria-label={o.now ? "what it uses now" : undefined}>{o.now ? <Icon name={I.picked} /> : null}</span> : null}
+          <code>{o.text}</code>
+          {o.about ? <span class="muted grow">{o.about}</span> : null}
+          {o.tag ? <span class="pane-offer-tag">{o.tag}</span> : null}
+        </li>
+      ))}
+    </ul>
+  ) : null;
+  const editPopup = editMenu ? (
+    <Popup place={place} style={textStyle}>
+      <EditMenu at={editMenu} room={menuRoom()} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]} explain={sideCan} onDo={editDo} />
+    </Popup>
+  ) : null;
+  const replyBox = (
+    <div class={"pane-replybox" + (dragging ? " dropping" : "")}
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={dropped}>
+    <span class="pane-prompt" aria-hidden="true">›</span>
+    <div class="pane-reply-wrap">
+    <textarea
+      class="pane-reply"
+      rows={card ? 2 : 3}
+      ref={reply}
+      placeholder={chat?.permission && !asks ? "It's asking you something: answer that first"
+        : chat?.fresh && !starting ? "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)"
+        : "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)"}
+      value={text}
+      onInput={(e) => {
+        const box = e.target as HTMLTextAreaElement;
+        setText(box.value);
+        setCursor(box.selectionStart);
+        historyAt.current = -1;
+      }}
+      onSelect={(e) => setCursor((e.target as HTMLTextAreaElement).selectionStart)}
+      onFocus={() => {
+        askOffers();
+        setFocused(true);
+      }}
+      onBlur={() => setFocused(false)}
+      onPaste={pasted}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const box = e.currentTarget;
+        setChipMenu(null);
+        setEditMenu({ where: "box", ...menuPoint(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
+      }}
+      onKeyDown={(e) => {
+        const box = e.target as HTMLTextAreaElement;
+        // ? in an empty box: the list of keys
+        if (e.key === "?" && box.value === "" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          e.preventDefault();
+          setHelp(true);
+          return;
+        }
+        // Tab or → at the end: the grey rest of your usual reply
+        if (ghost && (e.key === "Tab" || e.key === "ArrowRight") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          const next = text + ghost;
+          setText(next);
+          setCursor(next.length);
+          requestAnimationFrame(() => box.setSelectionRange(next.length, next.length));
+          return;
+        }
+        if (offered.items.length) {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const n = offered.items.length;
+            setOfferAt((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+            return;
+          }
+          if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) {
+            e.preventDefault();
+            take(offered.items[Math.min(offerAt, offered.items.length - 1)]);
+            return;
+          }
+        }
+        const firstLine = box.value.lastIndexOf("\n", box.selectionStart - 1) < 0;
+        const lastLine = box.value.indexOf("\n", box.selectionStart) < 0;
+        // (↑ in an empty box: your queued message, still held, back in it first)
+        if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && box.value === "") {
+          const last = outgoingNow.current.filter((x) => x.state === "held").at(-1);
+          if (last && takeBack(last.id, true)) {
+            e.preventDefault();
+            return;
+          }
+        }
+        if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
+            && ((e.key === "ArrowUp" && firstLine && (box.value === "" || historyAt.current >= 0))
+                || (e.key === "ArrowDown" && lastLine && historyAt.current >= 0))
+            && historyStep(e.key === "ArrowUp" ? 1 : -1)) {
+          e.preventDefault();
+          return;
+        }
+        // Enter sends, as in Claude's own prompt (Shift+Enter: a new line). For a
+        // terminal that takes no text from outside, Enter copies it and opens its
+        // terminal: Claude there never quits on an Enter.
+        // (Ctrl+Enter, Alt+Enter, Ctrl+Shift+Enter: VS Code's commands, talpyDen.chat.*)
+        if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+          e.preventDefault();
+          send("enter", false);
+        }
+      }}
+    />
+    {ghost ? (
+      <div class="pane-ghost" aria-hidden="true"><span class="pane-ghost-typed">{text}</span>{ghost}</div>
+    ) : null}
+    </div>
+    </div>
+  );
+  const pictures = picturesIn(text).length ? (
+    <div class="pane-pictures">
+      {picturesIn(text).map((path) => (
+        <span key={path} class="pane-picture" title={`A picture for Claude\n${chat?.host ? `${path}, on ${chat.host}` : path}`}>
+          {thumbs[path] ? <img src={thumbs[path]} alt="" /> : <span class="pane-picture-name">{path.split("/").pop()}</span>}
+          <button type="button" class="pane-picture-x" title="Take it out of your reply" aria-label="Take it out of your reply"
+            onClick={() => setText((t) => withoutPicture(t, path))}>
+            <Icon name={I.cancel} tone={T.cancel} />
+          </button>
+        </span>
+      ))}
+    </div>
+  ) : null;
+  const attachButton = (
+    <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
+      title={chat?.host ? `Attach pictures (copied to ${chat.host})` : "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer)."}
+      onClick={() => post({ type: "pickFiles" })} />
+  );
+  // (its send buttons: Copy and open its terminal for a terminal that takes no text, Send when this turn ends while it
+  // works, and Send)
+  const sendButtons = (
+    <>
+    {terminal ? (
+      <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("copy", false)}>
+        Copy and open its terminal
+      </button>
+    ) : null}
+    {chat?.busy ? (
+      <button
+        type="button"
+        class="btn secondary"
+        disabled={!text.trim() || sending || !!elsewhere}
+        title={keyed("Kept, and sent once Claude's turn is over", "sendLater")}
+        onClick={() => send(terminal ? "background" : "auto", true)}
+      >
+        <Icon name={I.later} />Send when this turn ends
+      </button>
+    ) : null}
+    <button
+      type="button"
+      class="btn"
+      title={elsewhere ? undefined : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
+        : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while Claude works)` : "Enter"}
+      disabled={!text.trim() || sending || elsewhere === "off" || (terminal && !!chat?.busy && !elsewhere)
+                || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
+      onClick={() => send(terminal && !elsewhere ? "background" : "auto", false)}
+    >
+      {elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
+        : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
+        : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
+        : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{REPLY_ANSWERS[asks].send}</>
+        : <><Icon name={I.send} />{sending ? "Sending…" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
+    </button>
+    </>
+  );
+  // (a tile's chat that's gone: its conversation missing and nothing runs it, deleted; not a running chat whose
+  // transcript isn't written yet. Its note in either form, with the tile's Close)
+  const gone = place === "tile" && loadMissing && (chat?.where ?? "closed") === "closed";
+  const goneNote = gone ? (
+    <div class="tile-gone" role="status">
+      <span>{GONE_LINE}</span>
+      {onClose ? <button type="button" class="btn secondary small" onClick={onClose}>Close</button> : null}
+    </div>
+  ) : null;
+  // A tile's card: the dashboard's row for its chat (the area's), its last lines, and its reply box, two lines high,
+  // with its send and attach buttons (what goes wrong said under them, as in full); nothing in it moves
+  if (card) {
+    const lines = cardLines(items);
+    return (
+      <div class="chat-view card" ref={root} data-chat-view={scope.id} tabIndex={-1}>
+        <div class="pane pane-card" style={textStyle}>
+          {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
+          {row}
+          {goneNote}
+          {lines ? <div class="pane-card-lines" title={lastReply(items)?.text ?? ""}>{lines}</div> : <div class="pane-card-lines" />}
+          {/* (its machine out of reach: the tag its window's header has) */}
+          {chat?.host && chat.watchTrouble ? <Tag text={chat.host} caution
+            title={`This chat runs on the SSH host ${chat.host}.\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).`} /> : null}
+          {info ? <div class={info.ok ? "pane-info" : "pane-info bad"}>{info.message}</div> : null}
+          {offersList}
+          {editPopup}
+          {replyBox}
+          {pictures}
+          <div class="pane-buttons">
+            {attachButton}
+            {sendButtons}
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     // (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
     // (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
@@ -2766,16 +2989,17 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
       ) : null}
       {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
       <div class="pane-head">
-        <span class={`state-dot st-${headState}`} aria-hidden="true" />
-        <h2 class="pane-name">{chat?.name ?? ""}</h2>
+        {/* (a tile's frame has its name, state and colour: area/Frame.tsx) */}
+        {place === "tile" ? null : <span class={`state-dot st-${headState}`} aria-hidden="true" />}
+        {place === "tile" ? null : <h2 class="pane-name">{chat?.name ?? ""}</h2>}
         {/* its colour, given in its menu: the same dot as its row's (the window header's, in the app: the system draws
             the frame) */}
-        <ChatDot color={chat?.menu?.color ?? null} />
+        {place === "tile" ? null : <ChatDot color={chat?.menu?.color ?? null} />}
         {chat?.host ? <Tag text={chat.host} caution={!!chat.watchTrouble}
           title={`This chat runs on the SSH host ${chat.host}.` + (chat.watchTrouble ? `\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).` : "")} /> : null}
         {/* (while the working line says the turn's own time, the header doesn't say a second one) */}
-        <span class={`pane-state st-${headState}`}>{starting && chat?.fresh ? "starting"
-          : soFar.turn && chat?.state === "working" && chat.stateShort ? chat.stateShort : chat?.stateText ?? ""}</span>
+        {place === "tile" ? null : <span class={`pane-state st-${headState}`}>{starting && chat?.fresh ? "starting"
+          : soFar.turn && chat?.state === "working" && chat.stateShort ? chat.stateShort : chat?.stateText ?? ""}</span>}
         <span class="pane-sizes">
           <IconButton icon={I.zoomOut} label="Smaller text" title="Smaller text (Ctrl+wheel)" disabled={scale <= TEXT_SCALES[0] + 0.001} onClick={() => zoom(-1)} />
           <IconButton icon={I.zoomIn} label="Larger text" title="Larger text (Ctrl+wheel)" disabled={scale >= TEXT_SCALES[TEXT_SCALES.length - 1] - 0.001} onClick={() => zoom(1)} />
@@ -2817,8 +3041,8 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
           )
         ) : null}
         {/* its menu, after its buttons: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
-        {/* (a tile's: the tile's menu, which has no Add to the chat area: it's there) */}
-        {chat?.menu ? <ChatMenuButton facts={chat.menu} where={place === "tile" ? "tile" : "header"} post={(act, id) => post({ type: "chatAct", act, id })} /> : null}
+        {/* (none in a tile: its frame's ⋯ is the chat's menu there) */}
+        {chat?.menu && place !== "tile" ? <ChatMenuButton facts={chat.menu} where="header" post={(act, id) => post({ type: "chatAct", act, id })} /> : null}
       </div>
       <div class="pane-folder">
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}
@@ -2891,6 +3115,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
         ) : null}
       </div>
       {info ? <div class={info.ok ? "pane-info" : "pane-info bad"}>{info.message}</div> : null}
+      {goneNote}
 
       {conversation ? (
         <>
@@ -2949,7 +3174,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
             ) : capped ? (
               <div class="muted center small">Only its last 2000 steps are shown here.</div>
             ) : null}
-            {!loaded || loadError ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
+            {(!loaded || loadError) && !gone ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
             {chat?.fresh && !shownItems.length ? (
               <div class="muted center pane-new">
                 {chat.fresh.plan ? `A new chat on ${chat.fresh.account} in ${chat.fresh.folder}, to carry out “${chat.fresh.plan}”.`
@@ -3036,19 +3261,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
               <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk("")}>Keep it</button>
             </div>
           ) : null}
-          {offered.items.length ? (
-            <ul class="pane-offers" role="listbox">
-              {offered.items.map((o, i) => (
-                <li key={o.text} role="option" aria-selected={i === offerAt} class={(i === offerAt ? "on" : "") + (o.off ? " off" : "")}
-                  title={o.tip || undefined} onMouseDown={(e) => { e.preventDefault(); take(o); }}>
-                  {o.run ? <span class="pane-offer-now" aria-label={o.now ? "what it uses now" : undefined}>{o.now ? <Icon name={I.picked} /> : null}</span> : null}
-                  <code>{o.text}</code>
-                  {o.about ? <span class="muted grow">{o.about}</span> : null}
-                  {o.tag ? <span class="pane-offer-tag">{o.tag}</span> : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {offersList}
           {chat?.fresh && !starting ? <NewChatOptions fresh={chat.fresh} post={post} /> : null}
           {chips.length ? (
             <div class="pane-chips" role="toolbar" aria-label="Suggested replies">
@@ -3062,11 +3275,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
               ))}
             </div>
           ) : null}
-          {editMenu ? (
-            <Popup place={place} style={textStyle}>
-              <EditMenu at={editMenu} room={menuRoom()} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]} explain={sideCan} onDo={editDo} />
-            </Popup>
-          ) : null}
+          {editPopup}
           {quoteAt ? (
             <div class="pane-quote-at" ref={quoteBar} style={{ left: `${quoteAt.x}px`, top: `${quoteAt.y}px` }}
               onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
@@ -3110,114 +3319,8 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
             </div>
             </Popup>
           ) : null}
-          <div class={"pane-replybox" + (dragging ? " dropping" : "")}
-            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={dropped}>
-          <span class="pane-prompt" aria-hidden="true">›</span>
-          <div class="pane-reply-wrap">
-          <textarea
-            class="pane-reply"
-            rows={3}
-            ref={reply}
-            placeholder={chat?.permission && !asks ? "It's asking you something: answer that first"
-              : chat?.fresh && !starting ? "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)"
-              : "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)"}
-            value={text}
-            onInput={(e) => {
-              const box = e.target as HTMLTextAreaElement;
-              setText(box.value);
-              setCursor(box.selectionStart);
-              historyAt.current = -1;
-            }}
-            onSelect={(e) => setCursor((e.target as HTMLTextAreaElement).selectionStart)}
-            onFocus={() => {
-              askOffers();
-              setFocused(true);
-            }}
-            onBlur={() => setFocused(false)}
-            onPaste={pasted}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              const box = e.currentTarget;
-              setChipMenu(null);
-              setEditMenu({ where: "box", ...menuPoint(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
-            }}
-            onKeyDown={(e) => {
-              const box = e.target as HTMLTextAreaElement;
-              // ? in an empty box: the list of keys
-              if (e.key === "?" && box.value === "" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-                e.preventDefault();
-                setHelp(true);
-                return;
-              }
-              // Tab or → at the end: the grey rest of your usual reply
-              if (ghost && (e.key === "Tab" || e.key === "ArrowRight") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-                e.preventDefault();
-                const next = text + ghost;
-                setText(next);
-                setCursor(next.length);
-                requestAnimationFrame(() => box.setSelectionRange(next.length, next.length));
-                return;
-              }
-              if (offered.items.length) {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const n = offered.items.length;
-                  setOfferAt((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
-                  return;
-                }
-                if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) {
-                  e.preventDefault();
-                  take(offered.items[Math.min(offerAt, offered.items.length - 1)]);
-                  return;
-                }
-              }
-              const firstLine = box.value.lastIndexOf("\n", box.selectionStart - 1) < 0;
-              const lastLine = box.value.indexOf("\n", box.selectionStart) < 0;
-              // (↑ in an empty box: your queued message, still held, back in it first)
-              if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && box.value === "") {
-                const last = outgoingNow.current.filter((x) => x.state === "held").at(-1);
-                if (last && takeBack(last.id, true)) {
-                  e.preventDefault();
-                  return;
-                }
-              }
-              if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
-                  && ((e.key === "ArrowUp" && firstLine && (box.value === "" || historyAt.current >= 0))
-                      || (e.key === "ArrowDown" && lastLine && historyAt.current >= 0))
-                  && historyStep(e.key === "ArrowUp" ? 1 : -1)) {
-                e.preventDefault();
-                return;
-              }
-              // Enter sends, as in Claude's own prompt (Shift+Enter: a new line). For a
-              // terminal that takes no text from outside, Enter copies it and opens its
-              // terminal: Claude there never quits on an Enter.
-              // (Ctrl+Enter, Alt+Enter, Ctrl+Shift+Enter: VS Code's commands, talpyDen.chat.*)
-              if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
-                e.preventDefault();
-                send("enter", false);
-              }
-            }}
-          />
-          {ghost ? (
-            <div class="pane-ghost" aria-hidden="true"><span class="pane-ghost-typed">{text}</span>{ghost}</div>
-          ) : null}
-          </div>
-          </div>
-          {picturesIn(text).length ? (
-            <div class="pane-pictures">
-              {picturesIn(text).map((path) => (
-                <span key={path} class="pane-picture" title={`A picture for Claude\n${chat?.host ? `${path}, on ${chat.host}` : path}`}>
-                  {thumbs[path] ? <img src={thumbs[path]} alt="" /> : <span class="pane-picture-name">{path.split("/").pop()}</span>}
-                  <button type="button" class="pane-picture-x" title="Take it out of your reply" aria-label="Take it out of your reply"
-                    onClick={() => setText((t) => withoutPicture(t, path))}>
-                    <Icon name={I.cancel} tone={T.cancel} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
+          {replyBox}
+          {pictures}
           {offer ? (
             <div class="confirm pane-offer">
               <img src={offer.url} alt="" />
@@ -3272,42 +3375,10 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
             {dictating === "recording" ? (
               <IconButton icon={I.cancel} tone={T.cancel} label="Stop, don't write it down" onClick={() => post({ type: "dictate", action: "cancel" })} />
             ) : null}
-            <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
-              title={chat?.host ? `Attach pictures (copied to ${chat.host})` : "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer)."}
-              onClick={() => post({ type: "pickFiles" })} />
+            {attachButton}
             <IconButton icon={I.screenshot} class="pane-shot" label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
               onClick={screenshot} />
-            {terminal ? (
-              <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("copy", false)}>
-                Copy and open its terminal
-              </button>
-            ) : null}
-            {chat?.busy ? (
-              <button
-                type="button"
-                class="btn secondary"
-                disabled={!text.trim() || sending || !!elsewhere}
-                title={keyed("Kept, and sent once Claude's turn is over", "sendLater")}
-                onClick={() => send(terminal ? "background" : "auto", true)}
-              >
-                <Icon name={I.later} />Send when this turn ends
-              </button>
-            ) : null}
-            <button
-              type="button"
-              class="btn"
-              title={elsewhere ? undefined : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
-                : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while Claude works)` : "Enter"}
-              disabled={!text.trim() || sending || elsewhere === "off" || (terminal && !!chat?.busy && !elsewhere)
-                        || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
-              onClick={() => send(terminal && !elsewhere ? "background" : "auto", false)}
-            >
-              {elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
-                : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
-                : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
-                : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{REPLY_ANSWERS[asks].send}</>
-                : <><Icon name={I.send} />{sending ? "Sending…" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
-            </button>
+            {sendButtons}
           </div>
         </>
       ) : (

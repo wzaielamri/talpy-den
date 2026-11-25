@@ -8026,46 +8026,234 @@ html.area-area #area {
   border-top: 1px solid var(--vscode-editorGroup-border, var(--td-border));
 }
 
-/* Its first frame (Task 21 completes it): the chat's name, its ⋯ and Close, in a bar as high
-   as VS Code's editor tabs (EDITOR_TAB_HEIGHT normal, 35 px, workbench.desktop.main.js), in
-   its group header's colour (editorGroupHeader.tabsBackground) */
+/* Its frame (Task 21: area/Frame.tsx): VS Code 1.147's editor group title as a fresh VS Code
+   draws it, its modern UI on (workbench.experimental.modernUI's default) with connected tabs
+   (workbench.experimental.modernUIEditorTabStyle's default), the tile's chat its one tab. Laid
+   out by VS Code's own workbench.desktop.main.css in Electron (its editor title built as its
+   tabs control builds it), the title is 32 px high: its tab row, 31 (the tab's 24 px, the
+   CSS's --editor-group-tab-height there over the 28 + 1 its JS asks, and 4 px above and
+   under it less its 1 px stroke: --modern-ui-connected-tab-row-height), and the 1 px stroke
+   under the tabs (.tabs-container's padding-bottom); its tabs control's height there is that
+   (computeHeight: the container's offsetHeight). Its strip is
+   editorGroupHeader.connectedTabsBackground (VS Code's --modern-ui-connected-tab-strip-background
+   in that UI: that colour over the editor's, 43 43 43 in Dark Modern, as laid out) */
 .area-frame {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: flex-start;
   box-sizing: border-box;
-  height: 35px;
-  padding: 0 4px 0 10px;
-  background: var(--vscode-editorGroupHeader-tabsBackground, var(--td-bg));
+  height: 32px;
+  background: var(--vscode-editorGroupHeader-connectedTabsBackground, var(--vscode-editorGroupHeader-tabsBackground, var(--td-bg)));
   color: var(--vscode-foreground);
+  font-size: var(--vscode-font-size, 13px);
 }
 
-.area-frame-name {
-  flex: 1 1 auto;
-  min-width: 0;
+/* Its tab, the chat: VS Code's active connected tab (its .tab-fill on the tab's surface, the
+   editor's ground, --modern-ui-connected-tab-surface: editor.background), the row's height and
+   its stroke under it (31 + 1: it meets the chat's view under it), its top right corner round
+   (its cap radius, 7 px: 6 and the stroke; the first tab's top left square, at the strip's
+   edge), 8 px in (its tab's padding-left); its name in the tab's foreground, VS Code's
+   tab.activeForeground in its active group (the tile with the keyboard), else
+   tab.unfocusedActiveForeground; it gives way to the buttons, cut with … */
+.area-frame-tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 120px; /* (VS Code's fit tab's width at the least: .tab.sizing-fit) */
+  height: 32px;
+  padding: 0 10px 0 8px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border-top-right-radius: 7px;
+  background: var(--vscode-editor-background, var(--td-bg));
+  color: var(--vscode-tab-unfocusedActiveForeground, var(--vscode-foreground));
   white-space: nowrap;
 }
 
+.area-tile.active .area-frame-tab {
+  color: var(--vscode-tab-activeForeground, var(--vscode-foreground));
+}
+
+.area-frame-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What the tab says after its name, as VS Code's tab its description (.label-description: 0.9em,
+   0.5em after it; dimmed, 0.7): its state in its row's words and colour, with the time its
+   state gives (a waiting one's bold, as its row's), and its machine */
+.area-frame-state,
+.area-frame-host {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 0.5em;
+  overflow: hidden;
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+}
+
+.area-frame-state {
+  flex-shrink: 0.5;
+  color: var(--st);
+}
+
+.area-frame-state.st-waiting {
+  font-weight: 600;
+}
+
+.area-frame-host {
+  opacity: 0.7;
+}
+
+/* Its colour (the chat menu's) as a 2 px line on the tab's top, where VS Code's
+   tab.activeBorderTop sits (its connected tab's top accent: spacing.size20, 2 px), over the
+   waiting outline (both show at once); Black on a dark theme and White on a light one edged in
+   the text's colour on both sides, as the row's stripe is */
+.area-frame-tab.colored::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 2px;
+  background: var(--frame-color);
+  pointer-events: none;
+}
+
+body.vscode-dark .area-frame-tab[data-frame-color="black"]::before,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-frame-tab[data-frame-color="black"]::before,
+body.vscode-light .area-frame-tab[data-frame-color="white"]::before,
+body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::before {
+  height: 4px;
+  background: linear-gradient(var(--vscode-foreground) 1px, var(--frame-color) 1px 3px, var(--vscode-foreground) 3px);
+}
+
+/* A tile waiting for you: a 2 px outline round the whole tile in the waiting colour (its row's,
+   --td-waiting), over its frame and view, under its colour's line */
+.area-tile.waiting > .area-tile-in::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 2px solid var(--td-waiting);
+  pointer-events: none;
+}
+
+/* Its buttons: VS Code's editor title actions (.editor-actions: 4 px each side in its modern
+   UI; its .monaco-action-bar's .action-item, 4 px apart, and .action-label: 3 px round a 16 px
+   icon, 22 px, its corners 4 px as laid out there), in the row's height, the icon in
+   icon.foreground; hovered toolbar.hoverBackground, focused focusBorder's 1 px outline inside
+   it, checked (Unmaximize Tile) actionBar.toggledBackground (its toolbar's highlightToggledItems),
+   off at 0.6 */
 .area-frame-actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  height: 31px;
+  margin-left: auto;
+  padding: 0 4px;
+}
+
+.area-frame-actions .icon-btn {
+  min-width: 22px;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--vscode-icon-foreground, inherit);
+}
+
+.area-frame-actions .icon-btn:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
+}
+
+.area-frame-actions .icon-btn:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.area-frame-actions .icon-btn.checked,
+.area-frame-actions .icon-btn.checked:hover {
+  background: var(--vscode-actionBar-toggledBackground, var(--vscode-toolbar-activeBackground));
+}
+
+.area-frame-actions .icon-btn:disabled {
+  opacity: 0.6;
+  background: transparent;
 }
 
 /* Its chat's view, under its frame (a definite size: the view is a size container) */
 .area-tile-body {
   position: absolute;
-  top: 35px;
+  top: 32px;
   left: 0;
   right: 0;
   bottom: 0;
+}
+
+/* A chat that's gone (deleted, or its machine off the list): the tile says so, with its Close
+   (Task 21), as the view's line under its tabs, or in the tile's body when it has no view */
+.tile-gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--td-muted);
+}
+
+.area-tile-body > .tile-gone {
+  justify-content: center;
+  height: 100%;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+/* A tile's card (Task 21; spec, "The card"): the dashboard's row for its chat, its last lines,
+   its reply box two lines high with its send and attach buttons; in the tile's room, the last
+   lines taking what's left (their newest at its foot, the rest cut above), nothing that scrolls */
+.pane.pane-card {
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.pane-card .card-row {
+  flex: none;
+  margin-top: 0;
+}
+
+.pane-card ul.card-row {
+  padding-left: 0;
+}
+
+.pane-card-lines {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--td-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pane-card .pane-replybox,
+.pane-card .pane-pictures,
+.pane-card .pane-buttons {
+  flex: none;
+}
+
+.pane-card .pane-replybox .pane-reply {
+  min-height: 0;
+  resize: none;
 }
 
 /* A tile the area had no room for: a line over its foot for a moment */

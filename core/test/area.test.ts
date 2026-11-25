@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activate, AREA_FULL, AREA_VIEWS, addTile, areaMinWidth, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, sashDragged, sashDraggedOn, sashes, sashRange, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
+import { activate, AREA_FULL, AREA_VIEWS, addTile, areaMinWidth, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, rowOf, sashDragged, sashDraggedOn, sashes, sashRange, setCard, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import type { ChatRef } from "../src/shared/types";
@@ -519,4 +519,66 @@ test("sashes: one between each two neighbours", () => {
   assert.deepEqual(sashes(area(keptTile(A)), size), []);
   assert.deepEqual(sashes(area(null), size), []);
   assert.deepEqual(sashes({ ...layout, maximized: tileKey(B) }, size), []);
+});
+
+// ---------------------------------------------------------------- the frame and the card (Task 21)
+
+// A tile is the whole Talpy Chat or its card (spec, "The card"): the frame's Show as a Card / Show in Full changes that
+// one tile's form and nothing else of the layout (its place, its share, the active and maximized ones), kept with it.
+// A chat dropped or added starts full (the spec's: "A newly dropped chat starts full")
+test("setCard keeps the tile's place; a dropped chat starts full", () => {
+  const two = area(row([0.4, 0.6], keptTile(A), column([0.5, 0.5], keptTile(B), keptTile(C))), { active: tileKey(B), maximized: tileKey(C) });
+  const carded = setCard(two, tileKey(B), true);
+  assert.deepEqual(carded.root, row([0.4, 0.6], keptTile(A), column([0.5, 0.5], keptTile(B, true), keptTile(C))), "that tile alone, in its place");
+  assert.deepEqual([carded.active, carded.maximized, carded.view, carded.dashWidth], [two.active, two.maximized, two.view, two.dashWidth]);
+  assert.deepEqual(rects(carded, SIZE), rects(two, SIZE), "every place as it was");
+  assert.ok(validArea(carded), "kept as a whole layout");
+  assert.equal(setCard(carded, tileKey(B), true), carded, "a card already: the area as it is");
+  assert.equal(setCard(two, tileKey(D), true), two, "a tile not there: the area as it is");
+  assert.deepEqual(setCard(carded, tileKey(B), false).root, two.root, "full again");
+  // the tile's choice goes with it when it moves (a swap, a split elsewhere) and when Claude moves its chat
+  const moved = moveTile(carded, tileKey(B), { tile: tileKey(A), edge: "left" }, SIZE).area;
+  assert.equal(tilesOf(moved).find((t) => t.key === tileKey(B))?.card, true, "moved, still a card");
+  assert.equal(tilesOf(movedTile(carded, tileKey(B), chat("s-b2"))).find((t) => t.key === tileKey(chat("s-b2")))?.card, true, "its chat moved: still a card");
+  // a chat dropped in, or added by its menu: full
+  assert.equal(tilesOf(dropChat(area(null), D, { empty: true }, SIZE).area)[0].card, false);
+  assert.equal(tilesOf(dropChat(carded, D, { tile: tileKey(A), edge: "right" }, { width: 2400, height: 1600 }).area).find((t) => t.key === tileKey(D))?.card, false);
+  assert.equal(tilesOf(dropChat(carded, D, { tile: tileKey(B), edge: "center" }, SIZE).area).find((t) => t.key === tileKey(D))?.card, false, "in a card's place: full");
+  assert.equal(tilesOf(addTile(carded, D, SIZE).area).find((t) => t.key === tileKey(D))?.card, false);
+});
+
+// A card's row is the dashboard's own for its chat (SessionRow, else RecentLine), found by the tile's key, its chat's
+// host and id, never its name, in the state the page has now (newestState, in every view), with the account it's
+// under (its group) and its machine: its running chat's row, else its recent or starred line, else none
+test("rowOf finds the chat's row, else its recent line, else none", () => {
+  const state = demoState(NOW);
+  const g = state.status!.groups[0];
+  const s = g.sessions[1];
+  const r = g.recent![0];
+  const found = rowOf(state, tileKey(chatRefOf(s)));
+  assert.ok(found && "session" in found);
+  assert.equal(found.session, s, "its row");
+  assert.equal(found.group, g, "under its account");
+  assert.equal(found.host, undefined, "this computer's");
+  const line = rowOf(state, `|${r.sessionId}`);
+  assert.ok(line && "recent" in line);
+  assert.deepEqual([line.recent, line.group, line.host], [r, g, undefined], "its recent line");
+  // a starred chat, no longer under Recent chats: its line under ★ Starred chats
+  const old = { ...r, sessionId: "starred-one", key: "k-starred-one", name: "an old one", starred: true };
+  const starred = { ...state, status: { ...state.status!, groups: [{ ...g, starred: [old] }, ...state.status!.groups.slice(1)] } };
+  const star = rowOf(starred, "|starred-one");
+  assert.ok(star && "recent" in star);
+  assert.equal(star.recent, old);
+  // an SSH host's chat: that host's row, with its name; the same id on another machine is another chat
+  const h = state.hosts.find((x) => x.result?.groups[0]?.sessions.length)!;
+  const hs = h.result!.groups[0].sessions[0];
+  const remote = rowOf(state, `${h.name}|${hs.chatId || hs.sessionId}`);
+  assert.ok(remote && "session" in remote);
+  assert.deepEqual([remote.session, remote.group, remote.host], [hs, h.result!.groups[0], h.name]);
+  assert.equal(rowOf(state, `|${hs.chatId || hs.sessionId}`), null, "not this computer's");
+  assert.equal(rowOf(state, `elsewhere|${hs.chatId || hs.sessionId}`), null, "a machine the state doesn't show");
+  // by its id, never its name: a chat named as another isn't that one
+  assert.equal(rowOf(state, `|${s.name}`), null);
+  assert.equal(rowOf(state, "|gone"), null, "none: no list shows it");
+  assert.equal(rowOf({ ...state, status: null }, tileKey(chatRefOf(s))), null, "no lists yet");
 });

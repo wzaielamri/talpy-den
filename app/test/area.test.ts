@@ -410,14 +410,14 @@ describe("tiles", () => {
       const kept = (JSON.parse(fs.readFileSync(path.join(tw!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, { root?: { tile?: { key: string; chat: object } } }>)["ui.area"];
       return kept?.root?.tile?.key === `|${SHORT}` && !("pid" in kept.root.tile.chat) && !("state" in kept.root.tile.chat);
     }, 5000), "kept in ui.area, by its id");
-    // its own ⋯ has no Add to the chat area (it's there), but Open in its own window; nor its Talpy Chat's header's
-    for (const more of [".area-frame .chat-menu-button", ".chat-view .chat-menu-button"]) {
-      await tile(SHORT).locator(more).click();
-      await dash.getByRole("menuitem", { name: "Open in its own window" }).waitFor({ timeout: 5000 });
-      assert.equal(await dash.getByRole("menuitem", { name: "Add to the chat area" }).count(), 0, more);
-      await dash.keyboard.press("Escape");
-      assert.ok(await until(async () => (await dash.getByRole("menuitem", { name: "Open in its own window" }).count()) === 0, 5000));
-    }
+    // its own ⋯ has no Add to the chat area (it's there), but Open in its own window; its Talpy Chat's header has no ⋯ of
+    // its own (Task 21: the frame's is the chat's menu there)
+    await tile(SHORT).locator(".area-frame .chat-menu-button").click();
+    await dash.getByRole("menuitem", { name: "Open in its own window" }).waitFor({ timeout: 5000 });
+    assert.equal(await dash.getByRole("menuitem", { name: "Add to the chat area" }).count(), 0);
+    await dash.keyboard.press("Escape");
+    assert.ok(await until(async () => (await dash.getByRole("menuitem", { name: "Open in its own window" }).count()) === 0, 5000));
+    assert.equal(await tile(SHORT).locator(".chat-view .chat-menu-button").count(), 0, "one ⋯ in a tile: its frame's");
   });
 
   test("two tiles: Ctrl+F opens the find bar in the tile with the keyboard only; Alt+Y answers only that tile's chat", skip, async () => {
@@ -999,5 +999,266 @@ describe("the tree of splits", () => {
     assert.deepEqual(await boxOf(LONG), places[LONG]);
     assert.ok(await until(() => !JSON.stringify(keptArea().root).includes(TURN), 5000), "and from the layout kept");
     assert.deepEqual(await views(), [`|${SHORT}`, `|${LONG}`].sort());
+  });
+});
+
+// ---------------------------------------------------------------- the frame and the card (Task 21)
+
+// A tile's frame is VS Code 1.147's editor group title as a fresh VS Code draws it (its modern UI's connected tabs:
+// 32 px, its strip, the chat its one tab on the editor's ground): the chat's name, its state in its row's words and
+// colour with the time its state gives, its machine; its colour a 2 px line on the tab's top, and while it waits for
+// you the whole tile outlined in the waiting colour, both at once; its buttons VS Code's editor title actions. A tile
+// is the whole Talpy Chat or its card (the dashboard's row for its chat, its last lines, a small reply box), the same
+// view either way, so the draft and its pictures stay. In the area alone a card's row is current (the dashboard's is
+// held); a chat that ends leaves its tile showing it done, one deleted says so with Close. Made-up chats: the short one
+// waits for an answer, the long one works (both running: dashboard rows), the turn one is a recent chat's line
+describe("the frame and the card", () => {
+  const SHORT = "b0000000-0000-4000-8000-000000000001"; // ("Bench short chat", waiting for an answer)
+  const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat", working)
+  const TURN = "b0000000-0000-4000-8000-000000000003"; // ("Bench turn chat", a recent one)
+  let cw: World | undefined;
+  let app3: ElectronApplication;
+  let dash: Page;
+
+  const windowTo = async (width: number, height: number) => {
+    await app3.evaluate((_electron, s) => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(s.width, s.height), { width, height });
+    await dash.waitForFunction((w) => innerWidth === w, width);
+  };
+
+  before(async () => {
+    if ("skip" in shown) return;
+    cw = await makeWorld(shown.kind, { chats: true, live: [{ id: SHORT, state: "waiting", ask: true }, { id: LONG, state: "working" }] });
+    app3 = await cw.launch();
+    dash = await app3.firstWindow();
+    await dash.locator("div.session button.session-name", { hasText: "Bench long chat" }).waitFor({ timeout: 60000 });
+    await windowTo(440, 780); // (the headless platform's window is made at its minimum: the size AppPages made it)
+  }, { timeout: 180000 });
+
+  after(async () => {
+    await cw?.dispose();
+  });
+
+  const tile = (id: string) => dash.locator(`#area .area-tile[data-tile="|${id}"]`);
+  const frame = (id: string) => tile(id).locator(".area-frame");
+  const box = (id: string) => tile(id).locator("textarea.pane-reply");
+  const dashRow = (name: string) => dash.locator("#root div.session", { has: dash.locator("button.session-name", { hasText: name }) });
+  const menu = () => dash.locator(".toolbar-menu");
+  const keptTiles = () => JSON.stringify((JSON.parse(fs.readFileSync(path.join(cw!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>)["ui.area"]);
+  const shownView = () => dash.evaluate(() => ["dashboard", "both", "area"].filter((v) => document.documentElement.classList.contains(`area-${v}`)).join(" "));
+  const style = (of: Locator, property: string, pseudo?: string) => of.evaluate((el, [p, ps]) => getComputedStyle(el, ps || null).getPropertyValue(p as string), [property, pseudo ?? ""]);
+  // (a theme colour or token as the page resolves it, as a computed colour)
+  const color = (name: string) => dash.evaluate((v) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${v})`;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, name);
+  const addFromMenu = async (name: Locator) => {
+    await name.click({ button: "right" }); // (its row's menu, at the pointer)
+    await dash.getByRole("menuitem", { name: "Add to the chat area" }).click();
+  };
+  const showCard = async (id: string, card: boolean) => {
+    await frame(id).getByRole("button", { name: card ? "Show as a Card" : "Show in Full", exact: true }).click();
+    await tile(id).locator(card ? ".chat-view.card" : ".chat-view:not(.card) .pane-list").waitFor({ timeout: 10000 });
+  };
+
+  test("a tile's frame shows the chat's name, state, host and time, its colour on top, and an outline while it waits", skip, async () => {
+    await addFromMenu(dashRow("Bench short chat").locator("button.session-name"));
+    await tile(SHORT).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    await windowTo(1800, 900); // (room for three tiles side by side)
+    await addFromMenu(dashRow("Bench long chat").locator("button.session-name"));
+    await tile(LONG).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    // VS Code's editor group title with connected tabs: 32 px, its strip, its one tab on the editor's ground
+    const f = frame(SHORT);
+    const [fb, tb] = [(await f.boundingBox())!, (await tile(SHORT).boundingBox())!];
+    assert.deepEqual([Math.round(fb.y - tb.y), Math.round(fb.height), Math.round(fb.width)], [0, 32, Math.round(tb.width)]);
+    assert.equal(Math.round((await tile(SHORT).locator(".area-tile-body").boundingBox())!.y - tb.y), 32, "its view right under it");
+    assert.equal(await style(f, "background-color"), await color("--vscode-editorGroupHeader-connectedTabsBackground"));
+    const tab = f.locator(".area-frame-tab");
+    assert.equal(await style(tab, "background-color"), await color("--vscode-editor-background"));
+    // its name, its state in its row's words and colour, the time its state gives; on this computer, no machine named
+    assert.equal((await f.locator(".area-frame-name").innerText()).trim(), "Bench short chat");
+    const state = f.locator(".area-frame-state");
+    assert.match(await state.innerText(), /^Needs input/);
+    assert.equal(await state.evaluate((e) => e.classList.contains("st-waiting")), true);
+    assert.equal(await style(state, "color"), await color("--td-waiting"));
+    assert.ok(await until(async () => /^Working.* · \d+[smhd]/.test(await frame(LONG).locator(".area-frame-state").innerText()), 30000),
+      await frame(LONG).locator(".area-frame-state").innerText());
+    assert.equal(await style(frame(LONG).locator(".area-frame-state"), "color"), await color("--td-working"));
+    assert.equal(await f.locator(".area-frame-host").count(), 0);
+    // a full tile's Talpy Chat header: no name, state dot, state or ⋯ of its own (the frame has them)
+    for (const part of [".pane-head .pane-name", ".pane-head .state-dot", ".pane-head .pane-state", ".chat-view .chat-menu-button"]) {
+      assert.equal(await tile(SHORT).locator(part).count(), 0, part);
+    }
+    // the tile with the keyboard is VS Code's active group: its tab's foreground; the other's dimmed as VS Code's
+    await box(LONG).click();
+    assert.ok(await until(async () => (await style(frame(LONG).locator(".area-frame-tab"), "color")) === (await color("--vscode-tab-activeForeground")), 5000));
+    assert.equal(await style(tab, "color"), await color("--vscode-tab-unfocusedActiveForeground"));
+    // its buttons, in order: VS Code's editor title actions, 22 px, their corners 4 px, the icon's colour icon.foreground
+    const buttons = await f.locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => {
+      const r = b.getBoundingClientRect();
+      return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius];
+    }));
+    assert.deepEqual(buttons.map((b) => b[0]), ["Show as a Card", "Maximize Tile", "Open in its own window", "More Actions...", "Close"]);
+    assert.deepEqual([...new Set(buttons.map((b) => JSON.stringify(b.slice(1))))], [JSON.stringify([22, 22, "4px"])]);
+    assert.equal(await f.getByRole("button", { name: "Close", exact: true }).getAttribute("title"), "Close (Ctrl+W)");
+    assert.equal(await style(f.getByRole("button", { name: "Show as a Card", exact: true }), "color"), await color("--vscode-icon-foreground"));
+    // hovered: toolbar.hoverBackground; pressed, it takes no focus (the caret stays in the box); checked:
+    // actionBar.toggledBackground
+    const maximize = f.getByRole("button", { name: "Maximize Tile", exact: true });
+    await maximize.hover();
+    assert.equal(await style(maximize, "background-color"), await color("--vscode-toolbar-hoverBackground"));
+    await box(SHORT).click();
+    await maximize.click();
+    const unmaximize = f.getByRole("button", { name: "Unmaximize Tile", exact: true });
+    await unmaximize.waitFor({ timeout: 5000 });
+    await dash.mouse.move(5, 5);
+    assert.equal(await style(unmaximize, "background-color"), await color("--vscode-actionBar-toggledBackground"));
+    assert.equal(await dash.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "the keyboard where it was");
+    await unmaximize.click();
+    await f.getByRole("button", { name: "Maximize Tile", exact: true }).waitFor({ timeout: 5000 });
+    // its colour, given in the frame's ⋯: a 2 px line on its tab's top; it waits: the whole tile outlined, 2 px in the
+    // waiting colour, under the line (both show)
+    await f.getByRole("button", { name: "More Actions...", exact: true }).click();
+    await menu().waitFor({ timeout: 10000 });
+    await menu().getByRole("menuitemradio", { name: "Red", exact: true }).click();
+    await menu().waitFor({ state: "detached", timeout: 5000 });
+    await f.locator(".area-frame-tab.colored").waitFor({ timeout: 30000 }); // (once the status says so)
+    const line = await tab.evaluate((e) => {
+      const c = getComputedStyle(e, "::before");
+      return [c.backgroundColor, c.height, c.top, c.zIndex];
+    });
+    assert.deepEqual(line, [await color("--vscode-terminal-ansiRed"), "2px", "0px", "3"]);
+    const outline = (id: string) => tile(id).locator(".area-tile-in").evaluate((e) => {
+      const c = getComputedStyle(e, "::after");
+      return c.content === "none" ? null : [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.position, c.zIndex, c.top, c.left];
+    });
+    assert.deepEqual(await outline(SHORT), ["2px", "solid", await color("--td-waiting"), "absolute", "2", "0px", "0px"]);
+    assert.equal(await outline(LONG), null, "a working one: none");
+    assert.equal(await frame(LONG).locator(".area-frame-tab.colored").count(), 0, "one never coloured: none");
+  });
+
+  test("full and card keep the draft and its pictures; the card shows the row, the last lines and a small reply box", skip, async () => {
+    // a draft with a picture in it, as Ctrl+V or Attach files put one
+    const draft = "Check the parser [Image: /tmp/bench-picture.png] ";
+    await box(LONG).fill(draft);
+    await tile(LONG).locator(".pane-picture").waitFor({ timeout: 5000 });
+    const fullBox = (await box(LONG).boundingBox())!.height;
+    const sends = async (of: Locator) => (await of.locator(".pane-buttons button.btn").allInnerTexts()).map((t) => t.trim());
+    const fullSends = await sends(tile(LONG));
+    assert.ok(fullSends.some((t) => t.startsWith("Send")), fullSends.join(" | "));
+    // (Claude's last reply as the full view shows it: its last paragraph)
+    const lastWords = (await tile(LONG).locator(".pane-claude:not(.pane-thinking) .pane-body").last().locator("p").last().innerText()).trim();
+    await tile(LONG).locator(".chat-view").evaluate((v) => v.setAttribute("data-same", ""));
+    await showCard(LONG, true);
+    const card = tile(LONG).locator(".chat-view.card");
+    assert.equal(await tile(LONG).locator(".chat-view[data-same]").count(), 1, "the same view");
+    assert.equal(await card.locator(".pane-list, .pane-head").count(), 0, "no conversation, no header");
+    // the dashboard's row for its chat
+    const row = card.locator(".card-row div.session");
+    assert.equal((await row.locator("button.session-name").innerText()).trim(), "Bench long chat");
+    assert.match(await row.locator(".state-text").innerText(), /^Working/);
+    // its last lines: Claude's last reply's last four as text, cut with …
+    const lines = (await card.locator(".pane-card-lines").innerText()).split("\n");
+    assert.equal(lines.length, 4, lines.join(" | "));
+    assert.match(lines[0], /^… /, "cut");
+    assert.equal(lines[3], lastWords);
+    // its reply box: the chat's own, two lines high, the draft and its picture in it, its send and attach buttons
+    assert.equal(await box(LONG).inputValue(), draft);
+    assert.equal(await box(LONG).getAttribute("rows"), "2");
+    assert.ok((await box(LONG).boundingBox())!.height < fullBox, "smaller");
+    assert.equal(await card.locator(".pane-picture").count(), 1);
+    assert.equal(await card.locator(".pane-buttons button.pane-attach").count(), 1);
+    assert.deepEqual(await sends(card), fullSends, "its send buttons, as in full");
+    // nothing in it moves: no Talpy, no blinking dot
+    assert.equal(await card.locator("canvas.talpy-icon, .pane-dot, .pane-working").count(), 0);
+    assert.ok(await until(() => keptTiles().includes(`"key":"|${LONG}"`) && /"card":true/.test(keptTiles()), 5000), "kept with the layout");
+    // typed in the card, then in full: one draft
+    await box(LONG).click();
+    await box(LONG).press("Control+End");
+    await box(LONG).pressSequentially("now");
+    await showCard(LONG, false);
+    assert.equal(await tile(LONG).locator(".chat-view[data-same]").count(), 1, "the same view, full again");
+    assert.equal(await box(LONG).inputValue(), `${draft}now`);
+    assert.equal(await tile(LONG).locator(".pane-picture").count(), 1);
+    assert.equal(await box(LONG).getAttribute("rows"), "3");
+    assert.ok(await until(() => !/"card":true/.test(keptTiles()), 5000));
+    await box(LONG).fill("");
+  });
+
+  test("a card's row has its ⋯ menu and its one state button", skip, async () => {
+    await showCard(LONG, true);
+    const row = tile(LONG).locator(".card-row div.session");
+    await row.hover();
+    // working: Stop, then its ⋯, as its dashboard row
+    const actions = await row.locator(".row-actions button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+    assert.equal(actions.length, 2, actions.join(" | "));
+    assert.match(actions[0]!, /stop this chat/i);
+    assert.equal(actions[1], "More Actions...");
+    await row.getByRole("button", { name: "More Actions...", exact: true }).click();
+    await menu().waitFor({ timeout: 10000 });
+    assert.equal(await menu().getByRole("menuitem", { name: "Open in its own window" }).count(), 1);
+    assert.equal(await menu().getByRole("menuitem", { name: "Add to the chat area" }).count(), 0, "it's there");
+    await dash.keyboard.press("Escape");
+    await menu().waitFor({ state: "detached", timeout: 5000 });
+    // a recent chat's card: its dashboard line, its ⋯
+    if ((await dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench turn chat" }).count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
+    await addFromMenu(dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench turn chat" }));
+    await tile(TURN).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    await showCard(TURN, true);
+    const line = tile(TURN).locator(".card-row li.recent-item");
+    assert.equal((await line.locator("button.recent-name").innerText()).trim(), "Bench turn chat");
+    await line.hover();
+    await line.getByRole("button", { name: "More Actions...", exact: true }).click();
+    await menu().waitFor({ timeout: 10000 });
+    assert.equal(await menu().getByRole("menuitem", { name: "Open in its own window" }).count(), 1);
+    assert.equal(await menu().getByRole("menuitem", { name: "Add to the chat area" }).count(), 0);
+    await dash.keyboard.press("Escape");
+    await menu().waitFor({ state: "detached", timeout: 5000 });
+  });
+
+  test("in view \"area\", a card's row shows the chat's new state", { ...skip, timeout: 120000 }, async () => {
+    const cardState = () => tile(LONG).locator(".card-row .state-text").innerText();
+    cw!.end(LONG);
+    assert.ok(await until(async () => /^Idle/.test(await cardState()), 30000), await cardState());
+    // the area alone: the dashboard held, nobody sees it
+    for (let i = 0; i < 3 && (await shownView()) !== "area"; i++) await dash.keyboard.press("Control+B");
+    assert.ok(await until(async () => (await shownView()) === "area", 10000));
+    cw!.work(LONG);
+    assert.ok(await until(async () => /^Working/.test(await cardState()), 30000), await cardState());
+    assert.equal(await tile(LONG).locator(".card-row div.session").evaluate((e) => e.classList.contains("st-working")), true);
+    assert.match(await frame(LONG).locator(".area-frame-state").innerText(), /^Working/);
+    assert.match(await dashRow("Bench long chat").locator(".state-text").innerText(), /^Idle/, "the dashboard, held, as it was");
+    // the dashboard beside it again
+    for (let i = 0; i < 3 && (await shownView()) !== "both"; i++) await dash.keyboard.press("Control+B");
+    assert.ok(await until(async () => (await shownView()) === "both", 10000));
+    await windowTo(1800, 900);
+  });
+
+  test("a tile of a chat that ends stays and shows it done; one deleted says so with Close", { ...skip, timeout: 120000 }, async () => {
+    await showCard(LONG, false);
+    cw!.end(LONG);
+    const state = frame(LONG).locator(".area-frame-state");
+    assert.ok(await until(async () => /^Idle/.test(await state.innerText()), 30000), await state.innerText());
+    assert.equal(await style(state, "color"), await color("--td-idle"), "its row's done colour");
+    assert.equal(await tile(LONG).count(), 1, "the tile stays");
+    assert.ok(await until(async () => (await tile(LONG).locator(".pane-working").count()) === 0, 10000), "no working line");
+    assert.equal(await tile(LONG).locator(".pane-you").count() > 0, true, "its conversation still there");
+    // the turn chat deleted while the area shows it: its tile says so, with Close (full, and as a card)
+    await showCard(TURN, false);
+    const transcript = path.join(cw!.env.HOME!, ".claude", "projects", path.join(cw!.env.HOME!, "repos", "bench-app").replace(/\//g, "-"), `${TURN}.jsonl`);
+    assert.ok(fs.existsSync(transcript), transcript);
+    fs.rmSync(transcript);
+    const gone = tile(TURN).locator(".tile-gone");
+    await gone.waitFor({ timeout: 60000 });
+    assert.equal((await gone.locator("span").innerText()).trim(), "This chat is gone.");
+    await showCard(TURN, true);
+    await tile(TURN).locator(".chat-view.card .tile-gone").waitFor({ timeout: 5000 });
+    await tile(TURN).locator(".tile-gone").getByRole("button", { name: "Close", exact: true }).click();
+    assert.ok(await until(async () => (await tile(TURN).count()) === 0, 10000), "closed");
+    assert.ok(await until(() => !keptTiles().includes(TURN), 5000), "and out of the layout kept");
+    assert.deepEqual(await dash.locator("#area .area-tile").evaluateAll((all) => all.map((t) => t.getAttribute("data-tile")).sort()), [`|${SHORT}`, `|${LONG}`].sort());
   });
 });

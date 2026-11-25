@@ -10,7 +10,7 @@
 
 import { chatRefOf, findPaneRow, recentRef } from "./model";
 import type { ChatPage, PaneHostMessage, PaneMessage } from "./pane";
-import type { ChatRef, ViewState } from "./types";
+import type { ChatRef, Group, RecentChat, Session, ViewState } from "./types";
 
 export type AreaView = "dashboard" | "both" | "area";
 
@@ -39,6 +39,9 @@ export const SIZE_MAX = 16384;
 // spec: "a tile is at least about 280×160 px"
 export const TILE_MIN = { width: 280, height: 160 };
 export const AREA_FULL = "There's no room for another tile here: a tile is at least 280 × 160.";
+// A tile's chat that's gone (deleted: its conversation missing while the area runs; or the machine it runs on off the
+// list): the spec's "A tile's chat: it is gone (deleted): the tile says so, with a Close button" (Task 21's words)
+export const GONE_LINE = "This chat is gone.";
 
 export interface AreaSize { width: number; height: number }
 export interface Rect { x: number; y: number; width: number; height: number }
@@ -679,6 +682,43 @@ export function tileChatOf(state: Pick<ViewState, "status" | "hosts"> | null, ke
   const host = key.slice(0, Math.max(0, at));
   const id = key.slice(at + 1);
   return tileRow(state, key) ?? { key: id, sessionId: id, chatId: id, profileDir: "", name, ...(host ? { host } : {}) };
+}
+
+// ---------------------------------------------------------------- the frame and the card (Task 21)
+
+// A tile shown as its chat's card, or as the whole Talpy Chat again (its frame's Show as a Card and Show in Full): that
+// tile alone, in its place (nothing else of the layout changes: places, shares, the active and maximized ones), kept
+// with the layout (the app's ui.area, as the rest of it). A card already, or a tile not there: the area as it is. A
+// chat dropped in or added starts full (dropChat, addTile: card false), and a tile keeps its choice as it moves
+// (moveTile, movedTile)
+export function setCard(a: AreaState, key: string, card: boolean): AreaState {
+  const at = tilesOf(a).find((t) => t.key === key);
+  if (!a.root || !at || at.card === card) return a;
+  const change = (node: AreaNode): AreaNode => ("tile" in node
+    ? (node.tile.key === key ? { tile: { ...node.tile, card } } : node)
+    : { ...node, children: node.children.map(change) });
+  return { ...a, root: change(a.root) };
+}
+
+// A card's row (spec, "The card": "the dashboard's own row for that chat"): its chat (the tile's key, "<host>|<chat
+// id>": by its host and id, never its name) as state lists it, found as tileRow and Talpy Chat's panes find theirs
+// (findPaneRow: a running chat's row, else its recent or starred line; one Claude moved to a new id under that one),
+// with the account it's under (its group) and its machine (an SSH host's or a container's; none: this computer).
+// null: no list shows it now (the card's line is its chat's own then: PaneChat). Read on the page's newest state
+// (newestState), so a card's row is current in every view, the area alone too
+export function rowOf(state: ViewState, key: string): { session: Session; group: Group; host?: string } | { recent: RecentChat; group: Group; host?: string } | null {
+  const at = key.indexOf("|");
+  const host = key.slice(0, Math.max(0, at));
+  const id = key.slice(at + 1);
+  const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
+  if (!where) return null;
+  const { session, recent } = findPaneRow(state, host, id);
+  const on = host ? { host } : {};
+  for (const group of where.groups ?? []) {
+    if (session && (group.sessions ?? []).includes(session)) return { session, group, ...on };
+    if (recent && [...(group.recent ?? []), ...(group.starred ?? [])].includes(recent)) return { recent, group, ...on };
+  }
+  return null;
 }
 
 // The app's main process (AppTiles) to the dashboard's page: a tile's chat opened (its page's config, as a chat

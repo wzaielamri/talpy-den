@@ -9,6 +9,7 @@ import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
+import { plainOf as plainText } from "../../../package/contents/ui/find.mjs";
 
 // What came of a message (or a new chat's start) sent from Talpy Chat: went, to the chat itself;
 // ask: its terminal takes no text, you choose; warn: it went, but message says what's wrong
@@ -268,6 +269,7 @@ export interface PaneChat {
   name: string;
   cwd: string;
   state: SessionState;
+  reason?: string; // its row's reason (stateClass: a failed chat in the failed colour, as its row; a tile's frame, Task 21)
   stateText: string;
   stateShort?: string; // the same without how long ("Working"): the header's while the working line says the turn's own time
   route: Session["reply"] | "vscodeTerminal"; // vscodeTerminal: one of this window's terminals (it types it in)
@@ -1283,6 +1285,17 @@ export const THINKING_TIP = "Claude's thinking, as Claude Code sums it up while 
 export function lastReply(items: readonly PaneItem[]): PaneItem | null {
   for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "claude" && !items[i].thinking) return items[i];
   return null;
+}
+
+// A card's last lines (Task 21; spec, "The card": "the last few lines of the chat (usually Claude's latest reply)"):
+// Claude's last reply (lastReply) as plain text (its Markdown's marks and fences out, as find.mjs reads it: plainOf),
+// its last CARD_LINES lines with words in them, "… " before the first of them when there were more. "": no reply yet
+export const CARD_LINES = 4;
+export function cardLines(items: readonly PaneItem[]): string {
+  const lines = plainText(lastReply(items)?.text ?? "").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
+  const shown = lines.slice(-CARD_LINES);
+  if (lines.length > CARD_LINES) shown[0] = `… ${shown[0].trimStart()}`;
+  return shown.join("\n");
 }
 
 // Search (Ctrl+F) and folding (Show more / Show less, Ctrl+O): the widget's find.mjs, so Plasma's

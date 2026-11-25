@@ -180,8 +180,8 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
   ];
   const opens: ChatMenuItem[] = [
     // (the app's chat area: in a tile of the dashboard's window, beside its own window if that's open too; not in the
-    // tile's own menu, which is in it)
-    ...(client === "app" && where !== "tile" ? [{ id: "tile" as const, label: "Add to the chat area", act: { act: "tile" as const },
+    // tile's own menu, nor in its card's row, which are in it)
+    ...(client === "app" && where !== "tile" && where !== "card" ? [{ id: "tile" as const, label: "Add to the chat area", act: { act: "tile" as const },
       title: "Add to the chat area\nTalpy Chat in the dashboard's window, beside the dashboard: its conversation as it goes and a box to reply. Its own window, if it's open, keeps its place: one draft for both." }] : []),
     ...(where === "header" ? [] : [client === "app"
       ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, title: "Open in its own window\nTalpy Chat: its conversation as it goes, a box to reply, and what it changed." }

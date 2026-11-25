@@ -2,10 +2,16 @@
 // VS Code's page never does): beside the dashboard ("both") or alone ("area"). Task 19b draws it empty, with its line,
 // the dashboard's sash, and alone the Switch button; Task 19c its tiles; Tasks 20–21 the rest.
 // - Its tiles (Task 19c), each where rects() places it (one maximized: it alone), a Talpy Chat view on its channel
-//   (area/tiles.ts) under a first frame: the chat's name, its ⋯ (the chat menu where: "tile") and Close (Ctrl+W), VS Code's
-//   editor tab's close ("Close", editor.contribution, with its key). A tile isn't shown (hidden: it draws nothing) when
-//   it's under another maximized; the area itself isn't in the dashboard alone. The tiles are drawn in the order they
-//   came, whatever their places: a layout that changes moves none of their views (a moved element loses its scroll).
+//   (area/tiles.ts) under its frame (Task 21: area/Frame.tsx, VS Code's editor group title: the chat's name, state, time
+//   and machine, its colour, Show as a Card, Maximize Tile, Open in its own window, its ⋯, Close). A tile isn't shown
+//   (hidden: it draws nothing) when it's under another maximized; the area itself isn't in the dashboard alone. The
+//   tiles are drawn in the order they came, whatever their places: a layout that changes moves none of their views (a
+//   moved element loses its scroll).
+// - A tile is its chat's whole Talpy Chat or its card (Task 21; spec, "The card"): the same view either way (ChatView's
+//   form), so what's in its box stays; a card's row is the dashboard's own for its chat (SessionRow, else RecentLine,
+//   where "card"), from the page's newest state (rowOf on newestState: current in every view), else its chat's own
+//   line. A tile waiting for you has a coloured outline (the waiting colour); the one with the keyboard is VS Code's
+//   active group (its tab's foreground). A chat that's gone says so in its tile, with its Close.
 // - Alone, the dashboard's toolbar is hidden with it: the area has Switch Dashboard and Chat Area itself, in its top
 //   right corner, with VS Code's layout-sidebar-left-off (its layout controls' icon for a hidden side bar: codicon.ttf
 //   U+EC02), its title and key as the toolbar's (the app's commands as told); it goes on to the next view, the
@@ -31,18 +37,26 @@
 
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDraggedOn, sashes, sashRange, tilesOf } from "../../../core/src/shared/area";
+import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, rowOf, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDraggedOn, sashes, sashRange, tilesOf } from "../../../core/src/shared/area";
+import type { ChatAct } from "../../../core/src/shared/chatMenu";
+import type { ChatChannel } from "../chat/scope";
 import { ChatView } from "../chat/ChatView";
-import { ChatMenuButton } from "../components/ChatMenu";
+import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "../components/ChatMenu";
+import { ViewContext } from "../components/context";
+import { RecentLine, reopenOf } from "../components/RecentLine";
+import { dotClass, SessionRow, stateClass } from "../components/SessionRow";
+import { IconButton } from "../components/IconButton";
 import { commandsTold } from "../util/appCommands";
 import { appKeyOf, titleAndKey } from "../util/commandMenu";
 import { CODICONS } from "../util/dialogs";
-import { Icon } from "../util/icons";
+import { I, Icon } from "../util/icons";
 import { useStore } from "../util/store";
-import { areaLayout, changeArea, drawArea } from "./areaStore";
-import { dropShown, tileDragStart } from "./drag";
+import { LiveViewsContext } from "../util/stores";
+import { areaLayout, changeArea, drawArea, newestLive, newestState } from "./areaStore";
+import { dropShown } from "./drag";
+import { Frame, tileName } from "./Frame";
 import { dashMax, dashWidthIn } from "./layout";
-import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, GONE_LINE, goneTiles, type OpenTile, openOwnWindow, openTiles, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
+import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, GONE_LINE, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
 
 const SWITCH = "talpyDen.app.switchView";
 
@@ -182,64 +196,101 @@ function SwitchButton({ onSwitch }: { onSwitch(): void }) {
   );
 }
 
-// VS Code's tab close button's tooltip: its action's label (editor.contribution "Close") with its key (keys.mjs "close")
-export const CLOSE_TITLE = "Close (Ctrl+W)";
-// VS Code's Maximize Group and Unmaximize Group (editor.contribution maximizeGroup, unmaximizeGroup; its Toggle Maximize
-// Editor Group's screen-full icon), with Tile; and the chat's own window (the chat menu's Open in its own window)
-export const MAXIMIZE_TITLE = "Maximize Tile";
-export const UNMAXIMIZE_TITLE = "Unmaximize Tile";
-export const OWN_WINDOW_TITLE = "Open in its own window";
+// A card's row (spec, "The card": "the dashboard's own row for that chat"): the dashboard's SessionRow, else its
+// RecentLine (where "card": its ⋯ and the one button its state calls for, as on the dashboard), from the page's newest
+// state and live views (rowOf on newestState: current in every view, the area alone too, where the dashboard is held),
+// else its chat's own line (no list shows it now: its name, its colour, its state, its ⋯). Its own: a state that comes
+// draws this row, not its chat's view; nothing in it moves (no Talpy, no blinking dot: a row has none)
+function CardRow({ tileKey, channel }: { tileKey: string; channel: ChatChannel }) {
+  const state = useStore(newestState);
+  const chat = useStore(tileChat(tileKey));
+  const found = state ? rowOf(state, tileKey) : null;
+  if (state && found) {
+    return (
+      <ViewContext.Provider value={state}>
+        <LiveViewsContext.Provider value={newestLive}>
+          {"session" in found ? (
+            <div class="sessions card-row">
+              <SessionRow session={found.session} group={found.group} host={found.host} showProfile={false} where="card" />
+            </div>
+          ) : (
+            <ul class="recent-list card-row">
+              <RecentLine chat={found.recent} group={found.group} how={reopenOf(state, found.group)} where="card" />
+            </ul>
+          )}
+        </LiveViewsContext.Provider>
+      </ViewContext.Provider>
+    );
+  }
+  if (!chat) return null;
+  // (its chat's own line: the row's parts it has, its ⋯ the tile's, posted on its channel)
+  const menu = chat.menu ? { facts: chat.menu, where: "card" as const, post: (act: ChatAct, id: number) => channel.post({ type: "chatAct", act, id }) } : null;
+  const stop = chat.menu?.stop ?? null;
+  return (
+    <div class="sessions card-row">
+      <div class={`session ${stateClass(chat.state, chat.reason ?? "")}`} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(chat.menu?.color ?? null)}>
+        <span class="pet-bar" aria-hidden="true" />
+        <span class={`state-dot ${dotClass({ state: chat.state, reason: chat.reason ?? "", stopped: null })}`} aria-hidden="true" />
+        <div class="session-main">
+          <div class="session-line">
+            <span class="session-name">{chat.name}</span>
+            <ChatDot color={chat.menu?.color ?? null} />
+            <span class="state-text" title={chat.stateText}>{chat.stateText}</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          {stop && chat.state === "working" ? <IconButton icon={I.stop} label={stop} onClick={() => channel.post({ type: "stop" })} /> : null}
+          {menu ? <ChatMenuButton {...menu} /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-// A tile: its frame (the chat's name; Maximize Tile, Open in its own window, its ⋯, Close) and its chat's view once it's
-// open, at its place in the area (none: not shown, under another maximized). Its frame's chat is its own (tileChat):
-// another tile's changing draws none of it. The frame drags the tile (but its buttons), and a double-click on it expands
-// the tile (again: shares the whole area evenly). Smaller than a tile can be, it scrolls
-function Tile({ tile, at, open, maximized, alone }: { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean }) {
+// A chat that's gone (its conversation missing while the area runs: deleted; or its machine off the list): the spec's
+// "the tile says so, with a Close button"
+function GoneNote({ onClose }: { onClose(): void }) {
+  return (
+    <div class="tile-gone" role="status">
+      <span>{GONE_LINE}</span>
+      <button type="button" class="btn secondary small" onClick={onClose}>Close</button>
+    </div>
+  );
+}
+
+// A tile: its frame (area/Frame.tsx) and its chat's view once it's open, at its place in the area (none: not shown,
+// under another maximized). Its frame's chat is its own (tileChat): another tile's changing draws none of it. Its view
+// is the same one, full or a card (its form: what's in its box stays), drawn anew only when it opens again. Smaller
+// than a tile can be, it scrolls
+function Tile({ tile, at, open, maximized, alone, active }: { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean; active: boolean }) {
   const chat = useStore(tileChat(tile.key));
   const gone = useStore(goneTiles).has(tile.key);
   const channel = open ? tileChannel(tile.key) : null;
   // (what its view starts with: read once, as the chat page's window.CLAUDE_CHAT)
   const config = useMemo(() => (open ? { ...open.page } : null), [open?.n]);
-  // (its view, the same element while it's the same view: a layout drawn again, as a sash's each frame, draws none of it)
-  const view = useMemo(() => (open && channel && config ? <ChatView key={open.n} channel={channel} config={config} place="tile" /> : null), [open?.n, channel, config]);
-  const name = chat?.name || tile.chat.name || tile.key.slice(tile.key.indexOf("|") + 1, tile.key.indexOf("|") + 9);
-  const onFrame = (e: Event) => !(e.target as Element | null)?.closest?.("button");
-  const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
+  const close = () => closeTileByYou(tile.key);
+  // (its card's row: the same element while its view is, so a state that comes draws the row alone)
+  const row = useMemo(() => (channel ? <CardRow tileKey={tile.key} channel={channel} /> : null), [tile.key, channel]);
+  // (its view, the same element while it's the same view and form: a layout drawn again, as a sash's each frame, draws
+  // none of it; full or card, the same view drawn in that form)
+  const form = tile.card ? "card" : "full";
+  const view = useMemo(() => (open && channel && config
+    ? <ChatView key={open.n} channel={channel} config={config} place="tile" form={form} row={row} onClose={close} />
+    : null), [open?.n, channel, config, form, row]);
+  const name = tileName(tile, chat);
+  const post = (act: ChatAct, id?: number) => channel?.post({ type: "chatAct", act, ...(id !== undefined ? { id } : {}) });
   return (
-    <div class={"area-tile" + (at && at.x > 0 ? " after-left" : "") + (at && at.y > 0 ? " after-top" : "")} data-tile={tile.key} hidden={!at} aria-label={name}
+    <div class={"area-tile" + (at && at.x > 0 ? " after-left" : "") + (at && at.y > 0 ? " after-top" : "") + (active ? " active" : "") + (chat?.state === "waiting" ? " waiting" : "")}
+      data-tile={tile.key} hidden={!at} aria-label={name}
       style={at ? { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` } : undefined}>
       <div class="area-tile-in">
-        <div class="area-frame"
-          onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
-          onMouseDown={(e) => {
-            // (a press on its bar takes the keyboard into the tile, as VS Code focuses a group on a press on its tab;
-            // not the bar itself, which takes no focus, nor a text selection of its name)
-            if (!onFrame(e)) return;
-            e.preventDefault();
-            focusTile(tile.key, false);
-            const into = (e.currentTarget as HTMLElement).closest("[data-tile]");
-            if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)
+        <Frame tile={tile} chat={chat} maximized={maximized} alone={alone}
+          onCard={(card) => {
+            setTileCard(tile.key, card);
+            setTimeout(() => focusTile(tile.key, false), 0); // (the keyboard into it, as its other buttons take it)
           }}
-          onDblClick={(e) => onFrame(e) && toggleExpand(tile.key)}>
-          <span class="area-frame-name" title={name}>{name}</span>
-          <span class="area-frame-actions">
-            <button type="button" class={"icon-btn area-frame-maximize" + (maximized ? " checked" : "")} title={maximize} aria-label={maximize} aria-pressed={maximized}
-              disabled={alone && !maximized} onClick={() => toggleMaximize(tile.key)}>
-              <Icon name="screenFull" />
-            </button>
-            <button type="button" class="icon-btn area-frame-window" title={OWN_WINDOW_TITLE} aria-label={OWN_WINDOW_TITLE} disabled={!channel}
-              onClick={() => openOwnWindow(tile.key)}>
-              <Icon name="window" />
-            </button>
-            {chat?.menu && channel ? (
-              <ChatMenuButton facts={chat.menu} where="tile" post={(act, id) => channel.post({ type: "chatAct", act, id })} />
-            ) : null}
-            <button type="button" class="icon-btn area-frame-close" title={CLOSE_TITLE} aria-label="Close" onClick={() => closeTileByYou(tile.key)}>
-              <Icon name="close" />
-            </button>
-          </span>
-        </div>
-        <div class="area-tile-body">{view ?? (gone ? <div class="area-tile-gone muted center">{GONE_LINE}</div> : null)}</div>
+          onMaximize={() => toggleMaximize(tile.key)} onExpand={() => toggleExpand(tile.key)} onClose={close} post={post} />
+        <div class="area-tile-body">{view ?? (gone ? <GoneNote onClose={close} /> : null)}</div>
       </div>
     </div>
   );
@@ -336,7 +387,7 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
             <p class="area-empty-line">{EMPTY_LINE}</p>
           </div>
         ) : inDrawnOrder(all).map((t) => (
-          <Tile key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2} />
+          <Tile key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2} active={area.active === t.key} />
         ))}
         {sashes(area, size).map((sash) => <TileSash key={`${sash.path.join(".")}/${sash.at}`} sash={sash} size={size} />)}
         <DropOverlay />

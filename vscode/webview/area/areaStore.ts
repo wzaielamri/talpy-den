@@ -6,7 +6,8 @@
 //   ends. The page is the layout's only writer: a drop, a move, a sash, Maximize, Expand all go through changeArea.
 // - newestState: every state and live message the page gets, set before the dashboard's HeldView takes them (main.tsx).
 //   HeldView holds the dashboard's drawing while nobody sees it, and in the view "area" nobody sees the dashboard: what
-//   the area reads (19c's tiles asked again after a lost session, 20's restore check, 21's cards) is never held.
+//   the area reads (19c's tiles asked again after a lost session, 20's restore check, 21's cards) is never held. Its
+//   live views too (newestLive: what a card's row says its chat does now).
 
 import type { AppPageMessage } from "../../../core/src/shared/app";
 import { type AreaState, EMPTY_AREA, withView } from "../../../core/src/shared/area";
@@ -15,6 +16,7 @@ import { createStore, type Store } from "../util/store";
 
 export const areaLayout: Store<AreaState> = createStore<AreaState>(EMPTY_AREA);
 export const newestState: Store<ViewState | null> = createStore<ViewState | null>(null);
+export const newestLive: Store<Record<string, LiveView>> = createStore<Record<string, LiveView>>({});
 
 // (the way to the app: main.tsx's postApp; none in a test)
 let tell: (m: AppPageMessage) => void = () => undefined;
@@ -61,12 +63,15 @@ let earlyLive: Record<string, LiveView> | undefined;
 export function gotNewestState(state: ViewState): void {
   const live = earlyLive;
   earlyLive = undefined;
-  newestState.set(live && state.live === undefined ? { ...state, live } : state);
+  const now = live && state.live === undefined ? { ...state, live } : state;
+  newestState.set(now);
+  newestLive.set(now.live ?? {}); // (as the dashboard's are set from each state: main.tsx)
 }
 
 // A live message: the newest state's live views; before the first state, kept for it
 export function gotNewestLive(live: Record<string, LiveView>): void {
   const state = newestState.get();
+  newestLive.set(live);
   if (state) newestState.set({ ...state, live });
   else earlyLive = live;
 }

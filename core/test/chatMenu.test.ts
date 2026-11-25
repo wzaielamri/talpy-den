@@ -138,14 +138,14 @@ test("VS Code: Open in Talpy Chat in place of Open in its own window", () => {
 });
 
 // Add to the chat area (Task 19c): the app's only (VS Code has no chat area), first among where it opens, everywhere
-// but a tile's own frame (it's there already); a new chat has none, as it has no menu
+// but a tile's own frame and its card's row (Task 21: it's there already); a new chat has none, as it has no menu
 test("Add to the chat area: the app's, first where it opens, not in a tile's own menu", () => {
   const facts = chatMenuFacts({ session: row() }, personal, undefined, view());
   const tile = item(chatMenu(facts, "row", "app", NOW), "tile");
   assert.deepEqual([tile?.label, tile?.act], ["Add to the chat area", { act: "tile" }]);
   assert.match(tile!.title!, /^Add to the chat area\n/);
   const has = (where: "row" | "card" | "tile" | "header", client: "app" | "vscode") => !!item(chatMenu(facts, where, client, NOW), "tile");
-  assert.deepEqual([has("row", "app"), has("card", "app"), has("header", "app"), has("tile", "app")], [true, true, true, false]);
+  assert.deepEqual([has("row", "app"), has("card", "app"), has("header", "app"), has("tile", "app")], [true, false, true, false]);
   assert.deepEqual([has("row", "vscode"), has("card", "vscode"), has("header", "vscode"), has("tile", "vscode")], [false, false, false, false]);
   assert.deepEqual(ids(chatMenu(facts, "header", "app", NOW))[2], ["tile", "place"], "a chat window's header: it, then where it runs");
   // a recent chat's line too

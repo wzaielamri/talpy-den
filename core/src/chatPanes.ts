@@ -796,6 +796,7 @@ class Pane implements Disposable {
       name: session?.name ?? recent?.name ?? this.chat.name,
       cwd: session?.cwd ?? recent?.cwd ?? this.chat.cwd ?? "",
       state: session?.state ?? "done",
+      reason: session?.reason ?? "",
       stateText: session ? stateText(session, state.now) : starting ? "starting" : this.fresh ? "new" : "not running",
       stateShort: session ? stateText({ ...session, since: null }, state.now) : "",
       route: this.terminalHere ? "vscodeTerminal" : (session?.reply ?? "background"),

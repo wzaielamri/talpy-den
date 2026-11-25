@@ -153,6 +153,12 @@ html[data-theme="dark"] {
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
+  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+  --vscode-editorGroupHeader-connectedTabsBackground: #2b2b2b;
+  --vscode-tab-activeForeground: #ffffff;
+  --vscode-tab-unfocusedActiveForeground: rgba(255, 255, 255, 0.5); /* registry: transparent(tab.activeForeground, 0.5) */
+  --vscode-actionBar-toggledBackground: #383a49; /* dark_vs.json */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
@@ -291,6 +297,11 @@ html[data-theme="light"] {
   /* (Talpy Chat's offers, the chosen one: as the dark palette's) */
   --vscode-editorSuggestWidget-selectedBackground: #e8e8e8; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #000000; /* registry: quickInputList.focusForeground */
+  /* (a tile's frame, Task 21: as the dark palette's) */
+  --vscode-editorGroupHeader-connectedTabsBackground: #e5e5e5;
+  --vscode-tab-activeForeground: #3b3b3b;
+  --vscode-tab-unfocusedActiveForeground: rgba(59, 59, 59, 0.7); /* registry: transparent(tab.activeForeground, 0.7) */
+  --vscode-actionBar-toggledBackground: #dddddd; /* light_vs.json */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */

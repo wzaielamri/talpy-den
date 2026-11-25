@@ -108,7 +108,48 @@ test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackg
   }
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
   assert.match(styles, /\.area-tile\.after-left \{\s*border-left: 1px solid var\(--vscode-editorGroup-border/, "between two tiles");
-  assert.match(styles, /\.area-frame \{[^}]*background: var\(--vscode-editorGroupHeader-tabsBackground/, "under a tile's frame");
+  // (a tile's frame is VS Code's connected title since Task 21: its strip's colour, the group header's as its default)
+  assert.match(styles, /\.area-frame \{[^}]*background: var\(--vscode-editorGroupHeader-connectedTabsBackground, var\(--vscode-editorGroupHeader-tabsBackground/, "under a tile's frame");
+});
+
+// A tile's frame (Task 21) is VS Code's editor group title as its modern UI draws it with connected tabs (its default):
+// the strip in editorGroupHeader.connectedTabsBackground (registered with the group header's tabsBackground as its
+// default; both Modern themes set it), the tab's name in tab.activeForeground in the active group and
+// tab.unfocusedActiveForeground in the others (registered as the first at 0.5 and 0.7), a checked title action on
+// actionBar.toggledBackground (the Modern themes' dark_vs.json and light_vs.json set it); the tab on the editor's ground
+test("theme.css has the colours of VS Code's connected editor title, light and dark", { skip: missing ?? false }, () => {
+  const want = {
+    dark: { "editorGroupHeader.connectedTabsBackground": "dark_modern.json", "tab.activeForeground": "dark_modern.json",
+            "tab.unfocusedActiveForeground": "registry: transparent(tab.activeForeground, 0.5)", "actionBar.toggledBackground": "dark_vs.json" },
+    light: { "editorGroupHeader.connectedTabsBackground": "light_modern.json", "tab.activeForeground": "light_modern.json",
+             "tab.unfocusedActiveForeground": "registry: transparent(tab.activeForeground, 0.7)", "actionBar.toggledBackground": "light_vs.json" },
+  };
+  for (const kind of ["dark", "light"] as const) {
+    for (const [id, from] of Object.entries(want[kind])) {
+      const variable = `--vscode-${id.replace(/\./g, "-")}`;
+      const shown = palette(kind).find((c) => c.variable === variable);
+      assert.ok(shown, `${kind}: no ${variable} in theme.css`);
+      const vscode = vscodeColor(kind, id)!;
+      assert.equal(vscode.from, from, `${kind} ${id}: as VS Code ${vscodeVersion()} has it`);
+      assert.equal(shown.value, vscode.css, `${kind} ${id}`);
+      assert.equal(shown.note, from === THEME_FILES[kind] ? "" : from, `${kind} ${id}`);
+    }
+  }
+  // VS Code's own: the strip's colour (registered with the group header's as its default) is its modern UI's connected
+  // tab strip; its editor title's toolbar highlights a checked action in actionBar.toggledBackground
+  const workbench = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.js"), "utf8");
+  const header = /(\w+)=\w+\("editorGroupHeader\.tabsBackground",/.exec(workbench)?.[1];
+  assert.ok(header && new RegExp(`\\w+=\\w+\\("editorGroupHeader\\.connectedTabsBackground",${header},`).test(workbench), "connectedTabsBackground's default");
+  assert.match(workbench, /"workbench\.experimental\.modernUI":\{type:"boolean",default:!0/, "the modern UI on by default");
+  assert.match(workbench, /"workbench\.experimental\.modernUIEditorTabStyle":\{type:"string",enum:\["connected","pill"\],[^}]*default:"connected"/, "connected tabs by default");
+  const css = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.css"), "utf8");
+  assert.ok(css.includes(".monaco-action-bar .actions-container.highlight-toggled .action-label.checked{background:var(--vscode-actionBar-toggledBackground)!important}"), "a checked action");
+  assert.ok(css.includes(".modern-ui-tabs.monaco-workbench .part.editor>.content .editor-group-container>.title.tabs{cursor:default;--editor-group-tab-height: 24px !important}"), "the tab's 24 px");
+  const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
+  assert.match(styles, /\.area-frame \{[^}]*height: 32px;[^}]*background: var\(--vscode-editorGroupHeader-connectedTabsBackground/, "the frame: its strip");
+  assert.match(styles, /\.area-frame-tab \{[^}]*background: var\(--vscode-editor-background[^}]*color: var\(--vscode-tab-unfocusedActiveForeground/, "its tab");
+  assert.match(styles, /\.area-tile\.active \.area-frame-tab \{\s*color: var\(--vscode-tab-activeForeground/, "in the active tile");
+  assert.match(styles, /\.area-frame-actions \.icon-btn\.checked,[^{]*\{\s*background: var\(--vscode-actionBar-toggledBackground/, "a checked button");
 });
 
 // The chat area's drop overlay (Task 20) is VS Code's editor drop overlay: its indicator painted in

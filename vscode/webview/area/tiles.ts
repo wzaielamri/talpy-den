@@ -19,8 +19,10 @@
 // - What's in a tile's box (draftChanged, either way) is kept here too: a tile whose view went with a lost session
 //   comes back with it, and the app has it again.
 // - A tile's chat Claude moved to a new id is asked for under that one, the tile keeping its place (movedTile).
-// - Its frame's name and ⋯ come from what its chat says (its chat message), each tile's own: one tile's chat changing
-//   draws no other.
+// - Its frame (Task 21: area/Frame.tsx) shows what its chat says (its chat message: its name, state and the time its
+//   state gives, its machine, whether it waits for you, its menu), each tile's own: one tile's chat changing draws no
+//   other, and a message that changes nothing the frame shows draws nothing.
+// - Show as a Card and Show in Full: the tile's form, kept with the layout (setCard).
 // - Ctrl+W closes the tile with the keyboard, Ctrl+Tab and Ctrl+Shift+Tab move the keyboard through the tiles in
 //   reading order (keys.mjs "close", "chats": the app's chat windows' keys, for the tiles of its dashboard's window).
 // - Task 20's tree of splits, each a change of the layout the page makes (changeArea): a chat dropped in the area (a
@@ -31,7 +33,7 @@
 //   by its bare id, as the tile keeps it); a tile whose first conversation answer is "missing" and whose chat no list
 //   shows is dropped then, without a word (a restart's chats that are gone).
 
-import { activate, addTile, type AreaSize, type AreaState, type DropAt, dropChat, evenSplits, expandTile, isExpanded, maximize, movedTile, moveTile, rects, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
+import { activate, addTile, type AreaSize, type AreaState, type DropAt, dropChat, evenSplits, expandTile, GONE_LINE, isExpanded, maximize, movedTile, moveTile, rects, setCard, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
 import type { ChatPage, PaneChat, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
@@ -51,9 +53,9 @@ export interface OpenTile { title: string; page: ChatPage; n: number }
 export const openTiles: Store<ReadonlyMap<string, OpenTile>> = createStore<ReadonlyMap<string, OpenTile>>(new Map());
 
 // The tiles whose chat is on a machine the core no longer shows (an SSH host taken off the list): gone, as a chat that
-// is; the tile says so, as a missing conversation does (pane.py's NO_CHAT), with its Close (Task 21 words its note)
+// is; the tile says so, as a deleted chat's does (its view's note: GONE_LINE, the spec's words), with its Close
 export const goneTiles: Store<ReadonlySet<string>> = createStore<ReadonlySet<string>>(new Set());
-export const GONE_LINE = "This chat hasn't started yet, or it isn't there any more";
+export { GONE_LINE };
 function markGone(key: string, gone: boolean): void {
   if (goneTiles.get().has(key) === gone) return;
   const next = new Set(goneTiles.get());
@@ -65,17 +67,19 @@ function markGone(key: string, gone: boolean): void {
 // A line the area shows for a moment (a tile it had no room for)
 export const areaNotice: Store<{ text: string; n: number } | null> = createStore<{ text: string; n: number } | null>(null);
 
-// What a tile's frame shows of its chat: its name, its menu's facts, whether it asks you something
-export interface TileChat { name: string; menu: PaneChat["menu"] | null; asking: boolean }
-const chats = new Map<string, Store<TileChat | null>>();
-export function tileChat(key: string): Store<TileChat | null> {
+// A tile's chat as its frame shows it (its chat message's PaneChat: Frame.tsx reads its name, state, reason, the
+// words and time of its state, its machine, whether it asks you something, its menu): set only when one of those
+// changes, so the rest of a chat message (what it's doing now, its tasks…) draws no frame. null: its view isn't open
+const chats = new Map<string, Store<PaneChat | null>>();
+export function tileChat(key: string): Store<PaneChat | null> {
   let store = chats.get(key);
   if (!store) {
-    store = createStore<TileChat | null>(null);
+    store = createStore<PaneChat | null>(null);
     chats.set(key, store);
   }
   return store;
 }
+const framed = (c: PaneChat) => JSON.stringify([c.name, c.chatId, c.host, c.state, c.reason ?? "", c.stateText, !!c.permission, c.menu]);
 
 // (the way to the app: main.tsx's; none in a test)
 let toTiles: (m: TilePageMessage) => void = () => undefined;
@@ -222,10 +226,9 @@ export function gotTileMessage(m: TileHostMessage): void {
       }
       keepDraft(m.key, said);
       if (said.type === "chat") {
-        const c = said.chat;
         const store = tileChat(m.key);
-        const now: TileChat = { name: c.name || c.chatId.slice(0, 8), menu: c.menu ?? null, asking: !!c.permission };
-        if (JSON.stringify(store.get()) !== JSON.stringify(now)) store.set(now);
+        const was = store.get();
+        if (!was || framed(was) !== framed(said.chat)) store.set(said.chat);
       }
       if (said.type === "visible") {
         // (its surface's say; the view's own is both: tellVisible)
@@ -386,10 +389,10 @@ export function toggleExpand(key: string): void {
   changeArea(isExpanded(a, key, size) ? evenSplits(a, key, size) : expandTile(a, key, size));
 }
 
-// Open in its own window: the chat's own Talpy Chat window (its menu's act, as the tile's ⋯ has it), the tile staying
-export function openOwnWindow(key: string): void {
-  if (!openTiles.get().has(key)) return;
-  tileChannel(key).post({ type: "chatAct", act: { act: "window" } });
+// Show as a Card, Show in Full (its frame's): the tile's form, in its place, kept with the layout. Its view is the same
+// one either way (chat/ChatView.tsx form), so what's in its box and its pictures stay
+export function setTileCard(key: string, card: boolean): void {
+  changeArea(setCard(areaLayout.get(), key, card));
 }
 
 // ---------------------------------------------------------------- the keyboard and what's seen
@@ -415,7 +418,7 @@ export function focusTile(key: string, move = true): void {
   if (!move && tile.contains(document.activeElement)) return;
   const box = tile.querySelector<HTMLTextAreaElement>("textarea.pane-reply");
   const view = tile.querySelector<HTMLElement>(".chat-view");
-  if (box && !tileChat(key).get()?.asking) box.focus();
+  if (box && !tileChat(key).get()?.permission) box.focus();
   else view?.focus();
 }
 
