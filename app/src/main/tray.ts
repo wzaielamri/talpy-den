@@ -71,6 +71,13 @@ export function quitApp(session: Disposable): void {
   app.quit();
 }
 
+// A chat's name as a menu label: at most 60 characters, ending with "…"; each "&" doubled (Electron's Linux menus take
+// one as a mnemonic marker: "R&D" would show "RD")
+export function menuName(name: string): string {
+  const chars = [...name.replace(/\s+/g, " ").trim()];
+  return (chars.length > 60 ? chars.slice(0, 59).join("").trimEnd() + "…" : chars.join("")).replace(/&/g, "&&");
+}
+
 export class AppTray implements WindowPort, Disposable {
   private shown: WindowView | undefined; // (the last view)
   private tray: Tray | undefined; // (once the desktop has a tray; never on the headless platform)
@@ -192,7 +199,7 @@ export class AppTray implements WindowPort, Disposable {
     if (!this.tray) return;
     const needsYou = this.shown?.context["talpyDen.needsYou"] === true;
     const chats = this.shown?.chats ?? [];
-    const made = JSON.stringify([needsYou, chats.map((c) => [c.ref.key, c.ref.host, c.name, c.state, c.color]), this.dark()]);
+    const made = JSON.stringify([needsYou, chats.map((c) => [c.ref.key, c.ref.sessionId, c.ref.chatId, c.ref.host, c.name, c.state, c.color]), this.dark()]);
     if (made === this.menuItems) return;
     this.menuItems = made;
     this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(needsYou, chats)));
@@ -221,7 +228,7 @@ export class AppTray implements WindowPort, Disposable {
     const item = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => this.o.run(call, label) });
     const icons = trayMenuIcons(this.o.env ?? process.env);
     const chatItem = (c: TrayChat): MenuItemConstructorOptions => {
-      const said = `${c.name} — ${c.state}`;
+      const said = `${menuName(c.name)} — ${c.state}`;
       return { ...item(said, { call: "openChat", chat: c.ref }), label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
     };
     return [

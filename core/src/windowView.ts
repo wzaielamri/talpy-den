@@ -16,7 +16,7 @@ import { windowFolders } from "./actions";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, claudeCodeGroup, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, tooltipLines, trackKey } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, claudeCodeGroup, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, tooltipLines } from "./shared/model";
 import type { ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
@@ -55,29 +55,17 @@ export function statusBarView(state: ViewState, account: AccountShown | null, sh
 }
 
 // The tray's chats (the menu's section after Go to the Chat That Needs You): the chats that need you, the one waiting
-// longest first, then those at work, in the order the status lists them; each chat once, max of them at most
+// longest first, then those at work (longest first too, as the Focus view lists them); each chat once, max of them at most
 export function trayChats(state: ViewState, max = 10): TrayChat[] {
-  const waiting: { chat: TrayChat; since: number }[] = [];
-  const working: TrayChat[] = [];
-  const seen = new Set<string>();
-  for (const g of allGroups(state.status, state.hosts)) {
-    for (const s of g.sessions) {
-      if (s.state !== "waiting" && s.state !== "working") continue;
-      const id = trackKey(s, g.host);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const chat: TrayChat = {
-        ref: chatRefOf(s, g.host),
-        name: s.name || (s.chatId || s.sessionId).slice(0, 8),
-        state: s.state,
-        color: chatMark(state.status, s.chatId || s.sessionId, g.host).color,
-      };
-      if (s.state === "waiting") waiting.push({ chat, since: s.since ?? 0 });
-      else working.push(chat);
-    }
-  }
-  waiting.sort((a, b) => a.since - b.since);
-  return [...waiting.map((w) => w.chat), ...working].slice(0, max);
+  // (the Focus view's lists: each chat once, the ones that wait or work longest first)
+  const focus = focusLists(allGroups(state.status, state.hosts));
+  const chat = (i: FocusItem, st: "waiting" | "working"): TrayChat => ({
+    ref: chatRefOf(i.session, i.group.host),
+    name: i.session.name || (i.session.chatId || i.session.sessionId).slice(0, 8),
+    state: st,
+    color: chatMark(state.status, i.session.chatId || i.session.sessionId, i.group.host).color,
+  });
+  return [...focus.needs.map((i) => chat(i, "waiting")), ...focus.working.map((i) => chat(i, "working"))].slice(0, max);
 }
 
 // The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount); account:

@@ -204,6 +204,9 @@ test("the tray's chats: the ones that need you, then those at work, ten at most,
   // (ten at most: the ones that need you first)
   const many = (state: "waiting" | "working", n: number) =>
     Array.from({ length: n }, (_, i) => ({ ...a, key: `${state}${i}`, sessionId: `${state}${i}`, chatId: `${state}${i}`, name: `${state} ${i}`, state, since: i }));
+  // (those at work: the one working longest first, as the Focus view)
+  group.sessions = [{ ...a, name: "New", key: "n", sessionId: "n", chatId: "n", since: 900 }, { ...a, name: "Old", key: "o", sessionId: "o", chatId: "o", since: 100 }];
+  assert.deepEqual(chats(base).map((t) => t.name), ["Old", "New"]);
   group.sessions = [...many("working", 8), ...many("waiting", 4)];
   const ten = chats(base);
   assert.deepEqual([ten.length, ten.filter((t) => t.state === "waiting").length, ten.slice(0, 4).every((t) => t.state === "waiting")], [10, 4, true]);

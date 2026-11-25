@@ -20,7 +20,7 @@ import { statusBarView } from "../../core/src/windowView";
 import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
-import { AppTray, quitApp } from "../src/main/tray";
+import { AppTray, menuName, quitApp } from "../src/main/tray";
 import { app, BrowserWindow, nativeTheme, Tray } from "./electron-stub";
 
 const APP = path.join(__dirname, "..", ".."); // (app/out/test: the app's folder)
@@ -517,4 +517,23 @@ test("every colour has its dot icons, light and dark, and their 2x", () => {
       }
     }
   }
+});
+
+test("a chat's name in the menu has its & doubled and is capped at 60 characters", () => {
+  assert.equal(menuName("R&D plan"), "R&&D plan");
+  assert.equal(menuName("short"), "short");
+  assert.equal(menuName("x".repeat(60)), "x".repeat(60));
+  assert.equal(menuName("y".repeat(80)), "y".repeat(59) + "…");
+  const t = tray();
+  t.tray.show(view(withStates("working"), { chats: [chat("R&D " + "z".repeat(70), "working")] }));
+  assert.deepEqual(t.icon.menu!.labels()[2], "R&&D " + "z".repeat(55) + "… — working");
+  t.icon.menu!.click(t.icon.menu!.labels()[2]);
+  assert.equal((t.ran[0] as { chat: { name: string } }).chat.name, "R&D " + "z".repeat(70), "the click carries the chat's own name");
+  // (a chat whose ids change: the menu is made again, so a click carries the new ref)
+  const made = t.icon.menus;
+  const other = chat("Same", "working");
+  t.tray.show(view(withStates("working"), { chats: [other] }));
+  t.tray.show(view(withStates("working"), { chats: [{ ...other, ref: { ...other.ref, sessionId: "new" } }] }));
+  assert.equal(t.icon.menus, made + 2);
+  t.tray.dispose();
 });
