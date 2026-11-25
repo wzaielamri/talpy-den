@@ -7999,12 +7999,23 @@ html.area-area #area {
 
 /* A tile (Task 19c): where the layout places it (area/ChatArea.tsx: rects), its frame over its
    chat's view. One under another maximized is hidden: it draws nothing. Between two tiles, the
-   group border VS Code draws between its editor groups (editorGroup.border) */
+   group border VS Code draws between its editor groups (editorGroup.border). A window made
+   smaller shrinks every tile in proportion (Task 20): none is hidden, and one smaller than a
+   tile can be (TILE_MIN, 280 × 160) scrolls, its frame and view kept at that size (an opaque
+   scroller, in the editor's ground) */
 .area-tile {
   position: absolute;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: auto;
   background: var(--vscode-editor-background, var(--td-bg));
+}
+
+.area-tile-in {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 280px;
+  min-height: 160px;
 }
 
 .area-tile.after-left {
@@ -8155,4 +8166,103 @@ html.area-area #area {
 /* (the dashboard's: across its right edge, the area's left) */
 .area-sash {
   left: -2px;
+}
+
+/* A lying sash (Task 20: between a column's tiles): VS Code's .monaco-sash.horizontal, 4 px
+   high across its split, ns-resize, or s-resize and n-resize at its minimum and maximum, its
+   colour 4 px high in its middle */
+.sash.horizontal {
+  left: 0;
+  width: 100%;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.sash.horizontal.minimum {
+  cursor: s-resize;
+}
+
+.sash.horizontal.maximum {
+  cursor: n-resize;
+}
+
+.sash.horizontal::before {
+  height: 4px;
+  top: calc(50% - 2px);
+}
+
+/* (VS Code's .monaco-sash.disabled: one that can't move either way) */
+.sash.disabled {
+  cursor: default !important;
+  pointer-events: none !important;
+}
+
+/* A drop's place while something's dragged over the area (Task 20, area/drag.ts): VS Code's
+   editor drop overlay (.editor-group-overlay-indicator, workbench.desktop.main.css: over its
+   group, taking no pointer, in editorGroup.dropBackground), faded in over 0.15 s and moved over
+   70 ms where VS Code's motion is on (monaco-enable-motion: workbench.reduceMotion's "auto"
+   follows the system's reduced motion) */
+.area-drop {
+  position: absolute;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background-color: var(--vscode-editorGroup-dropBackground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .area-drop {
+    transition: top 70ms ease-out, left 70ms ease-out, width 70ms ease-out, height 70ms ease-out, opacity 0.15s ease-out;
+  }
+
+  @starting-style {
+    .area-drop {
+      opacity: 0;
+    }
+  }
+}
+
+/* (a drop the area has no room for: AREA_FULL's line in it, as VS Code's overlay shows its
+   drop-into prompt, .editor-group-overlay-drop-into-prompt, in its colours) */
+.area-drop-line {
+  max-width: 320px;
+  margin: 0.2em;
+  padding: 0.6em;
+  line-height: normal;
+  text-align: center;
+  background-color: var(--vscode-editorGroup-dropIntoPromptBackground);
+  color: var(--vscode-editorGroup-dropIntoPromptForeground);
+}
+
+/* What's dragged: its chat's name by the pointer, VS Code's drag image (.monaco-drag-image:
+   12 px, 1 × 7 px of padding, rounded 10 px, at most 120 px wide, in the list's selection's
+   colours with its focus outline), moved by whole pixels (area/drag.ts), over everything */
+.area-drag-label {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 3000;
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 120px;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: 10px;
+  outline: 1px solid var(--vscode-list-focusOutline);
+  outline-offset: -1px;
+  background-color: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* (while a chat or a tile is dragged: no text selected on the way) */
+html.area-dragging,
+html.area-dragging * {
+  user-select: none;
 }

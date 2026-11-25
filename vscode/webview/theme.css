@@ -142,6 +142,14 @@ html[data-theme="dark"] {
      under each tile's frame) */
   --vscode-editorGroup-border: rgba(255, 255, 255, 0.09);
   --vscode-editorGroupHeader-tabsBackground: #181818;
+  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+     no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
+  --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
+  --vscode-editorGroup-dropIntoPromptBackground: #202020; /* registry: editorWidget.background */
+  --vscode-editorGroup-dropIntoPromptForeground: #cccccc; /* registry: editorWidget.foreground */
+  --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
+  --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-focusOutline: #0078d4; /* registry: focusBorder */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */
@@ -270,6 +278,13 @@ html[data-theme="light"] {
      under each tile's frame) */
   --vscode-editorGroup-border: #e5e5e5;
   --vscode-editorGroupHeader-tabsBackground: #f8f8f8;
+  /* (the chat area's drop overlay, Task 20, and what's dragged: as the dark palette's) */
+  --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
+  --vscode-editorGroup-dropIntoPromptBackground: #f8f8f8; /* registry: editorWidget.background */
+  --vscode-editorGroup-dropIntoPromptForeground: #3b3b3b; /* registry: editorWidget.foreground */
+  --vscode-list-activeSelectionBackground: #e8e8e8;
+  --vscode-list-activeSelectionForeground: #000000;
+  --vscode-list-focusOutline: #005fb8; /* registry: focusBorder */
   /* (a chat's colours, VS Code's terminal colours as its sessions' group colours are: a table of the terminal's ANSI
      colours, each with its light and dark default, registered in a loop: vs/workbench/contrib/terminal/common/
      terminalColorRegistry, the bundle's HSi; neither Modern theme, nor what it includes, sets one) */

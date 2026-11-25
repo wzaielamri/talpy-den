@@ -110,3 +110,26 @@ test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackg
   assert.match(styles, /\.area-tile\.after-left \{\s*border-left: 1px solid var\(--vscode-editorGroup-border/, "between two tiles");
   assert.match(styles, /\.area-frame \{[^}]*background: var\(--vscode-editorGroupHeader-tabsBackground/, "under a tile's frame");
 });
+
+// The chat area's drop overlay (Task 20) is VS Code's editor drop overlay: its indicator painted in
+// editorGroup.dropBackground (VS Code's EditorDropTarget sets its background from that colour), as VS Code registers it
+// for both Modern themes (neither sets it): dark #53595D at 0.5, light #2677CB at 0.18
+test("theme.css has VS Code's editorGroup.dropBackground, light and dark", { skip: missing ?? false }, () => {
+  const want = { dark: ["rgba(83, 89, 93, 0.5)", 'registry: transparent("#53595D", 0.5)'], light: ["rgba(38, 119, 203, 0.18)", 'registry: transparent("#2677CB", 0.18)'] };
+  for (const kind of ["dark", "light"] as const) {
+    const shown = palette(kind).find((c) => c.variable === "--vscode-editorGroup-dropBackground");
+    assert.ok(shown, `${kind}: no --vscode-editorGroup-dropBackground in theme.css`);
+    const vscode = vscodeColor(kind, "editorGroup.dropBackground")!;
+    assert.deepEqual([vscode.css, vscode.from], want[kind], `${kind}: as VS Code ${vscodeVersion()} registers it`);
+    assert.deepEqual([shown.value, shown.note], want[kind], kind);
+  }
+  // VS Code's own: the overlay's indicator, its background that colour
+  const workbench = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.js"), "utf8");
+  const id = /(\w+)=\w+\("editorGroup\.dropBackground",/.exec(workbench)?.[1];
+  assert.ok(id, "editorGroup.dropBackground registered");
+  assert.ok(workbench.includes(`.style.backgroundColor=this.getColor(${id})`), "the drop overlay painted in it");
+  const css = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.css"), "utf8");
+  assert.ok(css.includes("#monaco-workbench-editor-drop-overlay>.editor-group-overlay-indicator{position:absolute;"), "its indicator");
+  const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
+  assert.match(styles, /\.area-drop \{[^}]*pointer-events: none;[^}]*background-color: var\(--vscode-editorGroup-dropBackground\);/, "the area's overlay, the same way");
+});

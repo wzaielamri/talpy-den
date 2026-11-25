@@ -557,3 +557,28 @@ test("openPane with tile opens the chat in a tile, found by its id when its row'
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId, host: "evil" }, tile: true });
   assert.deepEqual(opened, []);
 });
+
+// A tile the layout keeps whose chat no list shows (an older chat, a hidden one, one deleted meanwhile: Task 20's
+// restore asks for every kept tile) opens by its bare id all the same, as the tile keeps its chat (keptChat): its
+// conversation then says whether it's there (a deleted one's "missing": the page drops it at a restart, else its tile
+// says so with Close). Its account's profile only when it's one the core knows, else this computer's own; never by an
+// id that isn't one, nor on a host the core doesn't know
+test("openPane with tile opens a kept chat no list shows by its bare id", () => {
+  const state = demoState(NOW);
+  const g = state.status!.groups[0];
+  const { pages, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
+  const opened: unknown[][] = [];
+  pages.panes = { open: (...args: unknown[]) => void opened.push(args) } as never;
+  const gone = { key: "dir/gone/recent", sessionId: "c0ffee00-0000-4000-8000-000000000001", profileDir: g.chatProfile, name: "An older chat" };
+  receive({ type: "openPane", chat: gone, tile: true });
+  receive({ type: "openPane", chat: { ...gone, chatId: "c0ffee00-0000-4000-8000-0000000000aa", profileDir: "/somewhere/else" }, tile: true });
+  assert.deepEqual(opened.splice(0), [
+    [{ key: gone.sessionId, sessionId: gone.sessionId, chatId: gone.sessionId, profileDir: g.chatProfile, name: "An older chat" }, "chat", true],
+    [{ key: "c0ffee00-0000-4000-8000-0000000000aa", sessionId: gone.sessionId, chatId: "c0ffee00-0000-4000-8000-0000000000aa", profileDir: "", name: "An older chat" }, "chat", true],
+  ]);
+  // not for a window, nor by what isn't an id, nor for a host it doesn't know, nor without what a tile keeps
+  receive({ type: "openPane", chat: gone });
+  for (const bad of [{ ...gone, sessionId: "../../etc" }, { ...gone, sessionId: "" }, { ...gone, host: "evil" }, { ...gone, name: 4 }, { ...gone, profileDir: undefined }])
+    receive({ type: "openPane", chat: bad, tile: true });
+  assert.deepEqual(opened, []);
+});

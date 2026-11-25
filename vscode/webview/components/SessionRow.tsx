@@ -32,6 +32,7 @@ import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
 import { chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
+import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
 import { toggleAgentDetail, toggleAgents, togglePeek, uiState } from "../util/ui";
@@ -89,7 +90,8 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 // what it's doing or needs or said last (click it for more), and its
 // subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
 // Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
-// at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same)
+// at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same). In the app a dashboard row
+// drags its chat into the chat area (area/drag.ts)
 export function SessionRow({ session: s, group, host, showProfile, where: place = "row" }:
     { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card" }) {
   const view = useView();
@@ -138,7 +140,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
 
   return (
-    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey} {...chatMenuOn(menu)} {...chatStripe(menu.facts.color)}>
+    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey} {...chatMenuOn(menu)} {...chatStripe(menu.facts.color)}
+      ref={place === "row" ? (el) => dragSource(el, chat) : undefined}>
       {/* A bar in the color of the chat's pet, to spot which pet is which (its colour, given in its menu: a stripe
           left of it, on the row's very edge, and a dot after its name) */}
       <span class="pet-bar" style={{ background: petColor || "transparent" }} aria-hidden="true" />

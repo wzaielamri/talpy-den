@@ -8,7 +8,7 @@ import type { JSX } from "preact";
 import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../vendor/icons.mjs";
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "screenFull";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -89,6 +89,8 @@ const shapes: Record<IconName, JSX.Element> = {
       <path d="M6.5 2.25v11.5" />
     </>
   ),
+  // VS Code's screen-full (its Toggle Maximize Editor Group's icon): four corners, open outward. A tile's Maximize Tile
+  screenFull: <path d="M2.75 6V2.75H6M10 2.75h3.25V6M13.25 10v3.25H10M6 13.25H2.75V10" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.25" />

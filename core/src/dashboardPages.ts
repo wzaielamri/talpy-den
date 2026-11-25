@@ -202,6 +202,26 @@ export class DashboardPages implements Disposable {
     return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : null;
   }
 
+  // A tile's chat no list shows (an older chat, a hidden one, one deleted meanwhile: Task 20's restore asks for every
+  // tile the layout keeps), by its bare id, as the tile keeps it (keptChat: its ids, its account's profile, its name):
+  // its conversation then says whether it's there. Only an id that's one (no path in it), on this computer or a host
+  // the core knows; its profile only when it's one of that machine's accounts' (else the machine's own), so a page names
+  // no folder of its own to read
+  private bareTileChat(m: { chat?: unknown }): ChatRef | null {
+    const ref = m.chat && typeof m.chat === "object" ? (m.chat as Record<string, unknown>) : null;
+    const isId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(v);
+    if (!ref || !isId(ref.sessionId) || (ref.chatId !== undefined && !isId(ref.chatId)) || typeof ref.name !== "string" || typeof ref.profileDir !== "string") return null;
+    if (ref.host !== undefined && typeof ref.host !== "string") return null;
+    const host = ref.host || "";
+    const state = this.dash.state();
+    if (host && !state.hosts.some((h) => h.name === host)) return null;
+    const groups = (host ? state.hosts.find((h) => h.name === host)?.result : state.status)?.groups ?? [];
+    const profiles = new Set(groups.flatMap((g) => [g.chatProfile, ...g.sessions.map((s) => s.profileDir), ...(g.recent ?? []).map((r) => r.profileDir),
+                                                     ...(g.starred ?? []).map((r) => r.profileDir)]));
+    const id = (ref.chatId as string | undefined) || ref.sessionId;
+    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: profiles.has(ref.profileDir) ? ref.profileDir : "", name: ref.name, ...(host ? { host } : {}) };
+  }
+
   // One of an account's memories (or its CLAUDE.md), or of the Projects tab's
   // (an SSH host's shown: as read there, on that host's account)
   private memoryOf(m: { groupId?: unknown; host?: unknown; memory?: unknown }): { memory: Memory; group: Group } | null {
@@ -301,9 +321,10 @@ export class DashboardPages implements Disposable {
         break;
       case "openPane": {
         // (tile: in a tile of the app's chat area, Task 19c; one the page shows asked again, the session gone and back,
-        // may name a row's key the chat has no more: a tile is its chat's id, so it's found by that)
+        // may name a row's key the chat has no more: a tile is its chat's id, so it's found by that; one no list shows,
+        // by its bare id, Task 20)
         const tile = m.tile === true;
-        const found = chat ?? (tile ? this.tileChatOf(m) : null);
+        const found = chat ?? (tile ? this.tileChatOf(m) ?? this.bareTileChat(m) : null);
         if (found && this.panes && !this.actions.demoOnly()) this.panes.open(found, m.tab === "review" ? "review" : "chat", tile);
         break;
       }

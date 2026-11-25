@@ -594,3 +594,348 @@ describe("tiles", () => {
     assert.ok(await until(async () => JSON.stringify(await visible()) === "[true,true]", 10000), JSON.stringify(await visible()));
   });
 });
+
+// ---------------------------------------------------------------- the tree of splits (Task 20)
+
+// The chat area as VS Code's editor grid: a chat dragged in from the dashboard (a row, pressed anywhere but its buttons)
+// fills an empty area or splits a tile on the side it's dropped (VS Code's drop overlay, its half-tile places, shows
+// where); a tile dragged by its frame moves; the sash between two tiles resizes them, a layout a frame, and stops at a
+// tile's minimum; Maximize Tile and Open in its own window; a double-click on a frame expands the tile, as VS Code's
+// double-click on a tab; a drop the area has no room for says so and changes nothing; and the layout comes back after
+// a restart, without the tiles of chats that are gone. One made-up chat runs here (a dashboard row, SessionRow); the
+// others are Recent chats' lines (RecentLine)
+describe("the tree of splits", () => {
+  const SHORT = "b0000000-0000-4000-8000-000000000001"; // (fake_chats.py's: "Bench short chat", running)
+  const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat", a recent one)
+  const TURN = "b0000000-0000-4000-8000-000000000003"; // ("Bench turn chat", a recent one)
+  const AREA_FULL = "There's no room for another tile here: a tile is at least 280 × 160.";
+  let sw: World | undefined;
+  let app2: ElectronApplication;
+  let dash: Page;
+
+  // the app, its window as AppPages makes it (the headless platform's is made at its minimum: given its size, as a
+  // window manager would); appArea posts counted as the main process gets them
+  const open = async (size: { width: number; height: number }) => {
+    app2 = await sw!.launch();
+    dash = await app2.firstWindow();
+    await dash.locator("div.session button.session-name", { hasText: "Bench short chat" }).waitFor({ timeout: 60000 });
+    await app2.evaluate((_electron, s) => {
+      const win = (globalThis as { talpyDenTest?: { pages: { window?: { getSize(): number[]; setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!;
+      const [w, h] = win.getSize();
+      if (w !== s.width || h !== s.height) win.setSize(s.width, s.height);
+    }, size);
+    await dash.waitForFunction((w) => innerWidth === w, size.width);
+    await app2.evaluate(({ ipcMain }) => {
+      const g = globalThis as { appAreaPosts?: unknown[] };
+      g.appAreaPosts = [];
+      ipcMain.on("talpy:post", (_e, m: { type?: unknown; area?: unknown } | null) => {
+        if (m?.type === "appArea") g.appAreaPosts!.push(m.area);
+      });
+    });
+  };
+
+  before(async () => {
+    if ("skip" in shown) return;
+    sw = await makeWorld(shown.kind, { chats: true, live: [{ id: SHORT, state: "working" }] });
+    await open({ width: 440, height: 780 });
+  }, { timeout: 180000 });
+
+  after(async () => {
+    await sw?.dispose();
+  });
+
+  const shownView = () => dash.evaluate(() => ["dashboard", "both", "area"].filter((v) => document.documentElement.classList.contains(`area-${v}`)).join(" "));
+  const keptArea = () => (JSON.parse(fs.readFileSync(path.join(sw!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>)["ui.area"] as Record<string, unknown>;
+  const posts = () => app2.evaluate(() => (globalThis as { appAreaPosts?: unknown[] }).appAreaPosts!.length);
+  const tile = (id: string) => dash.locator(`#area .area-tile[data-tile="|${id}"]`);
+  const viewOf = async (id: string) => (await tile(id).locator(".area-tile-body").boundingBox())!;
+  const boxOf = async (id: string) => {
+    const b = (await tile(id).boundingBox())!;
+    return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
+  };
+  const body = async () => {
+    const b = (await dash.locator("#area .area-body").boundingBox())!;
+    return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
+  };
+  const recentLine = (name: string) => dash.locator("li.recent-item", { has: dash.locator("button.recent-name", { hasText: name }) });
+  const sessionRow = (name: string) => dash.locator("div.session", { has: dash.locator("button.session-name", { hasText: name }) });
+  const recentShown = async () => {
+    if ((await recentLine("Bench turn chat").count()) === 0) await dash.locator("button.recent-toggle").first().click();
+    await recentLine("Bench turn chat").waitFor({ timeout: 10000 });
+  };
+  // A point of a row to press it by: inside it, on none of its buttons, links or fields (whole pixels)
+  const handleOf = (row: Locator) => row.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    for (let y = Math.ceil(r.top) + 3; y < r.bottom - 2; y += 3)
+      for (let x = Math.ceil(r.left) + 20; x < r.right - 30; x += 7) {
+        const at = document.elementFromPoint(x, y);
+        if (at && el.contains(at) && !at.closest("button, a, input, textarea, select, [role=button], [role=menuitem]")) return { x, y };
+      }
+    throw new Error("no point of the row but its buttons");
+  });
+  // The drop overlay as drawn (in the area's body's pixels, as its style places it) and its line
+  const overlay = () => dash.evaluate(() => {
+    const el = document.querySelector<HTMLElement>("#area .area-drop");
+    if (!el) return null;
+    const px = (v: string) => Math.round(parseFloat(v));
+    return { x: px(el.style.left), y: px(el.style.top), width: px(el.style.width), height: px(el.style.height), line: el.querySelector(".area-drop-line")?.textContent ?? null };
+  });
+  const frameDone = () => dash.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const views = () => dash.evaluate(() => [...document.querySelectorAll(".area-tile")].map((t) => t.getAttribute("data-tile")).sort());
+
+  test("dragging a row into an empty area fills it; onto a tile's right edge splits it", skip, async () => {
+    await dash.keyboard.press("Control+B");
+    assert.ok(await until(async () => (await shownView()) === "both", 10000));
+    await dash.waitForFunction(() => innerWidth === 1200, undefined, { timeout: 10000 }).catch(async () => {
+      await app2.evaluate(() => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(1200, 860));
+      await dash.waitForFunction(() => innerWidth === 1200);
+    });
+    await dash.locator("#area .area-empty").waitFor({ timeout: 10000 });
+    // the running chat's row: pressed by its middle (not its buttons), moved 4 px a press still, 5 px a drag (Chromium's
+    // drag start, as VS Code's editor drags start); its label by the pointer, VS Code's drag image's 10 px off it
+    const from = await handleOf(sessionRow("Bench short chat"));
+    await dash.mouse.move(from.x, from.y);
+    await dash.mouse.down();
+    await dash.mouse.move(from.x + 4, from.y);
+    await frameDone();
+    assert.equal(await dash.locator(".area-drag-label").count(), 0, "4 px: still a press");
+    await dash.mouse.move(from.x + 5, from.y);
+    await frameDone();
+    assert.equal(await dash.locator(".area-drag-label").count(), 1, "5 px: a drag");
+    const area = await body();
+    const to = { x: area.x + Math.round(area.width / 2), y: area.y + Math.round(area.height / 2) };
+    await dash.mouse.move(to.x, to.y, { steps: 8 });
+    await frameDone();
+    const label = dash.locator(".area-drag-label");
+    assert.equal((await label.innerText()).trim(), "Bench short chat");
+    assert.equal(await label.evaluate((el) => el.style.transform), `translate(${to.x + 10}px, ${to.y + 10}px)`, "by whole pixels");
+    assert.deepEqual(await overlay(), { x: 0, y: 0, width: area.width, height: area.height, line: null }, "the whole empty area");
+    assert.equal(await dash.locator("#area .area-drop").evaluate((el) => getComputedStyle(el).backgroundColor),
+      await dash.evaluate(() => {
+        const probe = document.createElement("div");
+        probe.style.color = "var(--vscode-editorGroup-dropBackground)";
+        document.body.appendChild(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      }), "VS Code's editorGroup.dropBackground");
+    await dash.mouse.up();
+    assert.equal(await dash.locator(".area-drag-label").count(), 0);
+    assert.equal(await overlay(), null);
+    await tile(SHORT).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    assert.deepEqual(await boxOf(SHORT), area, "it fills the area");
+    assert.ok(await until(() => (keptArea().root as { tile?: { key: string } } | null)?.tile?.key === `|${SHORT}`, 5000), "kept");
+    // a recent chat's line onto the tile's right edge: the overlay on its right half, then the two side by side
+    await recentShown();
+    const line = await handleOf(recentLine("Bench long chat"));
+    const v = await viewOf(SHORT);
+    const edge = { x: Math.round(v.x + v.width - 12), y: Math.round(v.y + v.height / 2) };
+    await dash.mouse.move(line.x, line.y);
+    await dash.mouse.down();
+    await dash.mouse.move(edge.x, edge.y, { steps: 10 });
+    await frameDone();
+    const half = Math.round(v.width / 2);
+    assert.deepEqual(await overlay(), { x: Math.round(v.x - area.x + v.width) - half, y: Math.round(v.y - area.y), width: half, height: Math.round(v.height), line: null }, "its right half");
+    await dash.mouse.up();
+    await tile(LONG).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    const [left, right] = [await boxOf(SHORT), await boxOf(LONG)];
+    assert.deepEqual([left.x, left.x + left.width, right.x, right.x + right.width], [area.x, area.x + area.width / 2, area.x + area.width / 2, area.x + area.width]);
+    assert.ok(left.height === area.height && right.height === area.height);
+    assert.ok(await until(() => JSON.stringify((keptArea().root as { split?: string; sizes?: number[] }))?.includes('"split":"row","sizes":[0.5,0.5]'), 5000), JSON.stringify(keptArea()));
+  });
+
+  test("dragging a tile by its frame onto another's top edge moves it there", skip, async () => {
+    const area = await body();
+    await dash.evaluate((id) => document.querySelector(`.area-tile[data-tile="|${id}"] .chat-view`)!.setAttribute("data-before", ""), LONG);
+    const name = (await tile(LONG).locator(".area-frame-name").boundingBox())!;
+    const v = await viewOf(SHORT);
+    // (a tile is dragged as VS Code drags a group: its centre is 30% of the width in from each side, 10% from top and bottom)
+    const top = { x: Math.round(v.x + v.width / 2), y: Math.round(v.y + 10) };
+    // Escape cancels: nothing dragged, nothing dropped
+    const unmoved = [await boxOf(SHORT), await boxOf(LONG)];
+    await dash.mouse.move(Math.round(name.x + 10), Math.round(name.y + name.height / 2));
+    await dash.mouse.down();
+    await dash.mouse.move(top.x, top.y, { steps: 10 });
+    await frameDone();
+    assert.notEqual(await overlay(), null);
+    await dash.keyboard.press("Escape");
+    assert.deepEqual([await dash.locator(".area-drag-label").count(), await overlay()], [0, null], "Escape: no label, no overlay");
+    await dash.mouse.up();
+    await frameDone();
+    assert.deepEqual([await boxOf(SHORT), await boxOf(LONG)], unmoved, "nothing moved");
+    // again, dropped this time
+    await dash.mouse.move(Math.round(name.x + 10), Math.round(name.y + name.height / 2));
+    await dash.mouse.down();
+    await dash.mouse.move(top.x, top.y, { steps: 10 });
+    await frameDone();
+    assert.equal((await dash.locator(".area-drag-label").innerText()).trim(), "Bench long chat");
+    assert.deepEqual(await overlay(), { x: Math.round(v.x - area.x), y: Math.round(v.y - area.y), width: Math.round(v.width), height: Math.round(v.height / 2), line: null }, "its top half");
+    // over its own tile: nowhere to drop
+    const own = await viewOf(LONG);
+    await dash.mouse.move(Math.round(own.x + own.width / 2), Math.round(own.y + own.height / 2), { steps: 4 });
+    await frameDone();
+    assert.equal(await overlay(), null, "not over itself");
+    await dash.mouse.move(top.x, top.y, { steps: 4 });
+    await frameDone();
+    const before = await posts();
+    await dash.mouse.up();
+    // a column of the two: the long chat on top, each the area's width, half its height
+    assert.ok(await until(async () => (await boxOf(LONG)).y === area.y && (await boxOf(SHORT)).y > area.y, 5000));
+    const [upper, lower] = [await boxOf(LONG), await boxOf(SHORT)];
+    assert.deepEqual([upper.x, upper.width, lower.x, lower.width], [area.x, area.width, area.x, area.width]);
+    assert.deepEqual([upper.y + upper.height, lower.y + lower.height], [area.y + area.height / 2, area.y + area.height]);
+    assert.equal(await dash.locator(`.area-tile[data-tile="|${LONG}"] .chat-view[data-before]`).count(), 1, "its view as it was (moved, not drawn anew)");
+    assert.ok(await until(async () => (await posts()) === before + 1, 5000), "told once");
+    assert.ok(await until(() => (keptArea().root as { split?: string })?.split === "column", 5000));
+  });
+
+  test("the sash between two tiles resizes them and stops at the minimum", skip, async () => {
+    const area = await body();
+    const sash = dash.locator("#area .area-tile-sash.horizontal");
+    assert.equal(await sash.count(), 1, "one between the two");
+    const s = (await sash.boundingBox())!;
+    assert.deepEqual([Math.round(s.height), Math.round(s.y + s.height / 2), Math.round(s.width)], [4, area.y + area.height / 2, area.width], "VS Code's 4 px across their boundary");
+    const x = Math.round(s.x + s.width / 2);
+    const y = Math.round(s.y + s.height / 2);
+    await dash.mouse.move(x, y);
+    assert.ok(await until(() => sash.evaluate((el) => el.classList.contains("hover")), 3000), "hovered after VS Code's delay");
+    const before = await posts();
+    await dash.mouse.down();
+    assert.equal(await sash.evaluate((el) => el.classList.contains("active")), true);
+    await dash.mouse.move(x, y + 100, { steps: 5 });
+    await frameDone();
+    // as the pointer moves: one layout a frame, not told till the drag ends
+    assert.equal((await boxOf(LONG)).height, area.height / 2 + 100);
+    assert.equal(await posts(), before, "nothing told mid-drag");
+    // down to where the lower one is at its minimum, 160: it stops there
+    await dash.mouse.move(x, area.y + area.height - 20, { steps: 8 });
+    await frameDone();
+    assert.equal((await boxOf(SHORT)).height, 160, "the lower tile at its minimum");
+    assert.equal(await sash.evaluate((el) => el.classList.contains("maximum")), true, "the sash at its maximum: n-resize");
+    await dash.mouse.up();
+    assert.equal(await sash.evaluate((el) => el.classList.contains("active")), false);
+    assert.ok(await until(async () => (await posts()) === before + 1, 5000), "told once, as the drag ended");
+    assert.deepEqual([(await boxOf(LONG)).height, (await boxOf(SHORT)).height], [area.height - 160, 160]);
+    // a double-click: the split shared evenly again
+    const at = (await sash.boundingBox())!;
+    await dash.mouse.dblclick(Math.round(at.x + at.width / 2), Math.round(at.y + at.height / 2));
+    assert.ok(await until(async () => (await boxOf(SHORT)).height === area.height / 2, 5000), String((await boxOf(SHORT)).height));
+    assert.ok(await until(() => JSON.stringify(keptArea().root).includes('"sizes":[0.5,0.5]'), 5000), "kept");
+  });
+
+  const windowTo = async (width: number) => {
+    await app2.evaluate((_electron, w) => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(w, 860), width);
+    await dash.waitForFunction((w) => innerWidth === w, width);
+  };
+
+  test("a drop that would make a tile too small says so and changes nothing", skip, async () => {
+    // the window narrower: the area 520 wide, two tiles side by side would be 260 (a tile is at least 280)
+    await windowTo(960);
+    try {
+      await tooSmall();
+    } finally {
+      await windowTo(1200); // (the window as it was)
+    }
+  });
+
+  const tooSmall = async () => {
+    assert.ok(await until(async () => (await body()).width === 520, 5000), JSON.stringify(await body()));
+    await recentShown();
+    const area = await body();
+    const places = [await boxOf(LONG), await boxOf(SHORT)];
+    const kept = JSON.stringify(keptArea());
+    const before = await posts();
+    const line = await handleOf(recentLine("Bench turn chat"));
+    const v = await viewOf(LONG);
+    await dash.mouse.move(line.x, line.y);
+    await dash.mouse.down();
+    await dash.mouse.move(Math.round(v.x + v.width - 12), Math.round(v.y + v.height / 2), { steps: 10 });
+    await frameDone();
+    // while over it: the overlay on the half it'd take, with the line
+    const half = Math.round(v.width / 2);
+    assert.deepEqual(await overlay(), { x: Math.round(v.x - area.x + v.width) - half, y: Math.round(v.y - area.y), width: half, height: Math.round(v.height), line: AREA_FULL });
+    await dash.mouse.up();
+    await new Promise((done) => setTimeout(done, 1500));
+    assert.equal(await overlay(), null);
+    assert.deepEqual(await views(), [`|${SHORT}`, `|${LONG}`].sort(), "no tile for it");
+    assert.deepEqual([await boxOf(LONG), await boxOf(SHORT)], places, "the tiles where they were");
+    assert.equal(await posts(), before, "nothing told");
+    assert.equal(JSON.stringify(keptArea()), kept, "nothing kept");
+  };
+
+  test("maximize fills the area with one tile; its own window button opens its Talpy Chat window and the tile stays", skip, async () => {
+    const area = await body();
+    const maximize = tile(LONG).locator(".area-frame").getByRole("button", { name: "Maximize Tile", exact: true });
+    assert.equal(await maximize.getAttribute("title"), "Maximize Tile");
+    await maximize.click();
+    assert.ok(await until(async () => JSON.stringify(await boxOf(LONG)) === JSON.stringify(area), 5000), JSON.stringify(await boxOf(LONG)));
+    assert.equal(await tile(SHORT).isHidden(), true, "the other unseen");
+    assert.equal(await tile(SHORT).count(), 1, "but in the layout");
+    assert.equal(await dash.locator("#area .area-tile-sash").count(), 0, "no sash");
+    const unmaximize = tile(LONG).locator(".area-frame").getByRole("button", { name: "Unmaximize Tile", exact: true });
+    assert.equal(await unmaximize.getAttribute("aria-pressed"), "true");
+    assert.ok(await until(() => keptArea().maximized === `|${LONG}`, 5000), "kept with the layout");
+    // the unseen tile's surface isn't visible (the core reads nothing for it)
+    const visible = () => app2.evaluate((_electron, ids) => {
+      const t = (globalThis as { talpyDenTest?: { tiles: { surfaceOf(k: string): { visible: boolean } | undefined } } }).talpyDenTest!.tiles;
+      return ids.map((id) => t.surfaceOf(`|${id}`)?.visible ?? null);
+    }, [LONG, SHORT]);
+    assert.ok(await until(async () => JSON.stringify(await visible()) === "[true,false]", 10000), JSON.stringify(await visible()));
+    // Open in its own window: its Talpy Chat window, the tile staying (maximized)
+    const opened = app2.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+    await tile(LONG).locator(".area-frame").getByRole("button", { name: "Open in its own window", exact: true }).click();
+    const chat = await opened;
+    await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
+    assert.equal(await tile(LONG).count(), 1, "the tile stays");
+    assert.deepEqual(await boxOf(LONG), area, "maximized still");
+    await chat.close();
+    // Unmaximize: the two again
+    await unmaximize.click();
+    assert.ok(await until(async () => !(await tile(SHORT).isHidden()), 5000));
+    assert.deepEqual([(await boxOf(LONG)).height, (await boxOf(SHORT)).height], [area.height / 2, area.height / 2]);
+    assert.ok(await until(() => keptArea().maximized === null, 5000));
+  });
+
+  test("a double-click on a frame expands the tile, and again shares the area evenly", skip, async () => {
+    const area = await body();
+    const name = (await tile(LONG).locator(".area-frame-name").boundingBox())!;
+    await dash.mouse.dblclick(Math.round(name.x + 10), Math.round(name.y + name.height / 2));
+    // VS Code's default for a double-click on a tab ("expand"): the tile as large as it can be, the other at its minimum
+    assert.ok(await until(async () => (await boxOf(SHORT)).height === 160, 5000), String((await boxOf(SHORT)).height));
+    assert.equal((await boxOf(LONG)).height, area.height - 160);
+    await dash.mouse.dblclick(Math.round(name.x + 10), Math.round(name.y + name.height / 2));
+    assert.ok(await until(async () => (await boxOf(SHORT)).height === area.height / 2, 5000), String((await boxOf(SHORT)).height));
+    assert.equal((await boxOf(LONG)).height, area.height / 2);
+  });
+
+  test("the layout comes back after a restart, without the tiles of chats that are gone", { ...skip, timeout: 180000 }, async () => {
+    // a third: the recent turn chat on the lower tile's right edge
+    await recentShown();
+    const line = await handleOf(recentLine("Bench turn chat"));
+    const v = await viewOf(SHORT);
+    await dash.mouse.move(line.x, line.y);
+    await dash.mouse.down();
+    await dash.mouse.move(Math.round(v.x + v.width - 12), Math.round(v.y + v.height / 2), { steps: 10 });
+    await frameDone();
+    await dash.mouse.up();
+    await tile(TURN).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    const area = await body();
+    const places = { [LONG]: await boxOf(LONG), [SHORT]: await boxOf(SHORT), [TURN]: await boxOf(TURN) };
+    assert.deepEqual([places[SHORT].width + places[TURN].width, places[SHORT].y], [area.width, places[TURN].y], "side by side under the long chat");
+    assert.ok(await until(() => JSON.stringify(keptArea().root).includes(TURN), 5000));
+    // the app closed; the turn chat's transcript deleted meanwhile; the app again
+    await app2.close();
+    const transcript = path.join(sw!.env.HOME!, ".claude", "projects", path.join(sw!.env.HOME!, "repos", "bench-app").replace(/\//g, "-"), `${TURN}.jsonl`);
+    assert.ok(fs.existsSync(transcript), transcript);
+    fs.rmSync(transcript);
+    await open({ width: 1200, height: 860 });
+    assert.ok(await until(async () => (await shownView()) === "both", 10000), await shownView());
+    // the long chat on top and the short one under it, in their places; the turn chat's tile gone, its place the short one's
+    for (const id of [LONG, SHORT]) await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
+    assert.ok(await until(async () => (await tile(TURN).count()) === 0, 30000), "the gone chat's tile dropped");
+    assert.ok(await until(async () => JSON.stringify(await boxOf(SHORT)) === JSON.stringify({ ...places[SHORT], width: area.width }), 5000), JSON.stringify(await boxOf(SHORT)));
+    assert.deepEqual(await boxOf(LONG), places[LONG]);
+    assert.ok(await until(() => !JSON.stringify(keptArea().root).includes(TURN), 5000), "and from the layout kept");
+    assert.deepEqual(await views(), [`|${SHORT}`, `|${LONG}`].sort());
+  });
+});

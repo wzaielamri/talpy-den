@@ -3,6 +3,7 @@ import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewPending, testsText } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
+import { dragSource } from "../area/drag";
 import { recentRef } from "../util/chat";
 import { useWoken } from "../util/lazy";
 import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
@@ -54,7 +55,8 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
 // its ⋯ (on hover), a right-click on it or Shift+F10 open its menu (ChatMenu.tsx: reopen it, star it, share it or
 // continue it on another account, delete it…); at a limit, Keep going stays on the line.
 // In a project (project: its folder) the folder says only the part below the
-// project's, and accountTag the account it's on when the project is on several. where: a dashboard line, or a card's
+// project's, and accountTag the account it's on when the project is on several. where: a dashboard line, or a card's.
+// In the app a dashboard line drags its chat into the chat area (area/drag.ts)
 export function RecentLine({ chat: c, group, how, project, accountTag, where = "row" }:
     { chat: RecentChat; group: Group; how: Reopen; project?: string; accountTag?: string; where?: "row" | "card" }) {
   const view = useView();
@@ -81,7 +83,8 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const color = chatMark(view.status, c.sessionId, group.host).color;
   return (
     <>
-    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}>
+    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}
+      ref={where === "row" ? (el) => dragSource(el, chat) : undefined}>
       <button
         type="button"
         class="link recent-name"

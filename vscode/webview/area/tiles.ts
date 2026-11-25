@@ -23,10 +23,17 @@
 //   draws no other.
 // - Ctrl+W closes the tile with the keyboard, Ctrl+Tab and Ctrl+Shift+Tab move the keyboard through the tiles in
 //   reading order (keys.mjs "close", "chats": the app's chat windows' keys, for the tiles of its dashboard's window).
+// - Task 20's tree of splits, each a change of the layout the page makes (changeArea): a chat dropped in the area (a
+//   row dragged: area/drag.ts) is put in its place (dropChat) and asked for as a tile (openPane tile, as Add to the
+//   chat area), the chat it took the place of closed; a tile moved (its frame dragged), maximized, expanded (a
+//   double-click on its frame), or opened in its own window (its chat's menu's act, the tile staying).
+// - Restore: as the page starts, it asks for every tile the layout keeps, listed or not (an older chat, a hidden one:
+//   by its bare id, as the tile keeps it); a tile whose first conversation answer is "missing" and whose chat no list
+//   shows is dropped then, without a word (a restart's chats that are gone).
 
-import { addTile, type AreaSize, type AreaState, closeTile, movedTile, rects, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withView } from "../../../core/src/shared/area";
+import { addTile, type AreaSize, type AreaState, type DropAt, dropChat, evenSplits, expandTile, isExpanded, maximize, movedTile, moveTile, rects, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
 import type { ChatPage, PaneChat, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
-import type { WebviewMessage } from "../../../core/src/shared/types";
+import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
 import { activeView, type ChatChannel } from "../chat/scope";
 import { createStore, type Store } from "../util/store";
@@ -160,11 +167,13 @@ export function bothSizeIs(size: AreaSize): void {
 }
 // (neither known: no tile is too small, it scrolls)
 const sizeNow = (): AreaSize => (areaSize.width > 0 ? areaSize : bothSize.width > 0 ? areaSizeIn(bothSize, areaLayout.get()) : { width: SIZE_MAX, height: SIZE_MAX });
+export const areaSizeNow = sizeNow;
 
 export function gotTileMessage(m: TileHostMessage): void {
   switch (m.type) {
     case "tileOpen": {
       asked.delete(m.key);
+      everAsked.add(m.key); // (open in this page's life: gone later, it says so, with Close)
       const layout = areaLayout.get();
       if (!tilesOf(layout).some((t) => t.key === m.key)) {
         const added = addTile(layout, tileChatOf(newestState.get(), m.key, m.title), sizeNow());
@@ -193,6 +202,12 @@ export function gotTileMessage(m: TileHostMessage): void {
     case "tile": {
       const said = m.m;
       if (!channels.has(m.key) && !openTiles.get().has(m.key)) return;
+      // (a tile asked for as the page started: its first conversation says whether its chat is there; gone, and no list
+      // shows it: a restart's chat that's gone, its tile dropped without a word)
+      if (said.type === "conversation" && restoring.delete(m.key)) {
+        const answer = said.answer as { ok: boolean; missing?: boolean };
+        if (!answer.ok && answer.missing && !tileRow(newestState.get(), m.key)) return closeTileHere(m.key);
+      }
       keepDraft(m.key, said);
       if (said.type === "chat") {
         const c = said.chat;
@@ -225,23 +240,32 @@ export function gotTileMessage(m: TileHostMessage): void {
     case "tileClose":
       // (the core closed its pane: the session went. Its view goes; the tile stays, asked for again at the next state)
       asked.delete(m.key);
+      restoring.delete(m.key);
       unmount(m.key);
       break;
   }
 }
 
 // A state message: the tiles the layout has that aren't drawn are asked for (as the page starts, once the session's
-// back), each once its chat is listed (a session just begun has no lists yet; one no list shows waits), and once
-// till it opens or closes again; none before the area is first drawn (the page started in the dashboard alone:
-// nothing of the tiles runs till you show the area)
+// back), every one, listed or not: one no list shows (an older chat, a hidden one, one deleted meanwhile) by its bare
+// id, as the tile keeps it (the core opens it so: its conversation says whether it's there). Each once the session has
+// told its lists (a session just begun has none yet: a chat Claude moved to a new id is found under that one then), an
+// SSH host's once that host's are in; and once till it opens or closes again. None before the area is first drawn (the
+// page started in the dashboard alone: nothing of the tiles runs till you show the area). A tile asked for the first
+// time in the page's life is a restart's (restoring: its first conversation says whether its chat is gone)
 let drawn = false;
+const everAsked = new Set<string>();
+const restoring = new Set<string>();
 export function tilesOnState(): void {
   if (!drawn) return;
   const state = newestState.get();
+  if (!state?.status) return;
   for (const t of tilesOf(areaLayout.get())) {
     if (openTiles.get().has(t.key) || asked.has(t.key)) continue;
-    const chat = tileRow(state, t.key);
-    if (!chat) continue;
+    const host = t.chat.host;
+    if (host && !state.hosts.some((h) => h.name === host && h.result)) continue;
+    const listed = tileRow(state, t.key);
+    const chat = listed ?? t.chat;
     // (Claude moved it to a new id: the tile in its place under that one, its draft with it)
     const key = tileKey(chat);
     if (key !== t.key) {
@@ -251,6 +275,8 @@ export function tilesOnState(): void {
       if (draft) drafts.set(key, draft);
       if (openTiles.get().has(key) || asked.has(key)) continue;
     }
+    if (!everAsked.has(key)) restoring.add(key);
+    everAsked.add(key);
     asked.add(key);
     quiet.add(key);
     toCore({ type: "openPane", chat, tile: true });
@@ -264,21 +290,85 @@ export function areaDrawn(): void {
   if (newestState.get()) tilesOnState();
 }
 
-// You closed a tile (its Close, Ctrl+W): out of the layout, the others in its place; its surface closed (its Pane)
-export function closeTileByYou(key: string): void {
-  const a = areaLayout.get();
-  const near = tilesOf(a);
-  const at = near.findIndex((t) => t.key === key);
-  const hadKeyboard = focusedTile() === key;
-  changeArea(closeTile(a, key));
+// A tile closed here: out of the layout (if it's still in it), the others in its place; its view gone, its surface
+// closed (its Pane), what it kept forgotten
+function closeTileHere(key: string): void {
+  changeArea(withoutTiles(areaLayout.get(), new Set([key])));
   asked.delete(key);
   quiet.delete(key);
+  restoring.delete(key);
   drafts.delete(key);
   unmount(key);
   toTiles({ type: "tileClose", key });
-  // (the keyboard to the one in its place, as VS Code's next group takes it when one closes)
+}
+
+// You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the one in its place, as VS Code's next group takes
+// it when one closes
+export function closeTileByYou(key: string): void {
+  const near = tilesOf(areaLayout.get());
+  const at = near.findIndex((t) => t.key === key);
+  const hadKeyboard = focusedTile() === key;
+  closeTileHere(key);
   const next = near[at - 1] ?? near[at + 1];
   if (hadKeyboard && next) setTimeout(() => focusTile(next.key, true), 0);
+}
+
+// ---------------------------------------------------------------- the tree of splits (Task 20)
+
+// A chat dropped in the area (a row dragged: area/drag.ts): put in its place (dropChat: an empty area filled, a tile's
+// edge split, its centre's chat swapped out, one already there moved), asked for as a tile as Add to the chat area asks
+// (openPane tile: the core opens its pane, the app tells tileOpen, its view's drawn), the chat it took the place of
+// closed. No room: the area as it was, and why (AREA_FULL); else null
+export function dropOnArea(chat: ChatRef, at: DropAt): string | null {
+  const before = areaLayout.get();
+  const dropped = dropChat(before, chat, at, sizeNow());
+  if (dropped.refused) return dropped.refused;
+  if (dropped.area === before) return null;
+  const key = tileKey(chat);
+  const kept = new Set(tilesOf(dropped.area).map((t) => t.key));
+  changeArea(dropped.area);
+  for (const t of tilesOf(before)) if (!kept.has(t.key)) closeTileHere(t.key);
+  if (openTiles.get().has(key)) setTimeout(() => focusTile(key, true), 0); // (moved: the keyboard in it, as VS Code's group dropped)
+  else if (!asked.has(key)) {
+    asked.add(key);
+    everAsked.add(key);
+    toCore({ type: "openPane", chat, tile: true });
+  }
+  return null;
+}
+
+// A tile moved by its frame (area/drag.ts): moveTile's; the keyboard in it. No room: the area as it was, and why
+export function moveTileTo(key: string, at: DropAt): string | null {
+  const before = areaLayout.get();
+  const moved = moveTile(before, key, at, sizeNow());
+  if (moved.refused) return moved.refused;
+  if (moved.area === before) return null;
+  changeArea(moved.area);
+  setTimeout(() => focusTile(key, true), 0);
+  return null;
+}
+
+// Maximize Tile, and again (or Unmaximize Tile) the area whole again: VS Code's Toggle Maximize Editor Group, the
+// keyboard in the tile as its group's focused
+export function toggleMaximize(key: string): void {
+  const a = areaLayout.get();
+  changeArea(a.maximized === key ? maximize(a, null) : maximize(a, key));
+  setTimeout(() => focusTile(key, false), 0);
+}
+
+// A double-click on a tile's frame: VS Code's default for a double-click on a tab
+// (workbench.editor.doubleClickTabToToggleEditorGroupSizes "expand", its toggleExpandGroup): the tile as large as it
+// can be; once it is, the splits on its path shared evenly again
+export function toggleExpand(key: string): void {
+  const a = areaLayout.get();
+  const size = sizeNow();
+  changeArea(isExpanded(a, key, size) ? evenSplits(a, key) : expandTile(a, key, size));
+}
+
+// Open in its own window: the chat's own Talpy Chat window (its menu's act, as the tile's ⋯ has it), the tile staying
+export function openOwnWindow(key: string): void {
+  if (!openTiles.get().has(key)) return;
+  tileChannel(key).post({ type: "chatAct", act: { act: "window" } });
 }
 
 // ---------------------------------------------------------------- the keyboard and what's seen
@@ -299,7 +389,7 @@ export function focusedTile(): string | null {
 // The keyboard in a tile: its reply box, or its view while it asks something (typing would answer it); move false: left
 // where it is when it's in the tile already (brought up: Add to the chat area again, a notification)
 export function focusTile(key: string, move = true): void {
-  const tile = [...document.querySelectorAll<HTMLElement>("[data-tile]")].find((el) => el.getAttribute("data-tile") === key);
+  const tile = Array.from(document.querySelectorAll<HTMLElement>("[data-tile]")).find((el) => el.getAttribute("data-tile") === key);
   if (!tile || tile.hidden) return;
   if (!move && tile.contains(document.activeElement)) return;
   const box = tile.querySelector<HTMLTextAreaElement>("textarea.pane-reply");
@@ -308,13 +398,17 @@ export function focusTile(key: string, move = true): void {
   else view?.focus();
 }
 
-// What the page shows of its tiles, told on each change; the tile with the keyboard made the area's active one (Add
-// to the chat area splits it)
+// What the page shows of its tiles, told on each change; the tile the keyboard goes into made the area's active one
+// (Add to the chat area splits it), only as it goes there: a tile an add, a reveal, a drop or a move made the active
+// one stays so till the keyboard really goes to another (its view may not be there yet to take it)
 let toldView = "";
+let lastFocused: string | null = null;
 function tellView(): void {
   const focused = focusedTile();
   const a = areaLayout.get();
-  if (focused && focused !== a.active && tilesOf(a).some((t) => t.key === focused)) return changeArea({ ...a, active: focused }); // (told again)
+  const moved = focused !== lastFocused;
+  lastFocused = focused;
+  if (moved && focused && focused !== a.active && tilesOf(a).some((t) => t.key === focused)) return changeArea({ ...a, active: focused }); // (told again)
   const seen = seenNow();
   const view = { type: "tileView" as const, seen: [...seen], focused };
   const said = JSON.stringify(view);

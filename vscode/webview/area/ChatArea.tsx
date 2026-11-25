@@ -17,11 +17,20 @@
 //   gives a view its preferred size on its sash's double-click (onDidSashReset). The dashboard is never narrower than
 //   VS Code's side bar can be (DASH_MIN), nor the area than a tile (TILE_MIN.width); at either end the cursor says which
 //   way it can go, as VS Code's sash's minimum and maximum.
+// - Task 20's tree of splits: a sash between each two neighbours (sashes(): VS Code's, upright between a row's tiles,
+//   across between a column's), dragged as VS Code's splitview drags one (sashDragged: one layout a frame, drawn and
+//   not told; told once, as the drag ends), a double-click sharing its split evenly, as VS Code's grid resets a split
+//   of editor groups (they have no preferred size: distributeViewSizes on that branch). A tile's frame drags it
+//   (area/drag.ts), its double-click expands it or shares its path evenly again (VS Code's double-click on a tab), its
+//   Maximize Tile and Open in its own window (VS Code's Maximize Group, with Tile; the chat's own Talpy Chat window).
+//   While something's dragged over the area, VS Code's drop overlay shows where it'd go (drag.ts dropShown). A tile
+//   smaller than a tile can be (a window made small: every tile shrinks in proportion, none hidden) scrolls.
 // - Nothing in it runs while nothing changes: the sash's timer only while the pointer is on it, its frame only while
 //   it's dragged.
 
+import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, TILE_MIN, tilesOf } from "../../../core/src/shared/area";
+import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, type Rect, rects, resizeSplit, SASH_SIZE as CORE_SASH_SIZE, type Sash as SashAt, sashDragged, sashes, sashRange, TILE_MIN, tilesOf } from "../../../core/src/shared/area";
 import { ChatView } from "../chat/ChatView";
 import { ChatMenuButton } from "../components/ChatMenu";
 import { commandsTold } from "../util/appCommands";
@@ -29,9 +38,10 @@ import { appKeyOf, titleAndKey } from "../util/commandMenu";
 import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
-import { areaLayout, changeArea } from "./areaStore";
+import { areaLayout, changeArea, drawArea } from "./areaStore";
+import { dropShown, tileDragStart } from "./drag";
 import { dashWidthIn } from "./layout";
-import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, type OpenTile, openTiles, tileChannel, tileChat } from "./tiles";
+import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, type OpenTile, openOwnWindow, openTiles, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
 
 const SWITCH = "talpyDen.app.switchView";
 
@@ -41,24 +51,27 @@ export const EMPTY_LINE = "Drag a chat here, or choose Add to the chat area in i
 // VS Code 1.147's sash: workbench.sash.size's default (4, 20 on a touch device: VS Code's own setting's default, in
 // its configuration registry), its hover size (the sash contribution's clamp of it to 1–8: 4, the whole sash), and
 // workbench.sash.hoverDelay's default (300 ms). styles.css's .sash has the same 4 px
-export const SASH_SIZE = 4;
+export const SASH_SIZE = CORE_SASH_SIZE;
 export const SASH_HOVER_DELAY = 300;
 
-// A vertical sash at the right edge of what it sizes (from: its width as the drag starts; to(width): where a drag puts
-// it, kept inside its bounds; done(width): the drag ended there; reset: a double-click). Its classes as VS Code's
-// .monaco-sash: hover, active, minimum, maximum
-export function Sash({ class: cls, width, min, max, move, done, reset }: {
-  class: string; width: number; min: number; max: number;
-  move(width: number): void; done(width: number): void; reset(): void;
+// A sash (VS Code's .monaco-sash): upright (vertical: dragged across) or lying (horizontal: dragged up and down). at: its
+// value as the drag starts (the dashboard's width; 0 for a tile sash, whose value is how far it's dragged), min and max
+// what it can be (taken as the drag starts: they don't move with what it's dragging); start(): the drag begins;
+// move(at): where the drag puts it, kept inside them, once a frame; done(at): the drag ended there; reset: a
+// double-click. Its classes as VS Code's: hover, active, minimum, maximum
+export function Sash({ class: cls, horizontal = false, style, at: value, min, max, start, move, done, reset }: {
+  class: string; horizontal?: boolean; style?: JSX.CSSProperties; at: number; min: number; max: number;
+  start?(): void; move(at: number): void; done(at: number): void; reset(): void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const drag = useRef<{ from: number; x: number; now: number; frame: number; cursor: HTMLStyleElement } | null>(null);
-  const edges = (now: number) => ({ minimum: now <= min, maximum: now >= max });
-  const mark = (now: number) => {
-    const { minimum, maximum } = edges(now);
-    el.current?.classList.toggle("minimum", minimum);
-    el.current?.classList.toggle("maximum", maximum);
+  const drag = useRef<{ from: number; x: number; now: number; min: number; max: number; frame: number; cursor: HTMLStyleElement } | null>(null);
+  const edges = (now: number, lo: number, hi: number) => ({ minimum: now <= lo, maximum: now >= hi });
+  const mark = (now: number, lo: number, hi: number) => {
+    const { minimum, maximum } = edges(now, lo, hi);
+    el.current?.classList.toggle("minimum", minimum && !maximum);
+    el.current?.classList.toggle("maximum", maximum && !minimum);
+    el.current?.classList.toggle("disabled", minimum && maximum); // (VS Code's: it can't move either way)
   };
   useEffect(() => () => {
     clearTimeout(hover.current);
@@ -68,12 +81,18 @@ export function Sash({ class: cls, width, min, max, move, done, reset }: {
       d.cursor.remove();
     }
   }, []);
-  const { minimum, maximum } = edges(width);
-  const classes = [cls, "sash", "vertical", minimum ? "minimum" : "", maximum ? "maximum" : ""].filter(Boolean).join(" ");
+  // (its state's classes are set here, never by its class attribute, which stays as it was made: a sash drawn again
+  // mid-drag, as a tile sash is each frame, keeps them)
+  useLayoutEffect(() => {
+    if (!drag.current) mark(value, min, max);
+  });
+  const classes = `${cls} sash ${horizontal ? "horizontal" : "vertical"}`;
   // (the cursor while it's dragged, over everything, as VS Code sets it: the way it can go)
-  const cursorOf = (now: number) => (now <= min ? "e-resize" : now >= max ? "w-resize" : "ew-resize");
+  const cursorOf = (now: number, lo: number, hi: number) => (horizontal ? (now <= lo ? "s-resize" : now >= hi ? "n-resize" : "ns-resize")
+                                                                         : (now <= lo ? "e-resize" : now >= hi ? "w-resize" : "ew-resize"));
+  const along = (e: PointerEvent) => (horizontal ? e.clientY : e.clientX);
   return (
-    <div ref={el} class={classes} role="separator" aria-orientation="vertical"
+    <div ref={el} class={classes} style={style} role="separator" aria-orientation={horizontal ? "horizontal" : "vertical"}
       onPointerEnter={() => {
         if (el.current?.classList.contains("active")) return el.current.classList.add("hover");
         clearTimeout(hover.current);
@@ -90,22 +109,23 @@ export function Sash({ class: cls, width, min, max, move, done, reset }: {
         el.current.setPointerCapture(e.pointerId);
         el.current.classList.add("active");
         const cursor = document.createElement("style");
-        cursor.textContent = `* { cursor: ${cursorOf(width)} !important; }`;
+        cursor.textContent = `* { cursor: ${cursorOf(value, min, max)} !important; }`;
         document.head.appendChild(cursor);
-        drag.current = { from: width, x: e.clientX, now: width, frame: 0, cursor };
+        start?.();
+        drag.current = { from: value, x: along(e), now: value, min, max, frame: 0, cursor };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
-        const now = Math.round(Math.max(min, Math.min(max, d.from + e.clientX - d.x)));
+        const now = Math.round(Math.max(d.min, Math.min(d.max, d.from + along(e) - d.x)));
         if (now === d.now) return;
         d.now = now;
-        d.cursor.textContent = `* { cursor: ${cursorOf(now)} !important; }`;
+        d.cursor.textContent = `* { cursor: ${cursorOf(now, d.min, d.max)} !important; }`;
         if (d.frame) return;
         d.frame = requestAnimationFrame(() => {
           d.frame = 0;
           if (drag.current !== d) return;
-          mark(d.now);
+          mark(d.now, d.min, d.max);
           move(d.now);
         });
       }}
@@ -117,7 +137,7 @@ export function Sash({ class: cls, width, min, max, move, done, reset }: {
         d.cursor.remove();
         el.current?.releasePointerCapture(e.pointerId);
         el.current?.classList.remove("active");
-        mark(d.now);
+        mark(d.now, d.min, d.max);
         move(d.now);
         if (d.now !== d.from) done(d.now);
       }}
@@ -163,32 +183,89 @@ function SwitchButton({ onSwitch }: { onSwitch(): void }) {
 
 // VS Code's tab close button's tooltip: its action's label (editor.contribution "Close") with its key (keys.mjs "close")
 export const CLOSE_TITLE = "Close (Ctrl+W)";
+// VS Code's Maximize Group and Unmaximize Group (editor.contribution maximizeGroup, unmaximizeGroup; its Toggle Maximize
+// Editor Group's screen-full icon), with Tile; and the chat's own window (the chat menu's Open in its own window)
+export const MAXIMIZE_TITLE = "Maximize Tile";
+export const UNMAXIMIZE_TITLE = "Unmaximize Tile";
+export const OWN_WINDOW_TITLE = "Open in its own window";
 
-// A tile: its frame (the chat's name, its ⋯, Close) and its chat's view once it's open, at its place in the area (none:
-// not shown, under another maximized). Its frame's chat is its own (tileChat): another tile's changing draws none of it
-function Tile({ tile, at, open }: { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined }) {
+// A tile: its frame (the chat's name; Maximize Tile, Open in its own window, its ⋯, Close) and its chat's view once it's
+// open, at its place in the area (none: not shown, under another maximized). Its frame's chat is its own (tileChat):
+// another tile's changing draws none of it. The frame drags the tile (but its buttons), and a double-click on it expands
+// the tile (again: shares its path evenly). Smaller than a tile can be, it scrolls
+function Tile({ tile, at, open, maximized, alone }: { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean }) {
   const chat = useStore(tileChat(tile.key));
   const channel = open ? tileChannel(tile.key) : null;
   // (what its view starts with: read once, as the chat page's window.CLAUDE_CHAT)
   const config = useMemo(() => (open ? { ...open.page } : null), [open?.n]);
+  // (its view, the same element while it's the same view: a layout drawn again, as a sash's each frame, draws none of it)
+  const view = useMemo(() => (open && channel && config ? <ChatView key={open.n} channel={channel} config={config} place="tile" /> : null), [open?.n, channel, config]);
   const name = chat?.name || tile.chat.name || tile.key.slice(tile.key.indexOf("|") + 1, tile.key.indexOf("|") + 9);
+  const onFrame = (e: Event) => !(e.target as Element | null)?.closest?.("button");
+  const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
   return (
     <div class={"area-tile" + (at && at.x > 0 ? " after-left" : "") + (at && at.y > 0 ? " after-top" : "")} data-tile={tile.key} hidden={!at} aria-label={name}
       style={at ? { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` } : undefined}>
-      <div class="area-frame">
-        <span class="area-frame-name" title={name}>{name}</span>
-        <span class="area-frame-actions">
-          {chat?.menu && channel ? (
-            <ChatMenuButton facts={chat.menu} where="tile" post={(act, id) => channel.post({ type: "chatAct", act, id })} />
-          ) : null}
-          <button type="button" class="icon-btn area-frame-close" title={CLOSE_TITLE} aria-label="Close" onClick={() => closeTileByYou(tile.key)}>
-            <Icon name="close" />
-          </button>
-        </span>
+      <div class="area-tile-in">
+        <div class="area-frame"
+          onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
+          onDblClick={(e) => onFrame(e) && toggleExpand(tile.key)}>
+          <span class="area-frame-name" title={name}>{name}</span>
+          <span class="area-frame-actions">
+            <button type="button" class={"icon-btn area-frame-maximize" + (maximized ? " checked" : "")} title={maximize} aria-label={maximize} aria-pressed={maximized}
+              disabled={alone && !maximized} onClick={() => toggleMaximize(tile.key)}>
+              <Icon name="screenFull" />
+            </button>
+            <button type="button" class="icon-btn area-frame-window" title={OWN_WINDOW_TITLE} aria-label={OWN_WINDOW_TITLE} disabled={!channel}
+              onClick={() => openOwnWindow(tile.key)}>
+              <Icon name="window" />
+            </button>
+            {chat?.menu && channel ? (
+              <ChatMenuButton facts={chat.menu} where="tile" post={(act, id) => channel.post({ type: "chatAct", act, id })} />
+            ) : null}
+            <button type="button" class="icon-btn area-frame-close" title={CLOSE_TITLE} aria-label="Close" onClick={() => closeTileByYou(tile.key)}>
+              <Icon name="close" />
+            </button>
+          </span>
+        </div>
+        <div class="area-tile-body">{view}</div>
       </div>
-      <div class="area-tile-body">
-        {open && channel && config ? <ChatView key={open.n} channel={channel} config={config} place="tile" /> : null}
-      </div>
+    </div>
+  );
+}
+
+// A sash between two tiles (or two splits): where sashes() places it, dragged as VS Code's splitview drags one, from the
+// layout as the drag began (each frame drawn, not told; told as it ends); a double-click shares its split evenly
+function TileSash({ sash, size }: { sash: SashAt; size: AreaSize }) {
+  const from = useRef<AreaState | null>(null);
+  const range = sashRange(areaLayout.get(), sash, size);
+  const r = sash.rect;
+  return (
+    <Sash class="area-tile-sash" horizontal={sash.along === "column"} at={0} min={range.min} max={range.max}
+      style={{ left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` }}
+      start={() => void (from.current = areaLayout.get())}
+      move={(delta) => from.current && drawArea(sashDragged(from.current, sash, delta, size))}
+      done={() => {
+        from.current = null;
+        changeArea(areaLayout.get());
+      }}
+      reset={() => {
+        const a = areaLayout.get();
+        const split = sash.path.reduce<AreaState["root"]>((n, i) => (n && !("tile" in n) ? n.children[i] : n), a.root);
+        if (split && !("tile" in split)) changeArea(resizeSplit(a, sash.path, split.children.map(() => 1), size));
+      }} />
+  );
+}
+
+// VS Code's editor drop overlay while something's dragged over the area (drag.ts): where a drop would go, and the line
+// when there's no room for it. Its own: what's dragged draws nothing else of the area
+function DropOverlay() {
+  const shown = useStore(dropShown);
+  if (!shown) return null;
+  const r = shown.rect;
+  return (
+    <div class="area-drop" style={{ left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` }}>
+      {shown.line ? <div class="area-drop-line" role="status">{shown.line}</div> : null}
     </div>
   );
 }
@@ -229,11 +306,12 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
     return () => watch.disconnect();
   }, []);
   const places = rects(area, size);
+  const all = tilesOf(area);
   return (
     <>
       {area.view === "area" ? <SwitchButton onSwitch={onSwitch} /> : null}
       {area.view === "both" ? (
-        <Sash class="area-sash" width={width} min={DASH_MIN} max={Math.max(DASH_MIN, windowWidth - TILE_MIN.width)}
+        <Sash class="area-sash" at={width} min={DASH_MIN} max={Math.max(DASH_MIN, windowWidth - TILE_MIN.width)}
           move={onDashWidth}
           done={(w) => changeArea({ ...areaLayout.get(), dashWidth: w })}
           reset={() => {
@@ -245,7 +323,11 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
           <div class="area-empty">
             <p class="area-empty-line">{EMPTY_LINE}</p>
           </div>
-        ) : inDrawnOrder(tilesOf(area)).map((t) => <Tile key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} />)}
+        ) : inDrawnOrder(all).map((t) => (
+          <Tile key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2} />
+        ))}
+        {sashes(area, size).map((sash) => <TileSash key={`${sash.path.join(".")}/${sash.at}`} sash={sash} size={size} />)}
+        <DropOverlay />
         {notice ? <div class="area-notice" role="status">{notice.text}</div> : null}
       </div>
     </>

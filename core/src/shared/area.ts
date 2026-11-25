@@ -210,7 +210,7 @@ function nodeAt(node: AreaNode, path: readonly number[]): AreaNode {
 
 // A chat put in the area (Add to the chat area): an empty area takes it whole; else the active tile (none: the last in
 // reading order) splits to the right, the two sharing its place half and half (in its row beside it when it's in one,
-// else a row of the two in its place, as a drop on a tile's edge splits it: Task 20). Its chat as a tile keeps it
+// else a row of the two in its place, as a drop on a tile's right edge splits it: splitAt). Its chat as a tile keeps it
 // (keptChat). It's the active tile then, the area shown whole (none maximized). A chat already in it: the area as it
 // is (revealing it is the page's). No room (either half would be under TILE_MIN at this size): refused with AREA_FULL,
 // the area as it was
@@ -222,23 +222,40 @@ export function addTile(a: AreaState, chat: ChatRef, size: AreaSize): { area: Ar
   if (all.some((t) => t.key === key)) return { area: a };
   const target = a.active !== null && all.some((t) => t.key === a.active) ? a.active : all[all.length - 1].key;
   const at = rects({ ...a, maximized: null }, size).get(target)!;
-  if (Math.floor(at.width / 2) < TILE_MIN.width || at.height < TILE_MIN.height) return { area: a, refused: AREA_FULL };
-  const path = pathOf(a.root, target)!;
+  if (!roomToSplit(at, "right")) return { area: a, refused: AREA_FULL };
+  return { area: { ...a, root: splitAt(a.root, pathOf(a.root, target)!, "right", tile), maximized: null, active: key } };
+}
+
+type Split = Extract<AreaNode, { split: string }>;
+
+// The node at path split on edge with added: the two share its place half and half. When its parent split runs that
+// way (a row for left and right, a column for top and bottom) added goes in beside it there, its share halved; else a
+// split of the two takes its place (VS Code's grid adds a group beside another the same way: in its branch when the
+// branch runs that way, else a new branch of the two)
+function splitAt(root: AreaNode, path: readonly number[], edge: Exclude<DropEdge, "center">, added: AreaNode): AreaNode {
+  const way: Split["split"] = edge === "left" || edge === "right" ? "row" : "column";
+  const before = edge === "left" || edge === "top";
   const parentPath = path.slice(0, -1);
-  const parent = path.length ? nodeAt(a.root, parentPath) : null;
-  let root: AreaNode;
-  if (parent && !("tile" in parent) && parent.split === "row") {
+  const parent = path.length ? nodeAt(root, parentPath) : null;
+  if (parent && !("tile" in parent) && parent.split === way) {
     const i = path[path.length - 1];
-    root = changedAt(a.root, parentPath, (n) => {
-      const split = n as Extract<AreaNode, { split: string }>;
+    return changedAt(root, parentPath, (n) => {
+      const split = n as Split;
       const half = split.sizes[i] / 2;
-      return { split: "row", sizes: [...split.sizes.slice(0, i), half, half, ...split.sizes.slice(i + 1)],
-               children: [...split.children.slice(0, i + 1), tile, ...split.children.slice(i + 1)] };
+      const children = [...split.children];
+      children.splice(before ? i : i + 1, 0, added);
+      return { split: way, sizes: [...split.sizes.slice(0, i), half, half, ...split.sizes.slice(i + 1)], children };
     });
-  } else {
-    root = changedAt(a.root, path, (n) => ({ split: "row", sizes: [0.5, 0.5], children: [n, tile] }));
   }
-  return { area: { ...a, root, maximized: null, active: key } };
+  return changedAt(root, path, (n) => ({ split: way, sizes: [0.5, 0.5], children: before ? [added, n] : [n, added] }));
+}
+
+// Whether a tile at r has room to be split on edge: both halves at least TILE_MIN (the smaller half: its place's half,
+// rounded down, as rects() places whole pixels)
+function roomToSplit(r: Rect, edge: Exclude<DropEdge, "center">): boolean {
+  return edge === "left" || edge === "right"
+    ? Math.floor(r.width / 2) >= TILE_MIN.width && r.height >= TILE_MIN.height
+    : Math.floor(r.height / 2) >= TILE_MIN.height && r.width >= TILE_MIN.width;
 }
 
 // A split's children with one of them taken out: its share to the others, each in proportion; null: none left. A
@@ -286,6 +303,302 @@ export function closeTile(a: AreaState, key: string): AreaState {
     maximized: a.maximized === key || !root ? null : a.maximized,
     active: !root ? null : a.active === key ? near.key : a.active,
   };
+}
+
+// ---------------------------------------------------------------- the tree of splits (Task 20)
+
+// Where a drop goes: into an empty area, or on a tile, on one of its edges (a split on that side) or its centre (the
+// two chats swapped)
+export type DropEdge = "left" | "right" | "top" | "bottom" | "center";
+export type DropAt = { empty: true } | { tile: string; edge: DropEdge };
+
+// Where on a tile at r (its chat's view, under its frame, as VS Code's overlay covers its group's editor under its
+// tabs) a drop at x, y goes: VS Code 1.147's editor drop overlay (EditorDropTarget's positionOverlay, and the function
+// it asks for the split's way, workbench.desktop.main.js), with its default openSideBySideDirection "right":
+// - the centre (into that group) inside the edges: dragging an editor (a chat from the dashboard), 10% of the tile's
+//   width and 10% of its height; dragging a group (tile: a tile by its frame), 30% of its width and 10% of its height;
+// - outside them, by thirds of its width: its left third, the left; its right third, the right; between, above half
+//   its height the top, else the bottom.
+export function dropEdgeAt(r: Rect, x: number, y: number, tile = false): DropEdge {
+  const [px, py, w, h] = [x - r.x, y - r.y, r.width, r.height];
+  const edgeW = w * (tile ? 0.3 : 0.1);
+  const edgeH = h * 0.1;
+  if (px > edgeW && px < w - edgeW && py > edgeH && py < h - edgeH) return "center";
+  const third = w / 3;
+  return px < third ? "left" : px > third * 2 ? "right" : py < h / 2 ? "top" : "bottom";
+}
+
+// The least a part of the layout can be: a tile TILE_MIN; a row its children's widths side by side and the tallest's
+// height; a column the other way (as VS Code's grid sums its branches' minimums)
+function minOf(node: AreaNode): AreaSize {
+  if ("tile" in node) return TILE_MIN;
+  const mins = node.children.map(minOf);
+  const sum = (k: keyof AreaSize) => mins.reduce((s, m) => s + m[k], 0);
+  const max = (k: keyof AreaSize) => Math.max(...mins.map((m) => m[k]));
+  return node.split === "row" ? { width: sum("width"), height: max("height") } : { width: max("width"), height: sum("height") };
+}
+const minAlong = (node: AreaNode, way: Split["split"]) => (way === "row" ? minOf(node).width : minOf(node).height);
+
+// The whole area at size, in whole pixels
+const wholeOf = (size: AreaSize): Rect => ({ x: 0, y: 0, width: Math.max(0, Math.round(size.width)), height: Math.max(0, Math.round(size.height)) });
+
+// A split's children's places within r (as place() puts them)
+function partsOf(node: Split, r: Rect): Rect[] {
+  const row = node.split === "row";
+  return along(row ? r.x : r.y, row ? r.width : r.height, node.sizes)
+    .map((p) => (row ? { x: p.at, y: r.y, width: p.length, height: r.height } : { x: r.x, y: p.at, width: r.width, height: p.length }));
+}
+
+// The place of the node at path, at size (none maximized)
+function rectAt(root: AreaNode, path: readonly number[], size: AreaSize): Rect {
+  let node = root;
+  let r = wholeOf(size);
+  for (const i of path) {
+    if ("tile" in node) break;
+    r = partsOf(node, r)[i];
+    node = node.children[i];
+  }
+  return r;
+}
+
+// Shares of a split's length from its children's lengths: each its part, summing to 1 (the last one what's left, so
+// floating point adds them to 1)
+function sharesOf(lengths: readonly number[]): number[] {
+  const total = lengths.reduce((s, l) => s + l, 0);
+  const shares = lengths.map((l) => l / total);
+  shares[shares.length - 1] = 1 - shares.slice(0, -1).reduce((s, l) => s + l, 0);
+  return shares;
+}
+
+// A chat dropped in the area (spec, "Layout"; VS Code's grid where it does the same):
+// - into an empty area: it fills it;
+// - on a tile's edge: that tile splits on that side, the two sharing its place half and half (splitAt), refused with
+//   AREA_FULL when either half would be under TILE_MIN at the area's size now (the area as it was);
+// - on a tile's centre: the chat takes that tile's place, the tile's chat leaving the area (one chat per tile: the two
+//   swap places, the dashboard's for the area's);
+// - a chat that's in the area already: its tile moves there (moveTile).
+// The dropped chat's tile is full (card: false) and the active one. An edge drop shows the area whole (none maximized,
+// as VS Code's grid leaves a maximized group when one is added); a centre drop on the maximized tile keeps the place
+// maximized, the new chat in it
+export function dropChat(a: AreaState, chat: ChatRef, at: DropAt, size: AreaSize): { area: AreaState; refused?: string } {
+  const key = tileKey(chat);
+  if (tilesOf(a).some((t) => t.key === key)) return moveTile(a, key, at, size);
+  const tile: AreaNode = { tile: { key, chat: keptChat(chat), card: false } };
+  if ("empty" in at) return a.root ? { area: a } : { area: { ...a, root: tile, maximized: null, active: key } };
+  const path = a.root ? pathOf(a.root, at.tile) : null;
+  if (!a.root || !path) return { area: a };
+  if (at.edge === "center") {
+    return { area: { ...a, root: changedAt(a.root, path, () => tile), maximized: a.maximized === at.tile ? key : a.maximized, active: key } };
+  }
+  if (!roomToSplit(rectAt(a.root, path, size), at.edge)) return { area: a, refused: AREA_FULL };
+  return { area: { ...a, root: splitAt(a.root, path, at.edge, tile), maximized: null, active: key } };
+}
+
+// A tile moved (dragged by its frame, or its chat dropped again): out of its place (its share to its siblings, a split
+// left with one child folded into its parent: closeTile's), then dropped:
+// - on another tile's edge: that tile splits there, as dropChat; no room: refused with AREA_FULL, the area as it was;
+// - on another tile's centre: the two swap places, each with its full or card;
+// - on itself, or into an area that isn't empty: nothing (VS Code shows no overlay for a group over itself).
+// It's the active tile then; an edge drop shows the area whole, a swap with the maximized tile keeps the place
+// maximized, the moved tile in it
+export function moveTile(a: AreaState, key: string, at: DropAt, size: AreaSize): { area: AreaState; refused?: string } {
+  const all = tilesOf(a);
+  const moving = all.find((t) => t.key === key);
+  if (!a.root || !moving || "empty" in at || at.tile === key) return { area: a };
+  const target = all.find((t) => t.key === at.tile);
+  if (!target) return { area: a };
+  if (at.edge === "center") {
+    const swap = (node: AreaNode): AreaNode => ("tile" in node
+      ? (node.tile.key === key ? { tile: target } : node.tile.key === target.key ? { tile: moving } : node)
+      : { ...node, children: node.children.map(swap) });
+    return { area: { ...a, root: swap(a.root), maximized: a.maximized === target.key ? key : a.maximized === key ? target.key : a.maximized, active: key } };
+  }
+  const rest = without(a.root, key)!; // (another tile, the target, is left)
+  const path = pathOf(rest, target.key)!;
+  if (!roomToSplit(rectAt(rest, path, size), at.edge)) return { area: a, refused: AREA_FULL };
+  return { area: { ...a, root: splitAt(rest, path, at.edge, { tile: moving }), maximized: null, active: key } };
+}
+
+// The split at path (child indexes from the root) given sizes (each child's share), at the area's size now: none of
+// its children under its minimum (sashes stop there), the others giving it room in proportion to the sizes asked. An
+// area too small for them all at their minimum: as it is (nothing to move). The same shares: the area as it is
+export function resizeSplit(a: AreaState, path: number[], sizes: number[], size: AreaSize): AreaState {
+  if (!a.root) return a;
+  const node = nodeAt(a.root, path);
+  if ("tile" in node || node.children.length !== sizes.length || !sizes.every((s) => Number.isFinite(s) && s > 0)) return a;
+  const r = rectAt(a.root, path, size);
+  const length = node.split === "row" ? r.width : r.height;
+  const mins = node.children.map((c) => minAlong(c, node.split));
+  if (length <= 0 || mins.reduce((s, m) => s + m, 0) > length) return a;
+  const asked = sizes.reduce((s, v) => s + v, 0);
+  const want = sizes.map((s) => (s / asked) * length);
+  const px = [...want];
+  const fixed = new Set<number>();
+  for (;;) {
+    const free = length - [...fixed].reduce((s, i) => s + mins[i], 0);
+    const open = want.map((_, i) => i).filter((i) => !fixed.has(i));
+    const total = open.reduce((s, i) => s + want[i], 0);
+    for (const i of open) px[i] = (want[i] / total) * free;
+    const under = open.filter((i) => px[i] < mins[i]);
+    if (!under.length) break;
+    for (const i of under) {
+      fixed.add(i);
+      px[i] = mins[i];
+    }
+  }
+  const shares = sharesOf(px);
+  if (shares.every((s, i) => Math.abs(s - node.sizes[i]) < 1e-9)) return a;
+  return { ...a, root: changedAt(a.root, path, (n) => ({ ...(n as Split), sizes: shares })) };
+}
+
+// A sash between two tiles (or two splits): the split's path, at its children's boundary before child at (1 … n−1),
+// the way its split runs (a row's sash is upright and moves across), and its place: VS Code's sash size (SASH_SIZE)
+// across the boundary, centred on it
+export const SASH_SIZE = 4; // VS Code 1.147's workbench.sash.size default (its configuration registry; area/ChatArea.tsx's)
+export interface Sash { path: number[]; at: number; along: "row" | "column"; rect: Rect }
+
+// Every sash of the layout at size: one between each two neighbours of each split, the outer splits' first; none while
+// a tile is maximized (VS Code's grid shows none then)
+export function sashes(a: AreaState, size: AreaSize): Sash[] {
+  const out: Sash[] = [];
+  if (!a.root || (a.maximized !== null && tilesOf(a).some((t) => t.key === a.maximized))) return out;
+  const walk = (node: AreaNode, path: number[], r: Rect) => {
+    if ("tile" in node) return;
+    const parts = partsOf(node, r);
+    const row = node.split === "row";
+    for (let i = 1; i < parts.length; i++) {
+      const at = row ? parts[i].x : parts[i].y;
+      out.push({ path, at: i, along: node.split, rect: row ? { x: at - SASH_SIZE / 2, y: r.y, width: SASH_SIZE, height: r.height }
+                                                            : { x: r.x, y: at - SASH_SIZE / 2, width: r.width, height: SASH_SIZE } });
+    }
+    node.children.forEach((child, i) => walk(child, [...path, i], parts[i]));
+  };
+  walk(a.root, [], wholeOf(size));
+  return out;
+}
+
+// A sash dragged by delta px (right or down) from where it was as the drag began (start: the area then), as VS Code's
+// splitview resizes its views on its sash's change: the children before it and after it give and take, the nearest
+// first, none under its minimum, delta held to what they can give (resizeSplit then)
+export function sashDragged(start: AreaState, sash: Sash, delta: number, size: AreaSize): AreaState {
+  const at = sashSides(start, sash, size);
+  if (!start.root || !at) return start;
+  const { px, up, down, room } = at;
+  const d = Math.max(-up.reduce((s, i) => s + room(i), 0), Math.min(down.reduce((s, i) => s + room(i), 0), Math.round(delta)));
+  if (!d) return start;
+  const next = [...px];
+  // (the side that grows: its nearest child takes it all; the side that shrinks: the nearest down to its minimum, then
+  // the next)
+  let give = Math.abs(d);
+  for (const i of d > 0 ? down : up) {
+    const take = Math.min(room(i), give);
+    next[i] -= take;
+    give -= take;
+  }
+  next[(d > 0 ? up : down)[0]] += Math.abs(d);
+  return resizeSplit(start, sash.path, sharesOf(next), size);
+}
+
+// How far a sash can be dragged from where it is, in px (min: left or up, max: right or down): what the children
+// before it and after it can give, none under its minimum (VS Code's splitview's sash at its minimum or maximum then)
+export function sashRange(a: AreaState, sash: Sash, size: AreaSize): { min: number; max: number } {
+  const at = sashSides(a, sash, size);
+  if (!at) return { min: 0, max: 0 };
+  return { min: -at.up.reduce((s, i) => s + at.room(i), 0), max: at.down.reduce((s, i) => s + at.room(i), 0) };
+}
+
+// A sash's split: its children's lengths, those before it and after it (the nearest first), and the room each has over
+// its minimum
+function sashSides(a: AreaState, sash: Sash, size: AreaSize): { px: number[]; up: number[]; down: number[]; room(i: number): number } | null {
+  if (!a.root) return null;
+  const node = nodeAt(a.root, sash.path);
+  if ("tile" in node || sash.at < 1 || sash.at >= node.children.length) return null;
+  const px = partsOf(node, rectAt(a.root, sash.path, size)).map((p) => (node.split === "row" ? p.width : p.height));
+  const mins = node.children.map((c) => minAlong(c, node.split));
+  return {
+    px,
+    up: Array.from({ length: sash.at }, (_, k) => sash.at - 1 - k),
+    down: Array.from({ length: node.children.length - sash.at }, (_, k) => sash.at + k),
+    room: (i) => Math.max(0, px[i] - mins[i]),
+  };
+}
+
+// One tile over the whole area (VS Code's Maximize Group: the others stay in the layout, unseen), or none (null:
+// Unmaximize). Only with two tiles or more, as VS Code's (a lone tile is the whole area already). It's the active one
+export function maximize(a: AreaState, key: string | null): AreaState {
+  if (key === null) return a.maximized === null ? a : { ...a, maximized: null };
+  const all = tilesOf(a);
+  if (all.length < 2 || !all.some((t) => t.key === key)) return a;
+  return a.maximized === key && a.active === key ? a : { ...a, maximized: key, active: key };
+}
+
+// The splits on a tile's path, from the root, each with its children's lengths at size (top-down, as they're placed)
+function pathSplits(root: AreaNode, path: readonly number[], size: AreaSize, sizesOf?: (node: Split, r: Rect, i: number) => number[]):
+  { root: AreaNode; splits: { node: Split; lengths: number[]; mins: number[]; i: number }[] } {
+  let r = wholeOf(size);
+  const splits: { node: Split; lengths: number[]; mins: number[]; i: number }[] = [];
+  for (let depth = 0; depth < path.length; depth++) {
+    const at = path.slice(0, depth);
+    let node = nodeAt(root, at) as Split;
+    const i = path[depth];
+    if (sizesOf) {
+      const sizes = sizesOf(node, r, i);
+      root = changedAt(root, at, (n) => ({ ...(n as Split), sizes }));
+      node = nodeAt(root, at) as Split;
+    }
+    const parts = partsOf(node, r);
+    splits.push({ node, lengths: parts.map((p) => (node.split === "row" ? p.width : p.height)), mins: node.children.map((c) => minAlong(c, node.split)), i });
+    r = parts[i];
+  }
+  return { root, splits };
+}
+
+// A tile as large as it can be, its neighbours at their minimum (VS Code's Expand Editor Group, the default double-click
+// on a tab, doubleClickTabToToggleEditorGroupSizes "expand": its grid's expandView, each split on the group's path
+// giving it all it can): each split on its path, from the root, its other children at their minimum along it, the tile's
+// side the rest (a split too small for them all at their minimum: each at its minimum's share). The area shown whole
+// (none maximized, as VS Code's); the tile the active one
+export function expandTile(a: AreaState, key: string, size: AreaSize): AreaState {
+  const path = a.root ? pathOf(a.root, key) : null;
+  if (!a.root || !path) return a;
+  const { root } = pathSplits(a.root, path, size, (node, r, i) => {
+    const length = node.split === "row" ? r.width : r.height;
+    const mins = node.children.map((c) => minAlong(c, node.split));
+    const all = mins.reduce((s, m) => s + m, 0);
+    if (length <= 0) return node.sizes;
+    return sharesOf(all > length ? mins : mins.map((m, k) => (k === i ? length - (all - m) : m)));
+  });
+  return { ...a, root, maximized: null, active: key };
+}
+
+// Whether a tile is expanded: none maximized, and each split on its path has its other children at their minimum along
+// it (VS Code's isViewExpanded; a pixel over it, as whole pixels place them)
+export function isExpanded(a: AreaState, key: string, size: AreaSize): boolean {
+  const path = a.root ? pathOf(a.root, key) : null;
+  if (!a.root || !path || a.maximized !== null) return false;
+  return pathSplits(a.root, path, size).splits.every(({ lengths, mins, i }) => lengths.every((l, k) => k === i || l <= mins[k] + 1));
+}
+
+// The splits on a tile's path shared evenly again, each child the same share (a double-click on an expanded tile's
+// frame); the area shown whole
+export function evenSplits(a: AreaState, key: string): AreaState {
+  const path = a.root ? pathOf(a.root, key) : null;
+  if (!a.root || !path) return a;
+  let root = a.root;
+  let changed = false;
+  for (let depth = 0; depth < path.length; depth++) {
+    const at = path.slice(0, depth);
+    const split = nodeAt(root, at) as Split;
+    if (split.sizes.every((s) => Math.abs(s - 1 / split.sizes.length) < 1e-9)) continue;
+    changed = true;
+    root = changedAt(root, at, (n) => ({ ...(n as Split), sizes: sharesOf((n as Split).sizes.map(() => 1)) }));
+  }
+  return !changed && a.maximized === null ? a : { ...a, root, maximized: null };
+}
+
+// The area without some tiles (a restart's tiles of chats that are gone), the others filling their places (closeTile)
+export function withoutTiles(a: AreaState, keys: ReadonlySet<string>): AreaState {
+  return tilesOf(a).reduce((area, t) => (keys.has(t.key) ? closeTile(area, t.key) : area), a);
 }
 
 // A tile's chat (its key: tileKey's "<host>|<chat id>") as the state lists it, by its id as a tile is, as Talpy Chat's
