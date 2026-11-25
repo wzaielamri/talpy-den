@@ -43,3 +43,9 @@ export function paletteStep(count: number, at: number, key: string): number | nu
       return null;
   }
 }
+
+// The keys a menu holds while it's open (↑ ↓ Home End Enter Space Escape Tab), even when no item has the keyboard
+// (Enter and Space then run nothing, and reach nothing else)
+export function menuHolds(key: string): boolean {
+  return ["ArrowUp", "ArrowDown", "Home", "End", "Enter", " ", "Escape", "Tab"].includes(key);
+}

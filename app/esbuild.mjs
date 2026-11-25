@@ -21,7 +21,7 @@
 // (core/build/buildId.mjs), so the app and its core always match.
 //
 // --tests bundles test/*.test.ts into out/test for `node --test`, electron replaced by test/electron-stub.ts, except
-// smoke.test.ts, which drives real Electron (electron and playwright-core stay external: require("electron") is then
+// smoke.test.ts and contextMenu.test.ts, which drive real Electron (electron and playwright-core stay external: require("electron") is then
 // the npm module that gives the binary's path); and, for session.test.ts, a core of another build
 // (out/test/other-core/talpy-den-core.js), which refuses the app.
 import * as esbuild from "esbuild";
@@ -34,6 +34,8 @@ import { buildId } from "../core/build/buildId.mjs";
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
+// (the tests that drive real Electron)
+const REAL = ["smoke.test.ts", "contextMenu.test.ts"];
 const tests = process.argv.includes("--tests");
 const production = process.argv.includes("--production");
 const define = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
@@ -123,8 +125,8 @@ if (tests) {
   const files = readdirSync("test").filter((f) => f.endsWith(".test.ts"));
   const entry = (f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") });
   await Promise.all([
-    esbuild.build({ ...node, entryPoints: files.filter((f) => f !== "smoke.test.ts").map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
-    esbuild.build({ ...node, entryPoints: files.filter((f) => f === "smoke.test.ts").map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
+    esbuild.build({ ...node, entryPoints: files.filter((f) => !REAL.includes(f)).map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
+    esbuild.build({ ...node, entryPoints: files.filter((f) => REAL.includes(f)).map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
     esbuild.build({ ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") }, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "out/test/other-core" }),
   ]);
 }

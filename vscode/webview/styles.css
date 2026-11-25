@@ -7619,7 +7619,7 @@ button.pane-side-from:hover {
    (fallback 6px), a vertical action bar padded 4px 0; an item 24px high, margin 0 4px, radius cornerRadius-medium
    (fallback 6px), its label and key padded 0 2em, the check 2em wide at its left, the key's opacity 0.7 (1 on the item
    with the keyboard or the pointer); a line margin 5px 0, 1px menu-separatorBackground; the item with the keyboard
-   menu-selectionBackground / menu-selectionForeground; a disabled one's key 0.4; the context view's shadow
+   menu-selectionBackground / menu-selectionForeground; the context view's shadow
    `0 10px 15px -3px widget-shadow` (shadow-lg) */
 .toolbar-menu {
   position: fixed;
@@ -7666,7 +7666,13 @@ button.pane-side-from:hover {
   color: var(--vscode-menu-selectionForeground, inherit);
 }
 
-.toolbar-menu button:disabled {
+/* A disabled item (`.action-item.disabled` in the same css): its label in disabledForeground, its key at 0.4, no
+   selection */
+.toolbar-menu button:disabled .toolbar-menu-label {
+  color: var(--vscode-disabledForeground, var(--td-disabled));
+}
+
+.toolbar-menu button:disabled .toolbar-menu-keybinding {
   opacity: 0.4;
 }
 

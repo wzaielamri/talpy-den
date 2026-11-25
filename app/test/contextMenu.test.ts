@@ -1,0 +1,170 @@
+// The shared context menu (vscode/webview/components/ContextMenu.tsx), drawn alone on a page of real Electron
+// (vscode/dev/menuHarness.tsx, bundled by vscode/esbuild.mjs --harness) with every kind of row it has: an entry, a
+// checked and an unchecked one (the unchecked keeps the menu open), a disabled one, a palette row, a line between
+// groups. Checked: each row's role and ARIA, the keys (↑ ↓ wrap, ← → along the palette row, Home End, Enter and Space
+// run, Escape closes, the page sees none of them, Ctrl+Shift+P and a letter it does), where the keyboard goes back to,
+// and where it opens at a point (flipped to the other side of the pointer at the window's edges, as VS Code places it).
+// The window is never shown; it needs no display (Chromium's headless platform).
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, before, test } from "node:test";
+import { _electron, type ElectronApplication, type Page } from "playwright-core";
+
+const APP = path.resolve(__dirname, "..", "..");
+const VSCODE = path.resolve(APP, "..", "vscode");
+const ELECTRON: string = require("electron");
+const skip = { skip: fs.existsSync(ELECTRON) ? false : "no Electron binary (run node node_modules/electron/install.js)" };
+
+interface Seen { ran: string[]; closed: number; keys: string[] }
+type Win = { seen: Seen; openMenu(at: unknown): void };
+
+let root = "";
+let app: ElectronApplication;
+let page: Page;
+
+before(async () => {
+  if (skip.skip) return;
+  const built = spawnSync(process.execPath, [path.join(VSCODE, "esbuild.mjs"), "--harness"], { cwd: VSCODE, encoding: "utf8" });
+  assert.equal(built.status, 0, built.stderr);
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-menu-")));
+  fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "menu-harness", main: "main.js" }));
+  fs.writeFileSync(path.join(root, "main.js"), [
+    'const { app, BrowserWindow } = require("electron");',
+    "app.whenReady().then(() => {",
+    '  const w = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { sandbox: true } });',
+    '  w.loadFile(process.env.HARNESS);',
+    "});",
+  ].join("\n"));
+  const env = {
+    PATH: "/usr/local/bin:/usr/bin:/bin", HOME: root, XDG_CONFIG_HOME: path.join(root, "config"), XDG_RUNTIME_DIR: root, TMPDIR: root,
+    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, "no-bus")}`, LANG: "C.UTF-8",
+    HARNESS: path.join(VSCODE, "dev", "menuHarness.html"),
+  };
+  app = await _electron.launch({ executablePath: ELECTRON, args: [root, "--ozone-platform=headless", "--disable-gpu"], env, cwd: root, timeout: 60000, chromiumSandbox: true });
+  page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 700)); // (a window never shown is 1 x 1)
+  await page.waitForFunction(() => innerWidth === 900 && innerHeight === 700);
+  await page.locator("#before").waitFor({ timeout: 20000 });
+}, { timeout: 120000 });
+
+after(async () => {
+  await app?.close();
+  if (root) fs.rmSync(root, { recursive: true, force: true });
+});
+
+const seen = () => page.evaluate(() => (window as unknown as Win).seen);
+const menu = () => page.locator(".toolbar-menu");
+const open = async (at: unknown) => {
+  await page.evaluate((a) => (window as unknown as Win).openMenu(a), at);
+  await menu().waitFor({ timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector(".toolbar-menu")?.contains(document.activeElement)); // (it takes the keyboard as it opens)
+  await page.evaluate(() => { (window as unknown as Win).seen.keys.length = 0; });
+};
+const on = () => page.evaluate(() => {
+  const at = document.activeElement;
+  return !at || at === document.body ? "(the page)" : at.getAttribute("aria-label") ?? at.querySelector(".toolbar-menu-label")?.textContent ?? at.textContent ?? at.tagName;
+});
+const gone = async () => { await menu().waitFor({ state: "detached", timeout: 5000 }); };
+
+test("the rows' roles and ARIA", skip, async () => {
+  await open("under");
+  const m = menu();
+  assert.equal(await m.getAttribute("role"), "menu");
+  assert.equal(await m.getAttribute("aria-label"), "Chat menu");
+  assert.deepEqual(await m.locator(".action-label.toolbar-menu-label").allInnerTexts(), ["Rename", "Pinned", "Notify me", "Disabled one", "Delete"]);
+  assert.equal(await m.getByRole("menuitem", { name: "Rename" }).count(), 1);
+  assert.equal(await m.getByRole("menuitemcheckbox", { name: "Pinned" }).getAttribute("aria-checked"), "true");
+  assert.equal(await m.getByRole("menuitemcheckbox", { name: "Notify me" }).getAttribute("aria-checked"), "false");
+  assert.equal(await m.getByRole("menuitemcheckbox", { name: "Pinned" }).locator(".menu-item-check svg").count(), 1, "the check");
+  assert.equal(await m.getByRole("menuitemcheckbox", { name: "Notify me" }).locator(".menu-item-check svg").count(), 0, "no check");
+  assert.equal(await m.locator("button", { hasText: "Disabled one" }).isDisabled(), true);
+  assert.equal(await m.locator(".toolbar-menu-keybinding").allInnerTexts().then((k) => k.join()), "F2");
+  assert.equal(await m.locator("[role=separator]").count(), 2, "a line between groups");
+  const swatches = m.getByRole("group").getByRole("menuitemradio");
+  assert.equal(await swatches.count(), 3);
+  assert.deepEqual(await swatches.evaluateAll((all) => all.map((s) => [s.getAttribute("aria-label"), s.getAttribute("title"), s.getAttribute("aria-checked")])),
+    [["No colour", "No colour", "true"], ["Red", "Red", "false"], ["Blue", "Blue", "false"]]);
+  assert.deepEqual(await swatches.evaluateAll((all) => all.map((s) => s.querySelector("circle")?.getAttribute("fill"))), ["none", "#f14c4c", "#3794ff"]);
+  assert.equal(await on(), "Rename", "the keyboard on the first row");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
+test("its keys: ↑ ↓ wrap, ← → along the palette row, Home and End; the page sees none, Ctrl+Shift+P and a letter it does", skip, async () => {
+  await open("under");
+  const press = async (k: string, expect: string) => {
+    await page.keyboard.press(k);
+    assert.equal(await on(), expect, k);
+  };
+  await press("ArrowDown", "Pinned");
+  await press("ArrowDown", "Notify me");
+  await press("ArrowDown", "No colour"); // (the disabled row has no keyboard; the palette row's checked swatch)
+  await press("ArrowRight", "Red");
+  await press("ArrowRight", "Blue");
+  await press("ArrowRight", "No colour");
+  await press("ArrowLeft", "Blue");
+  await press("ArrowDown", "Delete");
+  await press("ArrowDown", "Rename");
+  await press("ArrowUp", "Delete");
+  await press("Home", "Rename");
+  await press("End", "Delete");
+  await page.keyboard.press("p");
+  await page.keyboard.press("Control+Shift+P");
+  assert.deepEqual((await seen()).keys.filter((k) => !["Control", "Shift"].includes(k)), ["p", "P"], "only what the menu doesn't take reached the page");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
+test("Enter and Space run the row, a keepOpen one without closing; the keyboard goes back; Enter with no row focused is held", skip, async () => {
+  await page.locator("#before").focus();
+  await open("under");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter"); // Pinned: runs, closes
+  await gone();
+  assert.equal(await on(), "before", "the keyboard back where it was");
+  assert.deepEqual((await seen()).ran.slice(-1), ["on"]);
+  await open("under");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const closed = (await seen()).closed;
+  await page.keyboard.press(" "); // Notify me: keepOpen
+  assert.deepEqual((await seen()).ran.slice(-1), ["off"]);
+  assert.equal((await seen()).closed, closed, "still open");
+  assert.equal(await menu().count(), 1);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter"); // Red: runs, closes
+  await gone();
+  assert.deepEqual((await seen()).ran.slice(-1), ["red"]);
+  await open("under");
+  assert.equal(await menu().getByRole("menuitemradio", { name: "Red" }).getAttribute("aria-checked"), "true", "the choice marked");
+  await page.evaluate(() => document.querySelector<HTMLElement>(".toolbar-menu")!.focus()); // (no row has the keyboard)
+  const ran = (await seen()).ran.length;
+  await page.evaluate(() => { (window as unknown as Win).seen.keys.length = 0; });
+  await page.keyboard.press("Enter");
+  await page.keyboard.press(" ");
+  assert.deepEqual((await seen()).keys, [], "held: they reach nothing");
+  assert.equal((await seen()).ran.length, ran);
+  assert.equal(await menu().count(), 1);
+  await page.mouse.click(5, 650); // a press elsewhere
+  await gone();
+});
+
+test("at a point it opens after the pointer, flipped above and to its left at the window's edges", skip, async () => {
+  const where = async (x: number, y: number) => {
+    await open({ x, y });
+    const r = await menu().evaluate((m) => { const b = m.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; });
+    await page.keyboard.press("Escape");
+    await gone();
+    return r;
+  };
+  const size = await page.evaluate(() => [innerWidth, innerHeight]);
+  const middle = await where(50, 60);
+  assert.deepEqual([Math.round(middle.left), Math.round(middle.top)], [50, 60]);
+  const corner = await where(size[0] - 10, size[1] - 10);
+  assert.deepEqual([Math.round(corner.right), Math.round(corner.bottom)], [size[0] - 10, size[1] - 10], "above and to the left of the pointer");
+});

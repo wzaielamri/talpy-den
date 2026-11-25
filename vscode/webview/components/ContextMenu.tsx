@@ -3,7 +3,8 @@
 // held through util/popupKeys.ts: while it's open the keys it acts on are its own, ↑ ↓ Home End Enter Space Escape
 // Tab without Ctrl, Alt or Meta, and the rest go on, Ctrl+Shift+P and Ctrl+, too), the keyboard back where it was when
 // it closes (before an item runs, as VS Code gives it back), a press elsewhere closes it. It opens inside the page: at
-// the pointer, or under a button with its end at the button's; kept inside the window, what doesn't fit scrolls.
+// the pointer (after it, flipped before it where it does not fit, as VS Code places it: util/menuPlace.ts), or under a
+// button with its end at the button's; kept inside the window, what doesn't fit scrolls.
 // Rows: an entry (a check where `checked`, its key after it, `keepOpen` runs it without closing the menu) or a palette
 // row of colour swatches (a `circle-filled` each, in its colour, its label the tooltip and the name, the checked one
 // marked). The classes `toolbar-menu`, `toolbar-menu-label`, `toolbar-menu-keybinding` and `[role=separator]` stay
@@ -11,7 +12,8 @@
 
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { I, Icon } from "../util/icons";
-import { menuStep, paletteStep } from "../util/menuKeys";
+import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
+import { placeAtPoint } from "../util/menuPlace";
 import { holdKeys } from "../util/popupKeys";
 
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
@@ -26,9 +28,10 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   const before = useRef<HTMLElement | null>(null); // (where the keyboard was as it opened)
   const props = useRef(p);
   props.current = p;
-  const anchor = "under" in p.at ? p.at.under : null;
+  const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
+  const under = "under" in p.at ? p.at.under : null;
 
-  // Open: where it goes, inside the window
+  // Open: where it goes, inside the window (at a point as VS Code's context view places it: util/menuPlace.ts)
   useLayoutEffect(() => {
     const menu = box.current;
     if (!menu) return;
@@ -40,21 +43,33 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       menu.style.top = `${button.bottom + 2}px`;
       menu.style.maxHeight = `${Math.max(60, window.innerHeight - button.bottom - 6)}px`;
     } else {
-      menu.style.maxHeight = `${Math.max(60, window.innerHeight - 8)}px`;
-      const height = menu.offsetHeight;
-      menu.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - width - 4))}px`;
-      menu.style.top = `${Math.max(4, Math.min(at.y, window.innerHeight - height - 4))}px`;
+      menu.style.maxHeight = `${window.innerHeight}px`;
+      const spot = placeAtPoint(at, { width, height: menu.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+      menu.style.left = `${spot.left}px`;
+      menu.style.top = `${spot.top}px`;
     }
-  }, []);
+  }, [under]);
+
+  // Closed: the keyboard back where it was before it opened
+  const close = () => {
+    const back = before.current ?? anchorOf();
+    before.current = null;
+    props.current.onClose();
+    if (back?.isConnected) back.focus();
+  };
+  const choose = (run: () => void, keepOpen?: boolean) => {
+    if (!keepOpen) close();
+    run();
+  };
 
   // Open: the keyboard on its first item (where it was kept, to go back to); its keys its own; a press elsewhere closes it
   useEffect(() => {
     const menu = box.current;
     if (!menu) return undefined;
     const active = document.activeElement;
-    before.current = active instanceof HTMLElement && active !== document.body ? active : anchor;
+    before.current = active instanceof HTMLElement && active !== document.body ? active : anchorOf();
     const outside = (e: MouseEvent) => {
-      if (!menu.contains(e.target as Node) && !anchor?.contains(e.target as Node)) props.current.onClose();
+      if (!menu.contains(e.target as Node) && !anchorOf()?.contains(e.target as Node)) props.current.onClose();
     };
     document.addEventListener("mousedown", outside, true);
     const rows = () => [...menu.querySelectorAll<HTMLElement>(ROW)].filter((r) => r.matches(STOP) || r.querySelector(STOP));
@@ -78,7 +93,11 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
           }
         }
         const step = menuStep(list.length, at, e.key);
-        if (step === null) return false;
+        if (step === null) {
+          if (!menuHolds(e.key)) return false;
+          if (e.key !== "Enter" && e.key !== " ") e.preventDefault(); // (held with no item to act on)
+          return true;
+        }
         if (step === "run") return true; // (the item's own: its click)
         e.preventDefault();
         if (step === "close") close();
@@ -92,23 +111,11 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     };
   }, []);
 
-  // Closed: the keyboard back where it was before it opened
-  const close = () => {
-    const back = before.current ?? anchor;
-    before.current = null;
-    props.current.onClose();
-    if (back?.isConnected) back.focus();
-  };
-  const choose = (run: () => void, keepOpen?: boolean) => {
-    if (!keepOpen) close();
-    run();
-  };
-
   return (
     <div ref={box} class="monaco-menu toolbar-menu" role="menu" aria-label={p.label} tabIndex={-1}
       onFocusOut={(e) => {
         const to = e.relatedTarget as Node | null;
-        if (to && !box.current?.contains(to) && !anchor?.contains(to)) props.current.onClose();
+        if (to && !box.current?.contains(to) && !anchorOf()?.contains(to)) props.current.onClose();
       }}>
       {p.groups.flatMap((group, g) => [
         ...(g ? [<div key={`line-${g}`} class="action-label separator toolbar-menu-separator" role="separator" />] : []),

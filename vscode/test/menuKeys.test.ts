@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { menuStep, paletteStep } from "../webview/util/menuKeys";
+import { menuHolds, menuStep, paletteStep } from "../webview/util/menuKeys";
 
 test("↑ ↓ wrap, Home and End go to the ends, Enter and Space run, Escape and Tab close", () => {
   assert.equal(menuStep(4, 0, "ArrowDown"), 1);
@@ -34,4 +34,10 @@ test("← → move along a palette row and wrap", () => {
   assert.equal(paletteStep(5, 1, "End"), 4);
   assert.equal(paletteStep(5, 1, "ArrowDown"), null);
   assert.equal(paletteStep(0, -1, "ArrowRight"), null);
+});
+
+test("a menu holds ↑ ↓ Home End Enter Space Escape Tab, though no item has the keyboard", () => {
+  for (const k of ["ArrowUp", "ArrowDown", "Home", "End", "Enter", " ", "Escape", "Tab"]) assert.equal(menuHolds(k), true, k);
+  for (const k of ["a", "ArrowLeft", "F5", "p"]) assert.equal(menuHolds(k), false, k);
+  assert.equal(menuStep(4, -1, "Enter"), null);
 });

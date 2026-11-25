@@ -1,0 +1,50 @@
+// ContextMenu (webview/components/ContextMenu.tsx) on its own, with every kind of row it draws, for the app's
+// test/contextMenu.test.ts (and to look at: dev/menuHarness.html, bundle first with node esbuild.mjs --harness). The page
+// keeps what it saw in window.seen: the rows that ran (`ran`), how often the menu asked to close (`closed`), and the
+// keys that reached the page's own listener (`keys`). window.openMenu(at) opens it; "before" is the button whose
+// focus the menu gives back.
+
+import "../webview/styles.css";
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { ContextMenu, type MenuAt } from "../webview/components/ContextMenu";
+
+interface Seen { ran: string[]; closed: number; keys: string[] }
+declare global {
+  interface Window { seen: Seen; openMenu(at: MenuAt | "under"): void }
+}
+window.seen = { ran: [], closed: 0, keys: [] };
+window.addEventListener("keydown", (e) => window.seen.keys.push(e.key));
+
+function Harness() {
+  const [at, setAt] = useState<MenuAt | null>(null);
+  const [chosen, setChosen] = useState("none");
+  window.openMenu = (to) => setAt(to === "under" ? { under: document.getElementById("before")! } : to);
+  const ran = (id: string) => () => window.seen.ran.push(id);
+  return (
+    <div>
+      <button id="before" type="button">before</button>
+      {at ? (
+        <ContextMenu label="Chat menu" at={at} onClose={() => { window.seen.closed++; setAt(null); }}
+          groups={[
+            [
+              { id: "plain", label: "Rename", key: "F2", run: ran("plain") },
+              { id: "on", label: "Pinned", checked: true, run: ran("on") },
+              { id: "off", label: "Notify me", checked: false, keepOpen: true, run: ran("off") },
+              { id: "dead", label: "Disabled one", disabled: true, run: ran("dead") },
+            ],
+            [{
+              palette: [
+                { id: "none", label: "No colour", color: null, checked: chosen === "none", run: () => { setChosen("none"); ran("none")(); } },
+                { id: "red", label: "Red", color: "#f14c4c", checked: chosen === "red", run: () => { setChosen("red"); ran("red")(); } },
+                { id: "blue", label: "Blue", color: "#3794ff", checked: chosen === "blue", run: () => { setChosen("blue"); ran("blue")(); } },
+              ],
+            }],
+            [{ id: "last", label: "Delete", run: ran("last") }],
+          ]} />
+      ) : null}
+    </div>
+  );
+}
+
+render(<Harness />, document.body);
