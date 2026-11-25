@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../src/app/trayHost";
-import { TrayWatch, trayShown, WATCHER } from "../src/platform/linux/trayWatch";
+import { TrayWatch, trayMenuIcons, trayShown, WATCHER } from "../src/platform/linux/trayWatch";
 import { sleep, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the tray is the Linux desktop's" };
@@ -144,4 +144,12 @@ test("no gdbus: no tray, said once", linuxOnly, async () => {
   } finally {
     watch.dispose();
   }
+});
+
+// Plasma's panel draws the icon of a menu item; GNOME's AppIndicator and the others' don't
+test("trayMenuIcons: KDE draws them, GNOME and others don't", () => {
+  const icons = (desktop?: string) => trayMenuIcons(desktop === undefined ? {} : { XDG_CURRENT_DESKTOP: desktop });
+  assert.deepEqual([icons("KDE"), icons("GNOME"), icons("ubuntu:GNOME"), icons(undefined), icons("")], [true, false, false, false, false]);
+  assert.equal(icons("kde"), true, "any case");
+  assert.equal(icons("KDE:Plasma"), true);
 });

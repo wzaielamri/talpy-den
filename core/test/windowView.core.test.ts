@@ -15,7 +15,7 @@ import { settingsOf } from "../src/settings";
 import { demoState } from "../src/shared/demo";
 import { statusBarText } from "../src/shared/model";
 import type { Group, SessionState, ViewState } from "../src/shared/types";
-import { statusBarView, windowView } from "../src/windowView";
+import { statusBarView, trayChats, windowView } from "../src/windowView";
 import { FakeHost } from "./fakeHost";
 import { repoPath } from "./support/repo";
 
@@ -181,4 +181,33 @@ test("the empty chat view offers the window's folders on its machine's default a
                                        account: undefined });
   // (no folder open: New chat… only)
   assert.deepEqual(windowView(state, 0, null, settings, new Set(), []).emptyChat.folders, []);
+});
+
+// The tray's menu (Q14): the chats that need you (the one waiting longest first), then those at work, ten at most
+test("the tray's chats: the ones that need you, then those at work, ten at most, each with its colour", () => {
+  const { settings } = windowSettings();
+  const chats = (state: ViewState) => windowView(state, 0, null, settings, new Set(), []).chats;
+  const base = withStates(demoState(NOW), ["working", "waiting", "idle"]);
+  base.status!.marks = []; // (the demo has some)
+  const group = base.status!.groups.find((g) => g.sessions.length)!;
+  const [a, b, c] = group.sessions;
+  assert.deepEqual(chats(base).map((t) => [t.name, t.state, t.color]), [[b.name, "waiting", null], [a.name, "working", null]], "idle ones are left out");
+  assert.equal(chats(base)[0].ref.key, b.key);
+  // (colours: the marks')
+  base.status!.marks = [{ chat: b.chatId || b.sessionId, color: "red" }];
+  assert.deepEqual(chats(base).map((t) => t.color), ["red", null]);
+  // (the one waiting longest first)
+  const late = { ...b, key: "late", sessionId: "late", chatId: "late", name: "Late", since: 5000 };
+  const early = { ...b, key: "early", sessionId: "early", chatId: "early", name: "Early", since: 1000 };
+  group.sessions = [a, late, early];
+  assert.deepEqual(chats(base).map((t) => t.name), ["Early", "Late", a.name]);
+  // (ten at most: the ones that need you first)
+  const many = (state: "waiting" | "working", n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...a, key: `${state}${i}`, sessionId: `${state}${i}`, chatId: `${state}${i}`, name: `${state} ${i}`, state, since: i }));
+  group.sessions = [...many("working", 8), ...many("waiting", 4)];
+  const ten = chats(base);
+  assert.deepEqual([ten.length, ten.filter((t) => t.state === "waiting").length, ten.slice(0, 4).every((t) => t.state === "waiting")], [10, 4, true]);
+  assert.equal(trayChats(base, 3).length, 3);
+  assert.deepEqual(chats(withStates(demoState(NOW), ["idle"])), []);
+  void c;
 });

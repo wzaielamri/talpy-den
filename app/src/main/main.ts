@@ -156,6 +156,7 @@ if (!app.requestSingleInstanceLock()) {
       closing: () => dashboardCloses(env),
       lastClosing: () => lastWindowCloses(env),
       iconDir: path.join(__dirname, "tray"),
+      env,
       log: say("warn"),
     });
     shellPort.followView(tray);

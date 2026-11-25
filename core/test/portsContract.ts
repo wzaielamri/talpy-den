@@ -42,6 +42,7 @@ const VIEW: WindowView = {
   planFiles: ["/home/u/.claude/plans/fix-the-parser.md"],
   currentHost: "lab",
   emptyChat: { folders: [{ uri: "file:///home/u/den", name: "den", path: "~/den" }], account: "work" },
+  chats: [],
 };
 
 const info = (p: ViewPage) => ({ id: p.id, editorTab: p.editorTab, visible: p.visible, ready: p.ready });

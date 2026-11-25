@@ -82,3 +82,10 @@ export class TrayWatch implements TrayState, Disposable {
     this.log(`The desktop's tray isn't followed (${why}): one that comes after the app started gets no icon`);
   }
 }
+
+// Whether the panel draws a menu item's icon: Plasma's does; GNOME's AppIndicator menu and the others' don't, so a
+// chat's colour there is a ● in its label (app/src/main/tray.ts). env: the app's environment (XDG_CURRENT_DESKTOP:
+// "KDE", "ubuntu:GNOME")
+export function trayMenuIcons(env: Readonly<NodeJS.ProcessEnv>): boolean {
+  return (env.XDG_CURRENT_DESKTOP ?? "").toLowerCase().split(":").includes("kde");
+}

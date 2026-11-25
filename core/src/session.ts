@@ -25,7 +25,7 @@ import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort }
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { settingsOf } from "./settings";
 import { duration, type HiddenKind } from "./shared/model";
-import type { GameName, ViewState } from "./shared/types";
+import type { ChatRef, GameName, ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
 // What a window gives its session (ports.ts): its terminals, its own UI (Claude Code's panel, the doc tab, the
@@ -47,6 +47,7 @@ export interface SessionOptions {
 }
 
 // A command of the window, as the session runs it:
+// - openChat: a chat (the tray's item), as a click on its row's name: its tab, or the chat itself (clickOpensPane);
 // - nextChat: the chat that needs you next (needsYou: in its Talpy Chat tab); none, the dashboard shown;
 // - switchAccount, accounts, addAccount: the account VS Code's Claude runs on, Claude Accounts…, Add Account…;
 // - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
@@ -60,7 +61,7 @@ export interface SessionOptions {
 // - suggestHiddenReplies: the replies hidden with a chip's Don't suggest this, suggested again;
 // - sendPlanFeedback: your comments on a plan's file, sent to Claude (file: its path; slug: its name).
 export type SessionCall =
-  | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
+  | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
   | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
   | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
   | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
@@ -245,6 +246,13 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     async run(call: SessionCall): Promise<void> {
       if (disposed) return;
       switch (call.call) {
+        case "openChat":
+          // (as the page's "open": a made-up chat opens no tab)
+          if (settings.clickOpensPane()) {
+            if (!actions.demoOnly()) panes.open(call.chat, "chat");
+            return;
+          }
+          return actions.open(call.chat);
         case "nextChat":
           return actions.nextChat(call.needsYou === true);
         case "switchAccount":

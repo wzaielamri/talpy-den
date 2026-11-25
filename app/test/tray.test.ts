@@ -12,10 +12,10 @@ import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
 import type { DashboardClose, LastWindowClose } from "../../core/src/app/trayHost";
 import { Emitter } from "../../core/src/events";
-import type { WindowView } from "../../core/src/ports";
+import type { TrayChat, WindowView } from "../../core/src/ports";
 import type { SessionCall } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
-import { OVERALLS, type Overall, type ViewState } from "../../core/src/shared/types";
+import { CHAT_COLORS, type ChatColor, type ChatRef, OVERALLS, type Overall, type ViewState } from "../../core/src/shared/types";
 import { statusBarView } from "../../core/src/windowView";
 import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
@@ -36,14 +36,20 @@ function dashboard(): AppPages {
 }
 
 // The window's view, as the core makes it: the status bar item's for state (an account named or none)
-function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null } = {}): WindowView {
+function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[] } = {}): WindowView {
   return {
     status: statusBarView(state, o.account ?? null, true),
     badge: { waiting: 0, finished: 0 },
     context: { "talpyDen.needsYou": !!o.needsYou },
     planFiles: [],
     emptyChat: { folders: [] },
+    chats: o.chats ?? [],
   };
+}
+
+// A chat of the tray's menu
+function chat(name: string, state: "waiting" | "working", color: ChatColor | null = null): TrayChat {
+  return { ref: { key: name, sessionId: name, chatId: name, name } as ChatRef, name, state, color };
 }
 
 // The demo's state with each chat in these states (none: no chat)
@@ -82,7 +88,7 @@ function trayWatcher(shown = true) {
   return watcher;
 }
 
-function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
+function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
                    lastClosing?: () => Promise<LastWindowClose> } = {}) {
   const ran: SessionCall[] = [];
   const labels: string[] = [];
@@ -92,7 +98,7 @@ function tray(o: { pages?: AppPages; quit?: () => void; iconDir?: string; watche
   const before = Tray.made.length;
   const made = new AppTray({
     pages, run: (call, label) => void (ran.push(call), labels.push(label)), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
-    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher,
+    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher, env: o.env ?? {},
     closing: async () => {
       asked.closing++;
       return o.closes ?? "hide";
@@ -423,7 +429,7 @@ test("every Overall state has its icons", () => {
   };
   const names = (OVERALLS as readonly Overall[]).flatMap((o) => ["light", "dark"].flatMap((t) => [`${o}-${t}.png`, `${o}-${t}-2x.png`])).sort();
   for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
-    assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [], names, dir);
+    assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith("dot-")).sort() : [], names, dir); // (the chats' dots: their own test)
     for (const name of names) {
       assert.deepEqual(size(path.join(dir, name)), name.endsWith("-2x.png") ? [44, 44] : [22, 22], name);
       // (the ground Talpy sits on, its ink's lowest row, is a sharp line: a whole pixel, at both sizes)
@@ -431,6 +437,84 @@ test("every Overall state has its icons", () => {
       const lowest = rows.reduce((last, row, y) => (row.some((a) => a > 0) ? y : last), -1);
       assert.equal(Math.max(...rows[lowest]), 255, `${name}: its lowest row of ink, ${lowest}, is all there`);
       assert.ok(fs.readFileSync(path.join(dir, name)).equals(fs.readFileSync(path.join(ICONS, name))), `${name}: the drawn one`);
+    }
+  }
+});
+
+// Q14: after "Go to the Chat That Needs You", the chats that need you and those at work: "name — waiting", "name — working",
+// each with its colour: where the panel draws a menu item's icon (KDE), as that, else as a ● before the name
+test("a coloured chat in the tray menu has its dot icon on KDE, and ● before its name elsewhere", () => {
+  nativeTheme.shouldUseDarkColors = false;
+  try {
+    const chats = [chat("Fix", "waiting", "red"), chat("Build", "working", "white"), chat("Plain", "working")];
+    const kde = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" } });
+    kde.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
+    assert.deepEqual(kde.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "Build — working", "Plain — working", "-",
+      "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"]);
+    const item = (t: typeof kde, label: string) => t.icon.menu!.items.find((i) => i.label === label)! as { icon?: { path: string; representations: { scaleFactor: number; from: string }[] } };
+    assert.equal(path.basename(item(kde, "Fix — waiting").icon!.path), "dot-red-light.png");
+    assert.deepEqual(item(kde, "Fix — waiting").icon!.representations.map((r) => [r.scaleFactor, path.basename(r.from)]), [[2, "dot-red-light-2x.png"]]);
+    assert.equal(path.basename(item(kde, "Build — working").icon!.path), "dot-white-light.png");
+    assert.equal(item(kde, "Plain — working").icon, undefined, "no colour: no icon");
+    // (the desktop's dark: the dots follow it, so the menu is made again)
+    const before = kde.icon.menus;
+    nativeTheme.shouldUseDarkColors = true;
+    nativeTheme.emit("updated");
+    assert.equal(kde.icon.menus, before + 1);
+    assert.equal(path.basename(item(kde, "Fix — waiting").icon!.path), "dot-red-dark.png");
+    kde.tray.dispose();
+    for (const env of [{ XDG_CURRENT_DESKTOP: "GNOME" }, {}]) {
+      const other = tray({ env });
+      other.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
+      assert.deepEqual(other.icon.menu!.labels().slice(3, 6), ["● Fix — waiting", "● Build — working", "Plain — working"]);
+      assert.ok(other.icon.menu!.items.every((i) => i.icon === undefined), "no icons");
+      other.tray.dispose();
+    }
+  } finally {
+    nativeTheme.shouldUseDarkColors = false;
+  }
+});
+
+test("a chat item opens its chat", () => {
+  const t = tray();
+  const chats = [chat("Fix", "waiting", "red"), chat("Build", "working")];
+  t.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
+  t.icon.menu!.click("Build — working");
+  assert.deepEqual(t.ran, [{ call: "openChat", chat: chats[1].ref }]);
+  assert.deepEqual(t.labels, ["Build — working"], "a failure names the item");
+  t.tray.dispose();
+});
+
+test("the menu is made again when a chat's name, state or colour changes", () => {
+  const t = tray();
+  const show = (...chats: TrayChat[]) => t.tray.show(view(withStates("working"), { chats }));
+  show(chat("Fix", "working"));
+  const made = t.icon.menus;
+  show(chat("Fix", "working"));
+  assert.equal(t.icon.menus, made, "not while they stay");
+  show(chat("Fix 2", "working"));
+  assert.equal(t.icon.menus, made + 1, "the name");
+  show(chat("Fix 2", "waiting"));
+  assert.equal(t.icon.menus, made + 2, "the state");
+  show(chat("Fix 2", "waiting", "blue"));
+  assert.equal(t.icon.menus, made + 3, "the colour");
+  show();
+  assert.equal(t.icon.menus, made + 4, "none left");
+  assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"]);
+  t.tray.dispose();
+});
+
+test("every colour has its dot icons, light and dark, and their 2x", () => {
+  for (const color of CHAT_COLORS) {
+    for (const theme of ["light", "dark"]) {
+      for (const suffix of ["", "-2x"]) {
+        for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
+          const file = path.join(dir, `dot-${color}-${theme}${suffix}.png`);
+          const png = fs.readFileSync(file);
+          assert.equal(png.subarray(1, 4).toString("latin1"), "PNG", file);
+          assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], suffix ? [32, 32] : [16, 16], file);
+        }
+      }
     }
   }
 });

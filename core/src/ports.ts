@@ -8,7 +8,7 @@
 import type { Comparison } from "./comparisons";
 import type { Event } from "./events";
 import type { PaneHostMessage, PaneMessage, SidePick } from "./shared/pane";
-import type { Answers, AskShown, ChatRef, Decision, Group, HostMessage, Overall, PlanItem } from "./shared/types";
+import type { Answers, AskShown, ChatColor, ChatRef, Decision, Group, HostMessage, Overall, PlanItem } from "./shared/types";
 import type { Place } from "./terminal";
 
 export type { Place } from "./terminal";
@@ -208,6 +208,14 @@ export interface EmptyChatView {
   account?: string;
 }
 
+// A chat in the tray's menu (windowView.ts trayChats): one that needs you or works, with its colour (null: none)
+export interface TrayChat {
+  ref: ChatRef;
+  name: string;
+  state: "waiting" | "working";
+  color: ChatColor | null;
+}
+
 // What a window shows of Talpy Den outside its pages (windowView.ts), whole each time
 export interface WindowView {
   status: StatusBarView;
@@ -217,6 +225,7 @@ export interface WindowView {
   planFiles: string[]; // the projects' plans listed (plan comments and Send Feedback take them)
   currentHost?: string; // the SSH host or container the window is on (its terminal links)
   emptyChat: EmptyChatView;
+  chats: TrayChat[]; // the tray's chats: those that need you, then those at work, ten at most
 }
 
 // The window itself (VS Code: vscodeWindow.ts VsCodeWindow)

@@ -324,6 +324,22 @@ for (const mode of MODES) {
     }
   });
 
+  // The tray's chat items run it: as a click on the chat's row (the page's "open"): its pane, or the chat itself
+  test(`${mode}: openChat opens the chat as a click on its row`, linuxOnly, async () => {
+    const world = newWorld();
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    try {
+      assert.ok(await until(() => listed(page.posts).length === 3), "the made-up chats are listed");
+      const chat = listed(page.posts).find((c) => c.name === "Bench short chat")!;
+      await session.run({ call: "openChat", chat: { key: chat.key, sessionId: chat.sessionId, chatId: chat.sessionId, name: chat.name } as never });
+      assert.ok(await until(() => world.fakes.chats.opened.length > 0), "its pane");
+      assert.equal(world.fakes.chats.opened[0].title, "Bench short chat");
+    } finally {
+      await done();
+    }
+  });
+
   test(`${mode}: chatKey goes to the pane in front`, linuxOnly, async () => {
     const world = newWorld();
     const page = world.fakes.pages.open({ ready: true });

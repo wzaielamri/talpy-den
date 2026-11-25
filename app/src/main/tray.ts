@@ -16,7 +16,13 @@
 //   (view.context["talpyDen.needsYou"], as VS Code's view menu shows it); New Chat… and Find a Chat…; then Open
 //   Settings and Quit Talpy Den. VS Code's commands' words, each running what its command runs ({call: "nextChat"},
 //   "newChat", "findChat"; Open Settings: the app's host's openSettings, which shows the dashboard with its settings).
-//   Made again only when its items change (Electron's Linux tray takes a changed menu only through setContextMenu).
+//   After Go to the Chat That Needs You, the chats that need you, then those at work, ten at most (view.chats; Q14):
+//   "name — waiting" or "name — working", a click running {call: "openChat"}; each with its colour as a dot: the
+//   icon dot-<color>-<light|dark>.png (and -2x) where the panel draws a menu item's icon (trayMenuIcons: KDE), else a
+//   "● " before the name; no colour, no dot. The dots follow the desktop's dark or light (nativeTheme), as the icon,
+//   never VS Code's theme: they sit in the desktop's panel.
+//   Made again only when its items change (Electron's Linux tray takes a changed menu only through setContextMenu): the
+//   chats' ids, names, states and colours, whether one needs you, the desktop's theme; never on a timer.
 // Plasma's whole right-click menu (Default Account, the games) is release 3b's.
 // The icon is made once the desktop has a tray (watcher: a StatusNotifierItem watcher on the session bus), also one
 // that comes after the app started, and kept as it goes (Chromium registers it with the next watcher by itself).
@@ -32,10 +38,10 @@ import * as path from "node:path";
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
 import type { DashboardClose, LastWindowClose } from "../../../core/src/app/trayHost";
 import { type Disposable, Emitter } from "../../../core/src/events";
-import type { TrayState } from "../../../core/src/platform/linux/trayWatch";
-import type { StatusBarView, WindowPort, WindowView } from "../../../core/src/ports";
+import { type TrayState, trayMenuIcons } from "../../../core/src/platform/linux/trayWatch";
+import type { StatusBarView, TrayChat, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
-import type { Overall } from "../../../core/src/shared/types";
+import type { ChatColor, Overall } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
 
 export interface AppTrayOptions {
@@ -48,6 +54,7 @@ export interface AppTrayOptions {
   closing: () => Promise<DashboardClose>; // what closing the dashboard does now (core/src/app/trayHost.ts dashboardCloses)
   lastClosing: () => Promise<LastWindowClose>; // what no window left does now (trayHost.ts lastWindowCloses)
   iconDir: string; // the icons' folder (dist/tray)
+  env?: Readonly<NodeJS.ProcessEnv>; // the app's environment (XDG_CURRENT_DESKTOP: whether the panel draws menu icons); default: the process's
   log?: (m: string) => void;
 }
 
@@ -75,7 +82,10 @@ export class AppTray implements WindowPort, Disposable {
   private readonly changed = new Emitter<void>();
   private readonly listening: { dispose(): void }[] = [];
   readonly onDidChangeView = this.changed.event;
-  private readonly themed = () => this.setIcon();
+  private readonly themed = () => {
+    this.setIcon();
+    this.setMenu();
+  };
 
   private readonly allClosed = () => void this.lastClosed();
 
@@ -129,7 +139,7 @@ export class AppTray implements WindowPort, Disposable {
     this.setIcon();
     const tip = this.shown ? trayTip(this.shown.status) : "Talpy Den";
     if (tip !== this.tip) this.tray.setToolTip((this.tip = tip));
-    this.setMenu(this.shown?.context["talpyDen.needsYou"] === true);
+    this.setMenu();
   }
 
   // The dashboard was closed (it's hidden): closed for real when the desktop has no tray to bring it back from
@@ -178,20 +188,46 @@ export class AppTray implements WindowPort, Disposable {
     this.tray.setImage(this.image(overall));
   }
 
-  private setMenu(needsYou: boolean): void {
-    const made = String(needsYou);
-    if (!this.tray || made === this.menuItems) return;
+  private setMenu(): void {
+    if (!this.tray) return;
+    const needsYou = this.shown?.context["talpyDen.needsYou"] === true;
+    const chats = this.shown?.chats ?? [];
+    const made = JSON.stringify([needsYou, chats.map((c) => [c.ref.key, c.ref.host, c.name, c.state, c.color]), this.dark()]);
+    if (made === this.menuItems) return;
     this.menuItems = made;
-    this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(needsYou)));
+    this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(needsYou, chats)));
   }
 
-  // The menu's items, each doing what VS Code's command of its name does (needsYou: a chat needs you; the smoke test
-  // clicks them here, where no icon is made)
-  menuTemplate(needsYou: boolean): MenuItemConstructorOptions[] {
+  private dark(): boolean {
+    return nativeTheme.shouldUseDarkColors;
+  }
+
+  // A chat's dot as the menu item's icon (its 2x the image at twice the scale, as image() has the icon's)
+  private dot(color: ChatColor): NativeImage {
+    const file = path.join(this.o.iconDir, `dot-${color}-${this.dark() ? "dark" : "light"}.png`);
+    const image = nativeImage.createFromPath(file);
+    const double = nativeImage.createFromPath(file.replace(/\.png$/, "-2x.png"));
+    if (!image.isEmpty() && !double.isEmpty()) image.addRepresentation({ scaleFactor: 2, dataURL: double.toDataURL() });
+    if ((image.isEmpty() || double.isEmpty()) && !this.missing) {
+      this.missing = true;
+      this.o.log?.(`The tray's icon ${path.basename(file)} isn't there, or its -2x one (${this.o.iconDir})`);
+    }
+    return image;
+  }
+
+  // The menu's items, each doing what VS Code's command of its name does (needsYou: a chat needs you; chats: those the
+  // menu lists; the smoke test clicks them here, where no icon is made)
+  menuTemplate(needsYou: boolean, chats: readonly TrayChat[] = []): MenuItemConstructorOptions[] {
     const item = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => this.o.run(call, label) });
+    const icons = trayMenuIcons(this.o.env ?? process.env);
+    const chatItem = (c: TrayChat): MenuItemConstructorOptions => {
+      const said = `${c.name} — ${c.state}`;
+      return { ...item(said, { call: "openChat", chat: c.ref }), label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
+    };
     return [
       { label: "Open Talpy Den", click: () => void this.o.pages.show() },
       ...(needsYou ? [item("Go to the Chat That Needs You", { call: "nextChat" })] : []),
+      ...(chats.length ? [{ type: "separator" as const }, ...chats.map(chatItem), { type: "separator" as const }] : []),
       item("New Chat…", { call: "newChat" }),
       item("Find a Chat…", { call: "findChat" }),
       { type: "separator" },
