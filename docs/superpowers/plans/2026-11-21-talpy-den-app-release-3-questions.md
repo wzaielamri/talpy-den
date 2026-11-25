@@ -135,6 +135,11 @@ These would change what gets built.
   - Changing the widget's notifier is work on code release 4 removes (as Q2's).
 - **The other way:** the widget's notifier skips chats with Notify me off now: a small QML change in the widget, and a plasmashell restart for you.
 
+**Q17. Should the tray's chat list also show chats that finished while you weren't looking? (Task 18b)**
+- **Default:** no. The tray lists the chats that are waiting for you, then those at work ("name — waiting", "name — working"), ten at most.
+- **Why:** "Go to the Chat That Needs You" shows in the tray only while a chat waits. The Focus view's "needs you" list is waiting chats only, with finished ones in a list of their own. The tray matches both.
+- **The other way:** add unseen finished chats after the working ones, as "name — finished". Pressing "Go to the Chat That Needs You" already cycles through them.
+
 ## Design gaps I settled myself (my calls)
 
 1. **Core code, and a thin shell.**
