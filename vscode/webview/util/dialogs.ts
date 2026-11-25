@@ -33,6 +33,8 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   ellipsis: "ellipsis",
   eye: "eye",
   "eye-closed": "eyeClosed",
+  filter: "filter",
+  "filter-filled": "filterFilled",
   folder: "folder",
   "folder-opened": "folder",
   gear: "gear",

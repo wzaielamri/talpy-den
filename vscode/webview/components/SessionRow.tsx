@@ -35,7 +35,7 @@ import { chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle 
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
 import { toggleAgentDetail, toggleAgents, togglePeek, uiState } from "../util/ui";
-import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
+import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { AgentTree } from "./AgentTree";
 import { AskBox } from "./AskBox";
@@ -138,8 +138,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
 
   return (
-    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey} {...chatMenuOn(menu)}>
-      {/* A bar in the color of the chat's pet, to spot which pet is which */}
+    <div class={`session ${stateClass(s.state, s.reason)}${stopped}`} data-flip={rowKey} {...chatMenuOn(menu)} {...chatStripe(menu.facts.color)}>
+      {/* A bar in the color of the chat's pet, to spot which pet is which (its colour, given in its menu: a stripe
+          left of it, on the row's very edge, and a dot after its name) */}
       <span class="pet-bar" style={{ background: petColor || "transparent" }} aria-hidden="true" />
       <span class="state-dot" aria-hidden="true" />
       <div class="session-main">
@@ -152,6 +153,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           >
             {s.name}
           </button>
+          <ChatDot color={menu.facts.color} />
           {s.starred ? (
             <button
               type="button"

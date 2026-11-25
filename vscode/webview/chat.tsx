@@ -16,7 +16,7 @@ import { CommandMenu } from "./components/CommandMenu";
 import type { AppHostMessage, AppPageMessage } from "../../core/src/shared/app";
 import { commandsTold } from "./util/appCommands";
 import { BookmarkList } from "./components/BookmarkList";
-import { ChatMenuButton } from "./components/ChatMenu";
+import { ChatDot, ChatMenuButton } from "./components/ChatMenu";
 import { Diff, Listing, ToolDetail } from "./components/CodeView";
 import type { Answers, Decision, Session } from "../../core/src/shared/types";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../core/src/shared/model";
@@ -2636,6 +2636,9 @@ function ChatApp() {
       <div class="pane-head">
         <span class={`state-dot st-${headState}`} aria-hidden="true" />
         <h2 class="pane-name">{chat?.name ?? ""}</h2>
+        {/* its colour, given in its menu: the same dot as its row's (the window header's, in the app: the system draws
+            the frame) */}
+        <ChatDot color={chat?.menu?.color ?? null} />
         {chat?.host ? <Tag text={chat.host} caution={!!chat.watchTrouble}
           title={`This chat runs on the SSH host ${chat.host}.` + (chat.watchTrouble ? `\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).` : "")} /> : null}
         {/* (while the working line says the turn's own time, the header doesn't say a second one) */}

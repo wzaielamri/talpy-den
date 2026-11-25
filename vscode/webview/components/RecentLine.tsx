@@ -1,11 +1,11 @@
-import { ago, claudeCodeHere, claudeCodeReopenHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { ago, chatMark, claudeCodeHere, claudeCodeReopenHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewPending, testsText } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { recentRef } from "../util/chat";
 import { useWoken } from "../util/lazy";
-import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
+import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { Elided } from "./Elided";
@@ -77,9 +77,11 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   // time they're wanted (the pointer on the line, the keyboard on its name: a right-click or Shift+F10 come after)
   const menu = woken ? { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, onDelete: () => askDelete(askKey, { kind: "chat", chat }),
                          post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }) } : null;
+  // its colour, given in its menu: a stripe on the line's very left edge, and a dot after its name
+  const color = chatMark(view.status, c.sessionId, group.host).color;
   return (
     <>
-    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})}>
+    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}>
       <button
         type="button"
         class="link recent-name"
@@ -98,6 +100,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
       >
         {c.name}
       </button>
+      <ChatDot color={color} />
       {c.shared ? (
         <span class="shared-mark" title="Shared between accounts">
           <Icon name={I.share} />

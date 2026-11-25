@@ -15,7 +15,7 @@
 import { render, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { chatMenu, type ChatAct, type ChatMenuFacts, type ChatMenuItem, type ChatMenuWhere } from "../../../core/src/shared/chatMenu";
-import { colorVar } from "../../../core/src/shared/model";
+import { colorName, colorVar } from "../../../core/src/shared/model";
 import type { ChatColor } from "../../../core/src/shared/types";
 import { deleteHint, hideHint, stopTitle } from "../util/chat";
 import { CODICONS } from "../util/dialogs";
@@ -118,6 +118,26 @@ export function ChatMenuButton(p: Props): JSX.Element | null {
       <Icon name={CODICONS.ellipsis} />
     </button>
   );
+}
+
+// A chat's colour, given in its menu, by its name (Task 18a: its row's, its line's, Talpy Chat's header): VS Code's
+// circle-filled, 8 px, in the colour (the theme's terminal colour, colorVar), titled with VS Code's name for it. Black
+// on a dark theme and White on a light one get an edge, as the menu's swatches (styles.css [data-chat-color]). None
+// without a colour: a chat you never coloured looks as before
+export function ChatDot({ color }: { color: ChatColor | null }): JSX.Element | null {
+  if (!color) return null;
+  const title = `${colorName(color)}: the colour you gave this chat`;
+  return (
+    <span class="chat-dot" data-chat-color={color} style={{ color: colorVar(color) }} role="img" aria-label={title} title={title}>
+      <Icon name={CODICONS["circle-filled"]} />
+    </span>
+  );
+}
+
+// The same colour as a 3 px stripe on its row's very left edge (styles.css [data-chat-stripe], left of the pet's bar):
+// the row's attributes, none without a colour
+export function chatStripe(color: ChatColor | null): { "data-chat-stripe"?: ChatColor; style?: Record<string, string> } {
+  return color ? { "data-chat-stripe": color, style: { "--chat-stripe": colorVar(color) } } : {};
 }
 
 function ChatMenuLayer() {

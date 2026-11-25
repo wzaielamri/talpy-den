@@ -1,5 +1,5 @@
 import { useRef } from "preact/hooks";
-import { fetchingUsage, formatTokens, hostLabel, planUsageText, stateText, tokensText } from "../../../core/src/shared/model";
+import { colorLeft, colorShown, fetchingUsage, formatTokens, hostLabel, noColorText, planUsageText, stateText, tokensText } from "../../../core/src/shared/model";
 import type { Group, TokenTotals, Tokens } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { fiveHourOf, groupKeyOf, sharedRef, stageChats } from "../util/chat";
@@ -48,6 +48,8 @@ function TokenLine({ tokens }: { tokens: Tokens }) {
 // chats and ★ Starred plans, and its CLAUDE.md. Its plans and memories are
 // in their projects (the Projects tab). With group.host set, the account is
 // on that SSH host and its actions run there.
+// Under the colour filter (the header's Filter by Color: ui.colors) it shows only its chats of those colours, running,
+// recent or starred (core's colorShown), its usage kept; with none left, one line says so.
 // accounts: how many its machine has (with two or more, the default one is marked)
 export function GroupSection({ group: g, accounts = 1 }: { group: Group; accounts?: number }) {
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -64,6 +66,10 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const ui = useStore(uiState);
   const stats = tokens && g.stats ? g.stats : null;
   const statsOpen = !!stats && !!ui.stats[key];
+  const colors = ui.colors;
+  const filtered = colors.length > 0;
+  const sessions = filtered ? g.sessions.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : g.sessions;
+  const noneLeft = filtered && !colorLeft(view.status, g, colors);
 
   return (
     <section class="group" aria-label={(host ? hostLabel(host) + ": " : "") + g.title}>
@@ -184,17 +190,19 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
       {statsOpen && stats ? <StatsPanel stats={stats} /> : null}
 
       <div class="sessions" ref={rowsRef}>
-        {g.sessions.map((s) => (
+        {sessions.map((s) => (
           <SessionRow key={s.key} session={s} group={g} host={host} showProfile={multiProfile} />
         ))}
-        {g.sessions.length === 0 ? <div class="no-sessions muted">No running chats</div> : null}
+        {noneLeft ? <div class="no-sessions muted">{noColorText(colors)}</div>
+          : g.sessions.length === 0 && !filtered ? <div class="no-sessions muted">No running chats</div> : null}
       </div>
 
-      <QueuedTasks group={g} />
+      {/* (filtered by colour: only its chats of those colours, then its recent and starred ones of them) */}
+      {filtered ? null : <QueuedTasks group={g} />}
 
       {/* Chats shared with this account that are in use on another one:
           they're listed there, once, so here only a line points to them */}
-      {(g.sharedHere ?? []).map((p) => (
+      {(filtered ? [] : g.sharedHere ?? []).map((p) => (
         <div key={p.key} class="shared-line">
           <span class={`shared-glyph ${stateClass(p.state, p.reason)}`} aria-hidden="true">
             <Icon name={I.share} />
@@ -221,9 +229,9 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
       ))}
 
       <RecentChats group={g} />
-      <StarredPlans group={g} />
+      {filtered ? null : <StarredPlans group={g} />}
       {/* its CLAUDE.md: your instructions for every chat on it (read it, or edit it) */}
-      {g.instructions?.length ? (
+      {!filtered && g.instructions?.length ? (
         <ul class="recent-list instructions">
           {g.instructions.map((m) => <MemoryLine key={m.key} memory={m} group={g} />)}
         </ul>

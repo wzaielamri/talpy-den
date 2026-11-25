@@ -3,6 +3,7 @@
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
 import type { Agent, ChangeSummary, ChatColor, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState } from "./types";
+import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
 // what needs you. A host whose last check failed still shows what it said
@@ -1203,6 +1204,34 @@ export function colorName(c: ChatColor): string {
 // "var(--vscode-terminal-ansiRed)"
 export function colorVar(c: ChatColor): string {
   return `var(--vscode-${CHAT_COLOR_OF[c].theme.replace(/\./g, "-")})`;
+}
+
+// The dashboard's colour filter (its Chats tab's Filter by Color, the page's ui.colors; spec: "only my red chats"):
+// whether a chat (by its id, of host or this computer) shows. An empty filter shows every chat; else only the chats
+// given one of its colours (one with none never shows)
+export function colorShown(status: Pick<Status, "marks"> | null | undefined, chatId: string, host: string | undefined,
+                           filter: readonly ChatColor[]): boolean {
+  if (!filter.length) return true;
+  const { color } = chatMark(status, chatId, host);
+  return color !== null && filter.includes(color);
+}
+
+// Whether any of an account's chats (of its host) shows under the filter: running or done (by its chat's id), one of
+// its Recent chats or of its ★ Starred chats. None: its section says so in one line (noColorText), as a host's does
+// when none of its accounts has any
+export function colorLeft(status: Pick<Status, "marks"> | null | undefined,
+                          group: Pick<Group, "sessions" | "recent" | "starred" | "host">, filter: readonly ChatColor[]): boolean {
+  if (!filter.length) return true;
+  const shown = (id: string) => colorShown(status, id, group.host, filter);
+  return (group.sessions ?? []).some((s) => shown(s.chatId || s.sessionId)) || (group.recent ?? []).some((c) => shown(c.sessionId))
+    || (group.starred ?? []).some((c) => shown(c.sessionId));
+}
+
+// That line: "No red chats here", "No red or blue chats here", "No red, green or white chats here" (VS Code's names of
+// the colours, in its picker's order)
+export function noColorText(filter: readonly ChatColor[]): string {
+  const names = CHAT_COLORS.filter((c) => filter.includes(c)).map((c) => colorName(c).toLowerCase());
+  return `No ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? ""} chats here`;
 }
 
 // Kept chats and queued tasks of SSH hosts and containers that aren't shown

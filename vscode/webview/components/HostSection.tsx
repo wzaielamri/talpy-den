@@ -1,9 +1,11 @@
-import { containerOf, duration, hiddenCount, hostLabel } from "../../../core/src/shared/model";
+import { colorLeft, containerOf, duration, hiddenCount, hostLabel, noColorText } from "../../../core/src/shared/model";
 import type { Group, HostState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { groupKeyOf } from "../util/chat";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
+import { useStore } from "../util/store";
+import { uiState } from "../util/ui";
 import { words } from "../util/words";
 import { useView } from "./context";
 import { GroupSection } from "./GroupSection";
@@ -13,9 +15,12 @@ import { Tag } from "./Tag";
 // An SSH host or a container you picked: its accounts, chats and recent
 // chats. Its last good answer is kept when a check fails: shown dimmed, under
 // the error. A stopped container says so, with Start (it isn't checked until
-// Start or Refresh).
+// Start or Refresh). Under the colour filter (Filter by Color), a host none of whose accounts has a chat of its colours
+// says so in one line, in their place.
 export function HostSection({ host: h, groups }: { host: HostState; groups: Group[] }) {
   const view = useView();
+  const { colors } = useStore(uiState);
+  const noneLeft = colors.length > 0 && groups.length > 0 && !groups.some((g) => colorLeft(view.status, g, colors));
   const now = view.now;
   const result = h.result;
   const stale = !h.ok && result !== null;
@@ -115,7 +120,7 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
       ) : null}
 
       <div class="host-groups">
-        {groups.map((g) => (
+        {noneLeft ? <div class="no-sessions muted">{noColorText(colors)}</div> : groups.map((g) => (
           <GroupSection key={groupKeyOf(g)} group={g} accounts={groups.length} />
         ))}
       </div>

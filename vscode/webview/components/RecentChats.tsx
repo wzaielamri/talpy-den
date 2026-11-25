@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
-import { pagedTitle, pageSizeOf, recentPage } from "../../../core/src/shared/model";
-import type { Group, ReopenIn } from "../../../core/src/shared/types";
+import { colorShown, pagedTitle, pageSizeOf, recentPage } from "../../../core/src/shared/model";
+import type { Group, RecentChat, ReopenIn } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { groupKeyOf } from "../util/chat";
 import { I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
@@ -18,7 +18,9 @@ import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
 // than show, and how many there are; past those the extension runs a check
 // that lists more, once. A switch at the top says where they reopen: in Talpy
 // Chat, in a terminal, or in a Claude Code panel (kept in talpyDen.reopenIn);
-// a half is greyed out where it can't work.
+// a half is greyed out where it can't work. Under the colour filter (Filter by Color: ui.colors), each lists only its
+// chats of those colours, a page at a time, of those the status lists (no more are asked for): the chats core's
+// colorLeft counts, so an account that says it has none left has none here either.
 export function RecentChats({ group }: { group: Group }) {
   const view = useView();
   const ui = useStore(uiState);
@@ -27,12 +29,15 @@ export function RecentChats({ group }: { group: Group }) {
   const key = groupKeyOf(group);
   const size = pageSizeOf(view.settings.recentChats);
   const open = !!ui.recent[key];
-  const recent = recentPage(group, open ? more[key] : null, pagesShown(shownPages, key + "|recent"), size);
+  const colors = ui.colors;
+  const shown = (c: RecentChat) => colorShown(view.status, c.sessionId, group.host, colors);
+  const recent = recentPage(colors.length ? { recent: (group.recent ?? []).filter(shown) } : group, colors.length || !open ? null : more[key],
+    pagesShown(shownPages, key + "|recent"), size);
   // (the next page: asked for as the one before it shows)
   useEffect(() => {
     if (open && recent.fetch) askRecentMore(group, recent.fetch);
   }, [open, recent.fetch, key]);
-  const starred = group.starred ?? [];
+  const starred = colors.length ? (group.starred ?? []).filter(shown) : group.starred ?? [];
   const starredOpen = !!ui.starred[`${key}|chats`];
   const starredShown = Math.min(starred.length, size * pagesShown(shownPages, key + "|chats"));
   if (!recent.count && !starred.length) return null;

@@ -5760,6 +5760,14 @@ button.pane-side-from:hover {
   background: var(--vscode-testing-iconPassed, #73c991);
 }
 
+/* its name, then its colour's dot (ChatDot) right after it */
+.focus-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .focus-name {
   overflow: hidden;
   font-weight: 600;
@@ -7746,8 +7754,8 @@ button.pane-side-from:hover {
   display: inline-flex;
 }
 
-/* A chat's colour as a dot (the chat menu's swatches; Task 18a's dot and stripe by its name take the same rule): VS
-   Code's circle-filled in the colour, its edge the colour too. VS Code draws its group colours as they are
+/* A chat's colour as a dot (the chat menu's swatches, and the dot by a chat's name below; its stripe takes the same
+   rule): VS Code's circle-filled in the colour, its edge the colour too. VS Code draws its group colours as they are
    (sessionGroupAppearancePicker: circle-filled in the colour), but its Black (terminal.ansiBlack, #000000) all but
    vanishes on a dark theme's backgrounds, and its White on a light theme's: those get an edge in the text's colour,
    so every colour reads in both (Task 16's review) */
@@ -7760,6 +7768,48 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="bla
 body.vscode-light [data-chat-color="white"],
 body.vscode-high-contrast-light [data-chat-color="white"] {
   --chat-color-edge: var(--vscode-foreground);
+}
+
+/* A chat's colour by its name (ChatMenu.tsx ChatDot: its row's, its line's, Talpy Chat's header): the same dot, 8 px
+   across (the circle, r 4.5 with its 1.3 edge, is 10.3 of the icon's 16: the icon is drawn that much bigger, its room
+   kept to the dot's), after the name */
+.chat-dot {
+  --chat-dot-icon: calc(8px * 16 / 10.3);
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+
+.chat-dot > .icon {
+  width: var(--chat-dot-icon);
+  height: var(--chat-dot-icon);
+  margin: calc((8px - var(--chat-dot-icon)) / 2);
+}
+
+/* (a name that takes the line's room, a recent chat's and Talpy Chat's header's: as wide as it is, the dot right after
+   it, then the room) */
+.recent-name:has(+ .chat-dot),
+.pane-name:has(+ .chat-dot) {
+  max-width: max-content;
+}
+
+.recent-item > .chat-dot,
+.pane-head > .chat-dot {
+  margin-right: auto;
+}
+
+/* and as a 3 px stripe on its row's very left edge (a dashboard row, a recent chat's line, a Focus line: ChatMenu.tsx
+   chatStripe), left of the pet's bar, which stays (the row's padding); Black's on a dark theme and White's on a light
+   one edged in the text's colour as the dot is, so it reads */
+[data-chat-stripe] {
+  box-shadow: inset 3px 0 0 var(--chat-stripe);
+}
+
+body.vscode-dark [data-chat-stripe="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="black"],
+body.vscode-light [data-chat-stripe="white"],
+body.vscode-high-contrast-light [data-chat-stripe="white"] {
+  box-shadow: inset 1px 0 0 var(--vscode-foreground), inset 3px 0 0 var(--chat-stripe), inset 4px 0 0 var(--vscode-foreground);
 }
 
 /* The app's log (LogPanel.tsx): VS Code's Output view on the Talpy Den channel, in the editor's font; the date and time

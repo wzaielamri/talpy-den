@@ -4,7 +4,7 @@
 // brings new objects.
 
 import { allGroups, type RecentMore } from "../../../core/src/shared/model";
-import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
+import { CHAT_COLORS, type ChatColor, type Group, type RecentChat, type ViewState } from "../../../core/src/shared/types";
 import { post, savedState, saveState } from "../env";
 import { groupKeyOf, rowKeyOf } from "./chat";
 import { createStore } from "./store";
@@ -17,6 +17,7 @@ export const TAB_ORDER: readonly Tab[] = ["chats", "projects", "perms", "week"];
 interface UiState {
   tab: Tab; // the view's tab: your chats now, your last 7 days, or the permissions you gave
   focus: boolean; // the Chats tab shows only what needs you and what works (FocusView.tsx)
+  colors: ChatColor[]; // the Chats tab shows only the chats of these colours (Filter by Color; core's colorShown); none: all
   agents: Record<string, true>;
   agentDetail: Record<string, true>; // by agentDetailKey(): row key + "|" + agent id
   peek: Record<string, true>;
@@ -36,6 +37,7 @@ function load(): UiState {
   return {
     tab: saved?.tab === "week" || saved?.tab === "perms" || saved?.tab === "projects" ? saved.tab : "chats",
     focus: saved?.focus === true,
+    colors: Array.isArray(saved?.colors) ? CHAT_COLORS.filter((c) => saved!.colors!.includes(c)) : [],
     agents: { ...(saved?.agents ?? {}) },
     agentDetail: { ...(saved?.agentDetail ?? {}) },
     peek: { ...(saved?.peek ?? {}) },
@@ -70,6 +72,13 @@ export function setTab(tab: Tab): void {
 export function setFocus(focus: boolean): void {
   const s = uiState.get();
   if (s.focus !== focus) persist({ ...s, focus });
+}
+
+// The colour filter (Header.tsx's Filter by Color), kept as Focus is: the colours in VS Code's order, none for all
+export function setColorFilter(colors: ChatColor[]): void {
+  const s = uiState.get();
+  const next = CHAT_COLORS.filter((c) => colors.includes(c));
+  if (next.join() !== s.colors.join()) persist({ ...s, colors: next });
 }
 
 export function toggleAgents(rowKey: string): void {

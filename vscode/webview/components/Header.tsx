@@ -1,13 +1,16 @@
-import { hostLabel, summaryText, tooltipLines } from "../../../core/src/shared/model";
-import type { Counts, Group, HostState, Overall } from "../../../core/src/shared/types";
+import { useRef, useState } from "preact/hooks";
+import { colorName, hostLabel, summaryText, tooltipLines } from "../../../core/src/shared/model";
+import { CHAT_COLORS, type ChatColor, type Counts, type Group, type HostState, type Overall } from "../../../core/src/shared/types";
 import { editorTab, post, postApp } from "../env";
+import { CODICONS } from "../util/dialogs";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
-import { setFocus, setTab, TAB_ORDER, type Tab, uiState } from "../util/ui";
+import { setColorFilter, setFocus, setTab, TAB_ORDER, type Tab, uiState } from "../util/ui";
 import { I, Icon, type IconName } from "../util/icons";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
 import { AppToolbar } from "./AppToolbar";
+import { ContextMenu } from "./ContextMenu";
 import { IconButton } from "./IconButton";
 import { TalpyIcon } from "./TalpyIcon";
 
@@ -34,7 +37,7 @@ export function Header(props: {
   containers?: boolean; // containers are in the hosts picker
 }) {
   const visible = useViewVisible();
-  const { tab, focus } = useStore(uiState);
+  const { tab, focus, colors } = useStore(uiState);
   const { overall, counts, groups, hosts } = props;
   const containers = props.containers !== false;
   // "No chats running" only once something answered; until then the list
@@ -70,6 +73,7 @@ export function Header(props: {
           onClick={() => setFocus(!focus)}
         />
       ) : null}
+      {tab === "chats" ? <ColorFilter colors={colors} /> : null}
       {editorTab ? (
         <div class="header-actions">
           <IconButton
@@ -102,5 +106,39 @@ export function Header(props: {
         <AppToolbar post={postApp} />
       ) : null}
     </header>
+  );
+}
+
+// Filter by Color (spec: "only my red chats"): VS Code's filter codicon, its filter-filled and pressed while a filter
+// is on (as VS Code shows its toggled filters: testing's Filter Coverage to Test, icon filter, toggled filterFilled);
+// its menu VS Code's context menu (ContextMenu.tsx, under the button, its end at the button's): VS Code's eight colours
+// as check items, by their names (more than one at once), a line, then VS Code's Clear Filters (markers/browser/
+// markersView clearFilter, also settingsEditor2's), greyed with none picked. An item closes the menu, as VS Code's
+// menus' do. VS Code's views filter with "More Filters..." beside a text box (views/viewFilter): this one filters by
+// colour alone, so its button says so, as VS Code's Filter by Workspace and Filter by Inactivity say theirs (the
+// plan's Differences). Kept in the page's state, as Focus is (ui.colors: util/ui.ts); the lists keep only what
+// colorShown says (GroupSection, HostSection, RecentChats, FocusView)
+const FILTER_BY_COLOR = "Filter by Color";
+const CLEAR_FILTERS = "Clear Filters";
+
+function ColorFilter({ colors }: { colors: readonly ChatColor[] }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const on = colors.length > 0;
+  const toggled = (c: ChatColor) => (colors.includes(c) ? colors.filter((x) => x !== c) : [...colors, c]);
+  return (
+    <>
+      <button ref={button} type="button" class="icon-btn" title={FILTER_BY_COLOR} aria-label={FILTER_BY_COLOR} aria-haspopup="menu"
+        aria-expanded={open} aria-pressed={on} onClick={() => setOpen(!open)}>
+        <Icon name={CODICONS[on ? "filter-filled" : "filter"]} />
+      </button>
+      {open && button.current ? (
+        <ContextMenu label={FILTER_BY_COLOR} at={{ under: button.current }} onClose={() => setOpen(false)}
+          groups={[
+            CHAT_COLORS.map((c) => ({ id: c, label: colorName(c), checked: colors.includes(c), run: () => setColorFilter(toggled(c)) })),
+            [{ id: "clear", label: CLEAR_FILTERS, disabled: !on, run: () => setColorFilter([]) }],
+          ]} />
+      ) : null}
+    </>
   );
 }

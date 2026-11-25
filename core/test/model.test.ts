@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoProjects, demoState } from "../src/shared/demo";
-import { CHAT_COLORS, type ChatMark, type Group, type HostState, type Session, type Status } from "../src/shared/types";
+import { CHAT_COLORS, type ChatMark, type Group, type HostState, type RecentChat, type Session, type Status } from "../src/shared/types";
 import {
   chatMark,
   clockText,
+  colorLeft,
   colorName,
+  colorShown,
   colorVar,
+  noColorText,
   findProjectChat,
   movedText,
   findProjectMemory,
@@ -505,4 +508,45 @@ test("chatMark: a host's chat is looked up with its host; none means no colour a
   assert.deepEqual(CHAT_COLORS.map(colorName), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]);
   assert.equal(colorVar("red"), "var(--vscode-terminal-ansiRed)");
   assert.equal(colorVar("white"), "var(--vscode-terminal-ansiWhite)");
+});
+
+// The dashboard's colour filter (Filter by Color, ui.colors): none picked shows every chat; picked, only the chats given
+// one of them, an SSH host's chat by its id and its host (its mark is kept here, as its star)
+test("colorShown: an empty filter shows all; red shows only red chats, a host's too", () => {
+  const marks: ChatMark[] = [{ chat: "c1", color: "red" }, { chat: "c2", color: "blue" }, { chat: "c3", notify: false },
+    { chat: "c1", host: "box", color: "green" }, { chat: "h1", host: "box", color: "red" }];
+  const status = { marks };
+  const chats: [string, string | undefined][] = [["c1", undefined], ["c2", undefined], ["c3", undefined], ["c4", undefined], ["c1", "box"], ["h1", "box"], ["h1", undefined]];
+  for (const [id, host] of chats) assert.equal(colorShown(status, id, host, []), true, `${id} ${host ?? ""}: every chat`);
+  assert.equal(colorShown(null, "c1", undefined, []), true, "no status yet: every chat");
+  assert.equal(colorShown({}, "c1", undefined, []), true, "an older backend's status");
+  assert.deepEqual(chats.filter(([id, host]) => colorShown(status, id, host, ["red"])), [["c1", undefined], ["h1", "box"]],
+    "red: this computer's red chat and the host's, by their host (c1 on box is green, h1 here has none)");
+  assert.deepEqual(chats.filter(([id, host]) => colorShown(status, id, host, ["red", "blue"])), [["c1", undefined], ["c2", undefined], ["h1", "box"]],
+    "more than one colour at once");
+  assert.equal(colorShown(status, "c3", undefined, ["red"]), false, "Notify me off alone is no colour");
+  assert.equal(colorShown(status, "c1", "", ["red"]), true, "this computer's, its host empty");
+  assert.equal(colorShown(null, "c1", undefined, ["red"]), false);
+  assert.equal(colorShown({}, "c1", undefined, CHAT_COLORS), false, "every colour picked: still only the chats given one");
+});
+
+// An account under the filter: whether any of its chats is left (running or done, recent, starred), and the one line
+// its section (or a host's) shows when none is
+test("the colour filter: what an account has left, and the line that says none is", () => {
+  const status = { marks: [{ chat: "s1", color: "red" }, { chat: "r1", host: "box", color: "blue" }, { chat: "t1", color: "green" }] as ChatMark[] };
+  const session = (id: string) => ({ chatId: id, sessionId: id + "-session" }) as Session;
+  const recent = (id: string) => ({ sessionId: id }) as RecentChat;
+  const mine = { sessions: [session("s1"), session("s2")], recent: [recent("r1")], starred: [recent("t1")] } as Group;
+  const boxs = { ...mine, host: "box" } as Group;
+  assert.equal(colorLeft(status, mine, []), true, "no filter: all of it");
+  assert.equal(colorLeft(status, { sessions: [] } as unknown as Group, []), true);
+  assert.equal(colorLeft(status, mine, ["red"]), true, "a running chat (by its chat's id)");
+  assert.equal(colorLeft(status, mine, ["green"]), true, "a starred one");
+  assert.equal(colorLeft(status, mine, ["blue"]), false, "r1 is blue on box, not here");
+  assert.equal(colorLeft(status, boxs, ["blue"]), true, "a recent one, on its host");
+  assert.equal(colorLeft(status, boxs, ["red"]), false);
+  assert.equal(colorLeft(status, { sessions: [] } as unknown as Group, ["red"]), false, "an older backend's group: no lists");
+  assert.equal(noColorText(["red"]), "No red chats here");
+  assert.equal(noColorText(["blue", "red"]), "No red or blue chats here", "in VS Code's order");
+  assert.equal(noColorText(["white", "red", "green"]), "No red, green or white chats here");
 });

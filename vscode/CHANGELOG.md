@@ -48,6 +48,16 @@
   machine's other accounts, each with its 5-hour use, the one with the most
   room left in the limit that stopped it first: the hand-over the row's
   Continue on … did, now for any chat no Claude is busy with.
+- **A colour for a chat, and a filter by colour.** A chat you give one of
+  VS Code's eight colours in its menu gets a stripe on its row's left edge
+  and a dot after its name, on the view and in its Talpy Chat tab's header;
+  every window shows the same, kept with the chat's star. Black on a dark
+  theme and White on a light one get an edge, so they read; chats you never
+  colour look as before. **Filter by Color**, beside Focus in the view's
+  header, shows only the chats of the colours you check (more than one at
+  once), in Focus too; an account or SSH host with none of them says so in
+  one line, its usage bars kept. **Clear Filters** shows every chat again,
+  and the view keeps the filter as it keeps Focus.
 
 ### Better
 
