@@ -318,3 +318,16 @@ test("Talpy Chat's bundle still takes in no env.ts", () => {
   // (the view alone, as the dashboard's page takes it in for its tiles: none of its own either)
   assert.deepEqual(env(inputs("webview/chat/ChatView.tsx")), []);
 });
+
+// The chat area's tiles (Task 19c) are Talpy Chat views on the dashboard's page: its one bundle (webview.js, VS Code's
+// and the app's) takes in the view and the tiles' channels (area/tiles.ts), never the chat page's entry, which calls
+// acquireVsCodeApi() a second time; one acquireVsCodeApi() call (env.ts's) in all it takes in
+test("the dashboard's bundle takes in ChatView once", () => {
+  const dashboard = inputs("webview/main.tsx").map((f) => f.replace(/\\/g, "/"));
+  assert.equal(dashboard.filter((f) => f.endsWith("webview/chat/ChatView.tsx")).length, 1, "the view");
+  assert.equal(dashboard.filter((f) => f.endsWith("webview/area/tiles.ts")).length, 1, "the tiles' channels");
+  assert.deepEqual(dashboard.filter((f) => f.endsWith("webview/chat.tsx")), [], "not the chat page's entry");
+  const calls = dashboard.map((f) => path.resolve(path.join(repo, "vscode"), f))
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes(`${path.sep}node_modules${path.sep}`)).map((f) => [f, apiCalls(f)] as const).filter(([, n]) => n > 0);
+  assert.deepEqual(calls.map(([f, n]) => [path.basename(f), n]), [["env.ts", 1]]);
+});

@@ -918,9 +918,10 @@ describe("Talpy Chat's windows", skip, () => {
   const line = () => dash.locator("li.recent-item", { has: dash.locator("button.recent-name", { hasText: "Bench short chat" }) });
   const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
   const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
-  // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide)
-  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in its own window", "Reopen this chat in a terminal (claude --resume)",
-    "Rename…", "Delete this chat…"];
+  // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Add to the chat area,
+  // Task 19c)
+  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Add to the chat area", "Open in its own window",
+    "Reopen this chat in a terminal (claude --resume)", "Rename…", "Delete this chat…"];
   const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
   // The menu at a point or at a row, as VS Code's context view places it (util/menuPlace.ts: noe and U2e): below it where
   // it fits, else above it, else pushed in from the window's bottom; its left at the anchor's where it fits, else its

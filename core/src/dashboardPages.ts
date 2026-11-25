@@ -7,7 +7,7 @@ import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
-import type { ChatPanes } from "./chatPanes";
+import { type ChatPanes, findPaneRow } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import type { HostServices } from "./host";
@@ -16,7 +16,7 @@ import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
-import { findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, shareAccounts } from "./shared/model";
+import { chatRefOf, findChatRef, findMemory, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
 import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, WebviewMessage } from "./shared/types";
@@ -189,6 +189,19 @@ export class DashboardPages implements Disposable {
     return ref ? findChatRef(state.status, state.hosts, ref.host, ref.key) ?? this.dash.moreChat(ref.host, ref.key) : null;
   }
 
+  // A tile's chat by its id and host (a tile is that, never its row's key, which changes as the chat runs and ends:
+  // "…/chat", "…/recent"), as the extension knows it: its running chat's row, else its recent or starred line
+  private tileChatOf(m: { chat?: unknown }): ChatRef | null {
+    const ref = m.chat && typeof m.chat === "object" ? (m.chat as { host?: unknown; chatId?: unknown; sessionId?: unknown }) : null;
+    const id = ref && typeof ref.chatId === "string" && ref.chatId ? ref.chatId : ref && typeof ref.sessionId === "string" ? ref.sessionId : "";
+    if (!ref || !id || (ref.host !== undefined && ref.host !== null && typeof ref.host !== "string")) return null;
+    const host = typeof ref.host === "string" ? ref.host : "";
+    const state = this.dash.state();
+    if (host && !state.hosts.some((h) => h.name === host)) return null;
+    const { session, recent } = findPaneRow(state, host, id);
+    return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : null;
+  }
+
   // One of an account's memories (or its CLAUDE.md), or of the Projects tab's
   // (an SSH host's shown: as read there, on that host's account)
   private memoryOf(m: { groupId?: unknown; host?: unknown; memory?: unknown }): { memory: Memory; group: Group } | null {
@@ -286,9 +299,14 @@ export class DashboardPages implements Disposable {
         }
         else if (chat) void this.actions.open(chat);
         break;
-      case "openPane":
-        if (chat && this.panes && !this.actions.demoOnly()) this.panes.open(chat, m.tab === "review" ? "review" : "chat");
+      case "openPane": {
+        // (tile: in a tile of the app's chat area, Task 19c; one the page shows asked again, the session gone and back,
+        // may name a row's key the chat has no more: a tile is its chat's id, so it's found by that)
+        const tile = m.tile === true;
+        const found = chat ?? (tile ? this.tileChatOf(m) : null);
+        if (found && this.panes && !this.actions.demoOnly()) this.panes.open(found, m.tab === "review" ? "review" : "chat", tile);
         break;
+      }
       case "openWindow":
         if (chat) void this.actions.open(chat);
         break;

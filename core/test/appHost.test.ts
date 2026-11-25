@@ -769,14 +769,16 @@ test("a dialog answer from a page never reaches the session", () => {
     openPlan: true, openAgentRun: true, moveToClaudeCode: true, chatAct: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, latest: true,
     sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, openPicture: true, made: true, openMade: true, textSize: true,
     diffLayout: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
-    setOptions: true, replies: true, hideReply: true, dictate: true,
+    setOptions: true, replies: true, hideReply: true, dictate: true, draftChanged: true,
   };
   for (const type of new Set([...Object.keys(webview), ...Object.keys(pane)])) {
     // (with the fields an app message has, too: its kind decides)
     for (const m of [{ type }, { type, id: 1, key: "recentChats", what: "log", value: 1 }]) assert.equal(isAppPageMessage(m), false, JSON.stringify(m));
   }
   for (const odd of [null, undefined, "appShow", { type: "appShow", what: "everything" }, { type: "appCommand" }, { type: "appCommand", id: "a", palette: 1 },
-    { type: "appForget" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }, { type: "appArea" }, { type: "appArea", area: "both" }])
+    { type: "appForget" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }, { type: "appArea" }, { type: "appArea", area: "both" },
+    // (a tile's: AppTiles', never the host's, Task 19c)
+    { type: "tile", key: "|c-1", m: { type: "ready" } }, { type: "tileView", seen: [], focused: null }, { type: "tileClose", key: "|c-1" }])
     assert.equal(isAppPageMessage(odd), false, JSON.stringify(odd));
 });
 

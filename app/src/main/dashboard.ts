@@ -28,6 +28,8 @@
 //   (OFFSCREEN) the window is never shown: show() and hide() say what the window manager would (shown and focused, or
 //   neither).
 // - Each page that loads is told (onDidLoadPage, with its target: the shell's onDidOpenPage, for the app's host).
+// - The chat area's tiles (Task 19c, tiles.ts AppTiles): what the page says of them (isTilePageMessage) goes to tileRoute,
+//   before the session's (never held for it, never the session's); postTile sends the page what AppTiles tells it.
 
 import type { BrowserWindow, WebContents } from "electron";
 import { DASHBOARD_SIZE, keptSize, VIEW_SIZES_KEY, type ViewSize, viewSize } from "../../../core/src/app/areaState";
@@ -36,13 +38,14 @@ import type { StateFile } from "../../../core/src/app/stateFile";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { ViewPage, ViewSurfaces } from "../../../core/src/ports";
 import type { AppPageMessage } from "../../../core/src/shared/app";
-import { type AreaState, type AreaView, EMPTY_AREA } from "../../../core/src/shared/area";
+import { type AreaState, type AreaView, EMPTY_AREA, isTilePageMessage, type TileHostMessage, type TilePageMessage } from "../../../core/src/shared/area";
 import type { HostMessage } from "../../../core/src/shared/types";
 import { type AppPage, isReady, PageLoad, PageWindow } from "./pageWindow";
 import { fitScreen, keptBounds, onPage, type WindowBounds } from "./windows";
 
 export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
 const STATE_KEY = "ui.dashboard";
+const TILE_KINDS = new Set<unknown>(["tile", "tileView", "tileClose"]); // (what the page says of its tiles: TilePageMessage)
 const BOUNDS_KEY = "ui.dashboardBounds";
 const WRITE_MS = 1000; // (the page's state: written at most this often; the bounds, this long after the last move)
 
@@ -102,6 +105,8 @@ class DashboardPage extends PageLoad implements ViewPage {
 }
 
 export class AppPages implements ViewSurfaces, Disposable {
+  // What the page says of its tiles (AppTiles.receive), never the session's
+  tileRoute: ((m: TilePageMessage) => void) | undefined;
   private open: PageWindow<DashboardPage> | undefined; // (the window, while it's open)
   private made = 0; // (the pages' ids)
   private holding = false;
@@ -207,6 +212,11 @@ export class AppPages implements ViewSurfaces, Disposable {
     });
   }
 
+  // To the page, what AppTiles tells it of its tiles (waiting till it's ready; none while there's no page)
+  postTile(m: TileHostMessage): void {
+    this.open?.page?.send(m);
+  }
+
   holdMessages(on: boolean): void {
     this.holding = on;
     this.open?.page?.hold(on);
@@ -248,6 +258,8 @@ export class AppPages implements ViewSurfaces, Disposable {
       config: () => ({ editorTab: false, shell: "app", area: this.area() }), state: this.saved,
       load: (contents) => new DashboardPage(`app-${++this.made}`, contents, () => this.visible, this.holding),
       receive: (m, page, readied) => {
+        // (the tiles', never the session's: one of their kinds that isn't one of them, nobody's)
+        if (TILE_KINDS.has((m as { type?: unknown } | null)?.type)) return void (isTilePageMessage(m) && this.tileRoute?.(m));
         page.receive(m, isReady(m));
         if (readied) this.readied.fire(page.target);
       },

@@ -433,3 +433,18 @@ test("what the ports carry never reaches a log", { timeout: 30000 }, async () =>
   assert.deepEqual(logs, ["window: a listener of window.show threw", `core: closed: surface.post not sent: ${OVER}`, "window: closed: the other end closed"]);
   assert.deepEqual(logs.filter((l) => l.includes(SECRET)), []);
 });
+
+// A tile of the app's chat area (Task 19c): the core opens it as any chat's surface, its page saying it's a tile
+// (ChatPage.tile), which the window's AppChats hands to its tiles; a window's page says nothing of it
+test("a tile's page config crosses the connection", async () => {
+  const { ports, fakes, settle } = connect();
+  const tile = ports.chats.open("|abc", "Fix the parser", { ...PAGE, tile: true });
+  ports.chats.open("|abc", "Fix the parser", PAGE);
+  await settle();
+  assert.deepEqual(fakes.chats.opened.map((s) => [s.key, s.page]), [["|abc", { ...PAGE, tile: true }], ["|abc", PAGE]]);
+  assert.equal(fakes.chats.opened[1].page.tile, undefined);
+  // what it's told crosses as any chat's
+  tile.post({ type: "textSize", scale: 1.3 });
+  await settle();
+  assert.deepEqual(fakes.chats.opened[0].posts, [{ type: "textSize", scale: 1.3 }]);
+});

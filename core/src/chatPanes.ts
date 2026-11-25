@@ -109,6 +109,9 @@ export function paneGroup(state: Pick<ViewState, "status" | "hosts">, host: stri
 
 export class ChatPanes implements Disposable, ChatPanesPort {
   private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
+  // ... -> its tile of the app's chat area (Task 19c): a pane per place, so a chat can be in its own window and in a tile
+  // at once, each told what it does, each its own surface (its page a tile's: ChatPage.tile)
+  private tiles = new Map<string, Pane>();
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -134,28 +137,67 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   ) {
     this.settings = settingsOf(host);
     // a turn that ends while its tab shows it: you're looking
-    dash.lookingAt = (id) => [...this.panes.values()].some((p) => p.shows(id));
+    dash.lookingAt = (id) => this.all().some((p) => p.shows(id));
   }
 
-  open(chat: ChatRef, tab: "chat" | "review" = "chat"): void {
-    if (this.surfaces.openLater(() => this.open(chat, tab))) return; // (the side bar's view is made first: chatPlace)
-    this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
+  // Whether this window has a chat area to put a chat in (the app's dashboard window; VS Code has none)
+  get tilesHere(): boolean {
+    return this.host.environment.client === "app";
+  }
+
+  // Every pane, its window's and its tile's (each once)
+  private all(): Pane[] {
+    return [...new Set([...this.panes.values(), ...this.tiles.values()])];
+  }
+
+  // A chat's panes (its window's, its tile's), by its "<host>|<chat id>"
+  private panesOf(key: string): Pane[] {
+    return [this.panes.get(key), this.tiles.get(key)].filter((p): p is Pane => !!p);
+  }
+
+  // tile: in a tile of the app's chat area (Add to the chat area; the page asking for a tile it shows again), a pane
+  // of its own beside its window's (where there's no chat area, VS Code, its tab as an open does)
+  open(chat: ChatRef, tab: "chat" | "review" = "chat", tile = false): void {
+    this.opened(chat, tab, tile);
+  }
+
+  // Add to the chat area (the chat menu's): its tile made (open's), or brought up, and shown either way: the
+  // dashboard's window in front, the area showing it (a tile the page asks for again, after the session went, isn't)
+  showTile(chat: ChatRef): void {
+    if (this.tilesHere && this.opened(chat, "chat", true)) this.tiles.get(this.keyOf(chat))?.reveal("chat");
+  }
+
+  // The chat's "<host>|<chat id>": by the id it had, or the new id Claude moved it to (its pane, if one has it so)
+  private keyOf(chat: ChatRef): string {
     const chatId = chat.chatId || chat.sessionId;
-    // (by the id it had: its tab, if one has it under the new id Claude moved it to)
-    const key = `${chat.host ?? ""}|${findPaneRow(this.dash.state(), chat.host ?? "", chatId).movedTo ?? chatId}`;
-    const pane = this.panes.get(key);
-    if (pane) return pane.reveal(tab);
-    const created = new Pane(this, chat, tab);
+    return `${chat.host ?? ""}|${findPaneRow(this.dash.state(), chat.host ?? "", chatId).movedTo ?? chatId}`;
+  }
+
+  // (open's: true when its pane was made now, false when it was there, brought up)
+  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean): boolean {
+    if (tile && !this.tilesHere) tile = false;
+    // (the side bar's view is made first: chatPlace; a tile is in the dashboard's window, made already)
+    if (!tile && this.surfaces.openLater(() => this.open(chat, tab))) return false;
+    this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
+    const key = this.keyOf(chat);
+    const place = tile ? this.tiles : this.panes;
+    const pane = place.get(key);
+    if (pane) {
+      pane.reveal(tab);
+      return false;
+    }
+    const created = new Pane(this, chat, tab, null, tile);
     if (tab === "chat") created.focusReply(); // (once its page is ready)
-    this.panes.set(key, created);
-    created.onClosed(() => (this.panes.forEach((p, k) => p === created && this.panes.delete(k)), this.watchesChanged()));
+    place.set(key, created);
+    created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
     this.watchesChanged();
+    return true;
   }
 
   // Which hosts' watchers the tabs want (Dashboard: remote.py --watch): of a chat there that shows, or starts
   watchesChanged(): void {
     const hosts = new Set<string>();
-    for (const p of this.panes.values()) if (p.wantsWatch()) hosts.add(p.host);
+    for (const p of this.all()) if (p.wantsWatch()) hosts.add(p.host);
     this.dash.setPaneHosts?.(hosts);
   }
 
@@ -177,10 +219,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     this.watchesChanged();
   }
 
-  // A tab's chat Claude moved to the background under a new id goes on under that one (Pane.follow)
+  // A tab's chat Claude moved to the background under a new id goes on under that one (Pane.follow); a tile's in its
+  // place
   moved(pane: Pane, from: string, to: string): void {
-    if (this.panes.get(from) === pane) this.panes.delete(from);
-    if (!this.panes.has(to)) this.panes.set(to, pane);
+    const place = pane.tile ? this.tiles : this.panes;
+    if (place.get(from) === pane) place.delete(from);
+    if (!place.has(to)) place.set(to, pane);
     // (a message on its way to it under the id it had: the next ones still wait for it)
     const chain = this.sending.get(from);
     if (chain && !this.sending.has(to)) this.sending.set(to, chain);
@@ -210,15 +254,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const args = request
       ? ["--answer", request]
       : ["--keys", session.sessionId, ...(session.profileDir ? ["--profile", session.profileDir] : []), ...(toolUse ? ["--expect", toolUse] : [])];
-    // (shown at once as yours in its tab, if it's open, till the conversation has it)
-    const tab = this.panes.get(`${host}|${chat.chatId || chat.sessionId}`) ?? this.panes.get(`${host}|${session.chatId || session.sessionId}`);
+    // (shown at once as yours where it's open, its window and its tile, till the conversation has it)
+    const asked = this.panesOf(`${host}|${chat.chatId || chat.sessionId}`);
+    const tabs = asked.length ? asked : this.panesOf(`${host}|${session.chatId || session.sessionId}`);
     const id = ++this.answers;
-    tab?.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
+    for (const tab of tabs) tab.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
     const r = await this.backend.pane([...args, "--decision", decision, ...(note.trim() ? ["--note", note.trim()] : []),
                                         ...(given ? ["--answers", JSON.stringify(given)] : []),
                                         ...(host ? ["--host", host] : this.settings.configDirArgs())], 60000)
       .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
-    tab?.answering({ type: "answered", id, ok: !!r.ok });
+    for (const tab of tabs) tab.answering({ type: "answered", id, ok: !!r.ok });
     const answer = { ok: !!r.ok, message: String(r.message ?? ""), ...(r.changed === true ? { changed: true } : {}) };
     if (!answer.ok) this.dash.setActionError(`Couldn't answer ${session.name}: ${answer.message}`);
     this.refresh(host);
@@ -538,7 +583,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // bar chat is the one in front while it has the focus, though a tab can be the editor in front all the
   // while: its surfaces say so, chatPane.ts)
   key(key: string): boolean {
-    const pane = [...new Set(this.panes.values())].find((p) => p.active);
+    const pane = this.all().find((p) => p.active);
     if (!pane) return false;
     pane.key(key);
     return true;
@@ -552,8 +597,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // with it, as the window's own process took it along in release 1. Cut off while the window lives: it's sent at
   // once (sendWithoutWindow), done once each is on its way or couldn't go
   dispose(end: SessionEnd = "window closed"): Promise<void> {
-    for (const p of [...this.panes.values()]) p.dispose();
+    for (const p of this.all()) p.dispose();
     this.panes.clear();
+    this.tiles.clear();
     // (after the panes: a pane closing hands its held messages to sendHeld)
     const held = [...this.held.values()];
     for (const timer of this.held.keys()) clearTimeout(timer);
@@ -622,11 +668,13 @@ class Pane implements Disposable {
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
 
+  // tile: in a tile of the app's chat area (its page says so: ChatPage.tile), not its window
   constructor(
     private owner: ChatPanes,
     chat: ChatRef,
     tab: "chat" | "review",
     private fresh: Fresh | null = null,
+    readonly tile = false,
   ) {
     this.chat = chat;
     this.host = chat.host ?? "";
@@ -637,7 +685,7 @@ class Pane implements Disposable {
     // (its page: the settings it follows, the side questions panel's pick and whether it was open, kept;
     // fresh: a new chat's, which has none)
     const page: ChatPage = { tab, local: !this.host, scale: chatTextScale(services), split: sideBySide(services), font: this.settings.chatFont(),
-                             suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh };
+                             suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh, ...(tile ? { tile: true } : {}) };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else a tab of its own)
     this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page);
     this.shown = this.surface.visible;

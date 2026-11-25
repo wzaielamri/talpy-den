@@ -382,6 +382,23 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
   }
 }
 
+// What a chat's page starts with (webview/chat.tsx's window.CLAUDE_CHAT, in this order): the tab it shows first,
+// whether its chat is this computer's (local), its text size, side by side changes, font and suggested replies as the
+// settings say, the side questions panel as kept (open, its pick), and whether it's a new chat (fresh); tile: the app's
+// chat area's (Task 19c: the chat in a tile of the dashboard's page, beside its own window if that's open too), else
+// not there (VS Code's tab, the app's chat window). Core/src/ports.ts's (PaneSurfaces.open)
+export interface ChatPage {
+  tab: "chat" | "review";
+  local: boolean;
+  scale: number;
+  split: boolean;
+  font: string;
+  suggest: boolean;
+  side: { open: boolean; pick: SidePick };
+  fresh: boolean;
+  tile?: boolean;
+}
+
 // extension -> tab
 export type PaneHostMessage =
   | { type: "chat"; chat: PaneChat }
@@ -429,6 +446,9 @@ export type PaneHostMessage =
   | { type: "side"; kind: "part"; id: number; chatId: string; ok: boolean; message: string; part: SidePart | null; missing?: boolean }
   | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
+  // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both, Task 19c;
+  // never the core's, AppChats passes it on)
+  | { type: "draftChanged"; text: string }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)
 
 // tab -> extension
@@ -492,6 +512,9 @@ export type PaneMessage =
   | { type: "replies" } // your usual replies (answered with "replies")
   | { type: "hideReply"; text: string } // a chip's Don't suggest this
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
+  // (the app's: what's in its box, 150 ms after the last key, at once on a send or a clear, for the chat's other place:
+  // its window, its tile. AppChats passes it on, never to the core: Task 19c)
+  | { type: "draftChanged"; text: string }
   | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the chat's)
 
 // Talpy Chat's keys (keys.mjs): each a command (VS Code: package.json binds its key while a chat tab has the focus; the

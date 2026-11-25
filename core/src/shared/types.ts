@@ -1236,7 +1236,7 @@ export type WebviewMessage =
   | { type: "ready" }
   | { type: "shareCard"; how: "save" | "copy"; name: string; png: string } // the Recap's card (base64 PNG)
   | { type: "open"; chat: ChatRef }
-  | { type: "openPane"; chat: ChatRef; tab?: "chat" | "review" } // the chat's tab: its conversation, a reply box, its review
+  | { type: "openPane"; chat: ChatRef; tab?: "chat" | "review"; tile?: boolean } // the chat's tab: its conversation, a reply box, its review (tile: in a tile of the app's chat area, Task 19c)
   | { type: "openWindow"; chat: ChatRef } // its own terminal or Claude Code panel, whatever a click does
   | { type: "answerPermission"; chat: ChatRef; decision: Decision; note?: string; answers?: Answers; shown: AskShown | null } // what a waiting chat asks (shown: the prompt you answer)
   | { type: "openInClaudeCode"; chat: ChatRef }

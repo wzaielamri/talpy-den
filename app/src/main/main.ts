@@ -25,9 +25,10 @@
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
 // The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
-// size (AppPages.setView), from the start and on each change.
+// size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
+// dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
-// { session, tray, pages, chats, cancelled }.
+// { session, tray, pages, chats, tiles, cancelled }.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -54,6 +55,7 @@ import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
 import { AppChats } from "./chats";
 import { AppPages } from "./dashboard";
+import { AppTiles } from "./tiles";
 import { Log, type LogLevel } from "./log";
 import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
@@ -119,8 +121,10 @@ if (!app.requestSingleInstanceLock()) {
     pages = dashboard;
     dashboard.setView(area.area.view, area.area.dashWidth);
     const viewChanged = area.onDidChangeView((view) => dashboard.setView(view, area.area.dashWidth));
+    // (the chat area's tiles: in the dashboard's page; a chat's tile page goes there, its draft shared with its window)
+    const tiles = new AppTiles(dashboard, lock, say("warn"));
     const chats = new AppChats(stateFile, (m, from) => route?.receive(m, from), lock,
-      { modal: (page) => route?.modalOpen(page) ?? false, log: say("warn") });
+      { modal: (page) => route?.modalOpen(page) ?? false, log: say("warn"), tiles });
     // (the app quits: the first start ends where it is, before its windows close, the dashboard's, and a chat's with a
     // modal box open, as any: what they dismiss is no answer)
     const quitting = new AbortController();
@@ -189,9 +193,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));
     if (OFFSCREEN) {
-      (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, cancelled: () => cancelledRequests(defaultSession) };
+      (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, dashboard, chats, shellPort, host, area, terminals, notifications, lock,
+    const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       trayWatch, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

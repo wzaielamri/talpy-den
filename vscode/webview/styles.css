@@ -3694,6 +3694,31 @@ body.chat-page > #root > .chat-view {
   height: 100vh;
 }
 
+/* A tile's view: its tile's body, whole (a size container has no height of its own); it can
+   take the keyboard (Ctrl+Tab to a tile that asks something), with no ring of its own: what's
+   in it shows where the keyboard is */
+.area-tile-body > .chat-view {
+  width: 100%;
+  height: 100%;
+}
+
+.chat-view:focus {
+  outline: none;
+}
+
+/* A tile's menus (ChatView.tsx Popup): a layer over the page, in the window, with the menus'
+   z-index (over the area, 35; under the dialogs, 2000), taking only what's pressed on a menu */
+.chat-popups {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.chat-popups .pane-chip-menu {
+  pointer-events: auto;
+}
+
 /* The page's own ground (Talpy Chat's, and the doc tab's, doc.tsx: a plan, a run or a memory) */
 body.chat-page {
   background: var(--vscode-editor-background, transparent);
@@ -3701,9 +3726,11 @@ body.chat-page {
 
 /* The chat tab, drawn the way Claude's terminal draws a chat: its orange for
    Claude's dots and headings, your accent for you, inline
-   code in the blue its terminal uses (the side questions panel too, outside its column) */
+   code in the blue its terminal uses (the side questions panel too, outside its column; a
+   tile's menus too, in the page's layer: .pane-popups) */
 .pane,
-.pane-side {
+.pane-side,
+.pane-popups {
   --pane-claude: #d97757;
   --pane-code: #b1b9f9;
   /* bold, as Claude's terminal draws it: the terminal's bright blue */
@@ -3738,7 +3765,9 @@ body.chat-page {
 body.vscode-light .pane,
 body.vscode-high-contrast-light .pane,
 body.vscode-light .pane-side,
-body.vscode-high-contrast-light .pane-side {
+body.vscode-high-contrast-light .pane-side,
+body.vscode-light .pane-popups,
+body.vscode-high-contrast-light .pane-popups {
   --pane-claude: #c15f3c;
   --pane-code: #5769f7;
   --pane-block-bg: color-mix(in srgb, var(--td-fg) 5%, var(--td-bg));
@@ -7966,6 +7995,84 @@ html.area-area #area {
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+
+/* A tile (Task 19c): where the layout places it (area/ChatArea.tsx: rects), its frame over its
+   chat's view. One under another maximized is hidden: it draws nothing. Between two tiles, the
+   group border VS Code draws between its editor groups (editorGroup.border) */
+.area-tile {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--vscode-editor-background, var(--td-bg));
+}
+
+.area-tile.after-left {
+  border-left: 1px solid var(--vscode-editorGroup-border, var(--td-border));
+}
+
+.area-tile.after-top {
+  border-top: 1px solid var(--vscode-editorGroup-border, var(--td-border));
+}
+
+/* Its first frame (Task 21 completes it): the chat's name, its ⋯ and Close, in a bar as high
+   as VS Code's editor tabs (EDITOR_TAB_HEIGHT normal, 35 px, workbench.desktop.main.js), in
+   its group header's colour (editorGroupHeader.tabsBackground) */
+.area-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 35px;
+  padding: 0 4px 0 10px;
+  background: var(--vscode-editorGroupHeader-tabsBackground, var(--td-bg));
+  color: var(--vscode-foreground);
+}
+
+.area-frame-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.area-frame-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Its chat's view, under its frame (a definite size: the view is a size container) */
+.area-tile-body {
+  position: absolute;
+  top: 35px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+/* A tile the area had no room for: a line over its foot for a moment */
+.area-notice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  z-index: 2;
+  width: fit-content;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border: 1px solid var(--vscode-notifications-border, var(--td-border));
+  border-radius: 4px;
+  background: var(--vscode-notifications-background, var(--td-bg));
+  color: var(--vscode-notifications-foreground, inherit);
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
 }
 
 /* The area alone's Switch Dashboard and Chat Area, in its top right corner,

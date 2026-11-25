@@ -7,7 +7,7 @@
 
 import type { Comparison } from "./comparisons";
 import type { Event } from "./events";
-import type { PaneHostMessage, PaneMessage, SidePick } from "./shared/pane";
+import type { ChatPage, PaneHostMessage, PaneMessage } from "./shared/pane";
 import type { Answers, AskShown, ChatColor, ChatRef, Decision, Group, HostMessage, Overall, PlanItem } from "./shared/types";
 import type { Place } from "./terminal";
 
@@ -86,8 +86,9 @@ export interface EditorPort {
 // ChatPanes (chatPanes.ts) is it, on the host's PaneSurfaces; this is how notify and actions reach the panes
 // without importing chatPanes.ts
 export interface ChatPanesPort {
-  // The chat's pane, opened or brought up (notify's handle, askQuestions, told and openChat; actions' open and nextChat)
-  open(chat: ChatRef, tab?: "chat" | "review"): void;
+  // The chat's pane, opened or brought up (notify's handle, askQuestions, told and openChat; actions' open and nextChat);
+  // tile: its pane in a tile of the app's chat area (the chat menu's Add to the chat area), beside its window's
+  open(chat: ChatRef, tab?: "chat" | "review", tile?: boolean): void;
   // A new chat in a pane of its own, nothing started yet; plan: one it carries out (actions' newChat)
   openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem): void;
   // An answer to what a waiting chat asks, to the prompt shown and no other; changed: it asks something
@@ -99,20 +100,10 @@ export interface ChatPanesPort {
   draft(chat: ChatRef, text: string): void;
 }
 
-// What a chat's page starts with (webview/chat.tsx's window.CLAUDE_CHAT, in this order): the tab it shows
-// first, whether its chat is this computer's (local), its text size, side by side changes, font and
-// suggested replies as the settings say, the side questions panel as kept (open, its pick), and whether
-// it's a new chat (fresh)
-export interface ChatPage {
-  tab: "chat" | "review";
-  local: boolean;
-  scale: number;
-  split: boolean;
-  font: string;
-  suggest: boolean;
-  side: { open: boolean; pick: SidePick };
-  fresh: boolean;
-}
+// What a chat's page starts with (shared/pane.ts, where the dashboard's page reads it too: a tile's tileOpen): its tab,
+// local, text size, side by side, font, suggested replies, side questions panel, fresh; tile: the app's chat area's
+// (Task 19c: the chat in a tile of the dashboard's page, not a window of its own)
+export type { ChatPage } from "./shared/pane";
 
 // One chat's page, where the host shows it (VS Code: an editor tab, or Talpy Chat's view in the side bar).
 // The surface handles the page's "focus" and "paste" messages itself, once however many listen, so they never

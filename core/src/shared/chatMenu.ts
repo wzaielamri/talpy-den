@@ -16,12 +16,13 @@ import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, t
 export type ChatAct =
   | { act: "color"; color: ChatColor | null } | { act: "star"; on: boolean } | { act: "keepGoing"; on: boolean } | { act: "notify"; on: boolean }
   | { act: "window" }        // Open in its own window (the app) / Open in Talpy Chat (VS Code): openPane
+  | { act: "tile" }          // Add to the chat area (the app's: openPane in a tile, Task 19c)
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel)
   | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
   | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide"];
+const PLAIN: readonly string[] = ["window", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
 export function isChatAct(v: unknown): v is ChatAct {
@@ -148,7 +149,8 @@ export interface ChatMenuItem { id: ChatAct["act"] | "delete"; label: string; ti
 const RESET_COLOR = "Reset to default";
 
 // The menu's groups, in order, a line between them (a group with nothing in it isn't there): the palette (VS Code's
-// eight colours, CHAT_COLORS, then Reset to default), the switches, where it opens, what else can be done, then Stop,
+// eight colours, CHAT_COLORS, then Reset to default), the switches, where it opens (the app: Add to the chat area first),
+// what else can be done, then Stop,
 // Hide and Delete. client: which window it's in (the app: a chat has its own window; VS Code: Talpy Chat's tab);
 // now: for Go on at …'s time
 export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode" | "app", now = Date.now()): ChatMenuItem[][] {
@@ -177,6 +179,10 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
       title: "Notify me for this chat\nOn, it notifies as your settings say. Off, it never notifies (waiting for you, done, usage limits), whatever they say; it still counts in the badge." },
   ];
   const opens: ChatMenuItem[] = [
+    // (the app's chat area: in a tile of the dashboard's window, beside its own window if that's open too; not in the
+    // tile's own menu, which is in it)
+    ...(client === "app" && where !== "tile" ? [{ id: "tile" as const, label: "Add to the chat area", act: { act: "tile" as const },
+      title: "Add to the chat area\nTalpy Chat in the dashboard's window, beside the dashboard: its conversation as it goes and a box to reply. Its own window, if it's open, keeps its place: one draft for both." }] : []),
     ...(where === "header" ? [] : [client === "app"
       ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, title: "Open in its own window\nTalpy Chat: its conversation as it goes, a box to reply, and what it changed." }
       : { id: "window" as const, label: "Open in Talpy Chat", act: { act: "window" as const }, title: "Open in Talpy Chat\nIts conversation as it goes, a box to reply, and what it changed." }]),

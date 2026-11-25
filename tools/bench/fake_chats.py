@@ -6,6 +6,12 @@ compared with the ones before it. Nothing here is real data.
 
     python3 fake_chats.py HOME            the chats (bench.py makes HOME)
     python3 fake_chats.py --turn PATH N   one more turn, at once (a check)
+    python3 fake_chats.py --live HOME ID PID STATE
+                                          one of its chats running (the app's tests):
+                                          ~/.claude/sessions/PID.json, as Claude Code
+                                          writes it, for the process PID (a sleep the
+                                          tests start), STATE working, waiting (for a
+                                          permission) or idle
 
 Each chat's id is in CHATS. bench.py's turn test appends turn() to TURN's
 transcript line by line, as Claude writes them. The long chat has 100
@@ -213,6 +219,39 @@ def make_folds(home):
     return home
 
 
+LIVE_STATUS = {"working": "busy", "waiting": "waiting", "idle": "idle"}   # (Claude Code's status for each)
+
+
+def proc_start(pid):
+    """Field 22 (starttime) of /proc/<pid>/stat, as Claude keeps it in procStart."""
+    with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as f:
+        stat = f.read()
+    return stat[stat.rfind(")") + 2:].split()[19]
+
+
+def live(home, sid, pid, state):
+    """One of the chats running as process pid, in state (LIVE_STATUS): its session file, as Claude Code writes it
+    (tests/test_chats.py's live()), written whole each time (a new state replaces the one before)."""
+    if sid not in CHATS and sid != FOLDS:
+        raise SystemExit("not one of its chats: %s" % sid)
+    if state not in LIVE_STATUS:
+        raise SystemExit("not a state: %s (working, waiting or idle)" % state)
+    home = Path(home)
+    now = int(time.time() * 1000)
+    name = CHATS[sid][0] if sid in CHATS else "Bench folds chat"
+    entry = {"pid": pid, "procStart": proc_start(pid), "sessionId": sid, "name": name, "cwd": str(home / FOLDER), "kind": "interactive",
+             "entrypoint": "cli", "version": "2.1.318", "status": LIVE_STATUS[state], "statusUpdatedAt": now, "startedAt": now - 60000}
+    if state == "waiting":
+        entry["waitingFor"] = "permission prompt"
+    folder = home / ".claude" / "sessions"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ("%d.json" % pid)
+    tmp = folder / ("%d.json.tmp" % pid)
+    tmp.write_text(json.dumps(entry))
+    os.replace(str(tmp), str(path))
+    return path
+
+
 def turn_lines(home, n):
     """Turn n of the turn test (its reply says BENCH-END-n, and ends with a question): the lines, oldest first."""
     w = Writer(TURN, str(Path(home) / FOLDER), seed=1000 + n, start=time.time() - 90)
@@ -223,7 +262,9 @@ def turn_lines(home, n):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--turn":
+    if len(sys.argv) == 6 and sys.argv[1] == "--live":
+        live(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5])
+    elif len(sys.argv) == 4 and sys.argv[1] == "--turn":
         with open(sys.argv[2], "a") as f:
             f.writelines(turn_lines(Path(sys.argv[2]).parents[3], int(sys.argv[3])))
     elif len(sys.argv) == 2:

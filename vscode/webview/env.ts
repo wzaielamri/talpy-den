@@ -1,6 +1,7 @@
 // What the extension hands the webview, and the way back to it.
 
 import type { AppPageMessage } from "../../core/src/shared/app";
+import type { TilePageMessage } from "../../core/src/shared/area";
 import type { WebviewMessage } from "../../core/src/shared/types";
 
 interface VsCodeApi {
@@ -24,6 +25,11 @@ export function post(message: WebviewMessage): void {
 
 // What only the app's host takes (its settings page's values): the app routes these to it, never to the session
 export function postApp(message: AppPageMessage): void {
+  api.postMessage(message);
+}
+
+// What the app's chat area says of its tiles (area/tiles.ts): the app's AppTiles takes these, never the session
+export function postTile(message: TilePageMessage): void {
   api.postMessage(message);
 }
 

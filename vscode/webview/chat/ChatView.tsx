@@ -10,9 +10,11 @@
 // its chat area (place "tile"). Each has its own channel (what it says and is
 // told), config, state, keys (they act only while it has the keyboard), find
 // bar, menus and panels, and size (its root's, .chat-view, which holds its
-// fixed panels); the page's dialogs and command menu are the page's.
+// fixed panels); the page's dialogs and command menu are the page's. A tile's
+// menus draw in a layer over the page, in the window (Popup); in the app, what's
+// in its box is its chat's other place's too (draftChanged: its window, its tile).
 
-import { type ComponentChildren, Fragment } from "preact";
+import { type ComponentChildren, Fragment, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
@@ -93,6 +95,36 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
     };
   }, [turn.startedAt, shown]);
   return <span class="pane-working-meta" title={turnHint(turn, now)}>{turnText(turn, now)}</span>;
+}
+
+// A tile's menus (its right-click menu, a chip's, the context tag's): in a layer over the page (.chat-popups, with the
+// menus' z-index), placed in the window's coordinates. A tile's view holds what's fixed in it (its root's layout
+// containment), so a menu there would sit under the tiles drawn after it and be cut at the area's edge; its panels
+// (side questions, bookmarks) stay in it. The chat page's menus are where they were, in its view (the window). style:
+// the view's text size and font, which its menus have (.pane-popups, as .pane)
+let popupLayer: HTMLElement | null = null;
+function Popup({ place, style, children }: { place: ViewPlace; style: Record<string, string>; children: ComponentChildren }) {
+  const host = useMemo(() => (place === "tile" ? document.createElement("div") : null), []);
+  useLayoutEffect(() => {
+    if (!host) return undefined;
+    if (!popupLayer?.isConnected) {
+      popupLayer = document.createElement("div");
+      popupLayer.className = "chat-popups";
+      document.body.appendChild(popupLayer);
+    }
+    host.className = "pane-popups";
+    popupLayer.appendChild(host);
+    return () => {
+      render(null, host);
+      host.remove();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!host) return;
+    for (const [name, value] of Object.entries(style)) host.style.setProperty(name, value);
+    render(<Fragment>{children}</Fragment>, host);
+  });
+  return host ? null : <Fragment>{children}</Fragment>;
 }
 
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
@@ -1151,6 +1183,10 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
   const zoomNow = useRef(zoom);
   zoomNow.current = zoom;
 
+  // Where a menu goes: a point of the window in the view's root (the chat page's: the window's), a tile's as it is (its
+  // menus are in the page's layer: Popup); and the room it has (the view's; a tile's menus, the window's)
+  const menuPoint = (x: number, y: number) => (place === "tile" ? { x, y } : scope.point(x, y));
+  const menuRoom = () => (place === "tile" ? { width: innerWidth, height: innerHeight } : { width: scope.width(), height: scope.height() });
   // (the page's focused element; a tile's, only while it's in the tile)
   const focusedHere = (): Element | null => {
     const at = document.activeElement;
@@ -1213,6 +1249,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
       }
       else if (m.type === "replies") setUsual(m.replies);
       else if (m.type === "key") keyNow.current(m.key);
+      else if (m.type === "draftChanged") draftNow.current(m.text);
       else if (m.type === "copied") copiedNow.current(m);
       else if (m.type === "bookmarks") marksTookNow.current(m);
       else if (m.type === "side") sideTookNow.current(m);
@@ -1412,6 +1449,43 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
     const t = setTimeout(() => setInfo(null), 12000);
     return () => clearTimeout(t);
   }, [info]);
+
+  // One draft (the app's: a chat in its own window and in a tile of the chat area at once): what's in the box goes to
+  // its other place, 150 ms after the last change, at once when it's emptied (sent, cleared); what comes from there is
+  // put in the box as it is, its caret, selection and scroll left where they were (and not said back). VS Code's tab is
+  // its only place: nothing goes
+  const draftSaid = useRef(text); // (the box as its other place has it, as far as this view knows)
+  const keepBox = useRef<{ start: number; end: number; top: number } | null>(null);
+  useEffect(() => {
+    if (shell !== "app" || text === draftSaid.current) return undefined;
+    const say = () => {
+      draftSaid.current = text;
+      post({ type: "draftChanged", text });
+    };
+    if (!text) {
+      say();
+      return undefined;
+    }
+    const t = window.setTimeout(say, 150);
+    return () => window.clearTimeout(t);
+  }, [text]);
+  const draftNow = useRef((_text: string) => {});
+  draftNow.current = (given) => {
+    if (typeof given !== "string") return;
+    draftSaid.current = given;
+    if (given === text) return;
+    const box = reply.current;
+    keepBox.current = box ? { start: box.selectionStart, end: box.selectionEnd, top: box.scrollTop } : null;
+    setText(given);
+  };
+  useLayoutEffect(() => {
+    const box = reply.current, kept = keepBox.current;
+    keepBox.current = null;
+    if (!box || !kept) return;
+    const at = (n: number) => Math.min(n, box.value.length);
+    box.setSelectionRange(at(kept.start), at(kept.end));
+    box.scrollTop = kept.top;
+  }, [text]);
 
   useEffect(() => {
     if (!shown) return undefined;
@@ -2667,8 +2741,10 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
   const textStyle = { "--pane-scale": String(scale), ...(font ? { "--pane-font": font } : {}) };
   return (
     // (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
-    <div class="chat-view" ref={root} data-chat-view={scope.id}>
-    <div class={"pane pane-grow" + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
+    // (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
+    // does: nothing moves a tile's text with a transform)
+    <div class="chat-view" ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
+    <div class={"pane" + (place === "page" ? " pane-grow" : "") + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
       {big ? (
         <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={() => setBig(null)}>
@@ -2768,8 +2844,8 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
         ) : null}
         {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu}
           onOpen={(r) => {
-            const at = scope.point(r.left, r.bottom + 4);
-            setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, scope.width() - 330)), y: at.y });
+            const at = menuPoint(r.left, r.bottom + 4);
+            setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: at.y });
           }} /> : null}
         <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
@@ -2847,8 +2923,11 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
               const row = t.closest<HTMLElement>(".pane-you[data-key], .pane-claude[data-key]:not(.pane-asked)");
               const it = row ? shownNow.current.find((i) => String(i.key) === row.dataset.key) ?? null : null;
               setChipMenu(null);
-              const chosen = window.getSelection()?.toString() ?? "";
-              setEditMenu({ where: "list", ...scope.point(e.clientX, e.clientY), it, chosen });
+              // (the page has one selection: a tile's Copy copies what's selected in it, not in another tile)
+              const sel = window.getSelection();
+              const mine = !!sel && (place === "page" || (!!root.current?.contains(sel.anchorNode) && root.current.contains(sel.focusNode)));
+              const chosen = mine ? sel!.toString() : "";
+              setEditMenu({ where: "list", ...menuPoint(e.clientX, e.clientY), it, chosen });
             }}
           >
             {find.open ? (
@@ -2971,14 +3050,17 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
                 <button key={c.send} type="button" title={i < 4 ? `${c.title} (Alt+${i + 1}; with Shift: in the box first)` : c.title} aria-label={`${c.usual ? "Your usual reply" : "Answer"}: ${c.send}`}
                   class={`btn secondary small pane-chip${c.usual ? "" : " asked"}${c.recommended ? " recommended" : ""}`}
                   onClick={(e) => takeChip(c, e.shiftKey)}
-                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, ...scope.point(e.clientX, e.clientY) }); }}>
+                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, ...menuPoint(e.clientX, e.clientY) }); }}>
                   {c.label}
                 </button>
               ))}
             </div>
           ) : null}
-          {editMenu ? <EditMenu at={editMenu} room={{ width: scope.width(), height: scope.height() }} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]}
-            explain={sideCan} onDo={editDo} /> : null}
+          {editMenu ? (
+            <Popup place={place} style={textStyle}>
+              <EditMenu at={editMenu} room={menuRoom()} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]} explain={sideCan} onDo={editDo} />
+            </Popup>
+          ) : null}
           {quoteAt ? (
             <div class="pane-quote-at" ref={quoteBar} style={{ left: `${quoteAt.x}px`, top: `${quoteAt.y}px` }}
               onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
@@ -2995,6 +3077,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
             </div>
           ) : null}
           {ctxMenu && soFar.context ? (
+            <Popup place={place} style={textStyle}>
             <div class="pane-chip-menu pane-ctx-menu" role="menu" aria-label="Context" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
               onMouseDown={(e) => e.stopPropagation()}>
               <div class="pane-ctx-numbers">{contextNumbers(soFar.context)}</div>
@@ -3009,14 +3092,17 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
               </button>
               <div class="pane-ctx-caption">{HANDOFF_CAPTION}</div>
             </div>
+            </Popup>
           ) : null}
           {chipMenu ? (
+            <Popup place={place} style={textStyle}>
             <div class="pane-chip-menu" role="menu" style={{ left: `${chipMenu.x}px`, top: `${chipMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}>
               <button type="button" role="menuitem" onClick={() => takeChip(chipMenu.chip, true)}><Icon name={I.edit} />Edit before sending</button>
               {chipMenu.chip.usual ? (
                 <button type="button" role="menuitem" onClick={() => hideChip(chipMenu.chip)}><Icon name={I.hide} />Don't suggest this</button>
               ) : null}
             </div>
+            </Popup>
           ) : null}
           <div class={"pane-replybox" + (dragging ? " dropping" : "")}
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -3049,7 +3135,7 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
               e.preventDefault();
               const box = e.currentTarget;
               setChipMenu(null);
-              setEditMenu({ where: "box", ...scope.point(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
+              setEditMenu({ where: "box", ...menuPoint(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
             }}
             onKeyDown={(e) => {
               const box = e.target as HTMLTextAreaElement;
@@ -3140,8 +3226,8 @@ export function ChatView({ channel, config, place }: { channel: ChatChannel; con
               {contextText(soFar.context)} ·{" "}
               <button type="button" class="linklike" onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect(), at = scope.point(r.left, r.top);
-                  setCtxMenu({ x: Math.max(4, Math.min(at.x, scope.width() - 330)), y: Math.max(4, at.y - 190) });
+                  const r = e.currentTarget.getBoundingClientRect(), at = menuPoint(r.left, r.top);
+                  setCtxMenu({ x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: Math.max(4, at.y - 190) });
                 }}>
                 Compact now…
               </button>

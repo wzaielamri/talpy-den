@@ -1,0 +1,201 @@
+// The chat area's tiles (Task 19c): a chat in a tile of the dashboard's window is a Talpy Chat view on the dashboard's
+// page (vscode/webview/area/tiles.ts), not a window. Each is a PaneSurface for the session's ChatPanes (its Pane, beside
+// the one of the chat's window if that's open too: AppChats hands it a page whose config says tile), in the dashboard's
+// page (AppPages):
+// - open(key, title, page): the page is told the tile's chat opened (tileOpen); it puts it in its layout if it isn't
+//   there, and draws its view. What the Pane posts goes to the page under its key ({type: "tile", key, m}); reveal()
+//   shows the window, then the page shows the tile (tileReveal: the area shown, the tile not under another maximized,
+//   the keyboard in it); dispose() closes it on the page (tileClose: the session went; the page keeps it in its layout
+//   and asks for it again once the session's back).
+// - What the page says of its tiles comes here (AppPages hands isTilePageMessage messages to tileRoute before the
+//   session's), never to the session: a tile's view's messages to its surface ("focus" and "paste" are the surface's
+//   own, as a chat window's; "draftChanged" goes to AppChats: onDidChangeDraft), which tiles the page shows and which
+//   one has the keyboard (tileView), and a tile you closed (tileClose: its surface goes, and its Pane).
+// - visible: the window shown and not minimized, the screen not locked, and the page shows the tile (tileView.seen:
+//   not in the dashboard alone, nor under another maximized); active: the window shown with the focus, and the tile has
+//   the keyboard. onDidChangeView on each change of either, and nothing else.
+// - A page loaded again (a reload, the renderer gone) or gone (the window closed for real) closes every tile's surface,
+//   telling the page nothing: the new page asks for its tiles from the layout it keeps.
+
+import { type Disposable, Emitter } from "../../../core/src/events";
+import type { LockState } from "../../../core/src/platform/linux/lock";
+import type { ChatPage, PaneSurface, ViewPage } from "../../../core/src/ports";
+import type { TileHostMessage, TilePageMessage } from "../../../core/src/shared/area";
+import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
+import type { AppPages } from "./dashboard";
+import { SCHEME } from "./pages";
+
+// A tile's surface: the dashboard's page under its key
+class TileSurface implements PaneSurface {
+  closed = false;
+  seen = { visible: false, active: false }; // (as last told: onDidChangeView only on a change)
+  readonly received = new Emitter<PaneMessage>();
+  private readonly changed = new Emitter<void>();
+  private readonly gone = new Emitter<void>();
+  readonly onDidReceive = this.received.event;
+  readonly onDidChangeView = this.changed.event;
+  readonly onDidDispose = this.gone.event;
+
+  constructor(readonly key: string, public title: string, private readonly owner: AppTiles) {}
+
+  post(message: PaneHostMessage): void {
+    if (!this.closed) this.owner.post({ type: "tile", key: this.key, m: message });
+  }
+
+  reveal(): void {
+    if (!this.closed) this.owner.reveal(this.key);
+  }
+
+  get visible(): boolean {
+    return !this.closed && this.owner.visibleOf(this.key);
+  }
+
+  get active(): boolean {
+    return !this.closed && this.owner.activeOf(this.key);
+  }
+
+  // (as a chat window's: talpy://pictures/<the path>, which the protocol serves only inside the pictures folder)
+  resourceUri(path: string): string {
+    return `${SCHEME}://pictures/${encodeURIComponent(path)}`;
+  }
+
+  dispose(): void {
+    this.owner.close(this, true);
+  }
+
+  // Its view changed: told when what it shows did
+  viewed(): void {
+    const now = { visible: this.visible, active: this.active };
+    if (now.visible === this.seen.visible && now.active === this.seen.active) return;
+    this.seen = now;
+    this.changed.fire(undefined);
+  }
+
+  // Closed: told once, then nothing
+  end(): void {
+    this.closed = true;
+    this.gone.fire(undefined);
+    this.received.dispose();
+    this.changed.dispose();
+    this.gone.dispose();
+  }
+}
+
+export class AppTiles implements Disposable {
+  private readonly tiles = new Map<string, TileSurface>(); // (by key: the chat's "<host>|<chat id>")
+  private seen = new Set<string>(); // (the page's last tileView)
+  private focused: string | null = null;
+  private disposed = false;
+  private readonly disposables: Disposable[] = [];
+  private readonly drafted = new Emitter<{ key: string; text: string; from: PaneSurface }>();
+  readonly onDidChangeDraft = this.drafted.event; // (what's in a tile's box changed: AppChats puts it in the chat's window)
+
+  // pages: the dashboard's window (its page, its view); lock: the screen's; log: the app's
+  constructor(private readonly pages: AppPages, private readonly lock: LockState, private readonly log: (m: string) => void) {
+    pages.tileRoute = (m) => this.receive(m);
+    // (a page loaded, or gone: the tiles' surfaces were the page before's)
+    const watch = (page: ViewPage) => {
+      this.disposables.push(page.onDidClose(() => this.closeAll()));
+    };
+    for (const page of pages.pages) watch(page);
+    this.disposables.push(
+      pages.onDidOpen((page) => {
+        this.closeAll();
+        watch(page);
+      }),
+      pages.onDidChangeVisible(() => this.viewed()),
+      pages.onDidChangeFocus(() => this.viewed()),
+      lock.onDidChange(() => this.viewed()),
+    );
+  }
+
+  // A tile's surface in the dashboard's page (one per chat: another for the same key takes its place), the page told
+  open(key: string, title: string, page: ChatPage): PaneSurface {
+    const before = this.tiles.get(key);
+    if (before) this.close(before, false);
+    const surface = new TileSurface(key, title, this);
+    surface.seen = { visible: surface.visible, active: surface.active };
+    this.tiles.set(key, surface);
+    this.post({ type: "tileOpen", key, title, page });
+    return surface;
+  }
+
+  // What the page says of its tiles
+  receive(m: TilePageMessage): void {
+    if (this.disposed) return;
+    if (m.type === "tileView") {
+      this.seen = new Set(m.seen);
+      this.focused = m.focused;
+      this.viewed();
+      return;
+    }
+    const surface = this.tiles.get(m.key);
+    if (!surface) return;
+    if (m.type === "tileClose") return this.close(surface, false);
+    const said = m.m;
+    if (said.type === "focus") return; // (active is the page's tileView)
+    if (said.type === "paste") {
+      // (the right-click menu's Paste in its box: the window's native paste into the focused field, a picture too)
+      const contents = this.pages.window?.webContents;
+      if (contents && !contents.isDestroyed()) contents.paste();
+      return;
+    }
+    if (said.type === "draftChanged") {
+      if (typeof said.text === "string") this.drafted.fire({ key: surface.key, text: said.text, from: surface });
+      return;
+    }
+    surface.received.fire(said);
+  }
+
+  surfaceOf(key: string): PaneSurface | undefined {
+    return this.tiles.get(key);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.closeAll();
+    this.disposed = true;
+    if (this.pages.tileRoute) this.pages.tileRoute = undefined;
+    for (const d of this.disposables.splice(0)) d.dispose();
+    this.drafted.dispose();
+  }
+
+  // ---- the surfaces'
+
+  post(m: TileHostMessage): void {
+    if (!this.disposed) this.pages.postTile(m);
+  }
+
+  reveal(key: string): void {
+    void this.pages.show().catch((e: unknown) => this.log(`The dashboard didn't show: ${e instanceof Error ? e.message : String(e)}`));
+    this.post({ type: "tileReveal", key });
+  }
+
+  visibleOf(key: string): boolean {
+    return this.pages.visible && !this.lock.locked && this.seen.has(key);
+  }
+
+  // (a hidden window has no keyboard, whatever it said last)
+  activeOf(key: string): boolean {
+    return this.pages.visible && this.pages.focused && this.focused === key;
+  }
+
+  // A tile's surface closed; tell: the page is told (the core closed it), else it said so itself, or it's gone
+  close(surface: TileSurface, tell: boolean): void {
+    if (surface.closed) return;
+    if (this.tiles.get(surface.key) === surface) this.tiles.delete(surface.key);
+    if (tell) this.post({ type: "tileClose", key: surface.key });
+    surface.end();
+  }
+
+  // (the page they were in went: what it said of them with it)
+  private closeAll(): void {
+    this.seen = new Set();
+    this.focused = null;
+    for (const surface of [...this.tiles.values()]) this.close(surface, false);
+  }
+
+  private viewed(): void {
+    for (const surface of [...this.tiles.values()]) surface.viewed();
+  }
+}

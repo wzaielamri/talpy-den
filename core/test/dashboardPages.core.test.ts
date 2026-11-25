@@ -342,7 +342,7 @@ test("chatAct is taken only for a chat the dashboard knows", () => {
   const { calls, receive } = setup(state, demoProjects(NOW), [{ chat: old, groupId: g.id }]);
   receive({ type: "chatAct", chat: { key: "dir/gone/chat" }, act: { act: "star", on: true } });
   receive({ type: "chatAct", chat: { key: local.key, host: "evil" }, act: { act: "star", on: true } });
-  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "tile" } });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "tiles" } });
   receive({ type: "chatAct", chat: { key: local.key }, act: { act: "star", on: "yes" } });
   receive({ type: "chatAct", chat: { key: local.key }, act: { act: "color", color: "purple" } });
   receive({ type: "chatAct", chat: { key: local.key } });
@@ -529,4 +529,31 @@ test("while locked, pages are told they're hidden and checks go on", () => {
   const before = later.posts.length;
   setLocked(true);
   assert.equal(later.posts.length, before, "disposed: told nothing more");
+});
+
+// Add to the chat area and the tiles a page asks for again (Task 19c): openPane { tile: true } opens the chat in a tile
+// (ChatPanes.open's third parameter), for a chat the core knows. A tile is its chat's id, never its row's key, which
+// changes as the chat runs and ends ("…/chat", "…/recent"): a tile asked again by a key the state lists no more is found
+// by its id; one whose chat the core doesn't know, nothing
+test("openPane with tile opens the chat in a tile, found by its id when its row's key changed", () => {
+  const state = demoState(NOW);
+  const g = state.status!.groups[0];
+  const local = g.sessions[0];
+  const recent = g.recent![0];
+  const { pages, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
+  const opened: unknown[][] = [];
+  pages.panes = { open: (...args: unknown[]) => void opened.push(args) } as never;
+  receive({ type: "openPane", chat: { key: local.key }, tile: true });
+  receive({ type: "openPane", chat: { key: local.key } });
+  receive({ type: "openPane", chat: { key: local.key }, tab: "review", tile: "yes" });
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true], [chatRefOf(local), "chat", false], [chatRefOf(local), "review", false]]);
+  // asked again with the key it had: by its id (a running chat's, a recent one's)
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: local.sessionId, chatId: local.chatId || local.sessionId }, tile: true });
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId }, tile: true });
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true], [recentRef(recent), "chat", true]]);
+  // not for a window (a page's open names a row), nor for a chat it doesn't know, nor another host's under this one's id
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId } });
+  receive({ type: "openPane", chat: { key: "dir/gone/chat", sessionId: "gone" }, tile: true });
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId, host: "evil" }, tile: true });
+  assert.deepEqual(opened, []);
 });

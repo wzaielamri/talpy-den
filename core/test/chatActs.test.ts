@@ -71,7 +71,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const calls: { name: string; args: unknown[] }[] = [];
   const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve());
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
-  const panes = { open: record("panes.open"), rename: record("panes.rename") } as unknown as ChatPanes;
+  const panes = { open: record("panes.open"), showTile: record("panes.showTile"), rename: record("panes.rename"), tilesHere: true } as unknown as ChatPanes;
   const { dash } = dashOf(stateOf([account("personal", 40)]));
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab", pid: 7 } as ChatRef;
@@ -83,6 +83,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "keepGoing", on: true }, "keepGoing", [chat, true]],
     [{ act: "keepGoing", on: false }, "keepGoing", [chat, false]],
     [{ act: "window" }, "panes.open", [chat, "chat"]],
+    [{ act: "tile" }, "panes.showTile", [chat]],
     [{ act: "place" }, "open", [chat]],
     [{ act: "goOn" }, "queueContinue", [chat, false]],
     [{ act: "rename" }, "panes.rename", [chat]],
@@ -105,6 +106,11 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const ref = { ...chat, host: undefined, pid: null };
   await runChatAct(atLimit, ref, { act: "keepGoing", on: true });
   assert.deepEqual(calls, [{ name: "queueContinue", args: [ref, true] }]);
+  // Add to the chat area where there's none (VS Code): nothing, and it says it didn't take
+  calls.length = 0;
+  const noArea: ChatActDeps = { ...deps, panes: { ...panes, tilesHere: false } as unknown as ChatPanes };
+  assert.deepEqual(await runChatAct(noArea, chat, { act: "tile" }), { ok: false, message: "" });
+  assert.deepEqual(calls, []);
 });
 
 test("color and notify are one jump.py --mark each", async () => {

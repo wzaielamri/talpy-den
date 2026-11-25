@@ -12,6 +12,8 @@ import type { DialogTarget } from "../../core/src/app/dialogs";
 import { Emitter } from "../../core/src/events";
 import type { ChatPage, PaneSurface } from "../../core/src/ports";
 import { AppChats } from "../src/main/chats";
+import { AppPages } from "../src/main/dashboard";
+import { AppTiles } from "../src/main/tiles";
 import { pictureFile } from "../src/main/pages";
 import type { PageStart } from "../src/main/windows";
 import { BrowserWindow } from "./electron-stub";
@@ -402,4 +404,70 @@ test("place: a window of its own, now; nothing waits", () => {
   c.app.dispose(); // (the app quits: its chat windows close)
   assert.deepEqual(surfaces.map((s) => s.visible), [false, false]);
   assert.ok(BrowserWindow.made.slice(-2).every((w) => w.destroyed));
+});
+
+// One draft (Task 19c): a chat can be in its own window and in a tile of the dashboard's chat area at once; what you
+// type in one (the page says draftChanged, 150 ms after the last key, at once on a send or a clear) is put in the
+// other's box, by AppChats, never told to the session. A chat window opened later starts with it
+test("a draft typed in a tile reaches the chat's window, and back; never the session", async () => {
+  const state = stateFile();
+  const pages = new AppPages(state as never, () => undefined, () => undefined);
+  const session: unknown[] = [];
+  pages.onDidOpen((page) => page.onDidReceive((m) => void session.push(m)));
+  await pages.show();
+  const dashboard = BrowserWindow.made.at(-1)!;
+  dashboard.webContents.fromPage("talpy:config");
+  dashboard.webContents.fromPage("talpy:post", { type: "ready" });
+  session.length = 0; // (its ready)
+  const lock = { locked: false, onDidChange: new Emitter<boolean>().event };
+  const tiles = new AppTiles(pages, lock, () => undefined);
+  const app = new AppChats(state as never, () => undefined, lock, { tiles });
+  const heard: unknown[] = [];
+  const surfaces: PaneSurface[] = [];
+  const open = (key: string, page: ChatPage) => {
+    const surface = app.open(key, key, page);
+    surface.onDidReceive((m) => void heard.push(m));
+    surfaces.push(surface);
+    return surface;
+  };
+  // its window, then its tile (a page of the dashboard's: no window of its own)
+  const windows = BrowserWindow.made.length;
+  open("|c-1", PAGE);
+  const win = BrowserWindow.made.at(-1)!;
+  win.webContents.fromPage("talpy:config");
+  win.webContents.fromPage("talpy:post", { type: "ready" });
+  const tile = open("|c-1", { ...PAGE, tile: true });
+  assert.equal(BrowserWindow.made.length, windows + 1, "the tile has no window");
+  assert.equal(tiles.surfaceOf("|c-1"), tile, "it's the tiles'");
+  // another chat's window
+  open("|c-2", PAGE);
+  const other = BrowserWindow.made.at(-1)!;
+  other.webContents.fromPage("talpy:config");
+  other.webContents.fromPage("talpy:post", { type: "ready" });
+  heard.length = 0;
+  const draftsTo = (w: BrowserWindow) => w.webContents.of("talpy:message").filter((m) => (m as { type: string }).type === "draftChanged");
+  const tileDrafts = () => dashboard.webContents.of("talpy:message").filter((m) => (m as { type: string; m?: { type: string } }).m?.type === "draftChanged");
+  // typed in the tile: the window's box has it
+  dashboard.webContents.fromPage("talpy:post", { type: "tile", key: "|c-1", m: { type: "draftChanged", text: "Run the tests" } });
+  assert.deepEqual(draftsTo(win), [{ type: "draftChanged", text: "Run the tests" }]);
+  assert.deepEqual(tileDrafts(), [], "not back to the tile it came from");
+  // and back: typed in the window, the tile's box has it
+  win.webContents.fromPage("talpy:post", { type: "draftChanged", text: "Run the tests again" });
+  assert.deepEqual(tileDrafts(), [{ type: "tile", key: "|c-1", m: { type: "draftChanged", text: "Run the tests again" } }]);
+  assert.equal(draftsTo(win).length, 1, "not back to the window it came from");
+  assert.deepEqual(draftsTo(other), [], "another chat's window: nothing");
+  assert.deepEqual([heard, session], [[], []], "never the session's");
+  // a window of it opened later starts with it (one closed first)
+  surfaces[0].dispose();
+  open("|c-1", PAGE);
+  const later = BrowserWindow.made.at(-1)!;
+  later.webContents.fromPage("talpy:config");
+  later.webContents.fromPage("talpy:post", { type: "ready" });
+  assert.deepEqual(draftsTo(later), [{ type: "draftChanged", text: "Run the tests again" }]);
+  // sent: the box empty in both
+  later.webContents.fromPage("talpy:post", { type: "draftChanged", text: "" });
+  assert.deepEqual(tileDrafts().at(-1), { type: "tile", key: "|c-1", m: { type: "draftChanged", text: "" } });
+  app.dispose();
+  tiles.dispose();
+  pages.dispose();
 });

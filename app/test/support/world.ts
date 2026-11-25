@@ -15,6 +15,11 @@
 //   folder, the app's own bundle (dist/core/talpy-den-core.js);
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
 //   work), which a click opens (the demo's chats open nothing);
+// - live: some of them running (fake_chats.py --live): each a sessions/<pid>.json in the made-up account for a sleep
+//   the world starts (and ends by pid), working or waiting for a permission; one waiting with ask: true has the
+//   permission hook's request in $XDG_STATE_HOME/talpy-den/permissions, as permission_hook.py writes it (its hook's
+//   pid the sleep's), so Talpy Den can answer it there (pane.py --answer writes <id>.answer.json beside it: answers());
+//   end(id) and work(id) turn one idle, or working again;
 // - the app's state saying its first start ran (app.setUp), so its first message doesn't ask over the dashboard;
 //   setUp: false, a state with none;
 // - no tray (gdbus says no StatusNotifierWatcher has the bus's name); tray: true, one (the app makes no icon on the
@@ -101,6 +106,12 @@ async function startXvfb(): Promise<{ display: string; process: ChildProcess }> 
   return { display: `:${number}`, process: xvfb };
 }
 
+// A made-up chat running (fake_chats.py's id), working or waiting for a permission; ask: its permission hook's request
+export interface LiveChat { id: string; state: "working" | "waiting"; ask?: boolean }
+
+// An answer pane.py wrote for one of the hook's requests: the request's id, its chat, and what it says
+export interface Answer { request: string; chat: string; decision: unknown }
+
 export interface World {
   kind: "xvfb" | "headless";
   root: string;
@@ -112,12 +123,15 @@ export interface World {
   core: { out: string[]; journal: string[] };
   processes(): number[]; // the world's own processes that run now, by pid (every one with its HOME)
   lock(locked: boolean): void; // the screen locked or unlocked: the screen saver's ActiveChanged, as gdbus monitor prints it
+  answers(): Answer[]; // the answers to the live chats' requests, as pane.py wrote them
+  end(id: string): void; // a live chat's turn over: idle
+  work(id: string): void; // a live chat at work again
   launch(extra?: string[]): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose); extra: more args
   start(): ChildProcess; // the app, started plainly (ended at dispose if it's still there)
   dispose(): Promise<void>;
 }
 
-export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; setUp?: boolean; tray?: boolean } = {}): Promise<World> {
+export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; setUp?: boolean; tray?: boolean; live?: LiveChat[] } = {}): Promise<World> {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -135,6 +149,57 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
       throw new Error(`fake_chats.py: ${made.stderr}`);
     }
   }
+  // the live chats: a sleep each (its HOME the world's, as a claude it started would have), its session file, and a
+  // waiting one's request (the hook's pid: the sleep's, alive as long as it is)
+  const lives = new Map<string, ChildProcess>();
+  const permissions = path.join(home, ".local", "state", "talpy-den", "permissions");
+  const liveState = (id: string, state: string) => {
+    const pid = lives.get(id)?.pid;
+    if (pid === undefined) throw new Error(`no live chat ${id}`);
+    const made = spawnSync("python3", ["-I", FAKE_CHATS, "--live", home, id, String(pid), state], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
+    if (made.status !== 0) throw new Error(`fake_chats.py --live: ${made.stderr}`);
+  };
+  try {
+    for (const [n, chat] of (o.live ?? []).entries()) {
+      if (!o.chats) throw new Error("live chats are some of the made-up ones: chats: true");
+      const sleep = spawn("sleep", ["3600"], { env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: home }, stdio: "ignore" });
+      lives.set(chat.id, sleep);
+      // (Popen returns before exec has set the new environment: /proc/<pid>/environ reads empty till it has)
+      await until(() => {
+        try {
+          return fs.readFileSync(`/proc/${sleep.pid}/environ`, "utf8").includes(`HOME=${home}`);
+        } catch {
+          return false;
+        }
+      }, 5000);
+      liveState(chat.id, chat.state);
+      if (chat.state === "waiting" && chat.ask) {
+        fs.mkdirSync(permissions, { recursive: true, mode: 0o700 });
+        const id = `${Date.now()}-${(0xb0000000 + n).toString(16)}`;
+        const cwd = path.join(home, "repos", "bench-app");
+        fs.writeFileSync(path.join(permissions, `${id}.json`), JSON.stringify({
+          id, at: Date.now(), pid: sleep.pid, hookPid: sleep.pid, sessionId: chat.id,
+          transcript: path.join(home, ".claude", "projects", cwd.replace(/\//g, "-"), `${chat.id}.jsonl`), cwd, mode: "default",
+          tool: "Bash", input: { command: `npm test -- --grep live-${n + 1}`, description: `Run the tests (${n + 1})` }, suggestions: [], toolUse: null,
+        }), { mode: 0o600 });
+      }
+    }
+  } catch (error) {
+    // (nothing left of it: its sleeps ended by pid, its folder gone)
+    for (const sleep of lives.values()) sleep.kill("SIGKILL");
+    fs.rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+  const answers = (): Answer[] => fs.existsSync(permissions) ? fs.readdirSync(permissions).filter((f) => f.endsWith(".answer.json")).sort().map((f) => {
+    const request = f.slice(0, -".answer.json".length);
+    let chat = "";
+    try {
+      chat = String((JSON.parse(fs.readFileSync(path.join(permissions, `${request}.json`), "utf8")) as { sessionId?: unknown }).sessionId ?? "");
+    } catch {
+      // (its request gone: its hook took the answer)
+    }
+    return { request, chat, decision: JSON.parse(fs.readFileSync(path.join(permissions, f), "utf8")) as unknown };
+  }) : [];
   fs.mkdirSync(runtime, { mode: 0o700 });
   if (o.setUp !== false) {
     const state = path.join(home, ".local", "state", "talpy-den");
@@ -221,6 +286,9 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   return {
     kind, root, env, args, networkLog, ranLog, enginesLog, core: { out, journal },
     processes: () => processesOf(home),
+    answers,
+    end: (id) => liveState(id, "idle"),
+    work: (id) => liveState(id, "working"),
     lock: (locked) => fs.appendFileSync(screenSaver, `/ScreenSaver: org.freedesktop.ScreenSaver.ActiveChanged (${locked},)\n`),
     async launch(extra = []) {
       // (chromiumSandbox: Playwright otherwise adds --no-sandbox on Linux; the app runs sandboxed, its tests too)
@@ -236,6 +304,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     },
     async dispose() {
       for (const child of started) await endByPid(child);
+      for (const sleep of lives.values()) await endByPid(sleep);
       for (const app of apps) {
         let pid: number | undefined;
         try {

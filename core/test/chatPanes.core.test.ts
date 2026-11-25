@@ -16,7 +16,7 @@ import type { Dashboard } from "../src/dashboard";
 import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf } from "../src/shared/model";
-import type { PaneItem } from "../src/shared/pane";
+import { shownAsk, type PaneItem } from "../src/shared/pane";
 import type { ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
@@ -288,5 +288,129 @@ test("rename and the pane's completions read the commands the same way", async (
     }
   } finally {
     dispose();
+  }
+});
+
+// A pane per place (Task 19c): in the app a chat can be in its own window and in a tile of the dashboard's chat area at
+// once, each with its own Pane and surface (the tile's page says it's one: ChatPage.tile), both told what the chat does.
+// The app's panes over FakeSurfaces; backend: what pane.py was asked, each answer ok
+const tileSetup = (client: "app" | "vscode" = "app") => {
+  const fake = new FakeHost({ client });
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args);
+      if (args[0] === "--answer") return { ok: true, message: "Allowed" };
+      return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" };
+    },
+  } as unknown as Backend;
+  const state = demoState(NOW);
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false, moreRecentChat: () => null,
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  return { surfaces, panes, state, asked };
+};
+
+test("a chat opens in a tile beside its window: two panes, one surface each, both told of an answer", async () => {
+  const { surfaces, panes, state, asked } = tileSetup();
+  const waiting = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.permission?.answer === "hook")!;
+  const ref = chatRefOf(waiting);
+  const key = `|${waiting.chatId || waiting.sessionId}`;
+  try {
+    panes.open(ref, "chat");
+    panes.open(ref, "chat", true);
+    assert.equal(surfaces.opened.length, 2, "a surface each");
+    const [window, tile] = surfaces.opened;
+    assert.deepEqual([window.key, tile.key], [key, key]);
+    assert.equal(window.page.tile, undefined, "its window's page as before");
+    assert.deepEqual(tile.page, { ...window.page, tile: true }, "the tile's page says it's one");
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    for (const s of [window, tile]) assert.equal(s.of("chat").at(-1)?.chat.chatId, waiting.chatId || waiting.sessionId, "each told of its chat");
+    // an answer given from either (or a notification): shown at once as yours in both, answered once
+    const answered = await panes.answer(ref, "allow", shownAsk(waiting.permission));
+    assert.equal(answered.ok, true);
+    assert.equal(asked.filter((a) => a[0] === "--answer").length, 1, "answered once");
+    for (const s of [window, tile]) {
+      assert.deepEqual(s.of("answering").map((m) => [m.decision, m.ask.request]), [["allow", waiting.permission!.request]]);
+      assert.deepEqual(s.of("answered").map((m) => m.ok), [true]);
+    }
+    // what it shows in one place isn't the other's: the tile's view changes, the window stays as it is
+    tile.visible = false;
+    assert.deepEqual([window.visible, tile.of("visible").at(-1)?.visible, window.of("visible").length], [true, false, 0]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("open with tile again reveals its tile", async () => {
+  const { surfaces, panes, state } = tileSetup();
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  const ref = chatRefOf(row);
+  try {
+    panes.open(ref, "chat", true);
+    const tile = surfaces.opened[0];
+    tile.say({ type: "ready" });
+    await tick();
+    assert.deepEqual(tile.of("focusReply"), [{ type: "focusReply", asking: false }], "the cursor in its reply box, as a window's");
+    panes.open(ref, "chat", true);
+    assert.equal(surfaces.opened.length, 1, "no second tile");
+    assert.equal(tile.revealed, 1, "brought up");
+    assert.equal(tile.of("focusReply").length, 2);
+    // Add to the chat area (the menu's): brought up, shown, as a tile made now is
+    panes.showTile(ref);
+    assert.equal(tile.revealed, 2);
+    // its window: a pane and a surface of its own
+    panes.open(ref);
+    assert.equal(surfaces.opened.length, 2);
+    assert.equal(surfaces.opened[1].page.tile, undefined);
+    assert.equal(tile.revealed, 2, "the tile stays where it is");
+    // another chat added: its tile made and shown; asked for again by the page (the session back): made, not shown
+    const other = chatRefOf(state.status!.groups.flatMap((g) => g.sessions).find((s) => s.key !== row.key)!);
+    panes.showTile(other);
+    assert.deepEqual([surfaces.opened[2].page.tile, surfaces.opened[2].revealed], [true, 1]);
+    surfaces.opened[2].dispose();
+    panes.open(other, "chat", true);
+    assert.deepEqual([surfaces.opened[3].page.tile, surfaces.opened[3].revealed], [true, 0]);
+  } finally {
+    panes.dispose();
+  }
+  // VS Code has no chat area: its tab, as an open does
+  const vscode = tileSetup("vscode");
+  try {
+    vscode.panes.open(ref, "chat", true);
+    assert.deepEqual(vscode.surfaces.opened.map((s) => s.page.tile), [undefined]);
+    vscode.panes.open(ref);
+    assert.equal(vscode.surfaces.opened.length, 1, "the same tab");
+  } finally {
+    vscode.panes.dispose();
+  }
+});
+
+test("closing the tile leaves the window", async () => {
+  const { surfaces, panes, state } = tileSetup();
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  const ref = chatRefOf(row);
+  try {
+    panes.open(ref);
+    panes.open(ref, "chat", true);
+    const [window, tile] = surfaces.opened;
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    tile.dispose(); // (you closed it: its surface went)
+    assert.equal(window.disposed, false, "its window stays");
+    window.say({ type: "more" });
+    await tick();
+    assert.ok(window.of("conversation").length >= 2, "and goes on");
+    panes.open(ref, "chat", true);
+    assert.equal(surfaces.opened.length, 3, "a tile again: a new one");
+    window.dispose();
+    assert.equal(surfaces.opened[2].disposed, false, "closing the window leaves the tile");
+  } finally {
+    panes.dispose();
   }
 });

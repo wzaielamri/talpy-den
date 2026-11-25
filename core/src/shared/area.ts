@@ -8,7 +8,9 @@
 // - A layout is kept only when it's a whole one (validArea): a split has two children or more, their shares summing
 //   to 1; one tile per chat; maximized and active name a tile that's there.
 
-import type { ChatRef } from "./types";
+import { chatRefOf, recentRef } from "./model";
+import type { ChatPage, PaneHostMessage, PaneMessage } from "./pane";
+import type { ChatRef, ViewState } from "./types";
 
 export type AreaView = "dashboard" | "both" | "area";
 
@@ -123,6 +125,214 @@ export function validArea(v: unknown): AreaState | null {
 }
 
 function copyNode(node: AreaNode): AreaNode {
-  if ("tile" in node) return { tile: { key: node.tile.key, chat: { ...node.tile.chat }, card: node.tile.card } };
+  if ("tile" in node) return { tile: { key: node.tile.key, chat: keptChat(node.tile.chat), card: node.tile.card } };
   return { split: node.split, sizes: [...node.sizes], children: node.children.map(copyNode) };
+}
+
+// What a tile keeps of its chat: what finds it again (its row's key, its ids, its account's profile, its host) and its
+// name for its frame; never what changes as it runs (its process, state, folder, commands), which would rewrite the
+// app's state with what's stale the moment it's kept (the core finds the rest by its id: DashboardPages' openPane)
+export function keptChat(chat: ChatRef): ChatRef {
+  return { key: chat.key, sessionId: chat.sessionId, ...(chat.chatId !== undefined ? { chatId: chat.chatId } : {}), profileDir: chat.profileDir,
+           name: chat.name, ...(chat.host !== undefined ? { host: chat.host } : {}) };
+}
+
+
+// ---------------------------------------------------------------- tiles (Task 19c)
+
+// The tiles, in reading order: a row's left to right, a column's top to bottom, each split's children in turn
+export function tilesOf(a: AreaState): AreaTile[] {
+  const out: AreaTile[] = [];
+  const walk = (node: AreaNode) => {
+    if ("tile" in node) out.push(node.tile);
+    else node.children.forEach(walk);
+  };
+  if (a.root) walk(a.root);
+  return out;
+}
+
+// A split's children's places along it, in whole pixels, with no gap: each one from where the shares before it end
+function along(from: number, length: number, sizes: readonly number[]): { at: number; length: number }[] {
+  let sum = 0;
+  return sizes.map((share) => {
+    const start = Math.round(from + sum * length);
+    sum += share;
+    const end = Math.round(from + sum * length);
+    return { at: start, length: end - start };
+  });
+}
+
+function place(node: AreaNode, r: Rect, out: Map<string, Rect>): void {
+  if ("tile" in node) {
+    out.set(node.tile.key, r);
+    return;
+  }
+  const row = node.split === "row";
+  const parts = along(row ? r.x : r.y, row ? r.width : r.height, node.sizes);
+  node.children.forEach((child, i) => place(child, row ? { x: parts[i].at, y: r.y, width: parts[i].length, height: r.height }
+                                                       : { x: r.x, y: parts[i].at, width: r.width, height: parts[i].length }, out));
+}
+
+// Each tile shown and its place in the area (its top left corner at 0, 0), in whole pixels, in reading order; one
+// maximized: it alone, the whole area (the others aren't shown)
+export function rects(a: AreaState, size: AreaSize): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  const whole: Rect = { x: 0, y: 0, width: Math.max(0, Math.round(size.width)), height: Math.max(0, Math.round(size.height)) };
+  if (!a.root) return out;
+  if (a.maximized !== null && tilesOf(a).some((t) => t.key === a.maximized)) {
+    out.set(a.maximized, whole);
+    return out;
+  }
+  place(a.root, whole, out);
+  return out;
+}
+
+// The path to a tile: the child indexes from the root (null: not there)
+function pathOf(node: AreaNode, key: string): number[] | null {
+  if ("tile" in node) return node.tile.key === key ? [] : null;
+  for (let i = 0; i < node.children.length; i++) {
+    const below = pathOf(node.children[i], key);
+    if (below) return [i, ...below];
+  }
+  return null;
+}
+
+// The node at path, made anew by change (the rest shared)
+function changedAt(node: AreaNode, path: readonly number[], change: (n: AreaNode) => AreaNode): AreaNode {
+  if (!path.length || "tile" in node) return change(node);
+  const [i, ...rest] = path;
+  return { ...node, children: node.children.map((child, k) => (k === i ? changedAt(child, rest, change) : child)) };
+}
+
+function nodeAt(node: AreaNode, path: readonly number[]): AreaNode {
+  return path.reduce((n, i) => ("tile" in n ? n : n.children[i]), node);
+}
+
+// A chat put in the area (Add to the chat area): an empty area takes it whole; else the active tile (none: the last in
+// reading order) splits to the right, the two sharing its place half and half (in its row beside it when it's in one,
+// else a row of the two in its place, as a drop on a tile's edge splits it: Task 20). Its chat as a tile keeps it
+// (keptChat). It's the active tile then, the area shown whole (none maximized). A chat already in it: the area as it
+// is (revealing it is the page's). No room (either half would be under TILE_MIN at this size): refused with AREA_FULL,
+// the area as it was
+export function addTile(a: AreaState, chat: ChatRef, size: AreaSize): { area: AreaState; refused?: string } {
+  const key = tileKey(chat);
+  const tile: AreaNode = { tile: { key, chat: keptChat(chat), card: false } };
+  if (!a.root) return { area: { ...a, root: tile, maximized: null, active: key } };
+  const all = tilesOf(a);
+  if (all.some((t) => t.key === key)) return { area: a };
+  const target = a.active !== null && all.some((t) => t.key === a.active) ? a.active : all[all.length - 1].key;
+  const at = rects({ ...a, maximized: null }, size).get(target)!;
+  if (Math.floor(at.width / 2) < TILE_MIN.width || at.height < TILE_MIN.height) return { area: a, refused: AREA_FULL };
+  const path = pathOf(a.root, target)!;
+  const parentPath = path.slice(0, -1);
+  const parent = path.length ? nodeAt(a.root, parentPath) : null;
+  let root: AreaNode;
+  if (parent && !("tile" in parent) && parent.split === "row") {
+    const i = path[path.length - 1];
+    root = changedAt(a.root, parentPath, (n) => {
+      const split = n as Extract<AreaNode, { split: string }>;
+      const half = split.sizes[i] / 2;
+      return { split: "row", sizes: [...split.sizes.slice(0, i), half, half, ...split.sizes.slice(i + 1)],
+               children: [...split.children.slice(0, i + 1), tile, ...split.children.slice(i + 1)] };
+    });
+  } else {
+    root = changedAt(a.root, path, (n) => ({ split: "row", sizes: [0.5, 0.5], children: [n, tile] }));
+  }
+  return { area: { ...a, root, maximized: null, active: key } };
+}
+
+// A split's children with one of them taken out: its share to the others, each in proportion; null: none left. A
+// child left alone takes the split's place
+function without(node: AreaNode, key: string): AreaNode | null {
+  if ("tile" in node) return node.tile.key === key ? null : node;
+  const kept: { child: AreaNode; size: number }[] = [];
+  node.children.forEach((child, i) => {
+    const left = without(child, key);
+    if (left) kept.push({ child: left, size: node.sizes[i] });
+  });
+  if (!kept.length) return null;
+  if (kept.length === 1) return kept[0].child;
+  const total = kept.reduce((sum, k) => sum + k.size, 0);
+  // (a child that's a split of the same way joins this one, its shares within the share it had: one tree for one layout)
+  const children: AreaNode[] = [];
+  const sizes: number[] = [];
+  for (const k of kept) {
+    const share = k.size / total;
+    if (!("tile" in k.child) && k.child.split === node.split && !node.children.includes(k.child)) {
+      k.child.children.forEach((c, j) => {
+        children.push(c);
+        sizes.push(share * (k.child as Extract<AreaNode, { split: string }>).sizes[j]);
+      });
+    } else {
+      children.push(k.child);
+      sizes.push(share);
+    }
+  }
+  return { split: node.split, sizes, children };
+}
+
+// A tile closed: the others fill its place, its share to its siblings, each in proportion (a split left with one child:
+// that child in its place). It was maximized: none is now; the active one: the tile before it in reading order (none
+// before: the next). The last one: an empty area. One not there: the area as it is
+export function closeTile(a: AreaState, key: string): AreaState {
+  if (!a.root) return a;
+  const all = tilesOf(a);
+  const at = all.findIndex((t) => t.key === key);
+  if (at < 0) return a;
+  const root = without(a.root, key);
+  const near = all[at - 1] ?? all[at + 1];
+  return {
+    ...a, root,
+    maximized: a.maximized === key || !root ? null : a.maximized,
+    active: !root ? null : a.active === key ? near.key : a.active,
+  };
+}
+
+// A tile's chat (its key: tileKey's "<host>|<chat id>") as the state lists it, by its id as a tile is: its running
+// chat's row, else its recent or starred line (kept as a tile keeps it); null: no list shows it now
+export function tileRow(state: Pick<ViewState, "status" | "hosts"> | null, key: string): ChatRef | null {
+  const at = key.indexOf("|");
+  const host = key.slice(0, Math.max(0, at));
+  const id = key.slice(at + 1);
+  const where = host ? state?.hosts.find((h) => h.name === host)?.result : state?.status;
+  for (const g of where?.groups ?? []) {
+    const s = (g.sessions ?? []).find((x) => (x.chatId || x.sessionId) === id);
+    if (s) return keptChat(chatRefOf(s, host || undefined));
+  }
+  for (const g of where?.groups ?? []) {
+    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === id);
+    if (c) return keptChat(recentRef(c, host || undefined));
+  }
+  return null;
+}
+
+// ... else one of that id with name (its window's title: a chat no list shows)
+export function tileChatOf(state: Pick<ViewState, "status" | "hosts"> | null, key: string, name: string): ChatRef {
+  const at = key.indexOf("|");
+  const host = key.slice(0, Math.max(0, at));
+  const id = key.slice(at + 1);
+  return tileRow(state, key) ?? { key: id, sessionId: id, chatId: id, profileDir: "", name, ...(host ? { host } : {}) };
+}
+
+// The app's main process (AppTiles) to the dashboard's page: a tile's chat opened (its page's config, as a chat
+// window's: ChatPage, tile), what its Pane posts to it, brought up (Add to the chat area again, a notification), closed
+// (the core closed its pane: the session went)
+export type TileHostMessage =
+  | { type: "tileOpen"; key: string; title: string; page: ChatPage } | { type: "tile"; key: string; m: PaneHostMessage }
+  | { type: "tileReveal"; key: string } | { type: "tileClose"; key: string };
+
+// The dashboard's page to AppTiles, never the session: what a tile's view says, which tiles it shows and which one has
+// the keyboard (on every change of the view or the focus), and a tile you closed
+export type TilePageMessage =
+  | { type: "tile"; key: string; m: PaneMessage } | { type: "tileView"; seen: string[]; focused: string | null }
+  | { type: "tileClose"; key: string };
+
+// One of those (each checked: what it carries for a tile's view, the tile's surface checks as the core's Pane does)
+export function isTilePageMessage(m: unknown): m is TilePageMessage {
+  if (!isObject(m)) return false;
+  if (m.type === "tile") return typeof m.key === "string" && isObject(m.m) && typeof m.m.type === "string";
+  if (m.type === "tileView") {
+    return Array.isArray(m.seen) && m.seen.every((k) => typeof k === "string") && (m.focused === null || typeof m.focused === "string");
+  }
+  return m.type === "tileClose" && typeof m.key === "string";
 }

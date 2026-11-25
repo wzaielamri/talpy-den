@@ -4,8 +4,10 @@
 // - ChatChannel: what it says and what it's told. The chat page's are its window's messages (pageChannel, on the one
 //   acquireVsCodeApi() its entry, chat.tsx, calls); a tile's go through the dashboard's page by its key.
 // - activeView: the view with the keyboard. A view's keys act only while it has it (isActive). The chat page's view
-//   (id 1) always has it. A tile has it once the focus or the last press went into it, and none has it once they go
-//   elsewhere on the page (the dashboard's part).
+//   (id 1) always has it. A tile has it once the focus or the last press went into it (its view, or its frame: the
+//   tile's element, [data-tile]), and none has it once they go elsewhere on the page (the dashboard's part). A press or
+//   the focus in one of the page's popups (a menu's layer, a dialog, the command menu: POPUPS) leaves it where it is:
+//   the menu a tile opened acts for it.
 // - Its size: the window's for the page, its root's for a tile (width, height, onResize). point() turns a point of the
 //   window (a click's, an element's box) into one of the view's root, where its fixed panels are placed: the root
 //   (styles.css .chat-view) is their containing block, so a tile's sit in their tile.
@@ -45,6 +47,14 @@ let lastView = PAGE_VIEW;
 
 // The view with the keyboard (a tile's id; the page's view is always 1), null: none (the dashboard's part has it)
 export const activeView: Store<number | null> = createStore<number | null>(null);
+
+// The page's popups, over every view: the chat menu's layer (components/ChatMenu.tsx), a tile's menus' (ChatView.tsx),
+// the dialogs and the command menu. What's pressed or focused there is no view's, and keeps the one with the keyboard
+export const POPUPS = ".chat-menu-layer, .chat-popups, #dialogs, #commands";
+const inPopup = (node: Node | null): boolean => {
+  const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
+  return !!el && typeof el.closest === "function" && !!el.closest(POPUPS);
+};
 
 type Root = { current: HTMLElement | null };
 
@@ -100,7 +110,9 @@ export function viewScope(root: Root, place: ViewPlace): ViewScope & { attach():
         activeView.set(PAGE_VIEW);
         return () => undefined;
       }
-      const el = root.current;
+      // (a tile's: its frame too, the element of the tile its view is in)
+      const view = root.current;
+      const el = (typeof view?.closest === "function" ? view.closest<HTMLElement>("[data-tile]") : null) ?? view;
       const doc = el?.ownerDocument;
       if (!el || !doc) return () => undefined;
       // (the focus came in: from elsewhere, or within it; gone out to another element of the page, none has it,
@@ -109,11 +121,12 @@ export function viewScope(root: Root, place: ViewPlace): ViewScope & { attach():
       const focusIn = () => activeView.set(id);
       const focusOut = (e: FocusEvent) => {
         const to = e.relatedTarget as Node | null;
-        if (to && !el.contains(to) && activeView.get() === id) activeView.set(null);
+        if (to && !el.contains(to) && !inPopup(to) && activeView.get() === id) activeView.set(null);
       };
       const press = (e: Event) => {
-        if (el.contains(e.target as Node | null)) activeView.set(id);
-        else if (activeView.get() === id) activeView.set(null);
+        const at = e.target as Node | null;
+        if (el.contains(at)) activeView.set(id);
+        else if (activeView.get() === id && !inPopup(at)) activeView.set(null);
       };
       el.addEventListener("focusin", focusIn);
       el.addEventListener("focusout", focusOut);

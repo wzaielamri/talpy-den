@@ -24,6 +24,11 @@
 // - While a modal message box of the app's host is open on its page (modal: AppHost.modalOpen), its keys and its close
 //   (the window manager's) do nothing, as VS Code's dialog holds VS Code's keys and its tab's close; the session's
 //   dispose and the app's Quit (quitting) close it all the same.
+// - A page whose config says tile (Task 19c: the chat in a tile of the dashboard's chat area, the core's second Pane
+//   for it) isn't a window: it's AppTiles' (tiles.ts), a surface in the dashboard's page.
+// - One draft: what you type in a chat's box (its page says draftChanged, 150 ms after the last key, at once on a send
+//   or a clear) is put in the box of its other places, its window and its tile, never told to the session; one that
+//   opens later (a window, a tile) starts with it. Kept while one of its places is open, in memory only.
 
 import type { BrowserWindow, Input } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
@@ -33,6 +38,7 @@ import { type Disposable, Emitter, type Event } from "../../../core/src/events";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ChatPage, ChatPlace, PaneSurface, PaneSurfaces } from "../../../core/src/ports";
 import type { AppPageMessage } from "../../../core/src/shared/app";
+import type { AppTiles } from "./tiles";
 import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import { bindingMatches, bindingsOf } from "../../../package/contents/ui/keys.mjs";
 import { type AppPage, PageLoad, PageWindow, WAITING_MAX } from "./pageWindow";
@@ -53,6 +59,7 @@ const NEVER: Event<never> = () => ({ dispose: () => undefined });
 const windowTitle = (name: string) => `${name} — Talpy Chat`;
 
 interface ChatWindowOptions {
+  chatKey: string; // (its chat's "<host>|<chat id>")
   title: string;
   page: ChatPage;
   bounds: WindowBounds;
@@ -65,12 +72,14 @@ interface ChatWindowOptions {
   held(): boolean; // a modal box of the app's host is open on its page, and the app isn't quitting
   resized(win: BrowserWindow): void;
   key(event: { preventDefault(): void }, input: Input): void; // a key pressed in it, before its page has it
+  draft(text: string): void; // what's in its box changed (its page's draftChanged)
   closed(): void;
 }
 
 // One chat's window, as the core's ChatPanes uses it
 class ChatWindow implements PaneSurface {
   inFrontAt = 0; // (when it last came in front, in fronts' order)
+  readonly chatKey: string;
   private readonly window: PageWindow<PageLoad>;
   private name: string;
   private early: unknown[] | undefined = []; // (posted before its first document began; undefined once it has)
@@ -84,6 +93,7 @@ class ChatWindow implements PaneSurface {
   readonly onDidDispose = this.gone.event;
 
   constructor(private readonly o: ChatWindowOptions) {
+    this.chatKey = o.chatKey;
     this.name = o.title;
     this.window = new PageWindow<PageLoad>({
       page: "chat", title: windowTitle(o.title), bounds: o.bounds, config: { ...o.page, shell: "app" }, state: o.state,
@@ -183,6 +193,12 @@ class ChatWindow implements PaneSurface {
       if (!contents.isDestroyed()) contents.paste();
       return;
     }
+    if (type === "draftChanged") {
+      // (what's in its box: for its chat's other places, never the core's)
+      const text = (m as { text?: unknown }).text;
+      if (typeof text === "string") this.o.draft(text);
+      return;
+    }
     this.received.fire(m as PaneMessage);
   }
 }
@@ -193,6 +209,7 @@ export class AppChats implements PaneSurfaces, Disposable {
   readonly onDidChangePlace: Event<void> = NEVER;
   private readonly windows: ChatWindow[] = []; // (open, in the order they opened)
   private readonly states = new Map<string, unknown>(); // (each chat's page's, by its key)
+  private readonly drafts = new Map<string, string>(); // (what's in each chat's box, by its key, while it's open somewhere)
   private size: WindowBounds;
   private sizeTimer: ReturnType<typeof setTimeout> | undefined;
   private inFront: ChatWindow | undefined; // (the one with the focus, as last told)
@@ -205,12 +222,16 @@ export class AppChats implements PaneSurfaces, Disposable {
   readonly onDidLoadPage = this.pageLoaded.event; // (a chat window's page began loading: its target, posts to it waiting till it's ready)
 
   // route: what a page says that's the app's host's (AppHost.receive), with the page it came from; lock: the
-  // screen's; o.modal: whether a modal box of the app's host is open on a page (AppHost.modalOpen); o.log: the app's
+  // screen's; o.modal: whether a modal box of the app's host is open on a page (AppHost.modalOpen); o.log: the app's;
+  // o.tiles: the dashboard's chat area's tiles, where a tile's page goes
   constructor(private readonly state: StateFile, private readonly route: (m: AppPageMessage, from: DialogTarget) => void,
               private readonly lock: LockState,
-              private readonly o: { modal?: (page: AppPage) => boolean; log?: (m: string) => void } = {}) {
+              private readonly o: { modal?: (page: AppPage) => boolean; log?: (m: string) => void; tiles?: AppTiles } = {}) {
     this.size = keptBounds(state.get<unknown>(SIZE_KEY, undefined), CHAT_SIZE, false);
+    this.drafting = o.tiles?.onDidChangeDraft((e) => this.share(e.key, e.text, e.from));
   }
+
+  private readonly drafting: { dispose(): void } | undefined;
 
   // The open chat windows' pages, those ready
   get targets(): AppPage[] {
@@ -242,8 +263,15 @@ export class AppChats implements PaneSurfaces, Disposable {
   }
 
   open(key: string, title: string, page: ChatPage): PaneSurface {
+    // (a tile of the dashboard's chat area: its surface is in the dashboard's page)
+    if (page.tile && this.o.tiles) {
+      const tile = this.o.tiles.open(key, title, page);
+      tile.onDidDispose(() => this.placeGone(key));
+      this.draftTo(key, tile);
+      return tile;
+    }
     const chat: ChatWindow = new ChatWindow({
-      title, page, bounds: { ...this.size }, state: this.states.get(key), lock: this.lock, route: this.route,
+      chatKey: key, title, page, bounds: { ...this.size }, state: this.states.get(key), lock: this.lock, route: this.route,
       log: (m) => this.o.log?.(m),
       loaded: (page) => {
         if (!this.disposed) this.pageLoaded.fire(page);
@@ -252,17 +280,45 @@ export class AppChats implements PaneSurfaces, Disposable {
       held: () => !this.ending && this.held(chat),
       resized: (win) => this.resized(win),
       key: (event, input) => this.key(chat, event, input),
+      draft: (text) => this.share(key, text, chat),
       closed: () => this.closed(chat),
     });
     chat.onDidChangeView(() => this.focusMaybeChanged());
     this.windows.push(chat);
+    this.draftTo(key, chat);
     return chat;
+  }
+
+  // What's in a chat's box, typed in one of its places (from): put in the others' (never told to the session)
+  private share(key: string, text: string, from: PaneSurface): void {
+    if (this.disposed) return;
+    if (text) this.drafts.set(key, text);
+    else this.drafts.delete(key);
+    for (const place of this.placesOf(key)) if (place !== from) place.post({ type: "draftChanged", text });
+  }
+
+  // A chat's place that opens: its box as its others have it (posted before its page is ready: it waits for it)
+  private draftTo(key: string, place: PaneSurface): void {
+    const text = this.drafts.get(key);
+    if (text) place.post({ type: "draftChanged", text });
+  }
+
+  private placesOf(key: string): PaneSurface[] {
+    const tile = this.o.tiles?.surfaceOf(key);
+    return [...this.windows.filter((w) => w.chatKey === key), ...(tile ? [tile] : [])];
+  }
+
+  // One of a chat's places closed: its draft goes once none is open
+  private placeGone(key: string): void {
+    if (!this.placesOf(key).length) this.drafts.delete(key);
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.ending = true;
+    this.drafting?.dispose();
+    this.drafts.clear();
     this.writeSize();
     for (const chat of [...this.windows]) chat.dispose();
     this.focusChanged.dispose();
@@ -293,6 +349,7 @@ export class AppChats implements PaneSurfaces, Disposable {
   private closed(chat: ChatWindow): void {
     const at = this.windows.indexOf(chat);
     if (at >= 0) this.windows.splice(at, 1);
+    this.placeGone(chat.chatKey);
     this.writeSize(); // (one changing as it closed)
     this.focusMaybeChanged();
   }

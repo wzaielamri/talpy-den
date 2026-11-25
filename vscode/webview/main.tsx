@@ -10,6 +10,9 @@
 // (area/layout.ts). In the area alone nobody sees the dashboard: it's held as a panel holds it. The dashboard's two
 // narrow rules follow its own width in both clients (html.dash-max-640, html.dash-max-480: set before the first draw,
 // then by a ResizeObserver on #root).
+// The chat area's tiles (Task 19c, area/tiles.ts): what the app says of them (tileOpen, tile, tileReveal, tileClose) goes
+// there; at each state message the tiles the layout has that aren't drawn are asked for (the session gone and back,
+// the page loaded again); Ctrl+W and Ctrl+Tab are the tile with the keyboard's.
 
 // (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
 // order the page draws in; a box's keys must never reach the page's own listeners)
@@ -17,11 +20,13 @@ import { DialogLayer } from "./components/DialogLayer";
 import { followMovedRows, gotRecentMore, setTab } from "./util/ui";
 import { render } from "preact";
 import type { AppHostMessage } from "../../core/src/shared/app";
+import type { TileHostMessage } from "../../core/src/shared/area";
 import { AREA_VIEWS, type AreaView, nextView, validArea, withView } from "../../core/src/shared/area";
 import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
+import { followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
 import { drawnWidth, SWITCH_WAIT_MS, type Switching, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
@@ -29,7 +34,7 @@ import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
 import { SettingsPage, settingsShown, settingsTold } from "./components/SettingsPage";
-import { isDark, post, postApp } from "./env";
+import { isDark, post, postApp, postTile } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
@@ -204,12 +209,13 @@ function narrowRules(rootWidth: number): void {
 
 // Listen before saying "ready": the first state comes right after it
 window.addEventListener("message", (event: MessageEvent) => {
-  const msg = event.data as HostMessage | AppHostMessage | null;
+  const msg = event.data as HostMessage | AppHostMessage | TileHostMessage | null;
   if (!msg || typeof msg !== "object") return;
   switch (msg.type) {
     case "state":
       gotNewestState(msg.state); // (first: the area's, never held)
       held.gotState(msg.state);
+      if (shell === "app") tilesOnState(); // (a tile not drawn asked for: the page began, the session's back)
       break;
     case "live":
       gotNewestLive(msg.live ?? {});
@@ -284,6 +290,13 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "appArea":
       areaTold(msg.area);
       break;
+    // (the chat area's tiles: the app's AppTiles)
+    case "tileOpen":
+    case "tile":
+    case "tileReveal":
+    case "tileClose":
+      if (shell === "app") gotTileMessage(msg);
+      break;
   }
 });
 
@@ -305,6 +318,7 @@ function start(): void {
   // back. The rest of the app's below, once the page's layers are made)
   if (shell === "app") {
     tellAreaTo(postApp);
+    tilesTalkTo(postTile, post);
     const kept = validArea((window as { TALPY_DEN?: { area?: unknown } }).TALPY_DEN?.area);
     if (kept) areaTold(kept);
     showArea(true);
@@ -330,10 +344,14 @@ function start(): void {
     // (Ctrl+B anywhere in the window, as VS Code's Toggle Primary Side Bar Visibility, once a press; the window's
     // size: a switch's landed, else the dashboard's width beside the area kept inside the window)
     window.addEventListener("keydown", (e) => {
-      if (e.isComposing || e.defaultPrevented || !AREA_KEYS.some((b) => bindingMatches(b, e, MAC))) return;
+      if (e.isComposing || e.defaultPrevented) return;
+      // (Ctrl+W, Ctrl+Tab: the tile with the keyboard's; in the dashboard's part, nothing of the tiles')
+      if (tileKeys(e)) return e.preventDefault();
+      if (!AREA_KEYS.some((b) => bindingMatches(b, e, MAC))) return;
       e.preventDefault();
       if (!e.repeat) switchView();
     });
+    followTiles();
     window.addEventListener("resize", () => {
       if (switching) switched();
       else if (shownView === "both") layOut();
