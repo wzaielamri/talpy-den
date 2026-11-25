@@ -70,6 +70,7 @@ These would change what gets built.
 
 **Q10. Which VS Code colours should the app copy? (Task 11)**
 - **Answered (owner, 2026-11-25):** follow my VS Code theme. The app takes the colours of the theme your VS Code uses when it's one of VS Code's own, and follows a change of it without a restart; another theme, or no VS Code, gives Dark Modern or Light Modern as now. New work: the chat-area plan's Task 23.
+  - **Added (owner, 2026-11-25):** the app also follows the laptop's light or dark mode. With VS Code's auto-detect off, your theme is used when it matches the laptop's mode; otherwise its light or dark partner is used (Dark+ ↔ Light+, Dark Modern ↔ Light Modern…), and for a theme with no partner, VS Code's preferred theme for that mode. So a dark laptop shows Dark+ and a light one Light+. This differs from VS Code, which keeps one theme while auto-detect is off.
 - **Default:** VS Code's own default themes, Dark Modern and Light Modern, following the desktop's dark or light setting. Their values are read from VS Code 1.147's theme files.
 - **Why:** your VS Code uses Dark+ (`workbench.colorTheme`), so the app's dark colours differ a little from what you see in VS Code: the background, the side bar and some borders.
 - **The other way:** the app copies Dark+ (and Light+) instead, or follows whichever built-in VS Code theme your VS Code uses.
