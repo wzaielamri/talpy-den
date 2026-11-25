@@ -124,6 +124,15 @@ class TheTestsEnvironmentTests(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ, **YOURS))
         self.assertEqual(r.stdout.strip(), "[('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/nonexistent/bus')]", r.stderr[-500:])
 
+    def test_no_test_carries_your_xdg_folders_or_claude_variables(self):
+        # (given made-up ones, as above: the guard takes them out before any test runs)
+        mine = {"XDG_CACHE_HOME": "/x/c", "XDG_STATE_HOME": "/x/s", "XDG_DATA_HOME": "/x/d", "XDG_CONFIG_HOME": "/x/g",
+                "CLAUDE_CONFIG_DIR": "/x/claude", "CLAUDE_CODE_ENTRYPOINT": "cli"}
+        code = ("import sys; sys.path.insert(0, %r); import claude_guard, os; "
+                "print(sorted(k for k in os.environ if k.startswith('CLAUDE') or k in %r))" % (str(ROOT / "tests"), tuple(mine)))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ, **mine))
+        self.assertEqual(r.stdout.strip(), "[]", r.stderr[-500:])
+
 
 class TheBenchsEnvironmentTests(unittest.TestCase):
     def test_a_render_is_given_no_bus_and_no_display_of_yours(self):

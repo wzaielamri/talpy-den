@@ -22,7 +22,13 @@ one that isn't there (unix:path=/nonexistent/bus: taken out, libdbus and GDBus
 would look for your bus at $XDG_RUNTIME_DIR/bus), and XDG_RUNTIME_DIR is a
 folder of the tests' own (yours has your bus's, your display's and your sound
 server's sockets), removed after. So nothing a test starts (Qt runs offscreen;
-one that needs a bus starts its own, dbus-run-session) can find them."""
+one that needs a bus starts its own, dbus-run-session) can find them.
+
+Nor do they share or reach your folders: XDG_CACHE_HOME, XDG_STATE_HOME,
+XDG_DATA_HOME and XDG_CONFIG_HOME are taken out (set, they'd put every test's
+cache and queue in one folder, on another filesystem than its temporary home),
+and so is every CLAUDE* variable (CLAUDE_CONFIG_DIR is your real config
+folder). A test that needs one sets it itself."""
 import atexit
 import os
 import shutil
@@ -56,6 +62,8 @@ def _install():
     os.environ["PATH"] = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     os.environ["SHELL"] = str(shell)
     for k in ("DISPLAY", "WAYLAND_DISPLAY"):
+        os.environ.pop(k, None)
+    for k in [k for k in os.environ if k.startswith("CLAUDE")] + ["XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"]:
         os.environ.pop(k, None)
     run_dir = folder / "run"
     run_dir.mkdir(mode=0o700)
