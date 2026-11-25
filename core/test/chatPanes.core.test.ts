@@ -471,6 +471,35 @@ test("a host's tab: its watcher is told its chat, and it reads it when that was 
   }
 });
 
+// A tile of an SSH host's chat is watched like its window: its chat is in `chats` for its host, once when the chat is in a
+// window and a tile both
+test("a tile of a host's chat is told to its host's watcher, once beside its window", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const surfaces = new FakeSurfaces();
+  const backend = {
+    pane: async () => ({ ok: true, items: [], more: false, stamp: "s1" }),
+  } as unknown as Backend;
+  const told: [string[], [string, string[]][]][] = [];
+  const state = demoState(NOW);
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, pollHostSoon() {},
+    setActionError() {}, setActionInfo() {}, onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+    onHostChanged: new Emitter().event, hostWatched: () => true,
+    setPaneHosts: (hosts: Iterable<string>, chats: Map<string, string[]>) => void told.push([[...hosts], [...chats]]),
+  } as unknown as Dashboard;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, { canMoveToClaudeCode: () => false } as unknown as Actions,
+                              new FakeTerminals(), new FakeEditor());
+  const ref = { key: "h-1", chatId: "h-1", sessionId: "h-1", profileDir: ".claude", name: "on lab", host: "lab" } as ChatRef;
+  try {
+    panes.open(ref, "chat", true);
+    assert.deepEqual(told.at(-1), [["lab"], [["lab", ["h-1"]]]], "its tile's chat is watched");
+    panes.open(ref);
+    assert.deepEqual(told.at(-1), [["lab"], [["lab", ["h-1"]]]], "in a window and a tile: listed once");
+  } finally {
+    panes.dispose();
+  }
+});
+
 // (review, 2026-11-22) live.py says a chat was written up to every 0.4 s while Claude works, and each read of a
 // host's chat sends ~216 KB there: a tab reads for "wrote" at most once per gap (5 s, or twice its last read),
 // the last change of a burst too; its state changing there still reads at once
