@@ -2223,7 +2223,7 @@ class NewChatTests(unittest.TestCase):
         # Ctrl+A in a message selects the whole conversation, as the menu's Select all does
         self.assertIn("event.matches(StandardKey.SelectAll)", pane)
         # VS Code: the same items and words
-        chat = (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text()
+        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         for words in ("Copy message", "Select all", "Undo", "Redo", "Cut", "Paste"):
             self.assertIn(f'"{words}"', chat)
 
@@ -2248,7 +2248,7 @@ class NewChatTests(unittest.TestCase):
         self.assertNotIn("MouseArea {", tools)
         self.assertIn("pane.copyItem(tools.row.key, tools.row.text, true)", tools)
         shared = (ROOT.parent.parent / "core/src/shared/pane.ts").read_text()
-        chat = (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text()
+        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         for words in ("Copy this reply, as Markdown", "Copy your message, as you wrote it"):
             self.assertIn(words, tools)
             self.assertIn(words, chat)
@@ -2308,7 +2308,7 @@ class NewChatTests(unittest.TestCase):
         plasma = "".join((ROOT / "ui" / f).read_text() for f in (
             "Bookmarks.qml", "BookmarkList.qml", "BookmarkPill.qml", "MessageTools.qml", "EditMenu.qml", "ChatPane.qml"))
         webview = ROOT.parent.parent / "vscode/webview"
-        chat = (webview / "chat.tsx").read_text()
+        chat = (webview / "chat/ChatView.tsx").read_text()
         vs = chat + (webview / "components/BookmarkList.tsx").read_text()
         for words in ("Bookmark this reply", "Bookmark your message", "Remove the bookmark", "Bookmark message",
                       "Remove bookmark", "Bookmarks in this chat", "the one before / after what you read", "Go to it",
@@ -2370,7 +2370,7 @@ class NewChatTests(unittest.TestCase):
         menu = (ROOT / "ui/CompactMenu.qml").read_text()
         main = (ROOT / "ui/main.qml").read_text()
         shared = (ROOT.parent.parent / "core/src/shared/pane.ts").read_text()
-        chat = (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text()
+        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         self.assertIn('source: active ? "CompactMenu.qml" : ""', pane)
         self.assertIn("onClicked: pane.toggleCompactMenu()", pane)
         for words in ("What it must keep (optional)", "Compact when this turn ends", "Compact now", "Continue in a new chat…",
@@ -2395,7 +2395,7 @@ class NewChatTests(unittest.TestCase):
         shared = (ROOT.parent.parent / "core/src/shared/pane.ts").read_text()
         for words in ("Recap", "Recapping…", "Claude's recap:", "Claude's recap of what happened (its /recap): one small request on your plan"):
             self.assertIn(words, line + pane)
-            self.assertIn(words, shared + (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text())
+            self.assertIn(words, shared + (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text())
         self.assertIn('sendAsTyped("/recap")', pane)
         self.assertIn("return claudeRecap && claudeRecap.at > away.since ? claudeRecap.text : \"\"", pane)
         self.assertIn("return recap && recap.at > a.since ? recap.text : \"\";", shared)
@@ -2412,7 +2412,7 @@ class NewChatTests(unittest.TestCase):
         pane = (ROOT / "ui/ChatPane.qml").read_text()
         line = (ROOT / "ui/NewSinceLine.qml").read_text()
         rules = (ROOT / "ui/newsince.mjs").read_text()
-        chat = (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text()
+        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         shared = (ROOT.parent.parent / "core/src/shared/pane.ts").read_text()
         vendored = (ROOT.parent.parent / "vscode/esbuild.mjs").read_text()
         code = "\n".join(l.split("//")[0] for l in rules.splitlines())
@@ -2524,7 +2524,7 @@ class NewChatTests(unittest.TestCase):
         # while a selection offers it, the right-click menu's item in both, nothing of it per message
         pane = (ROOT / "ui/ChatPane.qml").read_text()
         menu = (ROOT / "ui/EditMenu.qml").read_text()
-        chat = (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text()
+        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         self.assertIn('import "quote.mjs" as Quote', pane)
         self.assertIn("Quote.withQuote(replyBox.text, selected)", pane)
         self.assertIn("active: pane.quoteAt !== null && pane.conversationTab", pane)
@@ -2921,7 +2921,7 @@ class NewChatTests(unittest.TestCase):
         keys = (ROOT / "ui/PaneKeys.qml").read_text()
         for key in ("Qt.Key_F)", "Qt.Key_O)", "Qt.Key_F3", 'what === "find"', "pane.foldAll()"):
             self.assertIn(key, keys)
-        chat = (ROOT.parent.parent / "vscode/webview/chat.tsx").read_text()
+        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         bar = (ROOT / "ui/FindBar.qml").read_text()
         for words in ("Find in the chat", "Previous match (Shift+Enter, Shift+F3)", "Next match (Enter, F3)", "Close (Esc)"):
             self.assertIn(words, bar)

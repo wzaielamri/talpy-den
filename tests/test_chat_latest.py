@@ -1,6 +1,6 @@
 """Talpy Chat far back and back again: Plasma's QML wiring (ChatPane.qml,
 Bookmarks.qml, PaneKeys.qml, FindBar.qml, NewBelow.qml) and VS Code's page
-(chat.tsx), read as text where nothing runs them.
+(chat/ChatView.tsx), read as text where nothing runs them.
 
 A bookmark further back than what's shown is read for (pane.py --reach: up to
 2000 items), and so is Show earlier. Plasma's list made every row of what came
@@ -31,7 +31,7 @@ BELOW = (UI / "NewBelow.qml").read_text()
 MARKS = (UI / "Bookmarks.qml").read_text()
 FIND = (UI / "FindBar.qml").read_text()
 KEYS = (UI / "PaneKeys.qml").read_text()
-CHAT = (ROOT / "vscode/webview/chat.tsx").read_text()
+CHAT = (ROOT / "vscode/webview/chat/ChatView.tsx").read_text()
 SHARED = (ROOT / "core/src/shared/pane.ts").read_text()
 
 

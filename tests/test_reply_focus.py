@@ -45,7 +45,7 @@ class ReplyFocusTests(unittest.TestCase):
         self.assertIn("paneWindowOf(key)", holder)
 
     def test_vscode_tab_puts_the_cursor_in_its_reply_box(self):
-        page = (VSCODE / "webview/chat.tsx").read_text()
+        page = (VSCODE / "webview/chat/ChatView.tsx").read_text()
         handler = page[page.index('m.type === "focusReply"'):][:300]
         self.assertIn("m.asking", handler)   # (it asks you something: out of the box)
         self.assertIn(".blur()", handler)

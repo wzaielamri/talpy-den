@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "package/contents/ui"
 PANE = (UI / "ChatPane.qml").read_text()
 CSS = (ROOT / "vscode/webview/styles.css").read_text()
-CHAT = (ROOT / "vscode/webview/chat.tsx").read_text()
+CHAT = (ROOT / "vscode/webview/chat/ChatView.tsx").read_text()
 
 
 def qml(name):

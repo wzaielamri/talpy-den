@@ -52,7 +52,7 @@ class TableTests(unittest.TestCase):
 
     def test_the_webview_asks_only_for_what_it_draws(self):
         used = set()
-        for f in list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat.tsx"]:
+        for f in list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat" / "ChatView.tsx"]:
             used |= set(re.findall(r"\bI\.(\w+)", f.read_text()))
         self.assertTrue(used)
         self.assertEqual(sorted(m for m in used if self.table.get(m, [0, None])[1] is None), [])
@@ -112,7 +112,7 @@ class UseTests(unittest.TestCase):
         used = []
         for qml in UI.glob("*.qml"):
             used += [(qml.name, m) for m in re.findall(r"Icons\.plasma\.(\w+)", qml.read_text())]
-        for f in list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat.tsx"]:
+        for f in list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat" / "ChatView.tsx"]:
             used += [(f.name, m) for m in re.findall(r"\bI\.(\w+)", f.read_text())]
         for f in list(GNOME.glob("*.js")) + list((GNOME / "ui").glob("*.js")):
             used += [(f.name, m) for m in re.findall(r"Icons\.gnome\.(\w+)", f.read_text())]
@@ -121,7 +121,7 @@ class UseTests(unittest.TestCase):
 
     def test_vscode_names_no_icon(self):
         found = []
-        for f in sorted(list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat.tsx"]):
+        for f in sorted(list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat" / "ChatView.tsx"]):
             for n, line in enumerate(f.read_text().splitlines(), 1):
                 for m in re.finditer(r'\b(?:icon|name)="([a-zA-Z]+)"', line):
                     if "<Icon" in line or "icon=" in m.group(0):
@@ -142,7 +142,7 @@ class UseTests(unittest.TestCase):
         # the buttons' icons; the task list's ✓ ▸ ○ and a step's ▸ stay text)
         glyphs = re.compile(r"[⏱✓✗↻⚠⇄↗✎↩★▾]")
         found = []
-        files = sorted(list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat.tsx"] + list(UI.glob("*.qml"))
+        files = sorted(list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat" / "ChatView.tsx"] + list(UI.glob("*.qml"))
                        + list(GNOME.glob("ui/*.js")))
         for f in files:
             for n, line in enumerate(f.read_text().splitlines(), 1):
@@ -175,7 +175,7 @@ class UseTests(unittest.TestCase):
                     missing.append(f"{qml.name}:{n + 1}")
         self.assertEqual(missing, [])
         # VS Code: its delete and cancel buttons too
-        for f in sorted(list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat.tsx"]):
+        for f in sorted(list((WEBVIEW / "components").glob("*.tsx")) + [WEBVIEW / "chat" / "ChatView.tsx"]):
             for n, line in enumerate(f.read_text().splitlines(), 1):
                 m = re.search(r"icon=\{I\.(cancel|delete)\}", line)
                 if m:

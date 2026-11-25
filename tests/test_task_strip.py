@@ -1,5 +1,5 @@
 """A chat's tasks and subagents in its chat window (Plasma's ChatPane.qml) and
-its tab (VS Code's chat.tsx): a strip under the header, a progress bar and
+its tab (VS Code's chat/ChatView.tsx): a strip under the header, a progress bar and
 "3/7 · what it's on" (without a task list: "Agents 1/3 · what the running
 one does"), folded; unfolded, the tasks and the subagents as under the
 chat's row in the popup or the view (AgentTree.qml, AgentTree.tsx: what each
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "package/contents/ui"
 PANE = (UI / "ChatPane.qml").read_text()
-CHAT = (ROOT / "vscode/webview/chat.tsx").read_text()
+CHAT = (ROOT / "vscode/webview/chat/ChatView.tsx").read_text()
 
 
 class PlasmaStripTests(unittest.TestCase):
