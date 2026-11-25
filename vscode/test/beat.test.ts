@@ -4,7 +4,7 @@
 // on when the test says so, timers and frames come when they're due.
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -323,13 +323,22 @@ test("nothing on the pages animates forever on the compositor's clock", () => {
   const css = ["webview/styles.css", "webview/pets/pets.css"].map((f) => readFileSync(path.join(repo, f), "utf8")).join("\n");
   const forever = [...css.matchAll(/animation:[^;]*infinite[^;]*;/g)].map((m) => m[0]);
   assert.deepEqual(forever, ["animation: td-spin 0.8s linear infinite;"]);
-  for (const dir of ["webview", "webview/components", "webview/pets", "webview/util"])
+  // (every page's file, in every folder of webview/: Talpy Chat's view is in chat/, and what's added later is read too)
+  const files: string[] = [];
+  const walk = (dir: string) => {
     for (const f of readdirSync(path.join(repo, dir))) {
-      if (!/\.tsx?$/.test(f)) continue;
-      const source = readFileSync(path.join(repo, dir, f), "utf8");
-      assert.ok(!/iterations:\s*Infinity/.test(source), `${dir}/${f} animates forever`);
-      assert.deepEqual(quickTimers(source), [], `${dir}/${f} has a timer of its own for what moves`);
+      if (statSync(path.join(repo, dir, f)).isDirectory()) walk(`${dir}/${f}`);
+      else if (/\.tsx?$/.test(f)) files.push(`${dir}/${f}`);
     }
+  };
+  walk("webview");
+  assert.ok(["webview/main.tsx", "webview/chat.tsx", "webview/chat/ChatView.tsx", "webview/chat/scope.ts", "webview/components/BlinkDot.tsx",
+             "webview/pets/beat.ts", "webview/util/unseen.ts"].every((f) => files.includes(f)), `(the scan reads them: ${files.length} files)`);
+  for (const f of files) {
+    const source = readFileSync(path.join(repo, f), "utf8");
+    assert.ok(!/iterations:\s*Infinity/.test(source), `${f} animates forever`);
+    assert.deepEqual(quickTimers(source), [], `${f} has a timer of its own for what moves`);
+  }
   // (the check sees past a callback's own parentheses)
   assert.deepEqual(quickTimers("setInterval(() => draw(), 80); setInterval(draw, 40); setInterval(() => { a(); b(); }, 120)"), [80, 40, 120]);
   assert.deepEqual(quickTimers("setInterval(() => post({ type: \"projects\" }), 600000);"), []);

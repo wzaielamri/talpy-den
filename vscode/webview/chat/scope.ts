@@ -12,7 +12,7 @@
 // - Find marks: CSS's highlights are the page's, one of each name, so every view's matches are merged into them
 //   (setFindMarks, clearFindMarks), and each view can have its find bar open.
 
-import { useLayoutEffect, useMemo } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import { createStore, type Store } from "../util/store";
 
@@ -133,6 +133,14 @@ export function useViewScope(root: Root, place: ViewPlace): ViewScope {
   const scope = useMemo(() => viewScope(root, place), []);
   useLayoutEffect(() => scope.attach(), []);
   return scope;
+}
+
+// fn each time the view's size changes, while on: one subscription for as long as the scope and on stay, however often
+// the component is drawn again (fn: the latest drawing's)
+export function useResized(scope: Pick<ViewScope, "onResize">, on: boolean, fn: () => void): void {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useLayoutEffect(() => (on ? scope.onResize(() => latest.current()) : undefined), [scope, on]);
 }
 
 // Every view's find marks (by its id): its matches near what it shows, and the one it went to

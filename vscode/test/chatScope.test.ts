@@ -6,10 +6,13 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
+import { h, render } from "preact";
 import type { Bookmark } from "../../core/src/shared/pane";
 import { activeView, clearFindMarks, setFindMarks, viewScope } from "../webview/chat/scope";
+import { SidePanel } from "../webview/components/SidePanel";
 import { ribbonCss } from "../webview/util/ribbons";
 
 const repo = path.resolve(__dirname, "..", "..", "..");
@@ -194,15 +197,94 @@ test("a point in a tile is its root's", () => {
   }
 });
 
+// The classes a chat view draws: those its own files name (the webview files chat/ChatView.tsx takes in, as esbuild's
+// metafile lists them) in a class attribute, a className, a classList call or a selector it queries, a class built in a
+// variable or by a function of the same file followed to its strings, and the families a template names (`st-${…}`).
+// The menus drawn over the page (the chat menu's layer: VS Code's context menu, over the window) and the page's
+// dialogs and command menu aren't in a view
+const PAGE_LAYERS = /^(toolbar-menu|chat-menu-layer|dialog-|quick-input|command-menu)/;
+function viewClasses(): { named(c: string): boolean; families: string[] } {
+  const req = createRequire(__filename);
+  const { buildSync } = req("esbuild") as typeof import("esbuild"); // (not bundled into this test)
+  const ts = req("typescript") as typeof import("typescript");
+  const vscode = path.join(repo, "vscode");
+  const files = Object.keys(buildSync({
+    entryPoints: [path.join(vscode, "webview", "chat", "ChatView.tsx")], absWorkingDir: vscode, bundle: true, write: false, metafile: true,
+    outdir: "out/metafile", platform: "browser", format: "iife", target: "chrome114", jsx: "automatic", jsxImportSource: "preact",
+    loader: { ".svg": "dataurl" }, logLevel: "silent",
+  }).metafile!.inputs).filter((f) => /^webview\/.*\.tsx?$/.test(f.replace(/\\/g, "/")));
+  const words = new Set<string>();
+  const families = new Set<string>();
+  type Node = import("typescript").Node;
+  const textsIn = (n: Node) => {
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) for (const w of n.text.split(/[^\w-]+/)) words.add(w);
+    else if (ts.isTemplateExpression(n))
+      for (const part of [n.head, ...n.templateSpans.map((span) => span.literal)]) {
+        for (const w of part.text.split(/[^\w-]+/)) words.add(w);
+        const family = /([a-z][\w-]*-)$/.exec(part.text);
+        if (family) families.add(family[1]);
+      }
+    ts.forEachChild(n, textsIn);
+  };
+  for (const file of files) {
+    const source = ts.createSourceFile(file, readFileSync(path.join(vscode, file), "utf8"), ts.ScriptTarget.Latest, true,
+      file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const decls = new Map<string, Node>();
+    const collect = (n: Node) => {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) decls.set(n.name.text, n.initializer);
+      if (ts.isFunctionDeclaration(n) && n.name && n.body) decls.set(n.name.text, n.body);
+      ts.forEachChild(n, collect);
+    };
+    collect(source);
+    const classIn = (n: Node, seen = new Set<string>()) => {
+      textsIn(n);
+      const follow = (m: Node) => {
+        if (ts.isIdentifier(m) && decls.has(m.text) && !seen.has(m.text)) {
+          seen.add(m.text);
+          classIn(decls.get(m.text)!, seen);
+        }
+        ts.forEachChild(m, follow);
+      };
+      follow(n);
+    };
+    const visit = (n: Node) => {
+      if (ts.isJsxAttribute(n) && /^(class|className)$/.test(n.name.getText()) && n.initializer) classIn(n.initializer);
+      else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.arguments[0]) {
+        const on = n.expression.expression;
+        if (ts.isPropertyAccessExpression(on) && on.name.text === "classList") classIn(n.arguments[0]);
+        if (/^(querySelector|querySelectorAll|closest|matches)$/.test(n.expression.name.text) && ts.isStringLiteralLike(n.arguments[0]))
+          for (const m of n.arguments[0].text.matchAll(/\.([a-zA-Z_][\w-]*)/g)) words.add(m[1]);
+      } else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left)
+                 && n.left.name.text === "className") classIn(n.right);
+      ts.forEachChild(n, visit);
+    };
+    visit(source);
+  }
+  return { named: (c) => words.has(c) || [...families].some((f) => c.startsWith(f)), families: [...families] };
+}
+
 // Its CSS (styles.css): a view goes by its own size, the chat page's as a tile's. Its root (.chat-view) is a size
-// container, whose layout containment holds its fixed panels and menus; its parts size by its cqw and cqh, never the
-// window's vw or vh, and no page-wide @media (width) rule reaches them. The chat page's view is the whole window
+// container, whose layout containment holds its fixed panels and menus; whatever it draws (its column and panels, the
+// Markdown, the code and diffs, the subagents' tree, tags, buttons, what it asks, the review) sizes by its cqw and
+// cqh, never the window's vw or vh, and no page-wide @media (width) rule reaches it. The chat page's view is the whole
+// window. A rule is the view's when every class it names (but body's and html's) is one the view draws
 test("the chat view's CSS goes by its own size: container units, the window's for the chat page's view alone", () => {
   const css = readFileSync(path.join(repo, "vscode", "webview", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim().replace(/\s+/g, " "), body: m[2] }));
-  const ofView = (sel: string) => /\.chat-view\b|\.pane\b|\.pane-|\.ask-box\b/.test(sel);
+  const drawn = viewClasses();
+  for (const c of ["pane", "pane-side", "pane-bookmarks", "md-code", "md-copy", "cv", "cv-no", "agents", "agent-head", "tag", "icon-btn", "btn",
+                   "talpy-icon", "ask-box", "review-head", "commit-box", "chat-dot", "confirm", "state-dot", "pane-item", "turn"])
+    assert.ok(drawn.named(c), `(the view draws .${c})`);
+  assert.ok(!drawn.named("recent-item") && !drawn.named("settings-page") && !drawn.named("week-readout"), "(not the dashboard's own)");
+  const classesOf = (one: string) => one.split(/\s*[>+~]\s*|\s+/).filter((c) => !/^(body|html)\b/.test(c))
+    .flatMap((c) => [...c.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((m) => m[1]));
+  const ofView = (sel: string) => sel.split(",").some((one) => {
+    const classes = classesOf(one.trim());
+    return classes.length > 0 && classes.every(drawn.named) && !classes.some((c) => PAGE_LAYERS.test(c));
+  });
   const own = rules.filter((r) => ofView(r.sel));
-  assert.ok(own.length > 100, `(the scan finds them: ${own.length})`);
+  assert.ok(own.length > 400, `(the scan finds them: ${own.length})`);
+  assert.ok([".md-code", ".cv", ".agents", ".tag", ".icon-btn"].every((c) => own.some((r) => r.sel.includes(c))), "(its parts' rules)");
   const rule = (sel: string) => rules.find((r) => r.sel === sel)?.body ?? "";
   const page = "body.chat-page > #root > .chat-view";
   assert.match(rule(".chat-view"), /container-type: size;/);
@@ -238,5 +320,89 @@ test("a tile's bookmark ribbons mark its own rows only; the chat page's as befor
     assert.equal(ribbonCss([], ':where([data-chat-view="2"]) '), "", "none: nothing");
   } finally {
     g.CSS = had;
+  }
+});
+
+// A made-up document Preact draws into: elements and text, their attributes, style and listeners (nothing laid out)
+class DomNode {
+  childNodes: DomNode[] = [];
+  parentNode: DomNode | null = null;
+  attributes: Record<string, string> = {};
+  style: Record<string, unknown> = { setProperty(this: Record<string, unknown>, k: string, v: unknown) { this[k] = v; } };
+  constructor(readonly nodeType: number, readonly localName: string, public data = "") {}
+  get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
+  get nextSibling(): DomNode | null { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
+  insertBefore(n: DomNode, before: DomNode | null): DomNode {
+    n.parentNode?.removeChild(n);
+    const at = before ? this.childNodes.indexOf(before) : -1;
+    if (at < 0) this.childNodes.push(n);
+    else this.childNodes.splice(at, 0, n);
+    n.parentNode = this;
+    return n;
+  }
+  appendChild(n: DomNode): DomNode { return this.insertBefore(n, null); }
+  removeChild(n: DomNode): DomNode {
+    this.childNodes.splice(this.childNodes.indexOf(n), 1);
+    n.parentNode = null;
+    return n;
+  }
+  setAttribute(k: string, v: unknown): void { this.attributes[k] = String(v); }
+  removeAttribute(k: string): void { delete this.attributes[k]; }
+  addEventListener(): void {}
+  removeEventListener(): void {}
+  focus(): void {}
+}
+const fakeDocument = {
+  createElement: (tag: string) => new DomNode(1, tag),
+  createElementNS: (_ns: string, tag: string) => new DomNode(1, tag),
+  createTextNode: (text: string) => new DomNode(3, "#text", text),
+};
+
+// The side questions over a tile's chat (SidePanel.tsx): placed under its tabs in the view's root, and again as the view
+// changes size, which it hears through one subscription however often the panel is drawn again (a key typed in the chat
+// draws it again: no observer made and dropped each time); none while it's beside the chat; none once it's gone
+test("the side questions over a tile's chat hear its size once, however often they're drawn again", async () => {
+  const had = (globalThis as Any).document;
+  (globalThis as Any).document = fakeDocument;
+  try {
+    const heard = { made: 0, live: 0, resized: () => {} };
+    const scope = {
+      point: (x: number, y: number) => ({ x: x - 300, y: y - 120 }), // (the tile's root at 300, 120)
+      onResize(fn: () => void) {
+        heard.made++;
+        heard.live++;
+        heard.resized = fn;
+        return () => void heard.live--;
+      },
+    };
+    let tabsBottom = 180;
+    const anchor = { current: { getBoundingClientRect: () => ({ bottom: tabsBottom }) } as unknown as HTMLElement };
+    const none = () => {};
+    const panel = (n: number, wide: boolean) => h(SidePanel, {
+      items: [], wide, anchor, scope, shown: true, loaded: true, asked: 0, draft: { current: "" }, pick: "", pickOpen: false, setPickOpen: none,
+      line: { text: `drawn ${n}`, tip: "" }, part: false, note: n % 2 ? { text: `note ${n}`, ok: true } : null, style: {},
+      onAsk: none, onPick: none, onRemove: none, onRemoveAll: none, onAgain: none, onAskWhole: none, onCopy: none, onQuote: none,
+      onCopyCode: none, onWhole: none, onShowPart: none, onFold: none, onClose: none,
+    });
+    const parent = new DomNode(1, "div");
+    for (let n = 1; n <= 6; n++) render(panel(n, false), parent as unknown as Element);
+    const card = parent.firstChild!;
+    assert.equal(card.attributes.class, "pane-side over");
+    assert.deepEqual([heard.made, heard.live], [1, 1], "one subscription, drawn six times");
+    assert.equal(card.style.top, "60px", "under the tabs, in the tile's root");
+    tabsBottom = 230; // (the tile made narrower: its header wraps)
+    heard.resized();
+    assert.equal(card.style.top, "110px", "placed again as the view's size changes");
+    render(panel(7, true), parent as unknown as Element);
+    assert.deepEqual([heard.made, heard.live], [1, 0], "beside the chat: none");
+    assert.equal(card.style.top, "");
+    render(panel(8, false), parent as unknown as Element);
+    render(panel(9, false), parent as unknown as Element);
+    assert.deepEqual([heard.made, heard.live], [2, 1], "over it again: one");
+    render(null, parent as unknown as Element);
+    assert.equal(heard.live, 0, "gone: none");
+    await new Promise((done) => setTimeout(done, 150)); // (its effects after the frame, as Preact runs them, done)
+  } finally {
+    (globalThis as Any).document = had;
   }
 });

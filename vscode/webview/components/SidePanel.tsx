@@ -17,7 +17,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { foldedLine, SIDE_ACTIONS, SIDE_AGAIN, SIDE_FOLD_TIP, SIDE_FROM_SHOW, SIDE_UNFOLD_TIP, SIDE_ASK_WHOLE, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS,
          SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TITLE, SIDE_WHOLE, SIDE_WHOLE_TIP, sideModelLabel, sidePickLabel, sideSaw, sideState, timeText,
          type ShownSide, type SidePick } from "../../../core/src/shared/pane";
-import type { ViewScope } from "../chat/scope";
+import { useResized, type ViewScope } from "../chat/scope";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { IconButton } from "./IconButton";
@@ -71,18 +71,16 @@ export function SidePanel({ items, wide, anchor, scope, shown, loaded, asked, dr
     return () => clearTimeout(t);
   }, [copied]);
   // (over the chat: from under its tabs, which a header that wraps or a task strip moves; placed before it's drawn,
-  // in its chat view's root, again as the view changes size: the window's, a tile's)
-  useLayoutEffect(() => {
+  // each time, in its chat view's root, and again as the view changes size: the window's, a tile's, heard once for as
+  // long as it's over the chat)
+  const place = () => {
     const c = card.current;
-    if (!c) return undefined;
-    const place = () => {
-      const under = anchor.current?.getBoundingClientRect().bottom;
-      c.style.top = wide ? "" : `${Math.round(under === undefined ? 0 : scope.point(0, under).y)}px`;
-    };
-    place();
-    if (wide) return undefined;
-    return scope.onResize(place);
-  });
+    if (!c) return;
+    const under = anchor.current?.getBoundingClientRect().bottom;
+    c.style.top = wide ? "" : `${Math.round(under === undefined ? 0 : scope.point(0, under).y)}px`;
+  };
+  useLayoutEffect(place);
+  useResized(scope, !wide, place);
   // (the box has the focus once it's open)
   useEffect(() => {
     box.current?.focus();
