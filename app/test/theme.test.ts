@@ -1,5 +1,5 @@
 // theme.css's palettes are what VS Code gives its webviews for Dark Modern and Light Modern: each colour VS Code's
-// (support/vscodeTheme.ts: the theme's own, after the files it includes, else the default VS Code registers for it,
+// (build/vscodeTheme.ts: the theme's own, after the files it includes, else the default VS Code registers for it,
 // written as Color.toString writes it), read from an installed VS Code, and each line's note says where it comes from
 // (none: the Modern theme file itself). Skipped where VS Code isn't installed.
 
@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { colorVar } from "../../core/src/shared/model";
 import { CHAT_COLORS } from "../../core/src/shared/types";
-import { THEME_FILES, type ThemeKind, VSCODE_APP, vscodeColor, vscodeMissing, vscodeVersion } from "./support/vscodeTheme";
+import { THEME_FILES, type ThemeKind, VSCODE_APP, vscodeColor, vscodeMissing, vscodeVersion } from "../build/vscodeTheme";
 
 const THEME_CSS = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 const missing = vscodeMissing();
