@@ -8,7 +8,7 @@ import type { JSX } from "preact";
 import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../vendor/icons.mjs";
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -62,6 +62,17 @@ const shapes: Record<IconName, JSX.Element> = {
   // VS Code's filter-filled: its filter, filled (a filter that's on: the dashboard's Filter by Color, as VS Code's
   // toggled filter actions show it)
   filterFilled: <path d="M2.5 3.5h11l-4.25 5v4l-2.5 1.25V8.5z" fill="currentColor" />,
+  // VS Code's target (its Zen Mode's icon, layoutActions zenModeIcon): a ring, a smaller ring, a dot. Focus: only
+  // what needs you (not a funnel: that's the colour filter's)
+  target: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <circle cx="8" cy="8" r="3" />
+      <circle cx="8" cy="8" r="0.75" fill="currentColor" />
+    </>
+  ),
+  // VS Code's list-flat (its View as List, in the search and testing views): Show everything, out of Focus
+  listFlat: <path d="M2.75 4h10.5M2.75 8h10.5M2.75 12h10.5" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.25" />

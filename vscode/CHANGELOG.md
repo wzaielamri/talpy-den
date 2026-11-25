@@ -55,9 +55,12 @@
   theme and White on a light one get an edge, so they read; chats you never
   colour look as before. **Filter by Color**, beside Focus in the view's
   header, shows only the chats of the colours you check (more than one at
-  once), in Focus too; an account or SSH host with none of them says so in
-  one line, its usage bars kept. **Clear Filters** shows every chat again,
-  and the view keeps the filter as it keeps Focus.
+  once): running, recent and starred ones, in Focus too, whose heading then
+  names the filter and says when other chats need you. An account with none
+  of them keeps its usage bars and says so in one line. **Clear Filters**
+  shows every chat again, and the view keeps the filter as it keeps Focus.
+  Focus's button is now a target (VS Code's Zen Mode icon), so the two
+  don't look alike.
 
 ### Better
 

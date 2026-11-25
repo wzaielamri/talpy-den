@@ -1,4 +1,4 @@
-import { chatMark, chatRefOf, colorShown, doingText, duration, focusLists, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
+import { chatMark, chatRefOf, colorShown, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
@@ -16,7 +16,8 @@ import type { FocusItem } from "../../../core/src/shared/model";
 // rows (their questions, Allow / Deny), the chats that finished a turn you
 // haven't opened yet, one line for each chat at work with what it does now,
 // and how the rest stands; Show everything goes back to the whole dashboard. Under the colour filter (Filter by
-// Color) only the chats of its colours, and how the rest of those stands.
+// Color) only the chats of its colours, and how the rest of those stands; its heading names the filter and how many
+// other chats need you (focusNeedsText), so it never says nothing needs you while one does.
 export function FocusView({ groups }: { groups: Group[] }) {
   const view = useView();
   const { colors } = useStore(uiState);
@@ -24,6 +25,7 @@ export function FocusView({ groups }: { groups: Group[] }) {
     ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => colorShown(view.status, s.chatId || s.sessionId, g.host, colors)) }))
     : groups;
   const lists = focusLists(shown, view.finished);
+  const others = colors.length ? focusLists(groups, view.finished).needs.length - lists.needs.length : 0;
   const rest = [
     lists.rest.idle ? `${lists.rest.idle} idle` : "",
     lists.rest.limit ? `${lists.rest.limit} at the usage limit` : "",
@@ -31,8 +33,8 @@ export function FocusView({ groups }: { groups: Group[] }) {
   ].filter(Boolean);
   return (
     <section class="focus">
-      <h2 class={"focus-title" + (lists.needs.length ? " needs" : " calm")}>
-        {lists.needs.length === 0 ? "Nothing needs you" : lists.needs.length === 1 ? "Needs you" : `${lists.needs.length} need you`}
+      <h2 class={"focus-title" + (lists.needs.length || others ? " needs" : " calm")}>
+        {focusNeedsText(lists.needs.length, others, colors)}
       </h2>
       <div class="sessions">
         {lists.needs.map((i) => (

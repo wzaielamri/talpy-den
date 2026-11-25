@@ -1217,8 +1217,8 @@ export function colorShown(status: Pick<Status, "marks"> | null | undefined, cha
 }
 
 // Whether any of an account's chats (of its host) shows under the filter: running or done (by its chat's id), one of
-// its Recent chats or of its ★ Starred chats. None: its section says so in one line (noColorText), as a host's does
-// when none of its accounts has any
+// its Recent chats or of its ★ Starred chats, as the status lists them. None: its section says so in one line
+// (noColorText), under its usage bars (an SSH host's account too)
 export function colorLeft(status: Pick<Status, "marks"> | null | undefined,
                           group: Pick<Group, "sessions" | "recent" | "starred" | "host">, filter: readonly ChatColor[]): boolean {
   if (!filter.length) return true;
@@ -1227,11 +1227,28 @@ export function colorLeft(status: Pick<Status, "marks"> | null | undefined,
     || (group.starred ?? []).some((c) => shown(c.sessionId));
 }
 
-// That line: "No red chats here", "No red or blue chats here", "No red, green or white chats here" (VS Code's names of
-// the colours, in its picker's order)
-export function noColorText(filter: readonly ChatColor[]): string {
+// The filter's colours in words: "red", "red or blue", "red, green or white" (VS Code's names, in its picker's order)
+function colorsText(filter: readonly ChatColor[]): string {
   const names = CHAT_COLORS.filter((c) => filter.includes(c)).map((c) => colorName(c).toLowerCase());
-  return `No ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? ""} chats here`;
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? "";
+}
+
+// That line, saying what was looked at (colorLeft: its chats at work or done, and the recent and starred ones the
+// status lists; an older chat of those colours that's neither isn't among them): "No red chats among the recent and
+// starred ones"
+export function noColorText(filter: readonly ChatColor[]): string {
+  return `No ${colorsText(filter)} chats among the recent and starred ones`;
+}
+
+// The Focus view's heading over what needs you: needs, the chats it lists (under the colour filter, those of its
+// colours); others, the other chats that need you, which the filter leaves out. With no filter as it always was
+// ("Nothing needs you", "Needs you", "3 need you"); under one it names the filter and says how many others need you,
+// so it never says nothing does while one does: "No red chat needs you · 1 other does"
+export function focusNeedsText(needs: number, others: number, filter: readonly ChatColor[]): string {
+  if (!filter.length) return needs === 0 ? "Nothing needs you" : needs === 1 ? "Needs you" : `${needs} need you`;
+  const colors = colorsText(filter);
+  const mine = needs === 0 ? `No ${colors} chat needs you` : needs === 1 ? `1 ${colors} chat needs you` : `${needs} ${colors} chats need you`;
+  return others > 0 ? `${mine} · ${others === 1 ? "1 other does" : `${others} others do`}` : mine;
 }
 
 // Kept chats and queued tasks of SSH hosts and containers that aren't shown

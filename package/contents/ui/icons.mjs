@@ -85,8 +85,8 @@ const TABLE = {
     zoomOut:         ['zoom-out',                      'zoomOut',    'zoom-out-symbolic'],
     sideBySide:      ['view-split-left-right',         'columns',    'view-dual-symbolic'],
     aboveBelow:      ['view-split-top-bottom',         'rows',       'view-paged-symbolic'],
-    focus:           ['view-filter',                   'filter',     'view-filter-symbolic'],             // Focus view
-    showAll:         ['view-list-details',             'filter',     'view-list-symbolic'],               // out of Focus view
+    focus:           ['view-filter',                   'target',     'view-filter-symbolic'],             // Focus view (VS Code: its Zen Mode's target; its funnel is the colour filter's)
+    showAll:         ['view-list-details',             'listFlat',   'view-list-symbolic'],               // out of Focus view (VS Code: its View as List)
     search:          ['edit-find',                     'search',     'edit-find-symbolic'],
     findPrevious:    ['go-up',                         'chevron',    'go-up-symbolic'],                   // Talpy Chat's find bar: the match before (VS Code turns its chevron)
     findNext:        ['go-down',                       'chevron',    'go-down-symbolic'],                 // and the next one

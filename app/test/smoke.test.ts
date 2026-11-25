@@ -551,9 +551,10 @@ test("the row keeps only Stop while the chat works", skip, async () => {
 // A chat's colour on the dashboard (Task 18a): a 3 px stripe on its row's very left edge, left of its pet's bar, and VS
 // Code's circle-filled after its name, 8 px, in its colour (the theme's terminal colour: colorVar), titled with its
 // name; an SSH host's chat's too. Filter by Color (VS Code's filter codicon in the Chats tab's header, beside Focus):
-// only the chats of the colours picked, in the Focus view too; an account or a host with none left says so in one
-// line, the account's usage bars kept. The demo's marks: Fix the date parser blue, the build server's Train the
-// ranking model green
+// only the chats of the colours picked, in the Focus view too (its heading naming the filter, and the other chats that
+// need you); an account with none left says what it looked at in one line, its usage bars kept, an SSH host's too.
+// Focus's own icon is VS Code's target, not a second funnel. The demo's marks: Fix the date parser blue, the build
+// server's Train the ranking model green
 const filterButton = (p: Page) => p.getByRole("button", { name: "Filter by Color", exact: true });
 const pickColors = async (p: Page, ...labels: string[]) => {
   for (const label of labels) {
@@ -601,28 +602,38 @@ test("the demo's coloured chats: their stripe and dot, a host's too; filtered, a
     assert.equal(ranking.dot?.title, "Green: the colour you gave this chat");
     for (const r of now.filter((r) => r !== parser && r !== ranking)) assert.deepEqual([r.stripe, r.dot], ["none", null], `${r.name}: no colour, as before`);
 
-    // the filter: its button beside Focus, VS Code's filter; Green leaves the build server's chat
+    // the filter: its button beside Focus, VS Code's filter (Focus's icon isn't a funnel: VS Code's target, its Zen
+    // Mode's); Green leaves the build server's chat
     const button = filterButton(page);
     assert.equal(await button.getAttribute("aria-pressed"), "false");
     assert.equal(await page.locator(".header button.icon-btn").evaluateAll((all) => all.findIndex((b) => b.getAttribute("aria-label") === "Filter by Color")
       - all.findIndex((b) => b.getAttribute("aria-label") === "Focus")), 1, "beside Focus");
+    const focusIcon = await page.getByRole("button", { name: "Focus", exact: true }).locator("svg").innerHTML();
+    assert.notEqual(focusIcon, await button.locator("svg").innerHTML(), "two buttons, two icons");
+    assert.equal((focusIcon.match(/<circle/g) ?? []).length, 3, "Focus: VS Code's target, three circles");
     await pickColors(page, "Green");
     assert.equal(await button.getAttribute("aria-pressed"), "true", "pressed while a filter is on");
     assert.ok(await until(async () => (await rows()).map((r) => r.name).join() === "Train the ranking model", 10000), (await rows()).map((r) => r.name).join());
     const personal = page.locator("section.group", { hasText: "personal · Max" });
-    assert.deepEqual(await personal.locator(".no-sessions").allInnerTexts(), ["No green chats here"], "this computer's account: one line");
+    assert.deepEqual(await personal.locator(".no-sessions").allInnerTexts(), ["No green chats among the recent and starred ones"],
+      "this computer's account: one line, saying what it looked at");
     assert.ok(await personal.locator(".usage .usage-meter").count() > 0, "its usage bars stay");
     assert.equal(await personal.locator(".recent, .queued, .shared-line, .instructions").count(), 0, "nothing else of it");
-    // Blue: the build server has none left, the host one line
+    // Blue: the build server's account has none left: the same, its usage bars kept, as this computer's
     await pickColors(page, "Green", "Blue");
     assert.ok(await until(async () => (await rows()).map((r) => r.name).join() === "Fix the date parser", 10000), (await rows()).map((r) => r.name).join());
-    const server = page.locator("section.host", { has: page.locator(".host-name", { hasText: "build-server" }) });
-    assert.deepEqual(await server.locator(".host-groups").innerText(), "No blue chats here");
+    const team = page.locator("section.host", { has: page.locator(".host-name", { hasText: "build-server" }) }).locator("section.group", { hasText: "team · Team" });
+    assert.deepEqual(await team.locator(".no-sessions").allInnerTexts(), ["No blue chats among the recent and starred ones"]);
+    assert.ok(await team.locator(".usage .usage-meter").count() > 0, "the host's account keeps its usage bars");
     // the Focus view: only the blue chat's line, with its stripe and dot
     await page.getByRole("button", { name: "Focus", exact: true }).click();
     const line = page.locator(".focus-line", { hasText: "Fix the date parser" });
     await line.waitFor({ timeout: 30000 }); // (at work two of the demo's three moments)
     assert.deepEqual(await page.locator(".focus .focus-name, .focus .session-name").allInnerTexts(), ["Fix the date parser"]);
+    // its heading names the filter, and that another chat needs you (the demo's Release notes for 2.0 always waits)
+    const needs = page.locator(".focus-title").first();
+    assert.equal(await needs.innerText(), "No blue chat needs you · 1 other does");
+    assert.ok(!(await needs.evaluate((e) => e.classList.contains("calm"))), "not the calm colour while a chat needs you");
     assert.equal(await line.evaluate((e) => getComputedStyle(e).boxShadow), `${blue} 3px 0px 0px 0px inset`);
     assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the colour you gave this chat");
     await page.getByRole("button", { name: "Show everything", exact: true }).first().click();
@@ -1169,7 +1180,7 @@ describe("Talpy Chat's windows", skip, () => {
     assert.equal((await names()).join(), "Bench short chat");
     await pickColors(dash, "Red");
     const account = dash.locator("section.group");
-    assert.ok(await until(async () => (await account.locator(".no-sessions").allInnerTexts()).join() === "No blue chats here", 10000),
+    assert.ok(await until(async () => (await account.locator(".no-sessions").allInnerTexts()).join() === "No blue chats among the recent and starred ones", 10000),
       (await account.locator(".no-sessions").allInnerTexts()).join());
     assert.deepEqual(await names(), []);
     assert.equal(await account.locator(".usage, .no-usage").count(), 1, "its usage line stays");

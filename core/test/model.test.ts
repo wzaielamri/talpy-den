@@ -9,6 +9,7 @@ import {
   colorName,
   colorShown,
   colorVar,
+  focusNeedsText,
   noColorText,
   findProjectChat,
   movedText,
@@ -546,7 +547,22 @@ test("the colour filter: what an account has left, and the line that says none i
   assert.equal(colorLeft(status, boxs, ["blue"]), true, "a recent one, on its host");
   assert.equal(colorLeft(status, boxs, ["red"]), false);
   assert.equal(colorLeft(status, { sessions: [] } as unknown as Group, ["red"]), false, "an older backend's group: no lists");
-  assert.equal(noColorText(["red"]), "No red chats here");
-  assert.equal(noColorText(["blue", "red"]), "No red or blue chats here", "in VS Code's order");
-  assert.equal(noColorText(["white", "red", "green"]), "No red, green or white chats here");
+  // (what was looked at: its chats at work or done, and the recent and starred ones the status lists)
+  assert.equal(noColorText(["red"]), "No red chats among the recent and starred ones");
+  assert.equal(noColorText(["blue", "red"]), "No red or blue chats among the recent and starred ones", "in VS Code's order");
+  assert.equal(noColorText(["white", "red", "green"]), "No red, green or white chats among the recent and starred ones");
+});
+
+// The Focus view's heading: as before with no filter; under the colour filter it names the filter, and never says
+// nothing needs you while another chat does
+test("the Focus view's heading: as before with no filter; under one, it names the filter and says how many others need you", () => {
+  assert.equal(focusNeedsText(0, 0, []), "Nothing needs you");
+  assert.equal(focusNeedsText(1, 0, []), "Needs you");
+  assert.equal(focusNeedsText(3, 0, []), "3 need you");
+  assert.equal(focusNeedsText(0, 0, ["red"]), "No red chat needs you");
+  assert.equal(focusNeedsText(0, 1, ["red"]), "No red chat needs you · 1 other does");
+  assert.equal(focusNeedsText(0, 2, ["blue", "red"]), "No red or blue chat needs you · 2 others do");
+  assert.equal(focusNeedsText(1, 0, ["red"]), "1 red chat needs you");
+  assert.equal(focusNeedsText(2, 3, ["red"]), "2 red chats need you · 3 others do");
+  assert.equal(focusNeedsText(1, 1, ["red", "green", "white"]), "1 red, green or white chat needs you · 1 other does");
 });
