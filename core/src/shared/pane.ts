@@ -428,6 +428,7 @@ export type PaneHostMessage =
   // (that message is before the chat was compacted); not ok: why (missing: the chat isn't there any more)
   | { type: "side"; kind: "part"; id: number; chatId: string; ok: boolean; message: string; part: SidePart | null; missing?: boolean }
   | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
+  | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)
 
 // tab -> extension
@@ -454,7 +455,7 @@ export type PaneMessage =
   | { type: "openPlan" } // the plan it made
   | { type: "openAgentRun"; agentId: string } // a subagent's whole run, in the Markdown preview (its strip)
   | { type: "moveToClaudeCode" } // Claude quits in its terminal, the chat reopens in a Claude Code panel (asks first)
-  | { type: "chatAct"; act: ChatAct } // an item of the chat's menu, the ⋯ in its header (shared/chatMenu.ts): for this chat
+  | { type: "chatAct"; act: ChatAct; id?: number } // an item of the chat's menu, the ⋯ in its header (shared/chatMenu.ts): for this chat (id: answered with chatActDone)
   | { type: "copy"; text: string } // a code block of a reply, to the clipboard
   | { type: "paste" } // the right-click menu's Paste in the reply box: VS Code's paste, as Ctrl+V (a picture too)
   // Copy on a message, or Ctrl+Shift+C: its text (copyText), all of it: one shown cut (copyCut) is

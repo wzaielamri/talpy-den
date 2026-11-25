@@ -134,6 +134,12 @@ function noRaiserHint(env: Readonly<NodeJS.ProcessEnv>): string {
   return isGnome(env) ? " Bringing it up on GNOME needs the Talpy Den GNOME Shell extension, and it isn't running." : "";
 }
 
+// What came of an action a page asked for and waits on (a chat menu's switch): ok, or why not (the error line's words;
+// "" where nothing was tried, as in demo mode)
+export interface ActResult { ok: boolean; message: string }
+const DONE: ActResult = { ok: true, message: "" };
+const NOT_DONE: ActResult = { ok: false, message: "" };
+
 export class Actions {
   private lastNext: { id: string; at: number } | null = null;
   private visited = new Set<string>(); // chats the shortcut went to in this round
@@ -183,6 +189,12 @@ export class Actions {
   private report(answer: Answer, failurePrefix: string): boolean {
     if (!answer.ok) this.fail(`${failurePrefix}: ${answer.message}`);
     return answer.ok;
+  }
+
+  // report's, for the page that asked (a chat menu's switch flips back when its action failed): ok, or the failure
+  // as the error line says it
+  private outcome(answer: Answer, failurePrefix: string): ActResult {
+    return this.report(answer, failurePrefix) ? DONE : { ok: false, message: `${failurePrefix}: ${answer.message}` };
   }
 
   // command in a terminal of the host's (TerminalPort.run); one that didn't open is said as any action that failed
@@ -1480,8 +1492,8 @@ export class Actions {
   // when that resets), or not any more (a go-on of it that's queued already
   // stays: that one is cancelled on its own). An SSH host's or a container's
   // is kept here too, and goes on from here over ssh
-  async keepGoing(chat: ChatRef, on: boolean): Promise<void> {
-    if (this.demoOnly()) return;
+  async keepGoing(chat: ChatRef, on: boolean): Promise<ActResult> {
+    if (this.demoOnly()) return NOT_DONE;
     const id = chat.chatId || chat.sessionId;
     const host = chat.host ? ["--host", chat.host] : [];
     const answer = await this.backend.action(
@@ -1490,47 +1502,53 @@ export class Actions {
         ? ["--keep-going", id, "--profile", chat.profileDir, ...(chat.cwd ? ["--cwd", chat.cwd] : []), "--name", chat.name, ...host, ...this.settings.configDirArgs()]
         : ["--keep-off", id, ...host, ...this.settings.configDirArgs()],
     );
-    if (this.report(answer, on ? "It can't keep going" : "Couldn't change it")) this.dash.setActionInfo(answer.message);
+    const done = this.outcome(answer, on ? "It can't keep going" : "Couldn't change it");
+    if (done.ok) this.dash.setActionInfo(answer.message);
     this.refresh();
+    return done;
   }
 
   // A chat a usage limit stopped goes on by itself at `at` (a minute after
   // the limit resets): queued, then started like a queued task (jump.py
   // --queue-continue; an SSH host's goes on there, over ssh). keep: it goes
   // on after every later limit too, until you switch it off (an SSH host's too)
-  async queueContinue(chat: ChatRef, at: number, account: string, keep = false): Promise<void> {
-    if (this.demoOnly()) return;
+  async queueContinue(chat: ChatRef, at: number, account: string, keep = false): Promise<ActResult> {
+    if (this.demoOnly()) return NOT_DONE;
     const answer = await this.backend.action("jump.py", [
       "--queue-continue", chat.chatId || chat.sessionId, "--profile", chat.profileDir, "--at", String(Math.round(at)),
       ...(chat.cwd ? ["--cwd", chat.cwd] : []), "--name", chat.name, ...(chat.host ? ["--host", chat.host] : []),
       ...(keep ? ["--keep"] : []), "--account", account, ...this.settings.configDirArgs(),
     ]);
-    if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
+    const done = this.outcome(answer, "Couldn't queue it");
+    if (done.ok) this.dash.setActionInfo(answer.message);
     this.refresh();
+    return done;
   }
 
   // A chat or a plan starred (its account lists it under Starred, however
   // old it is), or not any more; an SSH host's stars are kept here too
-  async star(kind: "chats" | "plans", id: string, host: string | undefined, on: boolean): Promise<void> {
-    if (this.demoOnly()) return;
+  async star(kind: "chats" | "plans", id: string, host: string | undefined, on: boolean): Promise<ActResult> {
+    if (this.demoOnly()) return NOT_DONE;
     const flag = kind === "plans" ? (on ? "--star-plan" : "--unstar-plan") : on ? "--star" : "--unstar";
-    this.report(await this.backend.action("jump.py", [flag, id, ...(host ? ["--host", host] : []), ...this.settings.configDirArgs()]), "Couldn't star it");
+    const done = this.outcome(await this.backend.action("jump.py", [flag, id, ...(host ? ["--host", host] : []), ...this.settings.configDirArgs()]), "Couldn't star it");
     this.refresh(host);
+    return done;
   }
 
   // A chat's colour (null: none) and Notify me (off: it never notifies, whatever the settings say), only what's
   // given: kept beside its star (jump.py --mark), an SSH host's chat's here too. They're in this computer's status,
   // whatever the chat's host: that's the check asked for after
-  async mark(chat: ChatRef, change: { color?: ChatColor | null; notify?: boolean }): Promise<void> {
-    if (this.demoOnly()) return;
+  async mark(chat: ChatRef, change: { color?: ChatColor | null; notify?: boolean }): Promise<ActResult> {
+    if (this.demoOnly()) return NOT_DONE;
     const answer = await this.backend.action("jump.py", [
       "--mark", chat.chatId || chat.sessionId,
       ...(change.color !== undefined ? ["--color", change.color ?? "none"] : []),
       ...(change.notify !== undefined ? ["--notify", change.notify ? "on" : "off"] : []),
       ...(chat.host ? ["--host", chat.host] : []), ...this.settings.configDirArgs(),
     ]);
-    this.report(answer, "Couldn't change it");
+    const done = this.outcome(answer, "Couldn't change it");
     void this.dash.refresh(true);
+    return done;
   }
 
   // A queued task: cancelled (it doesn't start)

@@ -1271,7 +1271,7 @@ export type WebviewMessage =
   | { type: "remoteControl"; chat: ChatRef; on: boolean } // Remote Control on or off in a background chat
   | { type: "openRemoteControl"; chat: ChatRef } // its page on claude.ai/code
   | { type: "star"; chat?: ChatRef; groupId?: string; host?: string; plan?: string; on: boolean } // a chat or an account's plan: starred, or not any more
-  | { type: "chatAct"; chat: ChatRef; act: ChatAct } // an item of the chat's menu (its ⋯, a right-click on its row): shared/chatMenu.ts
+  | { type: "chatAct"; chat: ChatRef; act: ChatAct; id?: number } // an item of the chat's menu (its ⋯, a right-click on its row): shared/chatMenu.ts (id: answered with chatActDone)
   | { type: "loginHost"; host: string }
   | { type: "startContainer"; host: string }
   | { type: "disconnectHost"; host: string }
@@ -1321,4 +1321,5 @@ export type HostMessage =
   | { type: "moveAsk"; key: string; ok: boolean; answer: MoveAnswer | null; message: string } // (moveDescribe's answer)
   | { type: "projects"; data: ProjectsData | null; error: string; hosts?: HostProjects[] } // (hosts: the SSH hosts shown whose projects were read, or are being read)
   | { type: "recentMore"; groupId: string; host?: string; recent: RecentChat[]; asked: number } // (none: the check failed)
+  | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

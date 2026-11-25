@@ -9,7 +9,7 @@ import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import type { Answer, Backend } from "../src/agents/claudeCode/backend";
 import { runChatAct, type ChatActDeps } from "../src/chatActs";
-import { ChatPanes } from "../src/chatPanes";
+import { ChatPanes, renameRun } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { queueGoOn } from "../src/dashboardPages";
 import type { ChatAct } from "../src/shared/chatMenu";
@@ -73,7 +73,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
   const panes = { open: record("panes.open"), rename: record("panes.rename") } as unknown as ChatPanes;
   const { dash } = dashOf(stateOf([account("personal", 40)]));
-  const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => void calls.push({ name: "queueContinue", args: [chat, keep] }) };
+  const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab", pid: 7 } as ChatRef;
   const runs: [ChatAct, string, unknown[]][] = [
     [{ act: "color", color: "red" }, "mark", [chat, { color: "red" }]],
@@ -134,7 +134,7 @@ function panesOf(offers: Record<string, unknown> | null) {
   } as unknown as Backend;
   const state = stateOf([account("personal", 40)]);
   const { dash } = dashOf(state);
-  const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
+  const actions = { canMoveToClaudeCode: () => false, open: async () => undefined } as unknown as Actions;
   return { fake, panes, chats: new ChatPanes(fake, backend, dash, new FakeSurfaces(), actions, new FakeTerminals(), new FakeEditor()) };
 }
 
@@ -174,6 +174,39 @@ test("rename asks the name, then /rename goes after the turn; a route that can't
   } finally {
     unread.chats.dispose();
   }
+});
+
+test("rename where /rename needs its terminal types it in there; an off answer says its own why", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "chat", pid: null } as ChatRef;
+  const there = panesOf({ commands: [{ name: "/rename", about: "Rename the chat", kind: "Claude", run: "terminal", why: "needs Claude's own screen" }], files: [], history: [] });
+  there.fake.answer.input = () => "Parser fix";
+  try {
+    await there.chats.rename(chat);
+    assert.deepEqual(there.panes.map((a) => a[0]), ["--complete", "--type-in"], "typed in for you to press Enter there, never sent");
+    const typed = there.panes[1];
+    assert.deepEqual([typed[1], typed[typed.indexOf("--text") + 1]], ["c1", "/rename Parser fix"]);
+    assert.equal(there.fake.recorded.messages.filter((m) => m.level === "error").length, 0);
+  } finally {
+    there.chats.dispose();
+  }
+  // (commandRun's answers, as Rename takes them)
+  assert.equal(renameRun({ run: "here", name: "/rename", why: "" }), "here");
+  assert.equal(renameRun({ run: "terminal", name: "/rename", why: "needs Claude's own screen" }), "terminal");
+  assert.deepEqual(renameRun({ run: "off", name: "/rename", why: "Start the chat first, then rename it." }), { why: "Start the chat first, then rename it." });
+  assert.deepEqual(renameRun({ run: "off", name: "/rename", why: "" }), { why: "This chat can't take /rename where it runs" });
+  assert.deepEqual(renameRun({ run: "picker", name: "/rename", why: "" }), { why: "This chat can't take /rename where it runs" });
+  assert.deepEqual(renameRun(null), { why: "This chat can't take /rename where it runs" });
+});
+
+test("a switch's act says whether its action took; a failure says why", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab" } as ChatRef;
+  const failing = realActions(stateOf([account("personal", 40)]), [{ ok: false, message: "jump.py: no such chat" }, { ok: true }]);
+  assert.deepEqual(await runChatAct(failing.deps, chat, { act: "star", on: true }), { ok: false, message: "Couldn't star it: jump.py: no such chat" });
+  assert.deepEqual(await runChatAct(failing.deps, chat, { act: "notify", on: false }), { ok: true, message: "" });
+  assert.deepEqual(failing.errors, ["Couldn't star it: jump.py: no such chat"], "said on the error line too, as before");
+  // a go-on that can't be queued (no limit stops it now): not ok, and why
+  assert.deepEqual(await runChatAct(failing.deps, { ...chat, host: undefined }, { act: "goOn" }),
+    { ok: false, message: "Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now." });
 });
 
 test("move to another account picks among the machine's other accounts, then hands over to the one picked", async () => {

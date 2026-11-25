@@ -7,10 +7,10 @@
 // name: two chats of one name have their own facts and menu.
 
 import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, colorName,
-         goOnAt, hasTurn, isBackground, keptChat, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
+         goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
          shareTitle, startText, talpyPlace, canEndChat } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
-import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type RecentChat, type Session, type Status, type ViewState } from "./types";
+import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
 
 // What the menu does to its chat (the page's chatAct, for its chat; Talpy Chat's, for its own)
 export type ChatAct =
@@ -40,6 +40,7 @@ export interface ChatMenuFacts {
   ref: ChatRef; fresh: boolean;                       // fresh: a new chat not started (its menu is empty)
   color: ChatColor | null; notify: boolean; starred: boolean;
   keep: "on" | "off" | "none";                        // on: it keeps going; off: it can (working, or at a limit with nothing queued); none: not offered
+  kept: KeptChat | null;                              // (on: what it says of itself, its switch's tooltip: keptTitle)
   goOnAt: number | null;                              // Go on at …: a limit's reset with nothing queued
   place: string;                                      // openHint(…): the words of the item that opens it where it runs
   rename: boolean; share: boolean; moveAccount: boolean; moveToClaudeCode: boolean;
@@ -84,6 +85,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       ref: chatRefOf(s, host), fresh: false,
       color: mark.color, notify: mark.notify, starred: !!s.starred,
       keep: kept ? "on" : atLimit || (s.state === "working" && s.entrypoint !== "claude-vscode") ? "off" : "none",
+      kept,
       goOnAt: atLimit ? goOn : null,
       // (where it opens in Talpy Chat, its window item does that: nothing else to name)
       place: opensInTalpyChat(s, view.settings.reopenIn, place, host, codeHere) ? "" : openHint(s, host, reopenInCode),
@@ -112,6 +114,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
     ref: recentRef(c, host), fresh: false,
     color: mark.color, notify: mark.notify, starred: !!c.starred,
     keep: kept ? "on" : atLimit ? "off" : "none",
+    kept,
     goOnAt: atLimit ? goOn : null,
     place: canOpen && where !== "talpyChat" ? openHint({ kind: "chat", entrypoint: "", pid: null, openCommand: c.openCommand }, host, where === "claudeCode") : "",
     rename: true,
@@ -129,7 +132,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 export function bareMenuFacts(ref: ChatRef, status: Status | null): ChatMenuFacts {
   const mark = chatMark(status, ref.chatId || ref.sessionId, ref.host);
   return {
-    ref, fresh: false, color: mark.color, notify: mark.notify, starred: false, keep: "none", goOnAt: null,
+    ref, fresh: false, color: mark.color, notify: mark.notify, starred: false, keep: "none", kept: null, goOnAt: null,
     place: openHint({ kind: ref.kind ?? "chat", entrypoint: ref.entrypoint ?? "", pid: ref.pid ?? null, openCommand: ref.openCommand }, ref.host),
     rename: false, share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: null,
     working: false, hide: false, remove: false,
@@ -156,7 +159,8 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     + " It goes on in the permission mode it had.";
   const palette: ChatMenuItem[] = [
     ...CHAT_COLORS.map((color): ChatMenuItem => ({ id: "color", label: colorName(color), on: f.color === color, act: { act: "color", color } })),
-    { id: "color", label: RESET_COLOR, disabled: f.color === null, act: { act: "color", color: null } },
+    // (always there, as VS Code's picker has it: with no colour given it does nothing)
+    { id: "color", label: RESET_COLOR, ...(f.color !== null ? { act: { act: "color", color: null } as const } : {}) },
   ];
   const switches: ChatMenuItem[] = [
     { id: "star", label: "Star", toggle: true, on: f.starred, act: { act: "star", on: !f.starred },
@@ -164,9 +168,10 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
         : "Star this chat\nOnce it isn't listed here any more, a starred chat stays under ★ Starred chats, however old it is." },
     ...(f.keep === "none" ? [] : [{
       id: "keepGoing" as const, label: "Keep going after limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },
-      title: f.keep === "on" ? "Keeps going after every usage limit\nIt goes on by itself after every usage limit that stops it, until you switch Keep going off."
-        : f.goOnAt !== null ? `Keep going after every usage limit\nAt ${startText(f.goOnAt, now)}, a minute after the limit resets, the chat goes on in the background, and again after every later limit that stops it, until you switch Keep going off.${ending}`
-        : "Keep going after every usage limit\nWhen a usage limit stops this chat, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one, until you switch Keep going off.",
+      // (the row's words: its switch's, its Keep going's at a limit)
+      title: f.keep === "on" && f.kept ? keptTitle(f.kept)
+        : f.goOnAt !== null ? `Keep going after every usage limit: at ${startText(f.goOnAt, now)}, a minute after the limit resets, the chat goes on in the background, and again after every later limit that stops it, until you switch Keep going off.${ending}`
+        : "Keep going after every usage limit\nWhen a usage limit stops this chat, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one, until you switch Keep going off. Claude here quits first then (its terminal stays open).",
     }]),
     { id: "notify", label: "Notify me for this chat", toggle: true, on: f.notify, act: { act: "notify", on: !f.notify },
       title: "Notify me for this chat\nOn, it notifies as your settings say. Off, it never notifies (waiting for you, done, usage limits), whatever they say; it still counts in the badge." },

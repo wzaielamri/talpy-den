@@ -2682,7 +2682,7 @@ function ChatApp() {
           )
         ) : null}
         {/* its menu, after its buttons: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
-        {chat?.menu ? <ChatMenuButton facts={chat.menu} where="header" post={(act) => post({ type: "chatAct", act })} /> : null}
+        {chat?.menu ? <ChatMenuButton facts={chat.menu} where="header" post={(act, id) => post({ type: "chatAct", act, id })} /> : null}
       </div>
       <div class="pane-folder">
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}

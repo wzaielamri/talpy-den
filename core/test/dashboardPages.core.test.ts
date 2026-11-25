@@ -24,13 +24,14 @@ const quiet = () => ({
 // projects as last read (an SSH host's as read there) and a bigger check's recent chats, and actions that
 // record each call; receive: what the side bar's page says
 function setup(state: ViewState = demoState(NOW), projects = demoProjects(NOW), more: { chat: RecentChat; groupId: string }[] = [],
-               hostProjects: Record<string, Pick<ProjectsData, "projects">> = {}) {
+               hostProjects: Record<string, Pick<ProjectsData, "projects">> = {}, answers: Record<string, () => Promise<unknown>> = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
   const record = (name: string) => (...args: unknown[]) => {
     calls.push({ name, args });
     return Promise.resolve();
   };
-  const actions = new Proxy({}, { get: (_target, name: string) => record(name) });
+  // (answers: what an action says it came to, by its name; else nothing)
+  const actions = new Proxy({}, { get: (_target, name: string) => (name in answers ? answers[name] : record(name)) });
   const dash = {
     ...quiet(),
     state: () => state,
@@ -361,6 +362,42 @@ test("chatAct is taken only for a chat the dashboard knows", () => {
     ["queueContinue", [NOW + 3_660_000, g.title, false]],
     ["queueContinue", [NOW + 3_660_000, g.title, true]],
   ]);
+});
+
+// What came of a menu's act goes back to the page that asked, by the act's id (a switch that didn't take flips back
+// there): ok, failed (its action said so), or failed for a chat it doesn't know or what isn't an act; a Star from a
+// project chat line's menu reads the Projects tab again, as the star message does
+test("chatAct answers the page that asked by the act's id; a Star from a project chat's menu reads the Projects tab again", async () => {
+  const state = demoState(NOW);
+  const local = state.status!.groups[0].sessions[0];
+  const { ports, receive, page } = setup(state);
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const other = ports.pages.open();
+  receive({ type: "projects" });
+  await tick();
+  const projectsSent = () => page.of("projects").length;
+  const before = projectsSent();
+  receive({ type: "chatAct", chat: { key: ".claude/demo-6/project" }, act: { act: "star", on: true }, id: 7 });
+  await tick();
+  assert.ok(projectsSent() > before, "the Projects tab read again");
+  assert.deepEqual(page.of("chatActDone"), [{ type: "chatActDone", id: 7, ok: true }]);
+  assert.deepEqual(other.of("chatActDone"), [], "only the page that asked");
+  receive({ type: "chatAct", chat: { key: "dir/gone/chat" }, act: { act: "star", on: true }, id: 8 });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "tile" }, id: 9 });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "place" } }); // (no id: nothing to answer)
+  await tick();
+  assert.deepEqual(page.of("chatActDone").slice(1), [{ type: "chatActDone", id: 8, ok: false }, { type: "chatActDone", id: 9, ok: false }]);
+});
+
+test("a switch whose action failed is answered not ok", async () => {
+  const state = demoState(NOW);
+  const local = state.status!.groups[0].sessions[0];
+  // (Star's action says it failed: jump.py's answer, as Actions.star returns it)
+  const s = setup(state, demoProjects(NOW), [], {}, { star: async () => ({ ok: false, message: "Couldn't star it: no such chat" }) });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  s.receive({ type: "chatAct", chat: { key: local.key }, act: { act: "star", on: true }, id: 1 });
+  await tick();
+  assert.deepEqual(s.page.of("chatActDone"), [{ type: "chatActDone", id: 1, ok: false }]);
 });
 
 // A core that starts after the window showed its pages (a window that connects to the core later): the

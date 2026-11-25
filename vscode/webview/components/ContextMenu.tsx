@@ -3,8 +3,9 @@
 // held through util/popupKeys.ts: while it's open the keys it acts on are its own, ↑ ↓ Home End Enter Space Escape
 // Tab without Ctrl, Alt or Meta, and the rest go on, Ctrl+Shift+P and Ctrl+, too), the keyboard back where it was when
 // it closes (before an item runs, as VS Code gives it back), a press elsewhere closes it. It opens inside the page: at
-// the pointer (after it, flipped before it where it does not fit, as VS Code places it: util/menuPlace.ts), or under a
-// button with its end at the button's; kept inside the window, what doesn't fit scrolls.
+// the pointer (after it, flipped before it where it does not fit, as VS Code places it: util/menuPlace.ts), at a row
+// (below it, else above it), or under a button with its end at the button's; kept inside the window, what doesn't fit
+// scrolls.
 // Rows: an entry (a check where `checked`, its key after it, `keepOpen` runs it without closing the menu) or a palette
 // row of colour swatches (VS Code's `circle-filled` each, in its colour, its label the tooltip and the name, the
 // checked one marked; one with no colour an empty ring). The classes `toolbar-menu`, `toolbar-menu-label`,
@@ -15,12 +16,14 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { CODICONS } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
 import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
-import { placeAtPoint } from "../util/menuPlace";
+import { placeAtElement, placeAtPoint } from "../util/menuPlace";
 import { holdKeys } from "../util/popupKeys";
 
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
 export interface MenuPalette { palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
-export type MenuAt = { x: number; y: number } | { under: HTMLElement };   // at the pointer; or under its button, its end at the button's
+// at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
+// lists open theirs at the focused row
+export type MenuAt = { x: number; y: number } | { under: HTMLElement } | { row: HTMLElement };
 
 const ROW = "[data-row]"; // (an entry, or a palette row: the keyboard's stops, ↑ ↓)
 const STOP = "button:not(:disabled)"; // (what takes the keyboard in a row)
@@ -46,7 +49,8 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       menu.style.maxHeight = `${Math.max(60, window.innerHeight - button.bottom - 6)}px`;
     } else {
       menu.style.maxHeight = `${window.innerHeight}px`;
-      const spot = placeAtPoint(at, { width, height: menu.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
+      const size = { width, height: menu.offsetHeight }, room = { width: window.innerWidth, height: window.innerHeight };
+      const spot = "row" in at ? placeAtElement(at.row.getBoundingClientRect(), size, room) : placeAtPoint(at, size, room);
       menu.style.left = `${spot.left}px`;
       menu.style.top = `${spot.top}px`;
     }

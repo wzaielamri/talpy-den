@@ -6,13 +6,14 @@
 // back where it was) and says which act, for which chat (post: the dashboard's chatAct, Talpy Chat's for its own);
 // Delete this chat… is the row's own question (onDelete: its DeleteAsk). Its colours are a palette row, VS Code's eight
 // with their names, then Reset to default. Star, Keep going after limits and Notify me switch in place: the menu
-// stays open and the ✓ flips at once; the row follows when the status comes. A switch flips back only when its action
-// failed, which the dashboard's error line then says (the action's own report), never on time alone.
-// One menu at a time, in a layer of its own over the page (rows move and animate under it), kept current by the ⋯ of
-// the chat it's for while that shows.
+// stays open and the ✓ flips at once; the row follows when the status comes. A switch flips back only when its own
+// act failed: each act goes with an id, and the core answers that page with what came of it (chatActDone; the
+// failure itself is said where you are: the dashboard's error line, Talpy Chat's line under its box); never on time
+// alone, nor on another act's failure. One menu at a time, in a layer of its own over the page (rows move and
+// animate under it), kept current by the row or ⋯ that opened it while that shows.
 
 import { render, type JSX } from "preact";
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { chatMenu, type ChatAct, type ChatMenuFacts, type ChatMenuItem, type ChatMenuWhere } from "../../../core/src/shared/chatMenu";
 import { colorVar } from "../../../core/src/shared/model";
 import type { ChatColor } from "../../../core/src/shared/types";
@@ -22,26 +23,39 @@ import { Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import { createStore, useStore } from "../util/store";
 import { ContextMenu, type MenuAt, type MenuEntry, type MenuPalette } from "./ContextMenu";
-import { ViewContext } from "./context";
 
-type Props = { facts: ChatMenuFacts; where: ChatMenuWhere; post(act: ChatAct): void; onDelete?(): void };
+// post: the act to the core (the page's chatAct for its chat; Talpy Chat's for its own), with its id, which the answer
+// names (chatActDone)
+type Props = { facts: ChatMenuFacts; where: ChatMenuWhere; post(act: ChatAct, id: number): void; onDelete?(): void };
 
 // VS Code's tooltip for an item's … (its toolbars' More Actions..., as the app's toolbar)
 const MORE_ACTIONS = "More Actions...";
 
-// The menu open now: where it opened, for which chat (its props, kept current), and the dashboard's error line then
-interface Open { n: number; at: MenuAt; p: Props; error: string }
+// The menu open now: where it opened, for which chat (its props, kept current by what opened it: owner, a row or a ⋯;
+// a chat listed twice, under Recent chats and under ★ Starred chats, has two of them, and only that one keeps it)
+interface Open { n: number; at: MenuAt; p: Props; owner: Element | null }
 const shown = createStore<Open | null>(null);
 let opened = 0;
 let layer: HTMLElement | null = null;
-let errorLine = ""; // (the dashboard's: Talpy Chat's page has none)
 
-// The menu's chat, by its id and host, and where it is
-const keyOf = (p: Props) => `${p.where}|${p.facts.ref.host ?? ""}|${p.facts.ref.chatId || p.facts.ref.sessionId}`;
+// What the core answered of the acts sent (chatActDone: by id, whether it took), the latest few
+const answered = createStore<ReadonlyMap<number, boolean>>(new Map());
+let acts = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener("message", (e: MessageEvent) => {
+    const m = e.data as { type?: unknown; id?: unknown; ok?: unknown } | null;
+    if (m?.type !== "chatActDone" || typeof m.id !== "number") return;
+    const next = new Map(answered.get());
+    next.set(m.id, m.ok === true);
+    for (const id of next.keys()) if (next.size > 50) next.delete(id);
+    answered.set(next);
+  });
+}
 
-// The menu for a chat, at a point (the right-click's, Shift+F10's) or under its ⋯ (nothing: a chat with nothing in it)
-export function openChatMenuAt(at: MenuAt, p: Props): void {
-  if (!chatMenu(p.facts, p.where, shell).length) return;
+// The menu for a chat, at a point (a right-click), at a row (Shift+F10) or under its ⋯; owner: what keeps it current
+// (the row, the ⋯; none: as it was opened). Nothing for a new chat, whose menu has nothing in it
+export function openChatMenuAt(at: MenuAt, p: Props, owner?: Element): void {
+  if (p.facts.fresh) return;
   if (!layer) {
     layer = document.createElement("div");
     layer.className = "chat-menu-layer";
@@ -49,13 +63,13 @@ export function openChatMenuAt(at: MenuAt, p: Props): void {
     document.body.appendChild(layer);
     render(<ChatMenuLayer />, layer);
   }
-  shown.set({ n: ++opened, at, p, error: errorLine });
+  shown.set({ n: ++opened, at, p, owner: owner ?? ("under" in at ? at.under : "row" in at ? at.row : null) });
 }
 
 // A row's right-click, Shift+F10 and ContextMenu key: its menu (for its own element: a row, a line, a card). The keys
 // as VS Code's lists take them (vs/base/browser/ui/list/listWidget, read in the workbench bundle: keyCode 58, the
-// ContextMenu key, or Shift with 68, F10): their keydown stopped, the menu opened as the key comes up, at the item
-// with the keyboard
+// ContextMenu key, or Shift with 68, F10): their keydown stopped, the menu opened as the key comes up, at the row
+// (view.domElement of the focused item there: below it, else above it)
 const menuKey = (e: KeyboardEvent) => (e.key === "F10" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) || e.key === "ContextMenu";
 const inTextField = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
@@ -68,40 +82,30 @@ export function chatMenuOn(p: Props): Pick<JSX.HTMLAttributes<HTMLElement>, "onC
       const selection = getSelection();
       if (selection && !selection.isCollapsed && selection.containsNode(target, true)) return;
       e.preventDefault();
-      openChatMenuAt({ x: e.clientX, y: e.clientY }, p);
+      openChatMenuAt({ x: e.clientX, y: e.clientY }, p, e.currentTarget);
     },
     onKeyDown: (e) => {
       if (menuKey(e) && !inTextField(e.target)) e.preventDefault(); // (Chromium opens a contextmenu of its own on the key otherwise)
     },
     onKeyUp: (e) => {
-      if (!menuKey(e) || !(e.target instanceof HTMLElement) || inTextField(e.target)) return;
+      if (!menuKey(e) || inTextField(e.target)) return;
       e.preventDefault();
-      const at = e.target.getBoundingClientRect();
-      openChatMenuAt({ x: at.left, y: at.bottom }, p);
+      openChatMenuAt({ row: e.currentTarget }, p);
     },
   };
 }
 
-// The dashboard's error line, as the pages' ⋯ see it: an open menu's switch that failed flips back with it
-function noteError(line: string): void {
-  if (line === errorLine) return;
-  errorLine = line;
-  const open = shown.get();
-  if (open) shown.set({ ...open, error: line });
-}
-
-// A chat's ⋯ (none for a chat whose menu has nothing in it: a new chat's)
+// A chat's ⋯ (none for a new chat: its menu has nothing in it)
 export function ChatMenuButton(p: Props): JSX.Element | null {
-  const view = useContext(ViewContext);
   const button = useRef<HTMLButtonElement>(null);
   const open = useStore(shown);
-  useEffect(() => noteError(view?.actionError ?? ""), [view?.actionError]);
-  // its chat's menu open: what it offers now (the status came, its row was drawn again)
+  // the menu its ⋯ or its row opened: what it offers now (the status came, the row was drawn again)
   useEffect(() => {
     const now = shown.get();
-    if (now && keyOf(now.p) === keyOf(p) && JSON.stringify(now.p.facts) !== JSON.stringify(p.facts)) shown.set({ ...now, p });
+    const mine = !!now?.owner && !!button.current && (now.owner === button.current || now.owner.contains(button.current));
+    if (now && mine && JSON.stringify(now.p.facts) !== JSON.stringify(p.facts)) shown.set({ ...now, p });
   });
-  if (!chatMenu(p.facts, p.where, shell).length) return null;
+  if (p.facts.fresh) return null;
   const expanded = !!open && "under" in open.at && open.at.under === button.current;
   return (
     <button ref={button} type="button" class="icon-btn chat-menu-button" title={MORE_ACTIONS} aria-label={MORE_ACTIONS} aria-haspopup="menu"
@@ -126,15 +130,16 @@ const SWITCH_OF = (f: ChatMenuFacts): Record<Switch, boolean> => ({ star: f.star
 
 function OpenChatMenu({ open }: { open: Open }) {
   const { p } = open;
-  // the switches as you set them, until the status says so; one whose action failed (a new error line) flips back
-  const [set, setSet] = useState<Partial<Record<Switch, { on: boolean; error: string }>>>({});
+  const answers = useStore(answered);
+  // the switches as you set them (with their act's id), until the status says so; one whose act failed flips back
+  const [set, setSet] = useState<Partial<Record<Switch, { on: boolean; id: number }>>>({});
   useEffect(() => {
     const now = SWITCH_OF(p.facts);
     setSet((was) => {
-      const kept = Object.entries(was).filter(([k, v]) => v.on !== now[k as Switch] && !(open.error && open.error !== v.error));
+      const kept = Object.entries(was).filter(([k, v]) => v.on !== now[k as Switch] && answers.get(v.id) !== false);
       return kept.length === Object.keys(was).length ? was : Object.fromEntries(kept);
     });
-  }, [p.facts, open.error]);
+  }, [p.facts, answers]);
   const facts: ChatMenuFacts = {
     ...p.facts,
     ...(set.star ? { starred: set.star.on } : {}),
@@ -147,10 +152,11 @@ function OpenChatMenu({ open }: { open: Open }) {
   };
   const run = (item: ChatMenuItem) => () => {
     if (item.id === "delete") return p.onDelete?.();
-    if (!item.act) return;
-    p.post(item.act);
+    if (!item.act) return; // (Reset to default with no colour given: nothing to do)
+    const id = ++acts;
+    p.post(item.act, id);
     if (item.toggle && "on" in item.act && (item.id === "star" || item.id === "keepGoing" || item.id === "notify"))
-      setSet((was) => ({ ...was, [item.id]: { on: (item.act as { on: boolean }).on, error: open.error } }));
+      setSet((was) => ({ ...was, [item.id]: { on: (item.act as { on: boolean }).on, id } }));
   };
   // (the tooltips that say where you are: the page's words)
   const title = (item: ChatMenuItem) => item.title ?? (item.id === "stop" ? stopTitle(ref)
@@ -158,7 +164,7 @@ function OpenChatMenu({ open }: { open: Open }) {
   const groups = chatMenu(facts, p.where, shell).map((group): (MenuEntry | MenuPalette)[] => {
     const swatches = group.filter((i) => i.act?.act === "color" && i.act.color);
     const rows: (MenuEntry | MenuPalette)[] = group.filter((i) => !swatches.includes(i)).map((item) => ({
-      id: item.act && item.act.act === "color" ? "color-none" : item.id, label: item.label, title: title(item), disabled: item.disabled,
+      id: item.id === "color" ? "color-none" : item.id, label: item.label, title: title(item), disabled: item.disabled,
       ...(item.toggle ? { checked: !!item.on, keepOpen: true } : {}), run: run(item),
     }));
     return swatches.length ? [{

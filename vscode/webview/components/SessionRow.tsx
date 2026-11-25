@@ -109,7 +109,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const changes = s.changes;
 
   // its menu: what can be done to it (shared/chatMenu.ts), for the chat by its id
-  const menu = { facts: chatMenuFacts({ session: s }, group, host, view), where: place, post: (act: ChatAct) => post({ type: "chatAct", chat, act }),
+  const menu = { facts: chatMenuFacts({ session: s }, group, host, view), where: place, post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }),
                  onDelete: () => askDelete(`chat|${rowKey}`, { kind: "chat", chat }) };
   const { stop, remove } = menu.facts;
   const codeHere = claudeCodeHere({ ...group, host }, view.claudeCode);

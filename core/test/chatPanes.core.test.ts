@@ -157,7 +157,8 @@ test("a message held a moment goes after its tab closes, not after its window's 
 
 // A chat pane's page and the core: the chat menu in its header (chatAct, PaneChat.menu) and Rename's read of the
 // commands. Panes over a backend that records what pane.py was asked, and actions that record each call
-const menuSetup = () => {
+// (fails: the actions that say they failed, with why, as Actions' switches return it)
+const menuSetup = (fails: Record<string, string> = {}) => {
   const fake = new FakeHost();
   // (an SSH host's message goes to pane.py in a file of its own, in the cache: the test's)
   const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-panes-"));
@@ -179,7 +180,7 @@ const menuSetup = () => {
   const calls: { name: string; args: unknown[] }[] = [];
   const actions = new Proxy({}, {
     get: (_t, name: string) => (name === "canMoveToClaudeCode" || name === "demoOnly" ? () => false
-      : (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve())),
+      : (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve(name in fails ? { ok: false, message: fails[name] } : undefined))),
   }) as unknown as Actions;
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
   const dispose = () => {
@@ -209,6 +210,26 @@ test("a pane's chatAct runs for its own chat", async () => {
       ["mark", [chatRefOf(rows[0]), { notify: false }]],
       ["dismiss", [chatRefOf(rows[0])]],
     ]);
+  } finally {
+    dispose();
+  }
+});
+
+test("a pane's chatAct is answered by its id, and a failure says why under its box, in that window", async () => {
+  const { surfaces, state, panes, dispose } = menuSetup({ star: "Couldn't star it: no such chat" });
+  const row = state.status!.groups.flatMap((g) => g.sessions)[0];
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "chatAct", act: { act: "star", on: true }, id: 4 });
+    surface.say({ type: "chatAct", act: { act: "notify", on: false }, id: 5 });
+    surface.say({ type: "chatAct", act: { act: "tile" }, id: 6 });
+    await tick();
+    assert.deepEqual(surface.of("chatActDone").sort((a, b) => a.id - b.id), [{ type: "chatActDone", id: 4, ok: false }, { type: "chatActDone", id: 5, ok: true },
+                                                 { type: "chatActDone", id: 6, ok: false }]);
+    assert.deepEqual(surface.of("result").filter((m) => m.kind === "chatAct").map((m) => [m.ok, m.message]), [[false, "Couldn't star it: no such chat"]]);
   } finally {
     dispose();
   }

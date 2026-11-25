@@ -30,7 +30,7 @@ import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings"
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { chatRefOf, doingText, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
-import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, madeOf, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, shownUpTo, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sidesOf, stampFresher, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -463,12 +463,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const host = chat.host ?? "";
     const { session } = findPaneRow(this.dash.state(), host, id);
     const terminalHere = session ? await this.routeHere(session, host) : false;
-    const ran = commandRun(text, await this.offersOf(chat), { where: chatWhere(session, terminalHere), route: terminalHere ? "vscodeTerminal" : (session?.reply ?? "background") });
-    if (ran?.run !== "here" && ran?.run !== "terminal") {
-      void this.host.message("error", noLinks(ran?.run === "off" && ran.why ? ran.why : "This chat can't take /rename where it runs"));
+    const how = renameRun(commandRun(text, await this.offersOf(chat), { where: chatWhere(session, terminalHere),
+                                                                        route: terminalHere ? "vscodeTerminal" : (session?.reply ?? "background") }));
+    if (typeof how !== "string") {
+      void this.host.message("error", noLinks(how.why));
       return;
     }
-    const r = ran.run === "here" ? await this.send(chat, text, "auto", true) : await this.typeIn(chat, text);
+    const r = how === "here" ? await this.send(chat, text, "auto", true) : await this.typeIn(chat, text);
     if (!r.ok) void this.host.message("error", noLinks(`Couldn't rename ${was}: ${r.message}`));
     else if (r.message) this.dash.setActionInfo(r.message);
   }
@@ -560,6 +561,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (end === "window closed" || !held.length) return Promise.resolve();
     return Promise.all(held.map((h) => this.sendWithoutWindow(h.chat, h.text, h.how))).then(() => undefined);
   }
+}
+
+// How Rename's /rename goes where the chat runs (commandRun's answer for it): "here" (sent as a message, by its
+// route, after the turn), "terminal" (typed into its terminal, for you to press Enter there), else why it can't
+// (its own words where commandRun has them: off; nothing is sent)
+export function renameRun(ran: CommandRun | null): "here" | "terminal" | { why: string } {
+  if (ran?.run === "here" || ran?.run === "terminal") return ran.run;
+  return { why: ran?.run === "off" && ran.why ? ran.why : "This chat can't take /rename where it runs" };
 }
 
 // A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
@@ -1269,11 +1278,18 @@ class Pane implements Disposable {
         await actions.moveToClaudeCode(this.chat);
         break;
       case "chatAct": {
-        // (an item of its header's menu: for this chat, as its row has it now; a new chat's menu has none)
-        if (this.fresh || !isChatAct(m.act)) break;
-        const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
-        const chat = session ? chatRefOf(session, this.host || undefined) : recent ? recentRef(recent, this.host || undefined) : this.chat;
-        await runChatAct(this.owner.acts(), chat, m.act);
+        // (an item of its header's menu: for this chat, as its row has it now; a new chat's menu has none). The page
+        // told what came of it by the act's id (a switch that didn't take flips back), and why not under the box, in
+        // this window (the action said it on the dashboard's line too, or in a message while that's out of sight)
+        const id = typeof m.id === "number" && Number.isSafeInteger(m.id) ? m.id : undefined;
+        let r = { ok: false, message: "" };
+        if (!this.fresh && isChatAct(m.act)) {
+          const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+          const chat = session ? chatRefOf(session, this.host || undefined) : recent ? recentRef(recent, this.host || undefined) : this.chat;
+          r = await runChatAct(this.owner.acts(), chat, m.act).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+        }
+        if (id !== undefined) this.post({ type: "chatActDone", id, ok: r.ok });
+        if (!r.ok && r.message) this.result("chatAct", { ok: false, message: r.message });
         break;
       }
       case "openPicture":

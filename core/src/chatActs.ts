@@ -2,14 +2,15 @@
 // it, for the chat as the core knows it (its id and host, its commands from the core's own state). The same for a
 // dashboard row's chatAct (DashboardPages) and Talpy Chat's header (ChatPanes' pane), and for VS Code and the app.
 
-import type { Actions } from "./actions";
+import type { Actions, ActResult } from "./actions";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { ChatAct } from "./shared/chatMenu";
 import { goOnAt, machineStatus, queuedChat } from "./shared/model";
 import type { ChatRef, RecentChat, ViewState } from "./shared/types";
 
-export interface ChatActDeps { actions: Actions; panes: ChatPanes | undefined; dash: Dashboard; queueContinue(chat: ChatRef, keep: boolean): void }
+// (queueContinue: what came of it, as runChatAct's)
+export interface ChatActDeps { actions: Actions; panes: ChatPanes | undefined; dash: Dashboard; queueContinue(chat: ChatRef, keep: boolean): Promise<ActResult> }
 
 // When a chat a usage limit stopped goes on by itself (a minute after the limit resets: goOnAt), and the account
 // it's on, as the core knows it: its row or recent chat (this computer's, or its SSH host's), else one of the recent
@@ -29,10 +30,18 @@ export function queueContinueOf(state: ViewState, chat: ChatRef,
 
 // A chat's go-on queued (keep: and it keeps going after every later limit), as its row's Go on at and Keep going
 // queue it; else the line that says why not
-export function queueGoOn(dash: Dashboard, actions: Actions, chat: ChatRef, keep: boolean): void {
+const NOT_QUEUED = "Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now.";
+export async function queueGoOn(dash: Dashboard, actions: Actions, chat: ChatRef, keep: boolean): Promise<ActResult> {
   const found = queueContinueOf(dash.state(), chat, (host, key) => dash.moreRecentChat(host, key));
-  if (found?.at) void actions.queueContinue(chat, found.at, found.account, keep);
-  else dash.setActionError("Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now.");
+  if (found?.at) return outcome(await actions.queueContinue(chat, found.at, found.account, keep));
+  dash.setActionError(NOT_QUEUED);
+  return { ok: false, message: NOT_QUEUED };
+}
+
+// What an action said of itself (one that says nothing: done; it reports its own failure)
+function outcome(said: unknown): ActResult {
+  return said && typeof said === "object" && typeof (said as ActResult).ok === "boolean"
+    ? { ok: (said as ActResult).ok, message: String((said as ActResult).message ?? "") } : { ok: true, message: "" };
 }
 
 // A usage limit stopped it and nothing is queued to go on with it: its Keep going queues the go-on and keeps going
@@ -43,41 +52,49 @@ function atLimit(dash: Dashboard, chat: ChatRef): boolean {
   return !!queueContinueOf(state, chat, (host, key) => dash.moreRecentChat(host, key))?.at;
 }
 
-// The act, for chat (as the core found it: never one a page made up)
-export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): Promise<void> {
+// The act, for chat (as the core found it: never one a page made up), and what came of it: the switches' (Star, Keep
+// going after limits, Notify me) and a colour's say whether their action took, which the page that asked is told
+// (chatActDone: a switch flips back only then); the rest report their own failures and say ok
+export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): Promise<ActResult> {
   switch (act.act) {
     case "color":
-      return o.actions.mark(chat, { color: act.color });
+      return outcome(await o.actions.mark(chat, { color: act.color }));
     case "notify":
-      return o.actions.mark(chat, { notify: act.on });
+      return outcome(await o.actions.mark(chat, { notify: act.on }));
     case "star":
-      return o.actions.star("chats", chat.chatId || chat.sessionId, chat.host, act.on);
+      return outcome(await o.actions.star("chats", chat.chatId || chat.sessionId, chat.host, act.on));
     case "keepGoing":
-      if (act.on && atLimit(o.dash, chat)) return o.queueContinue(chat, true);
-      return o.actions.keepGoing(chat, act.on); // (an SSH host's too: kept here)
+      if (act.on && atLimit(o.dash, chat)) return outcome(await o.queueContinue(chat, true));
+      return outcome(await o.actions.keepGoing(chat, act.on)); // (an SSH host's too: kept here)
     case "window":
       // (Talpy Chat: its own window in the app, its tab in VS Code; a made-up chat has none)
       if (o.panes && !o.actions.demoOnly()) o.panes.open(chat, "chat");
-      return;
+      break;
     case "place":
-      return o.actions.open(chat);
+      await o.actions.open(chat);
+      break;
     case "goOn":
-      return o.queueContinue(chat, false);
+      return outcome(await o.queueContinue(chat, false));
     case "rename":
-      if (o.panes && !o.actions.demoOnly()) return o.panes.rename(chat);
-      return;
+      if (o.panes && !o.actions.demoOnly()) await o.panes.rename(chat);
+      break;
     case "share":
-      return o.actions.share(chat);
+      await o.actions.share(chat);
+      break;
     case "moveAccount":
-      return o.actions.moveAccount(chat);
+      await o.actions.moveAccount(chat);
+      break;
     case "moveToClaudeCode":
-      return o.actions.moveToClaudeCode(chat);
+      await o.actions.moveToClaudeCode(chat);
+      break;
     case "remoteControl":
-      await o.actions.remoteControl(chat, act.on);
-      return;
+      return outcome(await o.actions.remoteControl(chat, act.on));
     case "stop":
-      return o.actions.stop(chat);
+      await o.actions.stop(chat);
+      break;
     case "hide":
-      return o.actions.dismiss(chat);
+      await o.actions.dismiss(chat);
+      break;
   }
+  return { ok: true, message: "" };
 }

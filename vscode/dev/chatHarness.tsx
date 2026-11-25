@@ -97,7 +97,7 @@ const chat: PaneChat = {
   menu: {
     ref: { key: "demo-chat", sessionId: "demo-chat", chatId: "demo-chat", profileDir: ".claude", name: "Fix the date parser", kind: "interactive", pid: 4242,
            state: ask ? "waiting" : "working", tmux: true },
-    fresh: false, color: (params.get("color") as ChatColor | null) ?? null, notify: true, starred: false, keep: ask ? "none" : "off", goOnAt: null,
+    fresh: false, color: (params.get("color") as ChatColor | null) ?? null, notify: true, starred: false, keep: ask ? "none" : "off", kept: null, goOnAt: null,
     place: "Switch to the terminal running this chat", rename: true, share: false, moveAccount: false, moveToClaudeCode: false, remote: null,
     remoteCan: !ask, stop: "Interrupt or stop this chat…", working: !ask, hide: false, remove: false,
   },

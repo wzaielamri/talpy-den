@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
 
@@ -171,4 +172,74 @@ test("at a point it opens after the pointer, flipped above and to its left at th
   assert.deepEqual([Math.round(middle.left), Math.round(middle.top)], [50, 60]);
   const corner = await where(size[0] - 10, size[1] - 10);
   assert.deepEqual([Math.round(corner.right), Math.round(corner.bottom)], [size[0] - 10, size[1] - 10], "above and to the left of the pointer");
+});
+
+// The chat menu's ⋯ (webview/components/ChatMenu.tsx) on a page of its own (vscode/dev/chatMenuHarness.tsx): one chat
+// listed twice, its line under Recent chats and its line under ★ Starred chats (the same chat, two keys), both lines'
+// ⋯ made. With the menu open, what the page draws holds still: no ⋯ is drawn again and again, frame after frame.
+// A switch flips at once and back only when its own act failed (the core's chatActDone for its id): not on another
+// act's failure, nor on its own success; each failure flips it back
+type ChatWin = { chatMenu: { renders: number; posted: { act: { act: string; on?: boolean }; id: number }[]; answer(id: number, ok: boolean): void;
+                            setFacts(patch: Record<string, unknown>): void } };
+const chatPage = async () => {
+  if (!page.url().endsWith("/chatMenuHarness.html")) {
+    await page.goto(pathToFileURL(path.join(VSCODE, "dev", "chatMenuHarness.html")).href);
+    await page.locator("#starred").waitFor({ timeout: 20000 });
+  }
+};
+const openFrom = async (line: string) => {
+  await page.locator(`#${line}`).getByRole("button", { name: "More Actions...", exact: true }).click();
+  await menu().waitFor({ timeout: 10000 });
+};
+// (a while: the page's timers run, its renders too; a window never shown gets few animation frames)
+const awhile = (ms: number) => page.evaluate((t) => new Promise<void>((done) => setTimeout(done, t)), ms);
+
+test("a chat listed twice, its menu open: nothing is drawn again and again", skip, async () => {
+  await chatPage();
+  await openFrom("recent");
+  await awhile(200);
+  const first = await page.evaluate(() => (window as unknown as ChatWin).chatMenu.renders);
+  await awhile(1000);
+  const later = await page.evaluate(() => (window as unknown as ChatWin).chatMenu.renders);
+  assert.equal(later - first, 0, `the ⋯ drawn ${later - first} more times in a second`);
+  // (VS Code's words: this page isn't the app's)
+  assert.deepEqual(await menu().locator(".toolbar-menu-label").allInnerTexts(),
+    ["Reset to default", "Star", "Notify me for this chat", "Open in Talpy Chat", "Reopen this chat in a terminal (claude --resume)", "Rename…", "Delete this chat…"]);
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
+test("a switch flips at once and back only when its own act failed", skip, async () => {
+  await chatPage();
+  await openFrom("starred");
+  const star = () => menu().getByRole("menuitemcheckbox", { name: "Star" });
+  const posted = () => page.evaluate(() => (window as unknown as ChatWin).chatMenu.posted.slice());
+  const answer = (id: number, ok: boolean) => page.evaluate(([i, o]) => (window as unknown as ChatWin).chatMenu.answer(i as number, o as boolean), [id, ok] as const);
+  const checked = async () => (await star().getAttribute("aria-checked")) === "true";
+  assert.equal(await checked(), true, "starred");
+  await star().click();
+  assert.equal(await checked(), false, "switched at once");
+  assert.equal(await menu().count(), 1, "the menu stays open");
+  const { act, id } = (await posted()).at(-1)!;
+  assert.deepEqual(act, { act: "star", on: false });
+  await answer(id + 1000, false); // (another act's failure)
+  await awhile(100);
+  assert.equal(await checked(), false, "another act's failure flips nothing");
+  await answer(id, true); // (its own: it took; the status is still to come)
+  await awhile(100);
+  assert.equal(await checked(), false, "its success keeps it");
+  await page.evaluate(() => (window as unknown as ChatWin).chatMenu.setFacts({ starred: false })); // (the status says so)
+  await awhile(100);
+  assert.equal(await checked(), false);
+  for (let round = 0; round < 2; round++) {
+    await star().click();
+    assert.equal(await checked(), true, `again, ${round}`);
+    const again = (await posted()).at(-1)!;
+    assert.deepEqual(again.act, { act: "star", on: true });
+    await answer(again.id, false); // (it failed: the same failure, each time)
+    await awhile(100);
+    assert.equal(await checked(), false, `its failure flips it back, ${round}`);
+  }
+  await page.keyboard.press("Escape");
+  await gone();
 });

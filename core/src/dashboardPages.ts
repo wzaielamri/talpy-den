@@ -467,13 +467,26 @@ export class DashboardPages implements Disposable {
       case "queueContinue":
         // (found in the extension's own state: the row or recent chat, when it can go on, and its account;
         // or one of the recent chats a bigger check listed, Show N more: queueContinueOf)
-        if (chat) queueGoOn(this.dash, this.actions, chat, m.keep === true);
+        if (chat) void queueGoOn(this.dash, this.actions, chat, m.keep === true);
         else this.dash.setActionError("Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now.");
         break;
-      case "chatAct":
-        // (an item of the chat's menu: only for a chat it knows, as it knows it, and only one of the menu's acts)
-        if (chat && isChatAct(m.act)) void runChatAct(this.acts(), chat, m.act);
+      case "chatAct": {
+        // (an item of the chat's menu: only for a chat it knows, as it knows it, and only one of the menu's acts; the
+        // page told what came of it, by the act's id: a switch that didn't take flips back. A Star reads the Projects
+        // tab again, as the star message does)
+        const id = typeof m.id === "number" && Number.isSafeInteger(m.id) ? m.id : undefined;
+        const done = (ok: boolean) => id !== undefined && page.post({ type: "chatActDone", id, ok });
+        if (!chat || !isChatAct(m.act)) {
+          done(false);
+          break;
+        }
+        const act = m.act;
+        void runChatAct(this.acts(), chat, act).then((r) => r.ok, () => false).then((ok) => {
+          if (act.act === "star") this.projectsChanged(chat.host);
+          done(ok);
+        });
         break;
+      }
       case "loginHost":
         if (text(m.host) && this.dash.shownHosts().includes(m.host)) void this.actions.loginHost(m.host);
         break;

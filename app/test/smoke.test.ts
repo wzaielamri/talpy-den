@@ -822,14 +822,21 @@ describe("Talpy Chat's windows", skip, () => {
   const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in its own window", "Reopen this chat in a terminal (claude --resume)",
     "Rename…", "Delete this chat…"];
   const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
-  // The menu at a point: after it where it fits, else flipped before it or pushed in from the window's far edge, along
-  // each axis (util/menuPlace.ts, as VS Code places its context menu; this window is narrow, the menu nearly as wide)
-  const placedAt = async (at: { x: number; y: number }, what: string) => {
+  // The menu at a point or at a row, as VS Code's context view places it (util/menuPlace.ts: noe and U2e): below it where
+  // it fits, else above it, else pushed in from the window's bottom; its left at the anchor's where it fits, else its
+  // right at the anchor's right (this window is narrow, the menu nearly as wide); a point is an anchor of no size
+  const placedAt = async (at: { x: number; y: number; width?: number; height?: number }, what: string) => {
     const m = (await chatMenuOn(dash).boundingBox())!;
     const [width, height] = await dash.evaluate(() => [innerWidth, innerHeight]);
-    const along = (room: number, size: number, offset: number) => (size <= room - offset ? offset : size <= offset ? offset - size : Math.max(room - size, 0));
-    assert.deepEqual([Math.round(m.x), Math.round(m.y)], [Math.round(along(width, m.width, at.x)), Math.round(along(height, m.height, at.y))],
-      `${what}: ${at.x},${at.y}, the menu ${JSON.stringify(m)} in ${width} x ${height}`);
+    const along = (room: number, size: number, offset: number, anchor: number, startAligned: boolean) => {
+      const after = startAligned ? offset : offset + anchor, before = startAligned ? offset + anchor : offset;
+      return size <= room - after ? after : size <= before ? before - size : Math.max(room - size, 0);
+    };
+    const [w, h] = [at.width ?? 0, at.height ?? 0];
+    const top = along(height, m.height, at.y, h, false);
+    const covers = Math.min(top + m.height, at.y + h) - Math.max(top, at.y) > 0;
+    assert.deepEqual([Math.round(m.x), Math.round(m.y)], [Math.round(along(width, m.width, at.x, w, !covers)), Math.round(top)],
+      `${what}: ${JSON.stringify(at)}, the menu ${JSON.stringify(m)} in ${width} x ${height}`);
     assert.ok(m.height < height / 2, `${what}: it has room (${m.height} in ${height})`);
   };
   // (a menu a test before left open, as it failed, closed: it would cover the line)
@@ -905,14 +912,15 @@ describe("Talpy Chat's windows", skip, () => {
     await new Promise((done) => setTimeout(done, 300));
     assert.equal(await open.count(), 0, "a selection keeps the page's own menu");
     await dash.evaluate(() => getSelection()!.removeAllRanges());
-    // Shift+F10 on its name: under it, the keyboard in the menu; Escape: back on its name
+    // Shift+F10 on its name: at its row (under it, its left at the row's, as VS Code's lists), the keyboard in the
+    // menu; Escape: back on its name
     const name = line().locator("button.recent-name");
     for (const key of ["Shift+F10", "ContextMenu"]) {
       await name.focus();
       await dash.keyboard.press(key);
       await open.waitFor({ timeout: 10000 });
-      const n = (await name.boundingBox())!;
-      await placedAt({ x: n.x, y: n.y + n.height }, `${key}: at the row`);
+      const row = (await line().boundingBox())!;
+      await placedAt(row, `${key}: at the row`);
       assert.ok(await open.evaluate((e) => e.contains(document.activeElement)), `${key}: the keyboard in it`);
       await dash.keyboard.press("Escape");
       await open.waitFor({ state: "detached", timeout: 5000 });

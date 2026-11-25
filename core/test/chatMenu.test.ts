@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bareMenuFacts, chatMenu, chatMenuFacts, isChatAct, type ChatMenuItem, type ChatMenuView } from "../src/shared/chatMenu";
-import { chatRefOf, startText } from "../src/shared/model";
-import type { Group, RecentChat, Session, Status } from "../src/shared/types";
+import { chatRefOf, keptTitle, startText } from "../src/shared/model";
+import type { Group, KeptChat, RecentChat, Session, Status } from "../src/shared/types";
 
 const NOW = 1_800_000_000_000;
 
@@ -189,6 +189,29 @@ test("two chats with one name keep their own colour, star and menu", () => {
   // another host's chat of that id is another chat
   const there = chatMenuFacts({ session: a }, personal, "lab", marks);
   assert.deepEqual([there.ref.host, there.color], ["lab", null]);
+});
+
+test("Reset to default is always there, as VS Code's; with no colour it does nothing", () => {
+  const none = chatMenu(chatMenuFacts({ session: row() }, personal, undefined, view()), "row", "app", NOW)[0].at(-1)!;
+  assert.deepEqual([none.label, none.disabled, none.act], ["Reset to default", undefined, undefined]);
+  const red = chatMenu(chatMenuFacts({ session: row() }, personal, undefined, view({ marks: [{ chat: "c1", color: "red" }] })), "row", "app", NOW)[0].at(-1)!;
+  assert.deepEqual([red.label, red.disabled, red.act], ["Reset to default", undefined, { act: "color", color: null }]);
+});
+
+test("Keep going after limits says what the row's switch and Keep going said", () => {
+  const title = (s: Session, v = view()) => item(chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "app", NOW), "keepGoing")?.title;
+  // at work: the row's switch, Claude here quitting first then
+  assert.equal(title(row({ state: "working" })), "Keep going after every usage limit\nWhen a usage limit stops this chat, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one, until you switch Keep going off. Claude here quits first then (its terminal stays open).");
+  // at a limit: the row's Keep going beside Go on at
+  const resets = NOW + 3_600_000;
+  assert.equal(title(row({ pid: null, kind: "chat", state: "done", stopped: limit(resets) })),
+    `Keep going after every usage limit: at ${startText(resets + 60_000, NOW)}, a minute after the limit resets, the chat goes on in the background, and again after every later limit that stops it, until you switch Keep going off. It goes on in the permission mode it had.`);
+  // on: what keptTitle says, its error or note, and that a go-on queued already stays
+  const kept: KeptChat = { chat: "c1", profile: ".claude", name: "Fix the parser", since: NOW, wentOnAt: null, tries: 5, note: "", error: "Gave up after 5 tries: it didn't go on" };
+  const on = title(row({ state: "working" }), view({ keep: [kept] }));
+  assert.equal(on, keptTitle(kept));
+  assert.match(on!, /Gave up after 5 tries/);
+  assert.match(on!, /a go-on that's queued already stays/);
 });
 
 test("isChatAct takes only the menu's acts, each with what it needs", () => {

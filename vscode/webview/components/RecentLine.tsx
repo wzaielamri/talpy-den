@@ -73,12 +73,13 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   // (in a project: only the part of its folder below the project's)
   const folder = project !== undefined ? folderIn(c.cwd, project, c.cwdShort || "~") : c.cwdShort || "~";
   const askKey = `chat|${group.host ?? ""}|${c.profileDir}/${c.sessionId}`; // (Delete?'s line: the same chat in two lists asks once)
-  // its menu: what can be done to it (shared/chatMenu.ts), for the chat by its id
-  const menu = { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, post: (act: ChatAct) => post({ type: "chatAct", chat, act }),
-                 onDelete: () => askDelete(askKey, { kind: "chat", chat }) };
+  // its menu: what can be done to it (shared/chatMenu.ts), for the chat by its id; made with its buttons, the first
+  // time they're wanted (the pointer on the line, the keyboard on its name: a right-click or Shift+F10 come after)
+  const menu = woken ? { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, onDelete: () => askDelete(askKey, { kind: "chat", chat }),
+                         post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }) } : null;
   return (
     <>
-    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...chatMenuOn(menu)}>
+    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})}>
       <button
         type="button"
         class="link recent-name"
@@ -153,7 +154,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
       ) : <span class="star-mark" aria-hidden="true" />}
       <span class="recent-ago small muted nowrap">{ago(view.now - c.lastActive)}</span>
       {/* its ⋯: everything that can be done to it (its state's one button, Keep going, is on the line) */}
-      {woken ? (
+      {menu ? (
         <div class="row-actions">
           <ChatMenuButton {...menu} />
         </div>
