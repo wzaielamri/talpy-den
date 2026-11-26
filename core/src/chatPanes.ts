@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Actions } from "./actions";
+import { type Actions, paneAsked } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
 import { ChatRead, type ReadPlace } from "./chatRead";
@@ -191,7 +191,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (tile && !this.tilesHere) tile = false;
     // (the side bar's view is made first: chatPlace; a tile is in the dashboard's window, made already)
     if (!tile && this.surfaces.openLater(() => this.open(chat, tab))) return false;
-    this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
+    // (looked at: off the focus view's Finished lines; a restore, the page asking for a tile it keeps, isn't a look)
+    if (reveal) this.dash.opened(chat);
     const key = this.keyOf(chat);
     const place = tile ? this.tiles : this.panes;
     const pane = place.get(key);
@@ -200,7 +201,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       return false;
     }
     const created = new Pane(this, chat, tab, null, tile);
-    if (tab === "chat") created.focusReply(); // (once its page is ready)
+    if (tab === "chat" && reveal) created.focusReply(); // (once its page is ready; a restore doesn't take the keyboard)
     place.set(key, created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
     this.watchesChanged();
@@ -529,7 +530,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const host = chat.host ?? "";
     const { session } = findPaneRow(this.dash.state(), host, id);
     const terminalHere = session ? await this.routeHere(session, host) : false;
-    const how = renameRun(commandRun(text, await this.offersOf(chat), { where: chatWhere(session, terminalHere),
+    // (its commands unread, a host slow to answer: said so, and nothing goes, as Talpy Den writes no name of its own)
+    const offers = await this.offersOf(chat);
+    if (!offers) {
+      void this.host.message("error", noLinks(`Couldn't rename ${was}: its commands couldn't be read where it runs. Try again in a moment.`));
+      return;
+    }
+    const how = renameRun(commandRun(text, offers, { where: chatWhere(session, terminalHere),
                                                                         route: terminalHere ? "vscodeTerminal" : (session?.reply ?? "background") }));
     if (typeof how !== "string") {
       void this.host.message("error", noLinks(how.why));
@@ -547,6 +554,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // /permissions (commandRun "page"): Talpy Den's Permissions tab (set by what makes the panes, which has the view)
   openPermissions: () => Promise<void> = async () => undefined;
+
+  // A chat starred or unstarred from a pane's header (a chat window's, a tile frame's ⋯): the Projects tab reads it
+  // again, as a star from the dashboard's menu does (DashboardPages sets it as the panes are given to it)
+  starred: (host: string | undefined) => void = () => undefined;
 
   // The side questions panel's pick and whether it's open, kept in the host's state (VS Code: the extension's
   // globalState, for every window); nothing kept: each tab starts closed, on the chat's own model
@@ -1245,7 +1256,11 @@ class Pane implements Disposable, ReadPlace {
         if (!this.fresh && isChatAct(m.act)) {
           const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
           const chat = session ? chatRefOf(session, this.host || undefined) : recent ? recentRef(recent, this.host || undefined) : this.chat;
-          r = await runChatAct(this.owner.acts(), chat, m.act).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+          // (its failure said under this pane's box, not in a message box too: paneAsked)
+          const act = m.act;
+          r = await paneAsked.run(true, () => runChatAct(this.owner.acts(), chat, act))
+            .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+          if (m.act.act === "star") this.owner.starred(chat.host);
         }
         if (id !== undefined) this.post({ type: "chatActDone", id, ok: r.ok });
         if (!r.ok && r.message) this.result("chatAct", { ok: false, message: r.message });

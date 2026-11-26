@@ -38,10 +38,11 @@ export async function queueGoOn(dash: Dashboard, actions: Actions, chat: ChatRef
   return { ok: false, message: NOT_QUEUED };
 }
 
-// What an action said of itself (one that says nothing: done; it reports its own failure)
-function outcome(said: unknown): ActResult {
-  return said && typeof said === "object" && typeof (said as ActResult).ok === "boolean"
-    ? { ok: (said as ActResult).ok, message: String((said as ActResult).message ?? "") } : { ok: true, message: "" };
+// What an action said of itself (an ActResult; anything else is no answer: not done, so a switch flips back)
+function outcome(said: ActResult): ActResult {
+  const r = said as unknown;
+  return r && typeof r === "object" && typeof (r as ActResult).ok === "boolean"
+    ? { ok: (r as ActResult).ok, message: String((r as ActResult).message ?? "") } : { ok: false, message: "" };
 }
 
 // A usage limit stopped it and nothing is queued to go on with it: its Keep going queues the go-on and keeps going

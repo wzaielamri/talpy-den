@@ -84,17 +84,21 @@ export interface Answer {
 }
 
 // The environment for helpers: the window's (base), without VS Code's own
-// variables, which would leak into the terminals and programs they start.
+// variables, which would leak into the terminals and programs they start; but
+// the two that say where VS Code's extensions are (the backend's
+// vscode_extension_folders reads them, as VS Code's environment service does)
+const KEPT_VSCODE = new Set(["VSCODE_EXTENSIONS", "VSCODE_PORTABLE"]);
 export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(base)) {
-    if (k.startsWith("VSCODE_") || k.startsWith("ELECTRON_") || k === "APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL") continue;
+    if ((k.startsWith("VSCODE_") && !KEPT_VSCODE.has(k)) || k.startsWith("ELECTRON_") || k === "APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL") continue;
     env[k] = v;
   }
   return env;
 }
 
-// signal: once aborted, the helper ends (SIGTERM) and its answer is a spawnError (AbortError)
+// signal: once aborted, the helper ends (SIGTERM, then SIGKILL if it's still there after a bit: end) and its
+// answer is what it gave by then (never spawn's own signal: Node's AbortError would answer while the helper still runs)
 export function runProcess(
   command: string,
   args: string[],
@@ -106,7 +110,7 @@ export function runProcess(
     let settled = false;
     let timedOut = false;
     // (env: the window's environment; none given, the process's)
-    const child = spawn(command, args, { cwd: opts.cwd, env: helperEnv(opts.env ?? process.env), stdio: ["pipe", "pipe", "pipe"], signal: opts.signal });
+    const child = spawn(command, args, { cwd: opts.cwd, env: helperEnv(opts.env ?? process.env), stdio: ["pipe", "pipe", "pipe"] });
     // Too slow: SIGTERM first, so remote.py can end the ssh it runs (SIGKILL
     // would leave that behind), and SIGKILL if it's still there after a bit
     let killer: NodeJS.Timeout | undefined;

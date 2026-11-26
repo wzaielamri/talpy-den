@@ -8,6 +8,7 @@ import { test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import type { Answer, Backend } from "../src/agents/claudeCode/backend";
+import { paneAsked } from "../src/actions";
 import { runChatAct, type ChatActDeps } from "../src/chatActs";
 import { ChatPanes, renameRun } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
@@ -170,13 +171,15 @@ test("rename asks the name, then /rename goes after the turn; a route that can't
   } finally {
     left.chats.dispose();
   }
-  // the commands couldn't be read: it says so, and nothing goes (Talpy Den writes no name of its own)
+  // the commands couldn't be read: it says so (not that its route can't take it: the final review), and nothing goes
+  // (Talpy Den writes no name of its own)
   const unread = panesOf(null);
   unread.fake.answer.input = () => "Parser fix";
   try {
     await unread.chats.rename(chat);
     assert.deepEqual(unread.panes.map((a) => a[0]), ["--complete"]);
-    assert.deepEqual(unread.fake.recorded.messages.map((m) => [m.level, m.text]), [["error", "This chat can't take /rename where it runs"]]);
+    assert.deepEqual(unread.fake.recorded.messages.map((m) => [m.level, m.text]),
+      [["error", "Couldn't rename Fix it: its commands couldn't be read where it runs. Try again in a moment."]]);
   } finally {
     unread.chats.dispose();
   }
@@ -254,4 +257,39 @@ test("a renamed chat (its name changed in the state) opens, resumes, queues and 
   ]);
   // the name only ever goes as a name (the queue's line, the terminal's title), never as the chat
   for (const [, args] of helpers) for (const [i, a] of args.entries()) if (a === "Parser fix" || a === "Fix it") assert.equal(args[i - 1], "--name");
+});
+
+// (the final review) What an action said of itself is read as it says it: anything that isn't an ActResult is no
+// answer, not ok (a switch flips back), never taken as done
+test("an action's answer that isn't an ActResult isn't taken as done", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
+  const { dash } = dashOf(stateOf([account("personal", 40)]));
+  const said: unknown[] = [undefined, null, "done", { ok: "yes" }];
+  const actions = { mark: async () => said.shift(), demoOnly: () => false } as unknown as Actions;
+  const deps: ChatActDeps = { actions, panes: undefined, dash, queueContinue: async () => ({ ok: true, message: "" }) };
+  for (let i = 0; i < 4; i++) assert.deepEqual(await runChatAct(deps, chat, { act: "notify", on: false }), { ok: false, message: "" }, String(i));
+});
+
+// (the final review) An act from a pane's header (a chat window's, a tile's ⋯) that fails says why under that pane's box:
+// with the dashboard out of sight, not in a message box too; one from elsewhere still is
+test("a header act's failure isn't said in a message box too, with the dashboard out of sight", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
+  const r = realActions(stateOf([account("personal", 40)]), [{ ok: false, message: "jump.py: no such chat" }, { ok: false, message: "jump.py: no such chat" }]);
+  (r.deps.dash as unknown as { isVisible: () => boolean }).isVisible = () => false;
+  const fromPane = await paneAsked.run(true, () => runChatAct(r.deps, chat, { act: "star", on: true }));
+  assert.deepEqual(fromPane, { ok: false, message: "Couldn't star it: jump.py: no such chat" });
+  assert.equal(r.fake.recorded.messages.length, 0, "said under the pane's box alone");
+  assert.equal(r.errors.length, 1, "and on the dashboard's line, as before");
+  await runChatAct(r.deps, chat, { act: "star", on: true });
+  assert.deepEqual(r.fake.recorded.messages.map((m) => m.text), ["Couldn't star it: jump.py: no such chat"], "from elsewhere: a message");
+});
+
+// (the final review) Remote Control switched from a pane's header and failing says so as the row's does: "Remote
+// Control: …"
+test("Remote Control's failure from a pane says Remote Control: first, as the row's", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", remoteSwitch: true } as unknown as ChatRef;
+  const r = realActions(stateOf([account("personal", 40)]));
+  (r.actions as unknown as { backend: { pane: () => Promise<unknown> } }).backend.pane = async () => ({ ok: false, message: "Claude is waiting for you" });
+  assert.deepEqual(await r.actions.remoteControl(chat, true, false), { ok: false, message: "Remote Control: Claude is waiting for you" });
+  assert.equal(r.fake.recorded.messages.length, 0, "not said: the pane says it");
 });

@@ -26,9 +26,10 @@ const quiet = () => ({
 function setup(state: ViewState = demoState(NOW), projects = demoProjects(NOW), more: { chat: RecentChat; groupId: string }[] = [],
                hostProjects: Record<string, Pick<ProjectsData, "projects">> = {}, answers: Record<string, () => Promise<unknown>> = {}) {
   const calls: { name: string; args: unknown[] }[] = [];
+  // (an action's answer, as Actions' switches give it: done)
   const record = (name: string) => (...args: unknown[]) => {
     calls.push({ name, args });
-    return Promise.resolve();
+    return Promise.resolve({ ok: true, message: "" });
   };
   // (answers: what an action says it came to, by its name; else nothing)
   const actions = new Proxy({}, { get: (_target, name: string) => (name in answers ? answers[name] : record(name)) });
@@ -387,6 +388,20 @@ test("chatAct answers the page that asked by the act's id; a Star from a project
   receive({ type: "chatAct", chat: { key: local.key }, act: { act: "place" } }); // (no id: nothing to answer)
   await tick();
   assert.deepEqual(page.of("chatActDone").slice(1), [{ type: "chatActDone", id: 8, ok: false }, { type: "chatActDone", id: 9, ok: false }]);
+});
+
+// (the final review) A star from a pane's header reads the Projects tab again too: the pages hook it into the panes
+test("a Star from a chat window's or a tile's header reads the Projects tab again", async () => {
+  const { pages, receive, page } = setup();
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const panes = { starred: (_host?: string) => undefined } as { starred: (host?: string) => void };
+  pages.panes = panes as never;
+  receive({ type: "projects" });
+  await tick();
+  const before = page.of("projects").length;
+  panes.starred(undefined);
+  await tick();
+  assert.ok(page.of("projects").length > before, "the Projects tab read again");
 });
 
 test("a switch whose action failed is answered not ok", async () => {

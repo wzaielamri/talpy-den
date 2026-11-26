@@ -182,7 +182,7 @@ const menuSetup = (fails: Record<string, string> = {}) => {
   const calls: { name: string; args: unknown[] }[] = [];
   const actions = new Proxy({}, {
     get: (_t, name: string) => (name === "canMoveToClaudeCode" || name === "demoOnly" ? () => false
-      : (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve(name in fails ? { ok: false, message: fails[name] } : undefined))),
+      : (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve(name in fails ? { ok: false, message: fails[name] } : { ok: true, message: "" }))),
   }) as unknown as Actions;
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
   const dispose = () => {
@@ -493,8 +493,10 @@ test("a tile of a host's chat is told to its host's watcher, once beside its win
   const ref = { key: "h-1", chatId: "h-1", sessionId: "h-1", profileDir: ".claude", name: "on lab", host: "lab" } as ChatRef;
   try {
     panes.open(ref, "chat", true);
+    assert.deepEqual(surfaces.opened.map((s) => s.page.tile === true), [true], "a tile opened");
     assert.deepEqual(told.at(-1), [["lab"], [["lab", ["h-1"]]]], "its tile's chat is watched");
     panes.open(ref);
+    assert.deepEqual(surfaces.opened.map((s) => s.page.tile === true), [true, false], "and a window beside it");
     assert.deepEqual(told.at(-1), [["lab"], [["lab", ["h-1"]]]], "in a window and a tile: listed once");
   } finally {
     panes.dispose();
@@ -786,5 +788,67 @@ test("a tile asked for again as a restore isn't brought up when it's there", asy
     assert.deepEqual([surfaces.opened.length, tile.revealed], [1, 1], "asked for by you: brought up");
   } finally {
     panes.dispose();
+  }
+});
+
+// (the final review) A star from a pane's header (a chat window's, a tile frame's ⋯) reads the Projects tab again, as
+// one from the dashboard's menu does: ChatPanes tells its hook (DashboardPages sets it), with the chat's host
+test("a pane's Star tells the panes' starred hook, with its chat's host; other acts don't", async () => {
+  const { surfaces, state, panes, dispose } = menuSetup();
+  const row = state.status!.groups.flatMap((g) => g.sessions)[0];
+  const starred: (string | undefined)[] = [];
+  panes.starred = (host) => void starred.push(host);
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "chatAct", act: { act: "notify", on: false } });
+    await tick();
+    assert.deepEqual(starred, []);
+    surface.say({ type: "chatAct", act: { act: "star", on: true } });
+    await tick();
+    assert.deepEqual(starred, [undefined], "this computer's chat");
+  } finally {
+    dispose();
+  }
+});
+
+// (the final review) A restore (the page asks for a tile it keeps: a reload while the area is hidden, the core back) is
+// no look at the chat: its Finished line stays and the tile doesn't ask for the keyboard
+test("a tile opened as a restore doesn't mark its chat looked at, nor take the keyboard", async () => {
+  const { surfaces, panes, state } = tileSetup();
+  const ref = chatRefOf(state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!);
+  const looked: string[] = [];
+  (panes as unknown as { dash: { opened: (c: ChatRef) => void } }).dash.opened = (c) => void looked.push(c.chatId || c.sessionId);
+  try {
+    panes.open(ref, "chat", true, true);
+    const tile = surfaces.opened[0];
+    tile.say({ type: "ready" });
+    await tick();
+    assert.deepEqual([looked.length, tile.of("focusReply").length], [0, 0]);
+    panes.open(ref, "chat", true); // (asked for by you: looked at)
+    assert.equal(looked.length, 1);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// (the final review) Rename when the chat's commands can't be read (an SSH host slow, --complete timed out): it says
+// that, not that the chat's route can't take /rename, and nothing goes
+test("Rename with the commands unread says they couldn't be read, and sends nothing", async () => {
+  const { fake, surfaces, asked, panes, dispose } = menuSetup();
+  const backend = (panes as unknown as { backend: { pane: (args: string[]) => Promise<unknown> } }).backend;
+  const real = backend.pane;
+  backend.pane = async (args: string[]) => (args[0] === "--complete" ? { ok: false, message: "the host didn't answer in time" } : real(args));
+  fake.answer.input = () => "Parser fix";
+  const chat = { key: "k1", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "here" } as ChatRef;
+  try {
+    await panes.rename(chat);
+    assert.deepEqual(fake.recorded.messages.map((m) => m.text), ["Couldn't rename here: its commands couldn't be read where it runs. Try again in a moment."]);
+    assert.ok(!asked.some((a) => a.includes("/rename Parser fix")), JSON.stringify(asked));
+    assert.equal(surfaces.opened.length, 0);
+  } finally {
+    dispose();
   }
 });

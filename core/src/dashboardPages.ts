@@ -38,7 +38,18 @@ export const DIG_BEST_KEY = "talpyDen.digBest";
 const BEST_KEYS: Record<ScoredGame, string> = { run: RUN_BEST_KEY, dig: DIG_BEST_KEY };
 
 export class DashboardPages implements Disposable {
-  panes?: ChatPanes; // the chats' tabs (set once they're there)
+  private chatPanes?: ChatPanes;
+
+  // the chats' tabs (set once they're there): a star from a pane's header reads the Projects tab again, as one from a
+  // row's menu does
+  get panes(): ChatPanes | undefined {
+    return this.chatPanes;
+  }
+
+  set panes(panes: ChatPanes | undefined) {
+    this.chatPanes = panes;
+    if (panes) panes.starred = (host) => this.projectsChanged(host);
+  }
   private readonly settings: Settings; // (this window's)
   private pages = new Set<ViewPage>(); // the pages open, in the order they came
   private listening = new Map<ViewPage, Disposable[]>(); // (what each page is listened to with)

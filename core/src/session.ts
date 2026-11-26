@@ -24,7 +24,7 @@ import type { LockState } from "./platform/linux/lock";
 import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort } from "./ports";
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { settingsOf } from "./settings";
-import { duration, type HiddenKind } from "./shared/model";
+import { chatRefOf, duration, findChatRef, findPaneRow, type HiddenKind, recentRef } from "./shared/model";
 import type { ChatRef, GameName, ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
@@ -241,18 +241,34 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   showWindow(first);
   void dash.start();
 
+  // A chat a caller names (the tray's item), as the core knows it now: by its row's key, else one of a bigger check's
+  // or the Projects tab's; else by its id (its row's key changed: it ended, it moved); null when no list has it
+  const chatNow = (ref: ChatRef): ChatRef | null => {
+    const state = dash.state();
+    const byKey = findChatRef(state.status, state.hosts, ref.host, ref.key) ?? dash.moreChat(ref.host, ref.key);
+    if (byKey) return byKey;
+    const id = ref.chatId || ref.sessionId;
+    if (!id) return null;
+    const { session, recent } = findPaneRow(state, ref.host ?? "", id);
+    return session ? chatRefOf(session, ref.host) : recent ? recentRef(recent, ref.host) : null;
+  };
+
   let disposed = false;
   return {
     async run(call: SessionCall): Promise<void> {
       if (disposed) return;
       switch (call.call) {
-        case "openChat":
-          // (as the page's "open": a made-up chat opens no tab)
+        case "openChat": {
+          // (as the page's "open": a made-up chat opens no tab). The chat as the core knows it now, never the ref the
+          // tray's menu was built with (a command gone stale): by its row's key, else its id; none, nothing opens
+          const chat = chatNow(call.chat);
+          if (!chat) return;
           if (settings.clickOpensPane()) {
-            if (!actions.demoOnly()) panes.open(call.chat, "chat");
+            if (!actions.demoOnly()) panes.open(chat, "chat");
             return;
           }
-          return actions.open(call.chat);
+          return actions.open(chat);
+        }
         case "nextChat":
           return actions.nextChat(call.needsYou === true);
         case "switchAccount":

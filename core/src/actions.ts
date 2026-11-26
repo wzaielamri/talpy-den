@@ -7,6 +7,7 @@
 // the editor's own UI (VS Code: its changes view, Talpy Den's doc tab, the
 // plan review, Claude Code's panel) and Talpy Chat's panes.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import type { AccountSwitch } from "./accountSwitch";
@@ -140,6 +141,10 @@ export interface ActResult { ok: boolean; message: string }
 const DONE: ActResult = { ok: true, message: "" };
 const NOT_DONE: ActResult = { ok: false, message: "" };
 
+// An act a chat pane's header asked for (its chat menu: chatPanes.ts runs it inside paneAsked.run): its failure is said
+// under that pane's box, so not in a message box too while the dashboard is out of sight (fail)
+export const paneAsked = new AsyncLocalStorage<boolean>();
+
 export class Actions {
   private lastNext: { id: string; at: number } | null = null;
   private visited = new Set<string>(); // chats the shortcut went to in this round
@@ -183,7 +188,7 @@ export class Actions {
   private fail(message: string): void {
     this.host.log.warn(message);
     this.dash.setActionError(message);
-    if (!this.dash.isVisible()) void this.host.message("error", noLinks(message));
+    if (!this.dash.isVisible() && !paneAsked.getStore()) void this.host.message("error", noLinks(message));
   }
 
   private report(answer: Answer, failurePrefix: string): boolean {
@@ -1462,7 +1467,8 @@ export class Actions {
         chat.host ? 60000 : 20000);
       const answer = { ok: !!r.ok, message: String(r.message ?? "") };
       if (say && this.report({ ok: answer.ok, message: answer.message }, "Remote Control")) this.dash.setActionInfo(answer.message);
-      return answer;
+      // (a failure as the row's says it: Talpy Chat shows it under its box)
+      return answer.ok ? answer : { ok: false, message: `Remote Control: ${answer.message}` };
     } finally {
       this.rcAsked.delete(key);
       this.refresh(chat.host);

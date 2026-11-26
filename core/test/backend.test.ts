@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import { repoPath } from "./support/repo";
-import { Backend, runProcess } from "../src/agents/claudeCode/backend";
+import { Backend, helperEnv, runProcess } from "../src/agents/claudeCode/backend";
 
 // (the repository's own backend)
 const CODE = repoPath("package", "contents", "code");
@@ -229,4 +229,35 @@ test("helpers run with the host's environment", async (t) => {
   assert.equal((await one.action("jump.py", [])).message, "window");
   const both = new Backend(dir, () => probe("both", "$TALPY_PROBE|$VSCODE_X"), env);
   assert.equal((await both.action("jump.py", [])).message, "window|", "VS Code's own variables stay out");
+});
+
+// VS Code's own variables stay out of the helpers, but the two that say where its extensions are (the backend's
+// vscode_extension_folders reads them, as VS Code's environment service does: VSCODE_EXTENSIONS, VSCODE_PORTABLE)
+test("helperEnv keeps VSCODE_EXTENSIONS and VSCODE_PORTABLE, and drops VS Code's and Electron's other variables", () => {
+  const env = helperEnv({ HOME: "/h", VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable", VSCODE_IPC_HOOK_CLI: "/run/x.sock", VSCODE_PID: "1", ELECTRON_RUN_AS_NODE: "1" });
+  assert.deepEqual(env, { HOME: "/h", VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable" });
+});
+
+// Ended by whoever asked (an AbortSignal: HostWatch's run ended for a new one): SIGTERM, then SIGKILL after the grace
+// for a helper that stays, and its answer is what it gave by then (main's side fix: never an AbortError while the
+// helper still runs)
+test("an aborted helper that ignores SIGTERM is killed after the grace, and answers with what it gave", { skip: !linux && "signals are POSIX" }, async () => {
+  const dir = tempDir("talpy-den-abort-");
+  const pidFile = path.join(dir, "pid");
+  const script = path.join(dir, "stays.sh");
+  fs.writeFileSync(script, `#!/bin/sh\ntrap '' TERM\necho $$ > '${pidFile}'\necho partial\nwhile :; do sleep 0.05; done\n`, { mode: 0o755 });
+  const abort = new AbortController();
+  const started = Date.now();
+  const running = runProcess(script, [], { signal: abort.signal, timeoutMs: 60000 });
+  for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 100));
+  abort.abort();
+  const r = await running;
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+  if (alive) process.kill(pid, "SIGKILL"); // (never left running by the test)
+  assert.equal(r.spawnError, undefined, `no AbortError: ${r.spawnError?.name}`);
+  assert.equal(alive, false, "the helper is gone");
+  assert.equal(r.stdout, "partial\n");
+  assert.ok(Date.now() - started >= 3000, "SIGKILL after the grace");
 });

@@ -343,6 +343,51 @@ for (const mode of MODES) {
     }
   });
 
+  // (the final review) the tray's item names a chat as its menu was built: it's found again in the core's own state, as
+  // a page's click is (by its row's key, else its id), so a ref gone stale (another name, an old command) isn't acted
+  // on; a chat no list has any more opens nothing
+  test(`${mode}: openChat acts on the chat as the core knows it now, not on the ref it was given`, linuxOnly, async () => {
+    const world = newWorld();
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    try {
+      assert.ok(await until(() => listed(page.posts).length === 3), "the made-up chats are listed");
+      const chat = listed(page.posts).find((c) => c.name === "Bench short chat")!;
+      await session.run({ call: "openChat", chat: { key: chat.key, sessionId: chat.sessionId, chatId: chat.sessionId, name: "an old name", openCommand: "echo stale" } as never });
+      assert.ok(await until(() => world.fakes.chats.opened.length > 0), "its pane");
+      assert.equal(world.fakes.chats.opened[0].title, "Bench short chat", "the chat as the core knows it");
+      // its row's key changed since (it ended: "…/recent"): found by its id
+      await session.run({ call: "openChat", chat: { key: "an/old/key", sessionId: chat.sessionId, chatId: chat.sessionId, name: "an old name" } as never });
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(world.fakes.chats.opened.length, 1, "the same chat: its pane, brought up");
+      await session.run({ call: "openChat", chat: { key: "gone/x/chat", sessionId: "gone-id", chatId: "gone-id", name: "gone" } as never });
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(world.fakes.chats.opened.length, 1, "a chat no list has: nothing opens");
+    } finally {
+      await done();
+    }
+  });
+
+  // (the final review) A pane's header act across the connection too: answered by its id (chatActDone), to that pane
+  test(`${mode}: a pane's chatAct is answered by its id`, linuxOnly, async () => {
+    const world = newWorld();
+    const page = world.fakes.pages.open({ ready: true });
+    started(world, sessions);
+    try {
+      assert.ok(await until(() => listed(page.posts).length === 3), "the made-up chats are listed");
+      page.say({ type: "open", chat: { key: listed(page.posts).find((c) => c.name === "Bench short chat")!.key } });
+      assert.ok(await until(() => world.fakes.chats.opened.length === 1), "its pane");
+      const pane = world.fakes.chats.opened[0];
+      pane.say({ type: "ready" });
+      pane.say({ type: "chatAct", act: { act: "tile" }, id: 3 }); // (no chat area here: not taken)
+      pane.say({ type: "chatAct", act: { act: "window" }, id: 4 });
+      assert.ok(await until(() => pane.of("chatActDone").length === 2), JSON.stringify(pane.of("chatActDone")));
+      assert.deepEqual(pane.of("chatActDone").sort((a, b) => a.id - b.id), [{ type: "chatActDone", id: 3, ok: false }, { type: "chatActDone", id: 4, ok: true }]);
+    } finally {
+      await done();
+    }
+  });
+
   test(`${mode}: chatKey goes to the pane in front`, linuxOnly, async () => {
     const world = newWorld();
     const page = world.fakes.pages.open({ ready: true });
