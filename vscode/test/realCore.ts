@@ -3,7 +3,8 @@
 //
 // - The core is out/test/talpy-den-core.js, of this very build (esbuild.mjs). It runs under
 //   ../core/test/support/activate.py, which stands in for systemd's socket activation, on a runtime folder (0700)
-//   of the test's own.
+//   of the test's own: core/test/support/coreProcess.ts's startCore, newRuntime and process helpers, as core's own
+//   tests run it.
 // - The test environment is core/test/support/modes.ts's: a made-up home with three made-up chats
 //   (tools/bench/fake_chats.py), its own XDG folders, and a claude that fails, first on PATH. Ahead of it on PATH: a
 //   gdbus of the test's own (the screen is never locked) and an ssh that fails (a Remote-SSH window's host is never
@@ -11,30 +12,26 @@
 // - The owner's core is never reached: each test gives its own XDG_RUNTIME_DIR or TALPY_DEN_CORE=off. A core is
 //   killed by its pid only, and so is an activate.py.
 
-import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { TestContext } from "node:test";
 import * as vscode from "vscode";
+import { ACTIVATE, alive, childrenOf, descendants, newRuntime, skip, startCore as startCoreProcess, startOf } from "../../core/test/support/coreProcess";
 import { testEnvironment, until } from "../../core/test/support/modes";
-import { repoPath } from "../../core/test/support/repo";
 import { activate, deactivate } from "../src/extension";
+
+// (the core's process helpers are core/test/support/coreProcess.ts's, as core's own tests use them: the final review's
+// deferred item, these files had their own copies)
+export { alive, newRuntime, skip, startOf };
 
 const stub = vscode as unknown as typeof import("./vscode-stub");
 
-export const skip = {
-  skip: (process.platform !== "linux" && "the core service is Linux's")
-    || (spawnSync("python3", ["-I", "-c", "pass"]).status !== 0 && "no python3"),
-};
-
-const CORE = path.join(__dirname, "talpy-den-core.js");
-const ACTIVATE = repoPath("core", "test", "support", "activate.py");
 export const EXT = vscode.Uri.file(path.resolve("."));
 export const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
 
 // The test environment, and the stubs first on PATH (for this process and the cores alike). gdbus's GetActive
-// answers "not locked"; its monitor prints gdbus's first line, then waits for its parent (the core) to end
+// answers "not locked"; its monitor prints gdbus's first line, then waits for its parent (the core) to end. (core's
+// coreTestEnvironment puts the same gdbus first as a runtime folder is made; the ssh is this file's)
 export const environment = testEnvironment();
 const stubs = path.join(environment.root, "client-bin");
 fs.mkdirSync(stubs, { recursive: true });
@@ -51,48 +48,7 @@ fs.writeFileSync(path.join(stubs, "ssh"), '#!/bin/sh\necho "a test never dials a
 process.env.PATH = [stubs, process.env.PATH ?? ""].join(path.delimiter);
 delete process.env.TALPY_DEN_CORE; // (each test says what it wants)
 
-// A runtime folder of a test's own, private (0700) as a real one is, unless mode says otherwise
-let runtimes = 0;
-export function newRuntime(mode = 0o700): string {
-  const runtime = path.join(environment.root, `run-${++runtimes}`);
-  fs.mkdirSync(runtime);
-  fs.chmodSync(runtime, mode);
-  return runtime;
-}
-
-// ---------------------------------------------------------------- processes
-
-export function alive(pid: number): boolean {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return false;
-  }
-}
-
-// When a process started (clock ticks since boot): with its pid, it names that process and no later one
-export function startOf(pid: number): string | undefined {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-  } catch {
-    return undefined;
-  }
-}
-
-function descendants(pid: number): number[] {
-  const children = fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
-    try {
-      const stat = fs.readFileSync(`/proc/${p}/stat`, "utf8");
-      const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      return Number(ppid) === pid && state !== "Z" ? [Number(p)] : [];
-    } catch {
-      return []; // (gone meanwhile)
-    }
-  });
-  return [...children, ...children.flatMap(descendants)];
-}
+// ---------------------------------------------------------------- the core
 
 export interface Core {
   runtime: string;
@@ -103,41 +59,24 @@ export interface Core {
   stop(): Promise<void>; // activate.py stopped, its core with it, and their helpers ended (at the latest when the test ends)
 }
 
-// The real core under activate.py, on a runtime folder of its own (listening once this resolves), in this
-// process's environment (the test environment) with a short idle grace. Stopped by stop() or when the test is done
-// (SIGTERM, which ends its core; SIGKILL 10 s on), and the helpers of its cores waited for (none then writes into
-// the test environment once it's removed), by pid
+// The real core under activate.py (core's startCore), on a runtime folder of its own (listening once this resolves),
+// in this process's environment (the test environment) with a short idle grace. Stopped when the test is done (core's
+// startCore does it), or before by stop(): SIGTERM to its activate.py (by pid: the child of this process that runs it
+// on this socket), which ends its core; SIGKILL 10 s on; the helpers of its cores waited for, by pid
 export async function startCore(t: TestContext): Promise<Core> {
   const runtime = newRuntime();
-  const socket = path.join(runtime, "talpy-den", "core.sock");
   const env: NodeJS.ProcessEnv = { ...process.env, XDG_RUNTIME_DIR: runtime, TALPY_DEN_CORE_IDLE_GRACE_MS: "300" };
   delete env.NODE_TEST_CONTEXT;
-  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, "--", process.execPath, CORE], { env, stdio: ["ignore", "pipe", "pipe"] });
-  const out: string[] = [];
-  const journal: string[] = [];
-  const lines = (into: string[]) => {
-    let rest = "";
-    return (chunk: Buffer) => {
-      rest += chunk.toString("utf8");
-      const all = rest.split("\n");
-      rest = all.pop()!;
-      into.push(...all);
-    };
-  };
-  proc.stdout!.on("data", lines(out));
-  proc.stderr!.on("data", lines(journal));
-  const ended = new Promise<void>((done) => proc.on("exit", () => done()));
-  const helpers = new Map<number, string | undefined>();
-  const note = (pids: number[]) => pids.forEach((pid) => helpers.set(pid, startOf(pid)));
-  const running = () => [...helpers].filter(([pid, start]) => start !== undefined && alive(pid) && startOf(pid) === start).map(([pid]) => pid);
+  const core = await startCoreProcess(t, { runtime, env });
+  const activator = childrenOf(process.pid).find((c) => c.cmd.includes(ACTIVATE) && c.cmd.includes(core.socket))?.pid;
   const stop = async () => {
-    note(descendants(proc.pid!));
-    if (proc.exitCode === null && proc.signalCode === null) {
-      proc.kill("SIGTERM");
-      const timer = setTimeout(() => proc.kill("SIGKILL"), 10000);
-      await ended;
-      clearTimeout(timer);
-    }
+    if (activator === undefined || !alive(activator)) return;
+    const helpers = new Map(descendants(activator).map((pid) => [pid, startOf(pid)] as const));
+    process.kill(activator, "SIGTERM");
+    const timer = setTimeout(() => alive(activator) && process.kill(activator, "SIGKILL"), 10000);
+    await core.ended;
+    clearTimeout(timer);
+    const running = () => [...helpers].filter(([pid, start]) => start !== undefined && alive(pid) && startOf(pid) === start).map(([pid]) => pid);
     await until(() => !running().length, 15000);
     for (const pid of running()) {
       try {
@@ -147,20 +86,7 @@ export async function startCore(t: TestContext): Promise<Core> {
       }
     }
   };
-  t.after(stop);
-  const pid = () => {
-    const last = out.filter((l) => l.startsWith("started ") || l.startsWith("exited ")).at(-1);
-    return last?.startsWith("started ") ? Number(last.slice("started ".length)) : undefined;
-  };
-  const kill = () => {
-    const core = pid()!;
-    note(descendants(core));
-    process.kill(core, "SIGKILL");
-    return core;
-  };
-  assert.ok(await until(() => out.includes("listening") || proc.exitCode !== null, 10000), "activate.py listens");
-  assert.ok(out.includes("listening"), `activate.py: ${journal.join(" | ")}`);
-  return { runtime, out, journal, pid, kill, stop };
+  return { runtime, out: core.out, journal: core.journal, pid: core.core, kill: () => core.kill("SIGKILL"), stop };
 }
 
 // ---------------------------------------------------------------- the extension
