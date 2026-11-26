@@ -204,6 +204,7 @@ function tellVisible(key: string): void {
 // ---------------------------------------------------------------- what the app says
 
 const asked = new Set<string>(); // (asked for, its tileOpen not come yet)
+const closedAsked = new Set<string>(); // (asked for, then closed before its tileOpen came: that open is answered with tileClose)
 const quiet = new Set<string>(); // (asked again, not by you: its first focusReply isn't a reason to take the keyboard)
 let opened = 0;
 
@@ -222,29 +223,39 @@ function unmount(key: string): void {
   if (openTiles.get().has(key)) setOpen(key, null);
 }
 
-// The area's size as it was last drawn (not while it's hidden: the dashboard alone); never drawn yet, as it'll be beside
-// the dashboard in a window of the "both" view's size (the app's, in the page's config: bothSizeIs)
+// The area's size as it was last drawn; in the dashboard alone (where it isn't drawn: a tile added there shows it
+// beside the dashboard) or never drawn yet, as it'll be beside the dashboard in a window of the "both" view's size (the
+// app's, in the page's config, then the window's at rest in both: bothSizeIs; the final review's 4a Minor 3)
 let areaSize: AreaSize = { width: 0, height: 0 };
 let bothSize: AreaSize = { width: 0, height: 0 };
 export function areaSizeIs(size: AreaSize): void {
   if (size.width > 0 && size.height > 0) areaSize = size;
 }
 export function bothSizeIs(size: AreaSize): void {
-  bothSize = size;
+  if (size.width > 0 && size.height > 0) bothSize = size;
 }
 // (neither known: no tile is too small, it scrolls)
-const sizeNow = (): AreaSize => (areaSize.width > 0 ? areaSize : bothSize.width > 0 ? areaSizeIn(bothSize, areaLayout.get()) : { width: SIZE_MAX, height: SIZE_MAX });
+const sizeNow = (): AreaSize => {
+  const besideIt = bothSize.width > 0 ? areaSizeIn(bothSize, areaLayout.get()) : null;
+  if (areaLayout.get().view === "dashboard" && besideIt) return besideIt;
+  return areaSize.width > 0 ? areaSize : besideIt ?? { width: SIZE_MAX, height: SIZE_MAX };
+};
 export const areaSizeNow = sizeNow;
 
 export function gotTileMessage(m: TileHostMessage): void {
   switch (m.type) {
     case "tileOpen": {
       asked.delete(m.key);
+      // (closed while its open was on its way: not put back, its surface closed again; 4a Minor 4)
+      if (closedAsked.delete(m.key)) return toTiles({ type: "tileClose", key: m.key });
       everAsked.add(m.key); // (open in this page's life: gone later, it says so, with Close)
       const layout = areaLayout.get();
+      let next: AreaState | null = null;
       if (!tilesOf(layout).some((t) => t.key === m.key)) {
         const added = addTile(layout, tileChatOf(newestState.get(), m.key, m.title), sizeNow());
         if (added.refused) {
+          // (said where it's seen: the dashboard alone shows the area beside it, the line at its foot; 4a Minor 2)
+          if (layout.view === "dashboard") changeArea(withView(layout, "both"));
           const n = ++opened;
           areaNotice.set({ text: added.refused, n });
           setTimeout(() => {
@@ -253,11 +264,14 @@ export function gotTileMessage(m: TileHostMessage): void {
           toTiles({ type: "tileClose", key: m.key });
           return;
         }
-        changeArea(added.area.view === "dashboard" ? withView(added.area, "both") : added.area);
+        next = added.area.view === "dashboard" ? withView(added.area, "both") : added.area;
       }
-      // (one open already: drawn anew, its channel too)
+      // (one open already: drawn anew, its channel too). Open before the layout has it: the area drawn for it the
+      // first time (the dashboard alone becoming both) asks for the tiles it has that aren't open, not this one (4a
+      // Minor 1: asked twice, its focusReply was taken for a quiet one's)
       if (openTiles.get().has(m.key)) unmount(m.key);
       setOpen(m.key, { title: m.title, page: m.page, n: ++opened });
+      if (next) changeArea(next);
       // (its box as it was before its view went: a lost session's; the app has it again, for its window)
       const draft = drafts.get(m.key);
       if (draft) {
@@ -314,6 +328,7 @@ export function gotTileMessage(m: TileHostMessage): void {
       // (the core went: what it was asked for and didn't open won't open; asked for again at the next state, as the
       // tiles whose views went with it are. What was asked meanwhile waits for the next session, the app's to give it)
       asked.clear();
+      closedAsked.clear();
       break;
   }
 }
@@ -379,28 +394,44 @@ export function areaDrawn(): void {
   if (newestState.get()) tilesOnState();
 }
 
-// A tile closed here: out of the layout (if it's still in it), the others in its place; its view gone, its surface
+// The tiles in the order they were last active, the newest first: VS Code's mostRecentActiveGroups (EditorPart's
+// doUpdateMostRecentActive puts a group first as it's made active, and takes it out as it goes). A closed active
+// tile's place as the active one goes to the next of them (core/src/shared/area.ts closeTile)
+let recentTiles: string[] = [];
+function noteActive(): void {
+  const a = areaLayout.get();
+  const keys = new Set(tilesOf(a).map((t) => t.key));
+  const next = recentTiles.filter((k) => keys.has(k) && k !== a.active);
+  if (a.active !== null && keys.has(a.active)) next.unshift(a.active);
+  recentTiles = next;
+}
+
+// A tile closed here: out of the layout (if it's still in it), the others in its place as VS Code's splitSizing "auto"
+// has them at the area's size, the one last active before it the active one if it was; its view gone, its surface
 // closed (its Pane), what it kept forgotten
 function closeTileHere(key: string): void {
-  changeArea(withoutTiles(areaLayout.get(), new Set([key])));
-  asked.delete(key);
+  noteActive();
+  changeArea(withoutTiles(areaLayout.get(), new Set([key]), sizeNow(), recentTiles));
+  if (asked.delete(key)) closedAsked.add(key);
   quiet.delete(key);
   restoring.delete(key);
   drafts.delete(key);
   markGone(key, false);
   unmount(key);
+  // (what the page kept for it, forgotten: one entry per chat ever tiled would stay for the page's life; 4a Minor 10)
+  chats.delete(key);
+  seenTiles.delete(key);
+  everAsked.delete(key);
   toTiles({ type: "tileClose", key });
 }
 
-// You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the one in its place, as VS Code's next group takes
-// it when one closes
+// You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the area's active one then (the one last active
+// before it, if it was the active one), as VS Code's doRemoveEmptyGroup focuses its active group when one closes
 export function closeTileByYou(key: string): void {
-  const near = tilesOf(areaLayout.get());
-  const at = near.findIndex((t) => t.key === key);
   const hadKeyboard = focusedTile() === key;
   closeTileHere(key);
-  const next = near[at - 1] ?? near[at + 1];
-  if (hadKeyboard && next) setTimeout(() => focusTile(next.key, true), 0);
+  const next = areaLayout.get().active;
+  if (hadKeyboard && next) setTimeout(() => focusTile(next, true), 0);
 }
 
 // ---------------------------------------------------------------- the tree of splits (Task 20)
@@ -421,6 +452,7 @@ export function dropOnArea(chat: ChatRef, at: DropAt): string | null {
   if (openTiles.get().has(key)) setTimeout(() => focusTile(key, true), 0); // (moved: the keyboard in it, as VS Code's group dropped)
   else if (!asked.has(key)) {
     asked.add(key);
+    closedAsked.delete(key);
     everAsked.add(key);
     toCore({ type: "openPane", chat, tile: true });
   }
@@ -436,6 +468,23 @@ export function moveTileTo(key: string, at: DropAt): string | null {
   changeArea(moved.area);
   setTimeout(() => focusTile(key, true), 0);
   return null;
+}
+
+// A tile dragged out of the window (area/drag.ts): its chat opened in its own window and the tile closed, as VS Code
+// 1.147 moves a group dragged out of its window into a window of its own (workbench.editor.dragToOpenWindow, true by
+// default: onGroupDragEnd's transferToNewWindowAt, the group merged there and closed here). By its view's channel (its
+// pane finds its chat by its id); a tile whose view isn't open, by its row as the page's newest state lists it; neither:
+// nothing (there's nothing to open it with)
+export function tileToOwnWindow(key: string): boolean {
+  const c = channels.get(key);
+  if (c) c.post({ type: "chatAct", act: { act: "window" } });
+  else {
+    const row = tileRow(newestState.get(), key);
+    if (!row) return false;
+    toCore({ type: "chatAct", chat: row, act: { act: "window" } });
+  }
+  closeTileByYou(key);
+  return true;
 }
 
 // Maximize Tile, and again (or Unmaximize Tile) the area whole again: VS Code's Toggle Maximize Editor Group, the
@@ -469,11 +518,18 @@ function seenNow(): Set<string> {
   return a.view === "dashboard" ? new Set() : new Set(rects(a, { width: 1, height: 1 }).keys());
 }
 
-// The tile with the keyboard: the one whose view does (activeView), null: none (the dashboard's part has it)
-export function focusedTile(): string | null {
+// The tile whose view has the keyboard (activeView), shown or not
+function viewTile(): string | null {
   const id = activeView.get();
   if (id === null || typeof document === "undefined") return null;
   return document.querySelector(`[data-chat-view="${id}"]`)?.closest("[data-tile]")?.getAttribute("data-tile") ?? null;
+}
+
+// The tile with the keyboard: the one whose view does (activeView), and the page shows; null: none (the dashboard's
+// part has it, or the tile isn't shown: the final review's 4a Important 1)
+export function focusedTile(): string | null {
+  const key = viewTile();
+  return key !== null && seenNow().has(key) ? key : null;
 }
 
 // The keyboard in a tile: its reply box, or its view while it asks something (typing would answer it); move false: left
@@ -496,6 +552,10 @@ export function focusTile(key: string, move = true): void {
 let toldView = "";
 let lastFocused: string | null = null;
 function tellView(): void {
+  // (a tile the page no longer shows keeps no keyboard: hidden by the switch to the dashboard alone, Chromium blurs its
+  // box with no relatedTarget, which its view's focusout leaves be; its keys, Ctrl+W and its commands are nobody's then)
+  const held = viewTile();
+  if (held !== null && !seenNow().has(held)) return activeView.set(null); // (told again)
   const focused = focusedTile();
   const a = areaLayout.get();
   const moved = focused !== lastFocused;
@@ -513,6 +573,7 @@ function tellView(): void {
 
 // (the page's: the tiles told what's seen as the layout and the keyboard move)
 export function followTiles(): void {
+  areaLayout.subscribe(noteActive);
   areaLayout.subscribe(tellView);
   activeView.subscribe(tellView);
   openTiles.subscribe(tellView);

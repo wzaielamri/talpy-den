@@ -21,7 +21,10 @@ export type WordKey =
   | "openPicture" // where a picture opens (yours, or one a chat made)
   | "openPlan" // where a plan a chat made opens
   | "dropFiles" // files dropped on a chat that can't be named by their paths
-  | "keysNote"; // under Talpy Chat's keys: where other keys are picked ("": nowhere)
+  | "keysNote" // under Talpy Chat's keys: where other keys are picked ("": nowhere)
+  | "newChatPlaceholder" // a new chat's box: what goes in it (a drop from VS Code's Explorer needs Shift; a file manager's doesn't)
+  | "replyPlaceholder" // a chat's reply box
+  | "attachTip"; // the attach button's: where files can be dropped too
 
 const WORDS: Record<Shell, Record<WordKey, string>> = {
   vscode: {
@@ -39,6 +42,9 @@ const WORDS: Record<Shell, Record<WordKey, string>> = {
     openPlan: "In VS Code's editor",
     dropFiles: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere",
     keysNote: "Each is a command, “Talpy Chat: …”: pick other keys for them in Keyboard Shortcuts.",
+    newChatPlaceholder: "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)",
+    replyPlaceholder: "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)",
+    attachTip: "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer).",
   },
   // (Plasma's words where it has them: "In your picture viewer", "In the app for it", "in your text editor (VS Code,
   // if the settings open plans there)"; no status bar, no editor tabs, no terminal of its own: a chat's terminal is
@@ -58,6 +64,9 @@ const WORDS: Record<Shell, Record<WordKey, string>> = {
     openPlan: "In the app for it",
     dropFiles: "Pick files with + to name them; pictures can come from anywhere",
     keysNote: "",
+    newChatPlaceholder: "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too)",
+    replyPlaceholder: "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",
+    attachTip: "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the chat too.",
   },
 };
 

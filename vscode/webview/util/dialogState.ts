@@ -15,6 +15,9 @@ export interface DialogPage {
   visible(): boolean; // (document.visibilityState)
   // Where the keyboard is now, outside the layer: a way to put it back there (null: nowhere to)
   holdFocus(): (() => void) | null;
+  // A box that takes the keyboard shown (a pick, an input box, a modal message): the page's other quick input (the
+  // app's command menu) gives way, as VS Code shows one quick input at a time and its modal over everything
+  boxOpened?(kind: "pick" | "input" | "modal"): void;
 }
 
 // A pick list shown: what's typed, the row under the cursor and the rows ticked (item indices), and what the list
@@ -65,6 +68,15 @@ export class Shown {
     else if (d.kind === "pick") this.post({ type: "dialogAnswer", id: d.id, ...(d.many ? { indices: null } : { index: null }) });
     else if (d.kind === "input") this.post({ type: "dialogAnswer", id: d.id, value: null });
     this.close(d.id);
+  }
+
+  // Another quick input shown in its place (the app's command menu: VS Code's quick input shows one at a time, the new
+  // one replacing the one shown): the pick or input box dismissed, the keyboard left where the new one has it
+  giveWay(): void {
+    if (!this.picker) return;
+    this.dropPicker();
+    if (!this.modals.length) this.restoreFocus = undefined;
+    this.changed();
   }
 
   // A title bar button pressed: its number
@@ -216,13 +228,16 @@ export class Shown {
         if (d.modal) {
           this.holdFocus();
           this.modals.push(d);
+          this.page.boxOpened?.("modal");
         } else this.toasts.push(this.toast(d, TOAST_MS[d.level]));
         break;
       case "pick":
       case "input":
-        if (this.picker) this.dismiss(this.picker.d);
+        // (one shown already: dismissed, the keyboard given back only once the last box closes, not between the two)
+        this.dropPicker();
         this.holdFocus();
         this.picker = d.kind === "pick" ? pickOpen(d) : { kind: "input", d, value: d.value ?? "", problem: null, answering: false };
+        this.page.boxOpened?.(d.kind);
         break;
       case "status":
         this.status.push({ d, timer: setTimeout(() => {
@@ -286,6 +301,14 @@ export class Shown {
       this.restoreFocus = undefined;
       back?.();
     }
+  }
+
+  // The pick or input box shown dismissed (its null answer) without giving the keyboard back: another box takes it
+  private dropPicker(): void {
+    const p = this.picker;
+    if (!p) return;
+    this.post(p.kind === "input" ? { type: "dialogAnswer", id: p.d.id, value: null } : { type: "dialogAnswer", id: p.d.id, ...(p.d.many ? { indices: null } : { index: null }) });
+    this.picker = undefined;
   }
 
   private find(id: number): boolean {

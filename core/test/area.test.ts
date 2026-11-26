@@ -80,6 +80,13 @@ test("tileKey is the chat's host and id, never its name", () => {
 const kept = (ref: ChatRef): ChatRef => ({ key: ref.key, sessionId: ref.sessionId, ...(ref.chatId !== undefined ? { chatId: ref.chatId } : {}),
                                            profileDir: ref.profileDir, name: ref.name, ...(ref.host !== undefined ? { host: ref.host } : {}) });
 const keptTile = (ref: ChatRef, card = false): AreaNode => ({ tile: { key: tileKey(ref), chat: kept(ref), card } });
+// (shares as floating point has them; a split's shares at path)
+function near(got: number[], want: number[]): void {
+  assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 1e-9), `${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
+}
+function sizesAt(a: AreaState, path: number[]): number[] {
+  return (path.reduce<AreaNode>((n, i) => (n as Extract<AreaNode, { split: string }>).children[i], a.root!) as Extract<AreaNode, { split: string }>).sizes;
+}
 
 test("addTile: an empty area takes it whole; then the active tile splits to the right; no room: refused with AREA_FULL", () => {
   const size = { width: 1200, height: 800 };
@@ -93,16 +100,17 @@ test("addTile: an empty area takes it whole; then the active tile splits to the 
   const two = addTile(one.area, b, size);
   assert.deepEqual(two.area.root, { split: "row", sizes: [0.5, 0.5], children: [keptTile(a), keptTile(b)] });
   assert.equal(two.area.active, tileKey(b));
-  // the active one now (b) splits, beside it in its row: its half shared
+  // the active one now (b) splits, beside it in its row: the row even (VS Code's splitSizing "auto"), it's shared
+  // evenly again
   const three = addTile(two.area, c, size);
-  assert.deepEqual(three.area.root, { split: "row", sizes: [0.5, 0.25, 0.25], children: [keptTile(a), keptTile(b), keptTile(c)] });
+  assert.deepEqual(tilesOf(three.area).map((t) => t.key), [tileKey(a), tileKey(b), tileKey(c)]);
+  near(sizesAt(three.area, []), [1 / 3, 1 / 3, 1 / 3]);
   // a tile in a column: a row of the two in its place
   const column = area({ split: "column", sizes: [0.5, 0.5], children: [keptTile(a), keptTile(b)] }, { active: tileKey(a) });
   assert.deepEqual(addTile(column, c, size).area.root,
     { split: "column", sizes: [0.5, 0.5], children: [{ split: "row", sizes: [0.5, 0.5], children: [keptTile(a), keptTile(c)] }, keptTile(b)] });
   // none active: the last in reading order splits
-  assert.deepEqual(addTile({ ...two.area, active: null }, c, size).area.root,
-    { split: "row", sizes: [0.5, 0.25, 0.25], children: [keptTile(a), keptTile(b), keptTile(c)] });
+  assert.deepEqual(tilesOf(addTile({ ...two.area, active: null }, c, size).area).map((t) => t.key), [tileKey(a), tileKey(b), tileKey(c)]);
   // a tile maximized: the area shown whole again, the new tile in it
   const max = addTile({ ...two.area, maximized: tileKey(a) }, c, size);
   assert.deepEqual([max.area.maximized, max.area.active], [null, tileKey(c)]);
@@ -111,7 +119,12 @@ test("addTile: an empty area takes it whole; then the active tile splits to the 
   // no room: two tiles of 250 in an area 500 wide (a tile is at least 280 × 160); the area as it was
   const narrow = addTile(one.area, b, { width: 500, height: 800 });
   assert.deepEqual([narrow.area, narrow.refused], [one.area, AREA_FULL]);
-  assert.equal(addTile(three.area, d, size).refused, AREA_FULL, "the active quarter (300) can't be halved");
+  // an even row shares its room: a fourth fits (300 each), a fifth doesn't (240); an uneven one halves the active tile
+  const four = addTile(three.area, d, size);
+  assert.equal(four.refused, undefined, "four of 300");
+  assert.equal(addTile(four.area, chat("s-e"), size).refused, AREA_FULL, "five of 240");
+  const uneven = { ...four.area, root: { ...(four.area.root as Extract<AreaNode, { split: string }>), sizes: [0.375, 0.375, 0.125, 0.125] } };
+  assert.equal(addTile(uneven, chat("s-e"), size).refused, AREA_FULL, "the active eighth (150) can't be halved");
   // an empty area takes it whatever its size (a window made small: the tile scrolls)
   assert.equal(addTile(area(null), a, { width: 200, height: 100 }).refused, undefined);
 });
@@ -133,9 +146,10 @@ test("two chats with one name get two tiles", () => {
 test("closeTile: the others fill its space; the last one leaves an empty area", () => {
   const [a, b, c] = [chat("s-a"), chat("s-b"), chat("s-c")];
   const row = area({ split: "row", sizes: [0.5, 0.25, 0.25], children: [keptTile(a), keptTile(b), keptTile(c)] }, { active: tileKey(b), maximized: tileKey(b) });
-  // its share to its siblings, each in proportion; it was maximized and active: neither now, the one before it active
+  // its share to the one before it (the row isn't even: VS Code's splitSizing "auto"); it was maximized and active:
+  // neither now, the one before it active (none more recently active known)
   const less = closeTile(row, tileKey(b));
-  assert.deepEqual(less.root, { split: "row", sizes: [2 / 3, 1 / 3], children: [keptTile(a), keptTile(c)] });
+  assert.deepEqual(less.root, { split: "row", sizes: [0.75, 0.25], children: [keptTile(a), keptTile(c)] });
   assert.deepEqual([less.maximized, less.active], [null, tileKey(a)]);
   assert.ok(validArea(less));
   // a split left with one child: that child in its place (a split of the same way: joined, its shares kept)
@@ -233,8 +247,6 @@ const SIZE = { width: 1200, height: 800 };
 const [A, B, C, D] = [chat("s-a"), chat("s-b"), chat("s-c"), chat("s-d")];
 const row = (sizes: number[], ...children: AreaNode[]): AreaNode => ({ split: "row", sizes, children });
 const column = (sizes: number[], ...children: AreaNode[]): AreaNode => ({ split: "column", sizes, children });
-const near = (got: number[], want: number[]) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 1e-9), `${JSON.stringify(got)} ≠ ${JSON.stringify(want)}`);
-const sizesAt = (a: AreaState, path: number[]) => (path.reduce<AreaNode>((n, i) => (n as Extract<AreaNode, { split: string }>).children[i], a.root!) as Extract<AreaNode, { split: string }>).sizes;
 
 test("dropChat on an edge splits that side, half and half", () => {
   const one = area(keptTile(A), { active: tileKey(A) });
@@ -263,12 +275,24 @@ test("dropChat on an edge splits that side, half and half", () => {
 
 test("beside a tile in a split of the same way, it joins that split", () => {
   const two = area(row([0.5, 0.5], keptTile(A), keptTile(B)));
-  assert.deepEqual(dropChat(two, C, { tile: tileKey(B), edge: "left" }, SIZE).area.root, row([0.5, 0.25, 0.25], keptTile(A), keptTile(C), keptTile(B)));
-  assert.deepEqual(dropChat(two, C, { tile: tileKey(A), edge: "right" }, SIZE).area.root, row([0.25, 0.25, 0.5], keptTile(A), keptTile(C), keptTile(B)));
+  const thirds = [1 / 3, 1 / 3, 1 / 3];
+  const keys = (a: AreaState) => tilesOf(a).map((t) => t.key);
+  // the split even: shared evenly again (VS Code's splitSizing "auto")
+  const left = dropChat(two, C, { tile: tileKey(B), edge: "left" }, SIZE).area;
+  assert.deepEqual(keys(left), [tileKey(A), tileKey(C), tileKey(B)]);
+  near(sizesAt(left, []), thirds);
+  const right = dropChat(two, C, { tile: tileKey(A), edge: "right" }, SIZE).area;
+  assert.deepEqual(keys(right), [tileKey(A), tileKey(C), tileKey(B)]);
+  near(sizesAt(right, []), thirds);
+  // not even: the tile dropped on halved
+  assert.deepEqual(dropChat(area(row([0.6, 0.4], keptTile(A), keptTile(B))), C, { tile: tileKey(B), edge: "left" }, { width: 2000, height: 800 }).area.root,
+    row([0.6, 0.2, 0.2], keptTile(A), keptTile(C), keptTile(B)));
   // across the split: a split of the two in the tile's place
   assert.deepEqual(dropChat(two, C, { tile: tileKey(B), edge: "top" }, SIZE).area.root, row([0.5, 0.5], keptTile(A), column([0.5, 0.5], keptTile(C), keptTile(B))));
   const stacked = area(column([0.5, 0.5], keptTile(A), keptTile(B)));
-  assert.deepEqual(dropChat(stacked, C, { tile: tileKey(B), edge: "top" }, SIZE).area.root, column([0.5, 0.25, 0.25], keptTile(A), keptTile(C), keptTile(B)));
+  const top = dropChat(stacked, C, { tile: tileKey(B), edge: "top" }, SIZE).area;
+  assert.deepEqual(keys(top), [tileKey(A), tileKey(C), tileKey(B)]);
+  near(sizesAt(top, []), thirds);
   assert.deepEqual(dropChat(stacked, C, { tile: tileKey(A), edge: "right" }, SIZE).area.root, column([0.5, 0.5], row([0.5, 0.5], keptTile(A), keptTile(C)), keptTile(B)));
   assert.ok(validArea(dropChat(stacked, C, { tile: tileKey(A), edge: "right" }, SIZE).area));
 });
@@ -294,8 +318,9 @@ test("on the centre swaps the two chats, each keeping its card", () => {
 test("a chat already in the area moves there", () => {
   const three = area(row([0.5, 0.25, 0.25], keptTile(A), keptTile(B), keptTile(C)), { active: tileKey(B), maximized: null });
   const moved = dropChat(three, chat("s-a", { name: "another name", pid: 7 }), { tile: tileKey(C), edge: "bottom" }, SIZE);
-  // out of its place (its share to the others, each in proportion), then under C: one tile per chat, the one it had
-  assert.deepEqual(moved.area.root, row([0.5, 0.5], keptTile(B), column([0.5, 0.5], keptTile(C), keptTile(A))));
+  // out of its place (the row isn't even: its share to the one after it, as it was first), then under C: one tile per
+  // chat, the one it had
+  assert.deepEqual(moved.area.root, row([0.75, 0.25], keptTile(B), column([0.5, 0.5], keptTile(C), keptTile(A))));
   assert.deepEqual(tilesOf(moved.area).map((t) => t.key), [tileKey(B), tileKey(C), tileKey(A)]);
   assert.equal(moved.area.active, tileKey(A));
   assert.ok(validArea(moved.area));
@@ -334,7 +359,8 @@ test("moveTile folds a split left with one child", () => {
   const nested = area(row([0.5, 0.5], keptTile(A), column([0.4, 0.6], keptTile(B), keptTile(C))));
   // B out: its column left with C alone, C in its place; then B on A's left, beside it in the row
   const moved = moveTile(nested, tileKey(B), { tile: tileKey(A), edge: "left" }, SIZE);
-  assert.deepEqual(moved.area.root, row([0.25, 0.25, 0.5], keptTile(B), keptTile(A), keptTile(C)));
+  assert.deepEqual(tilesOf(moved.area).map((t) => t.key), [tileKey(B), tileKey(A), tileKey(C)]);
+  near(sizesAt(moved.area, []), [1 / 3, 1 / 3, 1 / 3]); // (A and C even once B's out: the row shared evenly again)
   assert.ok(validArea(moved.area));
   // deeper: a column left with a row, which joins the row it's in, its shares within its share
   const deep = area(row([0.5, 0.5], keptTile(A), column([0.5, 0.5], keptTile(B), row([0.5, 0.5], keptTile(C), keptTile(D)))));
@@ -345,6 +371,77 @@ test("moveTile folds a split left with one child", () => {
   assert.deepEqual(withoutTiles(deep, new Set([tileKey(B), "|nowhere"])).root, row([0.5, 0.25, 0.25], keptTile(A), keptTile(C), keptTile(D)));
   assert.deepEqual(withoutTiles(deep, new Set([tileKey(A), tileKey(B), tileKey(C), tileKey(D)])).root, null);
   assert.equal(withoutTiles(deep, new Set()), deep);
+});
+
+// VS Code 1.147 adds and removes editor groups with workbench.editor.splitSizing "auto", its default (EditorPart's
+// getSplitSizingStyle, SplitView's areViewsDistributed, Grid's removeView): a split whose children are within 2 px of
+// each other is shared evenly again; else an added tile halves the one it's put beside, and a closed one's room goes
+// to the one before it (the next when it was first). A tile added beside an expanded one is expanded in its turn
+// (addGroup's arrangeGroups(EXPAND))
+test("split sizing as VS Code's auto: an even split stays even; else the target halved, or the room to the one before", () => {
+  const two = area(row([0.5, 0.5], keptTile(A), keptTile(B)), { active: tileKey(B) });
+  const thirds = [1 / 3, 1 / 3, 1 / 3];
+  near(sizesAt(addTile(two, C, SIZE).area, []), thirds);
+  // within 2 px is even (601 and 599 of 1200); 6 px apart isn't: the target halved
+  near(sizesAt(addTile(area(row([601 / 1200, 599 / 1200], keptTile(A), keptTile(B)), { active: tileKey(B) }), C, SIZE).area, []), thirds);
+  near(sizesAt(addTile(area(row([603 / 1200, 597 / 1200], keptTile(A), keptTile(B)), { active: tileKey(B) }), C, SIZE).area, []),
+    [603 / 1200, 597 / 2400, 597 / 2400]);
+  // closed from an even split: the rest even again
+  const even = area(row(thirds, keptTile(A), keptTile(B), keptTile(C)));
+  near(sizesAt(closeTile(even, tileKey(B), SIZE), []), [0.5, 0.5]);
+  near(sizesAt(closeTile(even, tileKey(B)), []), [0.5, 0.5]); // (no size: its shares, as evenSplits leaves them)
+  // from one that isn't: the room to the one before it, the first one's to the one after it
+  const uneven = area(row([0.5, 0.25, 0.25], keptTile(A), keptTile(B), keptTile(C)));
+  near(sizesAt(closeTile(uneven, tileKey(C), SIZE), []), [0.5, 0.5]);
+  near(sizesAt(closeTile(uneven, tileKey(B), SIZE), []), [0.75, 0.25]);
+  near(sizesAt(closeTile(uneven, tileKey(A), SIZE), []), [0.75, 0.25]);
+  assert.deepEqual(tilesOf(closeTile(uneven, tileKey(A), SIZE)).map((t) => t.key), [tileKey(B), tileKey(C)]);
+  // the review's case: two even tiles, a third dropped on the right one's edge (thirds), the middle closed (halves)
+  const dropped = dropChat(two, C, { tile: tileKey(B), edge: "right" }, SIZE).area;
+  near(sizesAt(dropped, []), thirds);
+  near(sizesAt(closeTile(dropped, tileKey(B), SIZE), []), [0.5, 0.5]);
+  // a tile added beside an expanded one: expanded in its turn
+  const expanded = expandTile(two, tileKey(B), SIZE);
+  const added = addTile(expanded, C, SIZE).area;
+  assert.equal(isExpanded(added, tileKey(C), SIZE), true);
+  near(sizesAt(added, []), [280 / 1200, 280 / 1200, 640 / 1200]);
+  assert.equal(isExpanded(dropChat(expanded, C, { tile: tileKey(B), edge: "bottom" }, SIZE).area, tileKey(C), SIZE), true);
+  // withoutTiles goes the same way, one after another
+  near(sizesAt(withoutTiles(area(row([0.25, 0.25, 0.25, 0.25], keptTile(A), keptTile(B), keptTile(C), keptTile(D))), new Set([tileKey(B)]), SIZE), []), thirds);
+});
+
+// A tile moved along its own split (onto a neighbour's edge the way the split runs) keeps its share and the others
+// theirs, as VS Code's Grid.moveView moves a view within its branch (gridview.moveView: the view out and back at its
+// size); elsewhere it goes out and in as a tile closed and added
+test("a tile moved within its own split takes its share with it", () => {
+  const three = area(row([0.5, 0.25, 0.25], keptTile(A), keptTile(B), keptTile(C)), { active: tileKey(B) });
+  const end = moveTile(three, tileKey(A), { tile: tileKey(C), edge: "right" }, SIZE).area;
+  assert.deepEqual(end.root, row([0.25, 0.25, 0.5], keptTile(B), keptTile(C), keptTile(A)));
+  assert.deepEqual([end.active, end.maximized], [tileKey(A), null]);
+  const between = moveTile(three, tileKey(A), { tile: tileKey(C), edge: "left" }, SIZE).area;
+  assert.deepEqual(between.root, row([0.25, 0.5, 0.25], keptTile(B), keptTile(A), keptTile(C)));
+  assert.deepEqual(moveTile(three, tileKey(C), { tile: tileKey(A), edge: "left" }, SIZE).area.root, row([0.25, 0.5, 0.25], keptTile(C), keptTile(A), keptTile(B)));
+  // where it is already (on its right neighbour's left edge): nothing
+  assert.equal(moveTile(three, tileKey(A), { tile: tileKey(B), edge: "left" }, SIZE).area, three);
+  // no room needed: nothing's split
+  assert.equal(moveTile(three, tileKey(A), { tile: tileKey(C), edge: "right" }, { width: 600, height: 200 }).refused, undefined);
+});
+
+// The active tile closed: the one most recently active before it takes its place (VS Code's doRemoveEmptyGroup:
+// getGroups(MOST_RECENTLY_ACTIVE)[1]); the page keeps that order (area/tiles.ts). None known: the one before it
+test("closing the active tile activates the one most recently active before it", () => {
+  const three = area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)), { active: tileKey(B) });
+  // you worked in C, then clicked into B: Ctrl+W there goes back to C
+  const recent = [tileKey(B), tileKey(C), tileKey(A)];
+  assert.equal(closeTile(three, tileKey(B), SIZE, recent).active, tileKey(C));
+  assert.equal(withoutTiles(three, new Set([tileKey(B)]), SIZE, recent).active, tileKey(C));
+  // one gone meanwhile in the list: the next there
+  assert.equal(closeTile(three, tileKey(B), SIZE, [tileKey(B), "|gone", tileKey(A)]).active, tileKey(A));
+  // none known: the one before it in reading order (none before: the next)
+  assert.equal(closeTile(three, tileKey(B), SIZE).active, tileKey(A));
+  assert.equal(closeTile({ ...three, active: tileKey(A) }, tileKey(A), SIZE).active, tileKey(B));
+  // another closed: the active one stays
+  assert.equal(closeTile(three, tileKey(A), SIZE, recent).active, tileKey(B));
 });
 
 test("resizeSplit stops at the minimum", () => {
@@ -396,7 +493,7 @@ test("maximize keeps the tile in the area; closing it unmaximizes", () => {
   assert.deepEqual([closed.maximized, closed.root], [null, keptTile(B)]);
   // a drop on an edge, or a tile added, shows the area whole again
   assert.equal(dropChat(max, C, { tile: tileKey(A), edge: "right" }, SIZE).area.maximized, null);
-  assert.equal(moveTile(max, tileKey(B), { tile: tileKey(A), edge: "right" }, SIZE).area.maximized, null);
+  assert.equal(moveTile(max, tileKey(B), { tile: tileKey(A), edge: "left" }, SIZE).area.maximized, null);
 });
 
 test("expandTile leaves its neighbours at their minimum; evenSplits shares every split evenly again", () => {
@@ -438,7 +535,7 @@ test("expandTile leaves its neighbours at their minimum; evenSplits shares every
   const one = area(keptTile(A));
   assert.equal(isExpanded(one, tileKey(A), size), true);
   assert.deepEqual(expandTile(one, tileKey(A), size).root, one.root);
-  // an area too small for its tiles at their minimum: each at its minimum's share
+  // an area too small for its tiles at their minimum: nothing to give, its shares as they were
   near(sizesAt(expandTile(layout, tileKey(B), { width: 500, height: 300 }), []), [0.5, 0.5]);
   assert.equal(expandTile(layout, "|nowhere", size), layout);
 });
@@ -462,6 +559,17 @@ test("activate: the active tile, another maximized shown whole, one at its minim
   assert.deepEqual([activate(max, tileKey(B), size).maximized, activate(max, tileKey(B), size).active], [null, tileKey(B)]);
   // the maximized one itself: as it is, but active
   assert.equal(activate({ ...max, active: tileKey(B) }, tileKey(A), size).maximized, tileKey(A));
+  // a window too small for its tiles at their minimum (each under 280): nothing to give, the shares as you left them
+  // (VS Code's expandView resizes nothing when every view is at its minimum)
+  const tight = area(row([0.5, 0.25, 0.25], keptTile(A), keptTile(B), keptTile(C)), { active: tileKey(A) });
+  const clicked = activate(tight, tileKey(B), { width: 700, height: 600 });
+  assert.equal(clicked.active, tileKey(B));
+  assert.deepEqual(clicked.root, tight.root, "the row as it was");
+  // within it, a split that has room still gives it (a column 500 high in a row too narrow)
+  const mixed = area(row([0.5, 0.5], keptTile(A), column([0.8, 0.2], keptTile(B), keptTile(C))), { active: tileKey(B) });
+  const into = activate(mixed, tileKey(C), { width: 500, height: 500 });
+  near(sizesAt(into, []), [0.5, 0.5]);
+  near(sizesAt(into, [1]), [160 / 500, 340 / 500]);
 });
 
 test("areaMinWidth: the tree's least width, the dashboard's sash stops there", () => {
@@ -469,6 +577,8 @@ test("areaMinWidth: the tree's least width, the dashboard's sash stops there", (
   assert.equal(areaMinWidth(area(keptTile(A))), 280);
   assert.equal(areaMinWidth(area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)))), 840, "three side by side");
   assert.equal(areaMinWidth(area(column([0.5, 0.5], keptTile(A), row([0.5, 0.5], keptTile(B), keptTile(C))))), 560, "a column: its widest");
+  // one maximized: its own (VS Code's maximizeView hides the others, their minimum 0)
+  assert.equal(areaMinWidth(area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)), { maximized: tileKey(B) })), 280);
 });
 
 // A sash dragged while the layout changes elsewhere (a tile opened, a gone one dropped): the change kept, the drag on
@@ -511,9 +621,18 @@ test("sashes: one between each two neighbours", () => {
   const size = { width: 1000, height: 600 };
   const layout = area(row([0.5, 0.5], keptTile(A), column([0.4, 0.6], keptTile(B), keptTile(C))));
   assert.deepEqual(sashes(layout, size), [
-    { path: [], at: 1, along: "row", rect: { x: 498, y: 0, width: 4, height: 600 } },
-    { path: [1], at: 1, along: "column", rect: { x: 500, y: 238, width: 500, height: 4 } },
-  ], "VS Code's 4 px across each boundary, centred on it");
+    { id: "/1", path: [], at: 1, along: "row", rect: { x: 498, y: 0, width: 4, height: 600 }, ends: { start: null, end: null } },
+    { id: "1/1", path: [1], at: 1, along: "column", rect: { x: 500, y: 238, width: 500, height: 4 }, ends: { start: "/1", end: null } },
+  ], "VS Code's 4 px across each boundary, centred on it; the column's starts on the row's (its orthogonal sash)");
+  // VS Code's orthogonal sashes: a split's sashes start and end on its parent's either side of it, or on the area's
+  // edge's (the dashboard's sash at its left, beside it: VS Code's side bar's, the editor grid's boundary sash)
+  const deep = area(column([0.5, 0.5], row([1 / 3, 1 / 3, 1 / 3], keptTile(A), column([0.5, 0.5], keptTile(B), keptTile(C)), keptTile(D)), keptTile(chat("s-e"))));
+  assert.deepEqual(sashes(deep, size, "dash").map((s) => [s.id, s.ends.start, s.ends.end]), [
+    ["/1", "dash", null], // (the root column's: from the area's left edge to its right)
+    ["0/1", null, "/1"], ["0/2", null, "/1"], // (the row's: from the area's top to the column's sash)
+    ["0.1/1", "0/1", "0/2"], // (the inner column's: between the row's two)
+  ]);
+  assert.deepEqual(sashes(layout, size, "dash").map((s) => [s.id, s.ends.start, s.ends.end]), [["/1", null, null], ["1/1", "/1", null]], "a row's own sashes run top to bottom");
   const three = area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)));
   assert.deepEqual(sashes(three, { width: 1001, height: 599 }).map((s) => [s.at, s.rect.x + 2]), [[1, 334], [2, 667]]);
   assert.deepEqual(sashes(area(keptTile(A)), size), []);

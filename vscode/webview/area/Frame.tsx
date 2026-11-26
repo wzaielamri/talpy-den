@@ -31,17 +31,18 @@
 //   blur()), ← and → to the one before and after, round from either end, Home and End to the first and last, Enter and
 //   Space run it; one that can't act now (Maximize Tile with one tile) is still there to the keys, as VS Code's
 //   disabled action items are (aria-disabled), and does nothing.
-// - A press on it (but its buttons) takes the keyboard into the tile and can drag it; a double-click expands it (Task
-//   20, kept).
+// - A press on it (but its buttons) takes the keyboard into the tile, clears a selection elsewhere (as a press does), and
+//   can drag it; a double-click expands it (Task 20, kept). Dragged out of the window, its chat opens in its own window
+//   and the tile closes (area/drag.ts).
 
 import type { JSX } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AreaTile } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { colorVar, hostLabel } from "../../../core/src/shared/model";
 import type { PaneChat } from "../../../core/src/shared/pane";
 import { ChatMenuButton } from "../components/ChatMenu";
 import { stateClass } from "../components/SessionRow";
+import { useActionBar } from "../util/actionBar";
 import { Icon, TalpyChatLogo } from "../util/icons";
 import { tileDragStart } from "./drag";
 import { focusTile } from "./tiles";
@@ -63,9 +64,6 @@ export function tileName(tile: AreaTile, chat: PaneChat | null): string {
   return chat?.name || tile.chat.name || id.slice(0, 8);
 }
 
-// (a press on a button takes no focus: VS Code's action items stop their mousedown, so the keyboard stays where it is)
-const keepFocus = (e: MouseEvent) => e.preventDefault();
-
 export function Frame(p: {
   tile: AreaTile; chat: PaneChat | null; maximized: boolean; alone?: boolean; lead?: JSX.Element;
   onCard(card: boolean): void; onMaximize(): void; onExpand(): void; onClose(): void; post(act: ChatAct, id?: number): void;
@@ -79,23 +77,8 @@ export function Frame(p: {
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
   const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";
   const noMaximize = !!p.alone && !maximized;
-  // (its one Tab stop: the button last focused, the first at the start; kept on each draw, as VS Code's items keep
-  // their tabindex)
-  const bar = useRef<HTMLDivElement>(null);
-  const stop = useRef(0);
-  const buttons = () => Array.from(bar.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
-  useLayoutEffect(() => {
-    const all = buttons();
-    if (stop.current >= all.length) stop.current = 0;
-    all.forEach((b, i) => (b.tabIndex = i === stop.current ? 0 : -1));
-  });
-  const focusAt = (i: number) => {
-    const all = buttons();
-    if (!all.length) return;
-    stop.current = (i + all.length) % all.length;
-    all.forEach((b, k) => (b.tabIndex = k === stop.current ? 0 : -1));
-    all[stop.current].focus();
-  };
+  // (VS Code's ActionBar to the keys: one Tab stop, ← → round, Home End, a press taking no focus: util/actionBar.ts)
+  const bar = useActionBar();
   return (
     <div class="area-frame"
       onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
@@ -104,6 +87,11 @@ export function Frame(p: {
         // not the bar itself, which takes no focus, nor a text selection of its name)
         if (!onFrame(e)) return;
         e.preventDefault();
+        // (a selection elsewhere cleared, as a press's default clears it: kept from selecting the name, it didn't (20's
+        // deferred item); a text field's own selection is the field's, kept)
+        const at = document.activeElement;
+        const sel = getSelection();
+        if (sel && !sel.isCollapsed && !(at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement)) sel.removeAllRanges();
         focusTile(tile.key, false);
         const into = (e.currentTarget as HTMLElement).closest("[data-tile]");
         if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)
@@ -115,20 +103,7 @@ export function Frame(p: {
         {chat ? <span class={`area-frame-state ${tone}`} title={said}>{said}</span> : null}
         {chat?.host ? <span class="area-frame-host" title={hostLabel(chat.host)}>{hostLabel(chat.host)}</span> : null}
       </div>
-      <div class="area-frame-actions" role="toolbar" aria-label={name} ref={bar} onMouseDown={keepFocus}
-        onFocusIn={(e) => {
-          const i = buttons().indexOf(e.target as HTMLButtonElement);
-          if (i >= 0 && i !== stop.current) focusAt(i);
-        }}
-        onKeyDown={(e) => {
-          const i = buttons().indexOf(document.activeElement as HTMLButtonElement);
-          if (i < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-          const to = e.key === "ArrowLeft" ? i - 1 : e.key === "ArrowRight" ? i + 1 : e.key === "Home" ? 0 : e.key === "End" ? -1 : null;
-          if (to === null) return;
-          e.preventDefault();
-          e.stopPropagation();
-          focusAt(to);
-        }}>
+      <div class="area-frame-actions" role="toolbar" aria-label={name} ref={bar.ref} {...bar.props}>
         {p.lead}
         <button type="button" class="icon-btn area-frame-card" title={card} aria-label={card} onClick={() => p.onCard(!tile.card)}>
           <Icon name={tile.card ? "unfold" : "fold"} />

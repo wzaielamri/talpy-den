@@ -2,7 +2,10 @@
 // `.monaco-menu` (styles.css `.toolbar-menu`: each value there says where it was read), its keys VS Code's (util/menuKeys.ts,
 // held through util/popupKeys.ts: while it's open the keys it acts on are its own, ↑ ↓ Home End PageUp PageDown Enter
 // Space Escape Tab without Ctrl, Alt or Meta, and the rest go on, Ctrl+Shift+P and Ctrl+, too), the keyboard back where
-// it was when it closes (before an item runs, as VS Code gives it back), a press elsewhere closes it. As VS Code 1.147's
+// it was when it closes (before an item runs, as VS Code gives it back), a press elsewhere closes it, and so does the
+// window losing the focus (VS Code's context menu hides on the window's blur: contextMenuHandler, `$(u, re.BLUR, () =>
+// this.contextViewService.hideContextView(!0))`). Rows that change while it's open place it again inside the window;
+// the row with the keyboard gone, the menu keeps the keyboard (its keys still its own). As VS Code 1.147's
 // Menu (vs/base/browser/ui/menu/menu, read in the installed workbench bundle): it opens with no item having the keyboard
 // (the context menu's `menu.focus(false)`: its list has it; ↓ then goes to the first, ↑ to the last); the pointer moving
 // over an enabled item gives it the keyboard (its MOUSE_MOVE: setFocusedItem), over a disabled one or out of the menu
@@ -12,7 +15,7 @@
 // doesn't fit below); never taller than the window less 35 px, what doesn't fit scrolls, and never past its edges.
 // Rows: an entry (a check where `checked`, its key after it, `keepOpen` runs it without closing the menu) or a palette
 // row of colour swatches (VS Code's `circle-filled` each, in its colour, its label the tooltip and the name, the
-// checked one marked; one with no colour an empty ring). The classes `toolbar-menu`, `toolbar-menu-label`,
+// checked one marked; one with no colour an empty ring), the row named by its label. The classes `toolbar-menu`, `toolbar-menu-label`,
 // `toolbar-menu-keybinding` and `[role=separator]` stay beside VS Code's (`monaco-menu`, `action-item`, `keybinding`)
 // for the app's smoke tests.
 
@@ -24,7 +27,7 @@ import { menuRoom, placeAtElement, placeAtPoint, placeUnder } from "../util/menu
 import { holdKeys } from "../util/popupKeys";
 
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
-export interface MenuPalette { palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
+export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
 // at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
 // lists open theirs at the focused row
 export type MenuAt = { x: number; y: number } | { under: HTMLElement } | { row: HTMLElement };
@@ -39,6 +42,9 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   props.current = p;
   const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
   const under = "under" in p.at ? p.at.under : null;
+  // (its rows as drawn: they change while it's open, it's placed again; 4b Minor 6)
+  const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("palette" in r ? r.palette.length : r.id || r.label))));
+  const hadKeyboard = useRef(false); // (the menu had the keyboard as it was last drawn)
 
   // Open: where it goes, inside the window, as VS Code's context view places it (util/menuPlace.ts); its size read once
   // its height is capped, so the width its scrollbar takes is counted
@@ -54,13 +60,29 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       : "row" in at ? placeAtElement(at.row.getBoundingClientRect(), size, room) : placeAtPoint(at, size, room);
     menu.style.left = `${spot.left}px`;
     menu.style.top = `${spot.top}px`;
-  }, [under]);
+  }, [under, shape]);
 
-  // Closed: the keyboard back where it was before it opened
+  // (the row with the keyboard gone as it was drawn again: the menu keeps the keyboard, so its keys stay its own)
+  useLayoutEffect(() => {
+    const menu = box.current;
+    if (!menu) return;
+    const now = document.activeElement;
+    if (hadKeyboard.current && (!now || now === document.body)) menu.focus({ preventScroll: true });
+    hadKeyboard.current = menu.contains(document.activeElement);
+  });
+
+  // Closed (once: the keyboard given back takes it out of the menu, which would close it again), the keyboard back
+  // where it was before it opened
+  const closed = useRef(false);
+  const ended = () => {
+    if (closed.current) return;
+    closed.current = true;
+    props.current.onClose();
+  };
   const close = () => {
     const back = before.current ?? anchorOf();
     before.current = null;
-    props.current.onClose();
+    ended();
     if (back?.isConnected) back.focus();
   };
   const choose = (run: () => void, keepOpen?: boolean) => {
@@ -76,7 +98,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     const active = document.activeElement;
     before.current = active instanceof HTMLElement && active !== document.body ? active : anchorOf();
     const outside = (e: MouseEvent) => {
-      if (!menu.contains(e.target as Node) && !anchorOf()?.contains(e.target as Node)) props.current.onClose();
+      if (!menu.contains(e.target as Node) && !anchorOf()?.contains(e.target as Node)) ended();
     };
     document.addEventListener("mousedown", outside, true);
     const rows = () => [...menu.querySelectorAll<HTMLElement>(ROW)].filter((r) => r.matches(STOP) || r.querySelector(STOP));
@@ -100,6 +122,10 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     };
     menu.addEventListener("mousemove", moved);
     menu.addEventListener("mouseout", out);
+    const lost = () => close();
+    window.addEventListener("blur", lost);
+    const kept = () => void (hadKeyboard.current = true);
+    menu.addEventListener("focusin", kept);
     const keys = holdKeys({
       inside: (t) => menu.contains(t),
       key: (e) => {
@@ -133,6 +159,8 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       document.removeEventListener("mousedown", outside, true);
       menu.removeEventListener("mousemove", moved);
       menu.removeEventListener("mouseout", out);
+      window.removeEventListener("blur", lost);
+      menu.removeEventListener("focusin", kept);
       keys();
     };
   }, []);
@@ -141,12 +169,12 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     <div ref={box} class="monaco-menu toolbar-menu" role="menu" aria-label={p.label} tabIndex={-1}
       onFocusOut={(e) => {
         const to = e.relatedTarget as Node | null;
-        if (to && !box.current?.contains(to) && !anchorOf()?.contains(to)) props.current.onClose();
+        if (to && !box.current?.contains(to) && !anchorOf()?.contains(to)) ended();
       }}>
       {p.groups.flatMap((group, g) => [
         ...(g ? [<div key={`line-${g}`} class="action-label separator toolbar-menu-separator" role="separator" />] : []),
         ...group.map((row, i) => "palette" in row ? (
-          <div key={`palette-${g}-${i}`} class="action-item menu-palette" role="group" data-row data-palette>
+          <div key={`palette-${g}-${i}`} class="action-item menu-palette" role="group" aria-label={row.label} data-row data-palette>
             {row.palette.map((c) => (
               <button key={c.id} type="button" class={`menu-swatch${c.checked ? " checked" : ""}`} role="menuitemradio" aria-checked={c.checked}
                 aria-label={c.label} title={c.label} onClick={() => choose(c.run)}>

@@ -150,9 +150,12 @@ export function SidePanel({ items, wide, anchor, scope, shown, loaded, asked, dr
             </div>
           </div>
           <div class="pane-item pane-you first">
-            {/* (its ›: a click folds it to its question, or unfolds it; pointing down while it's open) */}
+            {/* (its chevron, an icon: a click folds it to its question, or unfolds it; turned down while it's open, as the
+                view's other chevrons, never a text turned: the final review's 5 Minor 3) */}
             <button type="button" class="pane-gutter pane-side-fold" aria-expanded={!s.folded} title={s.folded ? SIDE_UNFOLD_TIP : SIDE_FOLD_TIP}
-              onClick={() => on.current.onFold(s, !s.folded)}>›</button>
+              onClick={() => on.current.onFold(s, !s.folded)}>
+              <Icon name={I.folded} class={s.folded ? "" : "open"} />
+            </button>
             {s.folded
               ? <div class="pane-body pane-side-folded">{foldedLine(s.q)}</div>
               : <div class="pane-body"><Markdown text={s.q} onCopy={onCopyCode} /></div>}

@@ -1165,6 +1165,7 @@ button.pane-ctx[aria-expanded="true"] {
   margin: 0 0 2px calc(16px + 6px);
   overflow-x: hidden;
   overflow-y: auto;
+  background: var(--pane-ground, transparent); /* (a scroller, on the ground it sits on: opaque in the view) */
 }
 
 .pane-tasks-items {
@@ -1518,10 +1519,13 @@ button.pane-ctx[aria-expanded="true"] {
 .session:hover > .row-actions,
 .session:has(:focus-visible) > .row-actions,
 .recent-item:hover > .row-actions,
-.recent-item:has(:focus-visible) > .row-actions {
+.recent-item:has(:focus-visible) > .row-actions,
+.row-actions:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
 }
+/* (the last: its ⋯'s menu open, the pointer on the menu and off the row, it stays shown, as the settings gear does
+   while its menu is: the final review's 4b Minor 7) */
 
 /* Subagents */
 .agents {
@@ -3707,8 +3711,39 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 .chat-view .ask-box {
   max-height: 50cqh;
   overflow-y: auto;
-  --pane-ground: color-mix(in srgb, var(--td-waiting) 8%, var(--vscode-editor-background, var(--td-bg)));
+  --ask-ground: color-mix(in srgb, var(--td-waiting) 8%, var(--pane-base));
+  --pane-ground: var(--ask-ground);
   background: var(--pane-ground);
+}
+
+/* (the grounds a scroller sits on inside the view's tinted parts, each its tint over what's under it, opaque, so a
+   table or a code block scrolls on the colour around it and not on the editor's: the final review's 5 Important 2 and
+   Minor 2. A plan to approve: its 4% over the ask box's; an answered plan: its block's; your words: your band's; a
+   card's peek: its 5%) */
+.chat-view .ask-plan {
+  --pane-ground: color-mix(in srgb, var(--td-fg) 4%, var(--ask-ground));
+}
+
+.chat-view .pane-asked-plan {
+  --pane-ground: var(--pane-block-bg);
+}
+
+.chat-view .pane-you {
+  --pane-ground: color-mix(in srgb, var(--pane-you) 13%, var(--pane-base));
+}
+
+.chat-view .peek {
+  --pane-ground: color-mix(in srgb, var(--td-fg) 5%, var(--pane-base));
+}
+
+.chat-view .peek-reply {
+  background: var(--pane-ground);
+}
+
+/* (a command's code block in the view, VS Code's textCodeBlock.background, which some themes make see-through (Dark+,
+   Light+, Dark and Light (Visual Studio): #0a0a0a66, #dcdcdc66): laid over the ground it sits on, opaque) */
+.chat-view :is(.ask-command, .pane-tool-detail) {
+  background: linear-gradient(var(--vscode-textCodeBlock-background, var(--td-hover)), var(--vscode-textCodeBlock-background, var(--td-hover))), var(--pane-ground);
 }
 
 .ask-note,
@@ -3734,9 +3769,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   /* (the side questions panel's width, beside the chat: SidePanel.tsx) */
   --side-w: clamp(280px, 38cqw, 520px);
   background: var(--vscode-editor-background, transparent);
-  /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque: Task 22's sharp text. A part
-     with a ground of its own sets its own) */
-  --pane-ground: var(--vscode-editor-background, transparent);
+  /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque: Task 22's sharp text; the
+     editor's, else the page's (a page with no theme's colours), as the ask box's always fell back to. A part with a
+     ground of its own sets its own over it) */
+  --pane-base: var(--vscode-editor-background, var(--td-bg));
+  --pane-ground: var(--pane-base);
 }
 
 /* The chat page's view: the whole window */
@@ -3898,30 +3935,6 @@ body.vscode-high-contrast-light .pane-popups {
   display: flex;
 }
 
-.pane-size {
-  padding: 0 6px;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  color: var(--td-muted);
-  font-size: 0.8em;
-  cursor: pointer;
-}
-
-.pane-size.big {
-  font-size: 1em;
-}
-
-.pane-size:hover:not(:disabled) {
-  background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
-  color: inherit;
-}
-
-.pane-size:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 /* Where it runs (a tag), and its folder */
 .pane-folder {
   display: flex;
@@ -4033,8 +4046,8 @@ body.vscode-high-contrast-light .pane-popups {
   display: flex;
   flex-direction: column;
   padding: 4px 6px 8px 0;
-  /* (the page's own background, body.chat-page's: opaque, so Chromium can scroll it on the GPU and keep
-     its text's subpixel edges, where a see-through one composited loses them and looks soft) */
+  /* (the view's own ground, the editor's: opaque, so Chromium can scroll it on the GPU and keep its text's subpixel
+     edges, where a see-through one composited loses them and looks soft) */
   background: var(--vscode-editor-background, transparent);
 }
 
@@ -4487,14 +4500,16 @@ body.vscode-high-contrast-light .pane-popups {
 }
 
 .pane-fold-more .icon,
-.pane-asked-toggle .icon {
+.pane-asked-toggle .icon,
+.pane-side-fold .icon {
   width: 1em;
   height: 1em;
   transition: transform 120ms;
 }
 
 .pane-fold-more .icon.open,
-.pane-asked-toggle .icon.open {
+.pane-asked-toggle .icon.open,
+.pane-side-fold .icon.open {
   transform: rotate(90deg);
 }
 
@@ -5014,7 +5029,8 @@ body.vscode-high-contrast-light .pane-popups {
 .pane-side-item .pane-you {
   padding: 4px 12px 4px 0;
 }
-/* (a question's ›: a click folds it, pointing down while it's open; folded, its question on one line) */
+/* (a question's chevron, VS Code's, an icon: a click folds it, turned down while it's open, as the view's other
+   chevrons, never its text (Task 22: no transform on a tile's text); folded, its question on one line) */
 .pane-side-fold {
   background: none;
   border: 0;
@@ -5023,9 +5039,6 @@ body.vscode-high-contrast-light .pane-popups {
   font: inherit;
   font-weight: 700;
   cursor: pointer;
-}
-.pane-side-fold[aria-expanded="true"] {
-  transform: rotate(90deg);
 }
 .pane-side-fold:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
@@ -5592,6 +5605,8 @@ button.pane-side-from:hover {
   min-height: 3.6em;
   padding: 6px 10px 6px 0;
   border: none;
+  /* (its right corners the box's, 8 px less its 1 px border: on its own ground it would square them off) */
+  border-radius: 0 7px 7px 0;
   outline: none;
   background: var(--vscode-input-background, transparent);
   line-height: 1.5;
@@ -6636,6 +6651,19 @@ button.pane-side-from:hover {
   font: inherit;
 }
 
+/* (a modal message shown: its layer over the app's command menu's, as VS Code's .monaco-dialog-modal-block (z-index
+   2575) is over its quick input (2550); without one, the command menu over the toasts, as VS Code's quick input is
+   over its toasts (2545): the final review's 4b Important 1) */
+.dialog-layer.with-modal {
+  z-index: 2001;
+}
+
+/* VS Code's live regions (util/aria.ts): off screen, as .monaco-aria-container (workbench.desktop.main.css) */
+.monaco-aria-container {
+  position: absolute;
+  left: -999em;
+}
+
 .dialog-layer .dialog-tool,
 .dialog-layer .quick-input-button {
   display: flex;
@@ -7419,6 +7447,10 @@ button.pane-side-from:hover {
    modified bar at its left, the gear (More Actions...) left of it, shown on
    its hover or focus. VS Code's page never shows it. */
 
+.settings-page:focus {
+  outline: none;
+}
+
 .settings-page {
   min-height: 100vh;
   padding-bottom: 24px;
@@ -7807,49 +7839,6 @@ button.pane-side-from:hover {
   outline-offset: -1px;
 }
 
-.setting-menu {
-  position: absolute;
-  top: 24px;
-  left: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  min-width: 10em;
-  padding: 4px 0;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--td-border)));
-  border-radius: 5px;
-  outline: none;
-  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
-  color: var(--vscode-menu-foreground, inherit);
-  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
-}
-
-.setting-menu button {
-  margin: 0 4px;
-  padding: 0 2em;
-  border: none;
-  border-radius: 3px;
-  outline: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  line-height: 2em;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.setting-menu button:hover:not(:disabled),
-.setting-menu button:focus:not(:disabled) {
-  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
-  color: var(--vscode-menu-selectionForeground, inherit);
-}
-
-.setting-menu button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 /* The app's toolbar (AppToolbar.tsx): VS Code's view title buttons, then More Actions... and its menu (ContextMenu.tsx) */
 .app-toolbar {
   position: relative;
@@ -8169,9 +8158,18 @@ html.area-both body {
 
 /* (a switch to the dashboard alone, while the window still has the area's
    size: the dashboard kept as wide as it was drawn till the window shrinks to
-   it, area/layout.ts) */
+   it, area/layout.ts; the strip it leaves the shell's ground, as the gutter
+   beside the area was, not the page's: 19b's deferred item) */
 html.area-dashboard.area-switching body {
   width: var(--dash-w);
+}
+
+html.area-dashboard.area-switching {
+  background: var(--vscode-modernUI-shellBackground, var(--td-bg));
+}
+
+html.area-dashboard.area-switching.area-unfocused {
+  background: var(--vscode-modernUI-inactiveShellBackground, var(--vscode-modernUI-shellBackground, var(--td-bg)));
 }
 
 html.area-area :is(#root, #settings, #log) {
@@ -8286,7 +8284,10 @@ html.area-both .area-body {
   flex: 0 1 auto;
   align-items: center;
   box-sizing: border-box;
-  min-width: 120px; /* (VS Code's fit tab's width at the least: .tab.sizing-fit) */
+  /* (VS Code 1.147's fit tab in its modern UI: `.modern-ui-tabs .part.editor .tabs-container>.tab.sizing-fit` sets
+     width var(--tab-sizing-fit-width, auto) and min-width 0, its content's width; .tab.sizing-fit's 120 px is the
+     classic UI's) */
+  min-width: 0;
   height: 32px;
   padding: 0 10px 0 6px;
   overflow: hidden;
@@ -8334,8 +8335,14 @@ html.area-both .area-body {
   font-weight: 600;
 }
 
+/* (a tab's description: VS Code's .label-description, opacity .7; .95 on a light theme, its `.vs .monaco-icon-label>…>
+   .label-description` rule) */
 .area-frame-host {
   opacity: 0.7;
+}
+
+body.vscode-light .area-frame-host {
+  opacity: 0.95;
 }
 
 /* Its colour (the chat menu's) as a 2 px line on the tab's top, where VS Code's
@@ -8463,6 +8470,12 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
 
 .pane-card ul.card-row {
   padding-left: 0;
+}
+
+/* (they give way as the card gets lower, cut from the top: the specificity of .pane > :not(.pane-list), which keeps the
+   rest of a pane's parts whole, outdone; the final review's 5 Minor 1) */
+.pane.pane-card > .pane-card-lines {
+  flex-shrink: 1;
 }
 
 .pane-card-lines {
@@ -8616,6 +8629,42 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
 .sash.disabled {
   cursor: default !important;
   pointer-events: none !important;
+}
+
+/* Where a sash starts or ends on another (a split's on its parent's, the
+   area's edge on the dashboard's): VS Code 1.147's orthogonal drag handle
+   (.monaco-sash:not(.disabled) > .orthogonal-drag-handle,
+   workbench.desktop.main.css: twice the sash's size square, over the point
+   they meet, all-scroll; round in its modern UI, border-radius the sash's
+   size). Hovered, both sashes show; dragged, both move (area/ChatArea.tsx) */
+.sash:not(.disabled) > .orthogonal-drag-handle {
+  position: absolute;
+  z-index: 100;
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  cursor: all-scroll;
+}
+
+.sash.vertical > .orthogonal-drag-handle.start {
+  left: -2px;
+  top: -4px;
+}
+
+.sash.vertical > .orthogonal-drag-handle.end {
+  left: -2px;
+  bottom: -4px;
+}
+
+.sash.horizontal > .orthogonal-drag-handle.start {
+  top: -2px;
+  left: -4px;
+}
+
+.sash.horizontal > .orthogonal-drag-handle.end {
+  top: -2px;
+  right: -4px;
 }
 
 /* A drop's place while something's dragged over the area (Task 20, area/drag.ts): VS Code's

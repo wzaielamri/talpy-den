@@ -105,3 +105,30 @@ test("a switch's resize ends it; a resize of the switch before it landing late d
   // the area alone takes the window as it is
   assert.equal(switchLanded("area", { from: "both", drawn: 440 }, 900, rest), true);
 });
+
+// 4a Minor 8: the dashboard's sash dragged while the layout changes (a tile opens, a restore drops one): its width as
+// the drag has it, not snapped back to the area's for a frame
+test("the dashboard's width as its sash is dragged, whatever else changes meanwhile", () => {
+  assert.deepEqual(viewLayout(area("both"), 1200, null, 600), { dashWidth: 600, held: false }, "the drag's");
+  assert.deepEqual(viewLayout(area("both"), 1200, null, null), { dashWidth: 440, held: false }, "none: the area's");
+});
+
+// 19b/20's deferred item: the first switch to the dashboard alone after a start (its width never seen at rest yet) ends
+// when the window shrinks from where it began, not after SWITCH_WAIT_MS; a switch begun while another waited still
+// waits for its own (a late resize of the one before it)
+test("the first switch to the dashboard alone ends when the window shrinks", () => {
+  const first = { from: "both" as const, drawn: 440, width: 1200 };
+  assert.equal(switchLanded("dashboard", first, 800, { both: 1200 }), true, "a dashboard alone wider than its column, never seen");
+  assert.equal(switchLanded("dashboard", first, 1200, { both: 1200 }), false, "not resized yet");
+  const afterAnother = { from: "area" as const, drawn: 440 };
+  assert.equal(switchLanded("dashboard", afterAnother, 1200, { both: 1300 }), false, "the area's late resize: still held");
+});
+
+// 4a Minor 9: while a tile is maximized the others aren't shown, and the area's least width is that tile's, as VS
+// Code's maximizeView hides the other views (their minimum then 0)
+test("the dashboard's sash stops at the maximized tile's least width", () => {
+  const tile = (id: string) => ({ tile: { key: `|${id}`, chat: { key: id, sessionId: id, profileDir: "", name: id }, card: false } });
+  const three: AreaState = { ...area("both"), root: { split: "row", sizes: [1 / 3, 1 / 3, 1 / 3], children: [tile("a"), tile("b"), tile("c")] } };
+  assert.equal(dashMax({ ...three, maximized: "|b" }, 1200), 915, "one tile's 280");
+  assert.equal(dashMax(three, 1200), 355, "none maximized: the three's 840");
+});

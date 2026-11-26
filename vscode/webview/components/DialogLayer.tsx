@@ -3,12 +3,15 @@
 // post, the page's own (it never loads env.ts, which Talpy Chat's page mustn't). They look and work as VS Code's
 // own, in its theme's colours:
 // - a pick list or an input box: VS Code's quick input, at the top; one at a time (a new one takes the place of the
-//   one shown, which is dismissed, as VS Code's does); a click elsewhere dismisses it (unless ignoreFocusOut);
+//   one shown, which is dismissed, as VS Code's does; the app's command menu too, either way: util/quickInput.ts); a
+//   click elsewhere, or its focus gone (the window's, or to elsewhere on the page), dismisses it, as VS Code's quick
+//   input hides when its focus tracker blurs (unless ignoreFocusOut);
 // - a modal message: VS Code's dialog over the dimmed page, its buttons in VS Code's order; one at a time, the next
-//   waiting;
+//   waiting; over everything, the command menu too (VS Code's modal block at 2575 over its quick input's 2550);
 // - a message that isn't modal, and a task's progress: VS Code's toasts at the bottom right, the newest on top,
 //   TOASTS_SHOWN at once (older ones wait for room); one with no action, folded, goes after its level's TOAST_MS,
 //   counted from when it came while the page is visible (one with actions stays till it's answered: toastExpires);
+//   each said as it comes through VS Code's alert region, as its notifications are (util/aria.ts);
 // - a status message, and a task's progress in the "window": VS Code's status bar text, at the bottom left.
 // The keys are VS Code's (its quick input's on Linux, read in the installed 1.147 bundle: quickInput.next and previous,
 // pageNext and pagePrevious, first and last, nextSeparator and previousSeparator, each with the modifiers it's bound
@@ -24,8 +27,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
 import { cancelBeat, nextBeat } from "../pets/beat";
 import { CODICONS, fuzzyMatch, inputMessage, modalButtons, progressTransform, shownText, spinTurn, visibleRows, wheelScrolls, WORDS } from "../util/dialogs";
+import { ariaAlert, ariaRegions } from "../util/aria";
 import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from "../util/dialogState";
 import { I, Icon, type IconName } from "../util/icons";
+import { quickInputOpened, quickInputShown } from "../util/quickInput";
 import { useReducedMotion } from "./BlinkDot";
 import { GLYPH_BEATS } from "./TalpyIcon";
 
@@ -34,6 +39,9 @@ const LEVEL_ICON: Record<Of<"message">["level"], IconName> = { info: CODICONS.in
 const TICK = CODICONS.check;
 const CHEVRON = CODICONS["chevron-right"];
 const ROW = 22; // (a row's height: 44 with its detail line, as VS Code's)
+// (a toast as VS Code's NotificationsAlerts says a notification: its level's word first, nls "Error: {0}", "Warning:
+// {0}", "Info: {0}")
+const SAID: Record<Of<"message">["level"], string> = { error: "Error", warning: "Warning", info: "Info" };
 
 // The keys of a box shown go to it before any of the page's own listeners, whatever order the page renders in: one
 // listener on the window, in its capture phase, registered as this module loads (the pages import it before their code
@@ -63,9 +71,12 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
           if (at.isConnected) at.focus();
         };
       },
+      // (a box that takes the keyboard: the app's command menu gives way, util/quickInput.ts)
+      boxOpened: () => quickInputOpened("host"),
     });
   const s = shown.current;
   const toastEls = useRef(new Map<number, HTMLElement>());
+  const said = useRef(new Set<number>()); // (the toasts said already)
 
   // (listening as it's drawn, which a layout effect is, in render(): before the page says "ready", after which a host
   // may post a dialog at once, as the app's first start does; an effect would listen only after the next frame, and a
@@ -79,12 +90,29 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
     const onVisibility = () => s.changed();
     window.addEventListener("message", onMessage);
     document.addEventListener("visibilitychange", onVisibility);
+    // (the page's live regions, there before anything is said: util/aria.ts)
+    ariaRegions();
+    // (the app's command menu shown: the pick or input box gives way, the keyboard left in the menu)
+    const off = quickInputShown.subscribe(() => {
+      if (quickInputShown.get()?.by === "commands") s.giveWay();
+    });
     return () => {
       window.removeEventListener("message", onMessage);
       document.removeEventListener("visibilitychange", onVisibility);
+      off();
       s.dispose();
     };
   }, []);
+
+  // (each toast said once, as it comes)
+  useEffect(() => {
+    for (const t of s.toasts) {
+      if (said.current.has(t.d.id)) continue;
+      said.current.add(t.d.id);
+      ariaAlert(`${SAID[t.d.kind === "message" ? t.d.level : "info"]}: ${t.d.kind === "message" ? t.d.text : t.d.title}`);
+    }
+    for (const id of said.current) if (!s.toasts.some((t) => t.d.id === id)) said.current.delete(id);
+  });
 
   // The keys of the box shown (keysTo: ahead of the page's own listeners)
   useLayoutEffect(() => {
@@ -101,9 +129,33 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
       s.changed();
     };
     document.addEventListener("pointerdown", onPointer, true);
+    // Its focus gone: the window's, or to another element of the page (the final review's 4b Minor 2): dismissed, as
+    // VS Code's quick input hides when its focus tracker blurs (QuickInputController: `ee.onDidBlur(() => { !ui.
+    // ignoreFocusOut && !options.ignoreFocusOut() && this.hide(1) })`, workbench.quickOpen.closeOnFocusLost on by
+    // default); not with ignoreFocusOut, nor under a modal message (which takes the keyboard from it)
+    const lost = (p: PickOpen | InputOpen | undefined) => {
+      if (!p || s.picker !== p || s.modals.length || p.d.ignoreFocusOut) return;
+      s.dismiss(p.d);
+      s.changed();
+    };
+    const onBlur = () => lost(s.picker);
+    const onFocusOut = (e: FocusEvent) => {
+      const box = layer.current?.querySelector(".quick-input");
+      const p = s.picker;
+      if (!box || !(e.target instanceof Node) || !box.contains(e.target)) return;
+      // (where the focus went, once it's there: another element of the page, not the layer)
+      setTimeout(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !layer.current?.contains(now)) lost(p);
+      }, 0);
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("focusout", onFocusOut, true);
     return () => {
       if (keysTo === onKey) keysTo = null;
       document.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("focusout", onFocusOut, true);
     };
   }, []);
 
@@ -124,7 +176,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
   const message = [...s.status].reverse().find((x) => x.d.kind === "status");
   if (!s.picker && !modal && !toasts.length && !s.status.length) return null;
   return (
-    <div class={"dialog-layer" + (windowProgress.length || message ? " with-status" : "")} ref={layer}>
+    <div class={"dialog-layer" + (windowProgress.length || message ? " with-status" : "") + (modal ? " with-modal" : "")} ref={layer}>
       {windowProgress.length || message ? (
         <div class="dialog-status" role="status">
           {windowProgress.map((x) => (
@@ -449,9 +501,9 @@ function Toast({ t, s, el }: { t: ToastOpen; s: Shown; el: (el: HTMLElement | nu
   const expanded = actions.length > 0 || t.expanded;
   const level = d.kind === "message" ? d.level : "info";
   const text = d.kind === "message" ? d.text : d.title;
-  // (said as it comes, with or without actions: an error at once, the rest when the screen reader is free)
+  // (said as it comes through VS Code's alert region: DialogLayer, util/aria.ts)
   return (
-    <div class="dialog-toast" ref={el} role={level === "error" ? "alert" : "status"}>
+    <div class="dialog-toast" ref={el}>
       <div class="dialog-toast-main">
         <span class={"dialog-toast-icon " + level}><Icon name={LEVEL_ICON[level]} /></span>
         <div class={"dialog-toast-message" + (expanded ? " expanded" : "")}>{text}</div>

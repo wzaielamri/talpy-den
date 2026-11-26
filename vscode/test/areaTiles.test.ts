@@ -5,12 +5,14 @@
 // view has the keyboard (chat/scope.ts activeView), set by hand.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { type AreaState, EMPTY_AREA, type TilePageMessage, tileKey, tilesOf } from "../../core/src/shared/area";
+import { mock, test } from "node:test";
+import { AREA_FULL, type AreaNode, type AreaState, EMPTY_AREA, type TilePageMessage, tileKey, tilesOf, withView } from "../../core/src/shared/area";
 import type { ChatPage } from "../../core/src/shared/pane";
-import type { ChatRef, ViewState } from "../../core/src/shared/types";
+import type { ChatRef, ViewState, WebviewMessage } from "../../core/src/shared/types";
 import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
-import { areaDrawn, followTiles, gotTileMessage, goneTiles, openTiles, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
+import { areaSizeIn } from "../webview/area/layout";
+import { areaDrawn, areaNotice, areaSizeIs, areaSizeNow, bothSizeIs, closeTileByYou, dropOnArea, focusedTile, followTiles, gotTileMessage, goneTiles, openTiles, tileChat, tileSeen,
+         tilesOnState, tilesTalkTo } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -122,4 +124,122 @@ test("an open tile whose host leaves the list: its view closed, shown gone; the 
   tilesOnState();
   assert.deepEqual([...goneTiles.get()], []);
   assert.deepEqual(asked.map((m) => (m as { chat: ChatRef }).chat.sessionId), ["s-z"], "asked for again");
+});
+
+// The page keeps the tiles' order of being last active (VS Code's mostRecentActiveGroups): the active tile closed, the
+// one most recently active before it takes its place (doRemoveEmptyGroup: getGroups(MOST_RECENTLY_ACTIVE)[1]), not its
+// neighbour in reading order (the review's case: you work in R, click into Q, Ctrl+W: back to R)
+test("closing the active tile goes back to the one most recently active before it", () => {
+  tilesTalkTo(() => undefined, () => undefined);
+  const [P, Q, R] = [chat("s-p"), chat("s-q"), chat("s-r")];
+  const tileOf = (c: ChatRef) => ({ tile: { key: tileKey(c), chat: c, card: false } });
+  changeArea({ ...EMPTY_AREA, view: "both", root: { split: "row", sizes: [1 / 3, 1 / 3, 1 / 3], children: [tileOf(P), tileOf(Q), tileOf(R)] },
+               active: tileKey(P) });
+  inTile.set(11, tileKey(R));
+  inTile.set(12, tileKey(Q));
+  activeView.set(11);
+  activeView.set(12);
+  assert.equal(areaLayout.get().active, tileKey(Q));
+  closeTileByYou(tileKey(Q));
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(P), tileKey(R)]);
+  assert.equal(areaLayout.get().active, tileKey(R), "R, the one last active before Q, not P beside it");
+  activeView.set(null);
+});
+
+const tileOf = (c: ChatRef): AreaNode => ({ tile: { key: tileKey(c), chat: c, card: false } });
+const PAGE = { shell: "app", tile: true } as unknown as ChatPage;
+
+// The final review's 4a Important 1: a tile the page no longer shows (the switch to the dashboard alone) keeps no
+// keyboard, so its keys, Ctrl+W and its commands are nobody's (Chromium blurs the hidden box with no relatedTarget,
+// which the view's focusout leaves be)
+test("a tile hidden by the switch to the dashboard alone keeps no keyboard", () => {
+  tilesTalkTo(() => undefined, () => undefined);
+  const S = chat("s-s");
+  changeArea({ ...EMPTY_AREA, view: "both", root: tileOf(S), active: tileKey(S) });
+  inTile.set(21, tileKey(S));
+  activeView.set(21);
+  assert.equal(focusedTile(), tileKey(S));
+  changeArea(withView(areaLayout.get(), "dashboard"));
+  assert.equal(focusedTile(), null, "no tile has the keyboard");
+  assert.equal(activeView.get(), null, "nor any view: its keys don't act");
+  changeArea(withView(areaLayout.get(), "both"));
+  assert.equal(activeView.get(), null, "shown again: the keyboard where the next press puts it");
+});
+
+// 4a Minor 1: the first Add to the chat area of a page that started in the dashboard alone draws the area as the tile
+// comes; the area's first draw asks for the tiles it has, but not the one whose open is under way (asked twice, its
+// focusReply was taken for a quiet one's and the tile didn't take the keyboard)
+test("Add to the chat area from the dashboard alone asks for the tile once", () => {
+  const asked: WebviewMessage[] = [];
+  tilesTalkTo(() => undefined, (m) => asked.push(m));
+  changeArea({ ...EMPTY_AREA, view: "dashboard", root: null, active: null });
+  gotNewestState({ status: { groups: [] }, hosts: [] } as unknown as ViewState);
+  // (the area drawn as the layout shows it: main.tsx's makeArea, ChatArea's areaDrawn, its tiles asked for then)
+  const off = areaLayout.subscribe(() => tilesOnState());
+  const T = chat("s-t");
+  gotTileMessage({ type: "tileOpen", key: tileKey(T), title: T.name, page: PAGE });
+  off();
+  assert.equal(areaLayout.get().view, "both");
+  assert.equal(openTiles.get().has(tileKey(T)), true);
+  assert.deepEqual(asked.filter((m) => m.type === "openPane"), [], "not asked again: the app's open is under way");
+});
+
+// 4a Minors 2 and 3: in the dashboard alone the area isn't drawn, so Add measures it as it'll be beside the dashboard
+// in a window of both's size, not as it was last drawn (alone, wider); and when there's no room it says so where you'll
+// see it: both shown, the line at the area's foot
+test("in the dashboard alone Add measures the area as beside the dashboard, and with no room says so there", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const told: TilePageMessage[] = [];
+    tilesTalkTo((m) => told.push(m), () => undefined);
+    const [U, V] = [chat("s-u"), chat("s-v")];
+    changeArea({ ...EMPTY_AREA, view: "dashboard", root: tileOf(U), active: tileKey(U) });
+    areaSizeIs({ width: 1500, height: 800 }); // (drawn last in the area alone)
+    bothSizeIs({ width: 1000, height: 800 });
+    assert.deepEqual(areaSizeNow(), areaSizeIn({ width: 1000, height: 800 }, areaLayout.get()), "555 wide beside the dashboard's 440");
+    gotTileMessage({ type: "tileOpen", key: tileKey(V), title: V.name, page: PAGE });
+    assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(U)], "no room for two of 280 in 555");
+    assert.ok(told.some((m) => m.type === "tileClose" && m.key === tileKey(V)), "its surface closed");
+    assert.equal(areaLayout.get().view, "both", "shown, to say so");
+    assert.equal(areaNotice.get()?.text, AREA_FULL);
+  } finally {
+    mock.timers.reset();
+    areaNotice.set(null);
+  }
+});
+
+// 4a Minor 4: a tile asked for (dropped, or restored) and closed before its open came isn't put back by that open: the
+// open is answered with its surface closed
+test("a tile closed while its open is on its way doesn't come back", () => {
+  const told: TilePageMessage[] = [];
+  const asked: WebviewMessage[] = [];
+  tilesTalkTo((m) => told.push(m), (m) => asked.push(m));
+  const [W, X] = [chat("s-w"), chat("s-x")];
+  changeArea({ ...EMPTY_AREA, view: "both", root: tileOf(W), active: tileKey(W) });
+  assert.equal(dropOnArea(X, { tile: tileKey(W), edge: "right" }), null);
+  assert.equal(asked.filter((m) => m.type === "openPane").length, 1, "asked for");
+  closeTileByYou(tileKey(X));
+  const closes = () => told.filter((m) => m.type === "tileClose" && m.key === tileKey(X)).length;
+  const before = closes();
+  gotTileMessage({ type: "tileOpen", key: tileKey(X), title: X.name, page: PAGE });
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(W)], "not put back");
+  assert.equal(openTiles.get().has(tileKey(X)), false);
+  assert.equal(closes(), before + 1, "its open answered: closed");
+  // dropped again later: asked for, and its open opens it
+  assert.equal(dropOnArea(X, { tile: tileKey(W), edge: "right" }), null);
+  gotTileMessage({ type: "tileOpen", key: tileKey(X), title: X.name, page: PAGE });
+  assert.equal(openTiles.get().has(tileKey(X)), true);
+  closeTileByYou(tileKey(X));
+});
+
+// 4a Minor 10: what the page keeps for a tile (its frame's chat, whether it's seen) is forgotten as it closes
+test("a closed tile's stores are forgotten", () => {
+  tilesTalkTo(() => undefined, () => undefined);
+  const Y = chat("s-y2");
+  changeArea({ ...EMPTY_AREA, view: "both", root: tileOf(Y), active: tileKey(Y) });
+  gotTileMessage({ type: "tileOpen", key: tileKey(Y), title: Y.name, page: PAGE });
+  const [chatStore, seenStore] = [tileChat(tileKey(Y)), tileSeen(tileKey(Y))];
+  closeTileByYou(tileKey(Y));
+  assert.notEqual(tileChat(tileKey(Y)), chatStore, "its frame's chat");
+  assert.notEqual(tileSeen(tileKey(Y)), seenStore, "whether it's seen");
 });

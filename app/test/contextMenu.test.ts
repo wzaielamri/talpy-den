@@ -301,6 +301,47 @@ test("under a button it touches the button, opens above it where it doesn't fit 
   }
 });
 
+// The final review's 4b Minor 2: the window losing the focus closes it, as VS Code's context menu hides on the
+// window's blur (contextMenuHandler: `$(u, re.BLUR, () => this.contextViewService.hideContextView(!0))`)
+test("the window's blur closes it", skip, async () => {
+  const closed = (await seen()).closed;
+  await open({ x: 120, y: 120 });
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+  await gone();
+  assert.equal((await seen()).closed, closed + 1);
+});
+
+// 4b Minor 9: its colour row has a name (its group of swatches, aria-label)
+test("its colour row is named", skip, async () => {
+  await open({ x: 120, y: 120 });
+  assert.equal(await menu().locator("[role=group]").getAttribute("aria-label"), "Color");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
+// 4b Minor 6: rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu
+// keeps it (↑ ↓ and Escape still its own)
+test("rows added place it again inside the window; the focused row gone, the menu keeps the keyboard", skip, async () => {
+  await page.reload();
+  await page.locator("#before").waitFor({ timeout: 20000 });
+  await open({ x: 120, y: 520 });
+  await page.evaluate(() => (window as unknown as { menuChange(k: string): void }).menuChange("more"));
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const b = (await menu().boundingBox())!;
+  assert.ok(b.y + b.height <= 700, `inside the window: ${JSON.stringify(b)}`);
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await on(), "Rename");
+  await page.evaluate(() => (window as unknown as { menuChange(k: string): void }).menuChange("drop"));
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  assert.equal(await page.evaluate(() => !!document.querySelector(".toolbar-menu")?.contains(document.activeElement)), true, "the menu has the keyboard");
+  await page.keyboard.press("ArrowDown");
+  assert.notEqual(await on(), "(the page)");
+  await page.keyboard.press("Escape");
+  await gone();
+  await page.reload();
+  await page.locator("#before").waitFor({ timeout: 20000 });
+});
+
 // The chat menu's ⋯ (webview/components/ChatMenu.tsx) on a page of its own (vscode/dev/chatMenuHarness.tsx): one chat
 // listed twice, its line under Recent chats and its line under ★ Starred chats (the same chat, two keys), both lines'
 // ⋯ made. With the menu open, what the page draws holds still: no ⋯ is drawn again and again, frame after frame.
@@ -368,5 +409,14 @@ test("a switch flips at once and back only when its own act failed", skip, async
     assert.equal(await checked(), false, `its failure flips it back, ${round}`);
   }
   await page.keyboard.press("Escape");
+  await gone();
+});
+
+// 4b Minor 6: the row (or ⋯) that opened the chat menu gone (its chat moved to another list, a filter hiding it): the
+// menu closes, rather than showing the old facts
+test("the chat menu closes when the line that opened it is gone", skip, async () => {
+  await chatPage();
+  await openFrom("recent");
+  await page.evaluate(() => (window as unknown as ChatWin & { chatMenu: { dropLine(id: string): void } }).chatMenu.dropLine("recent"));
   await gone();
 });
