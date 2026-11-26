@@ -71,18 +71,31 @@ export const EMPTY_LINE = "Drag a chat here, or choose Add to the chat area in i
 export const SASH_SIZE = CORE_SASH_SIZE;
 export const SASH_HOVER_DELAY = 300;
 
+// Sashes by id while they're drawn (a tile sash's sashId, the dashboard's DASH_SASH): where one starts or ends on
+// another, its orthogonal drag handle hovers and drags that one too, as VS Code 1.147's Sash does (vs/base/browser/ui/
+// sash: the handle's mouseenter is Sash.onMouseEnter of its orthogonal sash; onPointerStart passes the press on to it,
+// __orthogonalSashEvent, its cursor all-scroll; a double-click resets both; the final review's 4a Minor 9)
+interface SashLink { hover(on: boolean): void; begin(e: PointerEvent): void; move(e: PointerEvent): void; finish(): void; reset(): void }
+const sashLinks = new Map<string, SashLink>();
+export const DASH_SASH = "dash";
+
 // A sash (VS Code's .monaco-sash): upright (vertical: dragged across) or lying (horizontal: dragged up and down). at: its
 // value as the drag starts (the dashboard's width; 0 for a tile sash, whose value is how far it's dragged), min and max
 // what it can be (taken as the drag starts: they don't move with what it's dragging); start(): the drag begins;
-// move(at): where the drag puts it, kept inside them, once a frame; done(at): the drag ended there; reset: a
-// double-click. Its classes as VS Code's: hover, active, minimum, maximum
-export function Sash({ class: cls, horizontal = false, style, at: value, min, max, start, move, done, reset }: {
+// move(at): where the drag puts it, kept inside them, once a frame; done(at): the drag ended there, moved; end(): it
+// ended, moved or not; reset: a double-click. Its classes as VS Code's: hover, active, minimum, maximum. id: its name
+// to the sashes it meets; ends: the sashes it starts and ends on (VS Code's orthogonalStartSash and orthogonalEndSash),
+// each with its orthogonal drag handle (.orthogonal-drag-handle.start, .end: styles.css)
+export function Sash({ id, ends, class: cls, horizontal = false, style, at: value, min, max, start, move, done, end, reset }: {
+  id?: string; ends?: { start: string | null; end: string | null };
   class: string; horizontal?: boolean; style?: JSX.CSSProperties; at: number; min: number; max: number;
-  start?(): void; move(at: number): void; done(at: number): void; reset(): void;
+  start?(): void; move(at: number): void; done(at: number): void; end?(): void; reset(): void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const drag = useRef<{ from: number; x: number; now: number; min: number; max: number; frame: number; cursor: HTMLStyleElement } | null>(null);
+  // (linked: the sash its orthogonal drag handle drags with it; cursor: the cursor's style it set, none when it's
+  // dragged as another's orthogonal one)
+  const drag = useRef<{ from: number; x: number; now: number; min: number; max: number; frame: number; cursor: HTMLStyleElement | null; linked: string | null } | null>(null);
   const edges = (now: number, lo: number, hi: number) => ({ minimum: now <= lo, maximum: now >= hi });
   const mark = (now: number, lo: number, hi: number) => {
     const { minimum, maximum } = edges(now, lo, hi);
@@ -95,7 +108,7 @@ export function Sash({ class: cls, horizontal = false, style, at: value, min, ma
     const d = drag.current;
     if (d) {
       cancelAnimationFrame(d.frame);
-      d.cursor.remove();
+      d.cursor?.remove();
     }
   }, []);
   // (its state's classes are set here, never by its class attribute, which stays as it was made: a sash drawn again
@@ -108,67 +121,114 @@ export function Sash({ class: cls, horizontal = false, style, at: value, min, ma
   const cursorOf = (now: number, lo: number, hi: number) => (horizontal ? (now <= lo ? "s-resize" : now >= hi ? "n-resize" : "ns-resize")
                                                                          : (now <= lo ? "e-resize" : now >= hi ? "w-resize" : "ew-resize"));
   const along = (e: PointerEvent) => (horizontal ? e.clientY : e.clientX);
+  const hoverOn = () => {
+    if (el.current?.classList.contains("active")) return el.current.classList.add("hover");
+    clearTimeout(hover.current);
+    hover.current = setTimeout(() => el.current?.classList.add("hover"), SASH_HOVER_DELAY);
+  };
+  const hoverOff = () => {
+    clearTimeout(hover.current);
+    hover.current = undefined;
+    el.current?.classList.remove("hover");
+  };
+  // The drag: begun at pos (the pointer along its way); cursor: the one to set (null: the sash it's dragged with sets it)
+  const begin = (pos: number, cursor: string | null, linked: string | null) => {
+    el.current?.classList.add("active");
+    let sheet: HTMLStyleElement | null = null;
+    if (cursor !== null) {
+      sheet = document.createElement("style");
+      sheet.textContent = `* { cursor: ${cursor} !important; }`;
+      document.head.appendChild(sheet);
+    }
+    start?.();
+    drag.current = { from: value, x: pos, now: value, min, max, frame: 0, cursor: sheet, linked };
+  };
+  const moveTo = (pos: number) => {
+    const d = drag.current;
+    if (!d) return;
+    const now = Math.round(Math.max(d.min, Math.min(d.max, d.from + pos - d.x)));
+    if (now === d.now) return;
+    d.now = now;
+    if (d.cursor && !d.linked) d.cursor.textContent = `* { cursor: ${cursorOf(now, d.min, d.max)} !important; }`;
+    if (d.frame) return;
+    d.frame = requestAnimationFrame(() => {
+      d.frame = 0;
+      if (drag.current !== d) return;
+      mark(d.now, d.min, d.max);
+      move(d.now);
+    });
+  };
+  // (let go: drawn where it is, then told; the capture lost without a pointerup: told where it is)
+  const finish = (letGo: boolean) => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    cancelAnimationFrame(d.frame);
+    d.cursor?.remove();
+    el.current?.classList.remove("active");
+    if (letGo) {
+      mark(d.now, d.min, d.max);
+      move(d.now);
+    }
+    if (d.now !== d.from) done(d.now);
+    end?.();
+    if (d.linked) sashLinks.get(d.linked)?.finish();
+  };
+  useEffect(() => {
+    if (!id) return undefined;
+    const link: SashLink = {
+      hover: (on) => (on ? hoverOn() : hoverOff()),
+      begin: (e) => begin(along(e), null, null),
+      move: (e) => moveTo(along(e)),
+      finish: () => finish(true),
+      reset: () => reset(),
+    };
+    sashLinks.set(id, link);
+    return () => {
+      if (sashLinks.get(id) === link) sashLinks.delete(id);
+    };
+  });
+  const handle = (which: "start" | "end") => {
+    const other = ends?.[which];
+    return other ? (
+      <div class={`orthogonal-drag-handle ${which}`} data-sash={other}
+        onPointerEnter={() => sashLinks.get(other)?.hover(true)} onPointerLeave={() => sashLinks.get(other)?.hover(false)} />
+    ) : null;
+  };
+  const handleOf = (e: Event) => ((e.target as Element | null)?.closest?.(".orthogonal-drag-handle")?.getAttribute("data-sash") ?? null);
   return (
     <div ref={el} class={classes} style={style} role="separator" aria-orientation={horizontal ? "horizontal" : "vertical"}
-      onPointerEnter={() => {
-        if (el.current?.classList.contains("active")) return el.current.classList.add("hover");
-        clearTimeout(hover.current);
-        hover.current = setTimeout(() => el.current?.classList.add("hover"), SASH_HOVER_DELAY);
-      }}
-      onPointerLeave={() => {
-        clearTimeout(hover.current);
-        hover.current = undefined;
-        el.current?.classList.remove("hover");
-      }}
+      onPointerEnter={hoverOn}
+      onPointerLeave={hoverOff}
       onPointerDown={(e) => {
         if (e.button !== 0 || !el.current) return;
         e.preventDefault(); // (no text selected as it's dragged)
         el.current.setPointerCapture(e.pointerId);
-        el.current.classList.add("active");
-        const cursor = document.createElement("style");
-        cursor.textContent = `* { cursor: ${cursorOf(value, min, max)} !important; }`;
-        document.head.appendChild(cursor);
-        start?.();
-        drag.current = { from: value, x: along(e), now: value, min, max, frame: 0, cursor };
+        const other = handleOf(e);
+        const linked = other !== null && sashLinks.has(other) ? other : null;
+        begin(along(e), linked ? "all-scroll" : cursorOf(value, min, max), linked);
+        if (linked) sashLinks.get(linked)!.begin(e);
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
-        const now = Math.round(Math.max(d.min, Math.min(d.max, d.from + along(e) - d.x)));
-        if (now === d.now) return;
-        d.now = now;
-        d.cursor.textContent = `* { cursor: ${cursorOf(now, d.min, d.max)} !important; }`;
-        if (d.frame) return;
-        d.frame = requestAnimationFrame(() => {
-          d.frame = 0;
-          if (drag.current !== d) return;
-          mark(d.now, d.min, d.max);
-          move(d.now);
-        });
+        moveTo(along(e));
+        if (d.linked) sashLinks.get(d.linked)?.move(e);
       }}
       onPointerUp={(e) => {
-        const d = drag.current;
-        if (!d) return;
-        drag.current = null;
-        cancelAnimationFrame(d.frame);
-        d.cursor.remove();
+        if (!drag.current) return;
+        finish(true);
         el.current?.releasePointerCapture(e.pointerId);
-        el.current?.classList.remove("active");
-        mark(d.now, d.min, d.max);
-        move(d.now);
-        if (d.now !== d.from) done(d.now);
       }}
-      onLostPointerCapture={() => {
-        const d = drag.current;
-        if (!d) return;
-        // (the capture went without a pointerup: the drag ends where it is)
-        drag.current = null;
-        cancelAnimationFrame(d.frame);
-        d.cursor.remove();
-        el.current?.classList.remove("active");
-        if (d.now !== d.from) done(d.now);
-      }}
-      onDblClick={reset} />
+      onLostPointerCapture={() => finish(false)}
+      onDblClick={(e) => {
+        const other = handleOf(e);
+        if (other) sashLinks.get(other)?.reset();
+        reset();
+      }}>
+      {handle("start")}
+      {handle("end")}
+    </div>
   );
 }
 
@@ -265,13 +325,13 @@ class TileMemo extends Component<TileProps> {
 
 // A sash between two tiles (or two splits): where sashes() places it, dragged as VS Code's splitview drags one, its split
 // as the drag began, on the layout as it is (a tile opened or dropped meanwhile kept; each frame drawn, not told; told
-// as it ends); a double-click shares its split evenly
-function TileSash({ sash, size }: { sash: SashAt; size: AreaSize }) {
+// as it ends); a double-click shares its split evenly. ends: the sashes it meets, its orthogonal drag handles'
+function TileSash({ sash, size, ends }: { sash: SashAt; size: AreaSize; ends: { start: string | null; end: string | null } }) {
   const from = useRef<AreaState | null>(null);
   const range = sashRange(areaLayout.get(), sash, size);
   const r = sash.rect;
   return (
-    <Sash class="area-tile-sash" horizontal={sash.along === "column"} at={0} min={range.min} max={range.max}
+    <Sash id={sash.id} ends={ends} class="area-tile-sash" horizontal={sash.along === "column"} at={0} min={range.min} max={range.max}
       style={{ left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` }}
       start={() => void (from.current = areaLayout.get())}
       move={(delta) => from.current && drawArea(sashDraggedOn(areaLayout.get(), from.current, sash, delta, size))}
@@ -311,8 +371,8 @@ function inDrawnOrder(tiles: AreaTile[]): AreaTile[] {
 
 // The area: the dashboard's sash beside it ("both"), alone the Switch button, its tiles, and while it has none, its
 // line. onDashWidth: the dashboard's width as the sash is dragged (main.tsx draws it; the area keeps it once the drag
-// ends); onSwitch: the next view (main.tsx's, as Ctrl+B)
-export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number): void; onSwitch(): void }) {
+// ends), null as the drag ends; onSwitch: the next view (main.tsx's, as Ctrl+B)
+export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number | null): void; onSwitch(): void }) {
   const area = useStore(areaLayout);
   const open = useStore(openTiles);
   const notice = useStore(areaNotice);
@@ -337,15 +397,26 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
   }, []);
   const places = rects(area, size);
   const all = tilesOf(area);
+  // (its sashes, those beside the dashboard meeting its sash at the area's left edge, as VS Code's editor grid meets its
+  // side bar's; a handle only where the sash it meets can move, as VS Code makes one only while that sash is enabled)
+  const bars = sashes(area, size, area.view === "both" ? DASH_SASH : null);
+  const movable = new Set(bars.filter((b) => {
+    const range = sashRange(area, b, size);
+    return range.min < 0 || range.max > 0;
+  }).map((b) => b.id));
+  if (area.view === "both") movable.add(DASH_SASH);
+  const endsOf = (b: SashAt) => ({ start: b.ends.start !== null && movable.has(b.ends.start) ? b.ends.start : null,
+                                   end: b.ends.end !== null && movable.has(b.ends.end) ? b.ends.end : null });
   // (the area alone: its Switch button in the top-right tile's frame, else in its corner)
   const switchIn = area.view === "area" && size.width > 0 ? topRight(places) : null;
   return (
     <>
       {area.view === "area" && !switchIn ? <SwitchButton onSwitch={onSwitch} /> : null}
       {area.view === "both" ? (
-        <Sash class="area-sash" at={width} min={DASH_MIN} max={dashMax(area, windowWidth)}
+        <Sash id={DASH_SASH} class="area-sash" at={width} min={DASH_MIN} max={dashMax(area, windowWidth)}
           move={onDashWidth}
           done={(w) => changeArea({ ...areaLayout.get(), dashWidth: w })}
+          end={() => onDashWidth(null)}
           reset={() => {
             if (areaLayout.get().dashWidth !== EMPTY_AREA.dashWidth) changeArea({ ...areaLayout.get(), dashWidth: EMPTY_AREA.dashWidth });
           }} />
@@ -359,7 +430,7 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number)
           <TileMemo key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2}
             active={area.active === t.key} switched={switchIn === t.key ? onSwitch : null} />
         ))}
-        {sashes(area, size).map((sash) => <TileSash key={`${sash.path.join(".")}/${sash.at}`} sash={sash} size={size} />)}
+        {bars.map((sash) => <TileSash key={sash.id} sash={sash} size={size} ends={endsOf(sash)} />)}
         <DropOverlay />
         {notice ? <div class="area-notice" role="status">{notice.text}</div> : null}
       </div>

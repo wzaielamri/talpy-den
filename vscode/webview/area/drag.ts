@@ -1,8 +1,9 @@
 // Dragging a chat into the chat area, and a tile within it (Task 20; the app's only: VS Code's page has no area, and
 // its rows are no drag sources). What drags:
 // - a row of the dashboard (SessionRow, RecentLine: dragSource, a ref callback), pressed anywhere but a button, a link
-//   or a field (and its panels: its peek, its question, its subagents, whose text stays yours to select), while the
-//   area shows (the dashboard alone has nowhere to drop it);
+//   or a field (and its panels: its peek, its question, its subagents, whose text stays yours to select), its name
+//   included (a button, but the row's label: VS Code's list rows drag by theirs; 4a Minor 9), while the area shows (the
+//   dashboard alone has nowhere to drop it); let go after a drag, its name isn't clicked;
 // - a tile, by its frame but its buttons (tileDragStart).
 // With pointer events, not HTML drag and drop, so the overlay follows at the screen's rate (Chromium fires dragover
 // every 50 ms): one frame of work a frame (requestAnimationFrame), nothing between drags.
@@ -17,14 +18,18 @@
 //   its centre, as VS Code's tabs take an editor into their group). A drop the area has no room for shows AREA_FULL's
 //   line in it, and changes nothing.
 // - Escape cancels; so does the window losing the pointer (pointercancel) or its focus.
-// - The drop: the area's (area/tiles.ts dropOnArea, moveTileTo), told to the app once, as the layout's one change.
+// - The drop: the area's (area/tiles.ts dropOnArea, moveTileTo), told to the app once, as the layout's one change. A
+//   tile let go outside the window: its chat in its own window, the tile closed (tiles.ts tileToOwnWindow), as VS Code
+//   1.147's workbench.editor.dragToOpenWindow (true by default) moves a group let go outside its window into a window
+//   of its own (onGroupDragEnd: the pointer outside the window's bounds; isNewWindowOperation: not with Alt held as the
+//   drag began; 4a Minor 9).
 
 import { AREA_FULL, type DropAt, type DropEdge, dropChat, dropEdgeAt, moveTile, type Rect, rects } from "../../../core/src/shared/area";
 import type { ChatRef } from "../../../core/src/shared/types";
 import { shell } from "../util/shell";
 import { createStore, type Store } from "../util/store";
 import { areaLayout } from "./areaStore";
-import { areaSizeNow, dropOnArea, moveTileTo } from "./tiles";
+import { areaSizeNow, dropOnArea, moveTileTo, tileToOwnWindow } from "./tiles";
 
 // Where Chromium starts an HTML drag (the one VS Code's tabs and lists use: VS Code 1.147's workbench has no pointer
 // drag threshold of its own): once the pointer is more than 4 px from where it was pressed on either axis (Blink's
@@ -46,8 +51,8 @@ export const dropShown: Store<DropShown | null> = createStore<DropShown | null>(
 type Source = { chat: ChatRef } | { tile: string };
 interface Target { at: DropAt; key: string; shown: DropShown }
 
-let pressed: { id: number; x: number; y: number; source: Source; name: string } | null = null;
-let drag: { id: number; x: number; y: number; source: Source; label: HTMLElement; frame: number; over: string } | null = null;
+let pressed: { id: number; x: number; y: number; source: Source; name: string; outward: boolean } | null = null;
+let drag: { id: number; x: number; y: number; source: Source; label: HTMLElement; frame: number; over: string; outward: boolean } | null = null;
 
 // ---------------------------------------------------------------- what drags
 
@@ -73,6 +78,8 @@ export function tileDragStart(e: PointerEvent, key: string, name: string): void 
 // (what's pressed there isn't the row's to drag: a button, a link, a field, a menu; or the row's panels, whose text is
 // yours to select)
 const NOT_A_HANDLE = "button, a, input, textarea, select, [contenteditable], [role=button], [role=menuitem], .peek, .ask-box, .agent-detail";
+// (but a row's name, a button: the row's label, which VS Code's list rows drag by too)
+const ROW_NAME = "button.session-name, button.recent-name";
 
 // (the press itself goes on as any press: the keyboard leaves the tile it was in, a row's press as VS Code's list takes
 // the focus, a tile's bar takes it into its tile (ChatArea.tsx); only a text selection is kept from starting while it's
@@ -80,8 +87,9 @@ const NOT_A_HANDLE = "button, a, input, textarea, select, [contenteditable], [ro
 function press(e: PointerEvent, source: Source, name: string): void {
   if (e.button !== 0 || pressed || drag || areaLayout.get().view === "dashboard") return;
   const at = e.target as Element | null;
-  if (at?.closest?.(NOT_A_HANDLE)) return;
-  pressed = { id: e.pointerId, x: e.clientX, y: e.clientY, source, name };
+  const not = at?.closest?.(NOT_A_HANDLE);
+  if (not && !not.matches(ROW_NAME)) return;
+  pressed = { id: e.pointerId, x: e.clientX, y: e.clientY, source, name, outward: !e.altKey };
   listen(true);
 }
 
@@ -100,6 +108,12 @@ function listen(on: boolean): void {
 
 function noDefault(e: Event): void {
   e.preventDefault();
+}
+
+function swallow(e: Event): void {
+  e.preventDefault();
+  e.stopPropagation();
+  removeEventListener("click", swallow, true);
 }
 
 function moved(e: PointerEvent): void {
@@ -125,7 +139,7 @@ function moved(e: PointerEvent): void {
   } catch {
     // (the pointer's gone already: its pointerup or pointercancel ends it)
   }
-  drag = { id: p.id, x: e.clientX, y: e.clientY, source: p.source, label, frame: 0, over: "" };
+  drag = { id: p.id, x: e.clientX, y: e.clientY, source: p.source, label, frame: 0, over: "", outward: p.outward };
   pressed = null;
   frame();
 }
@@ -203,7 +217,9 @@ function released(e: PointerEvent): void {
   const d = drag;
   if (!d || e.pointerId !== d.id) return;
   const target = targetAt(d.source, e.clientX, e.clientY);
+  const outside = e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight;
   end();
+  if ("tile" in d.source && d.outward && outside) return void tileToOwnWindow(d.source.tile);
   if (!target || target.shown.line) return; // (nowhere, or no room: nothing changes, as the overlay said)
   if ("chat" in d.source) dropOnArea(d.source.chat, target.at);
   else moveTileTo(d.source.tile, target.at);
@@ -230,6 +246,9 @@ function end(): void {
   cancelAnimationFrame(d.frame);
   d.label.remove();
   document.documentElement.classList.remove("area-dragging");
+  // (the click a release makes after a drag isn't one: a row's name pressed to drag it isn't opened)
+  addEventListener("click", swallow, true);
+  setTimeout(() => removeEventListener("click", swallow, true), 0);
   try {
     if (document.documentElement.hasPointerCapture(d.id)) document.documentElement.releasePointerCapture(d.id);
   } catch {

@@ -7,7 +7,7 @@
 //   (id 1) always has it. A tile has it once the focus or the last press went into it (its view, or its frame: the
 //   tile's element, [data-tile]), and none has it once they go elsewhere on the page (the dashboard's part). A press or
 //   the focus in one of the page's popups (a menu's layer, a dialog, the command menu: POPUPS) leaves it where it is:
-//   the menu a tile opened acts for it.
+//   the menu a tile opened acts for it; so does a press on what takes no focus (a frame's buttons, a sash: KEEPS_FOCUS).
 // - Its size: the window's for the page, its root's for a tile (width, height, onResize). point() turns a point of the
 //   window (a click's, an element's box) into one of the view's root, where its fixed panels are placed: the root
 //   (styles.css .chat-view) is their containing block, so a tile's sit in their tile.
@@ -54,6 +54,16 @@ export const POPUPS = ".chat-menu-layer, .chat-popups, #dialogs, #commands";
 const inPopup = (node: Node | null): boolean => {
   const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
   return !!el && typeof el.closest === "function" && !!el.closest(POPUPS);
+};
+
+// What takes no focus from where it is as it's pressed: a tile frame's buttons (VS Code's action items stop their
+// mousedown: area/Frame.tsx) and a sash (VS Code's cancels its pointerdown). A press there leaves the keyboard, and the
+// view that has it, where they are (the final review's 4a Important 2: Close on another tile moved the keys there and
+// the typing to a neighbour; a sash press left no view the keys while the caret stayed in one)
+export const KEEPS_FOCUS = ".area-frame-actions, .sash";
+const keepsFocus = (node: Node | null): boolean => {
+  const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
+  return !!el && typeof el.closest === "function" && !!el.closest(KEEPS_FOCUS);
 };
 
 type Root = { current: HTMLElement | null };
@@ -125,6 +135,7 @@ export function viewScope(root: Root, place: ViewPlace): ViewScope & { attach():
       };
       const press = (e: Event) => {
         const at = e.target as Node | null;
+        if (keepsFocus(at)) return;
         if (el.contains(at)) activeView.set(id);
         else if (activeView.get() === id && !inPopup(at)) activeView.set(null);
       };

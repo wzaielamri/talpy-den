@@ -7,7 +7,7 @@
 // The page starts with the area as the app keeps it (its config's area), its view shown before its first frame; the
 // app's appArea after that. Ctrl+B (keys.mjs "area"), the toolbar's Switch Dashboard and Chat Area and, alone, the
 // area's go through them in turn; while a switch waits for the window's size the dashboard keeps its width
-// (area/layout.ts). In the area alone nobody sees the dashboard: it's held as a panel holds it. The dashboard's two
+// (area/layout.ts), till the window's resize lands or the app says none will (viewSwitchFixed: a maximized window). In the area alone nobody sees the dashboard: it's held as a panel holds it. The dashboard's two
 // narrow rules follow its own width in both clients (html.dash-max-640, html.dash-max-480: set before the first draw,
 // then by a ResizeObserver on #root).
 // The chat area's tiles (Task 19c, area/tiles.ts): what the app says of them (tileOpen, tile, tileReveal, tileClose) goes
@@ -27,7 +27,7 @@ import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
 import { bothSizeIs, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
-import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, viewLayout } from "./area/layout";
+import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, VIEW_SWITCH_FIXED, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
@@ -132,6 +132,8 @@ let dashScroll = 0;
 let areaMade = false;
 let drawnColumn = 0;
 let switching: (Switching & { timer: ReturnType<typeof setTimeout> }) | null = null;
+// (the dashboard's width as its sash's drag has it, null: none under way; a change of the layout meanwhile keeps it)
+let sashWidth: number | null = null;
 // (the window's width as each view was last seen at rest, the app keeping each view's size: what a switch's resize
 // lands at, so one of a switch before it landing late ends no other: area/layout.ts switchLanded)
 const restWidth: Partial<Record<AreaView, number>> = {};
@@ -144,7 +146,7 @@ const dashWidth = (px: number) => {
 // The dashboard's width and whether it's held as a column (a switch to it waiting for the window to shrink), as the
 // view, the window and a switch under way have it
 function layOut(): void {
-  const layout = viewLayout(areaLayout.get(), innerWidth, switching);
+  const layout = viewLayout(areaLayout.get(), innerWidth, switching, sashWidth);
   html.classList.toggle("area-switching", layout.held);
   dashWidth(layout.dashWidth);
 }
@@ -166,8 +168,10 @@ function showArea(first = false): void {
   if (changed && !first) {
     if (before !== "area") dashScroll = pageScrollTop(); // (as it scrolls in the view it leaves)
     const drawn = switching && before === "dashboard" ? drawnColumn : drawnWidth(area, before, innerWidth, drawnColumn);
+    // (the window's width as it begins, when no switch waited then: none of another's resizes is on its way)
+    const width = switching ? undefined : innerWidth;
     clearTimeout(switching?.timer);
-    switching = { from: before, drawn, timer: setTimeout(switched, SWITCH_WAIT_MS) };
+    switching = { from: before, drawn, width, timer: setTimeout(switched, SWITCH_WAIT_MS) };
   }
   for (const v of AREA_VIEWS) html.classList.toggle(`area-${v}`, v === area.view);
   layOut();
@@ -192,7 +196,15 @@ function makeArea(): void {
   const dialogs = document.getElementById("dialogs"); // (under the dialogs and the command menu)
   if (dialogs) dialogs.before(el);
   else document.body.appendChild(el);
-  render(<ChatArea onDashWidth={dashWidth} onSwitch={switchView} />, el);
+  render(<ChatArea onDashWidth={dashDragged} onSwitch={switchView} />, el);
+}
+
+// The dashboard's sash dragged: its width as the drag has it (drawn at once), null as it ends (the area's kept width
+// then, which its end gave it)
+function dashDragged(px: number | null): void {
+  sashWidth = px;
+  if (px === null) layOut();
+  else dashWidth(px);
 }
 
 // Ctrl+B and Switch Dashboard and Chat Area: the next view, told to the app (which sizes the window for it)
@@ -220,6 +232,9 @@ function narrowRules(rootWidth: number): void {
 window.addEventListener("message", (event: MessageEvent) => {
   const msg = event.data as HostMessage | AppHostMessage | TileHostMessage | null;
   if (!msg || typeof msg !== "object") return;
+  // (the app's: the window won't take the view's size, a maximized one keeps it; the switch ends at once, the layout the
+  // window's as it is: the final review's 4a Minor 6)
+  if ((msg as { type: unknown }).type === VIEW_SWITCH_FIXED) return switched();
   switch (msg.type) {
     case "state":
       gotNewestState(msg.state); // (first: the area's, never held)
@@ -373,6 +388,8 @@ function start(): void {
     window.addEventListener("resize", () => {
       if (switching && !switchLanded(shownView, switching, innerWidth, restWidth)) return;
       restWidth[shownView] = innerWidth;
+      // (both's size as it is now: what a tile added from the dashboard alone is placed for, area/tiles.ts)
+      if (shownView === "both") bothSizeIs({ width: innerWidth, height: innerHeight });
       if (switching) switched();
       else if (shownView === "both") layOut();
     });

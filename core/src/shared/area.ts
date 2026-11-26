@@ -518,27 +518,39 @@ function clampedShares(node: Split, length: number, sizes: readonly number[]): n
 
 // A sash between two tiles (or two splits): the split's path, at its children's boundary before child at (1 … n−1),
 // the way its split runs (a row's sash is upright and moves across), and its place: VS Code's sash size (SASH_SIZE)
-// across the boundary, centred on it
+// across the boundary, centred on it. id: "<path>/<at>". ends: the sashes it starts and ends on, across it (VS Code's
+// orthogonalStartSash and orthogonalEndSash: a split's sashes start and end on its parent's sashes either side of it,
+// or on the area's own edge's, the dashboard's sash at its left beside it), by their ids; null: the area's edge
 export const SASH_SIZE = 4; // VS Code 1.147's workbench.sash.size default (its configuration registry; area/ChatArea.tsx's)
-export interface Sash { path: number[]; at: number; along: "row" | "column"; rect: Rect }
+export interface Sash { id: string; path: number[]; at: number; along: "row" | "column"; rect: Rect; ends: { start: string | null; end: string | null } }
+export const sashId = (path: readonly number[], at: number) => `${path.join(".")}/${at}`;
 
 // Every sash of the layout at size: one between each two neighbours of each split, the outer splits' first; none while
-// a tile is maximized (VS Code's grid shows none then)
-export function sashes(a: AreaState, size: AreaSize): Sash[] {
+// a tile is maximized (VS Code's grid shows none then). left: the sash on the area's left edge (the dashboard's, beside
+// it), as VS Code's editor part has the side bar's as its grid's boundary sash (EditorPart.setBoundarySashes); each
+// split hands its children the sashes at their edges as BranchNode's boundarySashes do (`orthogonalStart:f?this.
+// boundarySashes.start:this.splitview.sashes[g-1]`, its own sashes ending on its orthogonal ones)
+export function sashes(a: AreaState, size: AreaSize, left: string | null = null): Sash[] {
   const out: Sash[] = [];
   if (!a.root || (a.maximized !== null && tilesOf(a).some((t) => t.key === a.maximized))) return out;
-  const walk = (node: AreaNode, path: number[], r: Rect) => {
+  // (bounds: the sashes on the node's edges, along its split and across it: start, end, oStart, oEnd)
+  type Bounds = { start: string | null; end: string | null; oStart: string | null; oEnd: string | null };
+  const walk = (node: AreaNode, path: number[], r: Rect, b: Bounds) => {
     if ("tile" in node) return;
     const parts = partsOf(node, r);
     const row = node.split === "row";
     for (let i = 1; i < parts.length; i++) {
       const at = row ? parts[i].x : parts[i].y;
-      out.push({ path, at: i, along: node.split, rect: row ? { x: at - SASH_SIZE / 2, y: r.y, width: SASH_SIZE, height: r.height }
-                                                            : { x: r.x, y: at - SASH_SIZE / 2, width: r.width, height: SASH_SIZE } });
+      out.push({ id: sashId(path, i), path, at: i, along: node.split, ends: { start: b.oStart, end: b.oEnd },
+                 rect: row ? { x: at - SASH_SIZE / 2, y: r.y, width: SASH_SIZE, height: r.height } : { x: r.x, y: at - SASH_SIZE / 2, width: r.width, height: SASH_SIZE } });
     }
-    node.children.forEach((child, i) => walk(child, [...path, i], parts[i]));
+    const last = node.children.length - 1;
+    node.children.forEach((child, i) => walk(child, [...path, i], parts[i], {
+      start: b.oStart, end: b.oEnd, oStart: i === 0 ? b.start : sashId(path, i), oEnd: i === last ? b.end : sashId(path, i + 1) }));
   };
-  walk(a.root, [], wholeOf(size));
+  // (the area's edges: its left the given sash, the others none; a row's along it, a column's across it)
+  const rowRoot = !("tile" in a.root) && a.root.split === "row";
+  walk(a.root, [], wholeOf(size), rowRoot ? { start: left, end: null, oStart: null, oEnd: null } : { start: null, end: null, oStart: left, oEnd: null });
   return out;
 }
 
@@ -687,8 +699,11 @@ export function evenSplits(a: AreaState, key: string, size?: AreaSize): AreaStat
 }
 
 // The area's least width: its tree's, as VS Code's editor part is its grid's (root.minimumWidth): a row's tiles side by
-// side at 280 each, a column the widest of its children; an empty area a tile's. The dashboard's sash stops there
+// side at 280 each, a column the widest of its children; an empty area a tile's; a tile maximized, its own (VS Code's
+// GridView.maximizeView hides every other view, `c.setChildVisible(u,!1)`, and a hidden view's minimum is 0). The
+// dashboard's sash stops there
 export function areaMinWidth(a: AreaState): number {
+  if (a.root && a.maximized !== null && tilesOf(a).some((t) => t.key === a.maximized)) return TILE_MIN.width;
   return a.root ? minOf(a.root).width : TILE_MIN.width;
 }
 

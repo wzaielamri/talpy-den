@@ -8169,9 +8169,18 @@ html.area-both body {
 
 /* (a switch to the dashboard alone, while the window still has the area's
    size: the dashboard kept as wide as it was drawn till the window shrinks to
-   it, area/layout.ts) */
+   it, area/layout.ts; the strip it leaves the shell's ground, as the gutter
+   beside the area was, not the page's: 19b's deferred item) */
 html.area-dashboard.area-switching body {
   width: var(--dash-w);
+}
+
+html.area-dashboard.area-switching {
+  background: var(--vscode-modernUI-shellBackground, var(--td-bg));
+}
+
+html.area-dashboard.area-switching.area-unfocused {
+  background: var(--vscode-modernUI-inactiveShellBackground, var(--vscode-modernUI-shellBackground, var(--td-bg)));
 }
 
 html.area-area :is(#root, #settings, #log) {
@@ -8616,6 +8625,42 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
 .sash.disabled {
   cursor: default !important;
   pointer-events: none !important;
+}
+
+/* Where a sash starts or ends on another (a split's on its parent's, the
+   area's edge on the dashboard's): VS Code 1.147's orthogonal drag handle
+   (.monaco-sash:not(.disabled) > .orthogonal-drag-handle,
+   workbench.desktop.main.css: twice the sash's size square, over the point
+   they meet, all-scroll; round in its modern UI, border-radius the sash's
+   size). Hovered, both sashes show; dragged, both move (area/ChatArea.tsx) */
+.sash:not(.disabled) > .orthogonal-drag-handle {
+  position: absolute;
+  z-index: 100;
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  cursor: all-scroll;
+}
+
+.sash.vertical > .orthogonal-drag-handle.start {
+  left: -2px;
+  top: -4px;
+}
+
+.sash.vertical > .orthogonal-drag-handle.end {
+  left: -2px;
+  bottom: -4px;
+}
+
+.sash.horizontal > .orthogonal-drag-handle.start {
+  top: -2px;
+  left: -4px;
+}
+
+.sash.horizontal > .orthogonal-drag-handle.end {
+  top: -2px;
+  right: -4px;
 }
 
 /* A drop's place while something's dragged over the area (Task 20, area/drag.ts): VS Code's

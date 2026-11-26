@@ -31,8 +31,9 @@
 //   blur()), ← and → to the one before and after, round from either end, Home and End to the first and last, Enter and
 //   Space run it; one that can't act now (Maximize Tile with one tile) is still there to the keys, as VS Code's
 //   disabled action items are (aria-disabled), and does nothing.
-// - A press on it (but its buttons) takes the keyboard into the tile and can drag it; a double-click expands it (Task
-//   20, kept).
+// - A press on it (but its buttons) takes the keyboard into the tile, clears a selection elsewhere (as a press does), and
+//   can drag it; a double-click expands it (Task 20, kept). Dragged out of the window, its chat opens in its own window
+//   and the tile closes (area/drag.ts).
 
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
@@ -104,6 +105,11 @@ export function Frame(p: {
         // not the bar itself, which takes no focus, nor a text selection of its name)
         if (!onFrame(e)) return;
         e.preventDefault();
+        // (a selection elsewhere cleared, as a press's default clears it: kept from selecting the name, it didn't (20's
+        // deferred item); a text field's own selection is the field's, kept)
+        const at = document.activeElement;
+        const sel = getSelection();
+        if (sel && !sel.isCollapsed && !(at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement)) sel.removeAllRanges();
         focusTile(tile.key, false);
         const into = (e.currentTarget as HTMLElement).closest("[data-tile]");
         if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)

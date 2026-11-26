@@ -110,13 +110,16 @@ const api = {
     renders.clear();
     frames = 0;
   },
-  // The area with these tiles (side by side), in a theme; its newest state the demo's (or none listed)
-  start(o: { tiles: { chat: ChatRef; card: boolean }[]; theme?: "dark" | "light"; listed?: boolean }) {
+  // A chat's tile as a layout has it (for start's root)
+  tileOf,
+  // The area with these tiles (side by side, or as root lays them out), in a theme; its newest state the demo's (or
+  // none listed)
+  start(o: { tiles: { chat: ChatRef; card: boolean }[]; theme?: "dark" | "light"; listed?: boolean; root?: AreaNode }) {
     const theme = o.theme ?? "dark";
     document.documentElement.dataset.theme = theme;
     document.body.className = `vscode-${theme}`;
-    const root: AreaNode | null = o.tiles.length === 0 ? null : o.tiles.length === 1 ? tileOf(o.tiles[0].chat, o.tiles[0].card)
-      : { split: "row", sizes: o.tiles.map((_, i, all) => (i < all.length - 1 ? 1 / all.length : 1 - (all.length - 1) / all.length)), children: o.tiles.map((t) => tileOf(t.chat, t.card)) };
+    const root: AreaNode | null = o.root ?? (o.tiles.length === 0 ? null : o.tiles.length === 1 ? tileOf(o.tiles[0].chat, o.tiles[0].card)
+      : { split: "row", sizes: o.tiles.map((_, i, all) => (i < all.length - 1 ? 1 / all.length : 1 - (all.length - 1) / all.length)), children: o.tiles.map((t) => tileOf(t.chat, t.card)) });
     const area: AreaState = { v: 1, view: "area", dashWidth: 440, root, maximized: null, active: null };
     areaTold(area);
     gotNewestState(o.listed === false ? { ...state, status: { ...state.status!, groups: [] }, hosts: state.hosts.map((h) => ({ ...h, result: h.result ? { ...h.result, groups: [] } : null })) } : state);

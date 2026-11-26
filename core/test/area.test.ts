@@ -577,6 +577,8 @@ test("areaMinWidth: the tree's least width, the dashboard's sash stops there", (
   assert.equal(areaMinWidth(area(keptTile(A))), 280);
   assert.equal(areaMinWidth(area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)))), 840, "three side by side");
   assert.equal(areaMinWidth(area(column([0.5, 0.5], keptTile(A), row([0.5, 0.5], keptTile(B), keptTile(C))))), 560, "a column: its widest");
+  // one maximized: its own (VS Code's maximizeView hides the others, their minimum 0)
+  assert.equal(areaMinWidth(area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)), { maximized: tileKey(B) })), 280);
 });
 
 // A sash dragged while the layout changes elsewhere (a tile opened, a gone one dropped): the change kept, the drag on
@@ -619,9 +621,18 @@ test("sashes: one between each two neighbours", () => {
   const size = { width: 1000, height: 600 };
   const layout = area(row([0.5, 0.5], keptTile(A), column([0.4, 0.6], keptTile(B), keptTile(C))));
   assert.deepEqual(sashes(layout, size), [
-    { path: [], at: 1, along: "row", rect: { x: 498, y: 0, width: 4, height: 600 } },
-    { path: [1], at: 1, along: "column", rect: { x: 500, y: 238, width: 500, height: 4 } },
-  ], "VS Code's 4 px across each boundary, centred on it");
+    { id: "/1", path: [], at: 1, along: "row", rect: { x: 498, y: 0, width: 4, height: 600 }, ends: { start: null, end: null } },
+    { id: "1/1", path: [1], at: 1, along: "column", rect: { x: 500, y: 238, width: 500, height: 4 }, ends: { start: "/1", end: null } },
+  ], "VS Code's 4 px across each boundary, centred on it; the column's starts on the row's (its orthogonal sash)");
+  // VS Code's orthogonal sashes: a split's sashes start and end on its parent's either side of it, or on the area's
+  // edge's (the dashboard's sash at its left, beside it: VS Code's side bar's, the editor grid's boundary sash)
+  const deep = area(column([0.5, 0.5], row([1 / 3, 1 / 3, 1 / 3], keptTile(A), column([0.5, 0.5], keptTile(B), keptTile(C)), keptTile(D)), keptTile(chat("s-e"))));
+  assert.deepEqual(sashes(deep, size, "dash").map((s) => [s.id, s.ends.start, s.ends.end]), [
+    ["/1", "dash", null], // (the root column's: from the area's left edge to its right)
+    ["0/1", null, "/1"], ["0/2", null, "/1"], // (the row's: from the area's top to the column's sash)
+    ["0.1/1", "0/1", "0/2"], // (the inner column's: between the row's two)
+  ]);
+  assert.deepEqual(sashes(layout, size, "dash").map((s) => [s.id, s.ends.start, s.ends.end]), [["/1", null, null], ["1/1", "/1", null]], "a row's own sashes run top to bottom");
   const three = area(row([1 / 3, 1 / 3, 1 / 3], keptTile(A), keptTile(B), keptTile(C)));
   assert.deepEqual(sashes(three, { width: 1001, height: 599 }).map((s) => [s.at, s.rect.x + 2]), [[1, 334], [2, 667]]);
   assert.deepEqual(sashes(area(keptTile(A)), size), []);
