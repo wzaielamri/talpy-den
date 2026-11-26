@@ -10,6 +10,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { helperEnv } from "../../agents/claudeCode/backend";
 
 const LINE_MAX = 64 * 1024;
 
@@ -56,13 +57,15 @@ export interface MonitorFollower {
 }
 
 // gdbus monitor with watched (its arguments after "monitor"'s: "--session", "--dest", …), followed. env: its
-// environment and PATH (none: the process's, as it is now)
-export function followMonitor(gdbus: string, watched: string[], follower: MonitorFollower, env?: NodeJS.ProcessEnv): { stop(): void } {
-  const command = gdbusMonitorCommand(gdbus, (env ?? process.env).PATH ?? "", ["monitor", ...watched]);
+// environment and PATH (none: the process's, as it is now), as the helpers get it (helperEnv: no VSCODE_ or ELECTRON_
+// variable, as the core runs with ELECTRON_RUN_AS_NODE)
+export function followMonitor(gdbus: string, watched: string[], follower: MonitorFollower, base?: Readonly<NodeJS.ProcessEnv>): { stop(): void } {
+  const env = helperEnv(base ?? process.env);
+  const command = gdbusMonitorCommand(gdbus, env.PATH ?? "", ["monitor", ...watched]);
   let stopped = false;
   let current: ReturnType<typeof spawn>;
   const watch = ([file, ...args]: string[], bare?: string[]): void => {
-    const monitor = spawn(file, args, { stdio: ["ignore", "pipe", "ignore"], ...(env ? { env } : {}) });
+    const monitor = spawn(file, args, { stdio: ["ignore", "pipe", "ignore"], env });
     current = monitor;
     let printed = false;
     let line = "";

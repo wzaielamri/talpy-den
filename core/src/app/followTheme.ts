@@ -219,9 +219,9 @@ export class ThemeFollower implements Disposable {
     this.changed.dispose();
   }
 
-  // Each edition's User folder watched where it's there (its settings.json in it); else its edition's folder, for its
-  // User folder to come; and the config folder, for an edition's folder to come (VS Code installed, or started for the
-  // first time): each, once it's there, from then on
+  // Each edition's User folder watched where it's there (its settings.json in it), its edition's folder not then;
+  // else its edition's folder, for its User folder to come; and the config folder, for an edition's folder to come (VS
+  // Code installed, or started for the first time): each, once it's there, while it's the one to watch
   private arm(): void {
     const users = vscodeFiles(this.env).map((file) => path.dirname(file));
     const editions = users.map((user) => path.dirname(user));
@@ -234,9 +234,16 @@ export class ThemeFollower implements Disposable {
     }
     this.watch(config, (name) => name === null || names.includes(name));
     users.forEach((user, i) => {
-      if (fs.existsSync(user)) this.watch(user, () => true);
-      else this.watch(editions[i], (name) => name === null || name === "User");
+      if (fs.existsSync(user)) {
+        this.unwatch(editions[i]);
+        this.watch(user, () => true);
+      } else this.watch(editions[i], (name) => name === null || name === "User");
     });
+  }
+
+  private unwatch(dir: string): void {
+    this.watchers.get(dir)?.close();
+    this.watchers.delete(dir);
   }
 
   // dir watched, if it's there and isn't yet; a change of an entry that matters (by its name; null: unknown) reads the

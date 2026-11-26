@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { profileDirs } from "./agents/claudeCode/profiles";
-import { expandHome, homeOf, type Settings } from "./settings";
+import { expandHome, homeOf, type Settings, xdgDir } from "./settings";
 import { shellQuote } from "./shared/model";
 
 export const MARK_START = "# >>> talpy-den >>>";
@@ -33,7 +33,7 @@ export interface Change {
 
 // (env: the window's environment, HostServices.environment.variables: its XDG_DATA_HOME, else its HOME's)
 function wrapperIn(folder: string, env: Readonly<NodeJS.ProcessEnv>): string {
-  return path.join(env.XDG_DATA_HOME || path.join(homeOf(env), ".local", "share"), folder, "statusline.sh");
+  return path.join(xdgDir(env, "XDG_DATA_HOME", path.join(".local", "share")), folder, "statusline.sh");
 }
 
 export function wrapperPath(env: Readonly<NodeJS.ProcessEnv> = process.env): string {

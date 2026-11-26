@@ -742,6 +742,26 @@ test("the log stops while the dashboard is hidden or the screen locked, and catc
   }
 });
 
+// A line logged in the same turn as the dashboard is hidden (its batch waiting for the turn's end): not posted to the
+// page nobody sees; once it's seen again, every line goes, that one with them, once
+test("a batch of lines waiting as the dashboard is hidden isn't posted; seen again, every line goes once", async () => {
+  const { shell, host, dispose } = setup();
+  try {
+    shell.log("info", "one");
+    await host.showLog();
+    const logs = () => shell.dashboard.posts.flatMap((m) => (m.type === "appLog" ? [m] : []));
+    shell.log("info", "two"); // (its batch waits for the turn's end)
+    shell.showsDashboard(false);
+    await turns();
+    assert.equal(logs().length, 1, "hidden: the waiting batch isn't posted");
+    shell.showsDashboard(true);
+    await turns();
+    assert.deepEqual(logs().slice(1), [{ type: "appLog", lines: ["info: one", "info: two"] }], "seen again: every line, once");
+  } finally {
+    dispose();
+  }
+});
+
 // Back on the log panel (appHide log): the log stops following; Show Log again sends every line again
 test("Show Log's Back stops the lines; Show Log again sends them all", async () => {
   const { shell, host, dispose } = setup();

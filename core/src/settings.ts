@@ -12,9 +12,19 @@ export function expandHome(p: string, home = os.homedir()): string {
   return p === "~" ? home : p.startsWith("~/") ? path.join(home, p.slice(2)) : p;
 }
 
-// The home folder of a window's environment (HostServices.environment.variables): its HOME, else this process's
+// The home folder of a window's environment (HostServices.environment.variables): its HOME when absolute, else this
+// process's
 export function homeOf(env: Readonly<NodeJS.ProcessEnv>): string {
-  return env.HOME || os.homedir();
+  return env.HOME && path.isAbsolute(env.HOME) ? env.HOME : os.homedir();
+}
+
+// A folder of the XDG base directory spec, as a window's environment places it: its variable when absolute (a
+// relative one is ignored, as the spec says), else fallback under the home folder (homeOf). The one rule every folder
+// the core and the app read goes by
+export type XdgName = "XDG_CACHE_HOME" | "XDG_CONFIG_HOME" | "XDG_DATA_HOME" | "XDG_STATE_HOME";
+export function xdgDir(env: Readonly<NodeJS.ProcessEnv>, name: XdgName, fallback: string): string {
+  const set = env[name];
+  return set && path.isAbsolute(set) ? set : path.join(homeOf(env), fallback);
 }
 
 // (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is)
@@ -196,6 +206,6 @@ export function settingsOf(host: HostServices): Settings {
 }
 
 // Talpy Den's cache folder, as the window's environment (HostServices.environment.variables) places it
-export function cacheDir(env: NodeJS.ProcessEnv): string {
-  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "talpy-den");
+export function cacheDir(env: Readonly<NodeJS.ProcessEnv>): string {
+  return path.join(xdgDir(env, "XDG_CACHE_HOME", ".cache"), "talpy-den");
 }

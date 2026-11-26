@@ -64,6 +64,31 @@ function pidAlive(pid: number): boolean {
 
 type Shower = <A extends string | { title: string }>(text: string, ...actions: A[]) => Promise<A | undefined>;
 
+// What a lead's or the app's note's write leaves aside till its rename (claim, release, noteUnfocused, notePresent):
+// <file>.<pid>.<uuid>. Those of a process that ended (between the write and the rename) are swept, once a process for
+// each cache folder, as a notifier starts
+const ASIDE = /^(?:vscode|app)-notify\.json\.(\d+)\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const sweptDirs = new Set<string>();
+function sweepAside(dir: string): void {
+  if (sweptDirs.has(dir)) return;
+  sweptDirs.add(dir);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    const m = ASIDE.exec(n);
+    if (!m || Number(m[1]) === process.pid || pidAlive(Number(m[1]))) continue;
+    try {
+      fs.rmSync(path.join(dir, n), { force: true });
+    } catch {
+      // (another sweep took it)
+    }
+  }
+}
+
 // The windows of this process that have a notifier, by session (HostServices.environment.sessionId): how many
 // of each (two hosts can share an id), each counted from its notifier's start until it's disposed
 const sessionsHere = new Map<string, number>();
@@ -79,6 +104,10 @@ interface Lead { pid?: unknown; session?: unknown; client?: unknown; focused?: u
 // note is written only while it answers: an app that hangs with its connection open goes stale as one in-process does
 const PRESENT_EVERY_MS = 15000;
 const PRESENT_MS = 60000;
+// The app's "While you were away" waits this long, then shows only if it leads: its away (the screen locked) and
+// VS Code's (no window in use) end together at an unlock, and a VS Code window that gets the focus back meanwhile
+// claims the lead and shows its own
+const APP_DIGEST_WAIT_MS = 1000;
 
 export class Notifier implements Disposable {
   private leaderFile: string;
@@ -89,6 +118,7 @@ export class Notifier implements Disposable {
   private readonly presentFile: string;
   private present?: NodeJS.Timeout; // (the app's: its note that it's there, kept fresh)
   private answering?: Disposable; // (the app's across the connection: written again as soon as it answers again)
+  private digestTimer?: NodeJS.Timeout; // (the app's digest, waiting: APP_DIGEST_WAIT_MS)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
 
   constructor(
@@ -101,6 +131,7 @@ export class Notifier implements Disposable {
     sessionsHere.set(this.session, (sessionsHere.get(this.session) ?? 0) + 1);
     this.leaderFile = path.join(cacheDir(host.environment.variables), "vscode-notify.json");
     this.presentFile = path.join(cacheDir(host.environment.variables), "app-notify.json");
+    sweepAside(path.dirname(this.leaderFile));
     if (this.isApp) {
       this.notePresent();
       this.present = setInterval(() => this.notePresent(), PRESENT_EVERY_MS);
@@ -126,6 +157,7 @@ export class Notifier implements Disposable {
   dispose(): void {
     this.subscription.dispose();
     clearInterval(this.present);
+    clearTimeout(this.digestTimer);
     this.answering?.dispose();
     if (this.disposed) return;
     this.disposed = true;
@@ -220,10 +252,12 @@ export class Notifier implements Disposable {
     return true;
   }
 
-  // Whether this window takes the lead from the live window the file names: only the app's session does, from a VS
-  // Code window that says it isn't focused (a lead file before release 3 never says so: VS Code's windows keep it)
+  // Whether this window takes the lead from the live window the file names: the app's session, from a VS Code window
+  // that says it isn't focused (a lead file before release 3 never says so: VS Code's windows keep it); a VS Code
+  // window, from the app's session once it isn't there (it hangs with its connection open: its note gone stale)
   private takesOver(lead: Lead): boolean {
-    return this.host.environment.client === "app" && lead.client !== "app" && lead.focused === false;
+    if (this.isApp) return lead.client !== "app" && lead.focused === false;
+    return lead.client === "app" && !this.appPresent();
   }
 
   // This window lost the focus: a lead that's still its own says so (the lead stays its own).
@@ -465,8 +499,21 @@ export class Notifier implements Disposable {
     else this.open(chat);
   }
 
-  // What happened while you were away, in one notification
+  // What happened while you were away, in one notification (the app's after APP_DIGEST_WAIT_MS, if it leads then)
   digest(d: Digest, showView: () => void): void {
+    if (this.isApp) {
+      clearTimeout(this.digestTimer);
+      this.digestTimer = setTimeout(() => {
+        this.digestTimer = undefined;
+        this.showDigest(d, showView);
+      }, APP_DIGEST_WAIT_MS);
+      this.digestTimer.unref?.();
+      return;
+    }
+    this.showDigest(d, showView);
+  }
+
+  private showDigest(d: Digest, showView: () => void): void {
     if (!this.isLeader()) return;
     const action = d.first ? `Open ${d.first.session.name}` : "Show Chats";
     void this.host.message("info", noLinks(d.message), undefined, action).then((choice) => {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,6 +24,14 @@ afterEach(() => {
   if (savedCache === undefined) delete process.env.XDG_CACHE_HOME;
   else process.env.XDG_CACHE_HOME = savedCache;
 });
+
+// Another window's claim, as Notifier's claim makes it: the lead written whole under a name of its own (another
+// process's), then renamed over the file
+const claimAs = (file: string, lead: Record<string, unknown>) => {
+  const written = `${file}.${process.ppid}.${crypto.randomUUID()}`;
+  fs.writeFileSync(written, JSON.stringify(lead), { mode: 0o600 });
+  fs.renameSync(written, file);
+};
 
 // The notifier talks to its host alone (no vscode): which window leads, and a question's buttons (a
 // permission prompt's: vscode/test/notify.test.ts, through VsCodeHost)
@@ -118,7 +127,7 @@ test("a lead claimed while a window frees its own stays", () => {
       const text = (read as (...a: unknown[]) => unknown)(file, ...rest);
       if (!claimed && typeof file === "string" && file.startsWith(one.lead)) {
         claimed = true;
-        fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, session, at: Date.now() }));
+        claimAs(one.lead, { pid: process.ppid, session, at: Date.now() });
       }
       return text;
     }) as typeof fs.readFileSync);
@@ -524,7 +533,7 @@ test("a window's unfocused note never writes over a claim made while it's writte
     const text = (read as (...a: unknown[]) => unknown)(file, ...rest);
     if (!claimed && typeof file === "string" && file.startsWith(`${one.lead}.`)) {
       claimed = true;
-      fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, session: "elsewhere", at: Date.now(), client: "vscode", focused: true }));
+      claimAs(one.lead, { pid: process.ppid, session: "elsewhere", at: Date.now(), client: "vscode", focused: true });
     }
     return text;
   }) as typeof fs.readFileSync);
@@ -597,6 +606,9 @@ test("an app that stops answering, its connection still open: VS Code notifies a
     assert.equal(code.notifier.isLeader(), false, "the app is there: VS Code leaves it the notifications");
     await seconds(25); // (a ping answered)
     assert.equal(code.notifier.isLeader(), false);
+    // (the app hears a change first and takes the lead from VS Code's unfocused note, as it would: then it hangs)
+    assert.equal(app.isLeader(), true, "the app takes the lead");
+    assert.equal(JSON.parse(fs.readFileSync(code.fake.environment.variables.XDG_CACHE_HOME + "/talpy-den/vscode-notify.json", "utf8")).client, "app");
     hold(true); // (the app hangs, its connection open)
     await seconds(30);
     assert.equal(code.notifier.isLeader(), false, "a silence of half a minute changes nothing");
@@ -621,5 +633,55 @@ test("an app that stops answering, its connection still open: VS Code notifies a
     core.close("the test is done");
     mock.timers.reset();
     dispose();
+  }
+});
+
+// The screen unlocked after a lunch-time lock, VS Code focused before it: the app's away ends (the lock) as VS Code's
+// window gets the focus back, in either order. One "While you were away" shows: VS Code's, in its focused window; the
+// app's waits a second and leaves it to a focused VS Code window
+test("after a lock, the app's digest and VS Code's: one shows, VS Code's in its focused window, whichever comes first", () => {
+  const { code, app, dispose } = appAndVsCode();
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const digest = { away: 3600000, title: "While you were away (1h)", lines: ["a chat finished"], message: "While you were away (1h): a chat finished", first: null };
+  const shown = (w: typeof code) => w.fake.recorded.messages.filter((m) => m.text.startsWith("While you were away")).length;
+  try {
+    code.fake.setFocused(true);
+    code.fake.setFocused(false); // (the screen locked)
+    // unlocked: the app hears it first, then VS Code's window gets the focus back
+    app.notifier.digest(digest, () => undefined);
+    code.fake.setFocused(true);
+    code.notifier.digest(digest, () => undefined);
+    mock.timers.tick(1500);
+    assert.deepEqual([shown(code), shown(app)], [1, 0]);
+    // no VS Code window focused after the lock: the app's shows, once
+    code.fake.setFocused(false);
+    app.notifier.digest(digest, () => undefined);
+    assert.equal(shown(app), 0, "(it waits a second first)");
+    mock.timers.tick(1500);
+    assert.deepEqual([shown(code), shown(app)], [1, 1]);
+  } finally {
+    mock.timers.reset();
+    dispose();
+  }
+});
+
+// A process that ended between writing a lead (or the app's note, or a lead taken aside) and its rename left the file
+// under its own name: the next notifier sweeps those of processes that have ended, and leaves a live one's
+test("a lead's or the app's note's temp file a process that ended left is swept", () => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
+  caches.push(cache);
+  const dir = path.join(cache, "talpy-den");
+  fs.mkdirSync(dir, { recursive: true });
+  const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const left = [`vscode-notify.json.2147483646.${uuid}`, `app-notify.json.2147483646.${uuid}`];
+  const kept = [`vscode-notify.json.${process.ppid}.${uuid}`, "vscode-notify.json.2147483646.not-a-uuid", "other.json.2147483646." + uuid];
+  for (const n of [...left, ...kept]) fs.writeFileSync(path.join(dir, n), "{}");
+  const fake = new FakeHost();
+  fake.environment.variables.XDG_CACHE_HOME = cache;
+  const notifier = new Notifier(fake, { sound() {} } as never, () => undefined);
+  try {
+    assert.deepEqual(fs.readdirSync(dir).sort(), [...kept].sort());
+  } finally {
+    notifier.dispose();
   }
 });

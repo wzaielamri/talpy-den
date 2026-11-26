@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps } from "../src/app/firstStart";
+import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { settingsOf } from "../src/settings";
 import { MARK_START } from "../src/statusline";
@@ -107,6 +108,8 @@ function world(o: { systemctl?: boolean; checkout?: boolean; imported?: { plasma
     "with open(os.path.join(here, 'calls.log'), 'a') as f:",
     "    f.write(' '.join(args) + '\\n')",
     "kind, what = args[0][2:], args[1]",
+    "if os.path.exists(os.path.join(here, 'slow')):",
+    "    import time; time.sleep(0.4)",
     "flag = os.path.join(here, kind + '-on')",
     "if what == 'status':",
     "    print(json.dumps({'ok': True, 'on': os.path.exists(flag)}))",
@@ -270,7 +273,8 @@ test("a core install.sh installed is replaced only on yes, as install.sh --unins
   assert.equal(fs.existsSync(path.join(w.userUnits, "talpy-den-core.service")), false);
   assert.equal(fs.existsSync(core), false);
   assert.equal(fs.readFileSync(path.join(w.home, ".local", "share", "talpy-den", "statusline.sh"), "utf8"), "# the wrapper\n");
-  assert.ok(w.last()?.detail?.split("\n").includes(`• ${CORE_ON}`));
+  // (VS Code's windows lost install.sh's core with it, and run their own till they're reloaded: said)
+  assert.ok(w.last()?.detail?.split("\n").includes(`• ${CORE_ON}. VS Code windows open now use it once reloaded.`), w.last()?.detail);
 
   // install.sh's, with no core of the app's to put in its place (the app run from a checkout): not asked
   const plain = world();
@@ -449,7 +453,9 @@ test("start at login writes the autostart entry, and the setting off removes it"
   w.answer(setUpAnd({ [LOGIN]: "No" }));
   assert.equal((await firstStart(w.deps, true))?.login, "skipped");
   assert.equal(fs.existsSync(entry), false);
-  assert.equal(w.host.settings.get("startAtLogin", undefined), false);
+  // (No leaves the setting at its default, off: unset, so the settings page marks nothing the user didn't set)
+  assert.equal(w.host.settings.get("startAtLogin", undefined), undefined);
+  assert.deepEqual(w.host.recorded.updates.at(-1), { section: "talpyDen", key: "startAtLogin", value: undefined, scope: undefined });
   assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den doesn't start when you log in: the setting Start at login turns it on."));
 
   // run from a checkout (electron .): not asked, nothing written
@@ -689,4 +695,70 @@ test("the import's counts stay in the state until the first start has completed"
   assert.ok(await firstStart(w.deps));
   assert.equal(w.deps.state.get("app.importCounts", undefined), undefined, "completed: removed");
   assert.notEqual(w.deps.state.get("app.setUp", undefined), undefined);
+});
+
+// The app quitting while a step works (pane.py's status, systemctl): the question after isn't asked, so no modal opens
+// the dashboard again during the quit; the next step doesn't begin
+test("a quit while a step works: its question isn't asked, and no step begins after", async () => {
+  const w = world();
+  w.answer(setUpAnd({ [RELAY]: "Yes" }));
+  fs.writeFileSync(path.join(w.deps.codeDir, "slow"), "");
+  const quitWhileAsked = until(() => w.pane().includes("--relay status"), 10000).then(() => w.quit());
+  assert.equal(await firstStart(w.deps), null);
+  await quitWhileAsked;
+  assert.ok(!w.texts().includes(RELAY), w.texts().join(" | "));
+  assert.deepEqual(w.pane(), ["--relay status"], "no step after");
+  assert.equal(w.deps.state.get("app.setUp", undefined), undefined);
+});
+
+test("the login step writes the setting first: a setting that can't be written fails the step, with no entry", async () => {
+  const w = world();
+  const entry = path.join(w.home, ".config", "autostart", `${APP_ID}.desktop`);
+  (w.host.settings as { update: (k: string, v: unknown) => Promise<void> }).update = async () => {
+    throw new Error("settings.json isn't JSON");
+  };
+  w.answer(setUpAnd({ [LOGIN]: "Yes" }));
+  assert.equal((await firstStart(w.deps))?.login, "failed");
+  assert.equal(fs.existsSync(entry), false, "no entry with the setting off");
+  assert.ok(w.last()?.detail?.split("\n").includes("• Start at login wasn't set: settings.json isn't JSON."), w.last()?.detail);
+});
+
+// A settings.json saved broken reads as the defaults (startAtLogin off): the entry stays till it's fixed, as the
+// settings page's banner says ("changes nothing until it's fixed"); fixed, its value is followed
+test("start at login: a settings file saved broken leaves the entry; fixed, it's followed", async () => {
+  const w = world();
+  const entry = path.join(w.home, ".config", "autostart", `${APP_ID}.desktop`);
+  const file = path.join(w.root, "config", "talpy-den", "settings.json");
+  write(file, JSON.stringify({ startAtLogin: true }));
+  write(entry, autostartEntry(w.deps.execPath));
+  const settings = new SettingsFile(file, "app", () => undefined);
+  const logs: string[] = [];
+  const following = followStartAtLogin(settings, w.deps.env, w.deps.execPath, (m) => void logs.push(m));
+  try {
+    const told = () => new Promise<void>((done) => { const sub = settings.onDidChangeFile(() => { sub.dispose(); done(); }); });
+    let seen = told();
+    fs.writeFileSync(file, '{ "startAtLogin": true, ');
+    await seen;
+    await new Promise((done) => setTimeout(done, 200));
+    assert.notEqual(settings.broken, null);
+    assert.ok(fs.existsSync(entry), `the entry stays: ${logs.join(" | ")}`);
+    // fixed, with the setting off now: followed
+    seen = told();
+    fs.writeFileSync(file, JSON.stringify({ startAtLogin: false }));
+    await seen;
+    assert.ok(await until(() => !fs.existsSync(entry)), "removed once fixed");
+  } finally {
+    following.dispose();
+    settings.dispose();
+  }
+});
+
+test("the autostart entry's temp file a crashed write left is swept", async () => {
+  const w = world();
+  w.answer(setUpAnd({ [LOGIN]: "Yes" }));
+  const dir = path.join(w.home, ".config", "autostart");
+  const left = path.join(dir, `.${APP_ID}.desktop.2147483646.abc.tmp`);
+  write(left, "[Desktop Entry]\n");
+  assert.equal((await firstStart(w.deps))?.login, "done");
+  assert.deepEqual(fs.readdirSync(dir), [`${APP_ID}.desktop`]);
 });

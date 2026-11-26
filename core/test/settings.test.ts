@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { cacheDir, settingsOf } from "../src/settings";
+import * as fs from "node:fs";
+import { plasmaFile, vscodeFiles } from "../src/app/importSettings";
+import { settingsPath } from "../src/app/settingsFile";
+import { statePath } from "../src/app/stateFile";
+import { cacheDir, homeOf, settingsOf, xdgDir } from "../src/settings";
+import { wrapperPath } from "../src/statusline";
 import { FakeHost } from "./fakeHost";
 
 const make = () => {
@@ -104,4 +109,31 @@ test("markdownApp and startAtLogin: the app's own, with their defaults", () => {
   assert.equal(settings.startAtLogin(), true);
   fake.set("markdownApp", "emacs");
   assert.equal(settings.markdownApp(), "auto");
+});
+
+// One rule for the home and XDG folders everywhere (the XDG base directory spec: a relative path in a variable is
+// ignored; a relative HOME too): the window's HOME, else this process's
+test("xdgDir and homeOf: an absolute variable, else the home's folder; a relative one is ignored", () => {
+  assert.equal(xdgDir({ XDG_CACHE_HOME: "/x/cache", HOME: "/h" }, "XDG_CACHE_HOME", ".cache"), "/x/cache");
+  assert.equal(xdgDir({ XDG_CACHE_HOME: "rel", HOME: "/h" }, "XDG_CACHE_HOME", ".cache"), "/h/.cache");
+  assert.equal(xdgDir({ HOME: "/h" }, "XDG_DATA_HOME", path.join(".local", "share")), "/h/.local/share");
+  assert.equal(homeOf({ HOME: "rel" }), os.homedir());
+  assert.equal(homeOf({ HOME: "/h" }), "/h");
+  // each folder the core reads goes by it
+  const env = { HOME: "/h", XDG_CACHE_HOME: "rel", XDG_CONFIG_HOME: "rel", XDG_STATE_HOME: "rel", XDG_DATA_HOME: "rel" };
+  assert.equal(cacheDir(env), "/h/.cache/talpy-den");
+  assert.equal(settingsPath(env), "/h/.config/talpy-den/settings.json");
+  assert.equal(statePath(env), "/h/.local/state/talpy-den/app-state.json");
+  assert.equal(plasmaFile(env), "/h/.local/state/talpy-den/settings.json");
+  assert.equal(vscodeFiles(env)[0], "/h/.config/Code/User/settings.json");
+  assert.equal(wrapperPath(env), "/h/.local/share/talpy-den/statusline.sh");
+});
+
+// (a byte order mark written as an escape: an invisible one in the source reads as nothing)
+test("the core's sources have no invisible U+FEFF", () => {
+  const src = path.join(__dirname, "..", "..", "src");
+  const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
+  const marked = files(src).filter((f) => fs.readFileSync(f, "utf8").includes("\uFEFF"));
+  assert.deepEqual(marked.map((f) => path.relative(src, f)), []);
 });

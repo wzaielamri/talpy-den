@@ -6,8 +6,8 @@
 // never values (an SSH host or a path is in them).
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
+import { xdgDir } from "../settings";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "./plasmaKeys";
 import { defaultFor, problemWith, specOf } from "./schema";
 import type { SettingsFile } from "./settingsFile";
@@ -19,15 +19,12 @@ export const IMPORT_COUNTS_KEY = "app.importCounts";
 const EDITIONS = ["Code", "Code - Insiders", "Code - OSS", "VSCodium"];
 type Env = Readonly<NodeJS.ProcessEnv>;
 
-const home = (env: Env): string => (env.HOME && path.isAbsolute(env.HOME) ? env.HOME : os.homedir());
-
 export function plasmaFile(env: Env): string {
-  const base = env.XDG_STATE_HOME && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home(env), ".local", "state");
-  return path.join(base, "talpy-den", "settings.json");
+  return path.join(xdgDir(env, "XDG_STATE_HOME", path.join(".local", "state")), "talpy-den", "settings.json");
 }
 
 export function vscodeFiles(env: Env): string[] {
-  const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home(env), ".config");
+  const base = xdgDir(env, "XDG_CONFIG_HOME", ".config");
   return EDITIONS.map((e) => path.join(base, e, "User", "settings.json"));
 }
 
@@ -113,7 +110,7 @@ function readSource(file: string, jsonc: boolean, log: (m: string) => void): Rec
     return undefined;
   }
   try {
-    const parsed: unknown = JSON.parse(jsonc ? stripJsonc(text.replace(/^﻿/, "")) : text);
+    const parsed: unknown = JSON.parse(jsonc ? stripJsonc(text.replace(/^\uFEFF/, "")) : text);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
   } catch { /* (said below) */ }
   log(`import: ${file} isn't a JSON object; nothing taken from it`);

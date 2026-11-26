@@ -289,3 +289,26 @@ test("ThemeFollower: a VS Code installed while the app runs is followed", async 
     w.done();
   }
 });
+
+// Each folder watched only while it's the one to watch: once an edition's User folder is there (followed), its
+// edition's folder (watched for it to come) isn't any more; the User folder gone, the edition's is watched again
+test("ThemeFollower: an edition's folder isn't watched once its User folder is", async () => {
+  const w = world();
+  try {
+    const f = w.follow(DARK);
+    const watched = () => [...(f as unknown as { watchers: Map<string, unknown> }).watchers.keys()].map((d) => path.relative(w.env.XDG_CONFIG_HOME, d) || ".").sort();
+    fs.mkdirSync(path.join(w.env.XDG_CONFIG_HOME, "Code"));
+    assert.ok(await until(() => watched().includes("Code"), 5000), watched().join(","));
+    fs.mkdirSync(path.join(w.env.XDG_CONFIG_HOME, "Code", "User"));
+    assert.ok(await until(() => watched().includes(path.join("Code", "User")), 5000), watched().join(","));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.deepEqual(watched(), [".", path.join("Code", "User")]);
+    fs.rmSync(path.join(w.env.XDG_CONFIG_HOME, "Code", "User"), { recursive: true });
+    assert.ok(await until(() => watched().includes("Code"), 5000), `the edition's again: ${watched().join(",")}`);
+    fs.mkdirSync(path.join(w.env.XDG_CONFIG_HOME, "Code", "User"));
+    fs.writeFileSync(w.file(), '{ "workbench.colorTheme": "Dark+" }');
+    assert.ok(await until(() => f.theme.key === "dark-plus", 5000), "its User folder followed again");
+  } finally {
+    w.done();
+  }
+});

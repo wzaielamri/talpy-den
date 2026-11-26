@@ -23,23 +23,24 @@
 //    and not asked; else asked, and `on` on Yes.
 // 6. Start at login (install.sh has no such step), only for the installed app (execPath, the app's binary; `electron .`
 //    from a checkout isn't): on already (its entry there and the setting on), its entry written again and not asked;
-//    else asked: Yes writes the autostart entry and sets the setting startAtLogin (off by default: it says whether
-//    the entry is there), No removes the entry and sets it off. The app follows the setting from then on
-//    (followStartAtLogin).
+//    else asked: Yes sets the setting startAtLogin (off by default: it says whether the entry is there), then writes
+//    the autostart entry; No unsets the setting (its default, off), then removes the entry. A setting that can't be
+//    written fails the step. The app follows the setting from then on (followStartAtLogin).
 // 7. The last message: what each step did, and how to undo it (or do it later).
 // A step that fails says so at the end, and the rest goes on. The app quitting while it asks (quitting) ends it at
-// once: its dialogs end as dismissed, which is no answer; nothing more is changed, and app.setUp stays unset.
+// once: its dialogs end as dismissed, which is no answer; nothing more is changed, and app.setUp stays unset. A quit
+// while a step works ends it before its next question and before the next step, so nothing asks during the quit.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Backend, runProcess } from "../agents/claudeCode/backend";
-import type { Disposable } from "../events";
+import type { Disposable, Event } from "../events";
 import type { HostServices, HostSettings } from "../host";
 import { BUILD } from "../protocol/version";
-import { homeOf, type Settings } from "../settings";
+import { homeOf, type Settings, xdgDir } from "../settings";
 import { setUpUsageBars } from "../usageBars";
 import { IMPORT_COUNTS_KEY } from "./importSettings";
-import type { StateFile } from "./stateFile";
+import { type StateFile, sweepTemps, tempOf } from "./stateFile";
 
 export const APP_ID = "org.wzaielamri.talpyden.app";
 // Where the rpm puts the core's units: the app's own core (install.sh's are under ~/.config/systemd/user)
@@ -83,13 +84,9 @@ function stopIfQuit(d: SetupDeps): void {
 
 // ---------------------------------------------------------------- the folders (install.sh's: ${XDG_…:-…})
 
-function xdg(env: Readonly<NodeJS.ProcessEnv>, name: "XDG_CONFIG_HOME" | "XDG_DATA_HOME", fallback: string): string {
-  const set = env[name];
-  return set && path.isAbsolute(set) ? set : path.join(homeOf(env), fallback);
-}
-const configHome = (env: Readonly<NodeJS.ProcessEnv>) => xdg(env, "XDG_CONFIG_HOME", ".config");
+const configHome = (env: Readonly<NodeJS.ProcessEnv>) => xdgDir(env, "XDG_CONFIG_HOME", ".config");
 const userUnits = (env: Readonly<NodeJS.ProcessEnv>) => path.join(configHome(env), "systemd", "user");
-const userCore = (env: Readonly<NodeJS.ProcessEnv>) => path.join(xdg(env, "XDG_DATA_HOME", path.join(".local", "share")), "talpy-den", "core");
+const userCore = (env: Readonly<NodeJS.ProcessEnv>) => path.join(xdgDir(env, "XDG_DATA_HOME", path.join(".local", "share")), "talpy-den", "core");
 
 // A path as the messages show it: ~ for the home folder
 function tilde(p: string, env: Readonly<NodeJS.ProcessEnv>): string {
@@ -144,7 +141,8 @@ export async function setStartAtLogin(env: Readonly<NodeJS.ProcessEnv>, on: bool
   }
   const text = autostartEntry(execPath);
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
-  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
+  sweepTemps(file); // (a crashed write's)
+  const temp = tempOf(file);
   try {
     await fs.promises.writeFile(temp, text, { mode: 0o644 });
     await fs.promises.chmod(temp, 0o644); // (whatever the umask)
@@ -155,10 +153,33 @@ export async function setStartAtLogin(env: Readonly<NodeJS.ProcessEnv>, on: bool
   }
 }
 
-// The setting startAtLogin followed: on writes the entry (only for the installed app), off removes it
-export function followStartAtLogin(settings: HostSettings, env: Readonly<NodeJS.ProcessEnv>, execPath: string, log: (m: string) => void): Disposable {
-  return settings.onDidChange((keys) => {
-    if (!keys.includes("startAtLogin")) return;
+// The setting startAtLogin followed: on writes the entry (only for the installed app), off removes it. A settings file
+// that can't be read (SettingsFile's broken: it reads as the defaults) changes nothing, as the settings page's banner
+// says; once it's fixed, what it says is followed
+type FollowedSettings = HostSettings & { readonly broken?: string | null; readonly onDidChangeFile?: Event<void> };
+export function followStartAtLogin(settings: FollowedSettings, env: Readonly<NodeJS.ProcessEnv>, execPath: string, log: (m: string) => void): Disposable {
+  let held = false; // (a change while the file was broken)
+  const fixed = () => {
+    if (!held || settings.broken) return;
+    held = false;
+    follow();
+  };
+  const subs = [
+    settings.onDidChange((keys) => {
+      if (settings.broken) {
+        held ||= keys.includes("startAtLogin");
+        return;
+      }
+      if (keys.includes("startAtLogin")) {
+        held = false;
+        follow();
+      } else {
+        fixed();
+      }
+    }),
+    ...(settings.onDidChangeFile ? [settings.onDidChangeFile(fixed)] : []),
+  ];
+  function follow(): void {
     const on = settings.get<boolean>("startAtLogin", false) === true;
     if (on && !installedApp(execPath)) {
       log("Start at login: only the installed app starts at login (this one runs from a checkout)");
@@ -168,13 +189,15 @@ export function followStartAtLogin(settings: HostSettings, env: Readonly<NodeJS.
       () => log(on ? "Start at login: on (the autostart entry written)" : "Start at login: off (the autostart entry removed)"),
       (error: Error) => log(`Start at login: the autostart entry wasn't ${on ? "written" : "removed"}: ${error.message}`),
     );
-  });
+  }
+  return { dispose: () => subs.forEach((s) => s.dispose()) };
 }
 
 // ---------------------------------------------------------------- the steps
 
 // A question as install.sh asks it: Yes or No (Cancel, Escape: No; the app quitting meanwhile: no answer, Ended)
 async function ask(d: SetupDeps, level: "info" | "warning", text: string, detail: string): Promise<boolean> {
+  stopIfQuit(d); // (a quit while the step worked: no modal, which would open the dashboard again as the app quits)
   const answer = await d.host.message(level, text, { modal: true, detail }, YES, NO);
   stopIfQuit(d);
   return answer === YES;
@@ -195,9 +218,11 @@ function firstDetail(imported: SetupDeps["imported"]): string {
     "Each can be undone: the last message says how.";
 }
 
-const coreOn = (already: boolean): Step => ({
+// replaced: install.sh's core was stopped under VS Code's windows, which run a core of their own till they're reloaded
+const coreOn = (already: boolean, replaced = false): Step => ({
   result: already ? "already" : "done",
-  line: `Talpy Den's core runs as a service of yours, started by its socket${already ? " (it did already)" : ""}. To turn it off: ${TURN_OFF_CORE}`,
+  line: `Talpy Den's core runs as a service of yours, started by its socket${already ? " (it did already)" : ""}. To turn it off: ${TURN_OFF_CORE}` +
+    (replaced ? ". VS Code windows open now use it once reloaded." : ""),
 });
 
 async function coreStep(d: SetupDeps): Promise<Step> {
@@ -257,7 +282,7 @@ async function coreStep(d: SetupDeps): Promise<Step> {
     // (a daemon-reload that fails goes on, as install.sh's; the log says so)
     const reloaded = await systemctl("daemon-reload");
     if (reloaded.code !== 0) failure(["daemon-reload"], reloaded);
-    return (await run(["enable", "--now", SOCKET])) ?? coreOn(false);
+    return (await run(["enable", "--now", SOCKET])) ?? coreOn(false, true);
   }
 
   if (!fragment && installedApp(d.execPath)) {
@@ -363,16 +388,19 @@ async function loginStep(d: SetupDeps): Promise<Step> {
   }
   const yes = await ask(d, "info", "Start Talpy Den when you log in?",
     "It starts in the tray (on a desktop with no tray, with its window). The setting Start at login turns it off.");
+  // the setting first (No: unset, its default), then the entry it says, so the two can't disagree: a setting that
+  // can't be written fails the step and leaves the entry as it was
+  try {
+    await d.host.settings.update("startAtLogin", yes ? true : undefined);
+  } catch (error) {
+    d.host.log.warn(`First start: the setting Start at login wasn't written: ${(error as Error).message}`);
+    return { result: "failed", line: `Start at login wasn't set: ${(error as Error).message}.` };
+  }
   try {
     await setStartAtLogin(d.env, yes, d.execPath);
   } catch (error) {
     d.host.log.warn(`First start: the autostart entry: ${(error as Error).message}`);
     return { result: "failed", line: `Start at login wasn't set: ${(error as Error).message}.` };
-  }
-  try {
-    await d.host.settings.update("startAtLogin", yes);
-  } catch (error) {
-    d.host.log.warn(`First start: the setting Start at login wasn't written: ${(error as Error).message}`);
   }
   return yes
     ? { result: "done", line: "Talpy Den starts when you log in. The setting Start at login turns it off." }
@@ -381,6 +409,7 @@ async function loginStep(d: SetupDeps): Promise<Step> {
 
 // A step that throws: failed, said, and the rest goes on
 async function step(d: SetupDeps, name: string, run: () => Promise<Step>): Promise<Step> {
+  stopIfQuit(d); // (a quit during the step before: none begins)
   try {
     return await run();
   } catch (error) {

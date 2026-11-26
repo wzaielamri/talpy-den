@@ -5,19 +5,32 @@
 // set or unset, a value, the file broken or fixed), also one that changes no value.
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { HostSettings, SettingScope } from "../host";
 import { defaultFor, problemWith, SETTINGS, type SettingClient, specOf } from "./schema";
+import { xdgDir } from "../settings";
 import { readObjectFile, updateObjectFile } from "./stateFile";
 
 export function settingsPath(env: Readonly<NodeJS.ProcessEnv>): string {
-  const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(os.homedir(), ".config");
-  return path.join(base, "talpy-den", "settings.json");
+  return path.join(xdgDir(env, "XDG_CONFIG_HOME", ".config"), "talpy-den", "settings.json");
 }
 
 const DEBOUNCE_MS = 100;
+
+// The file a write goes to: a link's target (a settings.json kept with dotfiles stays a link, as VS Code writes through
+// one), also a link to no file yet; the path itself otherwise (and for a loop of links, which the write then refuses)
+export function throughLinks(file: string, hops = 0): string {
+  try {
+    return fs.realpathSync(file);
+  } catch { /* (no file yet, or a link to none) */ }
+  if (hops >= 40) return file; // (Linux's own limit, MAXSYMLINKS)
+  try {
+    return throughLinks(path.resolve(path.dirname(file), fs.readlinkSync(file)), hops + 1);
+  } catch {
+    return file;
+  }
+}
 
 export class SettingsFile implements HostSettings, Disposable {
   private values: Record<string, unknown> = {};
@@ -63,12 +76,12 @@ export class SettingsFile implements HostSettings, Disposable {
   }
 
   // The file is read again first (another program's edit is announced, and a broken file refuses), and again just
-  // before the rename (updateObjectFile), so another program's keys set meanwhile are kept
+  // before the rename (updateObjectFile), so another program's keys set meanwhile are kept. A link is written through
   async update(key: string, value: unknown, _scope?: SettingScope): Promise<void> {
     this.refresh();
     if (this.problem !== null) throw new Error(this.problem);
     const before = this.snapshot();
-    const written = updateObjectFile(this.file, (current) => {
+    const written = updateObjectFile(throughLinks(this.file), (current) => {
       const next = { ...current };
       if (value === undefined) delete next[key];
       else next[key] = value;

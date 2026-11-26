@@ -1613,6 +1613,7 @@ Each difference between the app and VS Code's extension, as its task made it: th
 - Task 3: Escape on a modal dialog acts on keydown (VS Code's on keyup): no one can tell.
 - Task 3: a modal message over an open pick leaves the pick under the dim, and the keyboard returns to it: the core runs its flows one after another, so keeping the pick loses nothing.
 - Task 4: a toast with no window of the app focused is a desktop notification (summary the chat's title, the buttons its actions, in order and words; gone after the toast's time, a sticky one stays): the app lives in the tray, where a toast would go unseen.
+- Task 4 (the final review's fix wave): an expired desktop notification's buttons keep answering from the desktop's history while the app runs, for the last 50 that expired (an older one answers nothing; so does any one after 10 minutes while the notification server has never been heard sending its signals to every listener); VS Code's notification centre keeps every toast's buttons working: the app keeps answers open for what the desktop's history holds, which it can't see, so it bounds them.
 - Task 4: no notification server: the toast waits in the dashboard, not brought up: there's nowhere else to show it.
 - Task 4: a pick, input or modal message with no window of the app focused brings up the dashboard: the app may have no window open.
 - Task 4: a status message with no window of the app focused is only logged, and progress shows nothing: the app has no status bar always in view.

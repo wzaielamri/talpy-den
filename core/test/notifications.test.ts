@@ -33,6 +33,7 @@ function stubGdbus(): Stub {
     `{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> '${argv}'`,
     'case "$1" in',
     `  call) if [ -f '${bin}/fail' ]; then echo 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable' >&2; exit 1; fi`,
+    `        if [ -f '${bin}/slow' ]; then sleep 0.5; fi`,
     `        n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; echo "(uint32 $n,)" ;;`,
     `  monitor) echo $$ > '${bin}/monitor-pid'`,
     "           echo 'Monitoring signals on object /org/freedesktop/Notifications owned by org.freedesktop.Notifications'",
@@ -260,4 +261,113 @@ test("the monitor ends when nothing is open, and dispose leaves no child", linux
   }
   await sleep(50);
   assert.deepEqual(resources(), before, "no process, pipe or timer of its own left");
+});
+
+// Once the server has been heard sending its signals to every listener, an expired notification stays answerable from
+// the desktop's history (as VS Code's notification centre keeps its buttons working), the last EXPIRED_KEPT of them
+test("expired, with the server heard: its buttons answer after 10 minutes too, the last 50 kept", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = Symbol("pending");
+  const settled = (p: Promise<unknown>) => Promise.race([p, sleep(200).then(() => pending)]);
+  try {
+    const first = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    fs.appendFileSync(stub.signals, closed(7, 1)); // (expired: in the desktop's history)
+    await sleep(200);
+    mock.timers.tick(60 * 60000);
+    assert.equal(await settled(first), pending, "an hour on: still answerable");
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await first, 0, "Allow once, from the history after lunch");
+    // 51 expired: the oldest answers null, the newest 50 stay
+    const shown: Promise<number | null | "unshown">[] = [];
+    for (let n = 1; n <= 51; n++) {
+      shown.push(notes.show(notice()));
+      assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
+      fs.appendFileSync(stub.signals, closed(7 + n, 1));
+    }
+    const within = (p: Promise<unknown>) => Promise.race([p, sleep(5000).then(() => pending)]); // (never a hang)
+    assert.equal(await within(shown[0]), null, "the oldest of 51 expired");
+    assert.equal(await settled(shown[1]), pending);
+    fs.appendFileSync(stub.signals, invoked(9, "1"));
+    assert.equal(await within(shown[1]), 1);
+  } finally {
+    mock.timers.reset();
+    notes.dispose();
+  }
+});
+
+// The server gives an id again while one of that id is still open (plasmashell restarted: its ids start over): the
+// older answers null at once (it's gone from the desktop), and its timer never answers the newer one
+test("an id given again: the older one answers null, the newer one keeps its own answer", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = Symbol("pending");
+  const settled = (p: Promise<unknown>) => Promise.race([p, sleep(200).then(() => pending)]);
+  try {
+    const older = notes.show(notice({ expireMs: 0 }));
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    await sleep(100);
+    mock.timers.tick(5 * 60000);
+    fs.writeFileSync(path.join(stub.bin, "id"), "6"); // (the server starts its ids again: 7 next)
+    const newer = notes.show(notice({ expireMs: 0 }));
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    assert.equal(await settled(older), null, "the older answers null");
+    mock.timers.tick(5 * 60000 + 1000); // (the older's 10 minutes over)
+    assert.equal(await settled(newer), pending, "the older's timer doesn't answer the newer");
+    fs.appendFileSync(stub.signals, invoked(7, "1"));
+    assert.equal(await newer, 1);
+  } finally {
+    mock.timers.reset();
+    notes.dispose();
+  }
+});
+
+// Its monitor as lock.ts's and trayWatch.ts's: under setpriv --pdeathsig TERM (it ends with the app even when that's
+// killed), in the helpers' environment (no VSCODE_ or ELECTRON_ variable)
+test("the monitor runs under setpriv --pdeathsig, in the helpers' environment", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const ran = path.join(stub.bin, "setpriv.log");
+  fs.writeFileSync(path.join(stub.bin, "setpriv"),
+    `#!/bin/sh\nprintf '%s|%s\\n' "$*" "\${ELECTRON_RUN_AS_NODE:-none}" >> '${ran}'\nshift 2\nexec "$@"\n`, { mode: 0o755 });
+  const notes = new DesktopNotifications({ ...stub.env, ELECTRON_RUN_AS_NODE: "1" }, () => undefined);
+  try {
+    const answer = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await answer, 0);
+    const lines = fs.readFileSync(ran, "utf8").split("\n").filter((l) => l.includes(" monitor "));
+    assert.equal(lines.length, 1, fs.readFileSync(ran, "utf8"));
+    assert.match(lines[0], /^--pdeathsig TERM \S*gdbus monitor --session --dest org\.freedesktop\.Notifications/);
+    assert.match(lines[0], /\|none$/, "no ELECTRON_ variable");
+  } finally {
+    notes.dispose();
+  }
+});
+
+// (under load) The server's expiry heard before Notify's answer gave the id: kept for it, as a click is, so it counts
+// among the expired ones (the oldest of 51 answers null)
+test("an expiry heard before Notify's answer counts for the notification it names", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  const pending = Symbol("pending");
+  const settled = (p: Promise<unknown>) => Promise.race([p, sleep(300).then(() => pending)]);
+  try {
+    fs.writeFileSync(path.join(stub.bin, "slow"), "");
+    const first = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    fs.appendFileSync(stub.signals, closed(7, 1)); // (while Notify is on its way: its id not known yet)
+    await sleep(800);
+    fs.rmSync(path.join(stub.bin, "slow"));
+    for (let n = 1; n <= 50; n++) {
+      void notes.show(notice());
+      assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
+      fs.appendFileSync(stub.signals, closed(7 + n, 1));
+    }
+    assert.equal(await settled(first), null, "the oldest of 51 expired");
+  } finally {
+    notes.dispose();
+  }
 });

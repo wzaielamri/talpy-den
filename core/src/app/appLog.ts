@@ -86,7 +86,10 @@ export class AppLogView implements Disposable {
     const target = this.page.target;
     const more = { lines: [line], timer: setImmediate(() => {
       if (this.more === more) this.more = undefined;
-      if (!this.disposed && this.page?.target === target) target.post({ type: "appLog", lines: more.lines, more: true });
+      if (this.disposed || this.page?.target !== target) return;
+      // (hidden or locked in the turn it waited: missed, as a line logged then, and sent when it's seen again)
+      if (!this.seen) this.missed = true;
+      else target.post({ type: "appLog", lines: more.lines, more: true });
     }) };
     this.more = more;
   }

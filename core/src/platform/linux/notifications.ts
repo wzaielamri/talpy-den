@@ -6,20 +6,24 @@
 // - Notify: gdbus call, its arguments in GVariant's text format with their types, so it needs no introspection. The
 //   summary is plain text; the body is markup, so &, < and > are escaped. Normal urgency, as the Plasma widget's
 //   notifications: none goes over Do Not Disturb. It expires after the time its toast would have (expireMs; 0 never).
-// - Answers: one gdbus monitor follows the server's ActionInvoked and NotificationClosed while any notification is
-//   open (and a minute after the last one closed, for the next). It's started, and its first line read, before Notify
-//   is called, so a click in the first instant isn't missed; a signal heard before Notify's answer gave the id is kept
-//   for it. Closed by you or by a program: null. Expired (reason 1, or 4): not dismissed, as VS Code's toast goes into
-//   its notification centre: it stays open, its actions answer from the desktop's history, till QUIET_MS after it.
+// - Answers: one gdbus monitor (gdbusMonitor.ts followMonitor: under setpriv --pdeathsig when it can, in the helpers'
+//   environment) follows the server's ActionInvoked and NotificationClosed while any notification is open (and a
+//   minute after the last one closed, for the next). It's started, and its first line read, before Notify is called,
+//   so a click in the first instant isn't missed; a signal heard before Notify's answer gave the id is kept for it.
+//   Closed by you or by a program: null. Expired (reason 1, or 4): not dismissed, as VS Code's toast goes into its
+//   notification centre: it stays open, its actions answer from the desktop's history, the last EXPIRED_KEPT of them
+//   (an older one answers null). An id the server gives again while one of it is open (its ids started over): the
+//   older answers null.
 //   The servers this targets (Plasma, GNOME) send those signals to every listener; one that sends them only to the
-//   program that called Notify (gdbus call, gone by then) never answers: with no signal for QUIET_MS, a notification
-//   answers null, that's said once, and the monitor ends once nothing is open.
+//   program that called Notify (gdbus call, gone by then) never answers: till the server has been heard (any signal
+//   of its), a notification with no signal for QUIET_MS answers null, that's said once, and the monitor ends once
+//   nothing is open.
 // - No gdbus, no session bus, no notification server, or a call that fails: "unshown", and the log says why once.
 // - Only lifecycle notes are logged, never a notification's words or what gdbus printed.
 
-import { type ChildProcess, spawn } from "node:child_process";
 import type { Disposable } from "../../events";
 import { helperEnv, runProcess } from "../../agents/claudeCode/backend";
+import { followMonitor } from "./gdbusMonitor";
 
 // expireMs: how long it shows (0: till it's answered or closed)
 export interface Notice { summary: string; body: string; actions: string[]; expireMs: number }
@@ -32,7 +36,7 @@ const APP_NAME = "Talpy Den";
 const APP_ID = "org.wzaielamri.talpyden.app"; // (its icon, and its desktop file's name: the app's id)
 const SERVER = ["--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"];
 const NOTIFY = ["call", ...SERVER, "--method", "org.freedesktop.Notifications.Notify"];
-const MONITOR = ["monitor", ...SERVER];
+const MONITORED = SERVER; // (gdbus monitor's arguments after "monitor")
 const ID = /^\(uint32 (\d+),\)$/;
 const ACTION_INVOKED = /\borg\.freedesktop\.Notifications\.ActionInvoked \(uint32 (\d+), '([^'\\]*)'\)/;
 const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)/;
@@ -40,8 +44,8 @@ const OPEN = "Open"; // (the action a click on the notification itself is: the d
 const CALL_MS = 10000; // (Notify that doesn't answer in this long: unshown)
 const START_MS = 5000; // (a monitor that says nothing in this long: unshown)
 const LINGER_MS = 60000; // (the monitor ends this long after the last notification closed)
-const QUIET_MS = 10 * 60000; // (a notification open this long with no signal, or this long after it expired: null)
-const LINE_MAX = 64 * 1024; // (a monitor's line longer than this isn't a signal of ours: dropped)
+const QUIET_MS = 10 * 60000; // (a notification open this long with no signal while the server's never been heard: null)
+const EXPIRED_KEPT = 50; // (expired notifications kept answerable from the desktop's history: the newest)
 const EARLY_MAX = 64; // (signals of ids not known yet, kept while a Notify is on its way)
 
 // A GVariant text-format string: quoted, \ and ' escaped
@@ -64,20 +68,24 @@ function notifyArgs(n: Notice): string[] {
 
 type Answer = number | null;
 
-// A notification shown: its answer (an action's key, or null: closed), and how long it waits for a signal
-interface Open { answer: (key: string | null) => void; quiet: NodeJS.Timeout; heard: boolean }
+// A notification shown: its answer (an action's key, or null: closed), how long it waits for a signal (none once the
+// server's been heard), and when it expired (0: not yet)
+interface Open { answer: (key: string | null) => void; quiet: NodeJS.Timeout | undefined; expired: number }
 
-interface Monitor { child: ChildProcess; ready: Promise<string | null> } // (ready: null once it said its first line, else why not)
+interface Monitor { stop(): void; ready: Promise<string | null> } // (ready: null once it said its first line, else why not)
 
 export class DesktopNotifications implements Notices {
   private monitor: Monitor | undefined;
   private readonly open = new Map<number, Open>(); // (each notification shown, by id)
   private readonly early = new Map<number, string | null>(); // (an answer heard for an id not known yet, while a Notify is on its way)
+  private readonly earlyExpired = new Set<number>(); // (and an expiry heard so)
   private calling = 0; // (Notify calls on their way)
   private linger: NodeJS.Timeout | undefined;
   private readonly aborts = new Set<AbortController>();
   private said = false;
   private saidQuiet = false;
+  private serverHeard = false; // (a signal of the server's heard: it sends them to every listener)
+  private expiries = 0; // (the order expired ones came in)
   private disposed = false;
 
   constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, private readonly log: (m: string) => void, private readonly gdbus = "gdbus") {}
@@ -94,39 +102,50 @@ export class DesktopNotifications implements Notices {
       this.calling--;
     }
     if (typeof id !== "number") {
-      if (!this.calling) this.early.clear();
+      if (!this.calling) this.forgetEarly();
       // (not shown: a monitor nothing waits on ends now)
       if (id === "unshown" && !this.calling && !this.open.size) this.stop();
       else this.idle();
       return id;
     }
     const shown = id;
+    // (an id given again while one of it is open: the server's ids started over, and the older one is gone)
+    this.open.get(shown)?.answer(null);
     return new Promise<Answer>((resolve) => {
       const answered = (key: string | null) => {
-        const open = this.open.get(shown);
-        if (open) clearTimeout(open.quiet);
-        this.open.delete(shown);
+        if (this.open.get(shown) === entry) {
+          clearTimeout(entry.quiet);
+          this.open.delete(shown);
+        }
         resolve(this.answerOf(n, key));
         this.idle();
       };
+      const entry: Open = { answer: answered, quiet: undefined, expired: 0 };
       if (this.early.has(shown)) answered(this.early.get(shown)!);
       else if (!this.monitor) answered(null); // (the monitor ended while Notify was on its way: no answer can come)
-      else this.open.set(shown, { answer: answered, quiet: this.quietTimer(shown), heard: false });
-      if (!this.calling) this.early.clear();
+      else {
+        this.open.set(shown, entry);
+        entry.quiet = this.quietTimer(shown, entry);
+        if (this.earlyExpired.has(shown)) {
+          entry.expired = ++this.expiries;
+          this.keepExpired();
+        }
+      }
+      if (!this.calling) this.forgetEarly();
     });
   }
 
-  // QUIET_MS with no signal for it (or after it expired): it answers null; with none ever heard, that's said once (the
-  // server sends its signals elsewhere), and the monitor ends now if nothing else is open
-  private quietTimer(id: number): NodeJS.Timeout {
+  // QUIET_MS with no signal for it while the server's never been heard: it answers null, that's said once (the server
+  // sends its signals elsewhere), and the monitor ends now if nothing else is open. None once the server's been heard
+  private quietTimer(id: number, entry: Open): NodeJS.Timeout | undefined {
+    if (this.serverHeard) return undefined;
     return setTimeout(() => {
-      const open = this.open.get(id);
-      if (!open || this.disposed) return;
-      if (!open.heard && !this.saidQuiet) {
+      if (this.open.get(id) !== entry || this.disposed) return;
+      if (!this.saidQuiet) {
         this.saidQuiet = true;
         this.log("The notification server sent nothing back for 10 minutes: a desktop notification's buttons may not answer here");
       }
-      open.answer(null);
+      entry.answer(null);
       clearTimeout(this.linger);
       this.linger = undefined;
       if (!this.calling && !this.open.size) this.stop();
@@ -159,7 +178,12 @@ export class DesktopNotifications implements Notices {
     this.stop();
     for (const open of [...this.open.values()]) open.answer(null);
     this.open.clear();
+    this.forgetEarly();
+  }
+
+  private forgetEarly(): void {
     this.early.clear();
+    this.earlyExpired.clear();
   }
 
   // What an action's key answers: its index (default: Open's, the last one so called: the Notifier's own Open comes
@@ -186,8 +210,15 @@ export class DesktopNotifications implements Notices {
   private watching(): Promise<string | null> {
     if (this.monitor) return this.monitor.ready;
     let ready!: (why: string | null) => void;
-    const monitor: Monitor = { child: spawn(this.gdbus, MONITOR, { env: helperEnv(this.env), stdio: ["ignore", "pipe", "ignore"] }), ready: new Promise((r) => (ready = r)) };
-    const { child } = monitor;
+    let stopped = false;
+    let following: { stop(): void } | undefined;
+    const monitor: Monitor = {
+      stop: () => {
+        stopped = true;
+        following?.stop();
+      },
+      ready: new Promise((r) => (ready = r)),
+    };
     this.monitor = monitor;
     const starting = setTimeout(() => {
       ready("gdbus monitor said nothing");
@@ -197,24 +228,21 @@ export class DesktopNotifications implements Notices {
       clearTimeout(starting);
       ready(why);
     };
-    let line = "";
-    child.stdout!.setEncoding("utf8").on("data", (data: string) => {
-      line += data;
-      for (let nl = line.indexOf("\n"); nl >= 0; nl = line.indexOf("\n")) {
+    following = followMonitor(this.gdbus, MONITORED, {
+      line: (text) => {
         started(null); // (its first line: it follows the server's signals)
-        this.heard(line.slice(0, nl));
-        line = line.slice(nl + 1);
-      }
-      if (line.length > LINE_MAX) line = "";
-    });
-    child.on("error", (err: NodeJS.ErrnoException) => {
-      started(err.code === "ENOENT" ? "no gdbus" : "gdbus didn't start");
-      this.ended(monitor);
-    });
-    child.on("exit", () => {
-      started("gdbus monitor ended");
-      this.ended(monitor);
-    });
+        this.heard(text);
+      },
+      failed: (why) => {
+        started(why);
+        this.ended(monitor);
+      },
+      ended: () => {
+        started("gdbus monitor ended");
+        this.ended(monitor);
+      },
+    }, helperEnv(this.env));
+    if (stopped) following.stop();
     return monitor.ready;
   }
 
@@ -227,13 +255,32 @@ export class DesktopNotifications implements Notices {
     const id = Number((invoked ?? closed)![1]);
     const expired = !!closed && closed[2] !== "2" && closed[2] !== "3";
     const key = invoked ? invoked[2] : null;
+    this.heardServer();
     const open = this.open.get(id);
     if (open && expired) {
-      open.heard = true;
-      clearTimeout(open.quiet);
-      open.quiet = this.quietTimer(id);
+      if (!open.expired) open.expired = ++this.expiries;
+      this.keepExpired();
     } else if (open) open.answer(key);
-    else if (!expired && this.calling && !this.early.has(id) && this.early.size < EARLY_MAX) this.early.set(id, key);
+    else if (this.calling && !this.early.has(id) && this.early.size + this.earlyExpired.size < EARLY_MAX) {
+      if (expired) this.earlyExpired.add(id);
+      else this.early.set(id, key);
+    }
+  }
+
+  // The server sends its signals to every listener: no notification waits QUIET_MS for one any more
+  private heardServer(): void {
+    if (this.serverHeard) return;
+    this.serverHeard = true;
+    for (const open of this.open.values()) {
+      clearTimeout(open.quiet);
+      open.quiet = undefined;
+    }
+  }
+
+  // The newest EXPIRED_KEPT expired notifications stay answerable; an older one answers null
+  private keepExpired(): void {
+    const expired = [...this.open.values()].filter((o) => o.expired).sort((a, b) => a.expired - b.expired);
+    for (const open of expired.slice(0, Math.max(0, expired.length - EXPIRED_KEPT))) open.answer(null);
   }
 
   // Nothing open and nothing on its way: the monitor ends in a while, unless another notification comes
@@ -249,7 +296,7 @@ export class DesktopNotifications implements Notices {
   private stop(): void {
     const monitor = this.monitor;
     this.monitor = undefined;
-    if (monitor && monitor.child.exitCode === null && monitor.child.signalCode === null) monitor.child.kill("SIGTERM");
+    monitor?.stop();
   }
 
   // The monitor ended (or never started): the notifications still open can't hear their answer any more

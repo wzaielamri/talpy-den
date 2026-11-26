@@ -6,8 +6,14 @@ import { test } from "node:test";
 import { SettingsFile, settingsPath } from "../src/app/settingsFile";
 
 const made: SettingsFile[] = [];
+const roots: string[] = [];   // (each test's folder, removed once they've run: /tmp keeps none)
+const tempRoot = () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-settings-"));
+  roots.push(root);
+  return root;
+};
 const setup = (client: "app" | "vscode" = "app", initial?: string) => {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-settings-")), "talpy-den");
+  const dir = path.join(tempRoot(), "talpy-den");
   const file = path.join(dir, "settings.json");
   if (initial !== undefined) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(file, initial); }
   const lines: string[] = [];
@@ -15,7 +21,10 @@ const setup = (client: "app" | "vscode" = "app", initial?: string) => {
   made.push(settings);
   return { dir, file, lines, settings };
 };
-test.after(() => made.forEach((s) => s.dispose()));
+test.after(() => {
+  made.forEach((s) => s.dispose());
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
 
 const nextChange = (settings: SettingsFile) => new Promise<string[]>((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error("no change in 3 s")), 3000);
@@ -169,4 +178,38 @@ test("two instances each writing a different key both keep both", async () => {
   assert.equal(Object.keys(onDisk).join(","), "recentChats,keepDoneHours,showPet");
   assert.equal(two.get("recentChats", 0), 7);
   assert.equal(one.settings.get("keepDoneHours", 0), 3);
+});
+
+// (as VS Code writes a settings.json kept in a dotfiles folder: through the link, which stays a link)
+test("a settings.json that is a link is written through it: the link stays and its target changes", async () => {
+  const root = tempRoot();
+  const target = path.join(root, "dotfiles", "talpy-den-settings.json");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, JSON.stringify({ showPet: false }));
+  const dir = path.join(root, "config", "talpy-den");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "settings.json");
+  fs.symlinkSync(path.relative(dir, target), file);
+  const settings = new SettingsFile(file, "app", () => undefined);
+  made.push(settings);
+  await settings.update("recentChats", 7);
+  assert.ok(fs.lstatSync(file).isSymbolicLink(), "still a link");
+  assert.deepEqual(JSON.parse(fs.readFileSync(target, "utf8")), { recentChats: 7, showPet: false });
+  assert.equal(settings.get("recentChats", 0), 7);
+  assert.deepEqual(fs.readdirSync(path.dirname(target)), ["talpy-den-settings.json"], "no temp file is left");
+});
+
+test("a settings.json that is a link to no file yet gets its target written", async () => {
+  const root = tempRoot();
+  const target = path.join(root, "dotfiles", "settings.json");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const dir = path.join(root, "config", "talpy-den");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "settings.json");
+  fs.symlinkSync(target, file);
+  const settings = new SettingsFile(file, "app", () => undefined);
+  made.push(settings);
+  await settings.update("recentChats", 6);
+  assert.ok(fs.lstatSync(file).isSymbolicLink(), "still a link");
+  assert.deepEqual(JSON.parse(fs.readFileSync(target, "utf8")), { recentChats: 6 });
 });
