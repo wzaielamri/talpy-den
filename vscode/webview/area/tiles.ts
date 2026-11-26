@@ -379,10 +379,24 @@ export function areaDrawn(): void {
   if (newestState.get()) tilesOnState();
 }
 
-// A tile closed here: out of the layout (if it's still in it), the others in its place; its view gone, its surface
+// The tiles in the order they were last active, the newest first: VS Code's mostRecentActiveGroups (EditorPart's
+// doUpdateMostRecentActive puts a group first as it's made active, and takes it out as it goes). A closed active
+// tile's place as the active one goes to the next of them (core/src/shared/area.ts closeTile)
+let recentTiles: string[] = [];
+function noteActive(): void {
+  const a = areaLayout.get();
+  const keys = new Set(tilesOf(a).map((t) => t.key));
+  const next = recentTiles.filter((k) => keys.has(k) && k !== a.active);
+  if (a.active !== null && keys.has(a.active)) next.unshift(a.active);
+  recentTiles = next;
+}
+
+// A tile closed here: out of the layout (if it's still in it), the others in its place as VS Code's splitSizing "auto"
+// has them at the area's size, the one last active before it the active one if it was; its view gone, its surface
 // closed (its Pane), what it kept forgotten
 function closeTileHere(key: string): void {
-  changeArea(withoutTiles(areaLayout.get(), new Set([key])));
+  noteActive();
+  changeArea(withoutTiles(areaLayout.get(), new Set([key]), sizeNow(), recentTiles));
   asked.delete(key);
   quiet.delete(key);
   restoring.delete(key);
@@ -392,15 +406,13 @@ function closeTileHere(key: string): void {
   toTiles({ type: "tileClose", key });
 }
 
-// You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the one in its place, as VS Code's next group takes
-// it when one closes
+// You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the area's active one then (the one last active
+// before it, if it was the active one), as VS Code's doRemoveEmptyGroup focuses its active group when one closes
 export function closeTileByYou(key: string): void {
-  const near = tilesOf(areaLayout.get());
-  const at = near.findIndex((t) => t.key === key);
   const hadKeyboard = focusedTile() === key;
   closeTileHere(key);
-  const next = near[at - 1] ?? near[at + 1];
-  if (hadKeyboard && next) setTimeout(() => focusTile(next.key, true), 0);
+  const next = areaLayout.get().active;
+  if (hadKeyboard && next) setTimeout(() => focusTile(next, true), 0);
 }
 
 // ---------------------------------------------------------------- the tree of splits (Task 20)
@@ -513,6 +525,7 @@ function tellView(): void {
 
 // (the page's: the tiles told what's seen as the layout and the keyboard move)
 export function followTiles(): void {
+  areaLayout.subscribe(noteActive);
   areaLayout.subscribe(tellView);
   activeView.subscribe(tellView);
   openTiles.subscribe(tellView);

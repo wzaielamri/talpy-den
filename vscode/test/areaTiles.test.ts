@@ -10,7 +10,7 @@ import { type AreaState, EMPTY_AREA, type TilePageMessage, tileKey, tilesOf } fr
 import type { ChatPage } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
-import { areaDrawn, followTiles, gotTileMessage, goneTiles, openTiles, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
+import { areaDrawn, closeTileByYou, followTiles, gotTileMessage, goneTiles, openTiles, tilesOnState, tilesTalkTo } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -122,4 +122,24 @@ test("an open tile whose host leaves the list: its view closed, shown gone; the 
   tilesOnState();
   assert.deepEqual([...goneTiles.get()], []);
   assert.deepEqual(asked.map((m) => (m as { chat: ChatRef }).chat.sessionId), ["s-z"], "asked for again");
+});
+
+// The page keeps the tiles' order of being last active (VS Code's mostRecentActiveGroups): the active tile closed, the
+// one most recently active before it takes its place (doRemoveEmptyGroup: getGroups(MOST_RECENTLY_ACTIVE)[1]), not its
+// neighbour in reading order (the review's case: you work in R, click into Q, Ctrl+W: back to R)
+test("closing the active tile goes back to the one most recently active before it", () => {
+  tilesTalkTo(() => undefined, () => undefined);
+  const [P, Q, R] = [chat("s-p"), chat("s-q"), chat("s-r")];
+  const tileOf = (c: ChatRef) => ({ tile: { key: tileKey(c), chat: c, card: false } });
+  changeArea({ ...EMPTY_AREA, view: "both", root: { split: "row", sizes: [1 / 3, 1 / 3, 1 / 3], children: [tileOf(P), tileOf(Q), tileOf(R)] },
+               active: tileKey(P) });
+  inTile.set(11, tileKey(R));
+  inTile.set(12, tileKey(Q));
+  activeView.set(11);
+  activeView.set(12);
+  assert.equal(areaLayout.get().active, tileKey(Q));
+  closeTileByYou(tileKey(Q));
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(P), tileKey(R)]);
+  assert.equal(areaLayout.get().active, tileKey(R), "R, the one last active before Q, not P beside it");
+  activeView.set(null);
 });
