@@ -1,7 +1,8 @@
 #!/bin/bash
 # The rpm's after-install script (electron-builder.yml: rpm.afterInstall): electron-builder's own, as 26.18.0 has it
 # (node_modules/app-builder-lib/templates/linux/after-install.tpl, between the markers: test/rpm.test.ts checks it's
-# that file word for word), then what an upgrade needs, as Fedora's %systemd_user_postun_with_restart does it: the
+# that file word for word), then what an upgrade needs, as Fedora's rpm macro systemd_user_postun_with_restart does
+# it (named without its percent sign: rpmbuild expands a macro even in a comment): the
 # core's service marked for a restart in every running user manager (systemd-update-helper mark-restart-user-units),
 # which systemd's own file trigger on /usr/lib/systemd/user restarts at the end of the transaction (user-reload-restart),
 # so a core still running the old build's JavaScript doesn't run the new build's Python. rpm gives it the number of

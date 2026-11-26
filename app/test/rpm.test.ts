@@ -304,6 +304,7 @@ test("the rpm's after-install is electron-builder's, then marks the user core fo
   const theirs = read(path.join(APP, "node_modules", "app-builder-lib", "templates", "linux", "after-install.tpl")).replace(/^#!.*\n/, "");
   const between = /^# --- electron-builder's after-install\.tpl ---\n([\s\S]*)^# --- end of electron-builder's after-install\.tpl ---\n/m.exec(ours)?.[1];
   assert.equal(between, theirs, "electron-builder's, word for word");
+  assert.doesNotMatch(ours, /%/, "no % for rpmbuild to expand as a macro (a comment's too)");
   const after = ours.slice(ours.indexOf("# --- end of electron-builder's after-install.tpl ---")).split("\n").filter((l) => l.trim() && !l.startsWith("#"));
   assert.deepEqual(after, [
     'if [ "$1" -ge 2 ] && [ -x /usr/lib/systemd/systemd-update-helper ]; then',
@@ -336,5 +337,7 @@ test("the rpm carries the licences and its after-install marks the core for rest
     assert.equal(read(path.join(payload(rpm), file)), read(path.join(APP, "dist", "licenses", name)));
   }
   const scripts = ok("rpm", ["-qp", "--scripts", rpm]);
-  assert.match(scripts, /^ {4}\/usr\/lib\/systemd\/systemd-update-helper mark-restart-user-units talpy-den-core\.service \|\| :$/m, scripts);
+  // (once, ours: rpmbuild expands a %macro even in a comment, so the template names none)
+  const runs = scripts.split("\n").filter((l) => l.includes("mark-restart-user-units") && !l.trim().startsWith("#"));
+  assert.deepEqual(runs, ["    /usr/lib/systemd/systemd-update-helper mark-restart-user-units talpy-den-core.service || :"], scripts);
 });
