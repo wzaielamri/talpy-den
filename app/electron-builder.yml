@@ -48,7 +48,9 @@ linux:
   desktop:
     entry:
       Name: Talpy Den
-      StartupWMClass: talpy-den
+      # (the windows' class, as X11 has it: Electron's WM_CLASS from desktopName, the desktop file's name, which
+      # Chromium gives as the Wayland app id too; talpy-den would name only Chromium's hidden leader window)
+      StartupWMClass: org.wzaielamri.talpyden.app
 rpm:
   # electron-builder's after-remove script, run only on an erase: on an upgrade or a reinstall rpm runs the old
   # package's after the new one's after-install, and electron-builder's would remove /usr/bin/talpy-den

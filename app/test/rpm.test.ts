@@ -257,7 +257,10 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   const vscode = JSON.parse(read(path.join(ROOT, "vscode", "package.json")));
   assert.equal(desktop.get("Name"), "Talpy Den");
   assert.equal(desktop.get("Comment"), vscode.description);
-  assert.equal(desktop.get("StartupWMClass"), "talpy-den");
+  // (the windows' own class, as X11 shows it: Electron's WM_CLASS from desktopName, the desktop file's name, which
+  // Chromium also gives as the Wayland app id; talpy-den is only Chromium's hidden 10 x 10 leader window's, as seen in
+  // the f45 container: Task 15's carried item 2)
+  assert.equal(desktop.get("StartupWMClass"), "org.wzaielamri.talpyden.app");
   assert.equal(desktop.get("Icon"), entry(autostartEntry("/opt/talpy-den/talpy-den")).get("Icon"));
   assert.ok(files.some((f) => new RegExp(`^/usr/share/icons/hicolor/[^/]+/apps/${desktop.get("Icon")}\\.(png|svg)$`).test(f)), "its Icon is in hicolor");
   const exec = desktop.get("Exec")?.split(" ")[0] ?? "";

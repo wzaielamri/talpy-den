@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, type TestContext, test } from "node:test";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
 import { LISTINGS } from "../../core/test/support/engines";
 import { display, makeWorld, running, until, type World } from "./support/world";
@@ -1857,6 +1857,17 @@ describe("end to end", skip, () => {
     return { dashboard: { visible: t.pages.visible, focused: t.pages.focused }, chats: { open: t.chats.targets.length, focused: t.chats.focused } };
   });
   const comes = (journal: string[]) => journal.filter((l) => /Window #\d+ came: /.test(l));
+  // A step of the scenario: once one fails, the later ones skip, naming it, rather than fail on what it left behind
+  let failedStep: string | null = null;
+  const step = (name: string, run: (t: TestContext) => Promise<void>) => test(name, { timeout: 120000 }, async (t) => {
+    if (failedStep !== null) return t.skip(`an earlier step failed: ${failedStep}`);
+    try {
+      await run(t);
+    } catch (e) {
+      failedStep = name;
+      throw e;
+    }
+  });
 
   before(async () => {
     if ("skip" in shown) return;
@@ -1867,7 +1878,7 @@ describe("end to end", skip, () => {
     await e2e?.dispose();
   });
 
-  test("1. started with --hidden: no window, the tray shows the chats, the core has one session", { timeout: 120000 }, async () => {
+  step("1. started with --hidden: no window, the tray shows the chats, the core has one session", async () => {
     e2eApp = await e2e!.launch(["--hidden"]);
     assert.ok(await until(() => comes(e2e!.core.journal).length > 0, 60000), e2e!.core.journal.join("\n"));
     // the tray: its menu, with the chat at work (the icon itself where the platform has one: not on the headless one)
@@ -1876,9 +1887,10 @@ describe("end to end", skip, () => {
     assert.equal(await e2eApp.evaluate(() => (globalThis as unknown as { talpyDenTest: { tray: { tray?: unknown } } }).talpyDenTest.tray.tray !== undefined),
       e2e!.kind === "xvfb", "the icon made (none on the headless platform)");
     assert.equal(await e2eApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.tray.view?.status.overall), "working");
-    // nothing shown, nothing asked yet (the first start waits for the dashboard's first show)
-    await new Promise((done) => setTimeout(done, 1000));
+    // nothing shown, nothing asked yet (the first start waits for the dashboard's first show): looked at once the app
+    // has started, as the tray's view of the chats and the core's session say above, no window was ever made
     assert.deepEqual(e2eApp.windows().map((p) => p.url()), [], "no window");
+    assert.equal(await e2eApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 0, "none made, shown or not");
     assert.deepEqual(await shownFocused(), { dashboard: { visible: false, focused: false }, chats: { open: 0, focused: false } });
     assert.ok(!fs.readFileSync(e2e!.ranLog, "utf8").includes("UnitFileState"), "the first start waits");
     // one session in the core: the app's
@@ -1886,7 +1898,7 @@ describe("end to end", skip, () => {
     assert.deepEqual(comes(e2e!.core.journal).map((l) => l.replace(/^.*(Window #\d+ came: \d+ open).*$/, "$1")), ["Window #1 came: 1 open"]);
   });
 
-  test("2. Open Talpy Den from the tray: the dashboard draws the three chats", { timeout: 120000 }, async () => {
+  step("2. Open Talpy Den from the tray: the dashboard draws the three chats", async () => {
     const opened = e2eApp.waitForEvent("window", { timeout: 60000 });
     await trayClick("Open Talpy Den");
     dash = await opened;
@@ -1901,7 +1913,7 @@ describe("end to end", skip, () => {
     assert.equal(await recent.innerText(), "Recent chats (2)");
   });
 
-  test("3. the first start's first message: Not Now", { timeout: 120000 }, async () => {
+  step("3. the first start's first message: Not Now", async () => {
     const box = dash.locator(".dialog-box");
     await box.waitFor({ timeout: 60000 });
     assert.equal(await box.locator(".dialog-message").innerText(), "Set up Talpy Den");
@@ -1915,7 +1927,7 @@ describe("end to end", skip, () => {
     assert.deepEqual((await dash.locator("button.recent-name").allInnerTexts()).sort(), ["Bench long chat", "Bench short chat"]);
   });
 
-  test("4. Ctrl+Shift+P, Find a Chat…, \"Bench\": the three chats; Escape", { timeout: 120000 }, async () => {
+  step("4. Ctrl+Shift+P, Find a Chat…, \"Bench\": the three chats; Escape", async () => {
     await dash.keyboard.press("Control+Shift+P");
     const input = dash.locator(".command-menu .quick-input-box");
     await input.waitFor({ timeout: 10000 });
@@ -1938,7 +1950,7 @@ describe("end to end", skip, () => {
     assert.ok(await until(async () => (await find.count()) === 0, 5000), "Escape: gone");
   });
 
-  test("5. a click on the short chat opens its Talpy Chat window, with its conversation", { timeout: 120000 }, async () => {
+  step("5. a click on the short chat opens its Talpy Chat window, with its conversation", async () => {
     const opened = e2eApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
     await dash.locator("button.recent-name", { hasText: "Bench short chat" }).click();
     chat = await opened;
@@ -1950,7 +1962,7 @@ describe("end to end", skip, () => {
   });
 
   // (the made-up folder isn't one Claude trusts yet: Talpy Chat asks first, in Claude's words, as for any chat there)
-  test("6. \"hello\" from its box: the stand-in claude's refusal is the chat's result line, and nothing reached Claude", { timeout: 120000 }, async () => {
+  step("6. \"hello\" from its box: the stand-in claude's refusal is the chat's result line, and nothing reached Claude", async () => {
     const box = chat.locator("textarea.pane-reply").first();
     await box.click();
     await box.pressSequentially("hello");
@@ -1971,7 +1983,7 @@ describe("end to end", skip, () => {
     assert.deepEqual(fs.readFileSync(e2e!.networkLog, "utf8").split("\n").filter((l) => l && !/^git -C \S+ ls-files -co --exclude-standard -z$/.test(l)), []);
   });
 
-  test("7. the settings page: Notify when done off, and settings.json has it", { timeout: 120000 }, async () => {
+  step("7. the settings page: Notify when done off, and settings.json has it", async () => {
     await dash.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
     const row = dash.locator('.setting-item[data-key="notifyDone"]');
     await row.waitFor({ timeout: 10000 });
@@ -1994,7 +2006,7 @@ describe("end to end", skip, () => {
   });
 
   // (focus left every window of the app's, as the window manager says when you click elsewhere)
-  test("8. with no window focused, a chat that turns waiting notifies on the desktop: Allow once and Deny; Deny answers its hook", { timeout: 120000 }, async () => {
+  step("8. with no window focused, a chat that turns waiting notifies on the desktop: Allow once and Deny; Deny answers its hook", async () => {
     await e2eApp.evaluate(({ BrowserWindow }) => {
       for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
     });
@@ -2013,7 +2025,7 @@ describe("end to end", skip, () => {
     assert.equal(e2e!.notices().length, 1, "notified once");
   });
 
-  test("9. the dashboard hidden, then the screen locked: nothing is drawn", { timeout: 120000 }, async (t) => {
+  step("9. the dashboard hidden, then the screen locked: nothing is drawn", async (t) => {
     // (each page's last word on whether it's visible; each window's paints, counted in the main process)
     for (const p of [dash, chat]) {
       await p.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
@@ -2031,6 +2043,11 @@ describe("end to end", skip, () => {
         win.webContents.on("paint", () => void g.paints[name]++);
       }
     });
+    // (first, shown: the dashboard paints, the chat at work moving on the beat: the count counts)
+    await new Promise((done) => setTimeout(done, 2000));
+    const shownPaints = await e2eApp.evaluate(() => ({ ...(globalThis as unknown as Paints).paints }));
+    t.diagnostic(`paints in 2 s, shown: ${JSON.stringify(shownPaints)}`);
+    assert.ok(shownPaints["Talpy Den"] > 0, `the dashboard paints while it's shown: ${JSON.stringify(shownPaints)}`);
     await e2eApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.hide());
     assert.ok(await until(async () => (await told(dash)) === "false", 5000), "the dashboard's page told it's hidden");
     e2e!.lock(true);
@@ -2050,7 +2067,7 @@ describe("end to end", skip, () => {
     }
   });
 
-  test("10. Quit Talpy Den from the tray: the app is gone, and its session closed in the core", { timeout: 120000 }, async () => {
+  step("10. Quit Talpy Den from the tray: the app is gone, and its session closed in the core", async () => {
     const child = e2eApp.process();
     const pid = child.pid!;
     const ended = new Promise<void>((done) => child.once("exit", () => done()));
