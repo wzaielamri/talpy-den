@@ -7,7 +7,12 @@
 #   erase removes (rpm.afterRemove);
 # - its desktop file, org.wzaielamri.talpyden.app.desktop (package.json's desktopName, which syncDesktopName takes:
 #   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy) in hicolor as talpy-den.png;
-# - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd).
+# - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd);
+# - resources/licenses: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files with
+#   its licence text (dist/licenses, which esbuild.mjs writes from the bundles' metafiles); Electron's own are its
+#   LICENSE.electron.txt and LICENSES.chromium.html.
+# Its after-install script is electron-builder's, then, on an upgrade or a reinstall, marks the core's service for a
+# restart in the running user managers (build/rpm-after-install.tpl).
 # Nothing under /usr/share/plasma, /usr/share/gnome-shell or a home: the Plasma widget, install.sh and VS Code's
 # extension keep their own files. electron-builder fetches its fpm and Electron's zip as it builds, and needs rpmbuild
 # (rpm-build) and, for that fpm's Ruby, libcrypt.so.1 (libxcrypt-compat): docs/development.md. test/rpm.test.ts checks
@@ -21,9 +26,12 @@ files:
   - dist/**
   - package.json
   - "!dist/core/**"
+  - "!dist/licenses/**"
 extraResources:
   - from: dist/core
     to: core
+  - from: dist/licenses
+    to: licenses
 # The packaged Electron's fuses (the tests' npm Electron keeps its own: Playwright needs its inspector). RunAsNode
 # stays on for the core's service. Off: --inspect and NODE_OPTIONS, which would open a debugger's TCP port (no port,
 # the privacy rules say) or change how the core runs; file: URLs' extra privileges (the pages are talpy:'s). The app
@@ -52,6 +60,9 @@ linux:
       # Chromium gives as the Wayland app id too; talpy-den would name only Chromium's hidden leader window)
       StartupWMClass: org.wzaielamri.talpyden.app
 rpm:
+  # electron-builder's after-install script, then the core's service marked for a restart on an upgrade or a reinstall,
+  # as Fedora's %systemd_user_postun_with_restart marks a user unit (an old core would run the new build's Python)
+  afterInstall: build/rpm-after-install.tpl
   # electron-builder's after-remove script, run only on an erase: on an upgrade or a reinstall rpm runs the old
   # package's after the new one's after-install, and electron-builder's would remove /usr/bin/talpy-den
   afterRemove: build/rpm-after-remove.tpl

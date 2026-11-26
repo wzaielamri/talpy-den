@@ -10,6 +10,7 @@ import { after, test } from "node:test";
 import { app, StubContents, StubSession } from "./electron-stub";
 import { servePages } from "../src/main/pages";
 import { cancelledRequests, CSP, hardenContents, hardenSession, webPreferences } from "../src/main/security";
+import { middleClickOnLink } from "../src/preload/links";
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-security-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -74,12 +75,17 @@ test("navigation away and new windows are refused, an http link goes to the brow
   const opened: string[] = [];
   hardenContents(contents as never, (url) => void opened.push(url));
   // a link the page follows: refused, and the browser gets it once. Electron says will-frame-navigate first, for every
-  // frame; for the main frame, will-navigate after it, unless will-frame-navigate was prevented: that's where it's
-  // refused. A frame's (none loads: frame-src 'none') is refused at once
-  assert.equal(contents.prevented("will-frame-navigate", { url: "https://example.com/plan", isMainFrame: true }), false);
-  assert.equal(contents.prevented("will-navigate", { url: "https://example.com/plan" }, "https://example.com/plan"), true);
+  // frame; for the main frame, will-navigate after it, unless will-frame-navigate was prevented: the main frame's is
+  // refused there already, and handed to the browser (will-navigate, never reached then, refuses too). A frame's (none
+  // loads: frame-src 'none') is refused, and goes nowhere
+  assert.equal(contents.prevented("will-frame-navigate", { url: "https://example.com/plan", isMainFrame: true }), true);
   assert.equal(contents.prevented("will-frame-navigate", { url: "https://example.com/frame", isMainFrame: false }), true);
   assert.deepEqual(opened.splice(0), ["https://example.com/plan"]);
+  assert.equal(contents.prevented("will-navigate", { url: "https://example.com/plan" }, "https://example.com/plan"), true);
+  assert.deepEqual(opened.splice(0), [], "will-navigate refuses, and hands nothing on twice");
+  for (const url of ["mailto:me@example.com", "file:///etc/passwd", "javascript:void 0"]) {
+    assert.equal(contents.prevented("will-frame-navigate", { url, isMainFrame: true }), true, url);
+  }
   for (const url of ["mailto:me@example.com", "file:///etc/passwd", "vscode://file/x", "talpy://ui/dashboard.html", "javascript:void 0"]) {
     assert.equal(contents.prevented("will-navigate", { url }, url), true, url);
   }
@@ -92,8 +98,28 @@ test("navigation away and new windows are refused, an http link goes to the brow
   assert.deepEqual(["https://example.com/a?b=c", "http://localhost:8080/", "file:///etc/passwd", "javascript:alert(1)", "talpy://ui/dashboard.html",
     "https:/no-host", "  https://example.com/"].map((url) => open(url)), Array(7).fill("deny"), "no window opens");
   assert.deepEqual(opened.splice(0), ["https://example.com/a?b=c", "http://localhost:8080/"], "only what safeExternal passes goes to the browser");
-  assert.equal(open("https://example.com/middle", "background-tab"), "deny");
-  assert.deepEqual(opened, [], "a middle click opens nothing");
+  // Ctrl+click (Chromium's background-tab, as a middle click's), Shift+click (new-window): opened, as VS Code's webview
+  // opens any click on a link; a middle click never gets here (the preload stops it: middleClickOnLink)
+  for (const disposition of ["background-tab", "new-window", "foreground-tab", "default", "other"]) {
+    assert.equal(open(`https://example.com/${disposition}`, disposition), "deny");
+  }
+  assert.deepEqual(opened.splice(0), ["background-tab", "new-window", "foreground-tab", "default", "other"].map((d) => `https://example.com/${d}`));
+});
+
+// VS Code's webview (pre/index.html handleAuxClick): a middle click on a link is prevented, so it opens nothing; the
+// preload does the same on the app's pages, in the capture phase
+test("a middle click on a link is stopped; another button, or a click off a link, isn't", () => {
+  const link = { tagName: "A", href: "https://example.com/" };
+  const text = { tagName: "SPAN" };
+  const click = (button: number, path: object[]) => {
+    let prevented = false;
+    const stopped = middleClickOnLink({ button, composedPath: () => path, preventDefault: () => void (prevented = true) });
+    return [stopped, prevented];
+  };
+  assert.deepEqual(click(1, [text, link, { tagName: "BODY" }]), [true, true], "inside a link");
+  assert.deepEqual(click(1, [text, { tagName: "BODY" }]), [false, false], "off a link");
+  assert.deepEqual(click(2, [link]), [false, false], "the right button");
+  assert.deepEqual(click(1, [{ tagName: "A" }]), [false, false], "an anchor with no href");
 });
 
 test("every permission is denied and other schemes are cancelled", () => {

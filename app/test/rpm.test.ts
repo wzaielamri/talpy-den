@@ -293,3 +293,48 @@ test("its version is the shared one", { skip: RPM ? false : NO_RPM }, () => {
   assert.equal(JSON.parse(read(path.join(APP, "package.json"))).version, version);
   assert.equal(ok("rpm", ["-qp", "--queryformat", "%{NAME} %{VERSION}", RPM!]), `talpy-den ${version}`);
 });
+
+// (the final review) An upgrade or a reinstall while the core runs: the rpm's after-install is electron-builder's own,
+// word for word, then marks the core's service for a restart in every user manager, as Fedora's
+// %systemd_user_postun_with_restart does (systemd's file trigger on /usr/lib/systemd/user restarts it as the
+// transaction ends), so an old core never runs the new build's Python
+test("the rpm's after-install is electron-builder's, then marks the user core for restart on an upgrade", () => {
+  assert.match(builderConfig().text, /^ {2}afterInstall: build\/rpm-after-install\.tpl$/m);
+  const ours = read(path.join(APP, "build", "rpm-after-install.tpl"));
+  const theirs = read(path.join(APP, "node_modules", "app-builder-lib", "templates", "linux", "after-install.tpl")).replace(/^#!.*\n/, "");
+  const between = /^# --- electron-builder's after-install\.tpl ---\n([\s\S]*)^# --- end of electron-builder's after-install\.tpl ---\n/m.exec(ours)?.[1];
+  assert.equal(between, theirs, "electron-builder's, word for word");
+  const after = ours.slice(ours.indexOf("# --- end of electron-builder's after-install.tpl ---")).split("\n").filter((l) => l.trim() && !l.startsWith("#"));
+  assert.deepEqual(after, [
+    'if [ "$1" -ge 2 ] && [ -x /usr/lib/systemd/systemd-update-helper ]; then',
+    "    /usr/lib/systemd/systemd-update-helper mark-restart-user-units talpy-den-core.service || :",
+    "fi",
+  ]);
+});
+
+// (the final review) The licences: Talpy Den's LICENSE, and a notice for each package bundled into the app's files (the
+// pages' Preact, and any other the bundles' metafiles name) with its licence text from node_modules, in
+// resources/licenses (electron-builder.yml's extraResources: dist/licenses, which every build writes)
+test("the build writes Talpy Den's licence and each bundled package's, for the rpm's resources/licenses", () => {
+  const text = builderConfig().text;
+  assert.match(text, /^ {2}- from: dist\/licenses\n {4}to: licenses$/m, "extraResources carries them");
+  assert.match(text, /^ {2}- "!dist\/licenses\/\*\*"$/m, "not in the asar too");
+  const dir = path.join(APP, "dist", "licenses");
+  assert.equal(read(path.join(dir, "LICENSE")), read(path.join(ROOT, "LICENSE")));
+  const notices = read(path.join(dir, "THIRD-PARTY-NOTICES.txt"));
+  const preact = JSON.parse(read(path.join(ROOT, "vscode", "node_modules", "preact", "package.json")));
+  assert.match(notices, new RegExp(`^preact ${preact.version.replace(/\./g, "\\.")} \\(MIT\\)$`, "m"));
+  assert.ok(notices.includes(read(path.join(ROOT, "vscode", "node_modules", "preact", "LICENSE")).trim()), "Preact's licence text");
+});
+
+test("the rpm carries the licences and its after-install marks the core for restart", { skip: RPM ? false : NO_RPM }, () => {
+  const rpm = RPM!;
+  const files = ok("rpm", ["-qlp", rpm]).split("\n").filter(Boolean);
+  for (const name of ["LICENSE", "THIRD-PARTY-NOTICES.txt"]) {
+    const file = `/opt/talpy-den/resources/licenses/${name}`;
+    assert.ok(files.includes(file), `the rpm has ${file}`);
+    assert.equal(read(path.join(payload(rpm), file)), read(path.join(APP, "dist", "licenses", name)));
+  }
+  const scripts = ok("rpm", ["-qp", "--scripts", rpm]);
+  assert.match(scripts, /^ {4}\/usr\/lib\/systemd\/systemd-update-helper mark-restart-user-units talpy-den-core\.service \|\| :$/m, scripts);
+});

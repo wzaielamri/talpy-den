@@ -27,7 +27,10 @@ export type AppHostMessage = DialogHostMessage
   | { type: "appTheme"; theme: AppTheme }
   // the chat area as the app keeps it (core/src/app/areaState.ts): to the dashboard's page as it opens, and after the
   // toolbar's Switch Dashboard and Chat Area (Task 19b); a chat window's page never gets it
-  | { type: "appArea"; area: AreaState };
+  | { type: "appArea"; area: AreaState }
+  // the dashboard's window took a new view and won't be resized for it (maximized, full screen, or at the view's size
+  // already: app/src/main/dashboard.ts setView), so no resize will end the page's switch: it ends it now
+  | { type: "viewSwitchFixed" };
 
 // A command as a page shows it: VS Code's id, title and category, and the codicon of its toolbar button
 export interface AppCommandItem { id: string; title: string; category: string; icon?: string }

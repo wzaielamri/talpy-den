@@ -294,6 +294,11 @@ export class BrowserWindow extends EventEmitter {
     return this.minimized;
   }
 
+  // (mapped: shown, also minimized; Electron's says so whether or not the window manager shows it)
+  isVisible(): boolean {
+    return this.shown && !this.destroyed;
+  }
+
   isMaximized(): boolean {
     return this.maximized;
   }

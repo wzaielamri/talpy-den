@@ -92,6 +92,39 @@ test("a second start brings up the first one's dashboard", skip, async () => {
   assert.deepEqual(await dashboard(), { visible: true, focused: true, ready: true });
 });
 
+// (the final review) A second start with --hidden (the autostart entry's) never shows anything (Task 7)
+test("a second start with --hidden shows nothing", skip, async () => {
+  await app.evaluate(() => (globalThis as { talpyDenTest?: { pages: { hide(): void } } }).talpyDenTest!.pages.hide());
+  const second = world!.start(["--hidden"]);
+  const code = await new Promise<number | null | "running">((done) => {
+    const timer = setTimeout(() => done("running"), 5000);
+    second.once("exit", (exitCode) => {
+      clearTimeout(timer);
+      done(exitCode);
+    });
+  });
+  assert.equal(code, 0, "the second start quits at once");
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.deepEqual(await dashboard(), { visible: false, focused: false, ready: true }, "still hidden");
+});
+
+// (the final review) A world that can't be made leaves nothing behind: no folder, no process
+test("a test world that can't be made leaves no folder", async () => {
+  // (its worlds made in a folder of this test's own: another run's come and go in /tmp meanwhile)
+  const os = require("node:os") as typeof import("node:os");
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-world-check-"));
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = own;
+  try {
+    await assert.rejects(makeWorld("headless", { extra: 2 }), /extra chats/);
+    assert.deepEqual(fs.readdirSync(own), []);
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+});
+
 test("userData follows XDG_CACHE_HOME", skip, async () => {
   const userData = await app.evaluate(({ app: electron }) => electron.getPath("userData"));
   assert.equal(userData, path.join(world!.env.XDG_CACHE_HOME!, "talpy-den", "electron"));

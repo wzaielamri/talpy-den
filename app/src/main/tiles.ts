@@ -97,6 +97,7 @@ export class AppTiles implements Disposable {
   private focused: string | null = null;
   private disposed = false;
   private readonly disposables: Disposable[] = [];
+  private readonly watched = new Map<ViewPage, Disposable>(); // (each dashboard page there, till it closes)
   private readonly drafted = new Emitter<{ key: string; text: string; from: PaneSurface }>();
   readonly onDidChangeDraft = this.drafted.event; // (what's in a tile's box changed: AppChats puts it in the chat's window)
 
@@ -105,7 +106,12 @@ export class AppTiles implements Disposable {
     pages.tileRoute = (m) => this.receive(m);
     // (a page gone: the surfaces in it; a page loaded: those waiting for one are in it now)
     const watch = (page: ViewPage) => {
-      this.disposables.push(page.onDidClose(() => this.closeIn(page)));
+      if (this.watched.has(page)) return;
+      this.watched.set(page, page.onDidClose(() => {
+        this.watched.get(page)?.dispose();
+        this.watched.delete(page);
+        this.closeIn(page);
+      }));
     };
     for (const page of pages.pages) watch(page);
     this.disposables.push(
@@ -178,6 +184,8 @@ export class AppTiles implements Disposable {
     this.disposed = true;
     if (this.pages.tileRoute) this.pages.tileRoute = undefined;
     for (const d of this.disposables.splice(0)) d.dispose();
+    for (const d of this.watched.values()) d.dispose();
+    this.watched.clear();
     this.drafted.dispose();
   }
 

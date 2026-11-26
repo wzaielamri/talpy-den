@@ -227,9 +227,11 @@ export class AppTray implements WindowPort, Disposable {
   menuTemplate(needsYou: boolean, chats: readonly TrayChat[] = []): MenuItemConstructorOptions[] {
     const item = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => this.o.run(call, label) });
     const icons = trayMenuIcons(this.o.env ?? process.env);
+    // (a failure names it as it reads: its name, not the label's, whose & is doubled)
     const chatItem = (c: TrayChat): MenuItemConstructorOptions => {
       const said = `${menuName(c.name)} — ${c.state}`;
-      return { ...item(said, { call: "openChat", chat: c.ref }), label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
+      return { ...item(`${c.name.replace(/\s+/g, " ").trim()} — ${c.state}`, { call: "openChat", chat: c.ref }),
+               label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
     };
     return [
       { label: "Open Talpy Den", click: () => void this.o.pages.show() },
@@ -241,5 +243,18 @@ export class AppTray implements WindowPort, Disposable {
       { label: "Open Settings", click: () => this.o.openSettings() },
       { label: "Quit Talpy Den", click: () => this.o.quit() },
     ];
+  }
+}
+
+// The app's start (main.ts, once Electron is ready): one that throws is said in the log and in an error box (the log is
+// in memory only), and the app exits, so its single-instance lock goes with it and the next start starts
+export function startOrExit(start: () => void, o: { log(m: string): void; errorBox(title: string, text: string): void; exit(code: number): void }): void {
+  try {
+    start();
+  } catch (error) {
+    const why = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    o.log(`The app couldn't start: ${why}`);
+    o.errorBox("Talpy Den couldn't start", why);
+    o.exit(1);
   }
 }

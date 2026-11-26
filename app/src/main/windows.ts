@@ -19,7 +19,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BrowserWindow, type IpcMainEvent, screen, type WebContents } from "electron";
+import { app, BrowserWindow, type IpcMainEvent, screen, type WebContents } from "electron";
 import type { PageTheme } from "../../../core/src/shared/theme";
 import { SCHEME } from "./pages";
 import { webPreferences } from "./security";
@@ -40,6 +40,16 @@ export interface PageStart { page: PageName; config: unknown; state: unknown; th
 export function fromPage(event: IpcMainEvent): boolean {
   const frame = event.senderFrame;
   return !!frame && frame.parent === null && frame.url.startsWith(PAGES);
+}
+
+// Whether the app runs as a Wayland client (Electron 45's Ozone on a Wayland session: its default, --ozone-platform=auto;
+// or asked for), where a window's place is the compositor's and minimize isn't told (electron.d.ts); never on X11
+// (--ozone-platform=x11: the tests' Electron) or headless
+export function onWayland(env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
+  if (process.platform !== "linux") return false;
+  const ozone = app.commandLine.getSwitchValue("ozone-platform");
+  if (ozone === "wayland") return true;
+  return (ozone === "" || ozone === "auto") && !!env.WAYLAND_DISPLAY;
 }
 
 // listener for channel's messages from contents' page, checked (fromPage) first

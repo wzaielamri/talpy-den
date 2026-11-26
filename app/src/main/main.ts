@@ -37,7 +37,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { format } from "node:util";
-import { app, Menu, nativeTheme, session as sessions, shell } from "electron";
+import { app, dialog, Menu, nativeTheme, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
@@ -59,14 +59,14 @@ import { TrayWatch } from "../../../core/src/platform/linux/trayWatch";
 import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
 import { AppChats } from "./chats";
-import { AppPages } from "./dashboard";
+import { AppPages, SecondStarts } from "./dashboard";
 import { AppTiles } from "./tiles";
 import { Log, type LogLevel } from "./log";
 import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
-import { AppTray, quitApp } from "./tray";
+import { AppTray, quitApp, startOrExit } from "./tray";
 import { OFFSCREEN, setAppTheme, useTheme } from "./windows";
 
 // ---------------------------------------------------------------- 1. before anything
@@ -101,11 +101,13 @@ if (!app.requestSingleInstanceLock()) {
   // (6. no window left: the tray says whether the app quits, tray.ts; never Electron's own quit)
   app.on("window-all-closed", () => undefined);
 
-  let pages: AppPages | undefined;
-  app.on("second-instance", () => void pages?.show());
+  // (a second start brings the dashboard up, but with --hidden; one before the app is ready, once it is)
+  const secondStarts = new SecondStarts();
+  app.on("second-instance", (_event, argv) => secondStarts.started(argv));
 
   // ---------------------------------------------------------------- 4. once ready
-  void app.whenReady().then(() => {
+  // (a start that throws: said, shown in an error box, and the app exits, its single-instance lock with it)
+  void app.whenReady().then(() => startOrExit(() => {
     const defaultSession = sessions.defaultSession;
     hardenSession(defaultSession);
     servePages(defaultSession, path.join(__dirname, "ui"), () => picturesDir(env));
@@ -134,7 +136,6 @@ if (!app.requestSingleInstanceLock()) {
     // the view changes)
     const area = new AreaKeeper(stateFile, say("warn"));
     const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"), () => area.area);
-    pages = dashboard;
     dashboard.setView(area.area.view, area.area.dashWidth);
     const viewChanged = area.onDidChangeView((view) => dashboard.setView(view, area.area.dashWidth));
     // (the chat area's tiles: in the dashboard's page; a chat's tile page goes there, its draft shared with its window)
@@ -222,9 +223,11 @@ if (!app.requestSingleInstanceLock()) {
         }
       }
     });
+    // (a second start that came before the app was ready shows it, as a start that isn't hidden)
+    const shownBySecond = secondStarts.ready(dashboard);
     void startsHidden(process.argv, env).then((hidden) => {
       if (hidden) log.line("info", "Started hidden (--hidden): in the tray");
-      else void dashboard.show();
+      else if (!shownBySecond) void dashboard.show();
     });
-  });
+  }, { log: (m) => log.line("error", m), errorBox: (title, text) => dialog.showErrorBox(title, text), exit: (code) => app.exit(code) }));
 }

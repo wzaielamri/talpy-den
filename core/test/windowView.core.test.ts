@@ -212,5 +212,8 @@ test("the tray's chats: the ones that need you, then those at work, ten at most,
   assert.deepEqual([ten.length, ten.filter((t) => t.state === "waiting").length, ten.slice(0, 4).every((t) => t.state === "waiting")], [10, 4, true]);
   assert.equal(trayChats(base, 3).length, 3);
   assert.deepEqual(chats(withStates(demoState(NOW), ["idle"])), []);
+  // (a name of spaces alone: its id's start, as a chat with no name)
+  group.sessions = [{ ...a, key: "blank", sessionId: "abcdef0123456789", chatId: "abcdef0123456789", name: "   " }];
+  assert.deepEqual(chats(base).map((t) => t.name), ["abcdef01"]);
   void c;
 });

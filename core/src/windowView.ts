@@ -61,7 +61,7 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
   const focus = focusLists(allGroups(state.status, state.hosts));
   const chat = (i: FocusItem, st: "waiting" | "working"): TrayChat => ({
     ref: chatRefOf(i.session, i.group.host),
-    name: i.session.name || (i.session.chatId || i.session.sessionId).slice(0, 8),
+    name: i.session.name?.trim() || (i.session.chatId || i.session.sessionId).slice(0, 8),
     state: st,
     color: chatMark(state.status, i.session.chatId || i.session.sessionId, i.group.host).color,
   });

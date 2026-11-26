@@ -39,11 +39,11 @@ import type { DialogTarget } from "../../../core/src/app/dialogs";
 import type { StateFile } from "../../../core/src/app/stateFile";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { ViewPage, ViewSurfaces } from "../../../core/src/ports";
-import type { AppPageMessage } from "../../../core/src/shared/app";
+import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
 import { type AreaState, type AreaView, EMPTY_AREA, isTilePageMessage, type TileHostMessage, type TilePageMessage } from "../../../core/src/shared/area";
 import type { HostMessage } from "../../../core/src/shared/types";
 import { type AppPage, isReady, PageLoad, PageWindow } from "./pageWindow";
-import { fitScreen, keptBounds, onPage, type WindowBounds } from "./windows";
+import { fitScreen, keptBounds, onPage, onWayland, type WindowBounds } from "./windows";
 
 export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
 const STATE_KEY = "ui.dashboard";
@@ -106,6 +106,12 @@ class DashboardPage extends PageLoad implements ViewPage {
   }
 }
 
+// The place in kept bounds, when they have one
+function keptPlace(saved: unknown): { x?: number; y?: number } {
+  const { x, y } = (saved && typeof saved === "object" ? saved : {}) as Record<string, unknown>;
+  return Number.isInteger(x) && Number.isInteger(y) ? { x: x as number, y: y as number } : {};
+}
+
 export class AppPages implements ViewSurfaces, Disposable {
   // What the page says of its tiles (AppTiles.receive), never the session's
   tileRoute: ((m: TilePageMessage) => void) | undefined;
@@ -122,6 +128,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   private stateTimer: ReturnType<typeof setTimeout> | undefined;
   private boundsTimer: ReturnType<typeof setTimeout> | undefined;
   private view: AreaView = "dashboard"; // (the area's view: setView)
+  private movedIn: { from: { x: number; y: number }; to: { x: number; y: number } } | undefined; // (fitScreen moved it, X11)
   private dashWidth = EMPTY_AREA.dashWidth; // (the dashboard's width beside the area: "both"'s first size)
   private sizes: Partial<Record<AreaView, ViewSize>>; // (each view's size, as kept: the dashboard's from ui.dashboardBounds)
   private disposed = false;
@@ -178,9 +185,10 @@ export class AppPages implements ViewSurfaces, Disposable {
     return !!this.open?.focused;
   }
 
-  // Made once, then shown and focused (its page loaded again if the renderer went too often)
+  // Made once, then shown and focused (its page loaded again if the renderer went too often). Not while the app quits:
+  // a window made then (a question of the first start's as the quit lands) would outlive Electron's quit
   async show(): Promise<void> {
-    if (this.disposed) return;
+    if (this.disposed || this.ending) return;
     this.make().show();
     this.shown.fire(undefined);
   }
@@ -190,22 +198,50 @@ export class AppPages implements ViewSurfaces, Disposable {
   }
 
   // The window's view (the area's: the dashboard, both, the chat area), and the dashboard's width beside the area: the
-  // window takes the view's own size (the one it had in the view before is kept first), where it is, on its screen; made
-  // later, it's made at that size. Maximized or full screen, its size is the screen's: left as it is
+  // window takes the view's own size (the one it had in the view before is kept first), where it is, on its screen
+  // (moved in at an edge for a larger view, it goes back where it was for the next, unless it was moved meanwhile); made
+  // later, it's made at that size. Maximized or full screen, its size is the screen's: left as it is, and it takes the
+  // view's size once it's not (sized). On Wayland its place is the compositor's: the size alone. A switch the window
+  // isn't resized for (maximized, full screen, its size the view's already) is told to the page (viewSwitchFixed),
+  // which ends it at once, as no resize will
   setView(view: AreaView, dashWidth = EMPTY_AREA.dashWidth): void {
     this.dashWidth = dashWidth;
     if (view === this.view || this.disposed) return;
     const win = this.open?.win;
     if (win && !win.isDestroyed()) this.writeBounds();
     this.view = view;
-    if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return;
-    const { x, y } = win.getNormalBounds();
-    win.setBounds(fitScreen({ x, y, ...viewSize(view, this.sizes, dashWidth) }));
+    if (!win || win.isDestroyed()) return;
+    if (win.isMaximized() || win.isFullScreen() || !this.sized(win)) this.switchFixed();
   }
 
-  // Its page once it's ready, the window made if need be (not shown)
+  // The window at its view's size (from setView, and as it leaves maximized or full screen): whether that resizes it
+  private sized(win: BrowserWindow): boolean {
+    const now = win.getNormalBounds();
+    const size = viewSize(this.view, this.sizes, this.dashWidth);
+    if (onWayland()) {
+      if (now.width === size.width && now.height === size.height) return false;
+      win.setSize(size.width, size.height);
+      return true;
+    }
+    // (back where it was before it was moved in, unless it was moved since)
+    const moved = this.movedIn;
+    const base = moved && now.x === moved.to.x && now.y === moved.to.y ? moved.from : { x: now.x, y: now.y };
+    const next = fitScreen({ ...base, ...size });
+    this.movedIn = next.x !== base.x || next.y !== base.y ? { from: base, to: { x: next.x, y: next.y } } : undefined;
+    if (next.x === now.x && next.y === now.y && next.width === now.width && next.height === now.height) return false;
+    win.setBounds(next);
+    return true;
+  }
+
+  // (to the page, ready: one still loading starts with the view it is, config.area)
+  private switchFixed(): void {
+    const page = this.open?.page;
+    if (page?.ready) page.send({ type: "viewSwitchFixed" } satisfies AppHostMessage);
+  }
+
+  // Its page once it's ready, the window made if need be (not shown; not while the app quits, as show)
   ready(): Promise<AppPage> {
-    if (!this.disposed) this.make();
+    if (!this.disposed && !this.ending) this.make();
     const target = this.target;
     if (target) return Promise.resolve(target);
     return new Promise((resolve) => {
@@ -288,6 +324,12 @@ export class AppPages implements ViewSurfaces, Disposable {
     onPage(win.webContents, "talpy:state", (_event, s) => this.keep(s));
     win.on("resize", () => this.boundsLater());
     win.on("move", () => this.boundsLater());
+    // (out of maximized or full screen: the view's own size, which a switch meanwhile didn't give it)
+    const unfixed = () => {
+      if (!win.isDestroyed() && !win.isMaximized() && !win.isFullScreen()) this.sized(win);
+    };
+    win.on("unmaximize", unfixed);
+    win.on("leave-full-screen", unfixed);
     win.on("close", (event) => {
       this.writeBounds();
       if (this.ending || this.disposed || this.letGo) return;
@@ -348,9 +390,33 @@ export class AppPages implements ViewSurfaces, Disposable {
     const before = this.sizes[this.view];
     this.sizes[this.view] = { width, height };
     const dashboard = this.sizes.dashboard ?? DEFAULT_BOUNDS;
-    void this.state.update(BOUNDS_KEY, { x, y, width: dashboard.width, height: dashboard.height }).catch(() => undefined);
+    // (on Wayland, Electron's place is always 0,0: the one kept stays)
+    const place = onWayland() ? keptPlace(this.state.get<unknown>(BOUNDS_KEY, undefined)) : { x, y };
+    void this.state.update(BOUNDS_KEY, { ...place, width: dashboard.width, height: dashboard.height }).catch(() => undefined);
     if (this.view === "dashboard" || (before?.width === width && before.height === height)) return;
     const { both, area } = this.sizes;
     void this.state.update(VIEW_SIZES_KEY, { ...(both ? { both } : {}), ...(area ? { area } : {}) }).catch(() => undefined);
+  }
+}
+
+// A second start of the app (Electron's second-instance, with that start's argv): the dashboard brought up, but with
+// --hidden (the autostart entry's), which never shows anything (Task 7); one before the app is ready waits for it
+export class SecondStarts {
+  private pending = false;
+  private pages: { show(): Promise<void> } | undefined;
+
+  started(argv: readonly string[]): void {
+    if (argv.includes("--hidden")) return;
+    if (this.pages) void this.pages.show();
+    else this.pending = true;
+  }
+
+  // The app ready, its dashboard there: a second start that waited shows it now (whether one did)
+  ready(pages: { show(): Promise<void> }): boolean {
+    this.pages = pages;
+    if (!this.pending) return false;
+    this.pending = false;
+    void pages.show();
+    return true;
   }
 }

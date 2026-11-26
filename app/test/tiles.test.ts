@@ -301,3 +301,17 @@ test("a tile opened while the window has no page is the next page's, the window 
   tiles.dispose();
   pages.dispose();
 });
+
+// (the final review) Each dashboard page loaded (a reload, the renderer gone, the window made again) is watched while
+// it's there and let go once it closes: none is kept till the app quits
+test("the pages the tiles watched are let go as they close", async () => {
+  const w = await world();
+  const watched = () => (w.tiles as unknown as { watched: Map<unknown, unknown> }).watched.size;
+  assert.equal(watched(), 1);
+  for (let i = 0; i < 5; i++) w.begin(); // (five reloads)
+  assert.equal(watched(), 1, "the page there now alone");
+  w.pages.hide();
+  w.pages.closeWindow();
+  assert.equal(watched(), 0);
+  w.tiles.dispose();
+});

@@ -7,9 +7,9 @@
 //   <webview>, no spellchecker, nothing navigated to by a drop, and devtools only out of the package (webPreferences).
 // - Every web contents refuses to navigate, be redirected, attach a <webview> or open a window. A link clicked on a
 //   page goes to the browser instead, as VS Code's webview hands a clicked link to its opener: one the page follows
-//   (will-navigate) or opens in a new window, when it's one safeExternal passes (http:, https:; VS Code also opens
-//   mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click opens nothing, as VS Code's
-//   webview prevents it (hardenContents).
+//   (will-frame-navigate) or opens in a new window (Ctrl+click and Shift+click too), when it's one safeExternal passes
+//   (http:, https:; VS Code also opens mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click
+//   opens nothing, as VS Code's webview prevents it (the preload: preload/links.ts).
 // - The session denies every permission a page asks for or checks (camera, microphone, notifications, the clipboard,
 //   the screen, devices…), has no spellchecker (so its dictionaries are never fetched), and cancels every request
 //   whose scheme isn't talpy:, data: or devtools: (a page's, or the main process's own), counting them
@@ -71,20 +71,22 @@ export function hardenSession(session: Session): void {
 // openExternal: a link the page follows or opens in a new window, when safeExternal passes it (the browser's)
 export function hardenContents(contents: WebContents, openExternal: (url: string) => void): void {
   const refuse = (event: { preventDefault(): void }) => event.preventDefault();
-  // (the main frame's comes again as will-navigate, where it goes to the browser: prevented here, it wouldn't)
+  // (every frame's, refused where Electron says it first: the main frame's handed to the browser here, so will-navigate,
+  // which comes only after one that isn't prevented, never does; it refuses all the same)
   contents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame) event.preventDefault();
-  });
-  contents.on("will-navigate", (event) => {
     event.preventDefault();
+    if (!event.isMainFrame) return;
     const safe = safeExternal(event.url);
     if (safe !== null) openExternal(safe);
   });
+  contents.on("will-navigate", refuse);
   contents.on("will-redirect", refuse);
   contents.on("will-attach-webview", refuse);
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  // (a link opened with Ctrl, Shift or as target=_blank, as VS Code's webview opens any click on a link; a middle
+  // click never comes here: the preload stops it, as VS Code's does)
+  contents.setWindowOpenHandler(({ url }) => {
     const safe = safeExternal(url);
-    if (safe !== null && disposition !== "background-tab") openExternal(safe);
+    if (safe !== null) openExternal(safe);
     return { action: "deny" };
   });
 }

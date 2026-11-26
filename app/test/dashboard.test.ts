@@ -8,10 +8,10 @@ import * as path from "node:path";
 import { mock, test } from "node:test";
 import type { DialogTarget } from "../../core/src/app/dialogs";
 import type { ViewPage } from "../../core/src/ports";
-import { AppPages } from "../src/main/dashboard";
+import { AppPages, SecondStarts } from "../src/main/dashboard";
 import { setAppTheme, useTheme } from "../src/main/windows";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
-import { BrowserWindow, screen } from "./electron-stub";
+import { app, BrowserWindow, screen } from "./electron-stub";
 
 const THEME = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 
@@ -313,6 +313,25 @@ test("visible is shown and not minimized, focused follows the window, and each c
   assert.deepEqual([d.pages.visible, d.pages.focused, d.pages.pages.length], [false, false, 0]);
 });
 
+// The app quitting (before-quit): a show asked then (the first start's question as the quit lands) makes no window,
+// which Electron's quit wouldn't close
+test("show while the app quits makes no window and shows nothing", async () => {
+  const d = dashboard();
+  let shows = 0;
+  d.pages.onDidShow(() => void shows++);
+  d.pages.quitting();
+  const made = BrowserWindow.made.length;
+  await d.pages.show();
+  assert.deepEqual([BrowserWindow.made.length - made, d.pages.window, shows], [0, undefined, 0]);
+  // (one open already isn't shown again either)
+  const e = dashboard();
+  await e.pages.show();
+  e.pages.hide();
+  e.pages.quitting();
+  await e.pages.show();
+  assert.equal(e.pages.visible, false);
+});
+
 // Disposed (the app quits), its page is closed and gone: nothing reaches it through pages or target any more
 test("disposed, the dashboard's page is gone: no page, no target", async () => {
   const d = dashboard();
@@ -347,4 +366,159 @@ test("the window's background is its page's, as theme.css has it, and follows th
   } finally {
     setAppTheme({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern" });
   }
+});
+
+// Wayland (Fedora's KDE): Electron says nothing of a window minimized there (no minimize event: electron.d.ts, "On
+// Wayland, 'minimized' is not currently a supported state"), so the page's document says it (the preload's
+// talpy:visible, its visibilityState): a window shown whose document is hidden isn't visible, its page told so
+test("a window whose document is hidden (minimized where Electron isn't told) isn't visible; seen again, it is", async () => {
+  const d = dashboard();
+  await d.pages.show();
+  d.begin();
+  const told: boolean[] = [];
+  d.opened[0].onDidChangeVisible((v) => void told.push(v));
+  let changes = 0;
+  d.pages.onDidChangeVisible(() => void changes++);
+  d.win().webContents.fromPage("talpy:visible", false);
+  assert.deepEqual([d.pages.visible, d.opened[0].visible, told, changes], [false, false, [false], 1]);
+  d.win().webContents.fromPage("talpy:visible", true);
+  assert.deepEqual([d.pages.visible, told, changes], [true, [false, true], 2]);
+  // (a message that isn't a boolean: nothing)
+  d.win().webContents.fromPage("talpy:visible", "no");
+  assert.equal(d.pages.visible, true);
+  // a new document starts as seen till it says
+  d.win().webContents.fromPage("talpy:visible", false);
+  d.begin();
+  assert.equal(d.pages.visible, true);
+});
+
+// Wayland: a window mapped but not focused (behind another, or minimized there) isn't brought up by focus() alone (KWin's
+// focus-stealing prevention: the task bar flashes); it's mapped anew (hidden, then shown), as KWin focuses a window that
+// maps. On X11 focus() brings it up, so it's left mapped
+test("show on Wayland maps anew a window that's mapped but not focused; on X11 it's only focused", async () => {
+  const events = (win: BrowserWindow) => {
+    const seen: string[] = [];
+    for (const e of ["hide", "show", "focus"]) win.on(e, () => void seen.push(e));
+    return seen;
+  };
+  for (const ozone of ["wayland", "x11"]) {
+    app.commandLine.switches.set("ozone-platform", ozone);
+    try {
+      const d = dashboard();
+      await d.pages.show();
+      const win = d.win();
+      new BrowserWindow().focus(); // (another window has the focus)
+      const seen = events(win);
+      await d.pages.show();
+      assert.deepEqual(seen, ozone === "wayland" ? ["hide", "show", "focus"] : ["show", "focus"], ozone);
+      assert.equal(d.pages.focused, true);
+      // focused already: nothing to map anew
+      seen.length = 0;
+      await d.pages.show();
+      assert.deepEqual(seen, ["show", "focus"], `${ozone}: focused`);
+    } finally {
+      app.commandLine.switches.delete("ozone-platform");
+    }
+  }
+});
+
+// A view switch the window won't be resized for (maximized, full screen, or its size already the view's): the page told
+// (viewSwitchFixed), so it ends the switch at once rather than wait for a resize that never comes; un-maximized (or out
+// of full screen), the window takes the view's own size, not the one it had before the switch
+test("a view switch while maximized: the page told it won't resize; un-maximized, the view's own size", async () => {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: 3_000_000 });
+  try {
+    for (const how of [["maximized", "unmaximize"], ["fullScreen", "leave-full-screen"]] as const) {
+      const d = dashboard({ "ui.viewSizes": { both: { width: 1400, height: 900 } } });
+      d.pages.setView("both", 440);
+      await d.pages.show();
+      d.begin();
+      d.ready();
+      const fixed = () => d.win().webContents.of("talpy:message").filter((m) => (m as { type?: string }).type === "viewSwitchFixed").length;
+      d.win()[how[0]] = true;
+      d.pages.setView("dashboard", 440);
+      assert.equal(fixed(), 1, how[0]);
+      assert.deepEqual([d.win().options.width, d.win().options.height], [1400, 900], "left as it is");
+      d.win()[how[0]] = false;
+      d.win().emit(how[1]);
+      assert.deepEqual([d.win().options.width, d.win().options.height], [440, 780], "the dashboard's own size");
+      mock.timers.tick(1000);
+      const last = (key: string) => d.state.writes.filter((w) => w.key === key).at(-1)?.value as { width: number } | undefined;
+      assert.equal(last("ui.dashboardBounds")?.width, 440, "the dashboard's size kept as its own");
+    }
+    // the view's size the window has already (both's and the area's alike): no resize comes either
+    const same = dashboard({ "ui.viewSizes": { both: { width: 1400, height: 900 }, area: { width: 1400, height: 900 } } });
+    same.pages.setView("both", 440);
+    await same.pages.show();
+    same.begin();
+    same.ready();
+    same.pages.setView("area", 440);
+    assert.equal(same.win().webContents.of("talpy:message").filter((m) => (m as { type?: string }).type === "viewSwitchFixed").length, 1);
+    same.pages.setView("dashboard", 440);
+    assert.equal(same.win().webContents.of("talpy:message").filter((m) => (m as { type?: string }).type === "viewSwitchFixed").length, 1, "resized: not told");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// At the screen's right edge, the dashboard moved in for both (it grows leftwards); back to the dashboard alone, it goes
+// back where it was, unless you moved it meanwhile
+test("both, then the dashboard alone: the window goes back where it was before it was moved in", async () => {
+  const d = dashboard({ "ui.dashboardBounds": { x: 1400, y: 100, width: 440, height: 780 } });
+  await d.pages.show();
+  const place = () => [d.win().options.x, d.win().options.y];
+  d.pages.setView("both", 440);
+  assert.deepEqual(place(), [720, 100], "moved in");
+  d.pages.setView("dashboard", 440);
+  assert.deepEqual(place(), [1400, 100], "back where it was");
+  d.pages.setView("both", 440);
+  d.win().setBounds({ x: 600, y: 100 }); // (you move it)
+  d.pages.setView("dashboard", 440);
+  assert.deepEqual(place(), [600, 100], "where you put it");
+});
+
+// Wayland: a window's place is the compositor's (getNormalBounds' x and y are always 0 there: Electron's note), so a view
+// switch sets its size alone, never clamped to the screen at the origin, and no place is kept
+test("on Wayland a view switch sets the size alone, and the place isn't kept", async () => {
+  app.commandLine.switches.set("ozone-platform", "wayland");
+  const displays = screen.displays;
+  screen.displays = [{ workArea: { x: 0, y: 0, width: 1280, height: 800 } }, { workArea: { x: 1280, y: 0, width: 2560, height: 1440 } }];
+  try {
+    const d = dashboard({ "ui.dashboardBounds": { x: 1500, y: 100, width: 440, height: 780 } });
+    await d.pages.show();
+    d.win().options.x = 0; // (what Electron says there)
+    d.win().options.y = 0;
+    d.pages.setView("both", 440);
+    assert.deepEqual([d.win().options.width, d.win().options.height], [1200, 860]);
+    d.win().options.width = 1600; // (you make it wider, on the large screen)
+    d.pages.setView("dashboard", 440);
+    d.pages.setView("both", 440);
+    assert.deepEqual([d.win().options.width, d.win().options.height], [1600, 860], "not clamped to the screen at the origin");
+    d.win().close();
+    const kept = d.state.writes.filter((w) => w.key === "ui.dashboardBounds").at(-1)?.value;
+    assert.deepEqual(kept, { x: 1500, y: 100, width: 440, height: 780 }, "the place as it was kept, not 0,0");
+  } finally {
+    screen.displays = displays;
+    app.commandLine.switches.delete("ozone-platform");
+  }
+});
+
+// A second start (talpy-den again): the dashboard brought up, but with --hidden (the autostart entry's), which never
+// shows anything; one before the app is ready shows it once it is
+test("a second start shows the dashboard, but with --hidden; one before the app is ready, once it is", async () => {
+  const shows: string[] = [];
+  const pages = { show: async () => void shows.push("shown") };
+  const starts = new SecondStarts();
+  starts.started(["/opt/talpy-den/talpy-den", "--hidden"]);
+  starts.started(["/opt/talpy-den/talpy-den"]);
+  assert.deepEqual(shows, [], "not ready: waits");
+  assert.equal(starts.ready(pages), true, "one waited");
+  assert.deepEqual(shows, ["shown"]);
+  starts.started(["/opt/talpy-den/talpy-den", "--hidden"]);
+  assert.deepEqual(shows, ["shown"], "--hidden: nothing");
+  starts.started(["/opt/talpy-den/talpy-den"]);
+  assert.deepEqual(shows, ["shown", "shown"]);
+  const hidden = new SecondStarts();
+  hidden.started(["talpy-den", "--hidden"]);
+  assert.equal(hidden.ready(pages), false);
 });

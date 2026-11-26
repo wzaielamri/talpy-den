@@ -11,11 +11,17 @@
 //   src/vs/workbench/contrib/webview/browser/pre/index.html applyStyles: the four theme classes off, the theme's type's
 //   on, vscode-high-contrast too for a light high-contrast theme; data-vscode-theme-kind, -name and -id), at
 //   DOMContentLoaded and on each change ("talpy:theme"), with no reload.
+// - Whether the page's document is seen (document.visibilityState, "talpy:visible": as it begins and on each change):
+//   on Wayland, Electron isn't told a window was minimized (no minimize event there), and the document is how the app
+//   knows (pageWindow.ts PageWindow).
+// - A middle click on a link opens nothing, as VS Code's webview prevents it (links.ts middleClickOnLink); every other
+//   click on a link goes to the browser (security.ts).
 // Electron is the only module (the bundle's one external): a sandboxed preload can require nothing else (the theme's
-// classes, core/src/shared/theme.ts, are bundled in).
+// classes, core/src/shared/theme.ts, and links.ts are bundled in).
 
 import { contextBridge, ipcRenderer } from "electron";
 import { type PageTheme, THEME_CLASSES, themeClasses } from "../../../core/src/shared/theme";
+import { middleClickOnLink } from "./links";
 
 interface PageStart { page: "dashboard" | "chat"; config: unknown; state: unknown; theme: PageTheme }
 
@@ -60,3 +66,10 @@ ipcRenderer.on("talpy:theme", (_event, next: unknown) => {
   theme = t as PageTheme;
   themed();
 });
+
+// (seen or not: now, and as it changes)
+const seen = () => ipcRenderer.send("talpy:visible", document.visibilityState === "visible");
+seen();
+document.addEventListener("visibilitychange", seen);
+
+window.addEventListener("auxclick", (event) => void middleClickOnLink(event), true);

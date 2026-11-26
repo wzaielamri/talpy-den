@@ -2,7 +2,7 @@
 // AppChats): a window (windows.ts makeWindow) with its page, one load at a time (PageWindow).
 // - Its page, one per document (PageLoad): a page's document begins as its preload asks for its config
 //   (talpy:config), which closes the one before (onDidClose: the dialogs drawn on it answer as Escape). A navigation
-//   that starts (did-start-navigation) isn't one: a link the page follows comes first as that, then will-navigate
+//   that starts (did-start-navigation) isn't one: a link the page follows comes first as that, then will-frame-navigate
 //   cancels it (security.ts hands it to the browser) and the document stays. What's posted to a page before its script
 //   said "ready" waits for it, in order (a thousand at most), as VS Code's webview holds what's posted before it loads.
 // - What the page says: the app's (isAppPageMessage: its dialogs' answers, the app's own) goes to route (the AppHost),
@@ -10,15 +10,20 @@
 // - The renderer gone (it crashed or was killed): the page goes, and loads again, RELOADS_MAX times a minute at most.
 //   Past that the window stays as Chromium leaves it, its background and nothing on it, and the log says so once; the
 //   page loads again when the window is brought up (show), the count started over.
-// - Its view as its events say: shown, minimized, focused (onDidChangeView on each of them). In the smoke tests
-//   (OFFSCREEN) show() and hide() say what the window manager would: shown and focused, the window that had the focus
-//   told it lost it; or neither.
+// - Its view as its events say: shown, minimized, focused (onDidChangeView on each of them); and as its page's document
+//   says (the preload's talpy:visible, its visibilityState): on Wayland Electron isn't told a window was minimized (no
+//   minimize event there: electron.d.ts), so a window shown whose document is hidden counts as unseen too (a new
+//   document is seen till it says). In the smoke tests (OFFSCREEN) show() and hide() say what the window manager would:
+//   shown and focused, the window that had the focus told it lost it; or neither (an offscreen document isn't asked).
+// - show() on Wayland maps anew (hides, then shows) a window that's mapped but not focused: focus() alone doesn't bring
+//   one up there (no activation token: KWin's focus-stealing prevention flashes its task bar entry), and KWin focuses a
+//   window as it maps. On X11, restore() and focus() do.
 
 import type { BrowserWindow, WebContents } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import { Emitter, type Event } from "../../../core/src/events";
 import { type AppHostMessage, type AppPageMessage, isAppPageMessage } from "../../../core/src/shared/app";
-import { makeWindow, OFFSCREEN, onPage, type PageName, type WindowBounds } from "./windows";
+import { makeWindow, OFFSCREEN, onPage, onWayland, type PageName, type WindowBounds } from "./windows";
 
 export const WAITING_MAX = 1000; // (posts kept for a page that isn't ready yet)
 const RELOADS_MAX = 3; // (the renderer gone: loaded again this many times a minute at most)
@@ -96,6 +101,7 @@ export class PageWindow<P extends PageLoad> {
   private current: P | undefined;
   private shown = false;
   private minimized = false;
+  private documentSeen = true; // (its page's document says it's seen: talpy:visible)
   private hasFocus = false;
   private closed = false;
   private gone: number[] = []; // (when the renderer went, the last minute's)
@@ -114,6 +120,9 @@ export class PageWindow<P extends PageLoad> {
     contents.on("render-process-gone", () => this.rendererGone(contents));
     onPage(contents, "talpy:config", () => this.load(contents));
     onPage(contents, "talpy:post", (_event, m) => this.said(m));
+    onPage(contents, "talpy:visible", (_event, seen) => {
+      if (typeof seen === "boolean" && !OFFSCREEN) this.viewed({ documentSeen: seen });
+    });
     win.on("show", () => this.viewed({ shown: true }));
     win.on("hide", () => this.viewed({ shown: false }));
     win.on("minimize", () => this.viewed({ minimized: true }));
@@ -140,9 +149,9 @@ export class PageWindow<P extends PageLoad> {
     return this.closed;
   }
 
-  // shown and not minimized
+  // shown and not minimized, its document seen
   get visible(): boolean {
-    return !this.closed && this.shown && !this.minimized;
+    return !this.closed && this.shown && !this.minimized && this.documentSeen;
   }
 
   get focused(): boolean {
@@ -164,6 +173,7 @@ export class PageWindow<P extends PageLoad> {
       return this.viewed({ shown: true, minimized: false, focus: true });
     }
     if (this.win.isMinimized()) this.win.restore();
+    else if (onWayland() && this.win.isVisible() && !this.win.isFocused()) this.win.hide(); // (mapped anew: see above)
     this.win.show();
     this.win.focus();
   }
@@ -180,10 +190,11 @@ export class PageWindow<P extends PageLoad> {
   }
 
   // (OFFSCREEN's focus moving to another window comes here too)
-  viewed(change: { shown?: boolean; minimized?: boolean; focus?: boolean }): void {
+  viewed(change: { shown?: boolean; minimized?: boolean; focus?: boolean; documentSeen?: boolean }): void {
     if (this.closed) return;
     if (change.shown !== undefined) this.shown = change.shown;
     if (change.minimized !== undefined) this.minimized = change.minimized;
+    if (change.documentSeen !== undefined) this.documentSeen = change.documentSeen;
     if (change.focus !== undefined) this.hasFocus = change.focus;
     this.changed.fire(undefined);
   }
@@ -191,6 +202,7 @@ export class PageWindow<P extends PageLoad> {
   // A document began in the window (its preload asked for its config): a page of its own
   private load(contents: WebContents): void {
     this.unload();
+    if (!this.documentSeen) this.viewed({ documentSeen: true }); // (a new document: seen till it says)
     const page = this.o.load(contents);
     this.current = page;
     this.loaded.fire(page);

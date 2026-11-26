@@ -144,12 +144,13 @@ export interface World {
   notices(): Notice[]; // the desktop notifications the app asked for (notifications: true), in order
   invoke(id: number, key: string): void; // an action of notification id clicked: the server's ActionInvoked
   launch(extra?: string[]): Promise<ElectronApplication>; // the app, through Playwright (ended at dispose); extra: more args
-  start(): ChildProcess; // the app, started plainly (ended at dispose if it's still there)
+  start(extra?: string[]): ChildProcess; // the app, started plainly, with extra (ended at dispose if it's still there)
   dispose(): Promise<void>;
 }
 
 export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; extra?: number; settings?: Record<string, unknown>; setUp?: boolean; tray?: boolean;
                                                                  notifications?: boolean; live?: LiveChat[] } = {}): Promise<World> {
+  if (o.extra && !o.chats) throw new Error("extra chats are more of the made-up ones: chats: true"); // (before its folder is made)
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
@@ -162,7 +163,6 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   const notifyLog = path.join(root, "notify.log");
   const notifySignals = path.join(root, "notifications.signals");
   for (const dir of [home, bin, tmp]) fs.mkdirSync(dir, { recursive: true });
-  if (o.extra && !o.chats) throw new Error("extra chats are more of the made-up ones: chats: true");
   if (o.chats) {
     const made = spawnSync("python3", ["-I", FAKE_CHATS, home, ...(o.extra ? ["--extra", String(o.extra)] : [])], { encoding: "utf8", env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" } });
     if (made.status !== 0) {
@@ -306,9 +306,16 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     await exited;
     clearTimeout(timer);
   };
+  // (a world that can't be made: nothing left of it, its sleeps, Xvfb and activate.py ended by pid, its folder gone)
+  const failed = async (error: unknown): Promise<never> => {
+    for (const sleep of lives.values()) await endByPid(sleep, "SIGKILL");
+    for (const end of ended) await end();
+    fs.rmSync(root, { recursive: true, force: true });
+    throw error;
+  };
   let xvfb: { display: string; process: ChildProcess } | undefined;
   if (kind === "xvfb") {
-    xvfb = await startXvfb();
+    xvfb = await startXvfb().catch(failed);
     env.DISPLAY = xvfb.display;
     const x = xvfb.process;
     ended.push(() => endByPid(x));
@@ -333,8 +340,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   activate.stderr!.on("data", lines(journal));
   ended.unshift(() => endByPid(activate)); // (once the apps are gone, before Xvfb: SIGTERM ends its core too)
   if (!(await until(() => out.includes("listening") || activate.exitCode !== null, 10000)) || !out.includes("listening")) {
-    for (const end of ended) await end();
-    throw new Error(`activate.py: ${journal.join(" | ")}`);
+    await failed(new Error(`activate.py: ${journal.join(" | ")}`));
   }
 
   const apps: ElectronApplication[] = [];
@@ -367,8 +373,8 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
       apps.push(app);
       return app;
     },
-    start() {
-      const child = spawn(ELECTRON, args, { env, cwd: APP, stdio: "ignore" });
+    start(extra: string[] = []) {
+      const child = spawn(ELECTRON, [...args, ...extra], { env, cwd: APP, stdio: "ignore" });
       started.push(child);
       return child;
     },

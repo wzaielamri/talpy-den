@@ -20,7 +20,7 @@ import { statusBarView } from "../../core/src/windowView";
 import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
-import { AppTray, menuName, quitApp } from "../src/main/tray";
+import { AppTray, menuName, quitApp, startOrExit } from "../src/main/tray";
 import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeTheme, Tray } from "./electron-stub";
 
@@ -561,4 +561,32 @@ test("a chat's name in the menu has its & doubled and is capped at 60 characters
   t.tray.show(view(withStates("working"), { chats: [{ ...other, ref: { ...other.ref, sessionId: "new" } }] }));
   assert.equal(t.icon.menus, made + 2);
   t.tray.dispose();
+});
+
+// (the final review) The label a failure names the item by is the chat's name as it reads ("R&D — working"), not the
+// menu's escaped one ("R&&D")
+test("a chat item's failure names it as it reads, not with its & doubled", () => {
+  const t = tray();
+  t.tray.show(view(withStates("working"), { chats: [chat("R&D plan", "working")] }));
+  t.icon.menu!.click("R&&D plan — working");
+  assert.deepEqual(t.labels, ["R&D plan — working"]);
+  t.tray.dispose();
+});
+
+// (the final review) The app's start that throws (a disk error in the import's writes, say): said, shown in an error box,
+// and the app exits, so the single-instance lock goes with it and the next start starts
+test("a start that throws is said, shown, and the app exits", () => {
+  const said: string[] = [];
+  const boxes: string[][] = [];
+  const exits: number[] = [];
+  const deps = { log: (m: string) => void said.push(m), errorBox: (title: string, text: string) => void boxes.push([title, text]), exit: (code: number) => void exits.push(code) };
+  startOrExit(() => undefined, deps);
+  assert.deepEqual([said, boxes, exits], [[], [], []]);
+  startOrExit(() => {
+    throw new Error("EIO: i/o error, write");
+  }, deps);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /couldn't start.*EIO/);
+  assert.deepEqual(boxes, [["Talpy Den couldn't start", "Error: EIO: i/o error, write"]]);
+  assert.deepEqual(exits, [1]);
 });

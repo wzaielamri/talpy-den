@@ -15,7 +15,11 @@
 //   release 2's (core/systemd: the socket unit as it is; the service's ExecStart naming the app's Electron and its
 //   core, /opt/talpy-den/talpy-den and /opt/talpy-den/resources/core, and Environment=ELECTRON_RUN_AS_NODE=1 under
 //   [Service]: test/rpm.test.ts checks nothing else differs), and build/icons/256x256.png, VS Code's icon
-//   (vscode/media/icon.png), which electron-builder installs in hicolor as talpy-den.png.
+//   (vscode/media/icon.png), which electron-builder installs in hicolor as talpy-den.png;
+// - dist/licenses/: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files (its
+//   main process, preload and core, and VS Code's page bundles: an esbuild pass over their entries as
+//   vscode/esbuild.mjs builds them, for its metafile) with its version, licence and licence text from its node_modules
+//   folder; a package with no licence file there stops the build (electron-builder.yml: resources/licenses).
 // --production (npm run rpm) also minifies the app's bundles (the pages' are VS Code's production ones either way).
 // All three bundles are of one build (core/src/protocol/version.ts's BUILD, which the hello compares): buildId("..")
 // (core/build/buildId.mjs), so the app and its core always match.
@@ -108,12 +112,49 @@ if (themes) {
   process.exit(written.status ?? 1);
 }
 
+// The packages a bundle's metafile names (a node_modules folder in an input's path): their folders
+function packagesOf(metafile, cwd) {
+  const found = new Set();
+  for (const input of Object.keys(metafile.inputs)) {
+    const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input.replace(/\\/g, "/"));
+    if (m) found.add(resolve(cwd, m[1]));
+  }
+  return found;
+}
+
+// dist/licenses (see above): metafiles, the app's own bundles' (their cwd: app/)
+async function licenses(metafiles) {
+  const folders = new Set(metafiles.flatMap((m) => [...packagesOf(m, process.cwd())]));
+  // (VS Code's pages, as vscode/esbuild.mjs bundles them: webview.js, chat.js, their styles)
+  const pages = await esbuild.build({
+    absWorkingDir: resolve("..", "vscode"), bundle: true, write: false, metafile: true, logLevel: "warning", outdir: "out",
+    entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", "webview-style": "webview/styles.css" },
+    loader: { ".svg": "dataurl" }, platform: "browser", format: "iife", target: "chrome114", jsx: "automatic", jsxImportSource: "preact",
+  });
+  for (const f of packagesOf(pages.metafile, resolve("..", "vscode"))) folders.add(f);
+  const notices = [...folders].map((folder) => {
+    const pkg = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+    const file = readdirSync(folder).find((f) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(f));
+    if (!file) throw new Error(`${folder}: no licence file to ship with it`);
+    const license = typeof pkg.license === "string" ? pkg.license : pkg.license?.type ?? "see its licence";
+    return { name: pkg.name, text: `${pkg.name} ${pkg.version} (${license})\n${"-".repeat(72)}\n${readFileSync(join(folder, file), "utf8").trim()}\n` };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  rmSync(join("dist", "licenses"), { recursive: true, force: true });
+  mkdirSync(join("dist", "licenses"), { recursive: true });
+  copyFileSync(join("..", "LICENSE"), join("dist", "licenses", "LICENSE"));
+  writeFileSync(join("dist", "licenses", "THIRD-PARTY-NOTICES.txt"),
+    "Talpy Den bundles these packages into its files, each with its version, its licence and its licence's text as the\n" +
+    "package ships it. Electron's and Chromium's licences are LICENSE.electron.txt and LICENSES.chromium.html, beside the app.\n\n" +
+    notices.map((n) => n.text).join(`\n${"=".repeat(72)}\n\n`));
+}
+
 if (!tests) {
-  await Promise.all([
-    esbuild.build({ ...node, entryPoints: { main: "src/main/main.ts" }, outdir: "dist", external: ["electron"] }),
-    esbuild.build({ ...node, entryPoints: { preload: "src/preload/preload.ts" }, outdir: "dist", platform: "browser", target: "chrome140", external: ["electron"] }),
-    esbuild.build({ ...node, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "dist/core" }),
+  const bundles = await Promise.all([
+    esbuild.build({ ...node, metafile: true, entryPoints: { main: "src/main/main.ts" }, outdir: "dist", external: ["electron"] }),
+    esbuild.build({ ...node, metafile: true, entryPoints: { preload: "src/preload/preload.ts" }, outdir: "dist", platform: "browser", target: "chrome140", external: ["electron"] }),
+    esbuild.build({ ...node, metafile: true, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "dist/core" }),
   ]);
+  await licenses(bundles.map((b) => b.metafile));
   backend("dist/core");
   copyFileSync(join("..", "statusline-snippet.sh"), join("dist", "core", "statusline-snippet.sh"));
   // VS Code's pages, built as its package builds them, in a folder of the app's
