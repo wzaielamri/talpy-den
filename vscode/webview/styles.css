@@ -8284,9 +8284,9 @@ html.area-both .area-body {
   flex: 0 1 auto;
   align-items: center;
   box-sizing: border-box;
-  /* (VS Code 1.147's fit tab in its modern UI: `.modern-ui-tabs .part.editor .tabs-container>.tab.sizing-fit{width:var(
-     --tab-sizing-fit-width, auto)!important;min-width:0!important}`, its content's width; .tab.sizing-fit's 120 px is
-     the classic UI's) */
+  /* (VS Code 1.147's fit tab in its modern UI: `.modern-ui-tabs .part.editor .tabs-container>.tab.sizing-fit` sets
+     width var(--tab-sizing-fit-width, auto) and min-width 0, its content's width; .tab.sizing-fit's 120 px is the
+     classic UI's) */
   min-width: 0;
   height: 32px;
   padding: 0 10px 0 6px;
@@ -8335,8 +8335,8 @@ html.area-both .area-body {
   font-weight: 600;
 }
 
-/* (a tab's description: VS Code's .label-description, opacity .7, .95 on a light theme: `.vs .monaco-icon-label>…>.label-
-   description{opacity:.95}`) */
+/* (a tab's description: VS Code's .label-description, opacity .7; .95 on a light theme, its `.vs .monaco-icon-label>…>
+   .label-description` rule) */
 .area-frame-host {
   opacity: 0.7;
 }
