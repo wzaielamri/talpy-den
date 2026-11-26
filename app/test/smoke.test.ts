@@ -881,6 +881,9 @@ test("the quick input is VS Code 1.147's: its box, its field, its rows; Ctrl+↓
 test("a modal message and a toast are VS Code 1.147's modern dialog and notification", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   await dashTo(1200, 800);
+  // (in Light+, a theme that sets no button.border: VS Code's default button has none)
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  await page.evaluate(() => void (document.documentElement.dataset.theme = "light-plus"));
   try {
     await drawDialog({ kind: "message", id: 900003, level: "warning", modal: true, text: "Delete the Recap's saved history and your plan's windows that ended?",
       detail: "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default).", actions: ["Delete"] });
@@ -921,6 +924,10 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
         { "font-size": "12px", "line-height": "16px", "padding-top": "4px", "padding-left": "8px", "border-radius": "4px", "margin-left": "4px" });
     }
     assert.equal((await cssOf(buttons.first(), "border-top-color"))["border-top-color"], await themeColor(page, "--vscode-button-secondaryBorder"));
+    // (the default's border: button.border's where the theme sets it, else none, as VS Code's Button leaves it)
+    const buttonBorder = (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--vscode-button-border").trim()))
+      ? { "border-top-style": "solid", "border-top-color": await themeColor(page, "--vscode-button-border") } : { "border-top-style": "none" };
+    assert.deepEqual(await cssOf(buttons.last(), ...Object.keys(buttonBorder)), buttonBorder);
     assert.ok(await buttons.last().evaluate((e) => e === document.activeElement), "the default has the keyboard");
     assert.deepEqual(await cssOf(buttons.last(), "background-color", "outline-style", "outline-width", "outline-color", "outline-offset"),
       { "background-color": await themeColor(page, "--vscode-button-hoverBackground"), "outline-style": "solid", "outline-width": "1px",
@@ -940,6 +947,7 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
     await toast.waitFor({ state: "detached", timeout: 5000 });
   } finally {
     if (await page.locator(".dialog-box").count()) await page.keyboard.press("Escape");
+    await page.evaluate((t) => void (t === undefined ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = t)), theme);
     await dashTo(440, 780);
   }
 });

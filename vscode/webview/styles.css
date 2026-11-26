@@ -7191,16 +7191,17 @@ button.pane-side-from:hover {
   overflow: hidden;
 }
 
-/* Its buttons: VS Code's .monaco-text-button (padding 4px 8px, radius 4px, 1px border in button.border, 12/16 px), 4 px
-   apart (.dialog-buttons > .monaco-button: margin 4px); the secondary's border button.secondaryBorder; the one with the
-   keyboard in its hover's colour (VS Code's Button shows it while focused) with a 1 px focusBorder ring outside it
-   (outline-offset: 1px) */
+/* Its buttons: VS Code's .monaco-text-button (padding 4px 8px, radius 4px, 12/16 px), 4 px apart (.dialog-buttons >
+   .monaco-button: margin 4px), as tall as the row's tallest; their border as VS Code's Button sets it (updateStyles:
+   `1px solid` and button.border, or the secondary's button.secondaryBorder: a colour the theme doesn't set leaves none,
+   as a var() with nothing to give does here); the one with the keyboard in its hover's colour (VS Code's Button shows it
+   while focused) with a 1 px focusBorder ring outside it (outline-offset: 1px) */
 .dialog-buttons .btn {
-  height: 26px;
   box-sizing: border-box;
   margin: 4px;
   padding: 4px 8px;
   overflow: hidden;
+  border: 1px solid var(--vscode-button-border);
   border-radius: 4px;
   font-size: 12px;
   line-height: 16px;
@@ -7208,7 +7209,7 @@ button.pane-side-from:hover {
 }
 
 .dialog-buttons .btn.secondary {
-  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+  border: 1px solid var(--vscode-button-secondaryBorder);
 }
 
 .dialog-buttons .btn:focus {
