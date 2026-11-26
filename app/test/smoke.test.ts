@@ -106,6 +106,9 @@ test("a second start with --hidden shows nothing", skip, async () => {
   assert.equal(code, 0, "the second start quits at once");
   await new Promise((r) => setTimeout(r, 1000));
   assert.deepEqual(await dashboard(), { visible: false, focused: false, ready: true }, "still hidden");
+  // (shown again, as the tests after it expect the dashboard)
+  await app.evaluate(() => (globalThis as { talpyDenTest?: { pages: { show(): Promise<void> } } }).talpyDenTest!.pages.show());
+  assert.ok(await until(async () => (await dashboard()).visible, 10000));
 });
 
 // (the final review) A world that can't be made leaves nothing behind: no folder, no process
