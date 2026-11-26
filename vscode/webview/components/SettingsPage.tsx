@@ -7,11 +7,14 @@
 //   colours follow (appTheme, Task 23: themeLine);
 // - it closes as VS Code 1.147's Settings, a modal over its window, closes (read there: its title's Close Modal Editor
 //   (Escape), and Escape wherever the keyboard is in it, its search box too, with words in it): Escape anywhere on the
-//   page, the close button, and the app's Back link; a menu open on it (a row's gear's) takes its Escape first;
+//   page (a click on its text leaves the keyboard on the page itself, as VS Code's rows take it), the close button, and
+//   the app's Back link; a menu open on it (a row's gear's) takes its Escape first;
 // - the sections in the schema's order, each a heading; each row its title with its section in bold ("General: Show
 //   tokens"), its description, its control (a checkbox with the description beside it, a choice, a number field with
 //   its bounds, a text field, a list's text one item a line); the bar at its left while the file sets it; its gear
-//   (More Actions...), shown on the row's hover or focus, with Reset Setting; the row the keyboard is in (or a link
+//   (More Actions... (Shift+F9), as VS Code's settings toolbar titles it), shown on the row's hover or focus, its menu
+//   VS Code's context menu (ContextMenu.tsx: its look and keys) with Reset Setting, Shift+F9 on the row with the
+//   keyboard opening it at its gear (VS Code's Show Setting Context Menu); the row the keyboard is in (or a link
 //   named) in the focused row's colours;
 // - a change is written at once (a checkbox, a choice: as you set it; a field's text a second after the last key, or as
 //   you leave it), refused under the row with why where it isn't one the setting takes, the file left as it was;
@@ -21,11 +24,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
 import { CODICONS } from "../util/dialogs";
+import { ContextMenu } from "./ContextMenu";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
-  brokenText, CLEAR_SEARCH, CLOSE, type Draft, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS, type Problem,
-  problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, themeLine, TYPED_MS,
+  brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS,
+  MORE_ACTIONS_TITLE, type Problem, problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow,
+  themeLine, TYPED_MS,
 } from "../util/settingsPage";
 import type { AppTheme } from "../../../core/src/shared/theme";
 import { createStore, useStore } from "../util/store";
@@ -66,6 +71,14 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
     setDrafts((now) => keptDrafts(now, told, performance.now(), shell));
     setProblems((now) => keptProblems(now, told));
   }, [told]);
+  // (a draft due with no post of the host's to drop it, a write that brought none: dropped then all the same; 4b's
+  // deferred item from Task 11)
+  useEffect(() => {
+    const due = draftsDueIn(drafts, performance.now());
+    if (due === null || !told) return undefined;
+    const timer = setTimeout(() => setDrafts((now) => keptDrafts(now, told, performance.now(), shell)), due + 1);
+    return () => clearTimeout(timer);
+  }, [drafts, told]);
 
   // Shown (again): as Open Settings asked. Its query in the search box, as VS Code's (a link to one setting: that
   // setting's id, its row highlighted, in view); none, an empty search: closed, its search is emptied, as VS Code
@@ -137,7 +150,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   return (
     // (Escape, wherever the keyboard is on it: closed, as VS Code's Settings modal; what holds its own Escape, a row's
     // gear's menu, stops it first)
-    <div class="settings-page" onKeyDown={(e) => {
+    <div class="settings-page" tabIndex={-1} onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       onBack();
@@ -206,7 +219,13 @@ function SettingItem(p: ItemProps) {
   const id = `setting-${spec.key}`;
   return (
     <div class={"setting-item setting-item-" + kind + (row.set ? " is-configured" : "") + (p.focused ? " focused" : "")} data-key={spec.key}
-      onFocusIn={p.onFocus} onMouseDown={p.onFocus}>
+      onFocusIn={p.onFocus} onMouseDown={p.onFocus}
+      onKeyDown={(e) => {
+        // (Shift+F9: its gear's menu, as VS Code's Show Setting Context Menu opens the focused row's at its toolbar)
+        if (e.key !== "F9" || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+        e.preventDefault();
+        p.onMenu(true);
+      }}>
       {row.set ? <div class="setting-item-modified-indicator" title={MODIFIED} /> : null}
       <div class="setting-item-title" id={`${id}-title`}>
         <span class="setting-item-category">{category}</span>
@@ -306,54 +325,21 @@ function SettingField(p: { row: SettingRow; kind: "number" | "text" | "list"; di
   return <input type="text" class={"setting-text-input" + invalid} value={text} onInput={(e) => typed(e.currentTarget.value)} {...common} />;
 }
 
-// The row's gear (VS Code's More Actions...), shown on the row's hover or focus, and its menu: Reset Setting
+// The row's gear (VS Code's settings toolbar's More Actions..., titled with Shift+F9), shown on the row's hover or
+// focus, and its menu (Reset Setting): VS Code's context menu (ContextMenu.tsx), under the gear, its keys and look
+// VS Code's (Tab held; the keyboard back where it was as it closes: the gear, or the row's control for Shift+F9)
 function SettingGear(p: { row: SettingRow; disabled: boolean; open: boolean; onMenu(open: boolean): void; onReset(): void }) {
-  const box = useRef<HTMLDivElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const items = settingMenu(p.row).map((item) => ({ ...item, enabled: item.enabled && !p.disabled }));
-
-  // Open: the keyboard on its first item; a press anywhere else closes it
-  useEffect(() => {
-    if (!p.open) return undefined;
-    const first = box.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)");
-    (first ?? box.current?.querySelector<HTMLElement>("[role=menu]"))?.focus();
-    const outside = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) p.onMenu(false);
-    };
-    document.addEventListener("mousedown", outside, true);
-    return () => document.removeEventListener("mousedown", outside, true);
-  }, [p.open]);
-
-  const close = () => {
-    p.onMenu(false);
-    gear.current?.focus();
-  };
   return (
-    <div class="setting-toolbar" ref={box} onFocusOut={(e) => {
-      // (the keyboard left the gear and its menu: closed, as VS Code's)
-      if (p.open && !box.current?.contains(e.relatedTarget as Node | null)) p.onMenu(false);
-    }}>
-      <button ref={gear} type="button" class="icon-btn setting-gear" title={MORE_ACTIONS} aria-label={MORE_ACTIONS} aria-haspopup="menu"
+    <div class="setting-toolbar">
+      <button ref={gear} type="button" class="icon-btn setting-gear" title={MORE_ACTIONS_TITLE} aria-label={MORE_ACTIONS_TITLE} aria-haspopup="menu"
         aria-expanded={p.open} onClick={() => p.onMenu(!p.open)}>
         <Icon name={GEAR} />
       </button>
-      {p.open ? (
-        <div class="setting-menu" role="menu" tabIndex={-1} onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }
-        }}>
-          {items.map((item) => (
-            <button key={item.id} type="button" role="menuitem" disabled={!item.enabled} onClick={() => {
-              close();
-              if (item.id === "reset") p.onReset();
-            }}>
-              {item.label}
-            </button>
-          ))}
-        </div>
+      {p.open && gear.current ? (
+        <ContextMenu label={MORE_ACTIONS} at={{ under: gear.current }} onClose={() => p.onMenu(false)}
+          groups={[items.map((item) => ({ id: item.id, label: item.label, disabled: !item.enabled, run: () => item.id === "reset" && p.onReset() }))]} />
       ) : null}
     </div>
   );

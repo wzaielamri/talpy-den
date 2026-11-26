@@ -5,12 +5,12 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SETTINGS, specOf, type SettingSpec } from "../../core/src/app/schema";
+import { problemWith, SETTINGS, settingProblem, specOf, type SettingSpec } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
 import {
-  brokenText, DRAFT_MS, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, problemAbout, queriedKey, rowTitle, settingMenu,
-  settingSections, type SettingRow, themeLine,
+  brokenText, DRAFT_MS, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MORE_ACTIONS_TITLE, problemAbout, queriedKey,
+  rowTitle, settingMenu, settingSections, type SettingRow, themeLine,
 } from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
@@ -154,4 +154,38 @@ test("a row's problem goes once what it was about changes, or the host no longer
   const typed = { recentChats: { why: "Value must be less than or equal to 20.", about: problemAbout("recentChats", now) } };
   assert.deepEqual(keptProblems(typed, told({ showTokens: false, recentChats: 5 })), typed);
   assert.deepEqual(keptProblems(typed, told({ showTokens: true, recentChats: 7 })), {});
+});
+
+// The final review's 4b Minor 10: a number setting's bounds are decided once, in the core (core/src/app/schema.ts), and
+// the page asks the core in VS Code's words (settingProblem), as its own check said them; the core's refusals keep
+// their own words (problemWith: the host's log and its tests'), from the same decision
+test("a number's bounds: the core's one check, in VS Code's words for the page", () => {
+  const recent = spec("recentChats");
+  assert.equal(settingProblem(recent, "seven"), "Value must be a number.");
+  assert.equal(settingProblem(recent, 2.5), "Value must be an integer.");
+  assert.equal(settingProblem(recent, 21), "Value must be less than or equal to 20.");
+  assert.equal(settingProblem(recent, -1), "Value must be greater than or equal to 0.");
+  assert.equal(settingProblem(recent, 7), null);
+  assert.equal(problemWith(recent, 21), "recentChats must be at most 20", "the core's own words, for its refusals");
+  assert.equal(settingProblem(spec("showPet"), "yes"), problemWith(spec("showPet"), "yes"), "the rest: the core's words, as they were");
+  // the page's field: what's typed, checked by the core alone
+  assert.deepEqual(fieldValue(recent, "21"), { problem: "Value must be less than or equal to 20." });
+  assert.deepEqual(fieldValue(recent, "2.5"), { problem: "Value must be an integer." });
+  assert.deepEqual(fieldValue(recent, " 12 "), { value: 12 });
+});
+
+// 4b's deferred item (Task 11): a value set on the page shows till the host tells it back or refuses it, DRAFT_MS at
+// most; a write that brings no post left its draft till the next post. The page asks again when the next one is due
+// (draftsDueIn: in how long; none, null)
+test("a draft is dropped when it's due even if no post comes", () => {
+  assert.equal(draftsDueIn({}, 0), null);
+  assert.equal(draftsDueIn({ a: { value: 1, at: 1000 }, b: { value: 2, at: 2000 } }, 2500), DRAFT_MS - 1500, "the oldest's");
+  assert.equal(draftsDueIn({ a: { value: 1, at: 0 } }, DRAFT_MS + 5), 0, "due already");
+});
+
+// 4b Minor 3: the row's gear is VS Code's settings toolbar's More Actions..., titled with the key of Show Setting Context
+// Menu (renderSettingToolbar: appendKeybinding(d(24950) "More Actions... ", "settings.action.showContextMenu"), Shift+F9:
+// primary 1091)
+test("the gear's title names Shift+F9, as VS Code's", () => {
+  assert.equal(MORE_ACTIONS_TITLE, "More Actions... (Shift+F9)");
 });

@@ -232,6 +232,74 @@ test("an input box's Enter is free again once a value is typed during its check,
   assert.equal(shown.picker, undefined);
 });
 
+// The final review's 4b Minor 11: the flows of the dialog layer's state that went untested. Its keyboard, as a made-up
+// page keeps it: where it is (an element's name), what a box took it from, and where it's given back
+function keyboardPage() {
+  const posted: DialogPageMessage[] = [];
+  const keyboard = { at: "the page's field", given: [] as string[] };
+  const opened: string[] = [];
+  const shown = new Shown({
+    post: (m) => posted.push(m), changed() {}, now: () => 0, visible: () => true,
+    holdFocus: () => {
+      const at = keyboard.at;
+      return () => {
+        keyboard.given.push(at);
+        keyboard.at = at;
+      };
+    },
+    boxOpened: (kind) => opened.push(kind),
+  });
+  const open = (dialog: Dialog) => {
+    shown.told({ type: "dialog", dialog });
+    keyboard.at = `box ${dialog.id}`; // (the box takes the keyboard as it shows)
+  };
+  return { posted, keyboard, opened, shown, open };
+}
+const pick = (id: number): Dialog => ({ kind: "pick", id, many: false, live: false, version: 1, items: [{ label: "One" }, { label: "Two" }] });
+
+test("a pick replaced by another: its null answer posted, the keyboard given back once, where it was before the first", () => {
+  const { posted, keyboard, shown, open } = keyboardPage();
+  open(pick(1));
+  open(pick(2));
+  assert.deepEqual(posted, [{ type: "dialogAnswer", id: 1, index: null }], "the first dismissed, as VS Code's quick input replaces the one shown");
+  assert.equal(shown.picker?.d.id, 2);
+  assert.deepEqual(keyboard.given, [], "not given back while a box shows");
+  shown.dismiss(shown.picker!.d);
+  assert.deepEqual(keyboard.given, ["the page's field"], "back where it was before the first box");
+});
+
+test("a modal over a pick: the keyboard back in the pick, then on the page once the last box closes", () => {
+  const { keyboard, shown, open } = keyboardPage();
+  open(pick(3));
+  open({ kind: "message", id: 4, level: "warning", modal: true, text: "Sure?", actions: ["Yes"] });
+  assert.equal(shown.modals.length, 1);
+  shown.act(shown.modals[0], 0);
+  assert.deepEqual(keyboard.given, [], "the pick still shows: the keyboard isn't given to the page (the pick takes it again as it draws)");
+  assert.equal(shown.picker?.d.id, 3);
+  shown.accept(shown.picker as never);
+  assert.deepEqual(keyboard.given, ["the page's field"], "the last box closed: the page's again");
+});
+
+// 4b Important 1: a box of the host's that takes the keyboard (a pick, an input box, a modal) says so, so the app's
+// command menu gives way (one quick input at a time, as VS Code's; a modal over everything); and a pick gives way to
+// the command menu, its null answer posted, the keyboard not given back (the menu has it)
+test("a box that takes the keyboard says so; a pick gives way to the command menu without taking the keyboard back", () => {
+  const { posted, keyboard, opened, shown, open } = keyboardPage();
+  open(pick(5));
+  open({ kind: "message", id: 6, level: "info", modal: false, text: "a toast", actions: [] });
+  open({ kind: "message", id: 7, level: "error", modal: true, text: "a modal", actions: [] });
+  assert.deepEqual(opened, ["pick", "modal"], "a pick and a modal; not a toast");
+  shown.act(shown.modals[0], null);
+  keyboard.at = "the command menu";
+  shown.giveWay();
+  assert.equal(shown.picker, undefined);
+  assert.ok(posted.some((m) => m.type === "dialogAnswer" && m.id === 5 && m.index === null), "the pick dismissed");
+  assert.deepEqual(keyboard.given, [], "the keyboard left in the command menu");
+  open(pick(8));
+  shown.dismiss(shown.picker!.d);
+  assert.deepEqual(keyboard.given, ["the command menu"], "a later box gives it back to where it was then");
+});
+
 test("a modal message's buttons go in VS Code's order: Cancel before the first action, which is on the right", () => {
   const order = (actions: string[]) => modalButtons(actions).map((b) => `${b.label}${b.index === null ? "" : `#${b.index}`}${b.primary ? "*" : ""}`);
   assert.deepEqual(order([]), ["OK*"], "no action: OK, which dismisses");

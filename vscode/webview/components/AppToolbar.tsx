@@ -17,6 +17,7 @@ import type { AppPageMessage } from "../../../core/src/shared/app";
 import { bindingsOf } from "../../vendor/keys.mjs";
 import { commandsTold, openCommandMenu } from "../util/appCommands";
 import { appKeyOf, keyParts, titleAndKey } from "../util/commandMenu";
+import { useActionBar } from "../util/actionBar";
 import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
@@ -26,11 +27,16 @@ import { ContextMenu } from "./ContextMenu";
 const MORE_ACTIONS = "More Actions...";
 const COMMAND_PALETTE = "Command Palette...";
 const PALETTE_KEY = keyParts(bindingsOf("commands", "app")[0] ?? "").join("+");
+// (the toolbar's name: VS Code's for a view's actions, "{0} actions", with the view's title)
+const TOOLBAR_LABEL = "Talpy Den actions";
 
 export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
   const told = useStore(commandsTold);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
+  // (VS Code's view title is an ActionBar: one Tab stop, ← → round, Home End, a press taking no focus; the final
+  // review's 4b Minor 5, as the tile's frame: util/actionBar.ts)
+  const bar = useActionBar();
 
   if (!told) return null;
   const run = (id: string) => post({ type: "appCommand", id });
@@ -40,7 +46,7 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
     if (more.current?.isConnected) more.current.focus();
   };
   return (
-    <div class="header-actions app-toolbar">
+    <div class="header-actions app-toolbar" role="toolbar" aria-label={TOOLBAR_LABEL} ref={bar.ref} {...bar.props}>
       {told.toolbar.map((c) => {
         const title = titleAndKey(c.title, appKeyOf(c.id, false));
         return (

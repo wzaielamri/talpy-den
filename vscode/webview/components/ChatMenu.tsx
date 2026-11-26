@@ -10,10 +10,11 @@
 // act failed: each act goes with an id, and the core answers that page with what came of it (chatActDone; the
 // failure itself is said where you are: the dashboard's error line, Talpy Chat's line under its box); never on time
 // alone, nor on another act's failure. One menu at a time, in a layer of its own over the page (rows move and
-// animate under it), kept current by the row or ⋯ that opened it while that shows.
+// animate under it), kept current by the row or ⋯ that opened it while that shows, and closed once that's gone (its
+// chat moved to another list, a filter hiding it: the final review's 4b Minor 6), rather than showing old facts.
 
 import { render, type JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { chatMenu, type ChatAct, type ChatMenuFacts, type ChatMenuItem, type ChatMenuWhere } from "../../../core/src/shared/chatMenu";
 import { colorName, colorVar } from "../../../core/src/shared/model";
 import type { ChatColor } from "../../../core/src/shared/types";
@@ -30,6 +31,8 @@ type Props = { facts: ChatMenuFacts; where: ChatMenuWhere; post(act: ChatAct, id
 
 // VS Code's tooltip for an item's … (its toolbars' More Actions..., as the app's toolbar)
 const MORE_ACTIONS = "More Actions...";
+// (its colours' row's name: VS Code's word for it, "Color")
+const COLOR_LABEL = "Color";
 
 // The menu open now: where it opened, for which chat (its props, kept current by what opened it: owner, a row or a ⋯;
 // a chat listed twice, under Recent chats and under ★ Starred chats, has two of them, and only that one keeps it)
@@ -176,6 +179,17 @@ function OpenChatMenu({ open }: { open: Open }) {
   const close = () => {
     if (shown.get()?.n === open.n) shown.set(null);
   };
+  // (what opened it gone from the page: closed)
+  useLayoutEffect(() => {
+    const owner = open.owner;
+    if (!owner) return undefined;
+    if (!owner.isConnected) return void close();
+    const watch = new MutationObserver(() => {
+      if (!owner.isConnected) close();
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [open.owner]);
   const run = (item: ChatMenuItem) => () => {
     if (item.id === "delete") return p.onDelete?.();
     if (!item.act) return; // (Reset to default with no colour given: nothing to do)
@@ -194,6 +208,7 @@ function OpenChatMenu({ open }: { open: Open }) {
       ...(item.toggle ? { checked: !!item.on, keepOpen: true } : {}), run: run(item),
     }));
     return swatches.length ? [{
+      label: COLOR_LABEL,
       palette: swatches.map((item) => {
         const color = (item.act as { color: ChatColor }).color;
         return { id: color, label: item.label, color: colorVar(color), checked: !!item.on, run: run(item) };

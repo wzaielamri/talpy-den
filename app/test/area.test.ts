@@ -2086,6 +2086,10 @@ describe("the frame and the card, on a page of their own", () => {
     const gone = tileEl().locator(".area-tile-body > .tile-gone");
     await gone.waitFor({ timeout: 5000 });
     assert.equal((await gone.locator("span").innerText()).trim(), "This chat is gone.");
+    // (said through VS Code's polite status region, not by a region inserted with its text: the final review's 4b
+    // Minor 8)
+    assert.equal(await gone.getAttribute("role"), null, "no region of its own");
+    assert.ok(await until(async () => (await hp.locator(".monaco-aria-container .monaco-status").allTextContents()).includes("This chat is gone."), 5000), "said");
     assert.equal(await tileEl().locator(".chat-view").count(), 0, "its view closed");
     assert.ok((await posts()).some((m) => m.type === "tileClose"), "its surface closed");
     await gone.getByRole("button", { name: "Close", exact: true }).click();

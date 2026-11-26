@@ -5,7 +5,7 @@
 // Setting; VS Code's search ("Search settings", each word in a title, a description or an id; "2 Settings Found") and
 // its validation words ("Value must be less than or equal to 20."). Pure: no page.
 
-import { defaultFor, descriptionFor, problemWith, type SettingSpec } from "../../../core/src/app/schema";
+import { defaultFor, descriptionFor, type SettingSpec, settingProblem } from "../../../core/src/app/schema";
 import type { AppHostMessage } from "../../../core/src/shared/app";
 import type { AppTheme } from "../../../core/src/shared/theme";
 import type { Shell } from "./shell";
@@ -15,6 +15,9 @@ export interface SettingRow { spec: SettingSpec; value: unknown; set: boolean; p
 // VS Code's words
 export const SEARCH_PLACEHOLDER = "Search settings";
 export const MORE_ACTIONS = "More Actions...";
+// (the row's gear as VS Code's settings toolbar titles it: More Actions... with the key of Show Setting Context Menu,
+// Shift+F9, which opens it on the row with the keyboard: renderSettingToolbar, settings.action.showContextMenu)
+export const MORE_ACTIONS_TITLE = `${MORE_ACTIONS} (Shift+F9)`;
 export const CLEAR_SEARCH = "Clear Settings Search Input";
 // (VS Code 1.147's Settings, a modal over its window: its title's close, Close Modal Editor with its key, Escape; the
 // app's page isn't a modal editor, so VS Code's Close, with that key, as VS Code writes a key after a title)
@@ -80,26 +83,21 @@ export function fieldText(spec: SettingSpec, value: unknown): string {
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
-// A field's text as the value it sets, or why it can't be (VS Code's validation words for a number; the core's for
-// anything else the setting doesn't take): a number field's, a list's (one item a line, blank lines dropped, each
-// trimmed), a text field's (as it is)
+// A field's text as the value it sets, or why it can't be, as the core decides it (settingProblem: VS Code's validation
+// words for a number, the core's for anything else the setting doesn't take): a number field's (what isn't a number
+// as it's typed, the core's to refuse), a list's (one item a line, blank lines dropped, each trimmed), a text field's
+// (as it is)
 export function fieldValue(spec: SettingSpec, text: string): { value?: unknown; problem?: string } {
   let value: unknown = text;
   if (spec.type === "integer" || spec.type === "number") {
     const t = text.trim();
-    if (!NUMBER.test(t)) return { problem: "Value must be a number." };
-    const n = Number(t);
-    if (!Number.isFinite(n)) return { problem: "Value must be a number." };
-    if (spec.type === "integer" && !Number.isInteger(n)) return { problem: "Value must be an integer." };
-    if (spec.minimum !== undefined && n < spec.minimum) return { problem: `Value must be greater than or equal to ${spec.minimum}.` };
-    if (spec.maximum !== undefined && n > spec.maximum) return { problem: `Value must be less than or equal to ${spec.maximum}.` };
-    value = n;
+    value = NUMBER.test(t) ? Number(t) : t;
   } else if (spec.type === "array") {
     value = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
   } else if (spec.type === "boolean") {
     value = text === "true";
   }
-  const problem = problemWith(spec, value);
+  const problem = settingProblem(spec, value);
   return problem === null ? { value } : { problem };
 }
 
@@ -158,6 +156,13 @@ export function keptDrafts(drafts: Record<string, Draft>, told: Told, now: numbe
     if (!back && !(key in told.problems) && now - draft.at <= DRAFT_MS) kept[key] = draft;
   }
   return kept;
+}
+
+// In how long the next draft is due (DRAFT_MS after it was set; 0: now), so the page drops it then even when no post of
+// the host's comes (a write that brings none); null: no draft
+export function draftsDueIn(drafts: Record<string, Draft>, now: number): number | null {
+  const ats = Object.values(drafts).map((d) => d.at);
+  return ats.length ? Math.max(0, Math.min(...ats) + DRAFT_MS - now) : null;
 }
 
 // Why a row's value isn't written (the page's own check, or the host's refusal), and what it was about: the row's value

@@ -90,7 +90,29 @@ export function defaultFor(spec: SettingSpec, client: SettingClient): unknown {
   return client === "app" && "appDefault" in spec ? spec.appDefault : spec.default;
 }
 
-// Why a value isn't one this setting takes, or null
+// What's wrong with a number setting's value, decided once here (problemWith's words and settingProblem's both come
+// from it): not a number, not an integer, under its minimum or over its maximum; null: nothing
+type NumberBreak = { not: "number" | "integer" } | { under: number } | { over: number } | null;
+function numberBreak(spec: SettingSpec, value: unknown): NumberBreak {
+  if (typeof value !== "number" || !Number.isFinite(value)) return { not: "number" };
+  if (spec.type === "integer" && !Number.isInteger(value)) return { not: "integer" };
+  if (spec.minimum !== undefined && value < spec.minimum) return { under: spec.minimum };
+  if (spec.maximum !== undefined && value > spec.maximum) return { over: spec.maximum };
+  return null;
+}
+
+// Why a value isn't one this setting takes, in VS Code's words where its settings editor has some (a number's: its
+// validation, "Value must be a number." … "Value must be less than or equal to 20."), the settings page's check (the
+// final review's 4b Minor 10: the page asks the core, which decides); else problemWith's
+export function settingProblem(spec: SettingSpec, value: unknown): string | null {
+  if (spec.type !== "integer" && spec.type !== "number") return problemWith(spec, value);
+  const b = numberBreak(spec, value);
+  if (!b) return null;
+  if ("not" in b) return b.not === "number" ? "Value must be a number." : "Value must be an integer.";
+  return "under" in b ? `Value must be greater than or equal to ${b.under}.` : `Value must be less than or equal to ${b.over}.`;
+}
+
+// Why a value isn't one this setting takes, or null (the core's words: its refusals, its log)
 export function problemWith(spec: SettingSpec, value: unknown): string | null {
   switch (spec.type) {
     case "boolean":
@@ -105,11 +127,10 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
       return null;
     case "integer":
     case "number": {
-      if (typeof value !== "number" || !Number.isFinite(value)) return `${spec.key} must be a number`;
-      if (spec.type === "integer" && !Number.isInteger(value)) return `${spec.key} must be a whole number`;
-      if (spec.minimum !== undefined && value < spec.minimum) return `${spec.key} must be at least ${spec.minimum}`;
-      if (spec.maximum !== undefined && value > spec.maximum) return `${spec.key} must be at most ${spec.maximum}`;
-      return null;
+      const b = numberBreak(spec, value);
+      if (!b) return null;
+      if ("not" in b) return b.not === "number" ? `${spec.key} must be a number` : `${spec.key} must be a whole number`;
+      return "under" in b ? `${spec.key} must be at least ${b.under}` : `${spec.key} must be at most ${b.over}`;
     }
   }
 }

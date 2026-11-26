@@ -278,7 +278,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   for (const [key, control] of [["showTokens", 'input[type="checkbox"]'], ["recentChats", "input"]] as const) {
     await page.locator(`.setting-item[data-key="${key}"] ${control}`).focus();
     await page.keyboard.press("Tab");
-    assert.equal(await keyboardAt(), `${key} More Actions...`, `${key}: its control, then its gear`);
+    assert.equal(await keyboardAt(), `${key} More Actions... (Shift+F9)`, `${key}: its control, then its gear`);
   }
   await box.click();
   assert.ok(await until(() => settingsWritten().showTokens === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
@@ -287,11 +287,13 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.ok(await until(async () => (await tokensSent()).at(-1) === false, 20000), `the states' showTokens: ${JSON.stringify(await tokensSent())}`);
   // its gear's Reset Setting: back to the default, which the file no longer names
   await row.hover();
-  // (Tab out of its menu closes it, as VS Code's)
+  // (Tab in its menu is held, as in VS Code's context menu; Escape closes it)
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menu").waitFor({ timeout: 5000 });
   await page.keyboard.press("Tab");
-  assert.ok(await until(async () => (await page.getByRole("menu").count()) === 0, 5000), "the menu closes as the keyboard leaves it");
+  assert.equal(await page.getByRole("menu").count(), 1, "Tab held");
+  await page.keyboard.press("Escape");
+  assert.ok(await until(async () => (await page.getByRole("menu").count()) === 0, 5000), "Escape closes it");
   await row.hover();
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menuitem", { name: "Reset Setting" }).click();
@@ -952,6 +954,183 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
   }
 });
 
+// The final review's 4b Important 1: one quick input at a time, as VS Code's (a new one replaces the one shown), and
+// a modal over everything (VS Code's .monaco-dialog-modal-block at z-index 2575, its quick input at 2550): a host's
+// pick, or a modal, coming while the command menu is open closes it, the keyboard in the new box; the command menu
+// opened over an ignoreFocusOut pick dismisses that pick; a modal shown, the command menu (asked by the host) lies under
+// its dim and takes no click
+test("a host's pick or modal takes the command menu's place; the command menu takes a pick's; a modal is over it", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  await dashTo(1200, 800);
+  const pickBox = page.locator("#dialogs .quick-input");
+  try {
+    await page.keyboard.press("Control+Shift+P");
+    await menu().waitFor({ timeout: 10000 });
+    await drawDialog({ kind: "pick", id: 900011, many: false, live: false, version: 1, placeHolder: "Pick one", items: [{ label: "One" }, { label: "Two" }] });
+    await pickBox.waitFor({ timeout: 10000 });
+    assert.ok(await until(async () => (await menu().count()) === 0, 5000), "the command menu gave way");
+    assert.ok(await until(() => page.evaluate(() => !!document.activeElement?.closest("#dialogs .quick-input")), 5000), "the pick has the keyboard");
+    await page.keyboard.press("Escape");
+    await pickBox.waitFor({ state: "detached", timeout: 5000 });
+    // a modal over it: closed too
+    await page.keyboard.press("Control+Shift+P");
+    await menu().waitFor({ timeout: 10000 });
+    await drawDialog({ kind: "message", id: 900012, level: "warning", modal: true, text: "Sure?", actions: ["Yes"] });
+    await page.locator(".dialog-box").waitFor({ timeout: 10000 });
+    assert.ok(await until(async () => (await menu().count()) === 0, 5000), "the command menu closed under the modal");
+    // the host asks for the command menu while the modal shows: under its dim, no click reaches it
+    await page.evaluate(() => window.postMessage({ type: "appShow", what: "commands" }, "*"));
+    await menu().waitFor({ timeout: 10000 });
+    const r = (await menu().boundingBox())!;
+    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".dialog-modal-block"), [r.x + r.width / 2, r.y + 10]), true, "the modal's dim over it");
+    await page.keyboard.press("Escape"); // (the modal's)
+    await page.locator(".dialog-box").waitFor({ state: "detached", timeout: 5000 });
+    if (await menu().count()) await page.keyboard.press("Escape");
+    // an ignoreFocusOut pick, the keyboard on the page: Ctrl+Shift+P shows the command menu in its place
+    await drawDialog({ kind: "pick", id: 900013, many: false, live: false, version: 1, ignoreFocusOut: true, placeHolder: "Pick one", items: [{ label: "One" }] });
+    await pickBox.waitFor({ timeout: 10000 });
+    await page.locator(".app-toolbar").getByRole("button", { name: "Refresh", exact: true }).focus();
+    await page.keyboard.press("Control+Shift+P");
+    await menu().waitFor({ timeout: 10000 });
+    await pickBox.waitFor({ state: "detached", timeout: 5000 });
+    assert.ok(await page.locator(".command-menu .quick-input-box").evaluate((e) => e === document.activeElement), "the command menu has the keyboard");
+    await page.keyboard.press("Escape");
+  } finally {
+    for (let i = 0; i < 3 && ((await menu().count()) || (await pickBox.count()) || (await page.locator(".dialog-box").count())); i++) await page.keyboard.press("Escape");
+    await dashTo(440, 780);
+  }
+});
+
+// 4b Minor 2: the window losing the focus closes the command menu and a host's pick or input box (VS Code's quick
+// input hides as its focus tracker blurs, unless ignoreFocusOut: workbench.quickOpen.closeOnFocusLost, on by default),
+// a pick with ignoreFocusOut stays
+test("the window's blur closes the command menu and a host's pick, not one that ignores the focus going", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  const pickBox = page.locator("#dialogs .quick-input");
+  const blur = () => page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  await blur();
+  assert.ok(await until(async () => (await menu().count()) === 0, 5000), "the command menu closed");
+  await drawDialog({ kind: "pick", id: 900021, many: false, live: false, version: 1, items: [{ label: "One" }] });
+  await pickBox.waitFor({ timeout: 10000 });
+  await blur();
+  await pickBox.waitFor({ state: "detached", timeout: 5000 });
+  await drawDialog({ kind: "pick", id: 900022, many: false, live: false, version: 1, ignoreFocusOut: true, items: [{ label: "One" }] });
+  await pickBox.waitFor({ timeout: 10000 });
+  await blur();
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(await pickBox.count(), 1, "ignoreFocusOut: it stays");
+  await pickBox.locator(".quick-input-box").focus();
+  await page.keyboard.press("Escape");
+  await pickBox.waitFor({ state: "detached", timeout: 5000 });
+});
+
+// 4b Minor 8: what a toast says is said through VS Code's live regions, as its notifications are (aria.ts: one
+// .monaco-aria-container, its two alert and two status regions there from the start; NotificationsAlerts' alert,
+// "Info: …", "Warning: …", "Error: …"), not by a region inserted with its text (often not announced)
+test("a toast is said through VS Code's alert region, there before it", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  assert.deepEqual(await page.locator(".monaco-aria-container > div").evaluateAll((all) => all.map((d) => [d.className, d.getAttribute("role"), d.getAttribute("aria-live")])),
+    [["monaco-alert", "alert", null], ["monaco-alert", "alert", null], ["monaco-status", null, "polite"], ["monaco-status", null, "polite"]]);
+  await drawDialog({ kind: "message", id: 900031, level: "warning", modal: false, text: "Talpy Den: something to know.", actions: [] });
+  const toast = page.locator(".dialog-toast", { hasText: "something to know" });
+  await toast.waitFor({ timeout: 10000 });
+  assert.equal(await toast.getAttribute("role"), null, "the toast isn't a region of its own");
+  assert.ok(await until(async () => (await page.locator(".monaco-aria-container .monaco-alert").allInnerTexts()).includes("Warning: Talpy Den: something to know."), 5000),
+    JSON.stringify(await page.locator(".monaco-aria-container .monaco-alert").allTextContents()));
+  await toast.getByRole("button", { name: "Clear Notification" }).click();
+  await toast.waitFor({ state: "detached", timeout: 5000 });
+});
+
+// 4b Minor 9: in the command menu Tab reaches what VS Code's quick input reaches (it has no Tab handler of its own: the
+// page's order; its active row shows its buttons, .monaco-list-row.focused .quick-input-list-entry-action-bar): the
+// list, then the active row's Remove from Recently Used, then round to the box; Enter there removes it
+test("Tab in the command menu reaches the list and the active row's Remove from Recently Used", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  // (a command run from it: recently used)
+  await page.keyboard.press("Control+Shift+P");
+  await menu().waitFor({ timeout: 10000 });
+  await page.locator(".command-menu .quick-input-box").fill("refresh");
+  await page.keyboard.press("Enter");
+  try {
+    await page.keyboard.press("Control+Shift+P");
+    await menu().waitFor({ timeout: 10000 });
+    assert.equal(await menuRows().first().locator(".quick-input-heading").innerText(), "recently used");
+    assert.ok((await menuRows().first().locator(".quick-input-label").innerText()).includes("Refresh"), "the one just run, first");
+    const recents = () => page.locator(".command-menu .quick-input-row-button").count();
+    const before = await recents();
+    const on = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.className ?? "");
+    await page.keyboard.press("Tab");
+    assert.equal(await on(), "quick-input-list", "the list");
+    await page.keyboard.press("Tab");
+    assert.equal(await on(), "Remove from Recently Used", "the active row's button");
+    await page.keyboard.press("Tab");
+    assert.equal(await on(), "quick-input-box", "round to the box");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await on(), "Remove from Recently Used");
+    await page.keyboard.press("Enter");
+    assert.ok(await until(async () => (await recents()) === before - 1, 10000), "removed");
+    assert.ok(!(await menuRows().first().innerText()).includes("Refresh"), "no longer first");
+    assert.equal(await on(), "quick-input-box", "the keyboard back in the box");
+  } finally {
+    if (await menu().count()) await page.keyboard.press("Escape");
+  }
+});
+
+// 4b Minor 5: the toolbar is VS Code's view title action bar: a toolbar, one Tab stop, ← → round, Home End, and a
+// press on a button takes no focus (its action items stop their mousedown), as the tile's frame's
+test("the toolbar is VS Code's action bar to the keys", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  const bar = page.locator(".app-toolbar");
+  assert.equal(await bar.getAttribute("role"), "toolbar");
+  const stops = () => bar.locator(":scope > button").evaluateAll((all) => all.map((b) => (b as HTMLElement).tabIndex));
+  assert.deepEqual((await stops()).filter((t) => t === 0).length, 1, "one Tab stop (the button last focused)");
+  await bar.locator(":scope > button").first().focus();
+  assert.deepEqual(await stops(), [0, -1, -1, -1, -1, -1], "the first's, focused");
+  for (const [key, to] of [["ArrowRight", "Find a Chat…"], ["ArrowLeft", "Switch Dashboard and Chat Area (Ctrl+B)"], ["ArrowLeft", "More Actions..."],
+    ["Home", "Switch Dashboard and Chat Area (Ctrl+B)"], ["End", "More Actions..."]] as const) {
+    await page.keyboard.press(key);
+    assert.equal(await keyboardOn(), to, key);
+  }
+  assert.deepEqual(await stops(), [-1, -1, -1, -1, -1, 0], "the Tab stop moved with it");
+  await page.locator(".empty-title").click();
+  await bar.getByRole("button", { name: "Refresh", exact: true }).click();
+  assert.notEqual(await keyboardOn(), "Refresh", "a press takes no focus");
+});
+
+// 4b Minors 3 and 4: the row's gear menu is VS Code's context menu (its keys: Tab held; its look), the gear titled
+// "More Actions... (Shift+F9)", Shift+F9 on a row opening it at its gear; Escape closes the page where a click left the
+// keyboard on its text
+test("the settings row's menu is VS Code's context menu, Shift+F9 opens it; Escape from the page's text closes the page", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  try {
+    await page.keyboard.press("Control+,");
+    assert.ok(await until(async () => (await pageShows()).settings, 10000));
+    const row = page.locator('.setting-item[data-key="showTokens"]');
+    const gear = row.locator(".setting-gear");
+    assert.equal(await gear.getAttribute("title"), "More Actions... (Shift+F9)");
+    await row.locator('input[type="checkbox"]').focus();
+    await page.keyboard.press("Shift+F9");
+    const m = page.locator(".toolbar-menu");
+    await m.waitFor({ timeout: 5000 });
+    assert.deepEqual(await m.locator(".toolbar-menu-label").allInnerTexts(), ["Reset Setting"]);
+    const [g, b] = [(await gear.boundingBox())!, (await m.boundingBox())!];
+    assert.ok(Math.abs(b.y - (g.y + g.height)) <= 1, `under its gear: ${JSON.stringify([g, b])}`);
+    await page.keyboard.press("Tab");
+    assert.equal(await m.count(), 1, "Tab held, as VS Code's menu");
+    await page.keyboard.press("Escape");
+    await m.waitFor({ state: "detached", timeout: 5000 });
+    assert.equal((await pageShows()).settings, true, "Escape closed the menu, not the page");
+    // a click on a description: the keyboard on the page's text; Escape closes it
+    await row.locator(".setting-item-description").click();
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => !(await pageShows()).settings, 5000), "closed");
+  } finally {
+    if ((await pageShows()).settings) await back().click();
+  }
+});
+
 // Quit Talpy Den (the app's own, as the tray's Quit): the session ends first, its window gone from the core, then the app
 test("Quit Talpy Den ends the app and the core's session", skip, async () => {
   assert.ok(world!.core.journal.some((l) => /Window #\d+ came: 1 open/.test(l)), world!.core.journal.join("\n"));
@@ -1262,6 +1441,24 @@ describe("Talpy Chat's windows", skip, () => {
     await starred(false);
     await dash.keyboard.press("Escape");
     await open.waitFor({ state: "detached", timeout: 5000 });
+  });
+
+  // The final review's 4b Minor 7: a row's ⋯ stays shown while its own menu is open (the pointer on the menu, off the
+  // row), as the settings gear's does, so the menu doesn't look detached
+  test("a row's ⋯ stays shown while its menu is open", async () => {
+    await noMenu(dash);
+    if ((await line().count()) === 0) await dash.locator("button.recent-toggle").first().click();
+    await line().waitFor({ timeout: 30000 });
+    await line().hover();
+    await line().getByRole("button", { name: "More Actions...", exact: true }).click();
+    const open = chatMenuOn(dash);
+    await open.waitFor({ timeout: 10000 });
+    const m = (await open.boundingBox())!;
+    await dash.mouse.move(Math.round(m.x + m.width / 2), Math.round(m.y + m.height - 6));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(await line().locator(".row-actions").evaluate((e) => getComputedStyle(e).opacity), "1", "its ⋯ shown");
+    await dash.keyboard.press("Escape");
+    await noMenu(dash);
   });
 
   test("a right-click on a row opens it at the pointer; Shift+F10 on its name opens it at the row; Escape gives the keyboard back", async () => {
