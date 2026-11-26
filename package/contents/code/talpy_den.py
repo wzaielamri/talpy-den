@@ -13050,6 +13050,41 @@ def vscode_lookup(home):
     return True, value
 
 
+# VS Code's extensions folders, each app's (its product.json dataFolderName, under home): VS Code's, Insiders', and
+# VSCodium's and Code - OSS's (both ".vscode-oss")
+VSCODE_DATA_FOLDERS = (".vscode", ".vscode-insiders", ".vscode-oss")
+CLAUDE_CODE_EXTENSION = re.compile(r"anthropic\.claude-code-\d", re.IGNORECASE)
+
+
+def vscode_extension_folders(home):
+    """Where VS Code keeps its extensions, as its environment service finds them (extensionsPath: VSCODE_EXTENSIONS, else
+    VSCODE_PORTABLE's extensions, else ~/<its data folder>/extensions), each app's."""
+    folders = []
+    if os.environ.get("VSCODE_EXTENSIONS"):
+        folders.append(Path(os.environ["VSCODE_EXTENSIONS"]))
+    if os.environ.get("VSCODE_PORTABLE"):
+        folders.append(Path(os.environ["VSCODE_PORTABLE"]) / "extensions")
+    return folders + [home / data / "extensions" for data in VSCODE_DATA_FOLDERS]
+
+
+def claude_code_installed(home):
+    """Whether VS Code's Claude Code extension (anthropic.claude-code) is installed: a folder named after it and a
+    version (anthropic.claude-code-<version>[-<platform>]) in VS Code's or VSCodium's extensions folders. Only the
+    folders' names are read, never what's in them."""
+    for folder in vscode_extension_folders(home):
+        try:
+            entries = list(os.scandir(str(folder)))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if CLAUDE_CODE_EXTENSION.match(entry.name) and entry.is_dir():
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def vscode_stamp(home):
     """When VS Code's settings files and the folders on PATH last changed: a
     new setting, or VS Code just installed, counts at once."""
@@ -13120,11 +13155,14 @@ def default_profile(home, profiles, remote=False, cache_root=None):
 
 def add_vscode(result, home, extra_dirs=(), remote=False, cache_root=None):
     """Which account a new chat in VS Code would be on (result["vscode"] =
-    {installed, on (its label)}, each group's vscodeHere), plain claude's
+    {installed, on (its label), claudeCode (its Claude Code extension here)}, each group's vscodeHere), plain claude's
     (plainHere) and the default account (defaultHere, default_profile),
     which is listed first."""
     installed, profile, plain, default = default_profile(home, discover_profiles(home, extra_dirs), remote, cache_root)
-    result["vscode"] = {"installed": installed, "on": profile.label if profile else None}
+    # (claudeCode: VS Code's Claude Code extension here, for a panel to open a chat in; on an SSH host, None: up to the
+    # VS Code server there)
+    result["vscode"] = {"installed": installed, "on": profile.label if profile else None,
+                        "claudeCode": None if remote else claude_code_installed(home)}
     # (whether accounts.py --default can point anything elsewhere: VS Code's
     # Claude, or plain claude through a ~/.claude link)
     result["canDefault"] = bool(installed) or (home / ".claude").is_symlink()

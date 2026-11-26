@@ -458,10 +458,12 @@ export class Dashboard implements Disposable {
 
   // The Claude Code extension here, and the account it runs this computer's chats on. The app has no panel of its
   // own: a chat reopens in VS Code's (jump.py --vscode), so it's VS Code's Claude, as Plasma's openChatsIn
-  // "vscode" has it: VS Code on this computer (the status says), on the account its Claude runs on
+  // "vscode" has it: VS Code on this computer with its Claude Code extension installed (the status says both:
+  // vscode.installed, a VS Code to open; vscode.claudeCode, anthropic.claude-code among its extensions, as VS Code's
+  // own view offers its panels only with the extension there), on the account its Claude runs on
   claudeCodeInfo(): ClaudeCodeInfo {
     if (this.host.environment.client === "app") {
-      const available = this.status?.vscode?.installed === true;
+      const available = this.status?.vscode?.installed === true && this.status.vscode.claudeCode === true;
       const on = available ? this.status?.groups.find((g) => g.vscodeHere) : undefined;
       return { available, profileKey: on?.chatProfile ?? null };
     }

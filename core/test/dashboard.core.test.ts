@@ -103,6 +103,37 @@ test("the window that notifies names itself as the copy that looks after kept ch
   }
 });
 
+// The app's Claude Code panels are VS Code's (a chat reopens there: jump.py --vscode): offered only where VS Code's Claude
+// Code extension is installed, as the status says (talpy_den.py add_vscode: vscode.claudeCode), not wherever a VS Code
+// is (vscode.installed: a code on PATH)
+test("the app offers Claude Code panels only where VS Code's Claude Code extension is installed", async () => {
+  const { editor, notifier } = setup();
+  const app = new FakeHost({ client: "app" });
+  let vscode: { installed: boolean | null; on: string | null; claudeCode?: boolean | null } = { installed: true, on: null, claudeCode: false };
+  const backend = { status: async () => {
+    const status = structuredClone(demoState(NOW).status!);
+    status.vscode = vscode;
+    status.groups[0].vscodeHere = true;
+    return { status };
+  } } as unknown as Backend;
+  const dash = new Dashboard(app, editor, backend, notifier);
+  try {
+    await dash.refresh();
+    assert.deepEqual(dash.claudeCodeInfo(), { available: false, profileKey: null }, "VS Code, but no Claude Code in it");
+    vscode = { installed: true, on: null, claudeCode: true };
+    await dash.refresh();
+    assert.equal(dash.claudeCodeInfo().available, true, "VS Code with its Claude Code");
+    vscode = { installed: false, on: null, claudeCode: true };
+    await dash.refresh();
+    assert.equal(dash.claudeCodeInfo().available, false, "its folder left, but no VS Code to open it");
+    vscode = { installed: true, on: null };
+    await dash.refresh();
+    assert.equal(dash.claudeCodeInfo().available, false, "a status that doesn't say: none offered");
+  } finally {
+    dash.dispose();
+  }
+});
+
 test("an unfocused window polls at the working interval", async () => {
   const { fake, editor, notifier } = setup();
   mock.timers.enable({ apis: ["setTimeout"] });

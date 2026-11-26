@@ -55,9 +55,10 @@ class Home(unittest.TestCase):
             (d / ".profile-name").write_text(name)
         (self.home / ".claude").symlink_to(self.home / ".claude-work")
         self.config = Path(self.tmp.name) / "config"
-        self.env = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR")}
+        self.env = {k: os.environ.get(k) for k in ("XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "VSCODE_EXTENSIONS", "VSCODE_PORTABLE")}
         os.environ["XDG_CONFIG_HOME"] = str(self.config)
-        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        for k in ("CLAUDE_CONFIG_DIR", "VSCODE_EXTENSIONS", "VSCODE_PORTABLE"):
+            os.environ.pop(k, None)
 
     def tearDown(self):
         for k, v in self.env.items():
@@ -140,6 +141,68 @@ class SettingsTests(Home):
         self.assertEqual(sorted(p.name for p in dotfile.parent.iterdir()), ["settings.json"])
 
 
+class ClaudeCodeTests(Home):
+    """Whether VS Code's Claude Code extension (anthropic.claude-code) is installed: a folder of its name among VS Code's
+    extensions, or VSCodium's (only the folders' names are read, never what's in them)."""
+
+    def extension(self, folder, name="anthropic.claude-code-2.0.37-linux-x64"):
+        path = self.home / folder / "extensions" / name
+        path.mkdir(parents=True)
+        return path
+
+    def test_none_without_its_folder(self):
+        self.assertFalse(td.claude_code_installed(self.home))
+        (self.home / ".vscode/extensions").mkdir(parents=True)
+        self.extension(".vscode", "ms-python.python-2025.1.0")
+        self.extension(".vscode", "anthropic.claude-code-companion-1.0.0")  # (another extension, not Claude Code)
+        (self.home / ".vscode/extensions/anthropic.claude-code-2.0.1.vsix").write_text("")  # (a file, not an installed one)
+        self.assertFalse(td.claude_code_installed(self.home))
+
+    def test_in_vscodes_or_vscodiums_extensions(self):
+        for folder in (".vscode", ".vscode-insiders", ".vscode-oss"):
+            with self.subTest(folder=folder):
+                path = self.extension(folder)
+                self.assertTrue(td.claude_code_installed(self.home))
+                path.rmdir()
+                self.assertFalse(td.claude_code_installed(self.home))
+        self.extension(".vscode", "anthropic.claude-code-2.0.37")  # (a version for every platform)
+        self.assertTrue(td.claude_code_installed(self.home))
+
+    def test_where_vscode_is_told_its_extensions_are(self):
+        elsewhere = Path(self.tmp.name) / "exts"
+        (elsewhere / "anthropic.claude-code-2.0.37-linux-x64").mkdir(parents=True)
+        os.environ["VSCODE_EXTENSIONS"] = str(elsewhere)
+        self.assertTrue(td.claude_code_installed(self.home))
+        del os.environ["VSCODE_EXTENSIONS"]
+        self.assertFalse(td.claude_code_installed(self.home))
+        portable = Path(self.tmp.name) / "portable"
+        (portable / "extensions/anthropic.claude-code-2.0.37").mkdir(parents=True)
+        os.environ["VSCODE_PORTABLE"] = str(portable)
+        self.assertTrue(td.claude_code_installed(self.home))
+
+    def test_only_the_names_are_read(self):
+        # (its folder shut to everyone: its name is all there is to read, and enough)
+        path = self.extension(".vscode")
+        path.chmod(0)
+        try:
+            with mock.patch("builtins.open", side_effect=AssertionError("a file opened")):
+                self.assertTrue(td.claude_code_installed(self.home))
+        finally:
+            path.chmod(0o700)
+
+    def test_the_status_says_it_on_this_computer_not_on_a_host(self):
+        result = {"groups": []}
+        with Patch((td, "vscode_app", lambda: ("/usr/bin/code", "Code")),
+                   (td, "vscode_running_config_dir", lambda: (False, None))):
+            td.add_vscode(result, self.home)
+            self.assertEqual(result["vscode"]["claudeCode"], False)
+            self.extension(".vscode")
+            td.add_vscode(result, self.home)
+            self.assertEqual(result["vscode"]["claudeCode"], True)
+            td.add_vscode(result, self.home, remote=True)
+        self.assertEqual(result["vscode"]["claudeCode"], None, "an SSH host's is up to its VS Code server")
+
+
 class SettingsEditTests(unittest.TestCase):
     """One setting changed in a file you edit by hand: the rest stays as it is."""
 
@@ -207,7 +270,7 @@ class ProfileTests(Home):
         with Patch((td, "vscode_app", lambda: ("/usr/bin/code", "Code")),
                    (td, "vscode_running_config_dir", lambda: (False, None))):
             td.add_vscode(result, self.home)
-        self.assertEqual(result["vscode"], {"installed": True, "on": "work"})
+        self.assertEqual(result["vscode"], {"installed": True, "on": "work", "claudeCode": False})
         here = {p.label: g["vscodeHere"] for p, g in zip(self.profiles(), result["groups"])}
         self.assertEqual(here, {"work": True, "personal": False})
 

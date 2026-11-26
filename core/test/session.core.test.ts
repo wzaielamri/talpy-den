@@ -211,6 +211,8 @@ for (const mode of MODES) {
   // An app's window (client "app") on the stand-in python (appPython), with the made-up host shown, no window raiser
   // on the desktop (XDG_CURRENT_DESKTOP empty), and clicks that open the chat itself, not its tab; asked: what it
   // asked a script. vscode: VS Code is on this computer (a code command on the window's PATH, a stand-in nothing runs)
+  // with its Claude Code extension (a folder of its name in the made-up home's ~/.vscode/extensions; the window's
+  // VSCODE_* variables never reach its helpers: helperEnv)
   const appWorld = (opts: { vscode?: boolean } = {}) => {
     const world = newWorld("app");
     const dir = fs.mkdtempSync(path.join(testEnvironment().root, "app-"));
@@ -226,6 +228,7 @@ for (const mode of MODES) {
       fs.mkdirSync(bin);
       fs.writeFileSync(path.join(bin, "code"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
       variables.PATH = [bin, variables.PATH ?? ""].join(path.delimiter);
+      fs.mkdirSync(path.join(testEnvironment().home, ".vscode", "extensions", "anthropic.claude-code-2.0.37-linux-x64"), { recursive: true });
     }
     return { world, asked: (script: string) => askedOf(log, script) };
   };
