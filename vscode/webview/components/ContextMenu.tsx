@@ -1,11 +1,15 @@
 // VS Code's context menu, drawn once for the pages (the app's toolbar's … menu, the chat menu): the look of
 // `.monaco-menu` (styles.css `.toolbar-menu`: each value there says where it was read), its keys VS Code's (util/menuKeys.ts,
-// held through util/popupKeys.ts: while it's open the keys it acts on are its own, ↑ ↓ Home End Enter Space Escape
-// Tab without Ctrl, Alt or Meta, and the rest go on, Ctrl+Shift+P and Ctrl+, too), the keyboard back where it was when
-// it closes (before an item runs, as VS Code gives it back), a press elsewhere closes it. It opens inside the page: at
-// the pointer (after it, flipped before it where it does not fit, as VS Code places it: util/menuPlace.ts), at a row
-// (below it, else above it), or under a button with its end at the button's; kept inside the window, what doesn't fit
-// scrolls.
+// held through util/popupKeys.ts: while it's open the keys it acts on are its own, ↑ ↓ Home End PageUp PageDown Enter
+// Space Escape Tab without Ctrl, Alt or Meta, and the rest go on, Ctrl+Shift+P and Ctrl+, too), the keyboard back where
+// it was when it closes (before an item runs, as VS Code gives it back), a press elsewhere closes it. As VS Code 1.147's
+// Menu (vs/base/browser/ui/menu/menu, read in the installed workbench bundle): it opens with no item having the keyboard
+// (the context menu's `menu.focus(false)`: its list has it; ↓ then goes to the first, ↑ to the last); the pointer moving
+// over an enabled item gives it the keyboard (its MOUSE_MOVE: setFocusedItem), over a disabled one or out of the menu
+// none has it (MOUSE_OUT: focusedItem undefined), so one item at a time is lit. It opens inside the page where VS
+// Code's context view puts it (util/menuPlace.ts): at the pointer (2 px under it, flipped before it where it does not
+// fit), at a row (below it, else above it), or under a button (touching it, its end at the button's; above it where it
+// doesn't fit below); never taller than the window less 35 px, what doesn't fit scrolls, and never past its edges.
 // Rows: an entry (a check where `checked`, its key after it, `keepOpen` runs it without closing the menu) or a palette
 // row of colour swatches (VS Code's `circle-filled` each, in its colour, its label the tooltip and the name, the
 // checked one marked; one with no colour an empty ring). The classes `toolbar-menu`, `toolbar-menu-label`,
@@ -16,7 +20,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { CODICONS } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
 import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
-import { placeAtElement, placeAtPoint } from "../util/menuPlace";
+import { menuRoom, placeAtElement, placeAtPoint, placeUnder } from "../util/menuPlace";
 import { holdKeys } from "../util/popupKeys";
 
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
@@ -36,24 +40,20 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
   const under = "under" in p.at ? p.at.under : null;
 
-  // Open: where it goes, inside the window (at a point as VS Code's context view places it: util/menuPlace.ts)
+  // Open: where it goes, inside the window, as VS Code's context view places it (util/menuPlace.ts); its size read once
+  // its height is capped, so the width its scrollbar takes is counted
   useLayoutEffect(() => {
     const menu = box.current;
     if (!menu) return;
     const at = props.current.at;
-    const width = menu.offsetWidth;
-    if ("under" in at) {
-      const button = at.under.getBoundingClientRect();
-      menu.style.left = `${Math.max(4, Math.min(button.right - width, window.innerWidth - width - 4))}px`;
-      menu.style.top = `${button.bottom + 2}px`;
-      menu.style.maxHeight = `${Math.max(60, window.innerHeight - button.bottom - 6)}px`;
-    } else {
-      menu.style.maxHeight = `${window.innerHeight}px`;
-      const size = { width, height: menu.offsetHeight }, room = { width: window.innerWidth, height: window.innerHeight };
-      const spot = "row" in at ? placeAtElement(at.row.getBoundingClientRect(), size, room) : placeAtPoint(at, size, room);
-      menu.style.left = `${spot.left}px`;
-      menu.style.top = `${spot.top}px`;
-    }
+    const room = { width: window.innerWidth, height: window.innerHeight };
+    menu.style.maxHeight = `${menuRoom(room.height)}px`;
+    const rect = menu.getBoundingClientRect();
+    const size = { width: Math.min(rect.width, room.width), height: Math.min(rect.height, room.height) };
+    const spot = "under" in at ? placeUnder(at.under.getBoundingClientRect(), size, room)
+      : "row" in at ? placeAtElement(at.row.getBoundingClientRect(), size, room) : placeAtPoint(at, size, room);
+    menu.style.left = `${spot.left}px`;
+    menu.style.top = `${spot.top}px`;
   }, [under]);
 
   // Closed: the keyboard back where it was before it opened
@@ -68,7 +68,8 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     run();
   };
 
-  // Open: the keyboard on its first item (where it was kept, to go back to); its keys its own; a press elsewhere closes it
+  // Open: the keyboard in the menu, on none of its items (where it was kept, to go back to); its keys its own; the
+  // pointer's item has the keyboard; a press elsewhere closes it
   useEffect(() => {
     const menu = box.current;
     if (!menu) return undefined;
@@ -80,8 +81,25 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     document.addEventListener("mousedown", outside, true);
     const rows = () => [...menu.querySelectorAll<HTMLElement>(ROW)].filter((r) => r.matches(STOP) || r.querySelector(STOP));
     const stopOf = (row: HTMLElement) => (row.matches(STOP) ? row : row.querySelector<HTMLElement>(`${STOP}[aria-checked=true]`) ?? row.querySelector<HTMLElement>(STOP));
-    const first = rows()[0];
-    if (first) stopOf(first)?.focus();
+    const none = () => {
+      if (document.activeElement !== menu) menu.focus({ preventScroll: true });
+    };
+    none();
+    // (VS Code's MOUSE_MOVE, a move that moved: the enabled item under it has the keyboard, a disabled one none; its
+    // MOUSE_OUT, to outside the menu: none)
+    const moved = (e: MouseEvent) => {
+      if (e.movementX === 0 && e.movementY === 0) return;
+      const over = e.target instanceof Element ? e.target.closest<HTMLElement>("button") : null;
+      if (!over || !menu.contains(over)) return;
+      if (over.matches(STOP)) {
+        if (document.activeElement !== over) over.focus({ preventScroll: true });
+      } else none();
+    };
+    const out = (e: MouseEvent) => {
+      if (!(e.relatedTarget instanceof Node) || !menu.contains(e.relatedTarget)) none();
+    };
+    menu.addEventListener("mousemove", moved);
+    menu.addEventListener("mouseout", out);
     const keys = holdKeys({
       inside: (t) => menu.contains(t),
       key: (e) => {
@@ -113,6 +131,8 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     });
     return () => {
       document.removeEventListener("mousedown", outside, true);
+      menu.removeEventListener("mousemove", moved);
+      menu.removeEventListener("mouseout", out);
       keys();
     };
   }, []);

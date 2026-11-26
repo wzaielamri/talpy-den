@@ -1,9 +1,12 @@
 // The shared context menu (vscode/webview/components/ContextMenu.tsx), drawn alone on a page of real Electron
 // (vscode/dev/menuHarness.tsx, bundled by vscode/esbuild.mjs --harness) with every kind of row it has: an entry, a
 // checked and an unchecked one (the unchecked keeps the menu open), a disabled one, a palette row, a line between
-// groups. Checked: each row's role and ARIA, the keys (↑ ↓ wrap, ← → along the palette row, Home End, Enter and Space
-// run, Escape closes, the page sees none of them, Ctrl+Shift+P and a letter it does), where the keyboard goes back to,
-// and where it opens at a point (flipped to the other side of the pointer at the window's edges, as VS Code places it).
+// groups. Checked: each row's role and ARIA, the keys (it opens with no row having the keyboard, ↓ the first and ↑ the
+// last; ↑ ↓ wrap, ← → along the palette row, Home End PageUp PageDown, Enter and Space run, Escape closes, Tab does
+// nothing, the page sees none of them, Ctrl+Shift+P and a letter it does), where the keyboard goes back to, its look
+// (the row under the pointer or the keyboard in list.hoverBackground, one at a time; its shadow; over the dialogs), and
+// where it opens: at a point (2 px under it, flipped to the other side of the pointer at the window's edges), under a
+// button (touching it, above it where it doesn't fit below, never past the window's edge), as VS Code 1.147 does.
 // The window is never shown; it needs no display (Chromium's headless platform).
 
 import assert from "node:assert/strict";
@@ -94,7 +97,7 @@ test("the rows' roles and ARIA", skip, async () => {
     const dot = s.querySelector<HTMLElement>("[data-chat-color]");
     return dot ? [dot.dataset.chatColor, getComputedStyle(dot.querySelector("circle")!).fill] : ["", s.querySelector("circle")?.getAttribute("fill")];
   })), [["", "none"], ["red", "rgb(241, 76, 76)"], ["blue", "rgb(55, 148, 255)"]]);
-  assert.equal(await on(), "Rename", "the keyboard on the first row");
+  assert.equal(await on(), "Chat menu", "no row has the keyboard: the menu has it, as VS Code's (menu.focus(false))");
   await page.keyboard.press("Escape");
   await gone();
 });
@@ -105,6 +108,7 @@ test("its keys: ↑ ↓ wrap, ← → along the palette row, Home and End; the p
     await page.keyboard.press(k);
     assert.equal(await on(), expect, k);
   };
+  await press("ArrowDown", "Rename"); // (from none: the first)
   await press("ArrowDown", "Pinned");
   await press("ArrowDown", "Notify me");
   await press("ArrowDown", "No colour"); // (the disabled row has no keyboard; the palette row's checked swatch)
@@ -128,11 +132,13 @@ test("Enter and Space run the row, a keepOpen one without closing; the keyboard 
   await page.locator("#before").focus();
   await open("under");
   await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter"); // Pinned: runs, closes
   await gone();
   assert.equal(await on(), "before", "the keyboard back where it was");
   assert.deepEqual((await seen()).ran.slice(-1), ["on"]);
   await open("under");
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   const closed = (await seen()).closed;
@@ -159,7 +165,7 @@ test("Enter and Space run the row, a keepOpen one without closing; the keyboard 
   await gone();
 });
 
-test("at a point it opens after the pointer, flipped above and to its left at the window's edges", skip, async () => {
+test("at a point it opens after the pointer (2 px under it), flipped above and to its left at the window's edges", skip, async () => {
   const where = async (x: number, y: number) => {
     await open({ x, y });
     const r = await menu().evaluate((m) => { const b = m.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; });
@@ -168,10 +174,131 @@ test("at a point it opens after the pointer, flipped above and to its left at th
     return r;
   };
   const size = await page.evaluate(() => [innerWidth, innerHeight]);
+  // (VS Code's context view takes a point as an anchor 1 px wide and 2 px high: contextview kEt, { width || 1, height || 2 })
   const middle = await where(50, 60);
-  assert.deepEqual([Math.round(middle.left), Math.round(middle.top)], [50, 60]);
+  assert.deepEqual([Math.round(middle.left), Math.round(middle.top)], [50, 62], "its top 2 px under the pointer");
   const corner = await where(size[0] - 10, size[1] - 10);
-  assert.deepEqual([Math.round(corner.right), Math.round(corner.bottom)], [size[0] - 10, size[1] - 10], "above and to the left of the pointer");
+  assert.deepEqual([Math.round(corner.right), Math.round(corner.bottom)], [size[0] - 9, size[1] - 10], "above the pointer, its end after the anchor's 1 px");
+});
+
+test("Tab and Shift+Tab do nothing, PageDown and PageUp go to the last and the first row, as VS Code's menu on Linux", skip, async () => {
+  await open("under");
+  const press = async (k: string, expect: string) => {
+    await page.keyboard.press(k);
+    assert.equal(await on(), expect, k);
+    assert.equal(await menu().count(), 1, `${k}: still open`);
+  };
+  await press("Tab", "Chat menu"); // (VS Code's Menu stops Tab: keydown, preventDefault)
+  await press("ArrowDown", "Rename");
+  await press("Tab", "Rename");
+  await press("Shift+Tab", "Rename");
+  await press("PageDown", "Delete");
+  await press("PageUp", "Rename");
+  await press("End", "Delete");
+  await press("PageDown", "Delete");
+  assert.deepEqual((await seen()).keys.filter((k) => k !== "Shift"), [], "the page sees none of them");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
+// What the menu's rows look like, as VS Code 1.147 draws its context menu in Dark+ and Light+ (theme.css's palettes)
+const theme = (key: string) => page.evaluate((k) => { document.documentElement.dataset.theme = k; }, key);
+const looks = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".toolbar-menu [data-row] button, .toolbar-menu button[data-row]")]
+  .map((b) => ({ name: b.getAttribute("aria-label") ?? b.querySelector(".toolbar-menu-label")?.textContent ?? "", bg: getComputedStyle(b).backgroundColor,
+    color: getComputedStyle(b.querySelector(".toolbar-menu-label") ?? b).color })));
+const lit = async () => (await looks()).filter((r) => r.bg !== "rgba(0, 0, 0, 0)");
+
+test("the row under the pointer has the keyboard, in list.hoverBackground: one row at a time; the shadow and the layer are VS Code's", skip, async () => {
+  for (const [key, bg, fg] of [["dark-plus", "rgb(42, 45, 46)", "rgb(204, 204, 204)"], ["light-plus", "rgb(232, 232, 232)", "rgb(97, 97, 97)"]]) {
+    await theme(key);
+    await page.mouse.move(5, 650);
+    await open("under");
+    assert.deepEqual(await lit(), [], `${key}: none lit as it opens`);
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual(await lit(), [{ name: "Rename", bg, color: fg }], `${key}: the row with the keyboard: VS Code's list.hoverBackground and list.hoverForeground (unset: the menu's)`);
+    // the pointer on another row: the keyboard goes with it (VS Code's menu focuses the item the mouse moves over)
+    const box = (await menu().getByRole("menuitemcheckbox", { name: "Pinned" }).boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + 8);
+    await page.mouse.move(box.x + 24, box.y + 10);
+    assert.equal(await on(), "Pinned", `${key}: the row under the pointer has the keyboard`);
+    assert.deepEqual(await lit(), [{ name: "Pinned", bg, color: fg }], `${key}: one row lit, not two`);
+    // ↓ from there: the next one, alone lit
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual((await lit()).map((r) => r.name), ["Notify me"]);
+    // over the disabled row: none has it (VS Code focuses only enabled items); out of the menu: none either
+    const dead = (await menu().locator("button", { hasText: "Disabled one" }).boundingBox())!;
+    await page.mouse.move(dead.x + 20, dead.y + 8);
+    await page.mouse.move(dead.x + 24, dead.y + 10);
+    assert.deepEqual(await lit(), [], `${key}: over a disabled row, none lit`);
+    await page.mouse.move(box.x + 24, box.y + 10);
+    await page.mouse.move(5, 650);
+    assert.deepEqual(await lit(), [], `${key}: the pointer gone out of it, none lit`);
+    assert.equal(await on(), "Chat menu");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await on(), "Rename", "↓ then: the first, as from none");
+    await page.keyboard.press("Escape");
+    await gone();
+  }
+  await open("under");
+  // VS Code's context menu's shadow (menu.ts: box-shadow var(--vscode-shadow-lg), .monaco-workbench's 0 0 12px rgba(0, 0, 0, .14));
+  // the menu over the dialogs' layer (the context view at 2575, over the toasts' 2545 and the quick input's 2550)
+  assert.equal(await menu().evaluate((m) => getComputedStyle(m).boxShadow), "rgba(0, 0, 0, 0.14) 0px 0px 12px 0px");
+  assert.equal(await menu().evaluate((m) => getComputedStyle(m).zIndex), "2575");
+  const layer = await page.evaluate(() => {
+    const d = document.createElement("div");
+    d.className = "dialog-layer";
+    document.body.append(d);
+    const z = getComputedStyle(d).zIndex;
+    d.remove();
+    return Number(z);
+  });
+  assert.ok(layer < 2575, `the dialogs' layer (${layer}) is under the menu`);
+  await page.keyboard.press("Escape");
+  await gone();
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+});
+
+test("under a button it touches the button, opens above it where it doesn't fit below, and stays inside the window", skip, async () => {
+  const place = (style: string) => page.evaluate((s) => { document.getElementById("before")!.setAttribute("style", s); }, style);
+  const rects = async () => {
+    await open("under");
+    const r = await page.evaluate(() => {
+      const m = document.querySelector<HTMLElement>(".toolbar-menu")!;
+      const b = document.getElementById("before")!.getBoundingClientRect();
+      const a = m.getBoundingClientRect();
+      return { menu: { left: a.left, top: a.top, right: a.right, bottom: a.bottom }, button: { left: b.left, top: b.top, right: b.right, bottom: b.bottom },
+        scrolls: m.scrollHeight > m.clientHeight, w: innerWidth, h: innerHeight };
+    });
+    await page.keyboard.press("Escape");
+    await gone();
+    return r;
+  };
+  try {
+    // at the top: right under it, its top the button's bottom (VS Code's context view: no gap), its end at the button's end
+    await place("position: fixed; top: 10px; right: 40px");
+    let r = await rects();
+    assert.equal(r.menu.top, r.button.bottom, "its top touches the button");
+    assert.equal(Math.round(r.menu.right), Math.round(r.button.right), "its end at the button's");
+    // at the bottom: above it, its bottom the button's top, nothing scrolls
+    await place("position: fixed; bottom: 30px; right: 40px");
+    r = await rects();
+    assert.equal(r.menu.bottom, r.button.top, "above the button, touching it");
+    assert.equal(r.scrolls, false, "it fits: nothing scrolls");
+    // a window too short for it either way: VS Code's height at the most (the window's, less 35 px), kept inside, its
+    // scrollbar inside its width too, at the window's right edge
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 150));
+    await page.waitForFunction(() => innerHeight === 150);
+    await place("position: fixed; top: 60px; right: 0");
+    r = await rects();
+    assert.equal(r.scrolls, true, "it scrolls");
+    assert.ok(r.menu.top >= 0 && r.menu.bottom <= r.h, `inside the window's height (${r.menu.top}..${r.menu.bottom} of ${r.h})`);
+    assert.equal(Math.round(r.menu.bottom - r.menu.top), 150 - 35, "VS Code's menu's max-height: the window's, less 35 px");
+    assert.ok(r.menu.right <= r.w && r.menu.left >= 0, `inside the window's width (${r.menu.left}..${r.menu.right} of ${r.w})`);
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 700));
+    await page.waitForFunction(() => innerHeight === 700);
+    await place("");
+  }
 });
 
 // The chat menu's ⋯ (webview/components/ChatMenu.tsx) on a page of its own (vscode/dev/chatMenuHarness.tsx): one chat

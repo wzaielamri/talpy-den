@@ -2,9 +2,12 @@
 // instead of the dashboard, on appShow settings (main.tsx: Open Settings, the tray's, a link to one setting), from the
 // settings the app's host sends (appSettings: each page as it opens, every page after each change). It looks and works
 // as VS Code's Settings editor, in the same theme variables (--vscode-settings-*):
-// - the search box on top ("Search settings"; Escape clears it; "N Settings Found" while it searches), a Back link to
-//   the dashboard beside it (the app's: an editor tab closes instead); under it, in the app, which theme the app's
+// - the search box on top ("Search settings"; "N Settings Found" while it searches; its Clear Settings Search Input), a
+//   Back link to the dashboard beside it and a close button at its end; under it, in the app, which theme the app's
 //   colours follow (appTheme, Task 23: themeLine);
+// - it closes as VS Code 1.147's Settings, a modal over its window, closes (read there: its title's Close Modal Editor
+//   (Escape), and Escape wherever the keyboard is in it, its search box too, with words in it): Escape anywhere on the
+//   page, the close button, and the app's Back link; a menu open on it (a row's gear's) takes its Escape first;
 // - the sections in the schema's order, each a heading; each row its title with its section in bold ("General: Show
 //   tokens"), its description, its control (a checkbox with the description beside it, a choice, a number field with
 //   its bounds, a text field, a list's text one item a line); the bar at its left while the file sets it; its gear
@@ -18,10 +21,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
 import { CODICONS } from "../util/dialogs";
-import { Icon } from "../util/icons";
+import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
-  brokenText, CLEAR_SEARCH, type Draft, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS, type Problem,
+  brokenText, CLEAR_SEARCH, CLOSE, type Draft, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS, type Problem,
   problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, themeLine, TYPED_MS,
 } from "../util/settingsPage";
 import type { AppTheme } from "../../../core/src/shared/theme";
@@ -65,9 +68,14 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   }, [told]);
 
   // Shown (again): as Open Settings asked. Its query in the search box, as VS Code's (a link to one setting: that
-  // setting's id, its row highlighted, in view); none, the page as it was. The search box has the keyboard
+  // setting's id, its row highlighted, in view); none, an empty search: closed, its search is emptied, as VS Code
+  // 1.147's Settings modal opens again with none (read there: closed with words in its search box, it reopens empty).
+  // The search box has the keyboard
   useEffect(() => {
-    if (!shown) return;
+    if (!shown) {
+      setQuery("");
+      return;
+    }
     if (shown.key) {
       setQuery(shown.key);
       const key = queriedKey(shown.key);
@@ -127,19 +135,19 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   });
 
   return (
-    <div class="settings-page">
+    // (Escape, wherever the keyboard is on it: closed, as VS Code's Settings modal; what holds its own Escape, a row's
+    // gear's menu, stops it first)
+    <div class="settings-page" onKeyDown={(e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      onBack();
+    }}>
       <div class="settings-header">
         <button type="button" class="settings-back" onClick={onBack}>Back</button>
         <div class="settings-search">
           <input ref={search} type="text" class="settings-search-input" placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER}
             spellcheck={false} value={query}
-            onInput={(e) => searched(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query) {
-                e.preventDefault();
-                searched("");
-              }
-            }} />
+            onInput={(e) => searched(e.currentTarget.value)} />
           <div class="settings-search-widgets">
             {query ? <span class="settings-count" aria-live="polite">{foundText(found)}</span> : null}
             <button type="button" class="icon-btn settings-clear" title={CLEAR_SEARCH} aria-label={CLEAR_SEARCH} disabled={!query}
@@ -151,6 +159,9 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
             </button>
           </div>
         </div>
+        <button type="button" class="icon-btn settings-close" title={CLOSE} aria-label={CLOSE} onClick={onBack}>
+          <Icon name={I.close} />
+        </button>
         {theme ? <div class="settings-theme">{themeLine(theme)}</div> : null}
       </div>
       {broken !== null ? <div class="msg error settings-broken" role="alert">{brokenText(broken)}</div> : null}

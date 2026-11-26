@@ -167,6 +167,48 @@ code {
 }
 
 /* ---------------------------------------------------------------------------
+   The app's view title (Header.tsx): VS Code 1.147's side bar title as its
+   modern UI draws it (workbench.desktop.main.css, as installed:
+   .modern-ui.monaco-workbench .part > .title, 32 px high, padded
+   spacing-size40 at each side; its .title-label 8 px in (spacing-size80), its
+   h2 fontSize-label1 (12px) and fontWeight-semiBold, in
+   sideBarTitle.foreground, cut with …; its .title-actions spacing-size40
+   after it, each action 22 px and 4 px apart (26 px apart, measured), the
+   last at its end, in icon.foreground), over the header, never scrolled
+   away (in the page's sticky top) */
+
+.view-title {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 4px;
+  color: var(--vscode-sideBarTitle-foreground, var(--td-fg));
+}
+
+.view-title-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-left: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-title .header-actions {
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.view-title .icon-btn {
+  color: var(--vscode-icon-foreground, inherit);
+}
+
+/* ---------------------------------------------------------------------------
    Header: the ✳ in the overall state's color, and the summary */
 
 .header {
@@ -335,6 +377,7 @@ code {
 /* ---------------------------------------------------------------------------
    Buttons */
 
+/* (VS Code's action items: 22 px, their corners cornerRadius-small: .modern-ui .monaco-action-bar .action-label) */
 .icon-btn {
   display: inline-flex;
   flex: none;
@@ -345,7 +388,7 @@ code {
   height: 22px;
   padding: 0 3px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -6569,10 +6612,15 @@ button.pane-side-from:hover {
 
 /* ---------------------------------------------------------------------------
    Dialogs the page draws for a host that has none of its own (DialogLayer:
-   the app). Each as VS Code's own, in its theme's colours: the quick input
-   (a pick list, an input box) at the top, the dialog of a modal message over
-   the dimmed page, the notification toasts at the bottom right, and the
-   status bar's text at the bottom left. Nothing animates in or out. */
+   the app). Each as VS Code 1.147's own with its modern UI on (a fresh VS
+   Code's workbench has the classes modern-ui and modern-ui-notifications-
+   dialogs; each value below from its workbench.desktop.main.css, as
+   installed, where its comment says), in its theme's colours: the quick
+   input (a pick list, an input box) at the top, the dialog of a modal
+   message over the dimmed page, the notification toasts at the bottom
+   right, and the status bar's text at the bottom left. Its lines are the
+   workbench's (.monaco-workbench: line-height 1.4em). Nothing animates in
+   or out. */
 
 .dialog-layer {
   position: fixed;
@@ -6581,7 +6629,7 @@ button.pane-side-from:hover {
   pointer-events: none;
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size, 13px);
-  line-height: normal;
+  line-height: 1.4em;
 }
 
 .dialog-layer button {
@@ -6597,7 +6645,7 @@ button.pane-side-from:hover {
   height: 22px;
   padding: 3px;
   border: none;
-  border-radius: 5px;
+  border-radius: 4px; /* (.modern-ui .monaco-action-bar .action-label: cornerRadius-small) */
   background: transparent;
   color: var(--vscode-icon-foreground, inherit);
   cursor: pointer;
@@ -6647,29 +6695,34 @@ button.pane-side-from:hover {
   display: block;
 }
 
-/* The quick input: a pick list or an input box */
+/* The quick input: a pick list or an input box. Its box 600 px and its 1 px border (.quick-input-widget: width 600px,
+   62% of the window at most; a page as narrow as a side bar: its width, less a margin), radius cornerRadius-large and
+   what's past it cut (.modern-ui .quick-input-widget), its shadow VS Code's shadow-xl (.quick-input-widget's
+   box-shadow, the workbench's --vscode-shadow-xl: 0 0 20px rgba(0, 0, 0, .15)) */
 .quick-input {
   position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  /* (VS Code's: 62% of its window, at most 600 px; a page as narrow as a side bar: its width, less a margin) */
-  width: min(600px, max(62vw, min(100vw - 16px, 360px)));
+  width: calc(min(600px, max(62vw, min(100vw - 18px, 358px))) + 2px);
   box-sizing: border-box;
   padding-bottom: 6px;
+  overflow: hidden;
   border: 1px solid var(--vscode-widget-border, transparent);
-  border-radius: 6px;
+  border-radius: var(--vscode-cornerRadius-large, 8px);
   background: var(--vscode-quickInput-background, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526)));
   color: var(--vscode-quickInput-foreground, var(--vscode-foreground));
-  box-shadow: 0 0 8px 2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.15);
   pointer-events: auto;
 }
 
+/* (.quick-input-titlebar, its radius the box's; .modern-ui .quick-input-titlebar: padding spacing-size20 0 0) */
 .quick-input-titlebar {
   display: flex;
   align-items: center;
-  border-top-left-radius: 5px;
-  border-top-right-radius: 5px;
+  padding-top: 2px;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
   background: var(--vscode-quickInputTitle-background, rgba(255, 255, 255, 0.105));
 }
 
@@ -6694,10 +6747,11 @@ button.pane-side-from:hover {
   white-space: nowrap;
 }
 
+/* (.quick-input-header: padding 6px 6px 4px; the progress bar's 2 px under it: 6 px to the list) */
 .quick-input-header {
   display: flex;
   align-items: flex-start;
-  padding: 6px 6px 2px;
+  padding: 6px 6px 4px;
 }
 
 .quick-input-and-message {
@@ -6712,15 +6766,19 @@ button.pane-side-from:hover {
   position: relative;
 }
 
+/* Its field: VS Code's .monaco-inputbox, 28 px with its 1 px border in input.border (none: transparent), radius
+   cornerRadius-small (.modern-ui .monaco-inputbox), its text padded 4px 6px (.monaco-inputbox .input); with the
+   keyboard, a 1 px focusBorder outline inside its edge (.monaco-inputbox.synthetic-focus: outline 1px solid, offset
+   -1px) */
 .quick-input-box {
   flex: 1;
   min-width: 0;
-  height: 26px;
+  height: 28px;
   box-sizing: border-box;
   margin: 0;
-  padding: 3px 6px;
+  padding: 4px 6px;
   border: 1px solid var(--vscode-input-border, transparent);
-  border-radius: 2px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
   outline: none;
   background: var(--vscode-input-background, #3c3c3c);
   color: var(--vscode-input-foreground, inherit);
@@ -6732,7 +6790,8 @@ button.pane-side-from:hover {
 }
 
 .quick-input-box:focus {
-  border-color: var(--vscode-focusBorder, #0078d4);
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
 }
 
 .quick-input-box.problem,
@@ -6801,20 +6860,30 @@ button.pane-side-from:hover {
   cursor: pointer;
 }
 
+/* Its list: its rows 6 px in from each side (.quick-input-list .monaco-scrollable-element: padding 0 6px), VS Code's
+   scrollbar over them (an overlay). Here Chromium's thin scrollbar (10 px; the page's ::-webkit-scrollbar sizes don't
+   reach it) in a gutter kept whether it shows or not, the list 4 px wider than the box's inside, which cuts it: its
+   right 6 px show, where VS Code's padding is, and a row is 588 px in the 600 either way */
 .quick-input-list {
   max-height: min(440px, 40vh);
   overflow-y: auto;
-  padding: 0 5px;
+  margin-right: -4px;
+  padding: 0 0 0 6px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
   outline: none;
   line-height: 22px;
 }
 
+/* A row: radius cornerRadius-small (.modern-ui .monaco-list .monaco-list-row:not(.separator)), its text 9 px in
+   (.modern-ui .quick-input-list-entry: padding 0 spacing-size40; .quick-input-list-rows: margin-left 5px), 4 px from
+   its end */
 .quick-input-row {
   display: flex;
   align-items: center;
   height: 22px;
-  padding: 0 6px;
-  border-radius: 3px;
+  padding: 0 4px 0 9px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
   cursor: pointer;
   overflow: hidden;
 }
@@ -6839,12 +6908,14 @@ button.pane-side-from:hover {
   border-top-right-radius: 0;
 }
 
-/* (VS Code 1.147's .quick-input-list-separator: the description's colour; a row under the cursor's own) */
+/* (VS Code 1.147's .quick-input-list-separator: the description's colour, bodyFontSize-xSmall (11px), 4 px after
+   what's before it (.modern-ui .quick-input-list-entry .quick-input-list-separator: margin-left spacing-size40); a row
+   under the cursor's own) */
 .quick-input-heading {
   flex: none;
-  margin: 0 0 0 8px;
+  margin: 0 0 0 4px;
   color: var(--vscode-descriptionForeground, var(--td-muted));
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .quick-input-row.active .quick-input-heading {
@@ -6906,7 +6977,7 @@ button.pane-side-from:hover {
   margin-left: 4px;
   padding: 2px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--vscode-cornerRadius-small, 4px); /* (.modern-ui .monaco-action-bar .action-label) */
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -6977,62 +7048,87 @@ button.pane-side-from:hover {
   color: var(--vscode-list-focusHighlightForeground, var(--vscode-list-highlightForeground, #2aaaff));
 }
 
-/* A modal message: VS Code's dialog over the dimmed page */
+/* A modal message: VS Code 1.147's dialog over the dimmed page (.monaco-dialog-modal-block.dimmed: #00000080) */
 .dialog-modal-block {
   position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(0, 0, 0, 0.5);
   pointer-events: auto;
 }
 
+/* (VS Code's .dialog-shadow around the box: radius cornerRadius-xLarge, and the dialog's own shadow, `0 0px 8px`
+   widget.shadow: dialog.ts applyStyles) */
+.dialog-shadow {
+  display: flex;
+  flex-direction: column;
+  max-width: 90vw;
+  max-height: calc(100% - 20px);
+  border-radius: var(--vscode-cornerRadius-xLarge, 12px);
+  box-shadow: 0 0 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+}
+
+/* The box: 440 px at the least and its padding (.modern-ui-notifications-dialogs .monaco-dialog-box: padding
+   spacing-size40, min-width 440px), its border 1px widget.border (dialog.ts's dialogBorder), radius cornerRadius-large
+   and what's past it cut (.modern-ui .monaco-dialog-box), its shadow shadow-xl (.monaco-dialog-box's box-shadow, the
+   workbench's --vscode-shadow-xl: 0 0 20px rgba(0, 0, 0, .15)); its background and text editorWidget's */
 .dialog-box {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: min-content;
-  min-width: min(500px, 90vw);
+  min-width: min(450px, 90vw);
   max-width: 90vw;
+  /* (never taller than the page, its shadow's box keeping it in: in a short window its message scrolls and its buttons
+     stay in it, as VS Code's) */
   min-height: 75px;
-  /* (never taller than the page: in a short window its message scrolls and its buttons stay in it, as VS Code's) */
-  max-height: calc(100% - 20px);
   box-sizing: border-box;
-  padding: 10px;
-  border: 1px solid var(--vscode-contrastBorder, transparent);
-  border-radius: 6px;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, transparent));
+  border-radius: var(--vscode-cornerRadius-large, 8px);
   background: var(--vscode-editorWidget-background, #252526);
   color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
-  box-shadow: 0 0 8px 2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.15);
 }
 
+/* Its close, at the top right, 8 px in (.modern-ui-notifications-dialogs .monaco-dialog-box .dialog-toolbar-row:
+   absolute, top and right spacing-size80) */
 .dialog-toolbar-row {
+  position: absolute;
+  top: 8px;
+  right: 8px;
   display: flex;
-  flex-shrink: 0;
   justify-content: flex-end;
-  height: 22px;
+  height: 20px;
   padding-bottom: 4px;
 }
 
+/* Its message: 16 px under the box's top, 8 px from its sides (.modern-ui-notifications-dialogs .dialog-message-row:
+   padding spacing-size160 spacing-size80 0) */
 .dialog-message-row {
   display: flex;
   flex-grow: 1;
   /* (safe: a message taller than its room starts at its top, where the scroll starts) */
   align-items: safe center;
   min-height: 0;
-  padding: 0 10px;
+  padding: 16px 8px 0;
   overflow-y: auto; /* (a wheel at its ends goes nowhere: DialogLayer holds it, wheelScrolls) */
 }
 
+/* (.dialog-message-row > .dialog-icon.codicon: flex 0 0 24px, height 24px, font-size 24px, on the first line's
+   baseline) */
 .dialog-icon {
-  flex: 0 0 48px;
+  flex: 0 0 24px;
   align-self: baseline;
-  height: 48px;
+  height: 24px;
 }
 
 .dialog-icon .icon {
-  width: 48px;
-  height: 48px;
+  width: 24px;
+  height: 24px;
 }
 
 .dialog-layer .info .icon {
@@ -7047,35 +7143,42 @@ button.pane-side-from:hover {
   color: var(--vscode-problemsErrorIcon-foreground, #f14c4c);
 }
 
+/* (.modern-ui-notifications-dialogs: its container padded spacing-size80 on the left, spacing-size200 on the right) */
 .dialog-message-container {
   display: flex;
   flex-direction: column;
-  padding-left: 24px;
+  padding: 0 20px 0 8px;
   overflow: hidden;
   overflow-wrap: break-word;
   user-select: text;
 }
 
+/* (.dialog-message: font-size heading3 (13px), fontWeight-semiBold, margin spacing-size20 0 spacing-size120, at least
+   22 px; its line the workbench's) */
 .dialog-message {
   display: flex;
   flex: 1;
   align-items: center;
-  min-height: 48px;
-  margin-bottom: 8px;
-  font-size: 18px;
-  line-height: 22px;
+  min-height: 22px;
+  margin: 2px 0 12px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
+/* (.dialog-message-detail: line-height 20px, descriptionForeground) */
 .dialog-message-detail {
   flex: 1;
-  line-height: 22px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 20px;
   white-space: pre-wrap;
 }
 
+/* (.modern-ui-notifications-dialogs .monaco-dialog-box > .dialog-buttons-row: padding spacing-size160 0 0) */
 .dialog-buttons-row {
   display: flex;
   flex-shrink: 0;
-  padding: 20px 10px 10px;
+  align-items: center;
+  padding: 16px 0 0;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -7088,11 +7191,34 @@ button.pane-side-from:hover {
   overflow: hidden;
 }
 
+/* Its buttons: VS Code's .monaco-text-button (padding 4px 8px, radius 4px, 1px border in button.border, 12/16 px), 4 px
+   apart (.dialog-buttons > .monaco-button: margin 4px); the secondary's border button.secondaryBorder; the one with the
+   keyboard in its hover's colour (VS Code's Button shows it while focused) with a 1 px focusBorder ring outside it
+   (outline-offset: 1px) */
 .dialog-buttons .btn {
-  margin: 4px 5px;
-  padding: 4px 10px;
+  height: 26px;
+  box-sizing: border-box;
+  margin: 4px;
+  padding: 4px 8px;
   overflow: hidden;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
+}
+
+.dialog-buttons .btn.secondary {
+  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+}
+
+.dialog-buttons .btn:focus {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 1px;
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+.dialog-buttons .btn.secondary:focus {
+  background: var(--vscode-button-secondaryHoverBackground, color-mix(in srgb, var(--td-fg) 22%, transparent));
 }
 
 /* (a page narrower than any VS Code window: the buttons wrap rather than cut their words) */
@@ -7107,32 +7233,41 @@ button.pane-side-from:hover {
   }
 }
 
-/* The toasts: VS Code's notifications, the newest on top */
+/* The toasts: VS Code 1.147's notifications, the newest on top. Where they sit: 4 px from the window's right, 28 from
+   its bottom (.modern-ui-notifications-dialogs.nostatusbar > .notifications-toasts: inline inset spacing-size80 and
+   block end inset spacing-size320, each less spacing-size40; the page has no status bar), each toast 450 px and its
+   border (NotificationsToasts' MAX_WIDTH, 450) with a 4 px margin (.notification-toast) */
 .dialog-toasts {
   position: absolute;
-  right: 3px;
-  bottom: 3px;
+  right: 4px;
+  bottom: 28px;
   display: flex;
   flex-direction: column;
-  width: min(450px, calc(100vw - 22px));
+  width: min(460px, calc(100vw - 8px));
 }
 
+/* A toast: its border notificationToast.border, radius cornerRadius-large (.modern-ui-notifications-dialogs), and the
+   shadow of its list (.notifications-toasts .notifications-list-container's box-shadow, the workbench's
+   --vscode-shadow-lg: 0 0 12px rgba(0, 0, 0, .14), seen around it) */
 .dialog-toast {
   position: relative;
-  margin: 8px;
+  margin: 4px;
   overflow: hidden;
   border: 1px solid var(--vscode-notificationToast-border, transparent);
-  border-radius: 4px;
+  border-radius: var(--vscode-cornerRadius-large, 8px);
   background: var(--vscode-notifications-background, var(--vscode-editorWidget-background, #252526));
   color: var(--vscode-notifications-foreground, var(--vscode-foreground));
-  box-shadow: 0 0 8px 2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.14);
   pointer-events: auto;
 }
 
+/* Its line: padded 6px 2px (.modern-ui-notifications-dialogs .notification-list-item: spacing-size60 spacing-size20),
+   22 px high; its icon 16 px, 6 px in and 8 before the text (.notification-list-item-icon: margin 0 spacing-size80 0
+   spacing-size60) */
 .dialog-toast-main {
   display: flex;
   align-items: flex-start;
-  padding: 10px 5px 10px 9px;
+  padding: 6px 2px;
 }
 
 .dialog-toast-icon {
@@ -7140,7 +7275,7 @@ button.pane-side-from:hover {
   flex: 0 0 16px;
   align-items: center;
   height: 22px;
-  margin-right: 4px;
+  margin: 0 8px 0 6px;
 }
 
 .dialog-layer .dialog-toast-icon.info .icon {
@@ -7176,19 +7311,21 @@ button.pane-side-from:hover {
   margin-left: 4px;
 }
 
+/* Its source and buttons, under its line: the item's 6 px under them, the source 31 px in (the item's 2, the row's 5,
+   .modern-ui-notifications-dialogs .notification-list-item-source: margin-left spacing-size240, in
+   descriptionForeground), each button VS Code's .monaco-text-button with spacing-size40 after it */
 .dialog-toast-details {
   display: flex;
   align-items: center;
-  margin-top: -6px;
-  padding: 0 5px 10px 29px;
+  padding: 0 2px 6px 31px;
 }
 
 .dialog-toast-source {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--vscode-descriptionForeground);
   font-size: 12px;
-  opacity: 0.6;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -7201,10 +7338,19 @@ button.pane-side-from:hover {
 
 .dialog-toast-buttons .btn {
   max-width: fit-content;
-  margin: 4px 0 0 5px;
-  padding: 5px 10px;
+  height: 26px;
+  box-sizing: border-box;
+  margin: 0 4px 0 0;
+  padding: 4px 8px;
   overflow: hidden;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
+}
+
+.dialog-toast-buttons .btn.secondary {
+  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
 }
 
 .dialog-toast > .dialog-progress {
@@ -7214,9 +7360,10 @@ button.pane-side-from:hover {
   right: 0;
 }
 
-/* (above the status line while it shows, as VS Code's are above its status bar) */
+/* (above the status line while it shows, as VS Code's are above its status bar: .modern-ui-notifications-dialogs >
+   .notifications-toasts, bottom spacing-size360 less spacing-size40) */
 .dialog-layer.with-status .dialog-toasts {
-  bottom: 25px;
+  bottom: 32px;
 }
 
 /* The status bar's text: a status message, a task's progress in the window */
@@ -7302,6 +7449,12 @@ button.pane-side-from:hover {
 .settings-back:hover {
   color: var(--vscode-textLink-activeForeground, var(--td-link));
   text-decoration: underline;
+}
+
+/* (its close: VS Code's action item, at the header's end) */
+.settings-close {
+  flex: none;
+  color: var(--vscode-icon-foreground, inherit);
 }
 
 .settings-back:focus-visible {
@@ -7479,6 +7632,8 @@ button.pane-side-from:hover {
   margin-top: 9px;
 }
 
+/* (their corners VS Code's inputs' and select boxes' in its modern UI: .modern-ui .monaco-inputbox, .modern-ui
+   .monaco-select-box: cornerRadius-small) */
 .setting-text-input,
 .setting-number-input,
 .setting-textarea,
@@ -7486,7 +7641,7 @@ button.pane-side-from:hover {
   box-sizing: border-box;
   max-width: 100%;
   margin: 0;
-  border-radius: 2px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
   font: inherit;
 }
 
@@ -7703,12 +7858,17 @@ button.pane-side-from:hover {
    css, as installed, VS Code 1.147): the menu 13px, min-width 160px, border 1px menu-border, radius cornerRadius-large
    (fallback 6px), a vertical action bar padded 4px 0; an item 24px high, margin 0 4px, radius cornerRadius-medium
    (fallback 6px), its label and key padded 0 2em, the check 2em wide at its left, the key's opacity 0.7 (1 on the item
-   with the keyboard or the pointer); a line margin 5px 0, 1px menu-separatorBackground; the item with the keyboard
-   menu-selectionBackground / menu-selectionForeground; the context view's shadow
-   `0 10px 15px -3px widget-shadow` (shadow-lg) */
+   with the keyboard or the pointer); a line margin 5px 0, 1px menu-separatorBackground; the item with the keyboard (the
+   pointer's too: it has the keyboard, ContextMenu.tsx) in the context menu's style, the workbench's default menu style
+   (`Hhe` there: selectionBackgroundColor `var(--vscode-list-hoverBackground)`, selectionForegroundColor
+   `var(--vscode-list-hoverForeground)`, set on the focused item's style, which an unset colour leaves to the menu's
+   foreground); the context view's shadow (menu.ts's css: its box-shadow the workbench's --vscode-shadow-lg, else 0 0
+   12px widget-shadow; the workbench's is 0 0 12px rgba(0, 0, 0, .14), which no webview gets); the
+   context view's layer, `2575 + layer` (contextview's show: over the quick input's 2550 and the toasts' 2545, so over
+   DialogLayer's) */
 .toolbar-menu {
   position: fixed;
-  z-index: 1000;
+  z-index: 2575;
   box-sizing: border-box;
   min-width: 160px;
   max-width: calc(100vw - 8px);
@@ -7721,7 +7881,7 @@ button.pane-side-from:hover {
   background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
   color: var(--vscode-menu-foreground, inherit);
   font-size: 13px;
-  box-shadow: 0 10px 15px -3px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.14);
 }
 
 .toolbar-menu button {
@@ -7745,10 +7905,9 @@ button.pane-side-from:hover {
   width: calc(100% - 8px);
 }
 
-.toolbar-menu button:hover:not(:disabled),
 .toolbar-menu button:focus:not(:disabled) {
-  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
-  color: var(--vscode-menu-selectionForeground, inherit);
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-list-hoverForeground);
 }
 
 /* A disabled item (`.action-item.disabled` in the same css): its label in disabledForeground, its key at 0.4, no
@@ -7975,9 +8134,26 @@ html.area-area {
 /* (the body scrolls beside the area: an opaque scroller, in the page's own
    ground, as the chat's are, so Chromium scrolls it on the GPU and its text
    keeps its edges; the root's own ground, so the body's isn't the canvas's
-   and the body paints it) */
+   and the body paints it)
+   Beside the area, the dashboard and the area are VS Code 1.147's side bar
+   and editor part as its modern UI floats them (.monaco-workbench.floating-
+   panels, workbench.desktop.main.css as installed): cards 4 px apart
+   (--modern-ui-floating-card-margin: spacing-size40, the editor part's
+   margin-left: area/layout.ts AREA_EDGE), on the shell's ground
+   (--modern-ui-shell-background: modernUI.shellBackground, its inactive one
+   while the window has no focus, as its title bar part sets it: main.tsx
+   html.area-unfocused), here also behind the dashboard's round corners;
+   each card's corners where it meets the gutter round
+   (primarySideBar.cornerRadius, the side bar's left corners square beside
+   its activity bar; editorArea.cornerRadius), what's past them cut, each
+   its 1 px edge there (the side bar's surface.border; the editor part's
+   editor.border, or surface.border) */
 html.area-both {
-  background: var(--td-bg);
+  background: var(--vscode-modernUI-shellBackground, var(--td-bg));
+}
+
+html.area-both.area-unfocused {
+  background: var(--vscode-modernUI-inactiveShellBackground, var(--vscode-modernUI-shellBackground, var(--td-bg)));
 }
 
 html.area-both body {
@@ -7985,6 +8161,8 @@ html.area-both body {
   width: var(--dash-w);
   height: 100%;
   overflow-y: auto;
+  border-right: 1px solid var(--vscode-surface-border, transparent);
+  border-radius: 0 var(--vscode-primarySideBar-cornerRadius, 8px) var(--vscode-primarySideBar-cornerRadius, 8px) 0;
   background: var(--td-bg);
 }
 
@@ -8020,6 +8198,21 @@ html.area-area #area {
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+
+html.area-both #area {
+  background: var(--vscode-modernUI-shellBackground, var(--vscode-editor-background, var(--td-bg)));
+}
+
+html.area-both.area-unfocused #area {
+  background: var(--vscode-modernUI-inactiveShellBackground, var(--vscode-modernUI-shellBackground, var(--vscode-editor-background, var(--td-bg))));
+}
+
+html.area-both .area-body {
+  left: 4px;
+  border-left: 1px solid var(--vscode-editor-border, var(--vscode-surface-border, transparent));
+  border-radius: var(--vscode-editorArea-cornerRadius, 8px) 0 0 var(--vscode-editorArea-cornerRadius, 8px);
+  background: var(--vscode-editor-background, var(--td-bg));
 }
 
 /* A tile (Task 19c): where the layout places it (area/ChatArea.tsx: rects), its frame over its
@@ -8079,10 +8272,13 @@ html.area-area #area {
 /* Its tab, the chat: VS Code's active connected tab (its .tab-fill on the tab's surface, the
    editor's ground, --modern-ui-connected-tab-surface: editor.background), the row's height and
    its stroke under it (31 + 1: it meets the chat's view under it), its top right corner round
-   (its cap radius, 7 px: 6 and the stroke; the first tab's top left square, at the strip's
-   edge), 8 px in (its tab's padding-left); its name in the tab's foreground, VS Code's
-   tab.activeForeground in its active group (the tile with the keyboard), else
-   tab.unfocusedActiveForeground; it gives way to the buttons, cut with … */
+   (its cap radius, 7 px: 6 and the stroke; its top left square, as VS Code's .tab-fill in every
+   group, measured: 0 7px 0 0; beside the dashboard the first tile's is round where the area's
+   card's corner cuts it, as VS Code's editor part's does); 6 px in (a tab with its icon:
+   --modern-ui-editor-tab-left-inset, spacing-size60); its name in VS Code 1.147's connected
+   tab's foreground, modernEditorTab.activeForeground, in every group, the one with the keyboard
+   or not (.modern-ui-tabs.monaco-workbench: --modern-ui-editor-tab-unfocused-active-foreground:
+   var(--modern-ui-editor-tab-active-foreground)); it gives way to the buttons, cut with … */
 .area-frame-tab {
   position: relative;
   display: flex;
@@ -8091,16 +8287,21 @@ html.area-area #area {
   box-sizing: border-box;
   min-width: 120px; /* (VS Code's fit tab's width at the least: .tab.sizing-fit) */
   height: 32px;
-  padding: 0 10px 0 8px;
+  padding: 0 10px 0 6px;
   overflow: hidden;
   border-top-right-radius: 7px;
   background: var(--vscode-editor-background, var(--td-bg));
-  color: var(--vscode-tab-unfocusedActiveForeground, var(--vscode-foreground));
+  color: var(--vscode-modernEditorTab-activeForeground, var(--vscode-foreground));
   white-space: nowrap;
 }
 
-.area-tile.active .area-frame-tab {
-  color: var(--vscode-tab-activeForeground, var(--vscode-foreground));
+/* (Talpy Chat's icon before the name, as VS Code's Talpy Chat tab shows the extension's: its
+   .monaco-icon-label-iconpath, 16 px, 6 px before the name) */
+.area-frame-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
 }
 
 .area-frame-name {
@@ -8381,9 +8582,10 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
   left: calc(50% - 2px);
 }
 
-/* (the dashboard's: across its right edge, the area's left) */
+/* (the dashboard's: over the 4 px gutter between it and the area, as VS Code's floating-panels sash between its parts
+   is translated half the gutter, (margin - inner margin) / 2, from their edge) */
 .area-sash {
-  left: -2px;
+  left: 0;
 }
 
 /* A lying sash (Task 20: between a column's tiles): VS Code's .monaco-sash.horizontal, 4 px

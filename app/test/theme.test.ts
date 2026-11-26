@@ -266,15 +266,16 @@ test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackg
 
 // A tile's frame (Task 21) is VS Code's editor group title as its modern UI draws it with connected tabs (its default):
 // the strip in editorGroupHeader.connectedTabsBackground (registered with the group header's tabsBackground as its
-// default; both Modern themes set it), the tab's name in tab.activeForeground in the active group and
-// tab.unfocusedActiveForeground in the others (registered as the first at 0.5 and 0.7), a checked title action on
-// actionBar.toggledBackground (the Modern themes' dark_vs.json and light_vs.json set it); the tab on the editor's ground
+// default; both Modern themes set it), the tab's name in modernEditorTab.activeForeground in every group (registered
+// as modernTab.activeForeground; VS Code 1.147's modern UI draws an unfocused group's active tab in the active one's),
+// a checked title action on actionBar.toggledBackground (the Modern themes' dark_vs.json and light_vs.json set it); the
+// tab on the editor's ground
 test("theme.css has the colours of VS Code's connected editor title, light and dark", { skip: missing ?? false }, () => {
   const want = {
-    dark: { "editorGroupHeader.connectedTabsBackground": "dark_modern.json", "tab.activeForeground": "dark_modern.json",
-            "tab.unfocusedActiveForeground": "registry: transparent(tab.activeForeground, 0.5)", "actionBar.toggledBackground": "dark_vs.json" },
-    light: { "editorGroupHeader.connectedTabsBackground": "light_modern.json", "tab.activeForeground": "light_modern.json",
-             "tab.unfocusedActiveForeground": "registry: transparent(tab.activeForeground, 0.7)", "actionBar.toggledBackground": "light_vs.json" },
+    dark: { "editorGroupHeader.connectedTabsBackground": "dark_modern.json", "modernEditorTab.activeForeground": "registry: modernTab.activeForeground",
+            "actionBar.toggledBackground": "dark_vs.json" },
+    light: { "editorGroupHeader.connectedTabsBackground": "light_modern.json", "modernEditorTab.activeForeground": "registry: modernTab.activeForeground",
+             "actionBar.toggledBackground": "light_vs.json" },
   };
   for (const kind of ["dark", "light"] as const) {
     for (const [id, from] of Object.entries(want[kind])) {
@@ -297,10 +298,12 @@ test("theme.css has the colours of VS Code's connected editor title, light and d
   const css = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.css"), "utf8");
   assert.ok(css.includes(".monaco-action-bar .actions-container.highlight-toggled .action-label.checked{background:var(--vscode-actionBar-toggledBackground)!important}"), "a checked action");
   assert.ok(css.includes(".modern-ui-tabs.monaco-workbench .part.editor>.content .editor-group-container>.title.tabs{cursor:default;--editor-group-tab-height: 24px !important}"), "the tab's 24 px");
+  assert.ok(css.includes("--modern-ui-editor-tab-active-foreground: var(--vscode-modernEditorTab-activeForeground)")
+    && css.includes("--modern-ui-editor-tab-unfocused-active-foreground: var(--modern-ui-editor-tab-active-foreground)"), "the tab's name: one colour in every group");
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
   assert.match(styles, /\.area-frame \{[^}]*height: 32px;[^}]*background: var\(--vscode-editorGroupHeader-connectedTabsBackground/, "the frame: its strip");
-  assert.match(styles, /\.area-frame-tab \{[^}]*background: var\(--vscode-editor-background[^}]*color: var\(--vscode-tab-unfocusedActiveForeground/, "its tab");
-  assert.match(styles, /\.area-tile\.active \.area-frame-tab \{\s*color: var\(--vscode-tab-activeForeground/, "in the active tile");
+  assert.match(styles, /\.area-frame-tab \{[^}]*background: var\(--vscode-editor-background[^}]*color: var\(--vscode-modernEditorTab-activeForeground/, "its tab");
+  assert.doesNotMatch(styles, /\.area-tile\.active \.area-frame-tab \{/, "the same in the active tile");
   assert.match(styles, /\.area-frame-actions \.icon-btn\.checked,[^{]*\{\s*background: var\(--vscode-actionBar-toggledBackground/, "a checked button");
 });
 

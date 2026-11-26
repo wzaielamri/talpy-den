@@ -8,13 +8,14 @@ import { test } from "node:test";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import type { ViewState } from "../../core/src/shared/types";
 import { gotNewestLive, gotNewestState, newestState } from "../webview/area/areaStore";
-import { areaSizeIn, dashMax, dashWidthIn, drawnWidth, switchLanded, viewLayout } from "../webview/area/layout";
+import { AREA_EDGE, areaSizeIn, dashMax, dashWidthIn, drawnWidth, switchLanded, viewLayout } from "../webview/area/layout";
 
 const area = (view: AreaState["view"], dashWidth = 440): AreaState => ({ ...EMPTY_AREA, view, dashWidth });
 
 test("at rest the dashboard beside the area is as wide as its sash left it, kept inside the window", () => {
+  assert.equal(AREA_EDGE, 5, "VS Code 1.147's modern UI's 4 px gutter between its parts (--modern-ui-floating-card-margin: spacing-size40), and its card's 1 px border");
   assert.equal(dashWidthIn(area("both"), 1200), 440);
-  assert.equal(dashWidthIn(area("both", 1000), 1200), 920, "the area a tile wide at least (280)");
+  assert.equal(dashWidthIn(area("both", 1000), 1200), 915, "the area a tile wide at least (280), beside the gutter and its card's edge");
   assert.equal(dashWidthIn(area("both"), 300), 170, "the dashboard no narrower than VS Code's side bar can be (170)");
   assert.deepEqual(viewLayout(area("both"), 1200, null), { dashWidth: 440, held: false });
   assert.deepEqual(viewLayout(area("both"), 440, null), { dashWidth: 170, held: false }, "a window too small for both: as VS Code's grid, at rest");
@@ -67,10 +68,10 @@ test("the area's newest state is every state's and live message's, a live one be
 });
 
 // A tile added while the area isn't drawn (the dashboard alone: it becomes both) is placed for the area it'll have:
-// the "both" view's window, less the dashboard's width there
+// the "both" view's window, less the dashboard's width there, the gutter between them and the area card's edge
 test("the area's size beside the dashboard, in a window of both's size", () => {
-  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, EMPTY_AREA), { width: 760, height: 860 });
-  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, { ...EMPTY_AREA, dashWidth: 700 }), { width: 500, height: 860 });
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, EMPTY_AREA), { width: 755, height: 860 });
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, { ...EMPTY_AREA, dashWidth: 700 }), { width: 495, height: 860 });
   assert.deepEqual(areaSizeIn({ width: 600, height: 400 }, { ...EMPTY_AREA, dashWidth: 500 }), { width: 280, height: 400 }, "the area a tile wide at least");
 });
 
@@ -79,10 +80,10 @@ test("the area's size beside the dashboard, in a window of both's size", () => {
 test("the dashboard's sash stops at the area's tiles at their least, not at one tile", () => {
   const tile = (id: string) => ({ tile: { key: `|${id}`, chat: { key: id, sessionId: id, profileDir: "", name: id }, card: false } });
   const three: AreaState = { ...area("both"), root: { split: "row", sizes: [1 / 3, 1 / 3, 1 / 3], children: [tile("a"), tile("b"), tile("c")] } };
-  assert.equal(dashMax(area("both"), 1200), 920, "an empty area: a tile's 280");
-  assert.equal(dashMax(three, 1200), 360, "three side by side: 840");
+  assert.equal(dashMax(area("both"), 1200), 915, "an empty area: a tile's 280, and the gutter and the card's edge");
+  assert.equal(dashMax(three, 1200), 355, "three side by side: 840");
   assert.equal(dashMax(three, 900), 170, "never under VS Code's side bar's 170");
-  assert.equal(dashWidthIn(three, 1200), 360, "the dashboard's 440 given way");
+  assert.equal(dashWidthIn(three, 1200), 355, "the dashboard's 440 given way");
   assert.equal(dashWidthIn({ ...three, dashWidth: 300 }, 1200), 300);
   assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, three), { width: 840, height: 860 });
 });

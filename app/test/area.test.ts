@@ -69,6 +69,12 @@ const sizeIs = (width: number, height: number) => until(async () => {
 const switchButton = () => page.locator(".app-toolbar").getByRole("button", { name: "Switch Dashboard and Chat Area (Ctrl+B)", exact: true });
 const kept = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>;
 const EMPTY_LINE = "Drag a chat here, or choose Add to the chat area in its ⋯ menu.";
+// The area's inside, where its tiles are (its body's, inside the card's 1 px edge beside the dashboard), in a page
+const insideOf = (p: Page) => p.evaluate(() => {
+  const el = document.querySelector<HTMLElement>("#area .area-body")!;
+  const b = el.getBoundingClientRect();
+  return { x: b.left + el.clientLeft, y: b.top + el.clientTop, width: el.clientWidth, height: el.clientHeight };
+});
 
 // The dashboard's width (#root's: 0 while it's hidden) and the window's, each frame while what does its part and a
 // moment after it, the window's resize on its way meanwhile (the window takes the view's size after the page shows
@@ -145,6 +151,8 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   assert.ok(await until(async () => (await view()) === "area", 10000), await view());
   assert.equal(await page.locator("#root").isVisible(), false);
   assert.equal(Math.round((await area.boundingBox())!.x), 0, "the area, the whole window");
+  assert.deepEqual(await area.locator(".area-body").evaluate((b) => [Math.round(b.getBoundingClientRect().left), getComputedStyle(b).borderLeftWidth,
+    getComputedStyle(b).borderTopLeftRadius]), [0, "0px", "0px"], "alone: no gutter and no card (VS Code's cards float beside a part)");
   assert.equal(await page.locator(".area-sash").count(), 0, "no sash");
   assert.ok(await sizeIs(1200, 860), "the area alone, the first time: both's size");
   // alone, the area has the Switch button (the dashboard's toolbar is hidden with it): VS Code's layout-sidebar-left-off
@@ -192,6 +200,57 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   await page.locator("#area .area-empty").waitFor({ timeout: 10000 });
 });
 
+// VS Code 1.147's modern UI floats its parts as cards on a 4 px gutter (its workbench's floating-panels): beside the
+// area the dashboard is its side bar's card, the area its editor part's, the gutter between them the shell's ground
+// (modernUI.shellBackground; modernUI.inactiveShellBackground while the window has no focus, as its title bar part sets
+// it); each card's corners where it meets the gutter 8 px (primarySideBar.cornerRadius, editorArea.cornerRadius), what's
+// past them cut, each card's edge its border (surface.border, editor.border); the dashboard's sash in the gutter
+// (floating-panels translates it half the gutter). The area alone has no gutter (the test above)
+test("beside the dashboard the area floats as VS Code's editor card on a 4 px gutter, the dashboard as its side bar's card", skip, async () => {
+  for (let i = 0; i < 3 && (await view()) !== "both"; i++) await page.keyboard.press("Control+B");
+  assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+  await page.locator("#area .area-empty").waitFor({ timeout: 10000 });
+  const color = (name: string) => page.evaluate((v) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${v})`;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, name);
+  const look = () => page.evaluate(() => {
+    const area = document.getElementById("area")!;
+    const body = area.querySelector(".area-body")!;
+    const css = (e: Element) => getComputedStyle(e);
+    const across = (e: Element) => [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().right)];
+    const [b, d] = [css(body), css(document.body)];
+    return {
+      area: across(area), body: across(body), gutter: css(area).backgroundColor, behind: css(document.documentElement).backgroundColor,
+      card: [b.borderLeftWidth, b.borderLeftStyle, b.borderLeftColor, b.borderTopLeftRadius, b.borderBottomLeftRadius, b.borderTopRightRadius, b.overflow],
+      dash: [d.borderRightWidth, d.borderRightStyle, d.borderRightColor, d.borderTopRightRadius, d.borderBottomRightRadius, d.borderTopLeftRadius],
+    };
+  });
+  const width = await page.evaluate(() => innerWidth);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); // (the window with the focus, as the window manager says)
+  const l = await look();
+  assert.deepEqual(l.area, [440, width], "the area's place from the dashboard's edge");
+  assert.deepEqual(l.body, [444, width], "its card 4 px in: the gutter");
+  const shell = await color("--vscode-modernUI-shellBackground");
+  assert.equal(l.gutter, shell, "the gutter in the shell's ground");
+  assert.equal(l.behind, shell, "and behind the dashboard's round corners");
+  assert.deepEqual(l.card, ["1px", "solid", await color("--vscode-editor-border"), "8px", "8px", "0px", "hidden"], "the area's card");
+  assert.deepEqual(l.dash, ["1px", "solid", await color("--vscode-surface-border"), "8px", "8px", "0px"], "the dashboard's card");
+  // the window without the focus: the shell's inactive ground; back
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  const inactive = await color("--vscode-modernUI-inactiveShellBackground");
+  assert.ok(await until(async () => (await look()).gutter === inactive, 5000), (await look()).gutter);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  assert.ok(await until(async () => (await look()).gutter === shell, 5000), (await look()).gutter);
+  // the sash, VS Code's 4 px, over the gutter
+  const sash = (await page.locator(".area-sash").boundingBox())!;
+  assert.deepEqual([Math.round(sash.x), Math.round(sash.width)], [440, 4]);
+});
+
 // The Recap's two narrow rules (a side bar's width: the hint in two lines; narrower lane names) were media queries on
 // the window's width; they're classes now (html.dash-max-640, html.dash-max-480) that follow the dashboard's own width,
 // so beside the chat area a narrow dashboard in a wide window is drawn narrow. The dashboard's width is VS Code's side
@@ -220,7 +279,7 @@ test("beside the chat area, the dashboard's narrow rules follow its own width", 
   // the sash: hovered, after VS Code's delay, in sash.hoverBorder
   const sash = page.locator(".area-sash");
   const box = (await sash.boundingBox())!;
-  assert.deepEqual([Math.round(box.width), Math.round(box.x + box.width / 2)], [4, 440], "VS Code's 4 px, on the dashboard's edge");
+  assert.deepEqual([Math.round(box.width), Math.round(box.x + box.width / 2)], [4, 442], "VS Code's 4 px, over the 4 px gutter at the dashboard's edge");
   const x = box.x + box.width / 2;
   const y = box.y + 200;
   await page.mouse.move(x, y);
@@ -406,7 +465,7 @@ describe("tiles", () => {
     assert.equal((await tile(SHORT).locator(".area-frame-name").innerText()).trim(), "Bench short chat");
     assert.equal(await tile(SHORT).locator(".area-frame").getByRole("button", { name: "Close", exact: true }).getAttribute("title"), "Close (Ctrl+W)");
     // the whole area, beside the dashboard; kept (the chat as a tile keeps it: its id, not its state)
-    const area = (await dash.locator("#area .area-body").boundingBox())!;
+    const area = await insideOf(dash);
     const placed = (await tile(SHORT).boundingBox())!;
     assert.deepEqual([placed.x, placed.y, placed.width, placed.height].map(Math.round), [area.x, area.y, area.width, area.height].map(Math.round));
     assert.ok(await until(() => {
@@ -549,7 +608,7 @@ describe("tiles", () => {
   });
 
   test("Ctrl+W closes the tile with the keyboard, and the others fill its space", skip, async () => {
-    const whole = (await dash.locator("#area .area-body").boundingBox())!;
+    const whole = await insideOf(dash);
     await tile(SHORT).locator(".pane-list").click({ position: { x: 20, y: 20 } });
     await dash.keyboard.press("Control+w");
     assert.ok(await until(async () => (await tile(SHORT).count()) === 0, 10000), "closed");
@@ -693,8 +752,8 @@ describe("the tree of splits", () => {
     return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
   };
   const body = async () => {
-    const b = (await dash.locator("#area .area-body").boundingBox())!;
-    return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
+    const b = await insideOf(dash);
+    return { x: Math.round(b.x), y: Math.round(b.y), width: b.width, height: b.height };
   };
   const recentLine = (name: string) => dash.locator("li.recent-item", { has: dash.locator("button.recent-name", { hasText: name }) });
   const sessionRow = (name: string) => dash.locator("div.session", { has: dash.locator("button.session-name", { hasText: name }) });
@@ -778,7 +837,10 @@ describe("the tree of splits", () => {
     await dash.mouse.up();
     await tile(LONG).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
     const [left, right] = [await boxOf(SHORT), await boxOf(LONG)];
-    assert.deepEqual([left.x, left.x + left.width, right.x, right.x + right.width], [area.x, area.x + area.width / 2, area.x + area.width / 2, area.x + area.width]);
+    // (half and half, in whole pixels: the area beside the dashboard is 755 px, the window's 1200 less the dashboard's
+    // 440 and the gutter's 4 and the card's edge)
+    const middle = Math.round(area.x + area.width / 2);
+    assert.deepEqual([left.x, left.x + left.width, right.x, right.x + right.width], [area.x, middle, middle, area.x + area.width]);
     assert.ok(left.height === area.height && right.height === area.height);
     assert.ok(await until(() => JSON.stringify((keptArea().root as { split?: string; sizes?: number[] }))?.includes('"split":"row","sizes":[0.5,0.5]'), 5000), JSON.stringify(keptArea()));
   });
@@ -887,7 +949,8 @@ describe("the tree of splits", () => {
   };
 
   test("a drop that would make a tile too small says so and changes nothing", skip, async () => {
-    // the window narrower: the area 520 wide, two tiles side by side would be 260 (a tile is at least 280)
+    // the window narrower: the area 515 wide (the window's 960 less the dashboard's 440, the gutter's 4 and the card's
+    // edge), two tiles side by side would be 257 (a tile is at least 280)
     await windowTo(960);
     try {
       await tooSmall();
@@ -897,7 +960,7 @@ describe("the tree of splits", () => {
   });
 
   const tooSmall = async () => {
-    assert.ok(await until(async () => (await body()).width === 520, 5000), JSON.stringify(await body()));
+    assert.ok(await until(async () => (await body()).width === 515, 5000), JSON.stringify(await body()));
     await recentShown();
     const area = await body();
     const places = [await boxOf(LONG), await boxOf(SHORT)];
@@ -1131,10 +1194,30 @@ describe("the frame and the card", () => {
     for (const part of [".pane-head .pane-name", ".pane-head .state-dot", ".pane-head .pane-state", ".chat-view .chat-menu-button"]) {
       assert.equal(await tile(SHORT).locator(part).count(), 0, part);
     }
-    // the tile with the keyboard is VS Code's active group: its tab's foreground; the other's dimmed as VS Code's
+    // its name in VS Code 1.147's connected tab's foreground, modernEditorTab.activeForeground, in the tile with the
+    // keyboard and in the others alike (--modern-ui-editor-tab-unfocused-active-foreground is the active one's)
     await box(LONG).click();
-    assert.ok(await until(async () => (await style(frame(LONG).locator(".area-frame-tab"), "color")) === (await color("--vscode-tab-activeForeground")), 5000));
-    assert.equal(await style(tab, "color"), await color("--vscode-tab-unfocusedActiveForeground"));
+    const modern = await color("--vscode-modernEditorTab-activeForeground");
+    assert.ok(await until(async () => (await style(frame(LONG).locator(".area-frame-tab"), "color")) === modern, 5000));
+    assert.equal(await style(tab, "color"), modern, "the tile without the keyboard too");
+    assert.equal(await style(f.locator(".area-frame-name"), "color"), modern);
+    // before its name, Talpy Chat's icon, the one the extension gives its tab (media/talpy-chat.svg), as VS Code's Talpy
+    // Chat tab shows it: 16 px, 6 px in (its tab's padding), the name 6 px after it (.monaco-icon-label-iconpath's margin)
+    const icon = tab.locator("img.area-frame-icon");
+    assert.equal(await icon.count(), 1);
+    assert.match((await icon.getAttribute("src")) ?? "", /^data:image\/svg\+xml/);
+    const [ib, tabBox, nameBox] = [(await icon.boundingBox())!, (await tab.boundingBox())!, (await f.locator(".area-frame-name").boundingBox())!];
+    assert.deepEqual([Math.round(ib.width), Math.round(ib.height), Math.round(ib.x - tabBox.x), Math.round(nameBox.x - tabBox.x)], [16, 16, 6, 28]);
+    // its corners: the top right round, VS Code's connected tab's cap (7 px), the top left square as VS Code's tab-fill
+    // (both groups' 0 7px 0 0, measured); the first tile's, at the area card's corner, round by the card's 8 px
+    assert.equal(await style(tab, "border-radius"), "0px 7px 0px 0px");
+    const card = await dash.evaluate(() => {
+      const b = document.querySelector("#area .area-body")!;
+      const c = getComputedStyle(b);
+      return { inside: Math.round(b.getBoundingClientRect().left + b.clientLeft), top: Math.round(b.getBoundingClientRect().top), radius: c.borderTopLeftRadius, cut: c.overflow };
+    });
+    assert.deepEqual([Math.round(tabBox.x), Math.round(tabBox.y), card.radius, card.cut], [card.inside, card.top, "8px", "hidden"],
+      "the first tile's tab at the card's corner, which rounds it");
     // its buttons, in order: VS Code's editor title actions, 22 px, their corners 4 px, the icon's colour icon.foreground
     const buttons = await f.locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => {
       const r = b.getBoundingClientRect();

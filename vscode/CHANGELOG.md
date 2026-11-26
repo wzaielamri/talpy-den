@@ -34,7 +34,11 @@
   and Delete. A row keeps only the button its state calls for: Stop while
   the chat works, Keep going at a usage limit; what tells its state stays
   (Goes on at …, Keeps going, the ★). A recent chat's buttons are in its ⋯
-  too.
+  too. The menu, and the colour filter's, work as VS Code's own menus: no
+  item is chosen as it opens (↓ takes the first), the item under the
+  pointer is the one chosen, in the list's hover colour, PageUp and
+  PageDown go to the first and the last, Tab does nothing, and a menu with
+  no room below its ⋯ opens above it.
 - **Notify me for this chat.** Switched off in a chat's menu, Talpy Den
   never notifies of that chat (waiting for you, done, usage limits),
   whatever the notification settings say; it still counts in the badge.

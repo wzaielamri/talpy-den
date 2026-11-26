@@ -118,6 +118,34 @@ export class Shown {
     this.changed();
   }
 
+  // Alt+↓ ↑ (and Ctrl+Alt): the cursor to the next group's first row, round; or (step -1) to its own group's first row,
+  // and from there to the group before's, round; in a list of one group, ↓ goes to its last row. A group's first row is
+  // the list's first and each under a heading. As VS Code 1.147's quick pick list does it (its focus of NextSeparator
+  // and PreviousSeparator, read in the installed workbench bundle: the items that start a group, `t[(c + (l ? 1 : u ?
+  // -1 : 0) + t.length) % t.length]`, and `focusLast` where the next is the one it's on)
+  moveGroup(p: PickOpen, step: 1 | -1): void {
+    const starts: number[] = [];
+    let fresh = true;
+    let at = -1;
+    for (const i of visibleRows(p.d.items, p.value, p.d)) {
+      if (p.d.items[i].separator) {
+        fresh = true;
+        continue;
+      }
+      if (fresh) starts.push(i);
+      if (i === p.active) at = starts.length - 1;
+      fresh = false;
+    }
+    if (!starts.length) return;
+    const onStart = p.active !== undefined && starts[at] === p.active;
+    const to = starts[(at + (step === 1 ? 1 : onStart ? -1 : 0) + starts.length) % starts.length];
+    if (step === 1 && to === p.active) return this.move(p, 1, 0, true);
+    p.active = to;
+    p.scroll = "active";
+    this.activeTold(p);
+    this.changed();
+  }
+
   // A row of a list of many ticked or not (all: every row shown, as its header's checkbox does)
   toggle(p: PickOpen, index: number | "all"): void {
     const rows = visibleRows(p.d.items, p.value, p.d).filter((i) => !p.d.items[i].separator);

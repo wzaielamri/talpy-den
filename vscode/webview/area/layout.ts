@@ -17,6 +17,12 @@ import { areaMinWidth, type AreaState, type AreaView, DASH_MIN, SIZE_MAX } from 
 
 export const SWITCH_WAIT_MS = 500;
 
+// Beside the dashboard the area is VS Code 1.147's editor part as its modern UI floats it: a card 4 px from the side bar's
+// (.monaco-workbench.floating-panels: --modern-ui-floating-card-margin, spacing-size40, the editor part's margin-left),
+// its edge a 1 px border (.modern-ui .monaco-grid-view .part.editor: strokeThickness): what the area's tiles have is the
+// window less the dashboard and these 5 px (styles.css html.area-both)
+export const AREA_EDGE = 5;
+
 // The dashboard's width beside the area in a window this wide: its own, kept inside the window, the area at least its
 // tiles' least width (areaMinWidth: its tree's, a tile's when empty), as VS Code's side bar gives way to its editor
 // part's minimum, its grid's
@@ -24,10 +30,11 @@ export function dashWidthIn(area: AreaState, windowWidth: number): number {
   return Math.round(Math.max(DASH_MIN, Math.min(area.dashWidth, dashMax(area, windowWidth))));
 }
 
-// The widest the dashboard's sash takes it in a window this wide: the area left its tiles' least width (VS Code's side
-// bar's sash stops at its editor part's minimum), the dashboard no narrower than VS Code's side bar can be
+// The widest the dashboard's sash takes it in a window this wide: the area left its tiles' least width beside the gutter
+// and its card's edge (VS Code's side bar's sash stops at its editor part's minimum), the dashboard no narrower than VS
+// Code's side bar can be
 export function dashMax(area: AreaState, windowWidth: number): number {
-  return Math.max(DASH_MIN, windowWidth - areaMinWidth(area));
+  return Math.max(DASH_MIN, windowWidth - AREA_EDGE - areaMinWidth(area));
 }
 
 // A switch under way: the dashboard's width as it was drawn as it began (its column's, or the window's when it was
@@ -65,7 +72,8 @@ export function drawnWidth(area: AreaState, view: AreaView, windowWidth: number,
 }
 
 // The area's size beside the dashboard in a window of the "both" view's size (the app keeps it: the page's config):
-// what the area has when it's drawn there, for a tile added while it isn't (the dashboard alone becomes both)
+// what the area's tiles have when it's drawn there (the window less the dashboard, the gutter and the card's edge), for
+// a tile added while it isn't (the dashboard alone becomes both)
 export function areaSizeIn(both: { width: number; height: number }, area: AreaState): { width: number; height: number } {
-  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width)), height: Math.max(0, Math.round(both.height)) };
+  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width) - AREA_EDGE), height: Math.max(0, Math.round(both.height)) };
 }

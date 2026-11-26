@@ -16,6 +16,9 @@ export interface SettingRow { spec: SettingSpec; value: unknown; set: boolean; p
 export const SEARCH_PLACEHOLDER = "Search settings";
 export const MORE_ACTIONS = "More Actions...";
 export const CLEAR_SEARCH = "Clear Settings Search Input";
+// (VS Code 1.147's Settings, a modal over its window: its title's close, Close Modal Editor with its key, Escape; the
+// app's page isn't a modal editor, so VS Code's Close, with that key, as VS Code writes a key after a title)
+export const CLOSE = "Close (Escape)";
 export const MODIFIED = "The setting has been configured in the current scope."; // (the bar's hover)
 const PREFIX = "talpyDen."; // (a setting's id, as VS Code's settings name it)
 

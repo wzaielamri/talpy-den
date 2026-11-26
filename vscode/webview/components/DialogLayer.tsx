@@ -10,9 +10,12 @@
 //   TOASTS_SHOWN at once (older ones wait for room); one with no action, folded, goes after its level's TOAST_MS,
 //   counted from when it came while the page is visible (one with actions stays till it's answered: toastExpires);
 // - a status message, and a task's progress in the "window": VS Code's status bar text, at the bottom left.
-// The keys are VS Code's: ↑ ↓ (PageUp, PageDown, Ctrl+Home, Ctrl+End) move the cursor past headings and round,
-// Space ticks a row in a list of many (once ↓ took the keyboard there), Enter takes, Escape dismisses, Tab goes
-// round the box; keys pressed in a box never reach the page's own. In VS Code a page never gets one, and this draws
+// The keys are VS Code's (its quick input's on Linux, read in the installed 1.147 bundle: quickInput.next and previous,
+// pageNext and pagePrevious, first and last, nextSeparator and previousSeparator, each with the modifiers it's bound
+// with): ↑ ↓ and Ctrl+↑ ↓ move the cursor past headings and round, PageUp and PageDown (with Ctrl or Alt too) a page,
+// Ctrl+Home and Ctrl+End (with Alt too) to the first and the last, Alt+↑ ↓ and Ctrl+Alt+↑ ↓ from group to group (Shown's
+// moveGroup); Space ticks a row in a list of many (once ↓ took the keyboard there), Enter takes, Escape dismisses, Tab
+// goes round the box; keys pressed in a box never reach the page's own. In VS Code a page never gets one, and this draws
 // nothing. Nothing animates in or out; a busy bar and a spinner move in steps on the page's beat (pets/beat.ts),
 // only while they're shown.
 
@@ -173,8 +176,13 @@ function keyDown(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
       return;
     case "ArrowDown":
     case "ArrowUp": {
-      if (p.kind !== "pick" || !plain) return;
+      if (p.kind !== "pick" || e.metaKey || e.shiftKey) return;
       e.preventDefault();
+      if (e.altKey) {
+        s.moveGroup(p, e.key === "ArrowDown" ? 1 : -1);
+        if (p.d.many) list?.focus();
+        return;
+      }
       const rows = visibleRows(p.d.items, p.value, p.d).filter((i) => !p.d.items[i].separator);
       // (in the list of many, ↑ from its first row: back to what's typed, as VS Code's)
       if (inList && e.key === "ArrowUp" && rows[0] === p.active) return void input?.focus();
@@ -184,13 +192,13 @@ function keyDown(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
     }
     case "PageDown":
     case "PageUp":
-      if (p.kind !== "pick" || !plain) return;
+      if (p.kind !== "pick" || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       s.move(p, e.key === "PageDown" ? 1 : -1, Math.max(1, Math.floor((list?.clientHeight ?? ROW) / ROW) - 1));
       return;
     case "Home":
     case "End":
-      if (p.kind !== "pick" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (p.kind !== "pick" || !(e.ctrlKey || e.metaKey) || e.shiftKey) return;
       e.preventDefault();
       s.move(p, e.key === "End" ? 1 : -1, 0, true);
       return;
@@ -401,26 +409,29 @@ function ModalBox({ d, s }: { d: Of<"message">; s: Shown }) {
       const text = message.current;
       if (!text || !(e.target instanceof Node) || !text.contains(e.target) || !wheelScrolls(e.deltaY, text)) e.preventDefault();
     }}>
-      <div class="dialog-box" role="alertdialog" aria-modal="true" aria-labelledby={partId(d, "text")}
-        aria-describedby={d.detail ? partId(d, "detail") : undefined}>
-        <div class="dialog-toolbar-row">
-          <button type="button" class="dialog-tool" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={() => answer(null)}>
-            <Icon name={I.close} />
-          </button>
-        </div>
-        <div class="dialog-message-row" ref={message}>
-          <span class={"dialog-icon " + d.level}><Icon name={LEVEL_ICON[d.level]} /></span>
-          <div class="dialog-message-container">
-            <div class="dialog-message" id={partId(d, "text")}>{d.text}</div>
-            {d.detail ? <div class="dialog-message-detail" id={partId(d, "detail")}>{d.detail}</div> : null}
+      {/* (VS Code's .dialog-shadow: the dialog's own shadow, around its box) */}
+      <div class="dialog-shadow">
+        <div class="dialog-box" role="alertdialog" aria-modal="true" aria-labelledby={partId(d, "text")}
+          aria-describedby={d.detail ? partId(d, "detail") : undefined}>
+          <div class="dialog-toolbar-row">
+            <button type="button" class="dialog-tool" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={() => answer(null)}>
+              <Icon name={I.close} />
+            </button>
           </div>
-        </div>
-        <div class="dialog-buttons-row">
-          <div class="dialog-buttons">
-            {modalButtons(d.actions).map((b) => (
-              <button type="button" key={`${b.index}`} ref={b.primary ? primary : undefined} class={b.primary ? "btn" : "btn secondary"}
-                onClick={() => answer(b.index)}>{b.label}</button>
-            ))}
+          <div class="dialog-message-row" ref={message}>
+            <span class={"dialog-icon " + d.level}><Icon name={LEVEL_ICON[d.level]} /></span>
+            <div class="dialog-message-container">
+              <div class="dialog-message" id={partId(d, "text")}>{d.text}</div>
+              {d.detail ? <div class="dialog-message-detail" id={partId(d, "detail")}>{d.detail}</div> : null}
+            </div>
+          </div>
+          <div class="dialog-buttons-row">
+            <div class="dialog-buttons">
+              {modalButtons(d.actions).map((b) => (
+                <button type="button" key={`${b.index}`} ref={b.primary ? primary : undefined} class={b.primary ? "btn" : "btn secondary"}
+                  onClick={() => answer(b.index)}>{b.label}</button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

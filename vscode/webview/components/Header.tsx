@@ -23,8 +23,12 @@ const TABS: Record<Tab, [string, IconName]> = {
 
 // The icon and the summary. In the sidebar the view's title bar has the
 // buttons; opened as an editor tab there's no title bar, so they're here.
-// In the app, the window has no view title bar: its toolbar is here, VS Code's
-// view title buttons and its … menu (AppToolbar.tsx).
+// In the app, the window has no view title bar of VS Code's: the page draws
+// one over the header, as VS Code 1.147 draws its side bar's title over its
+// view (its modern UI's .part > .title: the view's name, then its actions),
+// with the app's toolbar in it, VS Code's view title buttons and its … menu
+// (AppToolbar.tsx): the header's row keeps its room for the tabs, whole at
+// the dashboard's first width (440 px) as in VS Code's view of that width.
 // With the big Talpy shown the summary is left out: its headline says it.
 export function Header(props: {
   overall: Overall;
@@ -45,67 +49,74 @@ export function Header(props: {
   const summary = props.answered ? summaryText(counts) : props.unavailable ? "Status unavailable" : "";
 
   return (
-    <header class="header">
-      <TalpyIcon state={overall} moving={visible} />
-      {/* The app's name is the first tab: your chats now. The others: your projects (ProjectsView.tsx), the
-          permissions you gave (PermsView.tsx), your last 7 days with Claude (WeekView.tsx) */}
-      {/* (in a narrow sidebar the tabs not shown are icons, so the Focus button stays in sight) */}
-      <div class="tabs" role="tablist">
-        {TAB_ORDER.map((t) => [t, ...TABS[t]] as const).map(([t, name, icon]) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} aria-label={name} class={"tab-btn" + (tab === t ? " on" : "")}
-            title={t === "chats" ? tooltipLines(groups, counts, hosts).join("\n") : name}
-            onClick={() => setTab(t)}>
-            <Icon name={icon} class="tab-icon" />
-            <span class="tab-name">{name}</span>
-          </button>
-        ))}
-      </div>
-      <span class="summary" title={tooltipLines(groups, counts, hosts).join("\n")}>
-        {props.heroShown && tab === "chats" ? "" : summary}
-      </span>
-      {tab === "chats" ? (
-        <IconButton
-          icon={I.focus}
-          label={focus ? "Show everything" : "Focus"}
-          title={focus ? "Show everything\nBack to every account, chat, pet and usage bar."
-            : "Focus\nOnly what needs you, the chats that finished a turn you haven't looked at yet, and one line for each chat at work."}
-          pressed={focus}
-          onClick={() => setFocus(!focus)}
-        />
-      ) : null}
-      {tab === "chats" ? <ColorFilter colors={colors} /> : null}
-      {editorTab ? (
-        <div class="header-actions">
-          <IconButton
-            icon={I.search}
-            label="Find a chat…"
-            title={"Find a chat…\nEvery chat with all the words you type in its name, its folder or your prompts, here and on the SSH hosts shown."}
-            onClick={() => post({ type: "findChat" })}
-          />
-          <IconButton
-            icon={I.host}
-            label={containers ? "SSH hosts and containers…" : "SSH hosts…"}
-            title={
-              containers
-                ? hosts.length
-                  ? `Show Claude on SSH hosts and in containers…\nShowing Claude on ${hosts.map((h) => hostLabel(h.name)).join(", ")}. Click to pick hosts from ~/.ssh/config and containers.`
-                  : "Show Claude on SSH hosts and in containers…\nShow the Claude chats of your SSH hosts (from ~/.ssh/config) and of your Docker, Podman or nerdctl containers here too."
-                : hosts.length
-                  ? `SSH hosts…\nShowing Claude on ${hosts.map((h) => h.name).join(", ")}. Click to pick hosts from ~/.ssh/config.`
-                  : "SSH hosts…\nShow the Claude chats of your SSH hosts (from ~/.ssh/config) here too."
-            }
-            class={hosts.length ? "with-count" : ""}
-            onClick={() => post({ type: "pickHosts" })}
-          >
-            {hosts.length ? <span class="count">{hosts.length}</span> : null}
-          </IconButton>
-          <IconButton icon={I.refresh} label="Refresh" onClick={() => post({ type: "refresh" })} />
-          <IconButton icon={I.settings} label="Settings" title={words(shell).settingsTitle} onClick={() => post({ type: "openSettings" })} />
+    <>
+      {shell === "app" && !editorTab ? (
+        // (VS Code's view container's title: "Talpy Den", the extension's viewsContainers' title)
+        <div class="view-title">
+          <h2 class="view-title-label">Talpy Den</h2>
+          <AppToolbar post={postApp} />
         </div>
-      ) : shell === "app" ? (
-        <AppToolbar post={postApp} />
       ) : null}
-    </header>
+      <header class="header">
+        <TalpyIcon state={overall} moving={visible} />
+        {/* The app's name is the first tab: your chats now. The others: your projects (ProjectsView.tsx), the
+            permissions you gave (PermsView.tsx), your last 7 days with Claude (WeekView.tsx) */}
+        {/* (in a narrow sidebar the tabs not shown are icons, so the Focus button stays in sight) */}
+        <div class="tabs" role="tablist">
+          {TAB_ORDER.map((t) => [t, ...TABS[t]] as const).map(([t, name, icon]) => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t} aria-label={name} class={"tab-btn" + (tab === t ? " on" : "")}
+              title={t === "chats" ? tooltipLines(groups, counts, hosts).join("\n") : name}
+              onClick={() => setTab(t)}>
+              <Icon name={icon} class="tab-icon" />
+              <span class="tab-name">{name}</span>
+            </button>
+          ))}
+        </div>
+        <span class="summary" title={tooltipLines(groups, counts, hosts).join("\n")}>
+          {props.heroShown && tab === "chats" ? "" : summary}
+        </span>
+        {tab === "chats" ? (
+          <IconButton
+            icon={I.focus}
+            label={focus ? "Show everything" : "Focus"}
+            title={focus ? "Show everything\nBack to every account, chat, pet and usage bar."
+              : "Focus\nOnly what needs you, the chats that finished a turn you haven't looked at yet, and one line for each chat at work."}
+            pressed={focus}
+            onClick={() => setFocus(!focus)}
+          />
+        ) : null}
+        {tab === "chats" ? <ColorFilter colors={colors} /> : null}
+        {editorTab ? (
+          <div class="header-actions">
+            <IconButton
+              icon={I.search}
+              label="Find a chat…"
+              title={"Find a chat…\nEvery chat with all the words you type in its name, its folder or your prompts, here and on the SSH hosts shown."}
+              onClick={() => post({ type: "findChat" })}
+            />
+            <IconButton
+              icon={I.host}
+              label={containers ? "SSH hosts and containers…" : "SSH hosts…"}
+              title={
+                containers
+                  ? hosts.length
+                    ? `Show Claude on SSH hosts and in containers…\nShowing Claude on ${hosts.map((h) => hostLabel(h.name)).join(", ")}. Click to pick hosts from ~/.ssh/config and containers.`
+                    : "Show Claude on SSH hosts and in containers…\nShow the Claude chats of your SSH hosts (from ~/.ssh/config) and of your Docker, Podman or nerdctl containers here too."
+                  : hosts.length
+                    ? `SSH hosts…\nShowing Claude on ${hosts.map((h) => h.name).join(", ")}. Click to pick hosts from ~/.ssh/config.`
+                    : "SSH hosts…\nShow the Claude chats of your SSH hosts (from ~/.ssh/config) here too."
+              }
+              class={hosts.length ? "with-count" : ""}
+              onClick={() => post({ type: "pickHosts" })}
+            >
+              {hosts.length ? <span class="count">{hosts.length}</span> : null}
+            </IconButton>
+            <IconButton icon={I.refresh} label="Refresh" onClick={() => post({ type: "refresh" })} />
+            <IconButton icon={I.settings} label="Settings" title={words(shell).settingsTitle} onClick={() => post({ type: "openSettings" })} />
+          </div>
+        ) : null}
+      </header>
+    </>
   );
 }
 

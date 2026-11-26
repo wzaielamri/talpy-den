@@ -60,11 +60,9 @@ html[data-theme="dark"] {
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #2b2b2b;
-  --vscode-tab-activeForeground: #ffffff;
-  /* registry: transparent(tab.activeForeground, 0.5) */
-  --vscode-tab-unfocusedActiveForeground: rgba(255, 255, 255, 0.5);
+  --vscode-modernEditorTab-activeForeground: #cccccc; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #383a49; /* dark_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -93,6 +91,13 @@ html[data-theme="dark"] {
   --vscode-textCodeBlock-background: #2b2b2b;
   --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
   --vscode-sideBar-background: #181818;
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #cccccc;
+  --vscode-modernUI-shellBackground: #181818; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #1f1f1f; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #252526; /* dark_vs.json */
+  --vscode-editor-border: #252526; /* registry: surface.border */
   --vscode-editor-background: #1f1f1f;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #cccccc;
@@ -140,6 +145,7 @@ html[data-theme="dark"] {
   --vscode-button-secondaryBackground: rgba(0, 0, 0, 0);
   --vscode-button-secondaryForeground: #cccccc;
   --vscode-button-secondaryHoverBackground: #2b2b2b;
+  --vscode-button-secondaryBorder: rgba(204, 204, 204, 0.15); /* registry: transparent(foreground, 0.15) */
   --vscode-statusBar-background: #181818;
   --vscode-statusBar-foreground: #cccccc;
   --vscode-statusBar-border: #2b2b2b;
@@ -224,10 +230,9 @@ html[data-theme="light"] {
   --vscode-editorSuggestWidget-selectedBackground: #e8e8e8; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #000000; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e5e5e5;
-  --vscode-tab-activeForeground: #3b3b3b;
-  --vscode-tab-unfocusedActiveForeground: rgba(59, 59, 59, 0.7); /* registry: transparent(tab.activeForeground, 0.7) */
+  --vscode-modernEditorTab-activeForeground: #3b3b3b; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd; /* light_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -256,6 +261,13 @@ html[data-theme="light"] {
   --vscode-textCodeBlock-background: #f8f8f8;
   --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
   --vscode-sideBar-background: #f8f8f8;
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #3b3b3b;
+  --vscode-modernUI-shellBackground: #f8f8f8; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #f8f8f8; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #e5e5e5;
+  --vscode-editor-border: #e5e5e5; /* registry: surface.border */
   --vscode-editor-background: #ffffff;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #3b3b3b;
@@ -304,6 +316,7 @@ html[data-theme="light"] {
   --vscode-button-secondaryBackground: #e5e5e5;
   --vscode-button-secondaryForeground: #3b3b3b;
   --vscode-button-secondaryHoverBackground: #cccccc;
+  --vscode-button-secondaryBorder: rgba(59, 59, 59, 0.15); /* registry: transparent(foreground, 0.15) */
   --vscode-statusBar-background: #f8f8f8;
   --vscode-statusBar-foreground: #3b3b3b;
   --vscode-statusBar-border: #e5e5e5;
@@ -382,6 +395,9 @@ html[data-theme="dark-2026"] {
   --vscode-list-hoverBackground: rgba(255, 255, 255, 0.08);
   --vscode-list-activeSelectionBackground: rgba(255, 255, 255, 0.13);
   --vscode-list-activeSelectionForeground: #ededed;
+  /* (VS Code's context menu, the item with the keyboard: the workbench's default menu style's list.hoverBackground and
+     list.hoverForeground) */
+  --vscode-list-hoverForeground: #bfbfbf;
   /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: rgba(57, 148, 188, 0.7);
@@ -389,10 +405,9 @@ html[data-theme="dark-2026"] {
   --vscode-editorSuggestWidget-selectedBackground: rgba(255, 255, 255, 0.15);
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #202122;
-  --vscode-tab-activeForeground: #bfbfbf;
-  --vscode-tab-unfocusedActiveForeground: #8c8c8c;
+  --vscode-modernEditorTab-activeForeground: #ededed; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #383a49; /* dark_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -421,6 +436,13 @@ html[data-theme="dark-2026"] {
   --vscode-textCodeBlock-background: #242526;
   --vscode-scrollbar-shadow: rgba(25, 27, 29, 0.3);
   --vscode-sideBar-background: #191a1b;
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #bfbfbf;
+  --vscode-modernUI-shellBackground: #191a1b; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #121314; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #2a2b2c;
+  --vscode-editor-border: #2a2b2c; /* registry: surface.border */
   --vscode-editor-background: #121314;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #8c8c8c;
@@ -468,6 +490,7 @@ html[data-theme="dark-2026"] {
   --vscode-button-secondaryBackground: rgba(0, 0, 0, 0); /* dark_modern.json */
   --vscode-button-secondaryForeground: #cccccc; /* dark_modern.json */
   --vscode-button-secondaryHoverBackground: rgba(255, 255, 255, 0.06);
+  --vscode-button-secondaryBorder: #333536;
   --vscode-statusBar-background: #191a1b;
   --vscode-statusBar-foreground: #8c8c8c;
   --vscode-statusBar-border: #2a2b2c;
@@ -547,6 +570,9 @@ html[data-theme="light-2026"] {
   --vscode-list-hoverBackground: rgba(0, 0, 0, 0.08);
   --vscode-list-activeSelectionBackground: rgba(0, 0, 0, 0.14);
   --vscode-list-activeSelectionForeground: #202020;
+  /* (VS Code's context menu, the item with the keyboard: the workbench's default menu style's list.hoverBackground and
+     list.hoverForeground) */
+  --vscode-list-hoverForeground: #202020;
   /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0069cc;
@@ -554,10 +580,9 @@ html[data-theme="light-2026"] {
   --vscode-editorSuggestWidget-selectedBackground: rgba(0, 0, 0, 0.14);
   --vscode-editorSuggestWidget-selectedForeground: #202020;
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #eaeaea;
-  --vscode-tab-activeForeground: #202020;
-  --vscode-tab-unfocusedActiveForeground: #606060;
+  --vscode-modernEditorTab-activeForeground: #202020; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd; /* light_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -586,6 +611,13 @@ html[data-theme="light-2026"] {
   --vscode-textCodeBlock-background: #ececec;
   --vscode-scrollbar-shadow: rgba(0, 0, 0, 0);
   --vscode-sideBar-background: #fafafd;
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #202020;
+  --vscode-modernUI-shellBackground: #fafafd; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #fafafd; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #e4e5e6;
+  --vscode-editor-border: #e4e5e6; /* registry: surface.border */
   --vscode-editor-background: #ffffff;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #606060;
@@ -634,6 +666,7 @@ html[data-theme="light-2026"] {
   --vscode-button-secondaryBackground: #eaeaea;
   --vscode-button-secondaryForeground: #202020;
   --vscode-button-secondaryHoverBackground: #f2f3f4;
+  --vscode-button-secondaryBorder: #eaeaea;
   --vscode-statusBar-background: #fafafd;
   --vscode-statusBar-foreground: #606060;
   --vscode-statusBar-border: #f0f1f2;
@@ -718,11 +751,9 @@ html[data-theme="dark-plus"] {
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #303031; /* dark_vs.json */
-  --vscode-tab-activeForeground: #ffffff; /* registry: Color.white */
-  /* registry: transparent(tab.activeForeground, 0.5) */
-  --vscode-tab-unfocusedActiveForeground: rgba(255, 255, 255, 0.5);
+  --vscode-modernEditorTab-activeForeground: #cccccc; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #383a49; /* dark_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -751,6 +782,13 @@ html[data-theme="dark-plus"] {
   --vscode-textCodeBlock-background: rgba(10, 10, 10, 0.4); /* registry: "#0a0a0a66" */
   --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
   --vscode-sideBar-background: #252526; /* registry: "#252526" */
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #bbbbbb; /* dark_vs.json */
+  --vscode-modernUI-shellBackground: #3c3c3c; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #323233; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #252526; /* dark_vs.json */
+  --vscode-editor-border: #252526; /* registry: surface.border */
   --vscode-editor-background: #1e1e1e; /* dark_vs.json */
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #c5c5c5; /* registry: "#C5C5C5" */
@@ -796,6 +834,7 @@ html[data-theme="dark-plus"] {
   --vscode-button-secondaryBackground: #2a2d2e; /* registry: list.hoverBackground */
   --vscode-button-secondaryForeground: #cccccc; /* registry: foreground */
   --vscode-button-secondaryHoverBackground: #333637; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-button-secondaryBorder: rgba(204, 204, 204, 0.15); /* registry: transparent(foreground, 0.15) */
   --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
   --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
   /* (what VS Code's default webview stylesheet uses) */
@@ -877,10 +916,9 @@ html[data-theme="light-plus"] {
   --vscode-editorSuggestWidget-selectedBackground: #0060c0; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e8e8e8; /* light_vs.json */
-  --vscode-tab-activeForeground: #333333; /* registry: "#333333" */
-  --vscode-tab-unfocusedActiveForeground: rgba(51, 51, 51, 0.7); /* registry: transparent(tab.activeForeground, 0.7) */
+  --vscode-modernEditorTab-activeForeground: #616161; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd; /* light_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -909,6 +947,13 @@ html[data-theme="light-plus"] {
   --vscode-textCodeBlock-background: rgba(220, 220, 220, 0.4); /* registry: "#dcdcdc66" */
   --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
   --vscode-sideBar-background: #f3f3f3; /* registry: "#F3F3F3" */
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #6f6f6f; /* light_vs.json */
+  --vscode-modernUI-shellBackground: #dddddd; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #e5e5e5; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #f3f3f3; /* light_vs.json */
+  --vscode-editor-border: #f3f3f3; /* registry: surface.border */
   --vscode-editor-background: #ffffff; /* light_vs.json */
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #424242; /* registry: "#424242" */
@@ -955,6 +1000,7 @@ html[data-theme="light-plus"] {
   --vscode-button-secondaryBackground: #e8e8e8; /* registry: list.hoverBackground */
   --vscode-button-secondaryForeground: #616161; /* registry: foreground */
   --vscode-button-secondaryHoverBackground: #ffffff; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-button-secondaryBorder: rgba(97, 97, 97, 0.15); /* registry: transparent(foreground, 0.15) */
   --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
   --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
   /* (what VS Code's default webview stylesheet uses) */
@@ -1039,11 +1085,9 @@ html[data-theme="dark-vs"] {
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #303031;
-  --vscode-tab-activeForeground: #ffffff; /* registry: Color.white */
-  /* registry: transparent(tab.activeForeground, 0.5) */
-  --vscode-tab-unfocusedActiveForeground: rgba(255, 255, 255, 0.5);
+  --vscode-modernEditorTab-activeForeground: #cccccc; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #383a49;
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -1072,6 +1116,13 @@ html[data-theme="dark-vs"] {
   --vscode-textCodeBlock-background: rgba(10, 10, 10, 0.4); /* registry: "#0a0a0a66" */
   --vscode-scrollbar-shadow: #000000; /* registry: "#000000" */
   --vscode-sideBar-background: #252526; /* registry: "#252526" */
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #bbbbbb;
+  --vscode-modernUI-shellBackground: #3c3c3c; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #323233; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #252526;
+  --vscode-editor-border: #252526; /* registry: surface.border */
   --vscode-editor-background: #1e1e1e;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #c5c5c5; /* registry: "#C5C5C5" */
@@ -1117,6 +1168,7 @@ html[data-theme="dark-vs"] {
   --vscode-button-secondaryBackground: #2a2d2e; /* registry: list.hoverBackground */
   --vscode-button-secondaryForeground: #cccccc; /* registry: foreground */
   --vscode-button-secondaryHoverBackground: #333637; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-button-secondaryBorder: rgba(204, 204, 204, 0.15); /* registry: transparent(foreground, 0.15) */
   --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
   --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
   /* (what VS Code's default webview stylesheet uses) */
@@ -1198,10 +1250,9 @@ html[data-theme="light-vs"] {
   --vscode-editorSuggestWidget-selectedBackground: #0060c0; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e8e8e8;
-  --vscode-tab-activeForeground: #333333; /* registry: "#333333" */
-  --vscode-tab-unfocusedActiveForeground: rgba(51, 51, 51, 0.7); /* registry: transparent(tab.activeForeground, 0.7) */
+  --vscode-modernEditorTab-activeForeground: #616161; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd;
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -1230,6 +1281,13 @@ html[data-theme="light-vs"] {
   --vscode-textCodeBlock-background: rgba(220, 220, 220, 0.4); /* registry: "#dcdcdc66" */
   --vscode-scrollbar-shadow: #dddddd; /* registry: "#DDDDDD" */
   --vscode-sideBar-background: #f3f3f3; /* registry: "#F3F3F3" */
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #6f6f6f;
+  --vscode-modernUI-shellBackground: #dddddd; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #e5e5e5; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #f3f3f3;
+  --vscode-editor-border: #f3f3f3; /* registry: surface.border */
   --vscode-editor-background: #ffffff;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #424242; /* registry: "#424242" */
@@ -1276,6 +1334,7 @@ html[data-theme="light-vs"] {
   --vscode-button-secondaryBackground: #e8e8e8; /* registry: list.hoverBackground */
   --vscode-button-secondaryForeground: #616161; /* registry: foreground */
   --vscode-button-secondaryHoverBackground: #ffffff; /* registry: lighten(list.hoverBackground, 0.2) */
+  --vscode-button-secondaryBorder: rgba(97, 97, 97, 0.15); /* registry: transparent(foreground, 0.15) */
   --vscode-statusBar-background: #007acc; /* registry: "#007ACC" */
   --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
   /* (what VS Code's default webview stylesheet uses) */
@@ -1360,9 +1419,8 @@ html[data-theme="hc-black"] {
   --vscode-editorSuggestWidget-selectedBackground: #ffffff; /* registry: editorSuggestWidget.foreground */
   --vscode-editorSuggestWidget-selectedForeground: #0c141f; /* registry: editorSuggestWidget.background */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
-  --vscode-tab-activeForeground: #ffffff; /* registry: Color.white */
-  --vscode-tab-unfocusedActiveForeground: #ffffff; /* registry: Color.white */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
+  --vscode-modernEditorTab-activeForeground: #ffffff; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #383a49;
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -1383,6 +1441,13 @@ html[data-theme="hc-black"] {
   --vscode-textLink-foreground: #21a6ff; /* registry: "#21A6FF" */
   --vscode-textCodeBlock-background: #000000; /* registry: Color.black */
   --vscode-sideBar-background: #000000; /* registry: "#000000" */
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-sideBarTitle-foreground: #ffffff;
+  --vscode-modernUI-shellBackground: #000000; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #000000; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-editor-border: #6fc3df; /* registry: surface.border */
   --vscode-editor-background: #000000;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #ffffff; /* registry: "#FFFFFF" */
@@ -1423,6 +1488,7 @@ html[data-theme="hc-black"] {
   --vscode-button-hoverBackground: #000000; /* registry: button.background */
   --vscode-button-border: #6fc3df; /* registry: contrastBorder */
   --vscode-button-secondaryForeground: #ffffff; /* registry: Color.white */
+  --vscode-button-secondaryBorder: #6fc3df; /* registry: contrastBorder */
   --vscode-statusBar-foreground: #ffffff; /* registry: "#FFFFFF" */
   --vscode-statusBar-border: #6fc3df; /* registry: contrastBorder */
   /* (what VS Code's default webview stylesheet uses) */
@@ -1497,9 +1563,8 @@ html[data-theme="hc-light"] {
   --vscode-editorSuggestWidget-selectedBackground: #292929; /* registry: editorSuggestWidget.foreground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: editorSuggestWidget.background */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
-     strip, the tab's foreground in the active group and in the others, a checked title action's ground) */
-  --vscode-tab-activeForeground: #292929; /* registry: "#292929" */
-  --vscode-tab-unfocusedActiveForeground: #292929; /* registry: "#292929" */
+     strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
+  --vscode-modernEditorTab-activeForeground: #292929; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd;
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
      pane's accent) */
@@ -1520,6 +1585,12 @@ html[data-theme="hc-light"] {
   --vscode-textLink-foreground: #0f4a85; /* registry: "#0F4A85" */
   --vscode-textCodeBlock-background: #f2f2f2; /* registry: "#F2F2F2" */
   --vscode-sideBar-background: #ffffff; /* registry: "#FFFFFF" */
+  /* (the dashboard's view title, VS Code's side bar's title; the dashboard beside the chat area, as VS Code 1.147's modern
+     UI floats its parts: the shell's ground between them, its window focused or not, and each card's edge) */
+  --vscode-modernUI-shellBackground: #ffffff; /* registry: titleBar.activeBackground */
+  --vscode-modernUI-inactiveShellBackground: #ffffff; /* registry: titleBar.inactiveBackground */
+  --vscode-surface-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-editor-border: #0f4a85; /* registry: surface.border */
   --vscode-editor-background: #ffffff; /* registry: Color.white */
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #292929; /* registry: "#292929" */
@@ -1562,6 +1633,7 @@ html[data-theme="hc-light"] {
   --vscode-button-border: #0f4a85; /* registry: contrastBorder */
   --vscode-button-secondaryBackground: #ffffff; /* registry: Color.white */
   --vscode-button-secondaryForeground: #292929; /* registry: foreground */
+  --vscode-button-secondaryBorder: #0f4a85; /* registry: contrastBorder */
   --vscode-statusBar-foreground: #292929; /* registry: editor.foreground */
   --vscode-statusBar-border: #0f4a85; /* registry: contrastBorder */
   /* (what VS Code's default webview stylesheet uses) */

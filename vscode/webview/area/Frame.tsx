@@ -8,8 +8,11 @@
 //   its tabs control asks for) and VS Code's 4 px above and under it, less its stroke (31), and the stroke under the
 //   tabs (1); its tabs control's height there is the row's (computeHeight: the container's offsetHeight). Laid out by
 //   VS Code's own CSS in Electron to check it: styles.css .area-frame.
-// - Its tab, the chat: its name in the tab's foreground (tab.activeForeground in the tile with the keyboard, VS Code's
-//   active group; tab.unfocusedActiveForeground in the others), then as a tab's description its state in its row's
+// - Its tab, the chat: Talpy Chat's icon (the extension's talpy-chat.svg, as VS Code's Talpy Chat tab shows it: 16 px,
+//   6 px in, 6 px before the name), its name in VS Code 1.147's connected tab's foreground (modernEditorTab.
+//   activeForeground, in every group alike: its modern UI's unfocused active foreground is the active one's), its top
+//   right corner round (the tile at the area card's corner: its top left too, the card's), then as a tab's
+//   description its state in its row's
 //   words and colour with the time its state gives (PaneChat.stateText, SessionRow's stateClass; one no Claude runs,
 //   "not running" and when it was last active, as its dashboard line words it: PaneChat.ago), and the machine it runs
 //   on (hostLabel: an SSH host, a container); on the editor's ground, connected to the chat's view under it.
@@ -39,7 +42,7 @@ import { colorVar, hostLabel } from "../../../core/src/shared/model";
 import type { PaneChat } from "../../../core/src/shared/pane";
 import { ChatMenuButton } from "../components/ChatMenu";
 import { stateClass } from "../components/SessionRow";
-import { Icon } from "../util/icons";
+import { Icon, TalpyChatLogo } from "../util/icons";
 import { tileDragStart } from "./drag";
 import { focusTile } from "./tiles";
 
@@ -107,6 +110,7 @@ export function Frame(p: {
       }}
       onDblClick={(e) => onFrame(e) && p.onExpand()}>
       <div class={"area-frame-tab" + (color ? " colored" : "")} {...(color ? { "data-frame-color": color, style: { "--frame-color": colorVar(color) } } : {})}>
+        <TalpyChatLogo class="area-frame-icon" />
         <span class="area-frame-name" title={name}>{name}</span>
         {chat ? <span class={`area-frame-state ${tone}`} title={said}>{said}</span> : null}
         {chat?.host ? <span class="area-frame-host" title={hostLabel(chat.host)}>{hostLabel(chat.host)}</span> : null}

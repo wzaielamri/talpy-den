@@ -181,6 +181,12 @@ function showArea(first = false): void {
 function makeArea(): void {
   if (areaMade) return;
   areaMade = true;
+  // (the shell's ground between the dashboard's and the area's cards follows the window's focus, as VS Code's title bar
+  // part sets its --modern-ui-shell-background: modernUI.shellBackground, inactiveShellBackground: styles.css)
+  const focusIs = (focused: boolean) => html.classList.toggle("area-unfocused", !focused);
+  focusIs(document.hasFocus());
+  addEventListener("focus", () => focusIs(true));
+  addEventListener("blur", () => focusIs(false));
   const el = document.createElement("div");
   el.id = "area";
   const dialogs = document.getElementById("dialogs"); // (under the dialogs and the command menu)

@@ -132,11 +132,13 @@ class VsCodeCrispTests(unittest.TestCase):
         self.assertIn("background: var(--vscode-editor-background, var(--td-bg));", side)
         self.assertIn("background: var(--vscode-editor-background, var(--td-bg));", sides)
         # beside the app's chat area (Task 19b) the dashboard scrolls in the page's body: opaque too, in the page's own
-        # ground, the root painting its own so the body's isn't the canvas's but the body's
+        # ground, the root painting its own so the body's isn't the canvas's but the body's (the root's: VS Code 1.147's
+        # shell ground, its modern UI's gutter, behind the dashboard card's round corners: fix round 1 of Task 15)
         (_, body), = css_rules("html.area-both body")
         self.assertIn("overflow-y: auto;", body)
         self.assertIn("background: var(--td-bg);", body)
-        self.assertTrue(any("background: var(--td-bg);" in b for s, b in css_rules("html.area-both") if s == "html.area-both"))
+        self.assertTrue(any("background: var(--vscode-modernUI-shellBackground, var(--td-bg));" in b
+                            for s, b in css_rules("html.area-both") if s == "html.area-both"))
 
     def test_the_list_its_rows_and_the_blinking_dot_have_no_layer_of_their_own(self):
         rules = css_rules(".pane-list", ".pane-item", ".pane-side-list")

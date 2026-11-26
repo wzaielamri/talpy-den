@@ -152,7 +152,11 @@ function targetAt(source: Source, x: number, y: number): Target | null {
   if (a.view === "dashboard") return null;
   const body = document.querySelector<HTMLElement>("#area .area-body");
   if (!body) return null;
-  const b = body.getBoundingClientRect();
+  // (its inside, where the tiles are: within the card's 1 px edge beside the dashboard, styles.css html.area-both)
+  const box = body.getBoundingClientRect();
+  const left = box.left + body.clientLeft;
+  const top = box.top + body.clientTop;
+  const b = { left, top, right: left + body.clientWidth, bottom: top + body.clientHeight, width: body.clientWidth, height: body.clientHeight };
   if (x < b.left || x >= b.right || y < b.top || y >= b.bottom) return null;
   const size = areaSizeNow();
   let at: DropAt;
