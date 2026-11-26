@@ -1108,8 +1108,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!chipMenu && !editMenu && !ctxMenu) return undefined;
     const close = () => { setChipMenu(null); setEditMenu(null); setCtxMenu(null); };   // (Esc: escTarget's "menu")
     // (a press anywhere on the page, the window's focus gone; a scroll in the view: a tile's menu stays while
-    // another tile's chat comes in below)
-    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current;
+    // another tile's chat comes in below. A tile's, in its tile: a tile under its least size scrolls, its view moving
+    // under the menu, placed in the window: the final review's 5 Minor 6)
+    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
     window.addEventListener("mousedown", close);
     window.addEventListener("blur", close);
     scrolls?.addEventListener("scroll", close, true);
@@ -2709,9 +2710,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     // Edit / Send now / Cancel, then in Claude's queue till it takes it in at its next step)
     const id = it.until ? Number(String(it.key).slice("pending-".length)) : 0;
     // (a command you ran: in the code font, $ before a shell command as Claude's ! mode, what it printed under it)
-    const shell = !!it.command?.shell;
+    const ran = !!it.command?.shell; // (not shell: the page's, imported)
     // (a long one folded: its first lines, then Show more)
-    const said = it.kind === "you" ? (shell ? (it.text ?? "").replace(/^!\s*/, "") : numberedPictures(it.text ?? "")) : "";
+    const said = it.kind === "you" ? (ran ? (it.text ?? "").replace(/^!\s*/, "") : numberedPictures(it.text ?? "")) : "";
     const fold = it.kind === "you" ? foldFor(it, said, "plain") : it.kind === "claude" ? foldFor(it, it.text ?? "", "markdown") : null;
     const all = !fold || whole(it.key, it.at);
     const out = it.kind === "you" ? it.command?.output ?? "" : "";
@@ -2720,7 +2721,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     return it.kind === "you" ? (
       <Fragment key={it.key}>
       <div data-key={it.key} class={`pane-item pane-you ${gap}${it.sending ? " sending" : ""}${it.until || it.queued ? " queued" : ""}${it.command ? " command" : ""}`}>
-        <span class="pane-gutter" aria-hidden="true">{shell ? "$" : "›"}</span>
+        <span class="pane-gutter" aria-hidden="true">{ran ? "$" : "›"}</span>
         <div class="pane-you-main">
           <div class="pane-you-text">{all ? said : fold!.shown}</div>
           {fold ? <FoldMore id={it.key} fold={fold} whole={all} onToggle={toggleFold(it.key, all)} /> : null}
@@ -2829,8 +2830,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       rows={card ? 2 : 3}
       ref={reply}
       placeholder={chat?.permission && !asks ? "It's asking you something: answer that first"
-        : chat?.fresh && !starting ? "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)"
-        : "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)"}
+        : chat?.fresh && !starting ? words(shell).newChatPlaceholder
+        : words(shell).replyPlaceholder}
       value={text}
       onInput={(e) => {
         const box = e.target as HTMLTextAreaElement;
@@ -2929,7 +2930,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   ) : null;
   const attachButton = (
     <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
-      title={chat?.host ? `Attach pictures (copied to ${chat.host})` : "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer)."}
+      title={chat?.host ? `Attach pictures (copied to ${chat.host})` : words(shell).attachTip}
       onClick={() => post({ type: "pickFiles" })} />
   );
   // (its send buttons: Copy and open its terminal for a terminal that takes no text, Send when this turn ends while it

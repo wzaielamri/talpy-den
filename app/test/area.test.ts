@@ -2243,23 +2243,34 @@ describe("the frame and the card, on a page of their own", () => {
   // Task 22's sharp text: every scroller a tile has (whether it overflows now or not) scrolls on an opaque ground, for a
   // see-through one scrolls its text soft: what it asks (its ask box), a reply's code block and table, its bookmarks
   // list. Its colour's alpha as a canvas paints it, whatever its form (rgba(), color(srgb … / a), a color-mix())
-  test("every scroller of a tile scrolls on an opaque ground", hskip, async () => {
+  test("every scroller of a tile scrolls on an opaque ground, in Dark Modern and Dark+", hskip, async () => {
+   for (const theme of ["dark", "dark-plus"]) {
     await fresh(1000, 600);
-    await hp.evaluate(() => {
+    await hp.evaluate((th) => {
       const t = (window as unknown as Win).tiles;
-      const [one] = t.LOCAL_CHATS;
-      t.start({ tiles: [{ chat: one, card: false }] });
+      const [one, two] = t.LOCAL_CHATS;
+      t.start({ tiles: [{ chat: one, card: false }, { chat: two, card: true }], theme: th });
+      // (a card beside it: its row's peek, its last reply a scroller; the final review's 5 Minor 2)
+      t.open(two);
       const reply = "Here it is:\n\n```python\ndef holdout(score):\n    return round(score, 3) + 0.000000000000000000000000000000000000001\n```\n\n"
         + "| Model | Holdout | Recall | Precision | Notes on the run, long enough to scroll sideways in a narrow tile |\n|---|---|---|---|---|\n| new | 0.912 | 0.89 | 0.93 | trained on last week's data, every feature |\n";
       t.open(one, { state: "waiting", stateText: "Needs input", busy: true, permission: { tool: "Bash", line: "Bash: npm test", command: "npm test", file: "",
-        diff: [], always: "", request: "1-abcdef01", answer: "hook" } }, {}, { items: [
+        diff: [], always: "", request: "1-abcdef01", answer: "hook" },
+        tasks: { done: 1, total: 12, current: "Train it", items: Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, subject: `Task ${i + 1}`, status: i ? "pending" : "completed" })) },
+      } as never, {}, { items: [
         { kind: "you", key: "u1", text: "Compare the models.", at: Date.now() - 60_000 },
         { kind: "claude", key: "m1", text: reply, at: Date.now() - 30_000 },
       ], bookmarks: [{ key: "m1", kind: "claude", at: Date.now() - 30_000, text: "Here it is:", made: Date.now() }], bookmarksV: 1 });
-    });
-    const view = hp.locator("#area .area-tile .chat-view");
+    }, theme);
+    const view = hp.locator("#area .area-tile .chat-view:not(.card)");
     await view.locator(".md-table").waitFor({ timeout: 10000 });
     await view.locator(".ask-box").waitFor({ timeout: 10000 });
+    // its task list open (the strip's line), the card's row's peek open (its line)
+    await view.locator(".pane-tasks-line").first().click();
+    await view.locator(".pane-tasks-list").waitFor({ timeout: 5000 });
+    const peekLine = hp.locator("#area .chat-view.card .card-row button.peek-line");
+    await peekLine.click();
+    await hp.locator("#area .chat-view.card .peek-reply").waitFor({ timeout: 5000 });
     // its bookmarks too (Ctrl+Shift+B in the tile)
     await view.locator("textarea.pane-reply").focus();
     await hp.keyboard.press("Control+Shift+B");
@@ -2284,9 +2295,106 @@ describe("the frame and the card, on a page of their own", () => {
           .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} on ${getComputedStyle(el).backgroundColor}`),
       };
     });
-    for (const part of ["ask-box", "md-table", "md-code", "pane-list", "pane-reply"]) assert.ok(seeThrough.classes.includes(part), `${part}: ${seeThrough.classes.join(" ")}`);
+    for (const part of ["ask-box", "md-table", "md-code", "pane-list", "pane-reply", "pane-tasks-list", "ask-command"]) assert.ok(seeThrough.classes.includes(part), `${theme}, ${part}: ${seeThrough.classes.join(" ")}`);
     assert.ok(seeThrough.classes.includes("pane-bookmarks-list"), seeThrough.classes.join(" "));
-    assert.deepEqual(seeThrough.bad, [], `of ${seeThrough.count} scrollers`);
+    assert.ok(seeThrough.classes.includes("peek-text"), `the peek's reply: ${seeThrough.classes.join(" ")}`); // (.peek-text.peek-reply)
+    assert.deepEqual(seeThrough.bad, [], `${theme}: of ${seeThrough.count} scrollers`);
+   }
+  });
+
+  // The final review's 5 Important 1: the reply box's textarea, on the box's input ground, keeps clear of its round
+  // right corners (the box's radius less its border), as release 2's did with no ground of its own
+  test("the reply box's right corners stay round", hskip, async () => {
+    await fresh(1000, 600);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.LOCAL_CHATS[0], card: false }] });
+      t.open(t.LOCAL_CHATS[0]);
+    });
+    const box = tileEl().locator(".pane-replybox");
+    await box.waitFor({ timeout: 10000 });
+    const outer = await box.evaluate((e) => ({ radius: parseFloat(getComputedStyle(e).borderTopRightRadius), border: parseFloat(getComputedStyle(e).borderTopWidth) }));
+    const inner = await box.locator("textarea.pane-reply").evaluate((e) => {
+      const c = getComputedStyle(e);
+      return [c.borderTopLeftRadius, c.borderTopRightRadius, c.borderBottomRightRadius, c.borderBottomLeftRadius].map(parseFloat);
+    });
+    assert.deepEqual(inner, [0, outer.radius - outer.border, outer.radius - outer.border, 0]);
+  });
+
+  // 5 Important 2: a table in a plan sits on the plan's own ground, not the editor's (an answered plan's block, a plan
+  // to approve's tint)
+  test("a table in an answered plan sits on the plan's ground", hskip, async () => {
+    await fresh(1000, 600);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.LOCAL_CHATS[0], card: false }], theme: "dark-plus" });
+      t.open(t.LOCAL_CHATS[0], {}, {}, { items: [
+        { kind: "you", key: "u1", text: "Plan the release.", at: Date.now() - 60_000 },
+        { kind: "tool", key: "t1", name: "ExitPlanMode", line: "ExitPlanMode", status: "done", at: Date.now() - 30_000,
+          asked: { state: "approved", title: "Release 2.0", plan: "The steps:\n\n| Step | Who |\n|---|---|\n| Build | CI |\n| Ship | you |\n" } },
+      ] });
+    });
+    const toggle = tileEl().locator(".pane-asked-toggle");
+    await toggle.waitFor({ timeout: 10000 });
+    await toggle.click();
+    const table = tileEl().locator(".pane-asked-plan .md-table");
+    await table.waitFor({ timeout: 5000 });
+    const [plan, ground] = await table.evaluate((e) => [getComputedStyle(e.closest(".pane-asked-plan")!).backgroundColor, getComputedStyle(e).backgroundColor]);
+    assert.equal(ground, plan, "the plan's ground under its table");
+  });
+
+  // 5 Minor 1: a card's last lines give way as its tile gets lower (cut from the top), its row, its reply box and its
+  // buttons staying in it
+  test("a card's last lines give way, its buttons staying in it", hskip, async () => {
+    await fresh(500, 250);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });
+      t.open(t.HOST_CHAT, { state: "idle", stateText: "Idle · 2m" });
+    });
+    const card = tileEl().locator(".pane-card");
+    await card.waitFor({ timeout: 10000 });
+    assert.equal(await card.locator(".pane-card-lines").evaluate((e) => getComputedStyle(e).flexShrink), "1");
+    const fits = await card.evaluate((c) => c.scrollHeight <= c.clientHeight + 1);
+    assert.equal(fits, true, "nothing of it under its fold");
+  });
+
+  // 5 Minor 5: the frame's tab as VS Code's modern UI sizes a fit tab (min-width 0: `.modern-ui-tabs … .tab.sizing-fit
+  // {min-width:0!important}`), its host as a tab's description (opacity .7, .95 on a light theme: `.vs … .label-
+  // description{opacity:.95}`)
+  test("the frame's tab sizes to its content and its host dims as VS Code's description", hskip, async () => {
+    for (const [theme, opacity] of [["dark", "0.7"], ["light", "0.95"]] as const) {
+      await fresh(1000, 600);
+      await hp.evaluate((th) => {
+        const t = (window as unknown as Win).tiles;
+        t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }], theme: th });
+        t.open(t.HOST_CHAT);
+      }, theme);
+      await frameEl().locator(".area-frame-host").waitFor({ timeout: 10000 });
+      assert.equal(await frameEl().locator(".area-frame-tab").evaluate((e) => getComputedStyle(e).minWidth), "0px");
+      assert.equal(await frameEl().locator(".area-frame-host").evaluate((e) => getComputedStyle(e).opacity), opacity, theme);
+    }
+  });
+
+  // 5 Minor 6: a tile's menu (its right-click menu, placed in the window) closes as the tile scrolls (a tile under its
+  // least size scrolls, its view moving under the menu), as it does for a scroll in its view
+  test("a tile's menu closes as the tile scrolls", hskip, async () => {
+    await fresh(260, 150);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.LOCAL_CHATS[0], card: false }] });
+      t.open(t.LOCAL_CHATS[0]);
+    });
+    const list = tileEl().locator(".pane-list");
+    await list.waitFor({ timeout: 10000 });
+    await list.click({ button: "right", position: { x: 20, y: 10 } });
+    const menu = hp.locator(".pane-edit-menu");
+    await menu.waitFor({ timeout: 5000 });
+    await tileEl().evaluate((t) => {
+      t.scrollTop = 30;
+      t.dispatchEvent(new Event("scroll"));
+    });
+    assert.ok(await until(async () => (await menu.count()) === 0, 3000), "closed");
   });
 
   // A tile nobody sees for hours keeps what comes in order, at most so much of it (WAITING_MAX: 1000): full, the oldest

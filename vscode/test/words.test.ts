@@ -17,7 +17,7 @@ const repo = path.resolve(__dirname, "..", "..", "..");
 // What only VS Code has, as a text names it: VS Code itself, its editor tabs, its terminals ("this window's
 // terminals", "a terminal of this window"), its Command Palette, its status bar, a command by its palette title
 // ("Talpy Den: …", quoted)
-const VSCODE_ONLY = /VS\s+Code|editor tab|this window's terminal|a terminal of this window|Command Palette|status bar|[“"'‘]Talpy Den: /i;
+const VSCODE_ONLY = /VS\s+Code|editor tab|this window's terminal|a terminal of this window|Command Palette|status bar|[“"'‘]Talpy Den: |Explorer|drop with Shift|on the tab too/i;
 
 // What a text of these files may say all the same, each with why: a program the app hands to or tells of, a command
 // the app has by the same title, or VS Code's own branch of a text that has the app's beside it (by its words in
@@ -147,6 +147,9 @@ test("the UI's VS Code words are today's", () => {
     openPlan: "In VS Code's editor",
     dropFiles: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere",
     keysNote: "Each is a command, “Talpy Chat: …”: pick other keys for them in Keyboard Shortcuts.",
+    newChatPlaceholder: "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)",
+    replyPlaceholder: "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)",
+    attachTip: "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer).",
   } satisfies Record<WordKey, string>);
   assert.equal(fill(words("vscode").memoryOnHost, "lab"), "Open it from a VS Code window connected to lab.");
 });
@@ -166,6 +169,12 @@ test("the app's UI words never name VS Code as where you are, nor what only VS C
   assert.equal(fill(app.memoryOnHost, "lab"), "Click to open it in VS Code, connected to lab.");
   assert.deepEqual([app.typedIn, app.interruptWhere, app.defaultTip + app.defaultChange],
     ["In tmux, it's typed in for you.", "where it runs in tmux", "The default account: listed first, and plain claude runs on it. Change it with Claude Accounts → Make Default."]);
+  // (the final review's 5 Minor 4: a drop from a file manager needs no Shift, and the app has no Explorer, no tab)
+  assert.deepEqual([app.newChatPlaceholder, app.replyPlaceholder, app.attachTip], [
+    "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too)",
+    "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",
+    "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the chat too.",
+  ]);
 });
 
 // (each key's app key is Plasma's, keys.test.ts; a Mac's Cmd is VS Code's alone)

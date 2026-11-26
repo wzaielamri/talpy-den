@@ -278,7 +278,23 @@ test("the chat view's CSS goes by its own size: container units, the window's fo
   assert.ok(!drawn.named("recent-item") && !drawn.named("settings-page") && !drawn.named("week-readout"), "(not the dashboard's own)");
   const classesOf = (one: string) => one.split(/\s*[>+~]\s*|\s+/).filter((c) => !/^(body|html)\b/.test(c))
     .flatMap((c) => [...c.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((m) => m[1]));
-  const ofView = (sel: string) => sel.split(",").some((one) => {
+  // (a rule's selectors, by its commas at the top level: not those inside :is(), :not() or :has(); 19a's deferred
+  // item, from the final review: a split on every comma cut ":is(.a, .b) .c" and could miss a rule)
+  const selectorsOf = (sel: string) => {
+    const out: string[] = [];
+    let depth = 0, from = 0;
+    for (let i = 0; i < sel.length; i++) {
+      if (sel[i] === "(") depth++;
+      else if (sel[i] === ")") depth--;
+      else if (sel[i] === "," && depth === 0) {
+        out.push(sel.slice(from, i));
+        from = i + 1;
+      }
+    }
+    return [...out, sel.slice(from)];
+  };
+  assert.deepEqual(selectorsOf(":is(.pane-tool, .pane-you) .pane-gutter, .md-code").map((s) => s.trim()), [":is(.pane-tool, .pane-you) .pane-gutter", ".md-code"]);
+  const ofView = (sel: string) => selectorsOf(sel).some((one) => {
     const classes = classesOf(one.trim());
     return classes.length > 0 && classes.every(drawn.named) && !classes.some((c) => PAGE_LAYERS.test(c));
   });
@@ -410,4 +426,64 @@ test("the side questions over a tile's chat hear its size once, however often th
   } finally {
     (globalThis as Any).document = had;
   }
+});
+
+// The final review's 5 Minor 3: nothing turns a text of the view (Task 22: no transform on a tile's text, which would
+// blur it): the side question's fold is VS Code's chevron icon, turned as the view's other chevrons are (.icon.open),
+// not a "›" glyph turned
+test("the side question's fold turns an icon, not a text", () => {
+  const css = readFileSync(path.join(repo, "vscode", "webview", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const turned = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /pane-side-fold/.test(m[1]) && /transform\s*:/.test(m[2])).map((m) => m[1].trim());
+  assert.deepEqual(turned.filter((sel) => !/\.icon\b/.test(sel)), [], "a rule that turns the button itself");
+  const panel = readFileSync(path.join(repo, "vscode", "webview", "components", "SidePanel.tsx"), "utf8");
+  const fold = /<button[^>]*pane-side-fold[\s\S]*?<\/button>/.exec(panel)?.[0] ?? "";
+  assert.match(fold, /<Icon name=\{I\.folded\}/, "its chevron, an icon");
+  assert.doesNotMatch(fold, />\s*›\s*</, "no glyph");
+});
+
+// The final review's 5 Minor 8 (its split of ChatView.tsx deferred; this guard in its place): the card form returns
+// early inside ChatView, so its conversation list (list.current) is a new element after card → full, and an effect
+// that binds to it (a listener or an observer on it) must run again then: its deps carry `card`
+test("each effect of ChatView that binds to its list runs again after card → full", () => {
+  const req = createRequire(__filename);
+  const ts = req("typescript") as typeof import("typescript");
+  const file = path.join(repo, "vscode", "webview", "chat", "ChatView.tsx");
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let view: import("typescript").Node | undefined;
+  const find = (n: import("typescript").Node) => {
+    if (ts.isFunctionDeclaration(n) && n.name?.text === "ChatView") view = n;
+    else ts.forEachChild(n, find);
+  };
+  find(source);
+  assert.ok(view, "(ChatView found)");
+  const bound: { line: number; deps: string }[] = [];
+  // (an effect binds to the list when, in its own body (not a function it makes), it puts a listener or an observer on
+  // list.current, or on a name it gave it)
+  const bindsToList = (fn: import("typescript").Node) => {
+    const names = new Set(["list.current"]);
+    let binds = false;
+    const own = (n: import("typescript").Node) => {
+      if (n !== fn && ts.isFunctionLike(n)) return;
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer?.getText(source) === "list.current") names.add(n.name.text);
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
+        const target = n.expression.expression.getText(source).replace(/\?$/, "");
+        const method = n.expression.name.text;
+        if (method === "addEventListener" && names.has(target)) binds = true;
+        if (method === "observe" && n.arguments[0] && names.has(n.arguments[0].getText(source))) binds = true;
+      }
+      ts.forEachChild(n, own);
+    };
+    own(fn);
+    return binds;
+  };
+  const visit = (n: import("typescript").Node) => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && /^use(Layout)?Effect$/.test(n.expression.text) && n.arguments.length) {
+      if (bindsToList(n.arguments[0]))
+        bound.push({ line: source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1, deps: n.arguments[1]?.getText(source) ?? "" });
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(view!);
+  assert.ok(bound.length >= 1, "(the scan finds them)");
+  assert.deepEqual(bound.filter((b) => !/\bcard\b/.test(b.deps)).map((b) => `line ${b.line}: ${b.deps || "(no deps)"}`), []);
 });
