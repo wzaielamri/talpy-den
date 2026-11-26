@@ -98,7 +98,9 @@ Kept current after every task (the owner's rule: "always save and update the pla
 - **Step 3's list** (3a's plan, Task 15's notes): the laptop's numbers for Task 22's scenarios, the 4 px drag start and the three over the targets (233 / 247 ms, sash frames 33 ms, ten idle tiles +4.7 points), each with how it's reached and measured. They come into the table above (a laptop column) once the owner says go.
 - **The side-by-side check** holds the app to this plan's Differences as well as 3a's. It compares the app with VS Code in the same theme: since Task 23 that is your VS Code's own (Dark+ today), not only Dark Modern.
 
-Decisions taken during execution: none yet.
+**The whole release's final review (2026-11-26).** Seven area reviews on the strongest model (the core's host side, the core's chat side, the Electron app, the chat area's pages, the shared pages, Talpy Chat with the stylesheet, Python with tests and docs) found no Critical issue and six Important ones: split sizing not VS Code's `splitSizing: "auto"`; a hidden tile keeping the keyboard; a press that keeps the focus moving the active tile; the reply box's corners and plan tables' grounds in VS Code's own tab (Task 22's CSS); a host's dialog under a still-open command menu; Wayland giving no minimize events. Those and about 70 minors (every deferred item still real) were fixed in one wave run as two parallel halves on disjoint files (`worktree-r3-fixA`: core, app, Python, tests, docs; `worktree-r3-fixB`: pages, the stylesheet, `area.ts`), merged as `165d7392`, re-reviewed per half; the one regression that re-review found and three small items followed in `73929f30`. Splitting `chat/ChatView.tsx` (about 3,500 lines) is left as advice for the next release. Final counts: core 726, VS Code 517, Python 1896 (9 real-time scroll tests run with `TALPY_DEN_REALTIME=1`), app 248 (+5 rpm-only). Every ruling made on the owner's behalf is in `2026-11-26-talpy-den-app-release-3-rulings.md`.
+
+Decisions taken during execution: every one is in `2026-11-26-talpy-den-app-release-3-rulings.md`.
 
 Pre-flight applied: 33 findings (8 blocking), all accepted; see the workspace's preflight.md.
 
