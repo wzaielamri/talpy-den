@@ -11255,8 +11255,10 @@ def cache_dir(home):
 # the settings every copy takes over, the rules the Permissions tab undoes,
 # which user Talpy Den works as in a container or the containers VS Code may
 # attach to, nor answer a permission prompt, nor silence a chat's
-# notifications (marks.json: Notify me).
-STATE_FILES = ("queue.json", "keep.json", "settings.json", "rules.json", "containers.json", "marks.json")
+# notifications (marks.json: Notify me). STATE_FILES are those an older
+# version kept in the cache, which the first check moves (move_to_state);
+# marks.json was always kept in state, so it's never taken from the cache.
+STATE_FILES = ("queue.json", "keep.json", "settings.json", "rules.json", "containers.json")
 _STATE = {}  # (state_dir's answers)
 
 

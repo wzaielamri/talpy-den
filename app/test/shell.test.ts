@@ -76,7 +76,8 @@ function appHost() {
   const never = () => ({ dispose: () => undefined });
   const settings = { get: <T>(_key: string, fallback: T) => fallback, inspect: () => undefined, broken: null, onDidChange: never, onDidChangeFile: never };
   const host = new AppHost(shell, {
-    settings: settings as never, state: {} as never, variables: process.env,
+    // (the state as a file with nothing kept: a Memento's get gives the fallback)
+    settings: settings as never, state: { get: <T>(_key: string, fallback: T) => fallback, update: async () => undefined } as never, variables: process.env,
     notifications: { show: async (n) => (unshown.push(n.body), "unshown"), dispose: () => undefined },
     lock: { locked: false, onDidChange: () => ({ dispose: () => undefined }) },
     area: new AreaKeeper({ get: <T>(_key: string, fallback: T) => fallback, update: async () => undefined } as never, () => undefined),
@@ -153,12 +154,13 @@ test("the file dialog opens over the focused chat window, else over the dashboar
 // A page that opens, the dashboard's or a chat window's, is told the settings page's rows (AppHost, through the shell's
 // onDidOpenPage): what's posted to it waits till it's ready (pageWindow.ts)
 // (the dashboard's, then its chat area: Task 19b; a chat window's, none)
-test("each page that opens, the dashboard's or a chat window's, is told the app's settings", () => {
+// (and its commands: the fake state of before had no get, so their post threw, which the test then took as none)
+test("each page that opens, the dashboard's or a chat window's, is told the app's settings and commands", () => {
   const { host, page, posts, chat, loaded } = appHost();
   loaded.fire(page);
   chat.loaded.fire(chat.page);
-  assert.deepEqual([posts.map((m) => m.type), chat.posts.map((m) => m.type)], [["appSettings", "appArea"], ["appSettings"]]);
+  assert.deepEqual([posts.map((m) => m.type), chat.posts.map((m) => m.type)], [["appSettings", "appCommands", "appArea"], ["appSettings", "appCommands"]]);
   host.dispose();
   loaded.fire(page);
-  assert.equal(posts.length, 2, "not once the host is gone");
+  assert.equal(posts.length, 3, "not once the host is gone");
 });

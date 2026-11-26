@@ -29,3 +29,19 @@ test("a dashboard's container listing (remote.py --hosts) asks only the stand-in
   assert.deepEqual([answer.containers, answer.notes], [[], []]);
   assert.deepEqual(fs.readFileSync(log, "utf8").split("\n").filter(Boolean).sort(), [...LISTINGS].sort());
 });
+
+// (the final review) No test reaches the owner's desktop: no display in the environment, and the desktop's programs a
+// helper could start (xdg-open, VS Code's code, Okular, Konsole, the clipboard's wl-copy and xclip) are the test
+// environment's stand-ins first on PATH, which fail and note they ran (a test that brings its own puts it first)
+test("no display, and the desktop's programs are stand-ins that fail and note they ran", () => {
+  for (const name of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) assert.equal(process.env[name], undefined, name);
+  for (const tool of ["xdg-open", "code", "okular", "konsole", "wl-copy", "xclip"]) {
+    const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    assert.ok(found.startsWith(environment.root + path.sep), `${tool} is ${found || "not on PATH"}`);
+  }
+  const before = environment.ran().length;
+  const r = spawnSync("xdg-open", ["https://example.com/"], { encoding: "utf8" });
+  assert.equal(r.status, 97);
+  assert.deepEqual(environment.ran().slice(before), ["xdg-open https://example.com/"]);
+  environment.forget(); // (or the file would fail: it ran one on purpose)
+});

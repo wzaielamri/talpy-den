@@ -185,7 +185,10 @@ class ClaudeCodeTests(Home):
         path = self.extension(".vscode")
         path.chmod(0)
         try:
-            with mock.patch("builtins.open", side_effect=AssertionError("a file opened")):
+            # (every way a file opens: open(), Path.read_text (io.open), td.read_json (os.open))
+            opened = AssertionError("a file opened")
+            with mock.patch("builtins.open", side_effect=opened), mock.patch("io.open", side_effect=opened), \
+                    mock.patch("os.open", side_effect=opened):
                 self.assertTrue(td.claude_code_installed(self.home))
         finally:
             path.chmod(0o700)

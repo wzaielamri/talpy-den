@@ -151,9 +151,31 @@ test("theme.css sets the settings editor's and the menus' colours the settings p
   }
 });
 
-// VS Code's own webviews get VS Code's default stylesheet and theme from VS Code: none of its pages loads theme.css
+// The files under dir (in every folder below it) that name theme.css: a source, a page or a script
+function namingThemeCss(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|js|mjs|html)$/.test(e.name) && fs.readFileSync(full, "utf8").includes("theme.css")) out.push(path.relative(dir, full));
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+// VS Code's own webviews get VS Code's default stylesheet and theme from VS Code: none of its pages loads theme.css (the
+// extension's sources in every folder of vscode/src, the final review: its subfolders were never looked in)
 test("VS Code's own pages never load theme.css", () => {
-  const src = path.join(__dirname, "..", "..", "..", "vscode", "src");
-  const linking = fs.readdirSync(src).filter((f) => f.endsWith(".ts") && fs.readFileSync(path.join(src, f), "utf8").includes("theme.css"));
-  assert.deepEqual(linking, []);
+  const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "talpy-den-theme-guard-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "agents", "claudeCode"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "agents", "claudeCode", "panel.ts"), 'const css = "theme.css";\n');
+    fs.writeFileSync(path.join(tmp, "top.tsx"), "export {};\n");
+    assert.deepEqual(namingThemeCss(tmp), [path.join("agents", "claudeCode", "panel.ts")], "(the guard looks in every folder)");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  assert.deepEqual(namingThemeCss(path.join(__dirname, "..", "..", "..", "vscode", "src")), []);
 });

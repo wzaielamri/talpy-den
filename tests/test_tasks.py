@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import stat
 import subprocess
 import sys
@@ -1112,8 +1113,18 @@ class PictureTests(TaskFixture):
         (tools / "wl-copy").chmod(0o755)
         card = self.home / "card.png"
         card.write_bytes(b"\x89PNG card")
-        with mock.patch.dict(os.environ, {"PATH": f"{tools}:/usr/bin:/bin", "WAYLAND_DISPLAY": "wayland-0"}):
+        # (wl-copy stays to serve the clipboard: jump.py's process ends before it; here, in this one, it's waited for)
+        made = []
+        real = subprocess.Popen
+
+        def popen(*args, **kw):
+            made.append(real(*args, **kw))
+            return made[-1]
+        with mock.patch.dict(os.environ, {"PATH": f"{tools}:/usr/bin:/bin", "WAYLAND_DISPLAY": "wayland-0"}), \
+                mock.patch.object(jump.subprocess, "Popen", side_effect=popen):
             self.assertEqual(self.run_jump(["--copy-image", str(card)]), {"ok": True, "message": "Copied: paste it anywhere"})
+        for proc in made:
+            proc.wait(5)
             deadline = time.time() + 5
             while time.time() < deadline and not (got.exists() and got.read_bytes()):
                 time.sleep(0.05)
@@ -1892,8 +1903,18 @@ class FakeService:
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))
         self.server.listen(8)
-        test.addCleanup(self.server.close)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+        test.addCleanup(self.stop)
+
+    def stop(self):
+        # (accept() woken and the thread ended, so no thread is left in this process: a later fork() would warn)
+        try:
+            self.server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.server.close()
+        self.thread.join(5)
 
     def serve(self):
         while True:
@@ -1908,6 +1929,8 @@ class FakeService:
                     if not chunk:
                         break
                     data += chunk
+                if not data.strip():
+                    continue  # (a connection that said nothing: a check that the service is there)
                 request = json.loads(data.split(b"\n", 1)[0])
                 self.requests.append(request)
                 conn.sendall((json.dumps(self.answer(request)) + "\n").encode())

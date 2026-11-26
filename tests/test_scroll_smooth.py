@@ -39,6 +39,10 @@ FRAME = 1000 / 60.03
 
 NEEDS_QT = unittest.skipUnless(subprocess.run(
     ["python3", "-c", "import PySide6.QtQuick"], capture_output=True).returncode == 0, "needs PySide6")
+# The runs measured in real time (a 1 ms timer, real sleeps): they flake on a computer busy with the rest of the suite,
+# so they run on their own, as the app's budgets do: TALPY_DEN_REALTIME=1 python3 -m unittest tests/test_scroll_smooth.py
+REALTIME = unittest.skipUnless(os.environ.get("TALPY_DEN_REALTIME") == "1",
+                               "measured in real time: TALPY_DEN_REALTIME=1, on its own (docs/development.md)")
 
 
 def the_list():
@@ -527,6 +531,7 @@ def missed(steps, pace):
 
 
 @NEEDS_QT
+@REALTIME
 class TheListScrollsEvenlyTests(Retried, unittest.TestCase):
     """Run: the list as Talpy Chat's, given the wheel's and the touchpad's events as Wayland does."""
 
@@ -589,6 +594,7 @@ LONG_RUNS = [RUNS[0],
 
 
 @NEEDS_QT
+@REALTIME
 class AStepEachFrameBesideOtherWindowsTests(Retried, unittest.TestCase):
     """Run as plasmashell shows it, beside other windows (its panel, its desktop): Qt's threaded loop then steps
     its animations on a timer of its own (int(1000 / the screen's rate) ms: 16 at 60.03 a second), not once a
@@ -623,6 +629,7 @@ FROM_REST = [RUNS[0]] + [{"label": f"notch {ms} ms before a vsync", "phase": VSY
 
 
 @NEEDS_QT
+@REALTIME
 class AMotionFromRestTests(Retried, unittest.TestCase):
     """A window at rest draws a frame asked for at once; the frame it asks for in that frame's afterAnimating
     comes at once too, before the first is handed on (Qt Wayland sets mWaitingForFrameCallback only at the swap:

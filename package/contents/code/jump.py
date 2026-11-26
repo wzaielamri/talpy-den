@@ -2709,12 +2709,18 @@ def status_extension_since(code, since):
 
 
 def open_diffs(code, items):
-    """One `code --diff ORIGINAL FILE` per file (in the window used last)."""
+    """One `code --diff ORIGINAL FILE` per file (in the window used last). A
+    deleted file's side is an empty placeholder beside its original, made new
+    (never through a link: the manifest comes from the cache, which another
+    program may write); one there already is left as it is."""
     for item in items[:CHANGES_ONE_BY_ONE]:
         current = item["path"]
         if item.get("deleted"):
             current = os.path.join(os.path.dirname(item["original"]), "(deleted) " + os.path.basename(item["path"]))
-            Path(current).write_bytes(b"")
+            try:
+                os.close(os.open(current, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))
+            except OSError:
+                pass  # (there already, or it can't be made: the diff shows what's there)
         subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 

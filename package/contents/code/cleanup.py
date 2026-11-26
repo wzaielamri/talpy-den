@@ -695,10 +695,12 @@ def on_host(host, cache_root, mode, days, dry=False):
 
 def forget_bookmarks(cache_root, chats, host=""):
     """The bookmarks of the chats a run deleted (here, or on host: kept here) go too, as a deleted chat's do,
-    and when a Talpy Chat window last showed them (talpy_den.forget_seen)."""
+    their colour and Notify me (talpy_den.forget_mark), and when a Talpy Chat window last showed them
+    (talpy_den.forget_seen)."""
     chats = [c for c in chats if isinstance(c, str) and td.valid_id(c)] if isinstance(chats, list) else []
     for chat in chats:
         td.forget_bookmarks(cache_root, chat, host)
+        td.forget_mark(cache_root, chat, host)
     td.forget_seen(cache_root, chats, host)
 
 

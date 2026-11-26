@@ -1758,8 +1758,17 @@ class LoginTests(FakeSSH):
 
     def test_a_failed_login_keeps_nothing(self):
         self.argv_ssh()
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(remote.login_here("lab"), 255)
+        # (ssh's own words go to the terminal, the login's stderr: here a file, not the suite's output)
+        with tempfile.TemporaryFile() as err, contextlib.redirect_stdout(io.StringIO()) as out:
+            saved = os.dup(2)
+            os.dup2(err.fileno(), 2)
+            try:
+                self.assertEqual(remote.login_here("lab"), 255)
+            finally:
+                os.dup2(saved, 2)
+                os.close(saved)
+            err.seek(0)
+            self.assertIn(b"lab: Permission denied", err.read())
         self.assertFalse(remote.login_marker("lab").exists())
         self.assertIn("didn't work", out.getvalue())
 

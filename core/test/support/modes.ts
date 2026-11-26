@@ -81,8 +81,10 @@ export async function helpersEnded(): Promise<void> {
 // The test environment (the plan's Global Constraints), once per test file: a made-up HOME with made-up chats
 // (tools/bench/fake_chats.py: three chats of one account, ~/.claude, a fixed seed), its own cache, data, config, state
 // and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, a session bus that isn't
-// there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), and first on PATH a claude that fails and
-// notes it ran (as tests/claude_guard.py does for Python; SHELL a login shell that knows only that one), and stand-ins
+// there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), no display (DISPLAY, WAYLAND_DISPLAY and
+// XAUTHORITY out), and first on PATH a claude that fails and notes it ran (as tests/claude_guard.py does for Python;
+// SHELL a login shell that knows only that one), the desktop's programs a helper could start (xdg-open, code, okular,
+// konsole, wl-copy, xclip) as the same kind of stand-in, and stand-ins
 // for podman, docker and nerdctl that list no container (engines.ts: every session's dashboard lists containers, and
 // the real rootless podman, given a runtime folder of the tests', would take it for a reboot). Set in process.env,
 // since core code still calls os.homedir() in places, so every FakeHost made after it carries the same. Nothing reaches
@@ -93,8 +95,12 @@ export interface TestEnvironment {
   root: string; // (the folder all of it is in)
   home: string;
   cache: string; // Talpy Den's cache folder ($XDG_CACHE_HOME/talpy-den)
-  ran(): string[]; // what the guard's claude was asked, a line per run
+  ran(): string[]; // what the guard's claude (and the desktop's stand-ins: "<name> <args>") was asked, a line per run
+  forget(): void; // (for a test that runs one on purpose)
 }
+
+// The desktop's programs a helper could start, stand-ins in the test environment (see testEnvironment)
+const DESKTOP_TOOLS = ["xdg-open", "code", "okular", "konsole", "wl-copy", "xclip"];
 
 let environment: TestEnvironment | undefined;
 
@@ -115,6 +121,15 @@ export function testEnvironment(): TestEnvironment {
     "exit 97",
   ].join("\n") + "\n", { mode: 0o755 });
   engineStubs(bin, path.join(root, "engines.log"));
+  // (the desktop's programs a helper could start: stand-ins that fail and note they ran, as the guard's claude)
+  for (const tool of DESKTOP_TOOLS) {
+    fs.writeFileSync(path.join(bin, tool), [
+      "#!/bin/sh",
+      `printf '${tool} %s\\n' "$*" >> '${ranLog}'`,
+      `echo "a test ran ${tool} (core/test/support/modes.ts)" >&2`,
+      "exit 97",
+    ].join("\n") + "\n", { mode: 0o755 });
+  }
   // (asked for its PATH as find_claude asks, it knows only the guard's claude; anything else gets a plain sh)
   fs.writeFileSync(path.join(root, "login-shell"),
     `#!/bin/sh\n[ "$*" = "-l -i -c env" ] && exec echo "PATH=${bin}:/usr/bin:/bin"\nexec /bin/sh "$@"\n`, { mode: 0o755 });
@@ -132,8 +147,11 @@ export function testEnvironment(): TestEnvironment {
     SHELL: path.join(root, "login-shell"),
   });
   delete process.env.CLAUDE_CONFIG_DIR;
+  // (no display: nothing a test starts reaches the owner's)
+  for (const name of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) delete process.env[name];
   const ran = () => fs.readFileSync(ranLog, "utf8").split("\n").filter(Boolean);
-  return (environment = { root, home, cache: path.join(home, ".cache", "talpy-den"), ran });
+  const forget = () => fs.writeFileSync(ranLog, "");
+  return (environment = { root, home, cache: path.join(home, ".cache", "talpy-den"), ran, forget });
 }
 
 after(async () => {
@@ -141,7 +159,7 @@ after(async () => {
   await helpersEnded();
   const ran = environment.ran();
   fs.rmSync(environment.root, { recursive: true, force: true });
-  if (ran.length) throw new Error(`a test ran claude: ${ran.join("; ")}`);
+  if (ran.length) throw new Error(`a test ran claude or a desktop program: ${ran.join("; ")}`);
 });
 
 let worlds = 0;

@@ -348,6 +348,32 @@ process.stdout.write(JSON.stringify(out));
         self.assertEqual(out["late"], [None, 1, 0])   # (5 s on, the window isn't the one asked about)
 
 
+class OpenDiffsTests(unittest.TestCase):
+    """open_diffs (the fallback with no Talpy Den extension in VS Code): a deleted file's empty placeholder beside its
+    original, made new and never through a link (the comparison's manifest comes from the cache, which other
+    programs may write)."""
+
+    def test_a_deleted_files_placeholder_never_follows_a_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            code = tmp / "code"
+            ran = tmp / "ran"
+            code.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "RAN"\n'.replace("RAN", str(ran)))
+            code.chmod(0o755)
+            originals = tmp / "originals"
+            originals.mkdir()
+            precious = tmp / "home" / ".bashrc"
+            precious.parent.mkdir()
+            precious.write_text("export PATH\n")
+            (originals / "(deleted) .bashrc").symlink_to(precious)
+            jump.open_diffs(str(code), [{"path": str(tmp / "repo" / ".bashrc"), "original": str(originals / ".bashrc"), "deleted": True},
+                                        {"path": str(tmp / "repo" / "gone.py"), "original": str(originals / "gone.py"), "deleted": True}])
+            self.assertEqual(precious.read_text(), "export PATH\n", "the link's target left as it was")
+            self.assertEqual((originals / "(deleted) gone.py").read_bytes(), b"")
+            self.assertEqual(os.stat(originals / "(deleted) gone.py").st_mode & 0o777, 0o600)
+            self.assertEqual(len(ran.read_text().splitlines()), 2)
+
+
 class SmallJumpTests(unittest.TestCase):
     def test_remote_folder_address(self):
         self.assertEqual(jump.remote_folder_uri("lab", "/home/u/C# tools?"), "vscode-remote://ssh-remote+lab/home/u/C%23%20tools%3F")
@@ -374,6 +400,7 @@ class ProcessNameTests(unittest.TestCase):
                                   "print('ready', flush=True); time.sleep(30)"], stdout=subprocess.PIPE)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
+        self.addCleanup(child.stdout.close)
         child.stdout.readline()
         self.assertTrue(jump.proc_name(child.pid).startswith("app-"))
         self.assertEqual(jump.parent_pid(child.pid), os.getpid())
@@ -1214,6 +1241,30 @@ class ClaudeGuardTests(unittest.TestCase):
         self.assertEqual(run.returncode, 97)
         self.assertEqual(claude_guard.ran()[-1:], ["--bg hi"])
         claude_guard.forget()   # (or this test would fail: it ran claude)
+
+    def test_home_is_a_made_up_one_of_the_guards(self):
+        # (a test that forgets to set HOME never touches the real one: jump.py's --stop reads ~/.local/state)
+        import pwd
+        home = Path.home()
+        self.assertNotEqual(str(home), pwd.getpwuid(os.getuid()).pw_dir)
+        self.assertEqual(os.environ["HOME"], str(home))
+        self.assertTrue(str(home).startswith(str(claude_guard.FOLDER) + os.sep), home)
+
+    def test_the_process_environment_has_nothing_the_guard_takes_out(self):
+        # what /proc shows of this process too (jump.service_config_dir reads a process's environ there): the guard
+        # started the run again with them out, so os.environ.pop's leftovers aren't there either
+        names = {e.split(b"=", 1)[0].decode() for e in Path("/proc/self/environ").read_bytes().split(b"\0") if e}
+        dropped = [n for n in names if n.startswith(("CLAUDE", "VSCODE_")) or n in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")]
+        self.assertEqual(dropped, [])
+        self.assertEqual([k for k in os.environ if k.startswith(("CLAUDE", "VSCODE_"))], [])
+
+    def test_temporary_files_go_to_a_resolved_private_folder(self):
+        # (one with no link and no .claude in its path: tests compare resolved paths with the ones they made)
+        made = tempfile.gettempdir()
+        self.assertEqual(os.path.realpath(made), made)
+        self.assertNotIn(".claude", made)
+        self.assertTrue(made.startswith(str(claude_guard.FOLDER)), made)
+        self.assertEqual(os.environ.get("TMPDIR"), made, "children too")
 
 
 class SharedChatActionTests(unittest.TestCase):

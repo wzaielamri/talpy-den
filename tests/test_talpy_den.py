@@ -726,6 +726,11 @@ class LimitTests(Fixture):
 
 
 class TokenTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        # (local noon today: "today"'s tokens never cross midnight, as a minute before now would within two minutes of it)
+        self.now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+
     def transcript(self):
         return self.home / ".claude-work/projects/-tmp-proj/abc.jsonl"
 
@@ -1708,9 +1713,18 @@ class MarkTests(Fixture):
         # (a program given ~/.cache must not be able to silence a chat's notifications)
         self.cache.mkdir(parents=True, exist_ok=True)
         td.change_mark(self.cache, self.ID, notify=False)
-        self.assertIn("marks.json", td.STATE_FILES)
         self.assertTrue((td.state_dir(self.cache) / "marks.json").is_file())
         self.assertEqual([p.name for p in self.cache.rglob("marks.json")], [])
+
+    def test_a_marks_file_in_the_cache_is_never_taken(self):
+        # (no version ever kept marks.json in the cache: the first check's move from there takes the other state
+        # files, never one planted there before it, which would silence a chat)
+        self.assertNotIn("marks.json", td.STATE_FILES)
+        self.cache.mkdir(parents=True, exist_ok=True)
+        (self.cache / "marks.json").write_text(json.dumps({"chats": [{"id": self.ID, "host": "", "color": None, "notify": False}]}))
+        state = td.state_dir(self.cache)
+        self.assertFalse((state / "marks.json").exists())
+        self.assertEqual(td.load_marks(self.cache)["chats"], [])
 
     def test_marks_refuse_what_isnt_one(self):
         td.change_mark(self.cache, self.ID, color="blue")
@@ -2401,8 +2415,19 @@ class FakeAttach:
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))
         self.server.listen(8)
-        test.addCleanup(self.server.close)
-        threading.Thread(target=self.serve, daemon=True).start()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+        test.addCleanup(self.stop)
+
+    def stop(self):
+        # (accept() woken and the thread ended, so no thread is left in this process: a later fork() would warn)
+        import socket
+        try:
+            self.server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.server.close()
+        self.thread.join(5)
 
     def serve(self):
         while True:
