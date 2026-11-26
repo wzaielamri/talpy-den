@@ -51,6 +51,20 @@ Release 2's plan (`2026-11-21-talpy-den-app-release-2-core-process.md`) says wha
 
 Kept current after every task (the owner's rule: "always save and update the plan so new chats can follow up"). A new chat resumes from here: read this section, then the next open task.
 
+**Where release 3 stands (2026-11-26): built, reviewed, waiting for the owner.**
+- Every task of this plan and of the chat-area plan is done. The whole release's final review and its fix wave are done (the chat-area plan's Progress says how). The branch is `worktree-app-r3` at the commit after `058192ba`.
+- **Counts:** core 726, VS Code 517, Python 1896 (9 real-time scroll tests run with `TALPY_DEN_REALTIME=1`), app 248 (+5 rpm-only). All green.
+- **Built:**
+  - `app/release/talpy-den-1.23.0.x86_64.rpm`: in the Fedora 45 container, 2026-11-26 07:34; its `rpm.test.ts` 11/11.
+  - `vscode/talpy-den-1.23.0.vsix`.
+- **Every ruling** made on the owner's behalf: `2026-11-26-talpy-den-app-release-3-rulings.md`.
+- **Next:**
+  1. **Task 15's Step 3:** the laptop's measurements, on the owner's session and display. It waits for the owner's go-ahead.
+  2. **Step 7:** the owner's days of hands-on testing, with the checklist in the notes below.
+  3. **Then:** merge releases 2 and 3 to main and push, after the owner's OK.
+  4. **What the owner finds:** fixes on this branch first.
+  5. **Afterwards:** the rest of 3b (items 1–5 and 8), then release 4.
+
 - **Execution:** subagent-driven, as releases 1 and 2. The owner said to go on release after release without stopping (2026-11-21). Questions are collected, not asked.
 - **Branch:** `worktree-app-r3`, stacked on release 2's final head: Task 12's commit on `worktree-app-core-r2`, after its owner's check. Make it a new worktree from that head with `superpowers:using-git-worktrees`. When release 2 merges into `main`, `main` is merged in here.
 - **Execution ledger:** `.superpowers/sdd/2026-11-21-talpy-den-app-release-3-app/progress.md` in the worktree (git-ignored scratch), as for releases 1 and 2.
