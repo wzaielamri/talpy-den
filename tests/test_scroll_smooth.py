@@ -40,7 +40,7 @@ FRAME = 1000 / 60.03
 NEEDS_QT = unittest.skipUnless(subprocess.run(
     ["python3", "-c", "import PySide6.QtQuick"], capture_output=True).returncode == 0, "needs PySide6")
 # The runs measured in real time (a 1 ms timer, real sleeps): they flake on a computer busy with the rest of the suite,
-# so they run on their own, as the app's budgets do: TALPY_DEN_REALTIME=1 python3 -m unittest tests/test_scroll_smooth.py
+# so they run on their own, as the app's budgets do: TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_scroll_smooth.py
 REALTIME = unittest.skipUnless(os.environ.get("TALPY_DEN_REALTIME") == "1",
                                "measured in real time: TALPY_DEN_REALTIME=1, on its own (docs/development.md)")
 

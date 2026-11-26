@@ -2,7 +2,7 @@
 
 ```bash
 python3 -m unittest discover -s tests           # the test suite
-TALPY_DEN_REALTIME=1 python3 -m unittest tests/test_scroll_smooth.py   # Talpy Chat's scrolling measured in real time, on its own
+TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_scroll_smooth.py   # Talpy Chat's scrolling measured in real time, on its own
 tools/render_popup.sh /tmp/popup.png            # screenshot of the repo's popup (offscreen), QML messages in /tmp/popup.log
 tools/bench/bench.py all                        # Talpy Chat's timings and idle CPU (offscreen, made-up chats); tools/bench/vscode_bench.py: VS Code's
 tools/bench/bench.py wheel                      # what Talpy Chat shows frame by frame for a wheel notch, a spin, a touchpad, the scroll bar; tools/bench/wheel_vscode.py: VS Code's
