@@ -214,7 +214,8 @@ export class AppPages implements ViewSurfaces, Disposable {
     if (win.isMaximized() || win.isFullScreen() || !this.sized(win)) this.switchFixed();
   }
 
-  // The window at its view's size (from setView, and as it leaves maximized or full screen): whether that resizes it
+  // The window at its view's size (from setView, and as it leaves maximized or full screen): whether that resizes it (a
+  // window only moved has no resize for the page to wait for)
   private sized(win: BrowserWindow): boolean {
     const now = win.getNormalBounds();
     const size = viewSize(this.view, this.sizes, this.dashWidth);
@@ -228,9 +229,9 @@ export class AppPages implements ViewSurfaces, Disposable {
     const base = moved && now.x === moved.to.x && now.y === moved.to.y ? moved.from : { x: now.x, y: now.y };
     const next = fitScreen({ ...base, ...size });
     this.movedIn = next.x !== base.x || next.y !== base.y ? { from: base, to: { x: next.x, y: next.y } } : undefined;
-    if (next.x === now.x && next.y === now.y && next.width === now.width && next.height === now.height) return false;
-    win.setBounds(next);
-    return true;
+    const resized = next.width !== now.width || next.height !== now.height;
+    if (resized || next.x !== now.x || next.y !== now.y) win.setBounds(next);
+    return resized;
   }
 
   // (to the page, ready: one still loading starts with the view it is, config.area)

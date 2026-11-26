@@ -171,14 +171,14 @@ test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? fal
 
 // ---------------------------------------------------------------- a built rpm
 
-// The rpm's units, its desktop file and its Electron, taken out of its payload once (into a folder of the test's:
-// path.join(it, file))
+// The rpm's units, its desktop file, its Electron and its licences, taken out of its payload once (into a folder of the
+// test's: path.join(it, file))
 let unpacked: string | undefined;
 function payload(rpm: string): string {
   if (unpacked) return unpacked;
   const into = path.join(temp, "payload");
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" ./opt/talpy-den/talpy-den',
+  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" ./opt/talpy-den/talpy-den "./opt/talpy-den/resources/licenses/*"',
     "sh", into, rpm]);
   return (unpacked = into);
 }

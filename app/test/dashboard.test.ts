@@ -456,6 +456,14 @@ test("a view switch while maximized: the page told it won't resize; un-maximized
     assert.equal(same.win().webContents.of("talpy:message").filter((m) => (m as { type?: string }).type === "viewSwitchFixed").length, 1);
     same.pages.setView("dashboard", 440);
     assert.equal(same.win().webContents.of("talpy:message").filter((m) => (m as { type?: string }).type === "viewSwitchFixed").length, 1, "resized: not told");
+    // only moved (kept on its screen at the same size): no resize comes, so it's told too
+    const moved = dashboard({ "ui.dashboardBounds": { x: 1490, y: 100, width: 440, height: 780 }, "ui.viewSizes": { both: { width: 440, height: 780 } } });
+    await moved.pages.show();
+    moved.begin();
+    moved.ready();
+    moved.pages.setView("both", 440);
+    assert.deepEqual([moved.win().options.x, moved.win().options.width], [1480, 440], "moved in");
+    assert.equal(moved.win().webContents.of("talpy:message").filter((m) => (m as { type?: string }).type === "viewSwitchFixed").length, 1, "moved only: told");
   } finally {
     mock.timers.reset();
   }
