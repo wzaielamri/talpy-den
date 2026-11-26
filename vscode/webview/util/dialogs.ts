@@ -253,6 +253,21 @@ function compareAnything(one: string, other: string, lookFor: string): number {
   return a.localeCompare(b);
 }
 
+// Where Alt+↓ (step 1) or Alt+↑ (-1), and Ctrl+Alt+↓ ↑, take the cursor in a list whose groups start at starts (the
+// first row's place, and each one a heading is over, in order), from at (-1: none) among rows 0..last: the next
+// group's first row, round (where that's the row it's on, a list of one group's first row: the last row); back, this
+// group's first row, and from there the group before's, round. -1: no row. As VS Code 1.147's quick pick list does (its focus of NextSeparator and
+// PreviousSeparator, read in the installed workbench bundle: `t[(c + (l ? 1 : u ? -1 : 0) + t.length) % t.length]`, and
+// focusLast where the next is the row it's on)
+export function groupStep(starts: readonly number[], at: number, step: 1 | -1, last: number): number {
+  if (!starts.length) return -1;
+  let group = -1;
+  for (let g = 0; g < starts.length && starts[g] <= at; g++) group = g;
+  const onStart = group >= 0 && starts[group] === at;
+  const to = starts[(group + (step === 1 ? 1 : onStart ? -1 : 0) + starts.length) % starts.length];
+  return step === 1 && to === at ? last : to;
+}
+
 // The row ↑ (step -1) or ↓ (1) goes to from the one under the cursor (from), among the rows shown, past the headings,
 // round from the last to the first and back; none yet: the first (↓) or the last (↑); undefined: no row to go to
 export function nextActive(rows: readonly number[], items: readonly DialogItem[], from: number | undefined, step: 1 | -1): number | undefined {

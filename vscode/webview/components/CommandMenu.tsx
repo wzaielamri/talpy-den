@@ -8,8 +8,10 @@
 //   its chat area has the keyboard: tileChat, as VS Code's palette follows the focus), as VS Code's palette lists them: "Category: Title", what's typed matched and its letters in
 //   bold, the recently used first under "recently used", with Remove from Recently Used, the rest under "other
 //   commands", "similar commands" last, and the key the app has for one (util/commandMenu.ts; VS Code 1.147's words).
-// - It looks and works as VS Code's quick input (DialogLayer.tsx's, the same parts and styles): at the top, the
-//   keyboard in its box; ↑ ↓ (PageUp, PageDown, Ctrl+Home, Ctrl+End) move round the rows, Enter runs the one under the
+// - It looks and works as VS Code's quick input (DialogLayer.tsx's, the same parts and styles, its progress bar's 2 px
+//   too): at the top, the keyboard in its box; ↑ ↓ and Ctrl+↑ ↓ (PageUp, PageDown, Ctrl+Home, Ctrl+End, each with Alt
+//   too, as VS Code 1.147's quick input binds them on Linux) move round the rows, Alt+↑ ↓ and Ctrl+Alt+↑ ↓ from group to
+//   group (recently used, other commands, similar commands: dialogs.ts groupStep), Enter runs the one under the
 //   cursor (appCommand, remembered by the host as run from the menu), Escape or a press elsewhere closes it, the
 //   keyboard back where it was. While it's open, the keys typed in it are its own: they reach none of the page's
 //   listeners (util/popupKeys.ts; Escape closes it, not the find bar behind it nor a game). Nothing animates.
@@ -20,7 +22,7 @@ import type { AppCommandItem, AppPageMessage } from "../../../core/src/shared/ap
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
 import { commandsTold, menuAsked, openCommandMenu } from "../util/appCommands";
 import { appKeyOf, commandLabel, commandRows, keyParts, MENU_WORDS } from "../util/commandMenu";
-import type { Match } from "../util/dialogs";
+import { groupStep, type Match } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
 import { holdKeys } from "../util/popupKeys";
 import { useStore } from "../util/store";
@@ -134,7 +136,7 @@ export function CommandMenu({ post, inChat, tileChat }: { post: (m: AppPageMessa
   const move = (to: number) => setActive(rows.length ? ((to % rows.length) + rows.length) % rows.length : 0);
   keys.current = (e: KeyboardEvent) => {
     if (e.isComposing) return;
-    const plain = !e.altKey && !e.metaKey && !e.shiftKey;
+    const plain = !e.metaKey && !e.shiftKey; // (Ctrl and Alt: as VS Code's quick input binds its keys)
     const page = Math.max(1, Math.floor((list.current?.clientHeight ?? ROW) / ROW) - 1);
     switch (e.key) {
       case "Escape":
@@ -147,13 +149,16 @@ export function CommandMenu({ post, inChat, tileChat }: { post: (m: AppPageMessa
         return;
       case "ArrowDown":
       case "ArrowUp":
-        if (!plain || e.ctrlKey) return;
+        if (!plain) return;
         e.preventDefault();
-        move(at + (e.key === "ArrowDown" ? 1 : -1));
+        if (e.altKey) {
+          const starts = rows.flatMap((row, k) => (k === 0 || row.heading ? [k] : []));
+          setActive(Math.max(0, groupStep(starts, at, e.key === "ArrowDown" ? 1 : -1, rows.length - 1)));
+        } else move(at + (e.key === "ArrowDown" ? 1 : -1));
         return;
       case "PageDown":
       case "PageUp":
-        if (!plain || e.ctrlKey) return;
+        if (!plain) return;
         e.preventDefault();
         setActive(Math.max(0, Math.min(rows.length - 1, at + (e.key === "PageDown" ? page : -page))));
         return;
@@ -188,6 +193,8 @@ export function CommandMenu({ post, inChat, tileChat }: { post: (m: AppPageMessa
             </div>
           </div>
         </div>
+        {/* (VS Code's quick input's progress bar, 2 px, done: nothing runs while it shows) */}
+        <div class="dialog-progress" aria-hidden="true" />
         <div class="quick-input-list" id={id("list")} ref={list} role="listbox">
           {rows.length ? rows.map((row, k) => {
             const item = items[row.index];

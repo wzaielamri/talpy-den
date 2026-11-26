@@ -3,7 +3,7 @@
 // post an answer, draw again, tell the time and whether the page shows, and keep the keyboard's place to put it back.
 
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import { nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows } from "./dialogs";
+import { groupStep, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows } from "./dialogs";
 
 export type Of<K extends Dialog["kind"]> = Extract<Dialog, { kind: K }>;
 type Update = Extract<DialogHostMessage, { type: "dialogUpdate" }>;
@@ -118,29 +118,15 @@ export class Shown {
     this.changed();
   }
 
-  // Alt+↓ ↑ (and Ctrl+Alt): the cursor to the next group's first row, round; or (step -1) to its own group's first row,
-  // and from there to the group before's, round; in a list of one group, ↓ goes to its last row. A group's first row is
-  // the list's first and each under a heading. As VS Code 1.147's quick pick list does it (its focus of NextSeparator
-  // and PreviousSeparator, read in the installed workbench bundle: the items that start a group, `t[(c + (l ? 1 : u ?
-  // -1 : 0) + t.length) % t.length]`, and `focusLast` where the next is the one it's on)
+  // Alt+↓ ↑ (and Ctrl+Alt): the cursor from group to group, as VS Code's quick pick list (dialogs.ts groupStep; a
+  // group's first row is the list's first and each one a heading is over)
   moveGroup(p: PickOpen, step: 1 | -1): void {
-    const starts: number[] = [];
-    let fresh = true;
-    let at = -1;
-    for (const i of visibleRows(p.d.items, p.value, p.d)) {
-      if (p.d.items[i].separator) {
-        fresh = true;
-        continue;
-      }
-      if (fresh) starts.push(i);
-      if (i === p.active) at = starts.length - 1;
-      fresh = false;
-    }
-    if (!starts.length) return;
-    const onStart = p.active !== undefined && starts[at] === p.active;
-    const to = starts[(at + (step === 1 ? 1 : onStart ? -1 : 0) + starts.length) % starts.length];
-    if (step === 1 && to === p.active) return this.move(p, 1, 0, true);
-    p.active = to;
+    const rows = visibleRows(p.d.items, p.value, p.d);
+    const choices = rows.filter((i) => !p.d.items[i].separator);
+    const starts = choices.flatMap((i, k) => (k === 0 || p.d.items[rows[rows.indexOf(i) - 1]]?.separator ? [k] : []));
+    const to = groupStep(starts, p.active === undefined ? -1 : choices.indexOf(p.active), step, choices.length - 1);
+    if (to < 0) return;
+    p.active = choices[to];
     p.scroll = "active";
     this.activeTold(p);
     this.changed();

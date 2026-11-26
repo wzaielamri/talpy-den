@@ -569,6 +569,16 @@ test("Ctrl+Shift+P opens the menu; Toggle Demo Data turns the demo on and says s
   await menu().waitFor({ timeout: 10000 });
   assert.ok((await menuRows().first().innerText()).startsWith("Talpy Den: Toggle Demo Data"));
   assert.equal(await menuRows().first().locator(".quick-input-heading").innerText(), "recently used");
+  // its rows 6 px under its field, as VS Code's palette (the header's 4 px, its progress bar's 2); its keys VS Code's
+  // quick input's: Ctrl+↓ ↑ as ↓ ↑, Alt+↓ ↑ and Ctrl+Alt+↓ ↑ from group to group (recently used, other commands)
+  assert.equal(await page.locator(".command-menu").evaluate((m) => Math.round(m.querySelector(".quick-input-row")!.getBoundingClientRect().top
+    - m.querySelector(".quick-input-box")!.getBoundingClientRect().bottom)), 6);
+  const cursorAt = () => page.locator(".command-menu .quick-input-row").evaluateAll((all) => all.findIndex((r) => r.classList.contains("active")));
+  for (const [key, to] of [["Control+ArrowDown", 1], ["Control+ArrowDown", 2], ["Alt+ArrowUp", 1], ["Alt+ArrowUp", 0], ["Alt+ArrowDown", 1],
+    ["Control+Alt+ArrowDown", 0], ["Control+ArrowUp", (await menuRows().count()) - 1]] as const) {
+    await page.keyboard.press(key);
+    assert.equal(await cursorAt(), to, key);
+  }
   await page.keyboard.press("Escape");
   assert.ok(await until(async () => (await menu().count()) === 0, 5000));
   // and from the toolbar's …: Command Palette...; Escape: the keyboard back on the …, as VS Code gives it back

@@ -10,8 +10,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 import type { Dialog, DialogItem, DialogPageMessage } from "../../core/src/shared/dialogs";
 import {
-  CODICONS, fuzzyMatch, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows,
-  wheelScrolls,
+  CODICONS, fuzzyMatch, groupStep, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock,
+  visibleRows, wheelScrolls,
 } from "../webview/util/dialogs";
 import { type InputOpen, Shown } from "../webview/util/dialogState";
 
@@ -330,4 +330,22 @@ test("the dashboard's bundle takes in ChatView once", () => {
   const calls = dashboard.map((f) => path.resolve(path.join(repo, "vscode"), f))
     .filter((f) => /\.tsx?$/.test(f) && !f.includes(`${path.sep}node_modules${path.sep}`)).map((f) => [f, apiCalls(f)] as const).filter(([, n]) => n > 0);
   assert.deepEqual(calls.map(([f, n]) => [path.basename(f), n]), [["env.ts", 1]]);
+});
+
+// Alt+↓ ↑ (and Ctrl+Alt) in a quick pick: from group to group, as VS Code 1.147's quick pick list's focus of
+// NextSeparator and PreviousSeparator (read in the installed bundle): the next group's first row, round; back, this
+// group's first row, and from there the group before's, round; where the next is the row it's on, the last row
+test("Alt+↓ ↑ go from group to group, as VS Code's quick pick", () => {
+  const starts = [0, 2, 5]; // (rows 0-1, 2-4, 5-6)
+  assert.equal(groupStep(starts, 0, 1, 6), 2);
+  assert.equal(groupStep(starts, 3, 1, 6), 5);
+  assert.equal(groupStep(starts, 6, 1, 6), 0, "round");
+  assert.equal(groupStep(starts, 3, -1, 6), 2, "this group's first row");
+  assert.equal(groupStep(starts, 2, -1, 6), 0, "from its first row: the group before's");
+  assert.equal(groupStep(starts, 0, -1, 6), 5, "round");
+  assert.equal(groupStep([0], 0, 1, 4), 4, "one group, from its first row: the last row");
+  assert.equal(groupStep([0], 1, 1, 4), 0, "one group, from inside it: its first row (VS Code's next start, round)");
+  assert.equal(groupStep([0], 3, -1, 4), 0);
+  assert.equal(groupStep(starts, -1, 1, 6), 0, "none under the cursor: the first group's");
+  assert.equal(groupStep([], 0, 1, 0), -1, "no rows");
 });
