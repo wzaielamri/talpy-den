@@ -3768,12 +3768,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   contain: layout;
   /* (the side questions panel's width, beside the chat: SidePanel.tsx) */
   --side-w: clamp(280px, 38cqw, 520px);
-  /* (its ground: the editor's, else the page's (a page with no theme's colours), as the ask box's always fell back to;
-     the ground a scroller in it sits on is the same, opaque: Task 22's sharp text; a part with a ground of its own sets
-     its own over it) */
+  background: var(--vscode-editor-background, transparent);
+  /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque: Task 22's sharp text; the
+     editor's, else the page's (a page with no theme's colours), as the ask box's always fell back to. A part with a
+     ground of its own sets its own over it) */
   --pane-base: var(--vscode-editor-background, var(--td-bg));
   --pane-ground: var(--pane-base);
-  background: var(--pane-base);
 }
 
 /* The chat page's view: the whole window */
@@ -4046,9 +4046,9 @@ body.vscode-high-contrast-light .pane-popups {
   display: flex;
   flex-direction: column;
   padding: 4px 6px 8px 0;
-  /* (the view's own ground, .chat-view's --pane-base: opaque, so Chromium can scroll it on the GPU and keep
-     its text's subpixel edges, where a see-through one composited loses them and looks soft) */
-  background: var(--pane-base, var(--vscode-editor-background, transparent));
+  /* (the view's own ground, the editor's: opaque, so Chromium can scroll it on the GPU and keep its text's subpixel
+     edges, where a see-through one composited loses them and looks soft) */
+  background: var(--vscode-editor-background, transparent);
 }
 
 .pane-more {
