@@ -290,6 +290,7 @@ export function gotTileMessage(m: TileHostMessage): void {
         if (!answer.ok && answer.missing && !tileRow(newestState.get(), m.key)) return closeTileHere(m.key);
       }
       keepDraft(m.key, said);
+      if (said.type === "chatActDone") chatActAnswered(said.id, said.ok === true);
       if (said.type === "chat") {
         // (nobody sees it: its frame draws it once it's seen)
         const c = channels.get(m.key);
@@ -472,19 +473,36 @@ export function moveTileTo(key: string, at: DropAt): string | null {
 
 // A tile dragged out of the window (area/drag.ts): its chat opened in its own window and the tile closed, as VS Code
 // 1.147 moves a group dragged out of its window into a window of its own (workbench.editor.dragToOpenWindow, true by
-// default: onGroupDragEnd's transferToNewWindowAt, the group merged there and closed here). By its view's channel (its
-// pane finds its chat by its id); a tile whose view isn't open, by its row as the page's newest state lists it; neither:
-// nothing (there's nothing to open it with)
+// default: onGroupDragEnd's transferToNewWindowAt, the group merged there and closed here, once the window exists). By
+// its view's channel (its pane finds its chat by its id); a tile whose view isn't open, by its row as the page's newest
+// state lists it; neither: nothing (there's nothing to open it with). The tile closes only on the act's success answer
+// (chatActDone for its id); a failure or no answer (a demo chat, a lost core) leaves it where it is
+const windowActs = new Map<number, { key: string; timer: ReturnType<typeof setTimeout> }>();
+let windowActId = 1_000_000_000; // (past the menu's own ids: chat/ChatMenu.tsx counts from 1)
+const WINDOW_ACT_WAIT_MS = 15000;
 export function tileToOwnWindow(key: string): boolean {
+  const id = ++windowActId;
   const c = channels.get(key);
-  if (c) c.post({ type: "chatAct", act: { act: "window" } });
-  else {
-    const row = tileRow(newestState.get(), key);
+  let row: ChatRef | null = null;
+  if (!c) {
+    row = tileRow(newestState.get(), key);
     if (!row) return false;
-    toCore({ type: "chatAct", chat: row, act: { act: "window" } });
   }
-  closeTileByYou(key);
+  const timer = setTimeout(() => windowActs.delete(id), WINDOW_ACT_WAIT_MS);
+  windowActs.set(id, { key, timer });
+  if (c) c.post({ type: "chatAct", act: { act: "window" }, id });
+  else toCore({ type: "chatAct", chat: row as ChatRef, act: { act: "window" }, id });
   return true;
+}
+
+// The core's answer to a chatAct (the page's own, or a tile's through its channel): a window act of a tile dragged out
+// whose open took closes that tile
+export function chatActAnswered(id: number, ok: boolean): void {
+  const w = windowActs.get(id);
+  if (!w) return;
+  windowActs.delete(id);
+  clearTimeout(w.timer);
+  if (ok && tilesOf(areaLayout.get()).some((t) => t.key === w.key)) closeTileByYou(w.key);
 }
 
 // Maximize Tile, and again (or Unmaximize Tile) the area whole again: VS Code's Toggle Maximize Editor Group, the

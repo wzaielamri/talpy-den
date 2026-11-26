@@ -114,6 +114,23 @@ test("each act runs its action once, with the chat's id and host", async () => {
   assert.deepEqual(calls, []);
 });
 
+// A tile dragged out of the window closes only when its window act took (the residual's Minor 2): a made-up chat's
+// window isn't opened, and says it didn't take
+test("the window act says it didn't take where it opens nothing (a made-up chat)", async () => {
+  const opened: unknown[] = [];
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
+  const { dash } = dashOf(stateOf([account("personal", 40)]));
+  const run = (demo: boolean, panes: unknown) => runChatAct({
+    actions: { demoOnly: () => demo } as unknown as Actions, panes: panes as ChatPanes, dash, queueContinue: () => Promise.resolve({ ok: true, message: "" }),
+  }, chat, { act: "window" });
+  const panes = { open: (...a: unknown[]) => void opened.push(a) };
+  assert.deepEqual(await run(false, panes), { ok: true, message: "" });
+  assert.equal(opened.length, 1);
+  assert.deepEqual(await run(true, panes), { ok: false, message: "" });
+  assert.deepEqual(await run(false, undefined), { ok: false, message: "" });
+  assert.equal(opened.length, 1, "no window for a made-up chat");
+});
+
 test("color and notify are one jump.py --mark each", async () => {
   const { helpers, deps } = realActions(stateOf([account("personal", 40)]));
   const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab" } as ChatRef;

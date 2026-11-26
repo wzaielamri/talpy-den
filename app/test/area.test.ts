@@ -2302,6 +2302,36 @@ describe("the frame and the card, on a page of their own", () => {
    }
   });
 
+  // The residual's Important 1: a tool call's detail block keeps the block ground (--pane-block-bg, opaque), as VS Code's
+  // own Talpy Chat tab draws it; only a command's code block (.ask-command) is laid over the ground
+  test("a tool call's detail block keeps the block ground", hskip, async () => {
+    await fresh(1000, 600);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      const [one] = t.LOCAL_CHATS;
+      t.start({ tiles: [{ chat: one, card: false }], theme: "dark-plus" });
+      t.open(one, { state: "idle", stateText: "Idle" } as never, {}, { items: [
+        { kind: "you", key: "u1", text: "List them.", at: Date.now() - 60_000 },
+        { kind: "tool", key: "t1", name: "Bash", line: "Bash: ls", status: "ok", input: "$ ls", output: "a\nb", summary: "2 lines", at: Date.now() - 50_000 },
+      ] });
+    });
+    const view = hp.locator("#area .area-tile .chat-view:not(.card)");
+    await view.locator('button[role="tab"]', { hasText: "Steps" }).click();
+    await view.locator("button.pane-tool-line").click();
+    const detail = view.locator(".pane-tool-detail");
+    await detail.waitFor({ timeout: 5000 });
+    const [got, want] = await hp.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("#area .pane-tool-detail")!;
+      const probe = document.createElement("span");
+      el.append(probe);
+      probe.style.backgroundColor = "var(--pane-block-bg)";
+      const want = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [getComputedStyle(el).backgroundColor, want];
+    });
+    assert.equal(got, want);
+  });
+
   // The final review's 5 Important 1: the reply box's textarea, on the box's input ground, keeps clear of its round
   // right corners (the box's radius less its border), as release 2's did with no ground of its own
   test("the reply box's right corners stay round", hskip, async () => {

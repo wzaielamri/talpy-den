@@ -444,19 +444,20 @@ test("the side question's fold turns an icon, not a text", () => {
 // The final review's 5 Minor 8 (its split of ChatView.tsx deferred; this guard in its place): the card form returns
 // early inside ChatView, so its conversation list (list.current) is a new element after card → full, and an effect
 // that binds to it (a listener or an observer on it) must run again then: its deps carry `card`
-test("each effect of ChatView that binds to its list runs again after card → full", () => {
+// (the effects of the component `name` in `text` that bind to its list and whose deps lack `card`; an effect with no deps
+// array runs after every render, so it needs none)
+function listEffectsWithoutCard(text: string, name: string, fileName: string): { bound: number; missing: string[] } {
   const req = createRequire(__filename);
   const ts = req("typescript") as typeof import("typescript");
-  const file = path.join(repo, "vscode", "webview", "chat", "ChatView.tsx");
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let view: import("typescript").Node | undefined;
   const find = (n: import("typescript").Node) => {
-    if (ts.isFunctionDeclaration(n) && n.name?.text === "ChatView") view = n;
+    if (ts.isFunctionDeclaration(n) && n.name?.text === name) view = n;
     else ts.forEachChild(n, find);
   };
   find(source);
-  assert.ok(view, "(ChatView found)");
-  const bound: { line: number; deps: string }[] = [];
+  assert.ok(view, "(the component found)");
+  const bound: { line: number; deps: string | null }[] = [];
   // (an effect binds to the list when, in its own body (not a function it makes), it puts a listener or an observer on
   // list.current, or on a name it gave it)
   const bindsToList = (fn: import("typescript").Node) => {
@@ -479,11 +480,30 @@ test("each effect of ChatView that binds to its list runs again after card → f
   const visit = (n: import("typescript").Node) => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && /^use(Layout)?Effect$/.test(n.expression.text) && n.arguments.length) {
       if (bindsToList(n.arguments[0]))
-        bound.push({ line: source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1, deps: n.arguments[1]?.getText(source) ?? "" });
+        bound.push({ line: source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1, deps: n.arguments[1]?.getText(source) ?? null });
     }
     ts.forEachChild(n, visit);
   };
   visit(view!);
-  assert.ok(bound.length >= 1, "(the scan finds them)");
-  assert.deepEqual(bound.filter((b) => !/\bcard\b/.test(b.deps)).map((b) => `line ${b.line}: ${b.deps || "(no deps)"}`), []);
+  return {
+    bound: bound.length,
+    missing: bound.filter((b) => b.deps !== null && !/\bcard\b/.test(b.deps)).map((b) => `line ${b.line}: ${b.deps}`),
+  };
+}
+
+test("each effect of ChatView that binds to its list runs again after card → full", () => {
+  const file = path.join(repo, "vscode", "webview", "chat", "ChatView.tsx");
+  const found = listEffectsWithoutCard(readFileSync(file, "utf8"), "ChatView", file);
+  assert.ok(found.bound >= 1, "(the scan finds them)");
+  assert.deepEqual(found.missing, []);
+});
+
+test("the card-deps guard skips an effect with no deps array, and reports one whose deps lack card", () => {
+  const demo = (effects: string) => `function V() { const list = useRef(null);\n${effects}\n return null; }`;
+  const none = listEffectsWithoutCard(demo("useEffect(() => { list.current?.addEventListener('x', f); });"), "V", "v.tsx");
+  assert.deepEqual(none, { bound: 1, missing: [] }, "no deps array: runs every render");
+  const lacking = listEffectsWithoutCard(demo("useEffect(() => { list.current?.addEventListener('x', f); }, []);"), "V", "v.tsx");
+  assert.equal(lacking.missing.length, 1, "deps without card");
+  const has = listEffectsWithoutCard(demo("useEffect(() => { list.current?.addEventListener('x', f); }, [card]);"), "V", "v.tsx");
+  assert.deepEqual(has.missing, []);
 });

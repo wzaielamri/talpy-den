@@ -26,8 +26,8 @@ import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
-import { bothSizeIs, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
-import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, VIEW_SWITCH_FIXED, viewLayout } from "./area/layout";
+import { bothSizeIs, chatActAnswered, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
+import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
@@ -234,8 +234,12 @@ window.addEventListener("message", (event: MessageEvent) => {
   if (!msg || typeof msg !== "object") return;
   // (the app's: the window won't take the view's size, a maximized one keeps it; the switch ends at once, the layout the
   // window's as it is: the final review's 4a Minor 6)
-  if ((msg as { type: unknown }).type === VIEW_SWITCH_FIXED) return switched();
   switch (msg.type) {
+    case "viewSwitchFixed":
+      return switched();
+    case "chatActDone":
+      chatActAnswered(msg.id, msg.ok === true);
+      break;
     case "state":
       gotNewestState(msg.state); // (first: the area's, never held)
       held.gotState(msg.state);

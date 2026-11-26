@@ -3742,7 +3742,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 
 /* (a command's code block in the view, VS Code's textCodeBlock.background, which some themes make see-through (Dark+,
    Light+, Dark and Light (Visual Studio): #0a0a0a66, #dcdcdc66): laid over the ground it sits on, opaque) */
-.chat-view :is(.ask-command, .pane-tool-detail) {
+.chat-view .ask-command {
   background: linear-gradient(var(--vscode-textCodeBlock-background, var(--td-hover)), var(--vscode-textCodeBlock-background, var(--td-hover))), var(--pane-ground);
 }
 

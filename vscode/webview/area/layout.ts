@@ -11,7 +11,7 @@
 //     window shrinking ends at it;
 //   - to "area": the area takes the window as it is.
 //   The switch ends when the window's resize lands; at once when the app says the window won't resize for it
-//   (VIEW_SWITCH_FIXED: a maximized window keeps its size, its AppPages.setView knows; the final review's 4a Minor 6);
+//   (the app's viewSwitchFixed: a maximized window keeps its size, its AppPages.setView knows; the final review's 4a Minor 6);
 //   else after SWITCH_WAIT_MS where none comes (a window manager may refuse it): then the layout is the window's as it is.
 // - The dashboard's sash dragged: its width as the drag has it, whatever else changes the layout meanwhile (a tile
 //   opened, a restore dropping one; 4a Minor 8).
@@ -19,10 +19,6 @@
 import { areaMinWidth, type AreaState, type AreaView, DASH_MIN, SIZE_MAX } from "../../../core/src/shared/area";
 
 export const SWITCH_WAIT_MS = 500;
-
-// The app's word that the window keeps its size for the view just asked (core/src/shared/app.ts's AppHostMessage,
-// Fixer A's side): the switch under way ends at once
-export const VIEW_SWITCH_FIXED = "viewSwitchFixed";
 
 // Beside the dashboard the area is VS Code 1.147's editor part as its modern UI floats it: a card 4 px from the side bar's
 // (.monaco-workbench.floating-panels: --modern-ui-floating-card-margin, spacing-size40, the editor part's margin-left),

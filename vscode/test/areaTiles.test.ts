@@ -11,8 +11,8 @@ import type { ChatPage } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState, WebviewMessage } from "../../core/src/shared/types";
 import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
 import { areaSizeIn } from "../webview/area/layout";
-import { areaDrawn, areaNotice, areaSizeIs, areaSizeNow, bothSizeIs, closeTileByYou, dropOnArea, focusedTile, followTiles, gotTileMessage, goneTiles, openTiles, tileChat, tileSeen,
-         tilesOnState, tilesTalkTo } from "../webview/area/tiles";
+import { areaDrawn, areaNotice, areaSizeIs, areaSizeNow, bothSizeIs, closeTileByYou, dropOnArea, focusedTile, followTiles, gotTileMessage, goneTiles, openTiles, tileChannel, tileChat, tileSeen,
+         tilesOnState, tilesTalkTo, tileToOwnWindow, chatActAnswered } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -242,4 +242,43 @@ test("a closed tile's stores are forgotten", () => {
   closeTileByYou(tileKey(Y));
   assert.notEqual(tileChat(tileKey(Y)), chatStore, "its frame's chat");
   assert.notEqual(tileSeen(tileKey(Y)), seenStore, "whether it's seen");
+});
+
+// The residual's Minor 2: a tile dragged out of the window closes only when its window act is answered ok; a failure,
+// or no answer, leaves it
+test("a tile dragged out of the window closes only on its window act's success answer", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const told: TilePageMessage[] = [];
+    tilesTalkTo((m) => told.push(m), () => undefined);
+    const [P, Q, R] = [chat("s-p2"), chat("s-q2"), chat("s-r2")];
+    changeArea({ ...EMPTY_AREA, view: "both", root: { split: "row", sizes: [1 / 3, 1 / 3, 1 / 3], children: [tileOf(P), tileOf(Q), tileOf(R)] }, active: tileKey(P) });
+    for (const c of [P, Q, R]) {
+      gotTileMessage({ type: "tileOpen", key: tileKey(c), title: c.name, page: PAGE });
+      tileChannel(tileKey(c)); // (its view's channel)
+    }
+    const has = (c: ChatRef) => tilesOf(areaLayout.get()).some((t) => t.key === tileKey(c));
+    const idOf = (c: ChatRef) => {
+      const m = told.filter((t) => t.type === "tile" && t.key === tileKey(c)).map((t) => (t as Any).m).find((x: Any) => x.type === "chatAct" && x.act.act === "window");
+      assert.ok(m, "the window act posted");
+      return m.id as number;
+    };
+    // posted, not yet answered: the tile is still there
+    assert.equal(tileToOwnWindow(tileKey(P)), true);
+    assert.equal(has(P), true, "not closed on the post");
+    // a failure: it stays
+    chatActAnswered(idOf(P), false);
+    assert.equal(has(P), true, "an open that failed leaves the tile");
+    // a success: it closes
+    assert.equal(tileToOwnWindow(tileKey(Q)), true);
+    chatActAnswered(idOf(Q), true);
+    assert.equal(has(Q), false, "an open that took closes the tile");
+    // no answer: it stays
+    assert.equal(tileToOwnWindow(tileKey(R)), true);
+    mock.timers.tick(60000);
+    chatActAnswered(idOf(R), true);
+    assert.equal(has(R), true, "no answer in time: the tile stays");
+  } finally {
+    mock.timers.reset();
+  }
 });
