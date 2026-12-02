@@ -571,10 +571,18 @@ test("the toolbar is VS Code's view title over the dashboard's header, and the t
     const r = b.getBoundingClientRect();
     return { name: b.getAttribute("aria-label"), size: [r.width, r.height], left: Math.round(r.left), right: Math.round(r.right), radius: getComputedStyle(b).borderTopLeftRadius };
   }));
-  assert.equal(buttons.length, 6, "the toolbar in the title");
+  assert.equal(buttons.length, 5, "the toolbar in the title");
   assert.deepEqual([...new Set(buttons.map((b) => JSON.stringify([b.size, b.radius])))], [JSON.stringify([[22, 22], "4px"])]);
-  assert.deepEqual(buttons.slice(1).map((b, i) => b.left - buttons[i].left), [26, 26, 26, 26, 26], "4 px apart");
-  assert.equal(buttons.at(-1)!.right, 440 - 4, "the last 4 px from the edge");
+  assert.deepEqual(buttons.slice(1).map((b, i) => b.left - buttons[i].left), [26, 26, 26, 26], "4 px apart");
+  // (release 4) then the view switch, 8 px on: its three, 2 px apart, the last 4 px from the edge
+  const views = await title.locator(".view-switch > button").evaluateAll((all) => all.map((b) => {
+    const r = b.getBoundingClientRect();
+    return { size: [r.width, r.height], left: Math.round(r.left), right: Math.round(r.right) };
+  }));
+  assert.deepEqual(views.map((v) => v.size), [[22, 22], [22, 22], [22, 22]]);
+  assert.equal(views[0].left - buttons.at(-1)!.right, 8, "8 px after the toolbar");
+  assert.deepEqual(views.slice(1).map((b, i) => b.left - views[i].left), [24, 24], "2 px apart");
+  assert.equal(views.at(-1)!.right, 440 - 4, "the last 4 px from the edge");
   assert.ok((await header.boundingBox())!.y >= 32, "the header under it");
   assert.equal(await header.locator(".app-toolbar").count(), 0, "no toolbar in the header");
   const tabs = () => header.locator(".tab-btn").evaluateAll((all) => all.map((b) => {

@@ -700,7 +700,12 @@ describe("tiles", () => {
     // cleared in the window (sent, or Ctrl+K): the tile's box empty too
     await box(chat.locator("body")).fill("");
     assert.ok(await until(async () => (await box(tile(LONG)).inputValue()) === "", 5000));
-    await chat.close();
+    // (release 4) Add to the chat area from the window's own ⋯: its tile there already, the window closes; the tile stays
+    const closed = chat.waitForEvent("close", { timeout: 15000 });
+    await chat.locator(".chat-menu-button").first().click();
+    await chat.getByRole("menuitem", { name: "Add to the chat area" }).click();
+    await closed;
+    assert.equal(await tile(LONG).count(), 1, "the tile stays");
   });
 
   test("Ctrl+W closes the tile with the keyboard, and the others fill its space", skip, async () => {
