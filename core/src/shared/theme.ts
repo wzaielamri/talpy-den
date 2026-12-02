@@ -26,6 +26,9 @@ export interface AppTheme {
   // why it isn't the theme your settings name, or why VS Code's default: "Monokai isn't one of VS Code's own themes",
   // "no VS Code settings found", "VS Code's settings file can't be read"
   why?: string;
+  // the Color theme setting's Light or Dark, chosen for in place of the desktop's dark or light (none: Default, the
+  // desktop's mode); high contrast, when the desktop asks for it, is still the desktop's
+  forced?: "light" | "dark";
   file?: string; // the settings.json read
 }
 

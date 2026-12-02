@@ -1917,6 +1917,18 @@ describe("your VS Code theme", skip, () => {
     await themed("dark-2026", "dark");
     // VS Code's sizes too: the context menu's rounding is VS Code's 8 px (cornerRadius.large)
     assert.equal(await dash.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--vscode-cornerRadius-large").trim()), "8px");
+    // the Color theme setting (release 4): Dark on a light desktop keeps the app dark, at once, the line saying so;
+    // Default follows the desktop again
+    await desktop("light");
+    await themed("light-2026", "light");
+    const mode = dash.locator('.setting-item[data-key="colorTheme"] select');
+    await mode.selectOption("dark");
+    await themed("dark-2026", "dark");
+    await says("Colors: Dark 2026, VS Code's default dark theme, dark as set here (no VS Code settings found).");
+    await mode.selectOption("default");
+    await themed("light-2026", "light");
+    await says("Colors: Light 2026, VS Code's default light theme, for the desktop's light mode (no VS Code settings found).");
+    await desktop("dark");
     await dash.getByRole("button", { name: "Back", exact: true }).click();
   });
 

@@ -18,18 +18,22 @@ const row = (key: string, o: Partial<SettingRow> = {}): SettingRow => ({ spec: s
 
 test("sections follow the schema's order, with the shell's settings only", () => {
   const app = settingSections(SETTINGS, {}, [], "app");
-  assert.deepEqual(app.map((s) => s.title), ["General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
+  // (the app's Appearance first, where people look first, though the schema lists it last)
+  assert.deepEqual(app.map((s) => s.title), ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
   const keys = app.flatMap((s) => s.rows.map((r) => r.spec.key));
-  assert.deepEqual(keys, SETTINGS.filter((s) => !s.clients || s.clients.includes("app")).map((s) => s.key), "the schema's order");
+  const shown = SETTINGS.filter((s) => !s.clients || s.clients.includes("app"));
+  assert.deepEqual(keys, [...shown.filter((s) => s.section === "Appearance"), ...shown.filter((s) => s.section !== "Appearance")].map((s) => s.key),
+    "the schema's order, Appearance first");
+  assert.deepEqual(app[0].rows.map((r) => r.spec.key), ["colorTheme"]);
   for (const key of ["openIn", "chatPlace", "includeCurrentRemote"]) assert.ok(!keys.includes(key), `${key}: VS Code's only`);
-  for (const key of ["markdownApp", "startAtLogin"]) assert.ok(keys.includes(key), `${key}: the app's`);
+  for (const key of ["markdownApp", "startAtLogin", "colorTheme"]) assert.ok(keys.includes(key), `${key}: the app's`);
   // VS Code's: none of the app's own, so no App section
   const vscode = settingSections(SETTINGS, {}, [], "vscode");
   assert.equal(vscode.at(-1)!.title, "Advanced");
   assert.ok(!vscode.flatMap((s) => s.rows).some((r) => r.spec.key === "markdownApp" || r.spec.key === "startAtLogin"));
   // each row's value: the host's, else the default; and whether the file sets it
   const told = settingSections(SETTINGS, { recentChats: 7 }, ["recentChats"], "app");
-  const general = told[0].rows;
+  const general = told.find((s) => s.title === "General")!.rows;
   assert.deepEqual(general.slice(0, 2).map((r) => [r.spec.key, r.value, r.set]), [["recentChats", 7, true], ["keepDoneHours", 24, false]]);
   // as VS Code's Settings editor shows a setting: "Section: Title", in the section's words
   assert.deepEqual(rowTitle(general[0]), { category: "General: ", label: "Recent chats" });
@@ -83,7 +87,7 @@ test("search finds by title, description or key", () => {
 });
 
 test("a row set to its default shows as set, with Reset", () => {
-  const [general] = settingSections(SETTINGS, { showTokens: true, recentChats: 5 }, ["showTokens"], "app");
+  const general = settingSections(SETTINGS, { showTokens: true, recentChats: 5 }, ["showTokens"], "app").find((s) => s.title === "General")!;
   const tokens = general.rows.find((r) => r.spec.key === "showTokens")!;
   assert.deepEqual([tokens.value, tokens.set], [true, true], "the file sets it, to its default");
   assert.deepEqual(settingMenu(tokens), [{ id: "reset", label: "Reset Setting", enabled: true }]);
@@ -117,8 +121,9 @@ test("a row's draft stays while its write is on its way; an unrelated post doesn
     { showTokens: { value: undefined, at: 1000 } });
 });
 
-// The line under the search box (Task 23): the theme the app's colours are (appTheme, core/src/app/followTheme.ts), and
-// how it came, naming the desktop's mode, never saying it follows what it doesn't
+// The line under the Color theme setting (Task 23; release 4): the theme the app's colours are (appTheme,
+// core/src/app/followTheme.ts), and how it came, naming the desktop's mode or the one set here, never saying it follows
+// what it doesn't
 test("the settings page says which theme the colours are, and how it came", () => {
   const t = (o: Partial<AppTheme>): AppTheme => ({ id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark", ...o });
   assert.equal(themeLine(t({ file: "/s.json" })), "Colors: Dark+, your VS Code theme.");
@@ -138,6 +143,14 @@ test("the settings page says which theme the colours are, and how it came", () =
     "Colors: Dark High Contrast, VS Code's default high contrast theme, for the desktop's high contrast.");
   // never "follows"
   for (const how of ["yours", "partner", "preferred", "default"] as const) assert.doesNotMatch(themeLine(t({ how, partnerOf: "Dark+" })), /follow/i);
+  // the Color theme setting's Light or Dark: the mode set here, not the desktop's; high contrast is still the desktop's
+  for (const how of ["yours", "partner", "preferred", "default"] as const) {
+    const line = themeLine(t({ how, partnerOf: "Light+", forced: "dark" }));
+    assert.match(line, /dark as set here/, line);
+    assert.doesNotMatch(line, /desktop/, line);
+  }
+  assert.match(themeLine(t({ id: "Default High Contrast", key: "hc-black", kind: "hc-dark", name: "Dark High Contrast", how: "preferred", scheme: "hc-dark", forced: "dark" })),
+    /for the desktop's high contrast/);
 });
 
 // Why a row's value isn't written stays while it's about what is: gone once the row's value changes (an outside

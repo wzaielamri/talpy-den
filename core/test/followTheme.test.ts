@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import {
-  type AppTheme, BUILT_IN_THEMES, chooseTheme, type Desktop, desktopOf, migrateThemeId, THEME_PARTNERS, ThemeFollower, themeKind,
+  type AppTheme, BUILT_IN_THEMES, chooseTheme, colorModeOf, type Desktop, desktopOf, migrateThemeId, THEME_PARTNERS, ThemeFollower, themeKind,
 } from "../src/app/followTheme";
 import { until } from "./support/modes";
 
@@ -72,6 +72,67 @@ test('"Dark+" on a light desktop gives Light+; on a dark desktop, Dark+', () => 
     { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", how: "partner", scheme: "dark", partnerOf: "Light Modern" });
   assert.equal(chooseTheme({ "workbench.colorTheme": "Default High Contrast" }, LIGHT).id, "Default High Contrast Light");
   assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": "Visual Studio Light" }, DARK)), { id: "Visual Studio Dark", key: "dark-vs", how: "partner", scheme: "dark" });
+});
+
+// The app's Color theme setting (release 4: the owner's desktop has a dark panel and a light colour scheme): Light or
+// Dark makes the same choice for that mode, whatever the desktop's; Default is the desktop's mode, as before. High
+// contrast stays the desktop's, its light or dark the setting's
+test("Color theme Dark or Light: the same choice for that mode, whatever the desktop's", () => {
+  // your theme of that type, as it is; else its partner; an extension's, the preferred theme of that type
+  assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Dark+" }, LIGHT, "dark"),
+    { id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+", how: "yours", scheme: "dark", forced: "dark" });
+  assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Light Modern" }, LIGHT, "dark"),
+    { id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern", how: "partner", scheme: "dark", partnerOf: "Light Modern", forced: "dark" });
+  assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": "Dark+" }, DARK, "light")), { id: "Light+", key: "light-plus", how: "partner", scheme: "light" });
+  assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": "Monokai", "workbench.preferredDarkColorTheme": "Visual Studio Dark" }, LIGHT, "dark")),
+    { id: "Visual Studio Dark", key: "dark-vs", how: "preferred", scheme: "dark" });
+  // no VS Code: its default theme of that type
+  assert.deepEqual(picked(chooseTheme(null, LIGHT, "dark")), { id: "Dark 2026", key: "dark-2026", how: "default", scheme: "dark" });
+  assert.deepEqual(picked(chooseTheme(null, DARK, "light")), { id: "Light 2026", key: "light-2026", how: "default", scheme: "light" });
+  // VS Code's auto detect on: the preferred theme of that type
+  const auto = { "window.autoDetectColorScheme": true, "workbench.preferredDarkColorTheme": "Dark+", "workbench.preferredLightColorTheme": "Light Modern" };
+  assert.deepEqual(picked(chooseTheme(auto, LIGHT, "dark")), { id: "Dark+", key: "dark-plus", how: "preferred", scheme: "dark" });
+  assert.deepEqual(picked(chooseTheme(auto, DARK, "light")), { id: "Light Modern", key: "light", how: "preferred", scheme: "light" });
+  // Default: the desktop's mode, as before (no forced)
+  assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Dark+" }, LIGHT, "default"), chooseTheme({ "workbench.colorTheme": "Dark+" }, LIGHT));
+  assert.equal(chooseTheme({ "workbench.colorTheme": "Dark+" }, LIGHT).forced, undefined);
+  // high contrast asked for: still high contrast, of the setting's light or dark
+  assert.deepEqual(picked(chooseTheme({}, HC, "light")), { id: "Default High Contrast Light", key: "hc-light", how: "default", scheme: "hc-light" });
+  assert.deepEqual(picked(chooseTheme({}, HC, "dark")), { id: "Default High Contrast", key: "hc-black", how: "default", scheme: "hc-dark" });
+  // the setting's value, read as a mode: anything else is Default
+  assert.deepEqual(["light", "dark", "default", "Dark", 7, undefined].map(colorModeOf), ["light", "dark", "default", "default", "default", "default"]);
+});
+
+test("ThemeFollower: a change of the Color theme setting re-chooses at once, told once", () => {
+  const w = world();
+  try {
+    w.vscode('{ "workbench.colorTheme": "Light+" }');
+    const f = new ThemeFollower(w.env, LIGHT, () => undefined, "default");
+    try {
+      assert.equal(f.theme.key, "light-plus");
+      const told: AppTheme[] = [];
+      f.onDidChange((t) => void told.push(t));
+      f.modeChanged("dark");
+      f.modeChanged("dark");
+      assert.deepEqual(told.map((t) => [t.key, t.forced]), [["dark-plus", "dark"]], "once, its partner of the dark type");
+      // Light on a light desktop: the same theme, but now set here (the settings page's line says so)
+      f.modeChanged("light");
+      assert.deepEqual(told.map((t) => [t.key, t.forced]), [["dark-plus", "dark"], ["light-plus", "light"]]);
+      // the desktop's changes don't move it while it's set here
+      f.desktopChanged(DARK);
+      assert.equal(told.length, 2);
+      f.modeChanged("default");
+      assert.deepEqual(told.map((t) => [t.key, t.forced]).at(-1), ["dark-plus", undefined], "back to the desktop's (dark now)");
+      // given at the start
+      const g = new ThemeFollower(w.env, LIGHT, () => undefined, "dark");
+      assert.deepEqual([g.theme.key, g.theme.forced], ["dark-plus", "dark"]);
+      g.dispose();
+    } finally {
+      f.dispose();
+    }
+  } finally {
+    w.done();
+  }
 });
 
 // The five pairs VS Code 1.147 ships (extensions/theme-defaults: each label's Dark and Light swapped, of the other type)

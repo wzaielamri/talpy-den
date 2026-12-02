@@ -23,6 +23,11 @@
 //   too falls back to its default of the type when it can't find the theme.
 // Each AppTheme says how it was chosen (how, scheme, partnerOf, why), for the settings page's line.
 // The desktop is read as VS Code's main process reads it on Linux (desktopOf: high contrast is a dark one).
+// The app's Color theme setting (colorTheme, release 4: the owner's desktop has a dark panel and a light colour scheme,
+// and the app was light): Default, all of the above; Light or Dark, the same choice made for that mode in place of the
+// desktop's dark or light (VS Code's theme where it's of that type, else its partner, else the preferred theme of that
+// type, else VS Code's default for it; with Auto Detect Color Scheme on, the preferred theme of that type). High
+// contrast stays the desktop's: asked for, it wins, its light or dark the setting's (AppTheme.forced says which).
 //
 // ThemeFollower reads the first of VS Code's settings files that exists (importSettings.ts vscodeFiles: Code, then
 // Code - Insiders, Code - OSS, VSCodium; JSON with comments, stripJsonc: the default profile's; a profile's own
@@ -31,7 +36,7 @@
 // runs is noticed with no polling: the config folder ($XDG_CONFIG_HOME) is watched for an edition's folder, the
 // edition's folder for its User folder, which is then followed. A file that isn't JSON: the settings last read this run
 // stay, else VS Code's defaults; the log says so once. The desktop's changes come from the shell (nativeTheme's
-// "updated": desktopChanged). onDidChange tells each change of the theme chosen (or of how), never one that leaves it as
+// "updated": desktopChanged), the Color theme setting's from the app's settings (modeChanged). onDidChange tells each change of the theme chosen (or of how), never one that leaves it as
 // it was. workbench.colorCustomizations and a theme's colours from an extension aren't followed: the app can't run VS
 // Code's theme extensions.
 
@@ -125,13 +130,25 @@ const PREFERRED: Readonly<Record<ThemeScheme, ThemeSetting>> = {
 
 type Choice = Pick<AppTheme, "id" | "how" | "scheme" | "partnerOf" | "why">;
 
-// The theme for VS Code's settings (null: no settings file) and the desktop, in the order the header says
-export function chooseTheme(settings: Readonly<Record<string, unknown>> | null, desktop: Desktop): AppTheme {
-  return themeFor(settings ?? {}, desktop, settings ? undefined : "no VS Code settings found");
+// The Color theme setting's values (schema.ts colorTheme): the desktop's mode, or always light, or always dark
+export type ColorMode = "default" | "light" | "dark";
+export const COLOR_MODES: readonly ColorMode[] = ["default", "light", "dark"];
+
+// The setting's value as a mode (anything else: Default)
+export function colorModeOf(value: unknown): ColorMode {
+  return value === "light" || value === "dark" ? value : "default";
 }
 
-// (settings: as read, {} for none; missing: why there are none to read)
-function themeFor(settings: Readonly<Record<string, unknown>>, desktop: Desktop, missing?: string): AppTheme {
+// The theme for VS Code's settings (null: no settings file), the desktop and the Color theme setting, in the order the
+// header says
+export function chooseTheme(settings: Readonly<Record<string, unknown>> | null, desktop: Desktop, mode: ColorMode = "default"): AppTheme {
+  return themeFor(settings ?? {}, desktop, mode, settings ? undefined : "no VS Code settings found");
+}
+
+// (settings: as read, {} for none; mode: the setting's, which stands for the desktop's dark or light; missing: why
+// there are none to read)
+function themeFor(settings: Readonly<Record<string, unknown>>, real: Desktop, mode: ColorMode, missing?: string): AppTheme {
+  const desktop: Desktop = mode === "default" ? real : { dark: mode === "dark", highContrast: real.highContrast };
   // (a setting's value, as VS Code's getValue gives it: the file's, else its default; a theme's id, renamed, and
   // whether it's the file's own or VS Code's default)
   const on = (key: "window.autoDetectColorScheme" | "window.autoDetectHighContrast") => !!(settings[key] === undefined ? SETTING_DEFAULTS[key] : settings[key]);
@@ -162,7 +179,7 @@ function themeFor(settings: Readonly<Record<string, unknown>>, desktop: Desktop,
   const why = chosen.why ?? missing;
   return {
     id: chosen.id, key: t.key, kind: t.kind, name: t.label, how: chosen.how, scheme: chosen.scheme,
-    ...(chosen.partnerOf ? { partnerOf: chosen.partnerOf } : {}), ...(why ? { why } : {}),
+    ...(chosen.partnerOf ? { partnerOf: chosen.partnerOf } : {}), ...(why ? { why } : {}), ...(mode === "default" ? {} : { forced: mode }),
   };
 }
 
@@ -191,7 +208,8 @@ export class ThemeFollower implements Disposable {
   private readonly changed = new Emitter<AppTheme>();
   readonly onDidChange: Event<AppTheme> = (listener) => this.changed.event(listener);
 
-  constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, desktop: Desktop, private readonly log: (m: string) => void) {
+  // (mode: the Color theme setting's, as the app's settings have it now)
+  constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, desktop: Desktop, private readonly log: (m: string) => void, private mode: ColorMode = "default") {
     this.desktop = { dark: desktop.dark, highContrast: desktop.highContrast };
     this.read();
     this.chosen = this.choose();
@@ -206,6 +224,13 @@ export class ThemeFollower implements Disposable {
   desktopChanged(desktop: Desktop): void {
     if (this.disposed) return;
     this.desktop = { dark: desktop.dark, highContrast: desktop.highContrast };
+    this.update();
+  }
+
+  // The Color theme setting changed (the app's settings file: main.ts follows its colorTheme)
+  modeChanged(mode: ColorMode): void {
+    if (this.disposed || mode === this.mode) return;
+    this.mode = mode;
     this.update();
   }
 
@@ -306,10 +331,10 @@ export class ThemeFollower implements Disposable {
 
   private choose(): AppTheme {
     const now = this.settings;
-    if (now === null) return chooseTheme(null, this.desktop);
+    if (now === null) return chooseTheme(null, this.desktop, this.mode);
     const read = "values" in now ? now : this.last;
-    if (!read) return { ...themeFor({}, this.desktop, "VS Code's settings file can't be read"), file: now.file };
-    return { ...chooseTheme(read.values, this.desktop), file: read.file };
+    if (!read) return { ...themeFor({}, this.desktop, this.mode, "VS Code's settings file can't be read"), file: now.file };
+    return { ...chooseTheme(read.values, this.desktop, this.mode), file: read.file };
   }
 
   private update(): void {

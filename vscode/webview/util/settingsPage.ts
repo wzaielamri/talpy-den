@@ -34,18 +34,20 @@ export const DRAFT_MS = 3000;
 
 type Told = Extract<AppHostMessage, { type: "appSettings" }>;
 
-// The line under the search box in the app (Task 23: VS Code's settings editor has none; its theme is its own): the
-// theme the app's colours are (appTheme), and how it came: your VS Code theme; its partner, for the desktop's mode;
-// your preferred theme for the desktop's mode, or VS Code's default for it; and why, where VS Code's settings name a
-// theme it doesn't ship, or give none
+// The line under the Color theme setting in the app (Task 23: VS Code's settings editor has none; its theme is its
+// own): the theme the app's colours are (appTheme), and how it came: your VS Code theme; its partner, for the desktop's
+// mode or the mode set here (the setting's Light or Dark: forced); your preferred theme for it, or VS Code's default for
+// it; and why, where VS Code's settings name a theme it doesn't ship, or give none
 const THEME_WORD: Record<AppTheme["scheme"], string> = { dark: "dark", light: "light", "hc-dark": "high contrast", "hc-light": "light high contrast" };
 const MODE_WORD: Record<AppTheme["scheme"], string> = { dark: "dark mode", light: "light mode", "hc-dark": "high contrast", "hc-light": "high contrast" };
 export function themeLine(theme: AppTheme): string {
   const why = theme.why ? ` (${theme.why})` : "";
-  const mode = `for the desktop's ${MODE_WORD[theme.scheme]}`;
+  // (high contrast is the desktop's whatever is set here)
+  const forced = theme.forced && (theme.scheme === "dark" || theme.scheme === "light") ? `${theme.scheme} as set here` : undefined;
+  const mode = forced ?? `for the desktop's ${MODE_WORD[theme.scheme]}`;
   switch (theme.how) {
     case "yours":
-      return `Colors: ${theme.name}, your VS Code theme${why}.`;
+      return forced ? `Colors: ${theme.name}, your VS Code theme, ${forced}${why}.` : `Colors: ${theme.name}, your VS Code theme${why}.`;
     case "partner":
       return `Colors: ${theme.name}, ${theme.partnerOf}'s ${THEME_WORD[theme.scheme]} partner, ${mode}${why}.`;
     case "preferred":
@@ -55,8 +57,13 @@ export function themeLine(theme: AppTheme): string {
   }
 }
 
-// The settings in sections, in the order the schema lists them (each section where its first setting is), only those
-// the shell shows; each row's value the host's (the default where it sent none), and whether the file sets it
+// The sections shown before the others, where people look first (the app's Appearance: its Color theme, release 4),
+// though the schema lists their settings after VS Code's
+export const FIRST_SECTIONS: readonly string[] = ["Appearance"];
+
+// The settings in sections, in the order the schema lists them (each section where its first setting is; those of
+// FIRST_SECTIONS first), only those the shell shows; each row's value the host's (the default where it sent none), and
+// whether the file sets it
 export function settingSections(settings: readonly SettingSpec[], values: Record<string, unknown>, set: readonly string[], shell: Shell):
     { title: string; rows: SettingRow[] }[] {
   const sections: { title: string; rows: SettingRow[] }[] = [];
@@ -67,7 +74,8 @@ export function settingSections(settings: readonly SettingSpec[], values: Record
     const told = Object.prototype.hasOwnProperty.call(values, spec.key) ? values[spec.key] : undefined;
     section.rows.push({ spec, value: told === undefined ? defaultFor(spec, shell) : told, set: set.includes(spec.key) });
   }
-  return sections;
+  const first = (title: string) => (FIRST_SECTIONS.includes(title) ? FIRST_SECTIONS.indexOf(title) : FIRST_SECTIONS.length);
+  return sections.map((s, i) => ({ s, i })).sort((a, b) => first(a.s.title) - first(b.s.title) || a.i - b.i).map(({ s }) => s);
 }
 
 // A row's title as VS Code's Settings editor shows a setting's: its category ("General: "), then its label, both bold

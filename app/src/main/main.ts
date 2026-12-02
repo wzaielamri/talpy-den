@@ -26,8 +26,8 @@
 // Quit, Set Up Usage Bars).
 // The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
-// desktopOf); each change re-themes every open window (setAppTheme) and tells the pages (the host's appTheme). The
-// tray's icons stay the desktop's (tray.ts).
+// desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
+// open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icons stay the panel's (tray.ts).
 // The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
 // size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
 // dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
@@ -41,7 +41,7 @@ import { app, dialog, Menu, nativeTheme, session as sessions, shell } from "elec
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
-import { desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
+import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
@@ -112,19 +112,25 @@ if (!app.requestSingleInstanceLock()) {
     hardenSession(defaultSession);
     servePages(defaultSession, path.join(__dirname, "ui"), () => picturesDir(env));
     useTheme(path.join(__dirname, "ui", "theme.css")); // (the windows' backgrounds, as their pages have them)
-    // (the app's colours: your VS Code theme, by the desktop's dark or light, before any window; then each change)
-    const themes = new ThemeFollower(env, desktopOf(nativeTheme), say("info"));
+    const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
+    // (the app's colours: your VS Code theme, by the desktop's dark or light or the Color theme setting's Light or Dark,
+    // before any window; then each change of any of them)
+    const colorMode = () => colorModeOf(settingsFile.get<unknown>("colorTheme", "default"));
+    const themes = new ThemeFollower(env, desktopOf(nativeTheme), say("info"), colorMode());
     setAppTheme(themes.theme);
     const desktopChanged = () => themes.desktopChanged(desktopOf(nativeTheme));
     nativeTheme.on("updated", desktopChanged);
+    const modeChanged = settingsFile.onDidChange((keys) => {
+      if (keys.includes("colorTheme")) themes.modeChanged(colorMode());
+    });
     const themeChanged = themes.onDidChange((theme) => setAppTheme(theme));
     app.once("will-quit", () => {
       nativeTheme.off("updated", desktopChanged);
+      modeChanged.dispose();
       themeChanged.dispose();
       themes.dispose();
     });
     const codeDir = app.isPackaged ? path.join(process.resourcesPath, "core", "code") : path.join(__dirname, "core", "code");
-    const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
     const stateFile = new StateFile(statePath(env), say("warn"));
     // (once, before the session starts, so it reads what's taken; nothing the import reads is written)
     importOnce({ settings: settingsFile, state: stateFile, env, log: say("info") });

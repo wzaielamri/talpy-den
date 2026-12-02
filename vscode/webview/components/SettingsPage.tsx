@@ -3,8 +3,9 @@
 // settings the app's host sends (appSettings: each page as it opens, every page after each change). It looks and works
 // as VS Code's Settings editor, in the same theme variables (--vscode-settings-*):
 // - the search box on top ("Search settings"; "N Settings Found" while it searches; its Clear Settings Search Input), a
-//   Back link to the dashboard beside it and a close button at its end; under it, in the app, which theme the app's
-//   colours follow (appTheme, Task 23: themeLine);
+//   Back link to the dashboard beside it and a close button at its end;
+// - under the Color theme setting (the app's Appearance, first), which theme the app's colours are and why (appTheme,
+//   Task 23: themeLine), told again on each change, as the setting's own value is;
 // - it closes as VS Code 1.147's Settings, a modal over its window, closes (read there: its title's Close Modal Editor
 //   (Escape), and Escape wherever the keyboard is in it, its search box too, with words in it): Escape anywhere on the
 //   page (a click on its text leaves the keyboard on the page itself, as VS Code's rows take it), the close button, and
@@ -51,6 +52,9 @@ const GEAR = CODICONS["settings-gear"];
 const CLEAR = CODICONS["clear-all"];
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// (the setting whose row says which theme the app's colours are: schema.ts colorTheme)
+const THEME_SETTING = "colorTheme";
 
 export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => void; onBack: () => void }) {
   const told = useStore(settingsTold);
@@ -175,7 +179,6 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
         <button type="button" class="icon-btn settings-close" title={CLOSE} aria-label={CLOSE} onClick={onBack}>
           <Icon name={I.close} />
         </button>
-        {theme ? <div class="settings-theme">{themeLine(theme)}</div> : null}
       </div>
       {broken !== null ? <div class="msg error settings-broken" role="alert">{brokenText(broken)}</div> : null}
       <div class="settings-list">
@@ -184,6 +187,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
             <h2 class="settings-group-title">{section.title}</h2>
             {section.rows.map((row) => (
               <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
+                note={row.spec.key === THEME_SETTING && theme ? themeLine(theme) : undefined}
                 focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
                 onFocus={() => setFocused(row.spec.key)}
                 onMenu={(open) => setMenu(open ? row.spec.key : null)}
@@ -201,6 +205,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
 interface ItemProps {
   row: SettingRow;
   disabled: boolean; // (the file can't be read)
+  note?: string; // (a line under its control: the Color theme's, which theme that gives)
   focused: boolean;
   menuOpen: boolean;
   onFocus(): void;
@@ -259,6 +264,7 @@ function SettingItem(p: ItemProps) {
         </>
       )}
       {row.problem ? <div class="setting-item-validation-message" role="alert">{row.problem}</div> : null}
+      {p.note ? <div class="setting-item-note settings-theme" aria-live="polite">{p.note}</div> : null}
       {/* (last, as VS Code's toolbar: the keyboard goes to the control, then the gear; it's drawn at the row's left) */}
       <SettingGear row={row} disabled={p.disabled} open={p.menuOpen} onMenu={p.onMenu} onReset={() => p.onSet(undefined)} />
     </div>

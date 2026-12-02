@@ -9,7 +9,7 @@ export type SettingClient = "vscode" | "app";   // protocol/hello.ts's ClientKin
 
 export interface SettingSpec {
   key: string;                // as settings.get takes it: "reopenIn"
-  section: string;            // VS Code's configuration title (General, Chats, Notifications, Usage & limits, Talpy, Recap, Hosts, Advanced); the app's own: App
+  section: string;            // VS Code's configuration title (General, Chats, Notifications, Usage & limits, Talpy, Recap, Hosts, Advanced); the app's own: App, Appearance
   type: SettingType;
   default: unknown;           // VS Code's default; appDefault where the app's differs
   appDefault?: unknown;
@@ -73,6 +73,8 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "pythonPath", section: "Advanced", type: "string", default: "python3", title: "Python path", description: "Python 3.7+ used to read Claude Code's files on this computer." },
   { key: "markdownApp", section: "Advanced", type: "string", default: "auto", title: "Markdown app", description: "The app that opens a Markdown file (a plan or a memory). Automatic picks the first one found: Okular, else the browser.", enum: ["auto", "okular", "browser", "vscode", "default"], enumLabels: ["Automatic", "Okular", "Browser", "VS Code", "System default"], clients: ["app"] },
   { key: "startAtLogin", section: "App", type: "boolean", default: false, title: "Start at login", description: "Start Talpy Den when you log in to the desktop, in the tray.", clients: ["app"] },
+  // (the app's colours: followTheme.ts ColorMode; its section first on the settings page, settingsPage.ts)
+  { key: "colorTheme", section: "Appearance", type: "string", default: "default", title: "Color theme", description: "Light or dark colors. Default follows the desktop's dark or light mode; Light and Dark keep to one, whatever the desktop's mode. The line below says which theme that gives, and why.", enum: ["default", "light", "dark"], enumLabels: ["Default", "Light", "Dark"], clients: ["app"] },
 ];
 
 const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s] as const));
