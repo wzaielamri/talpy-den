@@ -136,7 +136,16 @@ test("the units are release 2's but for ExecStart's paths and the Environment li
   }
   // readable by every user's manager (0644), whatever the checkout's modes
   for (const unit of [SOCKET, SERVICE]) assert.equal(fs.statSync(path.join(BUILT, unit)).mode & 0o777, 0o644, unit);
-  assert.equal(fs.statSync(path.join(APP, "build", "icons", "256x256.png")).mode & 0o777, 0o644, "the icon");
+  // the icon in its sizes (256 px, VS Code's; 128, 64 and 48 px, notification servers' and panels'), each that size
+  const icons = fs.readdirSync(path.join(APP, "build", "icons")).sort();
+  assert.deepEqual(icons, ["128x128.png", "256x256.png", "48x48.png", "64x64.png"]);
+  for (const icon of icons) {
+    const file = path.join(APP, "build", "icons", icon);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o644, icon);
+    const png = fs.readFileSync(file);
+    const side = Number(icon.split("x")[0]);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [side, side], `${icon}: its size (the PNG's header)`);
+  }
   // release 2's limits and its kill mode, which the rpm's unit keeps
   const unit = sections(built.join("\n"));
   for (const line of ["StartLimitIntervalSec=60", "StartLimitBurst=5", "Requires=talpy-den-core.socket"]) assert.ok(unit.get("Unit")?.includes(line), line);
@@ -217,6 +226,9 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
     ...backend.map((f) => `/opt/talpy-den/resources/core/code/${f}`),
     "/usr/share/applications/org.wzaielamri.talpyden.app.desktop",
     "/usr/share/icons/hicolor/256x256/apps/talpy-den.png",
+    "/usr/share/icons/hicolor/128x128/apps/talpy-den.png",
+    "/usr/share/icons/hicolor/64x64/apps/talpy-den.png",
+    "/usr/share/icons/hicolor/48x48/apps/talpy-den.png",
     `/usr/lib/systemd/user/${SOCKET}`,
     `/usr/lib/systemd/user/${SERVICE}`,
   ]) {

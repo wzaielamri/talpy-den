@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { mock, test } from "node:test";
-import { DesktopNotifications, gvariantString, type Notice } from "../src/platform/linux/notifications";
+import { appIcon, DesktopNotifications, gvariantString, type Notice } from "../src/platform/linux/notifications";
 import { helpers, sleep, testEnvironment, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
@@ -100,17 +100,56 @@ test("the default action is Open's", linuxOnly, async () => {
   }
 });
 
+// Data folders of a test's own (XDG_DATA_HOME, XDG_DATA_DIRS), the app's icon installed in hicolor or not: the
+// machine's own /usr/share is never looked in
+function dataFolders(icon: boolean): NodeJS.ProcessEnv {
+  const root = fs.mkdtempSync(path.join(testEnvironment().root, "data-"));
+  const env = { XDG_DATA_HOME: path.join(root, "home"), XDG_DATA_DIRS: [path.join(root, "local"), path.join(root, "usr")].join(":") };
+  fs.mkdirSync(path.join(root, "usr", "icons", "hicolor", "48x48", "apps"), { recursive: true });
+  if (icon) {
+    fs.mkdirSync(path.join(root, "usr", "icons", "hicolor", "256x256", "apps"), { recursive: true });
+    fs.writeFileSync(path.join(root, "usr", "icons", "hicolor", "256x256", "apps", "talpy-den.png"), "");
+  }
+  return env;
+}
+
+// The icon is the app's by the name it's installed under in hicolor (talpy-den, as the rpm has it); where no icon has
+// that name (the app run from a checkout, no rpm installed), none: a name no icon has shows a blank page (release 4: the
+// app's id was given, which no icon is named)
+test("the notification's icon is the app's installed one, or none", linuxOnly, async () => {
+  assert.equal(await appIcon(dataFolders(true)), "talpy-den");
+  assert.equal(await appIcon(dataFolders(false)), "");
+  // in the user's own data folder (a local install) too
+  const local = dataFolders(false);
+  fs.mkdirSync(path.join(local.XDG_DATA_HOME!, "icons", "hicolor", "scalable", "apps"), { recursive: true });
+  fs.writeFileSync(path.join(local.XDG_DATA_HOME!, "icons", "hicolor", "scalable", "apps", "talpy-den.svg"), "");
+  assert.equal(await appIcon(local), "talpy-den");
+  // none: Notify's icon is empty, its desktop entry named all the same
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(false) }, () => undefined);
+  try {
+    const answer = notes.show(notice({}));
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    assert.deepEqual(notifyCalls(stub)[0].slice(10, 11), ["''"]);
+    assert.match(notifyCalls(stub)[0][14], /'desktop-entry': <'org\.wzaielamri\.talpyden\.app'>/);
+    fs.appendFileSync(stub.signals, closed(7, 2));
+    assert.equal(await answer, null);
+  } finally {
+    notes.dispose();
+  }
+});
+
 test("the body is escaped and the strings quoted for gdbus", linuxOnly, async () => {
   assert.equal(gvariantString("it's <b>\\x"), "'it\\'s <b>\\\\x'");
   const stub = stubGdbus();
-  const notes = new DesktopNotifications(stub.env, () => undefined);
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(true) }, () => undefined);
   try {
     const answer = notes.show({ summary: "it's <b>\\x", body: "it's <b>\\x & more", actions: [], expireMs: 15000 });
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     assert.deepEqual(notifyCalls(stub)[0], [
       "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
       "--method", "org.freedesktop.Notifications.Notify",
-      "'Talpy Den'", "uint32 0", "'org.wzaielamri.talpyden.app'",
+      "'Talpy Den'", "uint32 0", "'talpy-den'", // (the app's icon, as the rpm installs it)
       "'it\\'s <b>\\\\x'", // (the summary is plain text)
       "'it\\'s &lt;b&gt;\\\\x &amp; more'", // (the body is markup)
       "@as []",

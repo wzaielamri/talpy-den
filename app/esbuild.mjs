@@ -15,7 +15,10 @@
 //   release 2's (core/systemd: the socket unit as it is; the service's ExecStart naming the app's Electron and its
 //   core, /opt/talpy-den/talpy-den and /opt/talpy-den/resources/core, and Environment=ELECTRON_RUN_AS_NODE=1 under
 //   [Service]: test/rpm.test.ts checks nothing else differs), and build/icons/256x256.png, VS Code's icon
-//   (vscode/media/icon.png), which electron-builder installs in hicolor as talpy-den.png;
+//   (vscode/media/icon.png), with its smaller sizes (build/hicolor/<n>x<n>.png, committed: rsvg-convert -w <n> -h <n>
+//   ../vscode/media/icon.svg -o build/hicolor/<n>x<n>.png, made again when the icon changes), which electron-builder
+//   installs in hicolor as talpy-den.png, each in its size's folder (notification servers and panels take the size
+//   nearest theirs);
 // - dist/licenses/: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files (its
 //   main process, preload and core, and VS Code's page bundles: an esbuild pass over their entries as
 //   vscode/esbuild.mjs builds them, for its metafile) with its version, licence and licence text from its node_modules
@@ -103,6 +106,9 @@ function rpmFiles() {
   rmSync(join("build", "icons"), { recursive: true, force: true });
   mkdirSync(join("build", "icons"), { recursive: true });
   write(join("build", "icons", "256x256.png"), readFileSync(join("..", "vscode", "media", "icon.png")));
+  for (const size of readdirSync(join("build", "hicolor")).filter((f) => /^\d+x\d+\.png$/.test(f))) {
+    write(join("build", "icons", size), readFileSync(join("build", "hicolor", size)));
+  }
 }
 
 if (themes) {

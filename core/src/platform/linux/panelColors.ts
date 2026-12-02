@@ -18,6 +18,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../../events";
+import { configDirs, dataDirs } from "./xdg";
 
 // dark: the panel is dark (a light icon); text: its text colour (#rrggbb), when it's known
 export interface PanelColors { dark: boolean; text?: string }
@@ -27,18 +28,6 @@ type Rgb = [number, number, number];
 
 const BREEZE_LIGHT = { text: [35, 38, 41] as Rgb, background: [239, 240, 241] as Rgb }; // (its [Colors:Window])
 const DEBOUNCE_MS = 200;
-
-const home = (env: Env) => env.HOME ?? "";
-const dirs = (value: string | undefined, fallback: string) => (value && value.trim() ? value : fallback).split(":").filter((d) => path.isAbsolute(d));
-// The config folders, the user's first (KConfig's cascade), and the data folders, the user's first
-export function configDirs(env: Env): string[] {
-  const own = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home(env), ".config");
-  return [own, ...dirs(env.XDG_CONFIG_DIRS, "/etc/xdg")];
-}
-export function dataDirs(env: Env): string[] {
-  const own = env.XDG_DATA_HOME && path.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : path.join(home(env), ".local", "share");
-  return [own, ...dirs(env.XDG_DATA_DIRS, "/usr/local/share:/usr/share")];
-}
 
 // A KConfig file's groups: { "Colors:Window": { ForegroundNormal: "252,252,252" } } (a key's [$e] and the like dropped)
 export function parseKConfig(text: string): Map<string, Map<string, string>> {

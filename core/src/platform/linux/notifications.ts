@@ -6,6 +6,11 @@
 // - Notify: gdbus call, its arguments in GVariant's text format with their types, so it needs no introspection. The
 //   summary is plain text; the body is markup, so &, < and > are escaped. Normal urgency, as the Plasma widget's
 //   notifications: none goes over Do Not Disturb. It expires after the time its toast would have (expireMs; 0 never).
+//   Its icon is the app's, by the name the rpm installs it under in hicolor (talpy-den, its desktop file's Icon), when
+//   an icon of that name is in a hicolor folder of the data folders (looked for once, as the first one is shown); else
+//   none (the app run from a checkout, with no rpm installed): a name no icon has shows as a blank page (release 4: the
+//   app's id, org.wzaielamri.talpyden.app, was given, which no icon is named). Its desktop-entry hint names the desktop
+//   file, which the server takes the app's name and its own small icon from.
 // - Answers: one gdbus monitor (gdbusMonitor.ts followMonitor: under setpriv --pdeathsig when it can, in the helpers'
 //   environment) follows the server's ActionInvoked and NotificationClosed while any notification is open (and a
 //   minute after the last one closed, for the next). It's started, and its first line read, before Notify is called,
@@ -22,8 +27,11 @@
 // - Only lifecycle notes are logged, never a notification's words or what gdbus printed.
 
 import type { Disposable } from "../../events";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { helperEnv, runProcess } from "../../agents/claudeCode/backend";
 import { followMonitor } from "./gdbusMonitor";
+import { dataDirs } from "./xdg";
 
 // expireMs: how long it shows (0: till it's answered or closed)
 export interface Notice { summary: string; body: string; actions: string[]; expireMs: number }
@@ -33,7 +41,8 @@ export interface Notice { summary: string; body: string; actions: string[]; expi
 export interface Notices extends Disposable { show(n: Notice): Promise<number | null | "unshown"> }
 
 const APP_NAME = "Talpy Den";
-const APP_ID = "org.wzaielamri.talpyden.app"; // (its icon, and its desktop file's name: the app's id)
+const APP_ID = "org.wzaielamri.talpyden.app"; // (its desktop file's name: the app's id)
+const ICON = "talpy-den"; // (the app's icon, as the rpm installs it in hicolor: app/electron-builder.yml)
 const SERVER = ["--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"];
 const NOTIFY = ["call", ...SERVER, "--method", "org.freedesktop.Notifications.Notify"];
 const MONITORED = SERVER; // (gdbus monitor's arguments after "monitor")
@@ -56,14 +65,29 @@ export function gvariantString(s: string): string {
 // (the notification spec's body markup: text as it reads)
 const markup = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// The app's icon's name when an icon has it: in a size's folder of hicolor in one of the data folders, as the icon
+// theme spec looks for one (none: "")
+export async function appIcon(env: Readonly<NodeJS.ProcessEnv>): Promise<string> {
+  for (const dir of dataDirs(env)) {
+    const hicolor = path.join(dir, "icons", "hicolor");
+    const sizes = await fs.promises.readdir(hicolor).catch(() => [] as string[]);
+    for (const size of sizes) {
+      for (const ext of [".png", ".svg"]) {
+        if (await fs.promises.access(path.join(hicolor, size, "apps", ICON + ext)).then(() => true, () => false)) return ICON;
+      }
+    }
+  }
+  return "";
+}
+
 // Notify's arguments after the method: app name, replaces_id, icon, summary, body, actions, hints, timeout
-function notifyArgs(n: Notice): string[] {
+function notifyArgs(n: Notice, icon: string): string[] {
   const keys = n.actions.flatMap((title, i) => [String(i), title]);
   if (n.actions.includes(OPEN)) keys.push("default", "");
   const actions = keys.length ? `[${keys.map(gvariantString).join(", ")}]` : "@as []";
   const hints = `{'desktop-entry': <${gvariantString(APP_ID)}>, 'urgency': <byte 1>}`;
   const expire = Number.isInteger(n.expireMs) && n.expireMs > 0 ? Math.min(n.expireMs, 2 ** 31 - 1) : 0;
-  return [gvariantString(APP_NAME), "uint32 0", gvariantString(APP_ID), gvariantString(n.summary), gvariantString(markup(n.body)), actions, hints, `int32 ${expire}`];
+  return [gvariantString(APP_NAME), "uint32 0", gvariantString(icon), gvariantString(n.summary), gvariantString(markup(n.body)), actions, hints, `int32 ${expire}`];
 }
 
 type Answer = number | null;
@@ -87,6 +111,7 @@ export class DesktopNotifications implements Notices {
   private serverHeard = false; // (a signal of the server's heard: it sends them to every listener)
   private expiries = 0; // (the order expired ones came in)
   private disposed = false;
+  private icon: Promise<string> | undefined; // (the app's icon's name, looked for as the first notification is shown)
 
   constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, private readonly log: (m: string) => void, private readonly gdbus = "gdbus") {}
 
@@ -159,7 +184,10 @@ export class DesktopNotifications implements Notices {
     if (notReady !== null) return this.unshown(notReady);
     const abort = new AbortController();
     this.aborts.add(abort);
-    const r = await runProcess(this.gdbus, [...NOTIFY, ...notifyArgs(n)], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal });
+    this.icon ??= appIcon(this.env);
+    const icon = await this.icon;
+    if (this.disposed) return null;
+    const r = await runProcess(this.gdbus, [...NOTIFY, ...notifyArgs(n, icon)], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal });
     this.aborts.delete(abort);
     if (this.disposed) return null;
     if (r.spawnError) return this.unshown(r.spawnError.code === "ENOENT" ? "no gdbus" : "gdbus didn't start");

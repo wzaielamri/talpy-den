@@ -6,7 +6,8 @@
 #   the rpm's own, so an erase leaves none; /usr/bin/talpy-den is a link its after-install script makes, which only an
 #   erase removes (rpm.afterRemove);
 # - its desktop file, org.wzaielamri.talpyden.app.desktop (package.json's desktopName, which syncDesktopName takes:
-#   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy) in hicolor as talpy-den.png;
+#   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy: 256 px, and 128, 64 and
+#   48 px from build/hicolor) in hicolor as talpy-den.png, the name its notifications give (core's notifications.ts);
 # - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd);
 # - resources/licenses: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files with
 #   its licence text (dist/licenses, which esbuild.mjs writes from the bundles' metafiles); Electron's own are its
