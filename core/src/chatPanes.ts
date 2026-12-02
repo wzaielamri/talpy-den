@@ -718,6 +718,8 @@ export function picturesDir(env: Readonly<NodeJS.ProcessEnv>): string {
 function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
   return path.resolve(file).startsWith(picturesDir(env) + path.sep);
 }
+// (how long a chat that changed files rests before its review is compared ahead: Pane.reviewAhead)
+const REVIEW_AHEAD_MS = 1500;
 // (a picture Claude made or read, as pane.py made.py PICTURES names one)
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a path in the home folder as ~/…, as a line under the box says it)
@@ -783,6 +785,7 @@ class Pane implements Disposable, ReadPlace {
         if (this.host) this.owner.watchesChanged();   // (an SSH host's chat shown: its host watched, or not)
         this.post({ type: "visible", visible: this.shown });
         this.read.viewChanged(this);
+        this.reviewAhead();
       }),
       this.surface.onDidDispose(() => this.dispose()),
       owner.ext.dash.onState(() => void this.pushChat()),
@@ -944,6 +947,7 @@ class Pane implements Disposable, ReadPlace {
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
+    this.reviewAhead();
     // (its turn beginning or ending reads the conversation: its read's, once for its panes)
   }
 
@@ -1088,12 +1092,103 @@ class Pane implements Disposable, ReadPlace {
     return { message: why.charAt(0).toLowerCase() + why.slice(1) };
   }
 
-  private async loadReview(): Promise<void> {
-    const r = await this.owner.ext.backend.pane([
-      "--review", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
-      ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
-    ], this.host ? 90000 : 60000);
-    this.post({ type: "review", answer: r.ok ? (r as never) : null, error: r.ok ? "" : String(r.message ?? "") });
+  // Its review (pane.py --review: what it changed, against the files before it), to the page. The last one is kept with
+  // what it compared as it was then (reviewStats: each file's size and time, a repository's last commit): while its chat
+  // made no edit since and none of those changed, it's what the page gets, at once; else it's compared again. An SSH
+  // host's (its files there): the one kept at once, while it's compared again. again (Compare again, after an undo or
+  // a commit): compared again in any case
+  private reviewKept: { answer: Record<string, any>; editedAt: number | null; stats: string } | null = null;
+  private reviewing: { editedAt: number | null; gen: number; run: Promise<Record<string, any>> } | null = null;
+  private reviewGen = 0; // (one more at each again: a comparison begun before it isn't kept or given)
+  private aheadTimer: NodeJS.Timeout | undefined;
+  private aheadFor: number | null = null; // (the last edit compared ahead for: once for each, even if it failed)
+
+  private async loadReview(again = false): Promise<void> {
+    const kept = this.reviewKept;
+    if (again) {
+      this.reviewGen += 1;
+      this.reviewKept = null;
+    } else if (kept && kept.editedAt === this.editedAtNow()) {
+      if (!this.host && (await this.reviewStats(kept.answer)).sig === kept.stats) {
+        this.post({ type: "review", answer: kept.answer as never, error: "" });
+        return;
+      }
+      if (this.host) this.post({ type: "review", answer: kept.answer as never, error: "" });
+    }
+    const gen = this.reviewGen;
+    const r = await this.compare();
+    if (gen === this.reviewGen) this.post({ type: "review", answer: r.ok ? (r as never) : null, error: r.ok ? "" : String(r.message ?? "") });
+  }
+
+  // One comparison at a time: asked again for the same edit while one is on its way, that one's answer
+  private compare(): Promise<Record<string, any>> {
+    const editedAt = this.editedAtNow(), gen = this.reviewGen, was = this.reviewing;
+    if (was && was.editedAt === editedAt && was.gen === gen) return was.run;
+    const run = (async () => {
+      const started = Date.now();
+      const r = await this.owner.ext.backend.pane([
+        "--review", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
+        ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
+      ], this.host ? 90000 : 60000);
+      if (!r.ok || this.disposed || gen !== this.reviewGen) return r;
+      // (kept unless one of its files changed while it was compared: then the next ask compares again)
+      const now = this.host ? { sig: "", newest: 0 } : await this.reviewStats(r);
+      if (Math.floor(now.newest) <= started && gen === this.reviewGen) this.reviewKept = { answer: r, editedAt, stats: now.sig };
+      return r;
+    })().finally(() => {
+      if (this.reviewing?.run === run) this.reviewing = null;
+    });
+    this.reviewing = { editedAt, gen, run };
+    return run;
+  }
+
+  // (its chat's last edit, as the dashboard's state says it: talpy_den.py's TestsCache)
+  private editedAtNow(): number | null {
+    const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    return (session?.review ?? recent?.review)?.editedAt ?? null;
+  }
+
+  // What a review compared, as it is now: each file's size and time (pane.py's "compared", every file the chat changed,
+  // and those it shows), and each repository's last commit (git's log of HEAD: a commit, a checkout; a file with no
+  // backup is compared with git's last commit); newest: the latest time among them
+  private async reviewStats(answer: Record<string, any>): Promise<{ sig: string; newest: number }> {
+    const paths = new Set<string>();
+    for (const f of Array.isArray(answer.compared) ? answer.compared : []) if (typeof f === "string") paths.add(f);
+    for (const f of Array.isArray(answer.files) ? answer.files : []) if (typeof f?.path === "string") paths.add(f.path);
+    for (const r of Array.isArray(answer.repos) ? answer.repos : []) if (typeof r === "string") paths.add(path.join(r, ".git", "logs", "HEAD"));
+    let newest = 0;
+    const each = await Promise.all([...paths].sort().map(async (p) => {
+      const st = await fs.promises.stat(p).catch(() => null);
+      if (st) newest = Math.max(newest, st.mtimeMs);
+      return st ? `${st.size}:${st.mtimeMs}` : "-";
+    }));
+    return { sig: each.join("|"), newest };
+  }
+
+  // Its review compared ahead, so its Review tab shows it at once: this computer's chat (an SSH host's: each comparison
+  // sends the script there), its page ready and on screen, not at work, that changed files since the review kept (its
+  // last edit); once that has held REVIEW_AHEAD_MS, and given to its page as the tab would get it. Each change of its
+  // state looks again: at work again, hidden, closed, it isn't
+  private reviewAhead(): void {
+    const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    const editedAt = (session?.review ?? recent?.review)?.editedAt ?? null;
+    const changes = (session?.changes ?? recent?.changes)?.count ?? 0;
+    const due = !this.disposed && !this.host && !this.fresh && this.ready && this.surface.visible && changes > 0 && session?.state !== "working"
+      && editedAt !== null && editedAt !== (this.reviewKept?.editedAt ?? null) && editedAt !== this.aheadFor && !this.reviewing;
+    if (!due) {
+      if (this.aheadTimer) clearTimeout(this.aheadTimer);
+      this.aheadTimer = undefined;
+      return;
+    }
+    if (this.aheadTimer) return;
+    this.aheadTimer = setTimeout(() => {
+      this.aheadTimer = undefined;
+      if (this.disposed || !this.surface.visible) return;
+      this.aheadFor = editedAt;
+      void this.compare().then((r) => {
+        if (r.ok && this.reviewKept?.answer === r) this.post({ type: "review", answer: r as never, error: "" });
+      });
+    }, REVIEW_AHEAD_MS);
   }
 
   private result(kind: string, r: SendResult & { how?: string }, id?: number): void {
@@ -1275,7 +1370,7 @@ class Pane implements Disposable, ReadPlace {
                                                         answersOf(m.answers) ?? undefined));
         break;
       case "review":
-        await this.loadReview();
+        await this.loadReview(m.again === true);
         break;
       case "diff":
         if (typeof m.path === "string" && !this.host) await this.diff(m.path);
@@ -1284,7 +1379,7 @@ class Pane implements Disposable, ReadPlace {
         if (typeof m.path !== "string") break;
         const r = await backend.pane(["--undo", this.chatId, ...(m.path !== "*" ? ["--file", m.path] : []), ...profile, ...where]);
         this.result("undo", { ok: !!r.ok, message: String(r.message ?? "") });
-        await this.loadReview();
+        await this.loadReview(true);
         this.owner.refresh(this.host);
         break;
       }
@@ -1292,7 +1387,7 @@ class Pane implements Disposable, ReadPlace {
         if (typeof m.message !== "string" || !m.message.trim()) break;
         const r = await backend.pane(["--commit", this.chatId, "--message", m.message, ...profile, ...where], 180000);
         this.result("commit", { ok: !!r.ok, message: String(r.message ?? "") });
-        await this.loadReview();
+        await this.loadReview(true);
         break;
       }
       case "reviewed": {
@@ -1653,6 +1748,8 @@ class Pane implements Disposable, ReadPlace {
   dispose(): void {
     if (this.disposed) return; // (closing the panel calls this again)
     this.disposed = true;
+    if (this.aheadTimer) clearTimeout(this.aheadTimer);
+    this.aheadTimer = undefined;
     // (the tab closed while it listened; one still starting is stopped once it has: dictate sees disposed)
     if (this.recording) void this.owner.ext.backend.dictate(["--cancel", this.recording]);
     this.recording = "";

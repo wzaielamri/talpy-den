@@ -54,9 +54,10 @@ function shown(rows: DiffRow[], max: number): { rows: DiffRow[]; more: number } 
   return { rows: kept, more: rows.slice(start + max).filter((r) => r.kind !== "hunk").length };
 }
 
-function useWidth(): [{ current: HTMLDivElement | null }, number] {
+// (guess: the width it's thought to have before it's measured, so its first drawing is likely the right one)
+function useWidth(guess = 0): [{ current: HTMLDivElement | null }, number] {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(guess);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
@@ -70,27 +71,27 @@ function useWidth(): [{ current: HTMLDivElement | null }, number] {
 
 // A diff (its unified lines). split: side by side where there's room (about
 // 2 × 48 characters) and the change has both sides; onSplit: the switch in
-// its corner (every diff follows it)
-export function Diff({ lines, path = "", max = 0, split = false, onSplit }: {
+// its corner (every diff follows it); width: what it's thought to be as it's first drawn (the Review tab's: the
+// tab's), so a big one is drawn once, not one after the other and then side by side. Its rows are made again only
+// for other lines or another layout: its width measured, or the tab drawn again, draws none of them
+export function Diff({ lines, path = "", max = 0, split = false, onSplit, width: guess = 0 }: {
   lines: string[];
   path?: string;
   max?: number;
   split?: boolean;
   onSplit?: (split: boolean) => void;
+  width?: number;
 }) {
-  const [ref, width] = useWidth();
+  const [ref, width] = useWidth(guess);
   // (worked out again only for other lines, not when the tab is redrawn)
   const { all, marks, index } = useMemo(() => {
     const rows = diffRows(lines);
     return { all: rows, marks: marksOf(rows), index: new Map(rows.map((r, i) => [r, i])) };
   }, [lines]);
   const lang = language(path);
-  const cut = shown(all, max);
   const twoSided = lines.some((l) => l.startsWith("-")) && lines.some((l) => l.startsWith("+"));
   const sideBySide = split && twoSided && width > 2 * 48 * 7.2;
-  const left = {}, right = {}, one = {};
-  const no = (n: number | null) => <span class="cv-no">{n ?? ""}</span>;
-  const more = cut.more ? <div class="cv-note">… {cut.more} more</div> : null;
+  const rows = useMemo(() => diffBody(all, marks, index, max, lang, sideBySide), [all, max, lang, sideBySide]);
   return (
     <div class={`cv${sideBySide ? " cv-split" : ""}`} ref={ref}>
       {onSplit && twoSided ? (
@@ -100,6 +101,20 @@ export function Diff({ lines, path = "", max = 0, split = false, onSplit }: {
           <Icon name={split ? I.aboveBelow : I.sideBySide} />
         </button>
       ) : null}
+      {rows}
+    </div>
+  );
+}
+
+// A diff's rows, one after the other or side by side (Diff's, made once for each layout), and "… 12 more"
+function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index: Map<DiffRow, number>, max: number, lang: string,
+                  sideBySide: boolean): ComponentChildren {
+  const cut = shown(all, max);
+  const left = {}, right = {}, one = {};
+  const no = (n: number | null) => <span class="cv-no">{n ?? ""}</span>;
+  const more = cut.more ? <div class="cv-note">… {cut.more} more</div> : null;
+  return (
+    <>
       {sideBySide
         ? splitRows(cut.rows).map((p, i) => {
             const r = (p.left ?? p.right)!;
@@ -126,7 +141,7 @@ export function Diff({ lines, path = "", max = 0, split = false, onSplit }: {
             );
           })}
       {more}
-    </div>
+    </>
   );
 }
 

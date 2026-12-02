@@ -467,7 +467,7 @@ export type PaneMessage =
   | { type: "unhold"; id: number } // a held one taken back (Edit, Cancel)
   | { type: "unqueue" } // the reply waiting for the turn to end
   | { type: "answer"; decision: Decision; note: string; answers?: Answers; shown: AskShown | null } // shown: the prompt you answer
-  | { type: "review" }
+  | { type: "review"; again?: boolean } // its review (again: Compare again, never the one kept)
   | { type: "diff"; path: string } // a file's change in VS Code's diff editor
   | { type: "undo"; path: string } // "*": all of them
   | { type: "commit"; message: string }

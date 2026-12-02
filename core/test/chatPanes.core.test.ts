@@ -249,6 +249,73 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
   }
 });
 
+// The Review tab's comparison (pane.py --review): compared ahead once for a chat on screen at rest that changed files,
+// then kept while nothing it compared changed; compared again when a file it compared changes, when the chat edits
+// again, and on Compare again; two asks at once, one comparison
+test("the review: compared ahead for a chat on screen at rest, kept till a file, the chat's last edit or Compare again says otherwise", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-review-"));
+  const a = path.join(dir, "a.py");
+  fs.writeFileSync(a, "x = 1\n");
+  let runs = 0;
+  const { surfaces, panes, state } = setup([], (args) => (args[0] !== "--review" ? { ok: false, message: "?" }
+    : { ok: true, files: [{ label: "a.py", path: a, added: 1, removed: 1, diff: [], created: false, deleted: false, binary: false, unknown: false }],
+        compared: [a], repos: [], tests: null, editedAt: null, message: "", run: ++runs }));
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "working" && s.review?.editedAt && (s.changes?.count ?? 0) > 0)!;
+  const runOf = (m: { answer: unknown }) => (m.answer as { run?: number } | null)?.run;
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    const reviews = () => surface.of("review");
+    surface.say({ type: "ready" });
+    await tick();
+    assert.equal(runs, 0, "not at once: once it has rested a moment");
+    await until(() => reviews().length === 1, 4000);
+    assert.deepEqual([runs, runOf(reviews()[0])], [1, 1], "compared ahead, and given to its page");
+    // its Review tab shown: the one kept, at once
+    surface.say({ type: "review" });
+    await until(() => reviews().length === 2, 2000);
+    assert.deepEqual([runs, runOf(reviews()[1])], [1, 1]);
+    // a file it compared changed: compared again
+    fs.writeFileSync(a, "x = 22\n");
+    await new Promise((r) => setTimeout(r, 20));
+    surface.say({ type: "review" });
+    await until(() => reviews().length === 3, 2000);
+    assert.deepEqual([runs, runOf(reviews()[2])], [2, 2]);
+    // Compare again: compared again even so
+    surface.say({ type: "review", again: true });
+    await until(() => reviews().length === 4, 2000);
+    assert.deepEqual([runs, runOf(reviews()[3])], [3, 3]);
+    // the chat edited again: compared again; two asks at once, one comparison
+    row.review = { ...row.review!, editedAt: row.review!.editedAt! + 60_000 };
+    surface.say({ type: "review" });
+    surface.say({ type: "review" });
+    await until(() => reviews().length === 6, 2000);
+    assert.deepEqual([runs, runOf(reviews()[4]), runOf(reviews()[5])], [4, 4, 4]);
+  } finally {
+    panes.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the review isn't compared ahead for a chat at work, nor one off screen", async () => {
+  for (const how of ["at work", "off screen"] as const) {
+    let runs = 0;
+    const { surfaces, panes, state } = setup([], (args) => (args[0] === "--review" ? (runs++, { ok: true, files: [], compared: [], repos: [] }) : { ok: false }));
+    const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "working" && s.review?.editedAt && (s.changes?.count ?? 0) > 0)!;
+    if (how === "at work") row.state = "working";
+    try {
+      panes.open(chatRefOf(row));
+      const surface = surfaces.opened[0];
+      if (how === "off screen") surface.visible = false;
+      surface.say({ type: "ready" });
+      await new Promise((r) => setTimeout(r, 1800));
+      assert.equal(runs, 0, how);
+    } finally {
+      panes.dispose();
+    }
+  }
+});
+
 // A message a chat's tab held a moment (sent while Claude works, to be taken back) still goes when its tab closes
 // first; its window's session closing first (the core outlives its windows) takes it along, as the window's
 // own process did in release 1

@@ -1941,15 +1941,23 @@ def git(folder, *args, data=None, timeout=20, literal=True):
     return r.returncode == 0, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
-def git_root(folder):
+def git_root(folder, roots=None):
+    """The git repository folder is in, else None; roots: what one run found
+    already, by folder (a review's files are mostly in a few folders: one git
+    for each of those, not one for each file)."""
+    if roots is not None and folder in roots:
+        return roots[folder]
     ok, out, _ = git(folder, "rev-parse", "--show-toplevel", timeout=5) if os.path.isdir(folder) else (False, "", "")
-    return out.strip() if ok and out.strip() else None
+    root = out.strip() if ok and out.strip() else None
+    if roots is not None:
+        roots[folder] = root
+    return root
 
 
-def git_original(path, missing=b""):
+def git_original(path, missing=b"", roots=None):
     """A file's content as of git's HEAD: missing (b"": new since) for a
     file git doesn't have there, None outside a git repository."""
-    root = git_root(os.path.dirname(path))
+    root = git_root(os.path.dirname(path), roots)
     if root is None:
         return None
     rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
@@ -2017,12 +2025,12 @@ def tool_originals(transcripts, wanted):
     return found
 
 
-def originals(profiles, path, cwd):
+def originals(profiles, path, cwd, roots=None):
     """[(file, its content before the chat (b"" if it didn't exist; None if
     unknown), created)] of each file the chat changed (outside Claude's own
     folders), from Claude's backups, else what its Edit or Write calls gave
     back (a file outside the chat's folder has no backups), else git's last
-    commit."""
+    commit (roots: git_root's, for one run)."""
     rec = td.chat_edits(path)
     skip = td.own_folders(profiles)
     unbacked = {td.absolute_path(key, cwd) for key, first in rec["files"].items() if first[0] is False}
@@ -2039,11 +2047,11 @@ def originals(profiles, path, cwd):
             # (a file git doesn't have may have been there before the chat:
             # unknown, not new, so Undo never deletes it; one git has empty
             # was there, empty)
-            original, created = told[full] if full in told else (git_original(full, missing=None), False)
+            original, created = told[full] if full in told else (git_original(full, missing=None, roots=roots), False)
         else:
             original, created = backup_content(profiles, rec["sessions"], backup), False
             if original is None:  # Claude removed the backup since
-                original = git_original(full, missing=None)
+                original = git_original(full, missing=None, roots=roots)
         out[full] = (original, created)
     return [(f, o, c) for f, (o, c) in sorted(out.items())]
 
@@ -2135,7 +2143,9 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
     "created", "deleted", "binary", "unknown", "now" (with no earlier
     version kept: its first lines as they are now)}], "tests", "editedAt",
     "message" (a commit message), "repos" (git roots of the files), "cwd",
-    "name"} of what a chat changed, against the files before the chat."""
+    "name", "compared" (every file it compared, those as they were before
+    too: a front end keeps the answer while none of them changes)} of what a
+    chat changed, against the files before the chat."""
     if not td.valid_id(chat_id):
         return {"ok": False, "message": f"Not a chat: {chat_id}"}
     profiles = td.discover_profiles(home, extra_dirs)
@@ -2144,8 +2154,9 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
         return {"ok": False, "message": NO_CHAT}
     name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     cwd = cwd or td.chat_folder(path) or ""
-    files, repos = [], set()
-    for full, original, created in originals(profiles, path, cwd):
+    files, repos, roots, compared = [], set(), {}, []
+    for full, original, created in originals(profiles, path, cwd, roots):
+        compared.append(full)
         current, other = td.bytes_to_compare(full, td.DIFF_FILE_MAX)
         gone = current is None and other in ("", td.NOT_PLAIN)
         big = "" if current is not None or gone else other  # ("a file of 18 MB": not read, nor compared)
@@ -2164,7 +2175,7 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
         elif current is not None:  # (no earlier version: how it is now)
             item.update(now=text_lines(current), binary=not is_text(current))
         files.append(item)
-        root = git_root(os.path.dirname(full) if os.path.isdir(os.path.dirname(full)) else cwd)
+        root = git_root(os.path.dirname(full) if os.path.isdir(os.path.dirname(full)) else cwd, roots)
         if root:
             repos.add(root)
     tests = td.chat_tests(path)
@@ -2172,7 +2183,7 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
     return {"ok": True, "chatId": chat_id, "profileDir": profile.key, "name": name, "cwd": cwd, "files": files,
             "tests": tests["run"], "editedAt": tests["editAt"], "repos": sorted(repos),
             "message": commit_message(name, peek.get("recap"), peek.get("reply")),
-            "reviewedAt": reviewed_at}
+            "reviewedAt": reviewed_at, "compared": compared}
 
 
 def chosen(files, wanted):
@@ -2248,12 +2259,12 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
     review = chat_review(home, extra_dirs, chat_id, profile_key)
     if not review.get("ok"):
         return False, review.get("message") or "Can't read the chat"
-    by_repo = {}
+    by_repo, roots = {}, {}
     for f in chosen(review["files"], set(wanted)):
         folder = os.path.dirname(f["path"])
         while folder and not os.path.isdir(folder):
             folder = os.path.dirname(folder)
-        root = git_root(folder) if folder else None
+        root = git_root(folder, roots) if folder else None
         if root:
             by_repo.setdefault(root, []).append(os.path.relpath(f["path"], root))
     if not by_repo:

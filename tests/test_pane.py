@@ -2546,6 +2546,30 @@ class ReviewTests(PaneFixture):
         self.assertEqual((r["tests"]["command"], r["tests"]["ok"]), ("python3 -m pytest -q", True))
         self.assertEqual(r["repos"], [str(self.folder)] if HAVE_GIT else [])
         self.assertEqual(r["message"], "change x\n\nYou changed x to 3 and added new.py.")
+        # every file it compared (a front end keeps the answer while none of them changes)
+        self.assertEqual(r["compared"], [str(self.folder / "a.py"), str(self.folder / "new.py")])
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_review_asks_git_once_a_folder(self):
+        # (a review's files are mostly in a few folders: one git rev-parse for each of those)
+        t = self.now - 50
+        for n in range(4):
+            write(self.folder / f"m{n}.py", f"m = {n}\n")
+        with open(self.transcript, "a") as f:
+            for n in range(4):
+                path = str(self.folder / f"m{n}.py")
+                f.write(lines({"type": "file-history-delta", "trackingPath": path, "snapshotMessageId": "p",
+                               "backup": {"backupFileName": None, "version": 1}, "sessionId": SID},
+                              tool_use(f"w{n}", "Write", {"file_path": path, "content": "m"}, t + n, f"w{n}"), tool_result(f"w{n}", t + n)))
+        asked = []
+        real = pane.git
+        def counted(folder, *args, **kw):
+            asked.append(args[0])
+            return real(folder, *args, **kw)
+        with mock.patch.object(pane, "git", counted):
+            r = pane.chat_review(self.home, [], SID)
+        self.assertEqual(len(r["files"]), 6)
+        self.assertEqual(asked.count("rev-parse"), 1)
 
     def test_a_file_without_backups(self):
         # A file outside the chat's folder has no backups (Claude keeps none

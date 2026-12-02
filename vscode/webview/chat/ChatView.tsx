@@ -3613,7 +3613,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                         <button type="button" class="btn secondary small" onClick={() => setUndoAsk("")}>Cancel</button>
                       </div>
                     ) : null}
-                    {openFiles[f.path] && f.diff.length ? <Diff lines={f.diff} path={f.path} split={split} onSplit={sideBySide} /> : null}
+                    {openFiles[f.path] && f.diff.length ? <Diff lines={f.diff} path={f.path} split={split} onSplit={sideBySide} width={scope.width() - 12} /> : null}
                     {openFiles[f.path] && !f.diff.length && f.unknown && f.now?.length ? (
                       <>
                         <div class="muted small">No earlier version was kept, so this is how it is now:</div>
@@ -3659,7 +3659,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           <div class="pane-buttons">
             <IconButton icon={I.refresh} label="Compare again"
-              onClick={() => { setReviewLoading(true); post({ type: "review" }); }} />
+              onClick={() => { setReviewLoading(true); post({ type: "review", again: true }); }} />
             <span class="spacer" />
             <button type="button" class="btn secondary" disabled={!review?.files.length} onClick={() => setUndoAsk("*")}><Icon name={I.undo} />Undo all…</button>
             <button type="button" class="btn secondary" disabled={!review?.files.length || !review.repos.length} onClick={() => setCommitOpen(!commitOpen)}>
