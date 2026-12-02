@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import { answerOf, type NewChatAccount, type NewChatForm } from "../../core/src/shared/newChat";
+import { NEW_CHAT_EFFORTS } from "../../core/src/shared/pane";
 import { Shown } from "../webview/util/dialogState";
 import {
-  answerFor, folderLabel, initialState, laterChoices, menuStep, placeHint, placeShown, startProblem, withAccount,
+  answerFor, chipText, folderLabel, initialState, laterChoices, menuStep, placeHint, placeShown, startProblem, withAccount,
 } from "../webview/util/newChat";
 
 const places: NewChatAccount["places"] = [
@@ -91,6 +92,14 @@ test("a task with no window: only with a task, in a folder Claude trusts; after 
   const limited = form({ accounts: [{ ...here, limit: "in 1h, at 14:00" }] });
   assert.deepEqual(laterChoices(limited, task).map((l) => l.when), ["background", "queue", "schedule"]);
   assert.equal(startProblem(form({ plan: true }), s, "background"), "", "a plan is a task already");
+});
+
+// The effort's chip says "<effort> effort", but Ultracode, an effort of its own, and Claude's default, as New Chat…'s
+// ⚙ line says them
+test("the effort's chip: Extra high effort, Ultracode, Claude's default effort", () => {
+  const f = form({ efforts: NEW_CHAT_EFFORTS.map(([value, label]) => ({ value, label })) });
+  assert.deepEqual(["xhigh", "ultracode", ""].map((v) => chipText("effort", f, v)), ["Extra high effort", "Ultracode", "Claude's default effort"]);
+  assert.equal(chipText("model", f, "opus"), "Opus");
 });
 
 test("a menu's ↑ ↓ skip the rows that can't be picked, round", () => {

@@ -16,7 +16,7 @@ import type { ChatPanesPort } from "../src/ports";
 import type { ClientKind } from "../src/protocol/hello";
 import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
-import { NEW_CHAT_EFFORTS } from "../src/shared/pane";
+import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
 import type { ChatRef, Group } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeTerminals } from "./support/fakePorts";
@@ -468,6 +468,8 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   vscode.fake.answer.pick = (items) => steps.shift()?.(items);
   await vscode.actions.newChat("w");
   assert.deepEqual(listed[1].map((i) => (i as { value?: string }).value), efforts);
+  assert.equal(listed[1][5].detail, ULTRACODE_DETAIL, "it says what it is");
+  assert.ok(vscode.fake.recorded.picks.some((p) => p.options?.title === "…Opus and ultracode, in the permission mode…"), "the mode's pick says it as it is");
   assert.equal(vscode.fake.recorded.updates.find((u) => u.key === "newChatEffort")?.value, "ultracode");
   assert.equal(vscode.terminals.runs.at(-1)?.command, "cd /w/app 2>/dev/null; claude --model opus --effort ultracode");
 

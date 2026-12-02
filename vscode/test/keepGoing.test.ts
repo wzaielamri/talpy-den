@@ -126,6 +126,7 @@ test("new chats start with the model, effort and permission mode picked: Opus, e
     assert.deepEqual(settingsOf(host).chatOptionArgs(), ["--model", "sonnet", "--permission-mode", "plan"]);
     assert.equal(chatOptionsText("sonnet", ""), "Sonnet · Claude's default effort · Claude's default mode");
     assert.equal(chatOptionsText("opus", "xhigh", "auto"), "Opus · Extra high effort · Auto mode");
+    assert.equal(chatOptionsText("opus", "ultracode", "auto"), "Opus · Ultracode · Auto mode", "Ultracode is an effort of its own");
   } finally {
     overrides.clear();
   }
