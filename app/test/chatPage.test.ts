@@ -199,7 +199,15 @@ describe("a message's hover tools", () => {
       await show(`theme=${theme}&long=8`, width);
       for (const key of ["L1", "L2"]) {   // (a reply of Claude's, a message of yours)
         await page.evaluate((k) => document.querySelector(`.pane-list > [data-key="${k}"]`)!.scrollIntoView({ block: "center" }), key);
-        const line = await firstLine(key);
+        // (the list at rest first: just after the page is drawn its rows still settle by a pixel or so, and a drag begun
+        // meanwhile at times selected nothing, about one run in two, in a full run of this file)
+        let line = await firstLine(key);
+        for (let i = 0; i < 20; i++) {
+          await awhile(100);
+          const now = await firstLine(key);
+          if (now.top === line.top && now.right === line.right) break;
+          line = now;
+        }
         const y = (line.top + line.bottom) / 2;
         await page.mouse.move(line.left + 20, y);
         // (its own: the page may still be telling of the row that was under the pointer as the list scrolled)
