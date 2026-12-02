@@ -370,8 +370,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
 
 type RowMenu = Parameters<typeof ChatMenuButton>[0];
 
-// A chat's row, around what it says (children: its lines): its colour's stripe (its menu's colour), the bar in its
-// pet's colour, its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
+// A chat's row, around what it says (children: its lines): its colour's stripe and tint (its menu's colour), the bar in
+// its pet's colour, its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
 // (Stop while it works) and its ⋯: everything else, also on a right-click on it and Shift+F10. SessionRow's, and a chat
 // area card's line for a chat no list shows (area/CardRow.tsx). rowRef: a dashboard row's drag source; flip: its key
 export function RowShell({ tone, flip, menu, petColor, rowRef, stop, children }: {

@@ -14,7 +14,7 @@
 //   Enter and Space; one that can't act now, Maximize Tile with one tile, still there to the keys, aria-disabled), a press
 //   on a button taking no focus.
 // - Its colour (the chat menu's): the bar's ground that colour (mixed into it as much as keeps it readable: styles.css
-//   --bar-tint), and the tile framed in it, 2 px round it (the frame's edge, an element of its own over the tile). While
+//   --bar-tint), and the tile framed in it, 3 px round it (the frame's edge, an element of its own over the tile). While
 //   the chat waits for you the tile's outline is the waiting colour (ChatArea.tsx's .waiting), 2 px round the whole
 //   tile, outside the colour's frame (both show), and its state's pill is filled with it. Black on a dark theme and
 //   White on a light one are edged in the text's colour, as the row's stripe and dot.

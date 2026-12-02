@@ -115,9 +115,10 @@
       (function () {
         const params = new URLSearchParams(location.search);
         const theme = params.get("theme") || "dark";
+        // (theme.css's palettes by name too: light-plus, dark-2026, hc-black…, of their kind)
         document.body.className =
-          theme === "light" ? "vscode-light" : theme === "hc" ? "vscode-high-contrast"
-          : theme === "hcl" ? "vscode-high-contrast vscode-high-contrast-light" : "vscode-dark";
+          theme.startsWith("light") ? "vscode-light" : theme === "hc" || theme === "hc-black" ? "vscode-high-contrast"
+          : theme === "hcl" || theme === "hc-light" ? "vscode-high-contrast vscode-high-contrast-light" : "vscode-dark";
         if (params.get("tab") === "1") document.body.classList.add("tab");
         const width = (Number(params.get("width")) || (params.get("wide") === "1" ? 1500 : 700)) + "px";
         document.body.style.width = width;

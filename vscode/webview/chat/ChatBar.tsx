@@ -8,7 +8,7 @@
 // (util/actionBar.ts: one Tab stop, ← →, the tools' too). A right-click on it, or Shift+F10 or the ContextMenu key in
 // it, opens the chat's menu (components/ChatMenu.tsx chatMenuOn), at the pointer. Its ground is the chat's colour (the
 // chat menu's) mixed into the bar's (barColor; styles.css --bar-tint: as much of it as keeps its text readable in the
-// theme), and a tile in a colour is framed in it.
+// theme), and a tile in a colour is framed in it, as the chat page is (ChatView.tsx's .chat-frame-edge).
 
 import type { JSX } from "preact";
 import { colorVar, containerOf, hostLabel } from "../../../core/src/shared/model";

@@ -3687,6 +3687,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         onAsk={(q) => askSide(q)} onPick={pickSide} onRemove={removeSide} onRemoveAll={removeAllSides} onAgain={againSide} onAskWhole={askWholeSide}
         onCopy={(s) => { if (s.a) post({ type: "copy", text: s.a }); }} onQuote={quoteSide} onCopyCode={copyCode} onWhole={wholeChat} onShowPart={showPart} onFold={foldSide} onClose={() => closeSide()} />
     ) : null}
+    {/* (the chat page in its colour: framed in it, round the whole page, as a tile is: styles.css .chat-frame-edge) */}
+    {place === "page" && chat?.menu?.color ? <div class="chat-frame-edge" aria-hidden="true" {...barColor(chat.menu.color)} /> : null}
     </div>
     </ViewSeen.Provider>
   );

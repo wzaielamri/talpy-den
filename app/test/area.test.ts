@@ -1341,8 +1341,9 @@ describe("the frame and the card", () => {
     assert.equal(await dash.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "the keyboard where it was");
     await f.getByRole("button", { name: "Smaller text", exact: true }).click();
     assert.ok(await until(async () => (await size()) === was, 5000));
-    // its colour, given in the frame's ⋯: the bar's ground that colour mixed into it, the tile framed in it, 2 px; it
-    // waits: the whole tile outlined, 2 px in the waiting colour, the colour's frame inside it (both show)
+    // its colour, given in the frame's ⋯: the bar's ground that colour mixed into it, the tile framed in it, 3 px, over
+    // it (nothing in it moves); it waits: the whole tile outlined, 2 px in the waiting colour, the colour's frame inside
+    // it (both show)
     if ((await f.locator("[data-bar-color]").count()) === 0) {
       await f.getByRole("button", { name: "More Actions...", exact: true }).click();
       await menu().waitFor({ timeout: 10000 });
@@ -1363,8 +1364,8 @@ describe("the frame and the card", () => {
     }, tint);
     assert.equal(await style(f, "background-color"), tinted, "Red mixed into the bar's ground");
     const edge = tile(SHORT).locator(".area-frame-edge");
-    assert.deepEqual(await edge.evaluate((e) => [getComputedStyle(e).boxShadow, getComputedStyle(e).top, getComputedStyle(e).zIndex]),
-      [`${await color("--vscode-terminal-ansiRed")} 0px 0px 0px 2px inset`, "2px", "2"], "its frame, inside the waiting outline");
+    assert.deepEqual(await edge.evaluate((e) => ["boxShadow", "top", "zIndex", "position", "pointerEvents"].map((k) => getComputedStyle(e)[k as "top"])),
+      [`${await color("--vscode-terminal-ansiRed")} 0px 0px 0px 3px inset`, "2px", "2", "absolute", "none"], "its frame, inside the waiting outline, over the tile");
     const outline = (id: string) => tile(id).locator(".area-tile-in").evaluate((e) => {
       const c = getComputedStyle(e, "::after");
       return c.content === "none" ? null : [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.position, c.zIndex, c.top, c.left];
@@ -1987,8 +1988,16 @@ describe("the frame and the card, on a page of their own", () => {
       await edge.waitFor({ timeout: 10000 });
       const [fg, col] = [await colorOf("--vscode-foreground"), await colorOf(`--vscode-terminal-ansi${colour === "black" ? "Black" : "White"}`)];
       assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow),
-        `${fg} 0px 0px 0px 1px inset, ${col} 0px 0px 0px 3px inset, ${fg} 0px 0px 0px 4px inset`, `${theme}: its frame edged in the text's colour`);
+        `${fg} 0px 0px 0px 1px inset, ${col} 0px 0px 0px 4px inset, ${fg} 0px 0px 0px 5px inset`, `${theme}: its frame edged in the text's colour`);
       assert.equal(await frameEl().evaluate((e) => getComputedStyle(e).borderBottomColor), fg, `${theme}: its bar too`);
+      // waiting: the waiting outline its outer side, only its inner line (the bar's buttons clear of the two)
+      await hp.evaluate((c) => {
+        const t = (window as unknown as Win).tiles;
+        t.chat(t.HOST_CHAT, { state: "waiting", stateText: "Needs input · 1m", stateShort: "Needs input" }, { color: c });
+      }, colour);
+      await hp.locator("#area .area-tile.waiting").waitFor({ timeout: 5000 });
+      assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow), `${col} 0px 0px 0px 3px inset, ${fg} 0px 0px 0px 4px inset`,
+        `${theme}: waiting`);
     }
     // the other way round, no edge: Black on a light theme
     await hp.evaluate(() => {
@@ -1997,7 +2006,7 @@ describe("the frame and the card, on a page of their own", () => {
     });
     const plain = tileEl().locator(".area-frame-edge[data-bar-color=black]");
     await plain.waitFor({ timeout: 5000 });
-    assert.equal(await plain.evaluate((e) => getComputedStyle(e).boxShadow), `${await colorOf("--vscode-terminal-ansiBlack")} 0px 0px 0px 2px inset`);
+    assert.equal(await plain.evaluate((e) => getComputedStyle(e).boxShadow), `${await colorOf("--vscode-terminal-ansiBlack")} 0px 0px 0px 3px inset`);
     // a chat no list shows (an older one): its card's line from what its chat says, and its frame, say when it was last
     // active, as a dashboard line words it
     await fresh();

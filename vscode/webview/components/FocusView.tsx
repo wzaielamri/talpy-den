@@ -58,7 +58,7 @@ export function FocusView({ groups }: { groups: Group[] }) {
 }
 
 // One chat: its pet's color, a dot, its name (then its colour's dot, given in its menu: its stripe on the line's very
-// left edge too), what it does now (or that it finished), how long; a click opens it (as a click on its name does)
+// left edge too, and the line tinted in it), what it does now (or that it finished), how long; a click opens it (as a click on its name does)
 // (also an opened project's open chats: ProjectsView, as Plasma's FocusLine)
 export function FocusLine({ item, finished = false }: { item: FocusItem; finished?: boolean }) {
   const view = useView();

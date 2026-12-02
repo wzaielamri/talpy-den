@@ -817,7 +817,18 @@ const themeColor = (p: Page, name: string) => p.evaluate((v) => {
   probe.remove();
   return c;
 }, name);
-test("the demo's coloured chats: their stripe and dot, a host's too; filtered, an account with none says so and keeps its usage bars", skip, async () => {
+// (a chat colour's tint over a row, as the page resolves it: pc of the colour, over the row's ground)
+const tintOf = (p: Page, name: string, pc: string) => p.evaluate(([v, at]) => {
+  const probe = document.createElement("span");
+  probe.style.backgroundImage = `linear-gradient(color-mix(in srgb, var(${v}) ${at}, transparent), color-mix(in srgb, var(${v}) ${at}, transparent))`;
+  document.body.append(probe);
+  const c = getComputedStyle(probe).backgroundImage;
+  probe.remove();
+  return c;
+}, [name, pc]);
+// (how much of it: 14 % on a dark theme, 10 % on a light one)
+const rowTint = (p: Page) => p.evaluate(() => (document.body.classList.contains("vscode-light") ? "10%" : "14%"));
+test("the demo's coloured chats: their stripe, tint and dot, a host's too; filtered, an account with none says so and keeps its usage bars", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   await demo(true);
   try {
@@ -828,6 +839,7 @@ test("the demo's coloured chats: their stripe and dot, a host's too; filtered, a
         name: r.querySelector(".session-name")?.textContent ?? "",
         host: r.closest(".host")?.getAttribute("aria-label") ?? "",
         stripe: getComputedStyle(r).boxShadow,
+        tint: getComputedStyle(r).backgroundImage,
         barFrom: Math.round(bar.left - r.getBoundingClientRect().left),
         dot: dot ? { color: dot.dataset.chatColor, title: dot.title, rgb: getComputedStyle(dot).color, after: dot.previousElementSibling?.className ?? "",
                      size: [dot.getBoundingClientRect().width, dot.getBoundingClientRect().height].map(Math.round) } : null,
@@ -843,7 +855,11 @@ test("the demo's coloured chats: their stripe and dot, a host's too; filtered, a
     assert.equal(ranking.host, "SSH host build-server", "an SSH host's chat");
     assert.equal(ranking.stripe, `${green} 3px 0px 0px 0px inset`);
     assert.equal(ranking.dot?.title, "Green: the colour you gave this chat");
-    for (const r of now.filter((r) => r !== parser && r !== ranking)) assert.deepEqual([r.stripe, r.dot], ["none", null], `${r.name}: no colour, as before`);
+    // and the row's ground: the colour mixed in, as much as keeps its texts readable
+    const pc = await rowTint(page);
+    assert.equal(parser.tint, await tintOf(page, "--vscode-terminal-ansiBlue", pc), "its row tinted in its colour");
+    assert.equal(ranking.tint, await tintOf(page, "--vscode-terminal-ansiGreen", pc));
+    for (const r of now.filter((r) => r !== parser && r !== ranking)) assert.deepEqual([r.stripe, r.tint, r.dot], ["none", "none", null], `${r.name}: no colour, as before`);
 
     // the filter: its button beside Focus, VS Code's filter (Focus's icon isn't a funnel: VS Code's target, its Zen
     // Mode's); Green leaves the build server's chat
@@ -878,6 +894,7 @@ test("the demo's coloured chats: their stripe and dot, a host's too; filtered, a
     assert.equal(await needs.innerText(), "No blue chat needs you · 1 other does");
     assert.ok(!(await needs.evaluate((e) => e.classList.contains("calm"))), "not the calm colour while a chat needs you");
     assert.equal(await line.evaluate((e) => getComputedStyle(e).boxShadow), `${blue} 3px 0px 0px 0px inset`);
+    assert.equal(await line.evaluate((e) => getComputedStyle(e).backgroundImage), await tintOf(page, "--vscode-terminal-ansiBlue", pc), "tinted too");
     assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the colour you gave this chat");
     await page.getByRole("button", { name: "Show everything", exact: true }).first().click();
     await pickColors(page, "Clear Filters");
@@ -1721,7 +1738,17 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(d.x - (n.x + n.width) < 8, `by its name, not pushed to the line's end (${Math.round(d.x - n.x - n.width)} px after it)`);
     const others = dash.locator("li.recent-item").filter({ hasNot: dash.locator(".chat-dot") });
     assert.ok(await others.count() >= 2);
-    assert.deepEqual([...new Set(await others.evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow)))], ["none"], "the others as before");
+    assert.deepEqual([...new Set(await others.evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow + " " + getComputedStyle(e).backgroundImage)))],
+      ["none none"], "the others as before");
+    // the line tinted in it; the pointer on it: the hover's shade under the tint, and its buttons' ground the same
+    const redTint = await tintOf(dash, "--vscode-terminal-ansiRed", await rowTint(dash));
+    assert.equal(await line().evaluate((e) => getComputedStyle(e).backgroundImage), redTint, "its line tinted in its colour");
+    await line().hover();
+    const hover = await themeColor(dash, "--td-hover");
+    assert.ok(await until(() => line().evaluate((e) => getComputedStyle(e).backgroundColor).then((c) => c === hover), 5000), "the hover's shade");
+    assert.equal(await line().evaluate((e) => getComputedStyle(e).backgroundImage), redTint, "under the tint");
+    assert.ok((await line().locator(".row-actions").evaluate((e) => getComputedStyle(e).backgroundImage)).startsWith(redTint.slice(0, -1)), "its buttons' ground too");
+    await dash.mouse.move(1, 1);
 
     // its window: its bar in the colour, mixed into the bar's ground (as much as its theme keeps readable)
     await (await lineMore()).click();
@@ -1742,6 +1769,10 @@ describe("Talpy Chat's windows", skip, () => {
       return [getComputedStyle(e).backgroundColor, c];
     });
     assert.equal(ground, mixed, "Red mixed into the bar's ground");
+    // and framed in it, 3 px round the whole page, over it (nothing moves), as a tile in the chat area
+    const frame = chat.locator(".chat-view > .chat-frame-edge[data-bar-color=red]");
+    assert.deepEqual(await frame.evaluate((e) => ["boxShadow", "position", "top", "left", "right", "bottom", "pointerEvents"].map((k) => getComputedStyle(e)[k as "top"])),
+      [`${await themeColor(chat, "--vscode-terminal-ansiRed")} 0px 0px 0px 3px inset`, "absolute", "0px", "0px", "0px", "0px", "none"]);
 
     // Black, given in the window's menu: both follow; on a dark theme the dots, the stripe and the bar get an edge, on a
     // light one none

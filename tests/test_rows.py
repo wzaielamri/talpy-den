@@ -794,7 +794,14 @@ class HoverShadeTests(unittest.TestCase):
         for selector in (".session:hover", ".recent-item:hover", ".agent-head:hover", ".focus-line:hover", ".project-head:hover"):
             with self.subTest(selector):
                 rule = css[css.index("\n" + selector + " {"):]   # (its own rule, not high contrast's)
-                self.assertIn("background: var(", rule[:rule.index("}")])
+                # (a chat's line in a colour: its tint, an image, stays over the shade, a colour; the shorthand would
+                # clear it)
+                tinted = selector in (".session:hover", ".recent-item:hover", ".focus-line:hover")
+                self.assertIn("background-color: var(" if tinted else "background: var(", rule[:rule.index("}")])
+        tint = css[css.index("\n[data-chat-stripe] {"):]
+        self.assertIn("background-image: linear-gradient(var(--chat-tint), var(--chat-tint));", tint[:tint.index("}")])
+        buttons = css[css.index("\n.row-actions {"):]
+        self.assertIn("background: linear-gradient(var(--chat-tint, transparent)", buttons[:buttons.index("}")])
 
 
 if __name__ == "__main__":

@@ -79,7 +79,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   // time they're wanted (the pointer on the line, the keyboard on its name: a right-click or Shift+F10 come after)
   const menu = woken ? { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, onDelete: () => askDelete(askKey, { kind: "chat", chat }),
                          post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }) } : null;
-  // its colour, given in its menu: a stripe on the line's very left edge, and a dot after its name
+  // its colour, given in its menu: a stripe on the line's very left edge, the line tinted in it, and a dot after its name
   const color = chatMark(view.status, c.sessionId, group.host).color;
   return (
     <>

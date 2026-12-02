@@ -1228,8 +1228,9 @@ button.pane-ctx[aria-expanded="true"] {
   border-radius: 4px;
 }
 
+/* (a colour's tint, given in its menu, over the shade: [data-chat-stripe]) */
 .session:hover {
-  background: var(--td-hover);
+  background-color: var(--td-hover);
 }
 
 .pet-bar {
@@ -1520,7 +1521,8 @@ button.pane-ctx[aria-expanded="true"] {
   display: flex;
   padding-left: 0; /* (what's under them is cut where the first one starts) */
   border-radius: 4px;
-  background: linear-gradient(var(--td-hover), var(--td-hover)), var(--td-bg);
+  /* (the hovered row's ground: its shade over the page's, its colour's tint over both in a row in a colour) */
+  background: linear-gradient(var(--chat-tint, transparent), var(--chat-tint, transparent)), linear-gradient(var(--td-hover), var(--td-hover)), var(--td-bg);
   opacity: 0;
   pointer-events: none;
 }
@@ -1883,7 +1885,7 @@ button.pane-ctx[aria-expanded="true"] {
 }
 
 .recent-item:hover {
-  background: var(--td-hover);
+  background-color: var(--td-hover);
 }
 
 .recent-name {
@@ -6117,7 +6119,7 @@ button.pane-side-from:hover {
   padding: 3px 4px;
   border: 0;
   border-radius: 4px;
-  background: none;
+  background-color: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
@@ -6125,7 +6127,7 @@ button.pane-side-from:hover {
 }
 
 .focus-line:hover {
-  background: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--td-fg) 8%, transparent));
+  background-color: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--td-fg) 8%, transparent));
 }
 
 .focus-line .pet-bar {
@@ -8908,10 +8910,29 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
 }
 
 /* and as a 3 px stripe on its row's very left edge (a dashboard row, a recent chat's line, a Focus line: ChatMenu.tsx
-   chatStripe), left of the pet's bar, which stays (the row's padding); Black's on a dark theme and White's on a light
-   one edged in the text's colour as the dot is, so it reads */
+   chatStripe), left of the pet's bar, which stays (the row's padding), and the whole row tinted in it (the owner's
+   release 4 ask: the colour as its background, not only its edge). The tint is an image over the row's ground, so the
+   hover's shade (a background colour: .session:hover, .recent-item:hover, .focus-line:hover) shows under it, and the
+   row's buttons' ground takes it too (.row-actions, by --chat-tint). As much of the colour as keeps the row's texts
+   readable on it (--row-tint): 14 % on a dark theme, 10 % on a light one (Dark Modern's dim text, #9d9d9d, 4.5:1 or
+   more on every colour's tint, White's the lightest; Light+'s grey text, #616161, 4.5:1 on Black's, the darkest); Black
+   on a dark theme mixed in more, 45 %, so its row is clearly darker, as its bar is. Black's stripe on a dark theme and White's on
+   a light one edged in the text's colour as the dot is, so it reads */
 [data-chat-stripe] {
+  --row-tint: 14%;
+  --chat-tint: color-mix(in srgb, var(--chat-stripe) var(--row-tint), transparent);
   box-shadow: inset 3px 0 0 var(--chat-stripe);
+  background-image: linear-gradient(var(--chat-tint), var(--chat-tint));
+}
+
+body.vscode-light [data-chat-stripe],
+body.vscode-high-contrast-light [data-chat-stripe] {
+  --row-tint: 10%;
+}
+
+body.vscode-dark [data-chat-stripe="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="black"] {
+  --row-tint: 45%;
 }
 
 body.vscode-dark [data-chat-stripe="black"],
@@ -9144,21 +9165,33 @@ html.area-both .area-body {
   right: 0;
 }
 
-/* Its colour round the whole tile, 2 px, over its edge (the frame's .area-frame-edge); Black on a dark theme and White
-   on a light one edged in the text's colour on both sides, as the row's stripe is */
-.area-frame-edge {
+/* Its colour round the whole tile, 3 px (--chat-frame: thicker than it was, so a tile in a colour is spotted at once,
+   the owner's release 4 ask), over its edge (the frame's .area-frame-edge), drawn over what's under it, so nothing in
+   the tile moves: the bar's buttons, 5 px in from its top and 4 px from its right, and the view's scroller and reply
+   box, 12 and 16 px in, stay clear of it, the waiting outline's 2 px with it too (4 px would cover the buttons' top);
+   the chat page the same, round the whole page (ChatView.tsx's .chat-frame-edge, over its side questions' panel, under
+   its menus). Black on a dark theme and White on a light one edged in the text's colour on both sides, as the row's
+   stripe is */
+.area-frame-edge,
+.chat-frame-edge {
+  --chat-frame: 3px;
   position: absolute;
   inset: 0;
   z-index: 2;
-  box-shadow: inset 0 0 0 2px var(--bar-color);
+  box-shadow: inset 0 0 0 var(--chat-frame) var(--bar-color);
   pointer-events: none;
 }
 
-body.vscode-dark .area-frame-edge[data-bar-color="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-frame-edge[data-bar-color="black"],
-body.vscode-light .area-frame-edge[data-bar-color="white"],
-body.vscode-high-contrast-light .area-frame-edge[data-bar-color="white"] {
-  box-shadow: inset 0 0 0 1px var(--vscode-foreground), inset 0 0 0 3px var(--bar-color), inset 0 0 0 4px var(--vscode-foreground);
+.chat-frame-edge {
+  z-index: 7;
+}
+
+body.vscode-dark :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="black"],
+body.vscode-light :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="white"],
+body.vscode-high-contrast-light :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="white"] {
+  box-shadow: inset 0 0 0 1px var(--vscode-foreground), inset 0 0 0 calc(var(--chat-frame) + 1px) var(--bar-color),
+    inset 0 0 0 calc(var(--chat-frame) + 2px) var(--vscode-foreground);
 }
 
 /* A tile waiting for you: a 2 px outline round the whole tile in the waiting colour (its row's, --td-waiting), over
@@ -9174,6 +9207,15 @@ body.vscode-high-contrast-light .area-frame-edge[data-bar-color="white"] {
 
 .area-tile.waiting .area-frame-edge {
   inset: 2px;
+}
+
+/* (Black's and White's edge while it waits: the waiting outline is its outer side, so only its inner line, 2 + 4 px in
+   all over the tile's edge, as much as the 2 px frame and its two lines took) */
+body.vscode-dark .area-tile.waiting .area-frame-edge[data-bar-color="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-tile.waiting .area-frame-edge[data-bar-color="black"],
+body.vscode-light .area-tile.waiting .area-frame-edge[data-bar-color="white"],
+body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-color="white"] {
+  box-shadow: inset 0 0 0 var(--chat-frame) var(--bar-color), inset 0 0 0 calc(var(--chat-frame) + 1px) var(--vscode-foreground);
 }
 
 /* Its chat's view, under its frame (a definite size: the view is a size container) */

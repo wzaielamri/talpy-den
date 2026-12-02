@@ -4,7 +4,7 @@
 import "../webview/main";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
 import { limitsAsked } from "../webview/util/stores";
-import type { HostMessage } from "../../core/src/shared/types";
+import type { ChatColor, HostMessage } from "../../core/src/shared/types";
 import { projectKey, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, uiState } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
@@ -155,6 +155,20 @@ function sendState(): void {
                               { label: "One paragraph per feature", description: "As the 1.x notes" }] }] };
   // ?banner=0: without the "Demo data" line, for the README's screenshots
   if (params.get("banner") === "0") state.demo = false;
+  // ?colors=1: more of the demo's chats given a colour in their menu (the demo gives two: blue, the host's green), Black
+  // and White among them, a recent chat's line too; ?colors=red,black,…: those, in that order, over the same chats
+  const colors = params.get("colors");
+  if (colors && state.status) {
+    const given = (colors === "1" ? "white,black,yellow,red,magenta" : colors).split(",") as ChatColor[];
+    const chats = [{ chat: "demo-2" }, { chat: "demo-3" }, { chat: "demo-5", host: "build-server" }, { chat: "demo-r1" }, { chat: "demo-r2" }];
+    const marks = state.status.marks ?? [];
+    chats.slice(0, given.length).forEach((c, i) => {
+      const had = marks.find((m) => m.chat === c.chat && (m.host ?? "") === (c.host ?? ""));
+      if (had) had.color = given[i];
+      else marks.push({ ...c, color: given[i] });
+    });
+    state.status.marks = marks;
+  }
   // ?keep=1: the first chat at work keeps going (after each usage limit), and one gave up
   if (params.get("keep") === "1" && state.status) {
     const chats = groups.flatMap((g) => g.sessions);

@@ -94,6 +94,10 @@
   state and machine, then its buttons and its ⋯, in one row; a chat you gave
   a colour has it as the bar's ground. A right-click on the bar opens the
   chat's menu.
+- **A chat's colour is easier to spot.** Its row in the view, its recent
+  chat's line and its Focus line are tinted in it, not only its stripe and
+  dot (as much of it as keeps the text readable), and its Talpy Chat tab is
+  framed in it, 3 px round the whole page.
 - **Talpy Chat: Show earlier keeps your place.** The older messages come in
   above what you were reading, which stays where it was.
 - **Talpy Chat: a message's time, bookmark and Copy show above it,** never

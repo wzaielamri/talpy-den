@@ -145,8 +145,9 @@ export function ChatDot({ color }: { color: ChatColor | null }): JSX.Element | n
   );
 }
 
-// The same colour as a 3 px stripe on its row's very left edge (styles.css [data-chat-stripe], left of the pet's bar):
-// the row's attributes, none without a colour
+// The same colour as a 3 px stripe on its row's very left edge (styles.css [data-chat-stripe], left of the pet's bar),
+// and as the row's ground, mixed in (as much of it as keeps the row's texts readable): the row's attributes, none
+// without a colour
 export function chatStripe(color: ChatColor | null): { "data-chat-stripe"?: ChatColor; style?: Record<string, string> } {
   return color ? { "data-chat-stripe": color, style: { "--chat-stripe": colorVar(color) } } : {};
 }
