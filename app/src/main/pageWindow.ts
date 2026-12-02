@@ -23,11 +23,16 @@
 //   that focused window's last input, which KWin grants; and the window stays where it is (release 4, the owner: "keep
 //   the main app in its place"). Should it not be granted, the window stays where it is, unfocused, never moved
 //   (remapsOnShow). On X11, restore() and focus() do.
+// - Made while the Title bar setting is the app's own (titleBar.ts titleBarStyle): no frame of the desktop's; its page
+//   draws the bar, is told how the window is (focused as viewed() has it, maximized: WindowState, once each change), and
+//   what it asks of the window (windowAct: its buttons and its menu) the window does; the desktop's right-click on the
+//   bar's drag region (system-context-menu) opens the page's menu there instead of the desktop's (appWindowMenu).
 
 import type { BrowserWindow, WebContents } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import { Emitter, type Event } from "../../../core/src/events";
-import { type AppHostMessage, type AppPageMessage, isAppPageMessage } from "../../../core/src/shared/app";
+import { type AppHostMessage, type AppPageMessage, isAppPageMessage, isWindowPageMessage } from "../../../core/src/shared/app";
+import { titleBarStyle, WindowState } from "./titleBar";
 import { makeWindow, OFFSCREEN, onPage, onWayland, type PageName, type WindowBounds } from "./windows";
 
 export const WAITING_MAX = 1000; // (posts kept for a page that isn't ready yet)
@@ -113,6 +118,8 @@ export function remapsOnShow(o: { wayland: boolean; mapped: boolean; focused: bo
 // A window of the app's with its page (makeWindow), as its owner works it
 export class PageWindow<P extends PageLoad> {
   readonly win: BrowserWindow;
+  // (its own title bar's: how the window is, told to its page; none with the desktop's frame)
+  readonly bar: WindowState | undefined;
   private current: P | undefined;
   private shown = false;
   private minimized = false;
@@ -129,8 +136,21 @@ export class PageWindow<P extends PageLoad> {
   readonly onDidClose = this.ended.event; // the window closed (its page first)
 
   constructor(private readonly o: PageWindowOptions<P>) {
-    const win = makeWindow(o);
+    // (its frame as the setting is now: fixed for the window's life)
+    const own = titleBarStyle() === "own";
+    let bar: WindowState | undefined;
+    const win = makeWindow({ ...o, ...(own ? { titleBar: () => bar!.started() } : {}) });
     this.win = win;
+    if (own) {
+      bar = new WindowState(win, () => this.focused, (m) => this.current?.send(m),
+        { offscreen: OFFSCREEN, minimized: () => this.viewed({ minimized: true, focus: false }) });
+      this.bar = bar;
+      // (the desktop's right-click on the bar's drag region: the page's menu, not the desktop's window menu)
+      win.on("system-context-menu", (event) => {
+        event.preventDefault();
+        this.current?.send({ type: "appWindowMenu", ...bar!.menuAt() } satisfies AppHostMessage);
+      });
+    }
     const contents = win.webContents;
     contents.on("render-process-gone", () => this.rendererGone(contents));
     onPage(contents, "talpy:config", () => this.load(contents));
@@ -216,6 +236,7 @@ export class PageWindow<P extends PageLoad> {
     if (change.focus !== undefined) this.hasFocus = change.focus;
     if (this.hasFocus) focusedWindows.add(this);
     else focusedWindows.delete(this);
+    this.bar?.changed(); // (its bar told when the focus came or went)
     this.changed.fire(undefined);
   }
 
@@ -238,6 +259,7 @@ export class PageWindow<P extends PageLoad> {
   private said(m: unknown): void {
     const page = this.current;
     if (!page) return;
+    if (isWindowPageMessage(m)) return this.bar?.act(m.act); // (its own bar's: the window's, nobody else's)
     if (isAppPageMessage(m)) return this.o.route(m, page.target);
     const readied = isReady(m) && page.readied();
     this.o.receive(m, page, readied);

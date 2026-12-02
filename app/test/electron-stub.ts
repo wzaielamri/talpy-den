@@ -311,6 +311,24 @@ export class BrowserWindow extends EventEmitter {
     return this.maximized;
   }
 
+  // (as the window manager does it: the window maximized or not, and told)
+  maximize(): void {
+    if (this.maximized) return;
+    this.maximized = true;
+    this.emit("maximize");
+  }
+
+  unmaximize(): void {
+    if (!this.maximized) return;
+    this.maximized = false;
+    this.emit("unmaximize");
+  }
+
+  // (its content's place and size: the window's, as a window with no frame has it)
+  getContentBounds(): { x: number; y: number; width: number; height: number } {
+    return this.getNormalBounds();
+  }
+
   isFullScreen(): boolean {
     return this.fullScreen;
   }
@@ -353,6 +371,10 @@ export class BrowserWindow extends EventEmitter {
 type Rect = { x: number; y: number; width: number; height: number };
 export const screen = {
   displays: [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
+  cursor: { x: 0, y: 0 }, // (the pointer, on the screen)
+  getCursorScreenPoint(): { x: number; y: number } {
+    return { ...this.cursor };
+  },
   getAllDisplays(): { workArea: Rect }[] {
     return this.displays;
   },

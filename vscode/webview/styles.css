@@ -4436,6 +4436,55 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   }
 }
 
+/* A chat window's bar as its title bar (the app's own: ChatView.tsx's titled, and the window-controls rules above
+   .titlebar's): VS Code's title bar's height, 35 px, its icon, its name and its empty space the window's drag region,
+   its buttons, its state and its machine not (they keep their clicks and their tooltips); the window's buttons at its
+   end, so no padding after them; its ground and colour as they are; dimmed as VS Code's while the window isn't focused
+   (above) */
+.chat-view.titled {
+  --chat-bar-h: 35px;
+}
+
+.chat-bar.titlebar {
+  position: relative;
+  height: 35px;
+  padding-right: 0;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.chat-bar.titlebar :is(.chat-bar-actions, .chat-bar-state, .chat-bar-host) {
+  -webkit-app-region: no-drag;
+}
+
+/* (narrow: what goes into its ⋯ first, as the chat page's bar above, by the room the window's three 46 px buttons
+   leave: each width 138 px more) */
+@container chat-bar (max-width: 568px) {
+  .chat-view.titled .chat-bar-tools .pane-sizes {
+    display: none;
+  }
+}
+
+@container chat-bar (max-width: 548px) {
+  .chat-view.titled :is(.chat-bar-long, .chat-bar-host:not(.caution)) {
+    display: none;
+  }
+
+  .chat-view.titled .chat-bar-short {
+    display: inline;
+  }
+
+  .chat-view.titled .chat-bar-state:has(.chat-bar-short) {
+    flex-shrink: 0;
+  }
+}
+
+@container chat-bar (max-width: 468px) {
+  .chat-view.titled .chat-bar :is(.chat-bar-tools, .chat-bar-optional) {
+    display: none;
+  }
+}
+
 /* Where it runs (tags), and its folder: the first line under the bar */
 .pane-folder {
   display: flex;
@@ -7251,10 +7300,11 @@ button.pane-side-from:hover {
 /* The quick input: a pick list or an input box. Its box 600 px and its 1 px border (.quick-input-widget: width 600px,
    62% of the window at most; a page as narrow as a side bar: its width, less a margin), radius cornerRadius-large and
    what's past it cut (.modern-ui .quick-input-widget), its shadow VS Code's shadow-xl (.quick-input-widget's
-   box-shadow, the workbench's --vscode-shadow-xl: 0 0 20px rgba(0, 0, 0, .15)) */
+   box-shadow, the workbench's --vscode-shadow-xl: 0 0 20px rgba(0, 0, 0, .15)); under the window's own title bar
+   where it has one, as VS Code's is under its title bar */
 .quick-input {
   position: absolute;
-  top: 0;
+  top: var(--td-titlebar-h, 0px);
   left: 50%;
   transform: translateX(-50%);
   width: calc(min(600px, max(62vw, min(100vw - 18px, 358px))) + 2px);
@@ -8466,7 +8516,7 @@ button.pane-side-from:hover {
 /* (the header's height, which the sections' list stays under) */
 .settings-page {
   --settings-header-h: 51px;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--td-titlebar-h, 0px));
   padding-bottom: 24px;
   background: var(--vscode-editor-background, var(--td-bg));
 }
@@ -8606,7 +8656,7 @@ button.pane-side-from:hover {
   flex: none;
   box-sizing: border-box;
   width: 200px;
-  max-height: calc(100vh - var(--settings-header-h));
+  max-height: calc(100vh - var(--td-titlebar-h, 0px) - var(--settings-header-h));
   padding: 10px 0;
   overflow-y: auto;
 }
@@ -9220,7 +9270,7 @@ body.vscode-high-contrast-light [data-chat-stripe="white"] {
    markup.deleted log.warning, string.regexp strong log.error, markup.changed log.debug) in Dark and Light Modern
    (theme-defaults dark_vs.json, light_vs.json) */
 .log-panel {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--td-titlebar-h, 0px));
   background: var(--vscode-editor-background, var(--td-bg));
 }
 
@@ -9796,6 +9846,223 @@ html.area-both .area-bar {
 
 .view-switch .icon-btn[aria-pressed="true"]:hover {
   background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
+}
+
+/* ---------------------------------------------------------------------------
+   The app's own title bar (release 4; the Title bar setting's "Talpy Den's
+   own": the window has no frame of the desktop's, app/src/main/titleBar.ts):
+   the dashboard's (components/TitleBar.tsx) and a chat window's, which is its
+   Talpy Chat bar (chat/ChatView.tsx, below .chat-bar). VS Code's page never
+   has one. VS Code 1.149's custom title bar on Linux, each value from its
+   workbench.desktop.main.css as installed:
+   - .part.titlebar > .titlebar-container: flex, centred, user-select none;
+     its .titlebar-drag-region over all of it, -webkit-app-region: drag; what
+     takes clicks no-drag (the view switch here, as its toolbars; the window's
+     buttons);
+   - 35 px high (its Bwe), in titleBar.activeBackground and activeForeground;
+     the window not focused (here <html>'s window-inactive), the inactive ones
+     and what's in it at 0.6 (1.149's .part.titlebar.inactive > *); a 1 px
+     titleBar.border under it where the theme sets one;
+   - .window-appicon 35 px wide, its icon 16 px; .window-title the workbench's
+     font size on Linux (font-size: inherit), cut with … ;
+   - the window's buttons (.window-controls-container, .window-icon): each 46
+     px wide, the bar's height, a 16 px glyph in the bar's text colour,
+     hovered #ffffff1a (a light bar's #0000001a), Close hovered #e81123e6 with
+     a white glyph; no-drag;
+   - .resizer (Linux, Windows): 4 px across the top, no-drag, so the window's
+     top edge resizes it; hidden while it's maximized (window-maximized).
+   Under the dashboard's bar the page scrolls in its body (util/pageScroll.ts),
+   so the bar never scrolls and the scrollbar starts under it; the chat area
+   is under it too, and has no bar of its own then (area/ChatArea.tsx) */
+html.app-titled {
+  --td-titlebar-h: 35px;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* (a chat window's: its bar is its title bar, at its top as always: what's
+   placed under the window's title bar goes under it, the quick input) */
+html.chat-titled {
+  --td-titlebar-h: 35px;
+}
+
+/* (an opaque scroller in the page's own ground, as beside the area: Chromium
+   scrolls it on the GPU and its text keeps its edges) */
+html.app-titled body {
+  box-sizing: border-box;
+  height: calc(100% - var(--td-titlebar-h));
+  margin-top: var(--td-titlebar-h);
+  overflow-y: auto;
+  background: var(--td-bg);
+}
+
+html.app-titled.area-both #area,
+html.app-titled.area-area #area {
+  top: var(--td-titlebar-h);
+}
+
+html.app-titled .area-body {
+  top: 0;
+}
+
+/* (over the chat area, 35; under the menus and the dialogs) */
+#titlebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 40;
+  height: var(--td-titlebar-h, 35px);
+}
+
+.titlebar {
+  display: flex;
+  box-sizing: border-box;
+  height: 100%;
+  border-bottom: 1px solid var(--vscode-titleBar-border, transparent);
+  background: var(--vscode-titleBar-activeBackground, var(--td-bg));
+  color: var(--vscode-titleBar-activeForeground, var(--vscode-foreground));
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: normal;
+}
+
+/* (the window not focused, maximized: <html>'s classes, components/WindowControls.tsx) */
+html.window-inactive .titlebar {
+  background: var(--vscode-titleBar-inactiveBackground, var(--vscode-titleBar-activeBackground, var(--td-bg)));
+  color: var(--vscode-titleBar-inactiveForeground, var(--vscode-titleBar-activeForeground, var(--vscode-foreground)));
+}
+
+html.window-inactive :is(.titlebar, .chat-bar.titlebar) > * {
+  opacity: 0.6;
+}
+
+.titlebar-container {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+.titlebar-drag-region {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-app-region: drag;
+}
+
+.titlebar-left,
+.titlebar-right {
+  display: flex;
+  height: 100%;
+  align-items: center;
+}
+
+.titlebar-left {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.titlebar-right {
+  flex: 0 0 auto;
+  padding-left: 16px;
+}
+
+.window-appicon {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 35px;
+  height: 100%;
+}
+
+.window-appicon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.window-title {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* (the view switch: VS Code's layout controls in its title bar, in the bar's
+   colour, no-drag; 8 px before the window's buttons) */
+.titlebar .view-switch {
+  position: relative;
+  margin-right: 8px;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar .view-switch .icon-btn {
+  color: inherit;
+}
+
+.window-controls-container {
+  position: relative;
+  display: flex;
+  flex: none;
+  height: 100%;
+  -webkit-app-region: no-drag;
+}
+
+.window-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 46px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+
+.window-icon:hover {
+  background-color: #ffffff1a;
+}
+
+body.vscode-light .window-icon:hover,
+body.vscode-high-contrast-light .window-icon:hover {
+  background-color: #0000001a;
+}
+
+.window-icon.window-close:hover {
+  background-color: #e81123e6;
+  color: #fff;
+}
+
+.titlebar-container > .resizer,
+.chat-bar.titlebar > .resizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  -webkit-app-region: no-drag;
+}
+
+html.window-maximized :is(.titlebar-container, .chat-bar.titlebar) > .resizer {
+  display: none;
 }
 
 /* An empty area's line, where VS Code's empty editor area has its

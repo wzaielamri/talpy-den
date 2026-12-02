@@ -20,7 +20,7 @@
 // high, with its send and attach buttons. The same view either way, so what's in its box and its pictures stay. A
 // tile's chat that's gone (its conversation missing: deleted) says so, with a Close that closes the tile (onClose).
 
-import { type ComponentChildren, Fragment, render } from "preact";
+import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
@@ -29,8 +29,9 @@ import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { CardSummary } from "../area/CardSummary";
 import { GoneNote } from "../components/GoneNote";
-import { ChatMenuButton, chatActTold, chatMenuOn } from "../components/ChatMenu";
+import { ChatMenuButton, chatActTold, chatMenuOn, openChatMenuAt } from "../components/ChatMenu";
 import type { MenuEntry } from "../components/ContextMenu";
+import { onWindowMenu, openBarMenu, WindowControls, windowItems } from "../components/WindowControls";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
@@ -48,7 +49,7 @@ import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { ribbonCss } from "../util/ribbons";
-import { shell } from "../util/shell";
+import { shell, titleBar } from "../util/shell";
 import { FieldHold, ViewSeen } from "../util/unseen";
 import { useLightTheme } from "../util/lightTheme";
 import { words } from "../util/words";
@@ -76,6 +77,8 @@ const keyed = (title: string, id: string) => withKey(title, id, shell, MAC);
 const appBindings = (): [string, string][] => shell === "app"
   ? KEYS.flatMap((k) => k.commands ?? []).flatMap(([command, binding]) => (CHAT_KEYS[command] ? [[binding, CHAT_KEYS[command]]] : []))
   : [];
+// (a chat window's own close, its title bar menu's Close: the app's Ctrl+W, keys.mjs "close", as a tile's Close says it)
+const CLOSE_KEY = "Ctrl+W";
 
 // The keys a tile's card acts on (Task 21: only on what it draws): its box's (send now, when the turn ends, in the
 // background; clear), the list of keys, a copy of Claude's last reply (its last lines are the card's); Ctrl+F shows the
@@ -3181,6 +3184,32 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const viewItems = useMemo(() => () => viewItemsNow.current(), []);
   // (the chat page's bar's menu: its ⋯'s and a right-click's on it)
   const barMenu = chat?.menu ? { facts: chat.menu, where: "header" as const, post: (act: ChatAct, id: number) => post({ type: "chatAct", act, id }), extra: viewItems } : null;
+  // The chat page's bar as its window's title bar (the app's window with no frame of the desktop's: util/shell.ts
+  // titleBar; components/WindowControls.tsx): its icon, its name and its empty space the window's drag region, its
+  // buttons, its state and its machine not (they keep their clicks and tooltips), the window's buttons at its end; its
+  // colour as it is; dimmed while the window isn't focused, as VS Code's title bar (<html>'s window-inactive: no view
+  // draws again for the window's focus). A right-click on it but on its
+  // buttons (the desktop's on its drag region: the app says where) opens the chat's menu with the window's items after
+  // it (Minimize, Maximize or Restore, Close); on its buttons, the chat's menu as before. A new chat's, the window's alone
+  const titled = place === "page" && !!titleBar;
+  const barNow = useRef(barMenu);
+  barNow.current = barMenu;
+  const nameNow = useRef("");
+  nameNow.current = chat?.name ?? "";
+  const titleMenu = useRef((at: { x: number; y: number }) => {
+    const menu = barNow.current;
+    if (!menu) return openBarMenu(at, nameNow.current || "Talpy Chat", [windowItems(CLOSE_KEY)]);
+    openChatMenuAt(at, { ...menu, extra: () => [...menu.extra(), windowItems(CLOSE_KEY)] });
+  }).current;
+  useEffect(() => (titled ? onWindowMenu(titleMenu) : undefined), []);
+  const barRightClick = (e: JSX.TargetedMouseEvent<HTMLElement>) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target || target.closest(".chat-bar-actions")) return barMenu ? chatMenuOn(barMenu).onContextMenu?.(e) : undefined;
+    const selection = getSelection();
+    if (selection && !selection.isCollapsed && selection.containsNode(target, true)) return;
+    e.preventDefault();
+    titleMenu({ x: e.clientX, y: e.clientY });
+  };
   // (a tile's: its tools in its frame's bar, in a host element of their own in its slot, drawn as they change)
   const slotHost = useMemo(() => (place === "tile" ? document.createElement("span") : null), []);
   const slotDrawn = useRef("");
@@ -3243,10 +3272,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     {/* (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
         (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
         does: nothing moves a tile's text with a transform) */}
-    <div class={"chat-view" + (place === "page" ? " with-bar" : "")} ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
+    <div class={"chat-view" + (place === "page" ? " with-bar" : "") + (titled ? " titled" : "")} ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
     {/* (the chat page's bar, over its view, the whole width: a tile's is its frame) */}
     {place === "page" ? (
-      <div class={"chat-bar pane-head" + (chat?.menu?.color ? " colored" : "")} {...barColor(chat?.menu?.color ?? null)} {...(barMenu ? chatMenuOn(barMenu) : {})}>
+      <div class={"chat-bar pane-head" + (chat?.menu?.color ? " colored" : "") + (titled ? " titlebar" : "")}
+        {...barColor(chat?.menu?.color ?? null)} {...(barMenu ? chatMenuOn(barMenu) : {})} {...(titled ? { onContextMenu: barRightClick } : {})}>
         {/* (while the working line says the turn's own time, the bar doesn't say a second one) */}
         <BarTitle name={chat?.name ?? ""} heading legacy="pane" host={chat?.host || undefined} trouble={chat?.watchTrouble || ""}
           tone={chat?.reason === "failed" ? "st-failed" : `st-${headState}`} short={starting && chat?.fresh ? undefined : chat?.stateShort}
@@ -3257,6 +3287,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {/* its menu, after its tools: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
           {barMenu ? <ChatMenuButton {...barMenu} /> : null}
         </div>
+        {/* (its window's buttons, at its end, and VS Code's 4 px resizer across its top, hidden while the window's maximized) */}
+        {titled ? <WindowControls /> : null}
+        {titled ? <div class="resizer" /> : null}
       </div>
     ) : null}
     <div class={"pane" + (column ? "" : " pane-fill") + (place === "page" ? " pane-grow" : "") + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>

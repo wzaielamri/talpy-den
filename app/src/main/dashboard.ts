@@ -29,6 +29,9 @@
 //   (OFFSCREEN) the window is never shown: show() and hide() say what the window manager would (shown and focused, or
 //   neither).
 // - Each page that loads is told (onDidLoadPage, with its target: the shell's onDidOpenPage, for the app's host).
+// - Its title bar (titleBar.ts): the app's own or the desktop's, as the Title bar setting was when the window was made
+//   (a window's frame is fixed). After a change (restyled), the window takes the new one the next time it opens: closed
+//   for real (as closeWindow) as you close it, or at once while it's hidden in the tray, so it's made anew as it shows.
 // - The chat area's tiles (Task 19c, tiles.ts AppTiles): what the page says of them (isTilePageMessage) goes to tileRoute,
 //   before the session's (never held for it, never the session's); postTile sends the page what AppTiles tells it, and
 //   onDidLoseSession that the app's session went (its messages held from then on: AppTiles tells the page, Task 22).
@@ -43,6 +46,7 @@ import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/ap
 import { type AreaState, type AreaView, EMPTY_AREA, isTilePageMessage, type TileHostMessage, type TilePageMessage } from "../../../core/src/shared/area";
 import type { HostMessage } from "../../../core/src/shared/types";
 import { type AppPage, isReady, PageLoad, PageWindow } from "./pageWindow";
+import { titleBarStyle } from "./titleBar";
 import { fitScreen, keptBounds, onPage, onWayland, type WindowBounds } from "./windows";
 
 export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
@@ -120,6 +124,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   private holding = false;
   private ending = false; // (the app quits: closing the window closes it)
   private letGo = false; // (closeWindow: this window's close closes it)
+  private stale = false; // (its title bar isn't the setting's now: its next close closes it)
   private wasVisible = false;
   private wasFocused = false;
   private saved: unknown; // (the page's state, as it set it last)
@@ -270,6 +275,14 @@ export class AppPages implements ViewSurfaces, Disposable {
     this.ending = true;
   }
 
+  // The Title bar setting changed (titleBar.ts): a window made with the other bar takes it the next time it opens, at
+  // once while it's hidden
+  restyled(): void {
+    if (!this.open) return;
+    this.stale = this.open.bar ? titleBarStyle() !== "own" : titleBarStyle() === "own";
+    if (this.stale) this.closeWindow();
+  }
+
   // Its window closed for real (the desktop has no tray to bring it back from), unless it was shown again meanwhile:
   // made again when it's shown
   closeWindow(): void {
@@ -333,6 +346,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     win.on("leave-full-screen", unfixed);
     win.on("close", (event) => {
       this.writeBounds();
+      if (this.stale) this.letGo = true; // (made anew with the setting's title bar as it shows next)
       if (this.ending || this.disposed || this.letGo) return;
       event.preventDefault(); // (closed by you or the window manager: hidden, till the tray says)
       this.hide();
@@ -341,6 +355,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     open.onDidClose(() => {
       this.open = undefined;
       this.letGo = false;
+      this.stale = false;
       this.viewed();
     });
     return open;

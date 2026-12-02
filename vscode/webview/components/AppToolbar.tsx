@@ -24,6 +24,7 @@ import { useStore } from "../util/store";
 import { ContextMenu } from "./ContextMenu";
 import { areaView } from "../area/areaStore";
 import { ViewSwitch } from "../area/ViewSwitch";
+import { titleBar } from "../util/shell";
 
 const SWITCH = "talpyDen.app.switchView";
 
@@ -51,7 +52,8 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
     if (more.current?.isConnected) more.current.focus();
   };
   // (Switch Dashboard and Chat Area: the view switch's three buttons, at the toolbar's end, the window's top right while
-  // the dashboard is alone; with the chat area shown they're the area's bar's: area/ViewSwitch.tsx)
+  // the dashboard is alone; with the chat area shown they're the area's bar's: area/ViewSwitch.tsx. In a window with its
+  // own title bar they're the bar's, always: components/TitleBar.tsx)
   return (
     <>
     <div class="header-actions app-toolbar" role="toolbar" aria-label={TOOLBAR_LABEL} ref={bar.ref} {...bar.props}>
@@ -73,7 +75,7 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
             [{ id: "", label: COMMAND_PALETTE, key: PALETTE_KEY, run: openCommandMenu }]]} />
       ) : null}
     </div>
-    {view === "dashboard" && told.toolbar.some((c) => c.id === SWITCH) ? <ViewSwitch /> : null}
+    {view === "dashboard" && !titleBar && told.toolbar.some((c) => c.id === SWITCH) ? <ViewSwitch /> : null}
     </>
   );
 }

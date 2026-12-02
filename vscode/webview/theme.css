@@ -32,7 +32,7 @@ html {
   --text-link-decoration: none;
 }
 
-/* palettes: written by app/build/themes.ts from VS Code 1.148.0: don't edit by hand */
+/* palettes: written by app/build/themes.ts from VS Code 1.149.0: don't edit by hand */
 
 html[data-theme="dark"] {
   --vscode-foreground: #cccccc;
@@ -202,6 +202,13 @@ html[data-theme="dark"] {
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #202020; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #cccccc; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #181818;
+  --vscode-titleBar-activeForeground: #cccccc;
+  --vscode-titleBar-inactiveBackground: #1f1f1f;
+  --vscode-titleBar-inactiveForeground: #9d9d9d;
+  --vscode-titleBar-border: #2b2b2b;
 }
 
 html[data-theme="light"] {
@@ -373,6 +380,13 @@ html[data-theme="light"] {
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #f8f8f8; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #3b3b3b; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #f8f8f8;
+  --vscode-titleBar-activeForeground: #1e1e1e;
+  --vscode-titleBar-inactiveBackground: #f8f8f8;
+  --vscode-titleBar-inactiveForeground: #8b949e;
+  --vscode-titleBar-border: #e5e5e5;
 }
 
 html[data-theme="dark-2026"] {
@@ -548,6 +562,13 @@ html[data-theme="dark-2026"] {
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #202122; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #bfbfbf; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #191a1b;
+  --vscode-titleBar-activeForeground: #8c8c8c;
+  --vscode-titleBar-inactiveBackground: #121314;
+  --vscode-titleBar-inactiveForeground: #8c8c8c;
+  --vscode-titleBar-border: #2a2b2c;
 }
 
 html[data-theme="light-2026"] {
@@ -722,6 +743,13 @@ html[data-theme="light-2026"] {
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #fafafd; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #202020; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #fafafd;
+  --vscode-titleBar-activeForeground: #606060;
+  --vscode-titleBar-inactiveBackground: #fafafd;
+  --vscode-titleBar-inactiveForeground: #606060;
+  --vscode-titleBar-border: #f0f1f2;
 }
 
 html[data-theme="dark-plus"] {
@@ -887,6 +915,13 @@ html[data-theme="dark-plus"] {
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #252526; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #cccccc; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #3c3c3c; /* registry: "#3C3C3C" */
+  --vscode-titleBar-activeForeground: #cccccc; /* registry: "#CCCCCC" */
+  --vscode-titleBar-inactiveBackground: #323233; /* dark_vs.json */
+  /* registry: transparent(titleBar.activeForeground, 0.6) */
+  --vscode-titleBar-inactiveForeground: rgba(204, 204, 204, 0.6);
 }
 
 html[data-theme="light-plus"] {
@@ -1056,6 +1091,13 @@ html[data-theme="light-plus"] {
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #f3f3f3; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #616161; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #dddddd; /* registry: "#DDDDDD" */
+  --vscode-titleBar-activeForeground: #333333; /* registry: "#333333" */
+  --vscode-titleBar-inactiveBackground: #e5e5e5; /* light_vs.json */
+  /* registry: transparent(titleBar.activeForeground, 0.6) */
+  --vscode-titleBar-inactiveForeground: rgba(51, 51, 51, 0.6);
 }
 
 html[data-theme="dark-vs"] {
@@ -1221,6 +1263,13 @@ html[data-theme="dark-vs"] {
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #252526; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #cccccc; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #3c3c3c; /* registry: "#3C3C3C" */
+  --vscode-titleBar-activeForeground: #cccccc; /* registry: "#CCCCCC" */
+  --vscode-titleBar-inactiveBackground: #323233;
+  /* registry: transparent(titleBar.activeForeground, 0.6) */
+  --vscode-titleBar-inactiveForeground: rgba(204, 204, 204, 0.6);
 }
 
 html[data-theme="light-vs"] {
@@ -1390,6 +1439,13 @@ html[data-theme="light-vs"] {
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #f3f3f3; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #616161; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #dddddd; /* registry: "#DDDDDD" */
+  --vscode-titleBar-activeForeground: #333333; /* registry: "#333333" */
+  --vscode-titleBar-inactiveBackground: #e5e5e5;
+  /* registry: transparent(titleBar.activeForeground, 0.6) */
+  --vscode-titleBar-inactiveForeground: rgba(51, 51, 51, 0.6);
 }
 
 html[data-theme="hc-black"] {
@@ -1533,6 +1589,12 @@ html[data-theme="hc-black"] {
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropIntoPromptBackground: #0c141f; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #ffffff; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #000000; /* registry: "#000000" */
+  --vscode-titleBar-activeForeground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-titleBar-inactiveBackground: #000000;
+  --vscode-titleBar-border: #6fc3df; /* registry: contrastBorder */
 }
 
 html[data-theme="hc-light"] {
@@ -1682,6 +1744,13 @@ html[data-theme="hc-light"] {
   --vscode-editorGroup-dropBackground: rgba(15, 74, 133, 0.5); /* registry: transparent("#0F4A85", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #ffffff; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #292929; /* registry: editorWidget.foreground */
+  /* (the app's own title bar, VS Code's custom title bar: its ground and text, the window focused or not, and the line
+     under it) */
+  --vscode-titleBar-activeBackground: #ffffff; /* registry: "#FFFFFF" */
+  --vscode-titleBar-activeForeground: #292929; /* registry: "#292929" */
+  --vscode-titleBar-inactiveBackground: #ffffff;
+  --vscode-titleBar-inactiveForeground: #292929; /* registry: "#292929" */
+  --vscode-titleBar-border: #0f4a85; /* registry: contrastBorder */
 }
 
 /* (VS Code's sizes, which its webviews get in every theme: its size registry's, registerSize) */

@@ -14,15 +14,21 @@
 //
 // fitScreen: bounds kept on the screen they're on as a window's size changes (the dashboard's, as its view changes).
 //
+// A window with the app's own title bar (titleBar.ts: the Title bar setting, as it is when the window is made) has no
+// frame of the desktop's (frameOptions), and its page starts with how the window is (PageStart's titleBar); one with
+// the desktop's starts with none.
+//
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): every window is offscreen and never shown, so nothing shows on the
 // tests' display.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { app, BrowserWindow, type IpcMainEvent, screen, type WebContents } from "electron";
+import type { TitleBarStart } from "../../../core/src/shared/app";
 import type { PageTheme } from "../../../core/src/shared/theme";
 import { SCHEME } from "./pages";
 import { webPreferences } from "./security";
+import { frameOptions } from "./titleBar";
 
 export const OFFSCREEN = process.env.TALPY_DEN_APP_OFFSCREEN === "1"; // tests only
 export const PAGES = `${SCHEME}://ui/`;
@@ -33,8 +39,9 @@ export type PageName = "dashboard" | "chat";
 // A window's size, and where it is when that's known (none: the window manager places it)
 export interface WindowBounds { width: number; height: number; x?: number; y?: number }
 
-// What a page's preload asks first (talpy:config), synchronously
-export interface PageStart { page: PageName; config: unknown; state: unknown; theme: PageTheme }
+// What a page's preload asks first (talpy:config), synchronously: titleBar, how the window is when it draws its own
+// title bar (null: the desktop's)
+export interface PageStart { page: PageName; config: unknown; state: unknown; theme: PageTheme; titleBar: TitleBarStart | null }
 
 // Whether an IPC message came from one of the app's pages: the main frame of a page at talpy://ui/
 export function fromPage(event: IpcMainEvent): boolean {
@@ -72,11 +79,14 @@ export function setAppTheme(theme: PageTheme): void {
   for (const retheme of [...themed]) retheme();
 }
 
-export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown | (() => unknown); state: unknown }): BrowserWindow {
+// titleBar: the window draws its own title bar (no frame of the desktop's), its page started with how it is then
+export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown | (() => unknown); state: unknown;
+                                 titleBar?: () => TitleBarStart }): BrowserWindow {
   const shade = background(o.page, appTheme.key);
   const win = new BrowserWindow({
     ...o.bounds,
     ...(shade ? { backgroundColor: shade } : {}),
+    ...(o.titleBar ? frameOptions("own") : {}),
     title: o.title,
     show: false,
     minWidth: 280,
@@ -88,7 +98,7 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
   let state = o.state;
   onPage(contents, "talpy:config", (event) => {
     const config = typeof o.config === "function" ? (o.config as () => unknown)() : o.config;
-    const start: PageStart = { page: o.page, config, state, theme: appTheme };
+    const start: PageStart = { page: o.page, config, state, theme: appTheme, titleBar: o.titleBar?.() ?? null };
     event.returnValue = start;
   });
   onPage(contents, "talpy:state", (_event, next) => {

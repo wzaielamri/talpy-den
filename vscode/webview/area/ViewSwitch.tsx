@@ -1,9 +1,10 @@
 // The dashboard's window's view switch (the app's; release 4, the owner: in the chat area alone the switch was a tile's
 // first button, and found only by chance): the dashboard alone, the dashboard and the chats, the chats alone, one button
 // each, the one shown framed thin (a toggle that's on), each its name for its tooltip with Ctrl+B, which goes through
-// them in turn (keys.mjs "area"). Always at the window's top right: the dashboard alone, the last of its toolbar
-// (components/AppToolbar.tsx); with the chat area shown, the chat area's bar's (ChatArea.tsx AreaBar), across the top of
-// the area, so it covers no tile's control. Its own action bar to the keys (util/actionBar.ts: one Tab stop, ← → between
+// them in turn (keys.mjs "area"). Always at the window's top right: in the window's own title bar (the Title bar
+// setting's default: components/TitleBar.tsx), before the window's buttons; with the desktop's title bar, the dashboard
+// alone, the last of its toolbar (components/AppToolbar.tsx), and with the chat area shown, the chat area's bar's
+// (ChatArea.tsx AreaBar), across the top of the area, so it covers no tile's control. Its own action bar to the keys (util/actionBar.ts: one Tab stop, ← → between
 // its buttons; a press takes no focus). A pick shows that view as Ctrl+B does (changeArea: main.tsx's showArea, Task 19b's
 // switch: the dashboard kept as wide as it was drawn till the window's resize lands, no wrong frame), and the app keeps it.
 // - The right-click menu (ViewMenu): on the chat area's ground (an empty area, between tiles), its bar, and the dashboard's

@@ -139,6 +139,10 @@ class VsCodeCrispTests(unittest.TestCase):
         self.assertIn("background: var(--td-bg);", body)
         self.assertTrue(any("background: var(--vscode-modernUI-shellBackground, var(--td-bg));" in b
                             for s, b in css_rules("html.area-both") if s == "html.area-both"))
+        # and under the app's own title bar (release 4), where the dashboard scrolls in the page's body too
+        (_, titled), = css_rules("html.app-titled body")
+        self.assertIn("overflow-y: auto;", titled)
+        self.assertIn("background: var(--td-bg);", titled)
 
     def test_the_list_its_rows_and_the_blinking_dot_have_no_layer_of_their_own(self):
         rules = css_rules(".pane-list", ".pane-item", ".pane-side-list")

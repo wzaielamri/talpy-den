@@ -1,9 +1,14 @@
 // What the dashboard's page scrolls in: the document, as before (VS Code's view, and the app's dashboard alone); beside
 // the chat area (the app's view "both", html.area-both: styles.css), the page's body, a column as wide as the dashboard,
 // so its scrollbar is at the dashboard's edge, as VS Code's side bar has its own, and the chat area beside it never
-// scrolls with it. The dashboard's page reads and moves its scroll here, and hears it scroll, whichever it is.
+// scrolls with it; and the body too in a window of the app's that draws its own title bar (html.app-titled), under the
+// bar, so the bar never scrolls and the scrollbar starts under it. The dashboard's page reads and moves its scroll here,
+// and hears it scroll, whichever it is.
 
-const besideArea = () => document.documentElement.classList.contains("area-both");
+const besideArea = () => {
+  const html = document.documentElement.classList;
+  return html.contains("area-both") || html.contains("app-titled");
+};
 
 // The element that scrolls the dashboard now
 export function pageScroller(): Element {

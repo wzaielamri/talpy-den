@@ -48,6 +48,7 @@ import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, typ
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { ChatView } from "../chat/ChatView";
 import { GoneNote } from "../components/GoneNote";
+import { titleBar } from "../util/shell";
 import { useStore } from "../util/store";
 import { areaLayout, changeArea, drawArea } from "./areaStore";
 import { CardRow } from "./CardRow";
@@ -363,7 +364,8 @@ function inDrawnOrder(tiles: AreaTile[]): AreaTile[] {
   return drawnOrder.map((k) => byId.get(k)!);
 }
 
-// The area: the dashboard's sash beside it ("both"), its bar with the view switch, its tiles, and while it has none, its
+// The area: the dashboard's sash beside it ("both"), its bar with the view switch (none under the window's own title
+// bar, which has the switch and says what the bar said: components/TitleBar.tsx), its tiles, and while it has none, its
 // line. onDashWidth: the dashboard's width as the sash is dragged (main.tsx draws it; the area keeps it once the drag
 // ends), null as the drag ends
 export function ChatArea({ onDashWidth }: { onDashWidth(width: number | null): void }) {
@@ -403,7 +405,8 @@ export function ChatArea({ onDashWidth }: { onDashWidth(width: number | null): v
                                    end: b.ends.end !== null && movable.has(b.ends.end) ? b.ends.end : null });
   return (
     <>
-      <AreaBarMemo count={all.length} />
+      {/* (the area's bar: none under the window's own title bar, which says it all: components/TitleBar.tsx) */}
+      {titleBar ? null : <AreaBarMemo count={all.length} />}
       {area.view === "both" ? (
         <Sash id={DASH_SASH} class="area-sash" at={width} min={DASH_MIN} max={dashMax(area, windowWidth)}
           move={onDashWidth}

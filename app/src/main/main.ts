@@ -29,6 +29,9 @@
 // desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
 // open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icon is the panel's colours' (the
 // core's PanelWatch: the Plasma style's on KDE, tray.ts).
+// The app's windows draw their own title bar, in the app's theme, unless the Title bar setting says the desktop's
+// (titleBar.ts, release 4): read before any window, and each change taken by the windows made after it (the
+// dashboard's, the next time it opens: AppPages.restyled).
 // The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
 // size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
 // dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
@@ -68,6 +71,7 @@ import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
+import { setTitleBarStyle, titleBarOf } from "./titleBar";
 import { AppTray, quitApp, startOrExit } from "./tray";
 import { OFFSCREEN, setAppTheme, useTheme } from "./windows";
 
@@ -125,6 +129,9 @@ if (!app.requestSingleInstanceLock()) {
     const modeChanged = settingsFile.onDidChange((keys) => {
       if (keys.includes("colorTheme")) themes.modeChanged(colorMode());
     });
+    // (the windows' title bar: the app's own or the desktop's, as each window is made; before any window)
+    const titleBar = () => titleBarOf(settingsFile.get<unknown>("titleBar", "own"));
+    setTitleBarStyle(titleBar());
     const themeChanged = themes.onDidChange((theme) => setAppTheme(theme));
     app.once("will-quit", () => {
       nativeTheme.off("updated", desktopChanged);
@@ -145,6 +152,11 @@ if (!app.requestSingleInstanceLock()) {
     // the view changes)
     const area = new AreaKeeper(stateFile, say("warn"));
     const dashboard = new AppPages(stateFile, (m, from) => route?.receive(m, from), say("warn"), () => area.area);
+    const restyled = settingsFile.onDidChange((keys) => {
+      if (!keys.includes("titleBar")) return;
+      setTitleBarStyle(titleBar());
+      dashboard.restyled();
+    });
     dashboard.setView(area.area.view, area.area.dashWidth);
     const viewChanged = area.onDidChangeView((view) => dashboard.setView(view, area.area.dashWidth));
     // (the chat area's tiles: in the dashboard's page; a chat's tile page goes there, its draft shared with its window)
@@ -222,7 +234,7 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
+    const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       trayWatch, panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

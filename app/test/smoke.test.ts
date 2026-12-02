@@ -62,8 +62,9 @@ test("the dashboard window opens and draws the state", skip, async () => {
     const w = window as unknown as Record<string, unknown>;
     return { config: w.TALPY_DEN, api: typeof w.acquireVsCodeApi, require: typeof w.require, process: typeof w.process };
   }), { config: { editorTab: false, shell: "app", area: { v: 1, view: "dashboard", dashWidth: 440, root: null, maximized: null, active: null },
-                  bothSize: { width: 1200, height: 860 } },
-    api: "function", require: "undefined", process: "undefined" }, "and the chat area as the app keeps it (Task 19b), with both's window size (19c)");
+                  bothSize: { width: 1200, height: 860 }, titleBar: { focused: true, maximized: false } },
+    api: "function", require: "undefined", process: "undefined" },
+    "and the chat area as the app keeps it (Task 19b), with both's window size (19c), and the window as it is: it draws its own title bar");
   // the content security policy is the page's: an inline script doesn't run (a script the page adds, as an injection
   // would), and the refusal is said
   assert.equal(await page.evaluate(() => {
@@ -255,6 +256,12 @@ const settingsWritten = (): Record<string, unknown> => {
     return {};
   }
 };
+// The dashboard's page scrolled (its body under the window's own title bar, as util/pageScroll.ts has it; else the
+// document)
+const pageScrollTo = (top: number) => page.evaluate((t) => {
+  const el = document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!;
+  el.scrollTop = t === null ? el.scrollHeight : t;
+}, Number.isFinite(top) ? top : null);
 // (what the dashboard's page shows: its settings page, or the dashboard)
 const pageShows = () => page.evaluate(() => ({
   settings: document.getElementById("settings")?.hidden === false,
@@ -321,8 +328,11 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await page.locator('.setting-item.is-configured[data-key="showTokens"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
   assert.equal(await row.locator(".setting-item-modified-indicator").getAttribute("title"), "The setting has been configured in the current scope.");
   assert.ok(await until(async () => (await tokensSent()).at(-1) === false, 20000), `the states' showTokens: ${JSON.stringify(await tokensSent())}`);
-  // its gear's Reset Setting: back to the default, which the file no longer names
-  await row.hover();
+  // its gear's Reset Setting: back to the default, which the file no longer names. (The row hovered by its lower edge:
+  // in the headless platform's 280 × 240 window, what stays at the page's top, the window's own title bar, the header
+  // and the sections' strip, covers its middle)
+  const rowEdge = async () => ({ position: { x: 40, y: (await row.boundingBox())!.height - 6 } });
+  await row.hover(await rowEdge());
   // (Tab in its menu is held, as in VS Code's context menu; Escape closes it)
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menu").waitFor({ timeout: 5000 });
@@ -330,7 +340,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.equal(await page.getByRole("menu").count(), 1, "Tab held");
   await page.keyboard.press("Escape");
   assert.ok(await until(async () => (await page.getByRole("menu").count()) === 0, 5000), "Escape closes it");
-  await row.hover();
+  await row.hover(await rowEdge());
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menuitem", { name: "Reset Setting" }).click();
   assert.ok(await until(() => !("showTokens" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
@@ -363,7 +373,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
     const r = e.getBoundingClientRect();
     return r.top >= document.querySelector(".settings-header")!.getBoundingClientRect().bottom - 1 && r.top < innerHeight;
   });
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await pageScrollTo(Infinity);
   assert.equal(await inView(), false, "scrolled away from it");
   await page.evaluate(() => window.postMessage({ type: "appShow", what: "settings", key: "talpyDen.oldChats" }, "*"));
   assert.ok(await until(inView, 5000), "in view again");
@@ -423,7 +433,7 @@ test("the settings page lists its sections: a click shows one, the keys go throu
     await page.keyboard.press("Enter");
     assert.equal(await page.evaluate(() => document.activeElement?.closest<HTMLElement>(".setting-item")?.dataset.key), "pollInterval");
     // scrolled to the top again: Appearance marked
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await pageScrollTo(0);
     assert.ok(await until(async () => (await marked()) === "Appearance", 5000));
     // wide: VS Code's table of contents at the left, beside the settings
     await size(1000, 780);
@@ -474,8 +484,8 @@ test("a broken settings file: the page says so and changes nothing", skip, async
 // The app's toolbar, in the dashboard's header (AppToolbar.tsx): VS Code's view title buttons, its icons, its commands'
 // titles as tooltips (with the app's key for one, as VS Code's "Title (Key)"), in its order; then More Actions..., VS
 // Code's … menu of the view, its groups shown by their when; its keys VS Code's: ↑ ↓ round its items, Enter runs one, the
-// keyboard then back on the …; after it, the view switch (release 4: the dashboard, the dashboard and chats, the chats,
-// the one shown pressed), Switch Dashboard and Chat Area's place (Task 19b)
+// keyboard then back on the …; the view switch (release 4: the dashboard, the dashboard and chats, the chats, the one
+// shown pressed), Switch Dashboard and Chat Area's place (Task 19b), in the window's own title bar
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
 const moreButton = () => page.locator(".app-toolbar").getByRole("button", { name: "More Actions...", exact: true }); // (a row's ⋯ has its name too)
 const keyboardOn = () => page.evaluate(() => {
@@ -489,7 +499,8 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
     ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
     ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
-  const views = page.locator(".view-title .view-switch > button");
+  assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the title bar's, not the toolbar's");
+  const views = page.locator("#titlebar .view-switch > button");
   assert.deepEqual(await views.evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), b.getAttribute("title"), b.getAttribute("aria-pressed")])), [
     ["Dashboard", "Dashboard\nCtrl+B: the next view", "true"], ["Dashboard and chats", "Dashboard and chats\nCtrl+B: the next view", "false"],
     ["Chats", "Chats\nCtrl+B: the next view", "false"]]);
@@ -566,7 +577,7 @@ test("the toolbar is VS Code's view title over the dashboard's header, and the t
     return { height: r.height, top: r.top, label: label.textContent, labelIn: Math.round(l.left + parseFloat(getComputedStyle(label).paddingLeft) - r.left),
       font: [cs.fontWeight, cs.fontSize], colour: cs.color === want };
   });
-  assert.deepEqual(look, { height: 32, top: 0, label: "Talpy Den", labelIn: 12, font: ["600", "12px"], colour: true });
+  assert.deepEqual(look, { height: 32, top: 35, label: "Talpy Den", labelIn: 12, font: ["600", "12px"], colour: true }, "under the window's own title bar");
   const buttons = await title.locator(".app-toolbar > button").evaluateAll((all) => all.map((b) => {
     const r = b.getBoundingClientRect();
     return { name: b.getAttribute("aria-label"), size: [r.width, r.height], left: Math.round(r.left), right: Math.round(r.right), radius: getComputedStyle(b).borderTopLeftRadius };
@@ -574,16 +585,17 @@ test("the toolbar is VS Code's view title over the dashboard's header, and the t
   assert.equal(buttons.length, 5, "the toolbar in the title");
   assert.deepEqual([...new Set(buttons.map((b) => JSON.stringify([b.size, b.radius])))], [JSON.stringify([[22, 22], "4px"])]);
   assert.deepEqual(buttons.slice(1).map((b, i) => b.left - buttons[i].left), [26, 26, 26, 26], "4 px apart");
-  // (release 4) then the view switch, 8 px on: its three, 2 px apart, the last 4 px from the edge
-  const views = await title.locator(".view-switch > button").evaluateAll((all) => all.map((b) => {
+  assert.equal(buttons.at(-1)!.right, 440 - 4, "the last 4 px from the edge");
+  // (release 4) the view switch in the window's own title bar, at its top right: its three, 2 px apart, 8 px before the
+  // window's buttons (VS Code's three, 46 px each)
+  const views = await page.locator("#titlebar .view-switch > button").evaluateAll((all) => all.map((b) => {
     const r = b.getBoundingClientRect();
     return { size: [r.width, r.height], left: Math.round(r.left), right: Math.round(r.right) };
   }));
   assert.deepEqual(views.map((v) => v.size), [[22, 22], [22, 22], [22, 22]]);
-  assert.equal(views[0].left - buttons.at(-1)!.right, 8, "8 px after the toolbar");
   assert.deepEqual(views.slice(1).map((b, i) => b.left - views[i].left), [24, 24], "2 px apart");
-  assert.equal(views.at(-1)!.right, 440 - 4, "the last 4 px from the edge");
-  assert.ok((await header.boundingBox())!.y >= 32, "the header under it");
+  assert.equal(views.at(-1)!.right, 440 - 3 * 46 - 8, "8 px before the window's buttons");
+  assert.ok((await header.boundingBox())!.y >= 35 + 32, "the header under it");
   assert.equal(await header.locator(".app-toolbar").count(), 0, "no toolbar in the header");
   const tabs = () => header.locator(".tab-btn").evaluateAll((all) => all.map((b) => {
     const name = b.querySelector<HTMLElement>(".tab-name")!;
@@ -1234,9 +1246,10 @@ test("the toolbar is VS Code's action bar to the keys", skip, async () => {
     assert.equal(await keyboardOn(), to, key);
   }
   assert.deepEqual(await stops(), [-1, -1, -1, -1, 0], "the Tab stop moved with it");
-  // the view switch after it: an action bar of its own (one Tab stop, ← → round)
-  await page.keyboard.press("Tab");
-  assert.equal(await keyboardOn(), "Dashboard", "the view switch, next");
+  // the view switch before it, in the window's own title bar at the page's top: an action bar of its own (one Tab stop,
+  // ← → round)
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await keyboardOn(), "Dashboard", "the view switch, the stop before");
   await page.keyboard.press("ArrowRight");
   assert.equal(await keyboardOn(), "Dashboard and chats");
   await page.locator(".empty-title").click();
@@ -1657,7 +1670,10 @@ describe("Talpy Chat's windows", skip, () => {
     const head = chat.locator(".pane-head");
     const more = head.getByRole("button", { name: "More Actions...", exact: true });
     await more.waitFor({ timeout: 60000 });
-    assert.equal(await head.locator("button").last().getAttribute("aria-label"), "More Actions...", "after its buttons");
+    assert.equal(await head.locator(".chat-bar-actions button").last().getAttribute("aria-label"), "More Actions...", "after its buttons");
+    // (then the window's own: the bar is the window's title bar)
+    assert.deepEqual(await head.locator(".window-controls-container > button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
+      ["Minimize", "Maximize", "Close"]);
     // (its bar is VS Code's action bar: a press on the ⋯ takes no focus, and the keyboard goes back where it was)
     const had = () => chat.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
     const before = await had();
@@ -1680,11 +1696,12 @@ describe("Talpy Chat's windows", skip, () => {
     await open.waitFor({ state: "detached", timeout: 5000 });
     assert.equal(await had(), before, "the keyboard back where it was");
     // a right-click on its bar (on its name here): the same menu (at the pointer, as the window's room lets it: the area
-    // test checks where); on its reply box, the box's own
+    // test checks where), and as the bar is the window's own title bar, the window's items after it; on its reply box,
+    // the box's own
     const name = (await head.locator(".pane-name").boundingBox())!;
     await chat.mouse.click(name.x + 5, name.y + name.height / 2, { button: "right" });
     await open.waitFor({ timeout: 10000 });
-    assert.deepEqual(await menuLabels(chat), labels);
+    assert.deepEqual(await menuLabels(chat), [...labels, "Minimize", "Maximize", "Close"]);
     await chat.keyboard.press("Escape");
     await open.waitFor({ state: "detached", timeout: 5000 });
     await chat.locator("textarea.pane-reply").click({ button: "right" });

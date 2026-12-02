@@ -1,6 +1,6 @@
 // What the extension hands the webview, and the way back to it.
 
-import type { AppPageMessage } from "../../core/src/shared/app";
+import type { AppPageMessage, WindowPageMessage } from "../../core/src/shared/app";
 import type { TilePageMessage } from "../../core/src/shared/area";
 import type { WebviewMessage } from "../../core/src/shared/types";
 
@@ -30,6 +30,11 @@ export function postApp(message: AppPageMessage): void {
 
 // What the app's chat area says of its tiles (area/tiles.ts): the app's AppTiles takes these, never the session
 export function postTile(message: TilePageMessage): void {
+  api.postMessage(message);
+}
+
+// What the page's own title bar asks of its window (components/WindowControls.tsx): the app's window does it, nobody else
+export function postWindow(message: WindowPageMessage): void {
   api.postMessage(message);
 }
 

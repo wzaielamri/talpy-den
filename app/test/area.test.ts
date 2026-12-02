@@ -138,11 +138,13 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
     assert.ok(await until(async () => (await view()) === "both", 10000), await view());
     assert.ok(await sizeIs(1200, 860), JSON.stringify(await windowSize()));
   });
-  // (release 4) the view switch, beside the dashboard: the area's bar's, at the window's top right; the toolbar's none
+  // (release 4) the view switch, beside the dashboard: the window's own title bar's, at its top right, before the
+  // window's three buttons (138 px); the toolbar's none
   assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the dashboard's toolbar has none beside the area");
   const atTopRight = async (name: "Dashboard" | "Dashboard and chats" | "Chats", width: number) => {
-    const box = (await page.locator("#area .area-bar .view-switch").boundingBox())!;
-    assert.ok(box.x + box.width > width - 12 && box.y < 32, `at the window's top right: ${JSON.stringify(box)}`);
+    const box = (await page.locator("#titlebar .view-switch").boundingBox())!;
+    const end = box.x + box.width;
+    assert.ok(end <= width - 138 && end > width - 160 && box.y < 35, `at the window's top right, before its buttons: ${JSON.stringify(box)}`);
     assert.deepEqual(await pressed(), [name]);
   };
   await atTopRight("Dashboard and chats", 1200);
@@ -167,7 +169,7 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
     getComputedStyle(b).borderTopLeftRadius]), [0, "0px", "0px"], "alone: no gutter and no card (VS Code's cards float beside a part)");
   assert.equal(await page.locator(".area-sash").count(), 0, "no sash");
   assert.ok(await sizeIs(1200, 860), "the area alone, the first time: both's size");
-  // alone, the area's bar has the view switch, where it was beside the dashboard (the window's top right), its tooltips
+  // alone, the title bar has the view switch, where it was beside the dashboard (the window's top right), its tooltips
   // with Ctrl+B; Dashboard goes to the dashboard alone, at its own size, the area hidden; meanwhile the dashboard is
   // never drawn over the window that held the area
   await atTopRight("Chats", 1200);
@@ -230,8 +232,10 @@ test("a right-click on the area's ground, its bar or the dashboard's empty space
     assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and chats", "true"], ["Chats", "false"]]);
     await pick("Chats");
     assert.ok(await until(async () => (await view()) === "area", 10000), await view());
-    await rightClick("#area .area-bar-count");
+    // (the window's own title bar's: the views, then the window's own items)
+    await rightClick("#titlebar .window-title");
     assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and chats", "false"], ["Chats", "true"]]);
+    assert.deepEqual(await page.locator(".toolbar-menu [role=menuitem]").allTextContents(), ["Minimize", "Maximize", "Close"]);
     await pick("Dashboard");
     assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
     await rightClick(".view-title-label");
@@ -506,6 +510,136 @@ test("the page starts in the view kept, its first frame the view's, before any a
   const both = await firstFrame() as { classes: string[]; dashWidth: string; root: number; area: number };
   assert.deepEqual([both.classes, both.dashWidth, both.area], [["area-both", "dash-max-480", "dash-max-640"], "440px", 440]);
   assert.ok(both.root >= 425 && both.root <= 440, `the dashboard ${both.root} wide`);
+});
+
+// ---------------------------------------------------------------- the app's own title bar (release 4)
+
+// The app draws its windows' title bars (src/main/titleBar.ts, vscode/webview/components/TitleBar.tsx and
+// WindowControls.tsx), as VS Code's custom title bar on Linux: the Title bar setting's default. Its drag regions are the
+// page's (Chromium's -webkit-app-region), which only a desktop drags the window by: moving, snapping and a double-click's
+// maximize are the owner's to try on the desktop. Here: what the page draws and where, what it says the window is, what
+// the window does for its buttons and its menu (offscreen, the window manager's part said as PageWindow says it), and
+// the desktop's right-click on the drag region (Electron's system-context-menu, emitted as Electron would)
+const regionOf = (p: Page, selector: string) => p.evaluate((s) => {
+  const el = document.querySelector(s);
+  return el ? getComputedStyle(el).getPropertyValue("-webkit-app-region") : "missing";
+}, selector);
+// (the dashboard's window, or a chat's; whether the desktop's own menu was kept from showing)
+const systemMenu = (which: "dashboard" | "chat") => app.evaluate(({ BrowserWindow }, w) => {
+  const win = BrowserWindow.getAllWindows().find((b) => (w === "chat" ? b.getTitle().endsWith(" — Talpy Chat") : b.getTitle() === "Talpy Den"))!;
+  let prevented = false;
+  win.emit("system-context-menu", { preventDefault: () => void (prevented = true) }, { x: 0, y: 0 });
+  return prevented;
+}, which);
+
+test("the dashboard draws its own title bar: its icon, its title, the view switch and the window's buttons, the page under it", skip, async () => {
+  await viewButton("Dashboard and chats").click().catch(() => undefined);
+  assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+  const bar = page.locator("#titlebar .titlebar");
+  await bar.waitFor({ timeout: 10000 });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("app-titled")), true);
+  assert.equal(await bar.locator(".window-title").innerText(), "Talpy Den · Chat area · empty");
+  assert.equal(await bar.locator(".window-appicon img").count(), 1, "Talpy Den's icon");
+  assert.deepEqual(await bar.locator(".window-icon").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))), ["Minimize", "Maximize", "Close"]);
+  // across the window's top, 35 px; the page under it: the dashboard's body and the area from 35 px down, and the
+  // dashboard's scroll its body's, so the bar never scrolls
+  const width = await page.evaluate(() => innerWidth);
+  assert.deepEqual(await bar.evaluate((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }), [0, 0, width, 35]);
+  assert.deepEqual(await page.evaluate(() => [document.body.getBoundingClientRect().top, document.getElementById("area")!.getBoundingClientRect().top]), [35, 35]);
+  assert.equal(await page.locator("#area .area-bar").count(), 0, "no bar of the area's own");
+  // what drags the window and what takes clicks: the drag region over the bar, its switch and its buttons not, nor its
+  // top 4 px (its top edge resizes the window)
+  assert.equal(await regionOf(page, ".titlebar-drag-region"), "drag");
+  for (const s of ["#titlebar .view-switch", "#titlebar .window-controls-container", ".titlebar-container > .resizer"]) assert.equal(await regionOf(page, s), "no-drag", s);
+  // its buttons: Maximize, then Restore (the resizer gone while it's maximized), each as the window says it is
+  const maxButton = bar.locator(".window-icon.window-max-restore");
+  await maxButton.click();
+  assert.ok(await until(async () => (await maxButton.getAttribute("aria-label")) === "Restore", 5000));
+  assert.equal(await page.locator(".titlebar-container > .resizer").isVisible(), false);
+  await maxButton.click();
+  assert.ok(await until(async () => (await maxButton.getAttribute("aria-label")) === "Maximize", 5000));
+  assert.equal(await page.locator(".titlebar-container > .resizer").isVisible(), true);
+  // Minimize: the window minimized, its page told it isn't seen; brought up again (the tray's way)
+  const shown = () => app.evaluate(() => (globalThis as { talpyDenTest?: { pages: { visible: boolean } } }).talpyDenTest!.pages.visible);
+  await bar.locator(".window-icon.window-minimize").click();
+  assert.ok(await until(async () => (await shown()) === false, 5000), "minimized");
+  await app.evaluate(() => void (globalThis as { talpyDenTest?: { pages: { show(): Promise<void> } } }).talpyDenTest!.pages.show());
+  assert.ok(await until(shown, 5000), "shown again");
+  // the desktop's right-click on its drag region: its menu (not the desktop's), the views then the window's
+  const menu = page.locator(".toolbar-menu");
+  assert.equal(await systemMenu("dashboard"), true, "the desktop's menu kept from showing");
+  await menu.waitFor({ timeout: 5000 });
+  const views = () => menu.locator("[role=menuitemcheckbox]").evaluateAll((all) => all.map((b) => [b.textContent, b.getAttribute("aria-checked")]));
+  assert.deepEqual(await views(), [["Dashboard", "false"], ["Dashboard and chats", "true"], ["Chats", "false"]]);
+  assert.deepEqual(await menu.locator("[role=menuitem]").allTextContents(), ["Minimize", "Maximize", "Close"]);
+  await menu.getByRole("menuitemcheckbox", { name: "Chats", exact: true }).click();
+  assert.ok(await until(async () => (await view()) === "area", 10000), await view());
+  assert.equal(await bar.locator(".window-title").innerText(), "Talpy Den · Chat area · empty");
+  // a right-click on it in the page (its title here) the same; the dashboard alone: its title is the app's name alone
+  await bar.locator(".window-title").click({ button: "right" });
+  await menu.waitFor({ timeout: 5000 });
+  await menu.getByRole("menuitemcheckbox", { name: "Dashboard", exact: true }).click();
+  assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
+  assert.equal(await bar.locator(".window-title").innerText(), "Talpy Den");
+  assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the switch is the bar's, not the toolbar's");
+  await viewButton("Dashboard and chats").click();
+  assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+});
+
+test("a chat window's Talpy Chat bar is its title bar: its buttons act, the desktop's right-click on it adds the window's items", skip, async () => {
+  // (the made-up chats are recent ones, listed once Recent chats is open)
+  const name = page.locator("button.recent-name", { hasText: "Bench short chat" });
+  if (!(await name.isVisible())) await page.locator("button.recent-toggle").first().click();
+  await name.waitFor({ timeout: 10000 });
+  const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
+  await name.click();
+  const chat = await opened;
+  // (the headless platform makes a window that's never shown at its minimum: the size AppChats made it)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!.setSize(760, 860));
+  await chat.waitForFunction(() => innerWidth === 760);
+  try {
+    const bar = chat.locator(".chat-bar.titlebar");
+    await bar.waitFor({ timeout: 60000 });
+    // one bar, 35 px, the window's buttons at its end
+    assert.deepEqual(await bar.evaluate((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }), [0, 0, 760, 35]);
+    const close = bar.locator(".window-icon.window-close");
+    assert.equal(Math.round((await close.boundingBox())!.x + (await close.boundingBox())!.width), 760, "Close at its very end");
+    assert.equal(await bar.locator(".window-controls-container").evaluate((c) => c.previousElementSibling?.classList.contains("chat-bar-actions")), true,
+      "after the chat's own buttons");
+    // its name and its empty space drag the window; its buttons, its state and the window's buttons take clicks
+    assert.equal(await regionOf(chat, ".chat-bar.titlebar"), "drag");
+    for (const s of [".chat-bar-actions", ".chat-bar-state", ".chat-bar .window-controls-container", ".chat-bar > .resizer"]) assert.equal(await regionOf(chat, s), "no-drag", s);
+    // the focus in the chat window: the dashboard's bar is inactive (VS Code's title bar's look), the chat's not
+    const inactive = (p: Page) => p.evaluate(() => document.documentElement.classList.contains("window-inactive"));
+    assert.ok(await until(() => inactive(page), 5000), "the dashboard's bar inactive");
+    assert.equal(await inactive(chat), false);
+    assert.equal(await page.locator(".titlebar-container").evaluate((c) => getComputedStyle(c).opacity), "0.6");
+    // the desktop's right-click on its drag region: the chat's menu, the window's items after it
+    assert.equal(await systemMenu("chat"), true);
+    const menu = chat.locator(".toolbar-menu");
+    await menu.waitFor({ timeout: 5000 });
+    const items = await menu.locator("[role=menuitem], [role=menuitemcheckbox]").evaluateAll((all) => all.map((b) => b.querySelector(".toolbar-menu-label")?.textContent ?? b.textContent));
+    assert.ok(items.includes("Star"), items.join(" | "));
+    assert.deepEqual(items.slice(-3), ["Minimize", "Maximize", "Close"], items.join(" | "));
+    assert.equal(await menu.getByRole("menuitem", { name: /^Close/ }).locator(".toolbar-menu-keybinding").innerText(), "Ctrl+W");
+    await chat.keyboard.press("Escape");
+    assert.ok(await until(async () => (await menu.count()) === 0, 5000));
+    // a right-click on its own buttons: the chat's menu alone
+    await bar.locator(".chat-menu-button").click({ button: "right" });
+    await menu.waitFor({ timeout: 5000 });
+    assert.equal(await menu.getByRole("menuitem", { name: "Minimize" }).count(), 0, "the chat's menu alone");
+    await chat.keyboard.press("Escape");
+    // its buttons: Maximize and Restore; Close closes the window
+    const maxButton = bar.locator(".window-icon.window-max-restore");
+    await maxButton.click();
+    assert.ok(await until(async () => (await maxButton.getAttribute("aria-label")) === "Restore", 5000));
+    await maxButton.click();
+    assert.ok(await until(async () => (await maxButton.getAttribute("aria-label")) === "Maximize", 5000));
+    await close.click();
+    assert.ok(await until(async () => (await app.windows()).every((p) => !p.url().endsWith("/chat.html")), 10000), "closed");
+  } finally {
+    if (!chat.isClosed()) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))?.close());
+  }
 });
 
 // ---------------------------------------------------------------- tiles (Task 19c)
@@ -809,6 +943,9 @@ describe("the tree of splits", () => {
   const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat", a recent one)
   const TURN = "b0000000-0000-4000-8000-000000000003"; // ("Bench turn chat", a recent one)
   const AREA_FULL = "There's no room for another tile here: a tile is at least 280 × 160.";
+  // (the window's height beside the dashboard: 861, not the app's first 860, so the area under the window's own 35 px
+  // title bar is an even 826 high and a split's halves are whole pixels)
+  const BOTH_H = 861;
   let sw: World | undefined;
   let app2: ElectronApplication;
   let dash: Page;
@@ -886,10 +1023,10 @@ describe("the tree of splits", () => {
   test("dragging a row into an empty area fills it; onto a tile's right edge splits it", skip, async () => {
     await dash.keyboard.press("Control+B");
     assert.ok(await until(async () => (await shownView()) === "both", 10000));
-    await dash.waitForFunction(() => innerWidth === 1200, undefined, { timeout: 10000 }).catch(async () => {
-      await app2.evaluate(() => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(1200, 860));
-      await dash.waitForFunction(() => innerWidth === 1200);
-    });
+    // (the window BOTH_H high: the area under the window's own 35 px title bar an even height, its halves whole pixels)
+    await dash.waitForFunction(() => innerWidth === 1200, undefined, { timeout: 10000 }).catch(() => undefined);
+    await app2.evaluate((_electron, h) => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(1200, h), BOTH_H);
+    await dash.waitForFunction((h) => innerWidth === 1200 && innerHeight === h, BOTH_H);
     await dash.locator("#area .area-empty").waitFor({ timeout: 10000 });
     // the running chat's row: pressed by its middle (not its buttons), moved 4 px a press still, 5 px a drag (Chromium's
     // drag start, as VS Code's editor drags start); its label by the pointer, VS Code's drag image's 10 px off it
@@ -1046,7 +1183,7 @@ describe("the tree of splits", () => {
   });
 
   const windowTo = async (width: number) => {
-    await app2.evaluate((_electron, w) => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(w, 860), width);
+    await app2.evaluate((_electron, [w, h]) => (globalThis as { talpyDenTest?: { pages: { window?: { setSize(w: number, h: number): void } } } }).talpyDenTest!.pages.window!.setSize(w, h), [width, BOTH_H]);
     await dash.waitForFunction((w) => innerWidth === w, width);
   };
 
@@ -1158,7 +1295,7 @@ describe("the tree of splits", () => {
     const transcript = path.join(sw!.env.HOME!, ".claude", "projects", path.join(sw!.env.HOME!, "repos", "bench-app").replace(/\//g, "-"), `${TURN}.jsonl`);
     assert.ok(fs.existsSync(transcript), transcript);
     fs.rmSync(transcript);
-    await open({ width: 1200, height: 860 });
+    await open({ width: 1200, height: BOTH_H });
     assert.ok(await until(async () => (await shownView()) === "both", 10000), await shownView());
     // the long chat on top and the short one under it, in their places; the turn chat's tile gone, its place the short one's
     for (const id of [LONG, SHORT]) await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
@@ -1524,13 +1661,13 @@ describe("the frame and the card", () => {
   });
 
   // (release 4, the owner: in the chat area alone the switch was a tile's first button, found only by chance) In the chat
-  // area alone the view switch is the area's bar's, across its top, at the window's top right: in no tile's frame, over
-  // no tile's control, one tile or a split; its Dashboard goes to the dashboard alone. Beside the dashboard, the same
-  // place; the dashboard's toolbar has none then
-  test("in the chat area alone, the view switch is the area's bar's: in no tile's frame, over no tile's control", { ...skip, timeout: 120000 }, async () => {
+  // area alone the view switch is the window's own title bar's, across its top, at the window's top right: in no tile's
+  // frame, over no tile's control, one tile or a split; its Dashboard goes to the dashboard alone. Beside the dashboard,
+  // the same place; the dashboard's toolbar has none then
+  test("in the chat area alone, the view switch is the title bar's: in no tile's frame, over no tile's control", { ...skip, timeout: 120000 }, async () => {
     // (what lies under it: a tile's control, or anything of a tile's at its centre)
     const under = () => dash.evaluate(() => {
-      const sw = document.querySelector<HTMLElement>("#area .area-bar .view-switch");
+      const sw = document.querySelector<HTMLElement>("#titlebar .view-switch");
       if (!sw) return ["no switch"];
       const r = sw.getBoundingClientRect();
       const meets = (o: DOMRect) => o.width > 0 && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top;
@@ -1554,13 +1691,13 @@ describe("the frame and the card", () => {
       await view("area");
       assert.deepEqual(await under(), [], "a split: nothing under it");
       assert.equal(await inFrames(), 0);
-      assert.equal((await dash.locator("#area .area-bar-count").innerText()).trim(), "2 chats");
-      await dash.locator("#area .area-bar .view-switch").getByRole("button", { name: "Dashboard", exact: true }).click();
+      assert.equal((await dash.locator("#titlebar .window-title").innerText()).trim(), "Talpy Den · Chat area · 2 chats");
+      await dash.locator("#titlebar .view-switch").getByRole("button", { name: "Dashboard", exact: true }).click();
       assert.ok(await until(async () => (await shownView()) === "dashboard", 10000), await shownView());
     } finally {
       await view("both");
     }
-    assert.equal(await dash.locator(".view-title .view-switch").count(), 0, "beside the dashboard: the area's bar's alone");
+    assert.equal(await dash.locator(".view-title .view-switch").count(), 0, "beside the dashboard: the title bar's alone");
     assert.deepEqual(await under(), [], "beside the dashboard too");
   });
 

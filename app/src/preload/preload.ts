@@ -3,7 +3,9 @@
 // - acquireVsCodeApi(): postMessage (to the main process, "talpy:post"), getState (the last setState of this page,
 //   else what the window kept for it: VS Code's state across a reload), setState ("talpy:state").
 // - window.TALPY_DEN (the dashboard: { editorTab: false, shell: "app" }) or window.CLAUDE_CHAT (a chat: its ChatPage
-//   and shell "app"), from the window's config, asked once as the page begins ("talpy:config").
+//   and shell "app"), from the window's config, asked once as the page begins ("talpy:config"); with titleBar where the
+//   window draws its own title bar (how the window is as the page begins: main/titleBar.ts), none where it has the
+//   desktop's.
 // - What the main process sends ("talpy:message") is posted to the page's window (window.postMessage), so the pages'
 //   message listeners take it as they take VS Code's.
 // - The app's theme (your VS Code theme, Task 23): html[data-theme] its palette's key (theme.css), before the first
@@ -20,10 +22,11 @@
 // classes, core/src/shared/theme.ts, and links.ts are bundled in).
 
 import { contextBridge, ipcRenderer } from "electron";
+import type { TitleBarStart } from "../../../core/src/shared/app";
 import { type PageTheme, THEME_CLASSES, themeClasses } from "../../../core/src/shared/theme";
 import { middleClickOnLink } from "./links";
 
-interface PageStart { page: "dashboard" | "chat"; config: unknown; state: unknown; theme: PageTheme }
+interface PageStart { page: "dashboard" | "chat"; config: unknown; state: unknown; theme: PageTheme; titleBar?: TitleBarStart | null }
 
 const start = ipcRenderer.sendSync("talpy:config") as PageStart | null;
 let state: unknown = start?.state;
@@ -40,8 +43,9 @@ contextBridge.exposeInMainWorld("acquireVsCodeApi", () => ({
 }));
 
 const config = start?.config && typeof start.config === "object" ? start.config : {};
-if (start?.page === "dashboard") contextBridge.exposeInMainWorld("TALPY_DEN", { ...config, editorTab: false, shell: "app" });
-else if (start?.page === "chat") contextBridge.exposeInMainWorld("CLAUDE_CHAT", { ...config, shell: "app" });
+const titleBar = start?.titleBar ? { titleBar: { focused: start.titleBar.focused === true, maximized: start.titleBar.maximized === true } } : {};
+if (start?.page === "dashboard") contextBridge.exposeInMainWorld("TALPY_DEN", { ...config, editorTab: false, shell: "app", ...titleBar });
+else if (start?.page === "chat") contextBridge.exposeInMainWorld("CLAUDE_CHAT", { ...config, shell: "app", ...titleBar });
 
 ipcRenderer.on("talpy:message", (_event, message: unknown) => window.postMessage(message, "*"));
 

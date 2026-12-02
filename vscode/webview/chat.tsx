@@ -12,13 +12,20 @@ import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import { ChatView } from "./chat/ChatView";
 import { pageChannel } from "./chat/scope";
 import { CommandMenu } from "./components/CommandMenu";
+import { followWindow } from "./components/WindowControls";
 import { commandsTold } from "./util/appCommands";
-import { shell } from "./util/shell";
+import { shell, titleBar } from "./util/shell";
 
 const api = acquireVsCodeApi();
 const channel = pageChannel(api);
 
 function start(): void {
+  // (the app's window with no frame of the desktop's: Talpy Chat's bar is its title bar, chat/ChatView.tsx; the
+  // window's state and the desktop's right-click on the bar, listened for before the page says "ready")
+  if (titleBar) {
+    document.documentElement.classList.add("chat-titled");
+    followWindow((m) => api.postMessage(m));
+  }
   // (the app's commands, for its command menu: listened for before the page says "ready")
   if (shell === "app") {
     window.addEventListener("message", (event: MessageEvent) => {

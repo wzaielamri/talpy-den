@@ -30,7 +30,32 @@ export type AppHostMessage = DialogHostMessage
   | { type: "appArea"; area: AreaState }
   // the dashboard's window took a new view and won't be resized for it (maximized, full screen, or at the view's size
   // already: app/src/main/dashboard.ts setView), so no resize will end the page's switch: it ends it now
-  | { type: "viewSwitchFixed" };
+  | { type: "viewSwitchFixed" }
+  | WindowHostMessage;
+
+// The app's own title bar (release 4: the Title bar setting's "Talpy Den's own", app/src/main/titleBar.ts): a window
+// drawn without the desktop's frame tells its page how it is, once each change (focused, maximized: what its bar
+// shows), and where the desktop's right-click on its bar's drag region was (the page's point), for the bar's menu
+export type WindowHostMessage =
+  | { type: "appWindow"; focused: boolean; maximized: boolean }
+  | { type: "appWindowMenu"; x: number; y: number };
+
+// What a page with its own title bar asks of its window (its buttons, its menu's items), as VS Code's custom title
+// bar asks its native host (minimizeWindow, maximizeWindow, unmaximizeWindow, closeWindow): the window's own, never
+// the app's host's nor the session's
+export type WindowAct = "minimize" | "maximize" | "unmaximize" | "close";
+export interface WindowPageMessage { type: "windowAct"; act: WindowAct }
+
+const WINDOW_ACTS: ReadonlySet<string> = new Set<WindowAct>(["minimize", "maximize", "unmaximize", "close"]);
+
+export function isWindowPageMessage(m: unknown): m is WindowPageMessage {
+  const f = m && typeof m === "object" ? (m as { type?: unknown; act?: unknown }) : null;
+  return f?.type === "windowAct" && typeof f.act === "string" && WINDOW_ACTS.has(f.act);
+}
+
+// What a window that draws its own title bar starts its page with (app/src/preload/preload.ts: the page's config's
+// titleBar; none, the desktop's bar): how the window is as the page begins, so its first frame is right
+export interface TitleBarStart { focused: boolean; maximized: boolean }
 
 // A command as a page shows it: VS Code's id, title and category, and the codicon of its toolbar button
 export interface AppCommandItem { id: string; title: string; category: string; icon?: string }

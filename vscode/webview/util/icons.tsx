@@ -7,6 +7,7 @@
 import type { JSX } from "preact";
 import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../vendor/icons.mjs";
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
+import talpyDenSvg from "../../media/icon.svg";
 
 export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
 
@@ -378,6 +379,30 @@ const shapes: Record<IconName, JSX.Element> = {
 // Open in switch names it: an image, so its shading stays its own
 export function TalpyChatLogo({ class: cls }: { class?: string }) {
   return <img class={"icon" + (cls ? " " + cls : "")} src={talpyChatSvg} width={16} height={16} alt="" aria-hidden="true" />;
+}
+
+// Talpy Den's own icon, in colour (media/icon.svg: the app's, its windows' and its launcher's), where the app's title
+// bar has it (components/TitleBar.tsx), as VS Code's title bar has its code-icon.svg
+export function TalpyDenLogo({ class: cls }: { class?: string }) {
+  return <img class={"icon" + (cls ? " " + cls : "")} src={talpyDenSvg} width={16} height={16} alt="" aria-hidden="true" />;
+}
+
+// The window's buttons in the app's own title bar: VS Code's codicons chrome-minimize, chrome-maximize, chrome-restore
+// and chrome-close (U+EABA, U+EAB9, U+EABB, U+EAB8 of its codicon.ttf, VS Code 1.149 as installed: each glyph's outline
+// at 16 px, its em of 300 units, filled, as the font draws them), not line icons: the page loads no codicon font
+export type WindowGlyphName = "chromeMinimize" | "chromeMaximize" | "chromeRestore" | "chromeClose";
+const WINDOW_GLYPHS: Readonly<Record<WindowGlyphName, string>> = {
+  chromeMinimize: "M2.99 7.52Q2.99 7.31 3.15 7.15Q3.31 6.99 3.52 6.99L12.48 6.99Q12.69 6.99 12.85 7.15Q13.01 7.31 13.01 7.52Q13.01 7.73 12.85 7.87Q12.69 8 12.48 8L3.52 8Q3.31 8 3.15 7.87Q2.99 7.73 2.99 7.52Z",
+  chromeMaximize: "M2.03 4.48Q2.03 3.47 2.75 2.72Q3.47 1.97 4.48 2.03L11.52 2.03Q12.53 1.97 13.28 2.72Q14.03 3.47 13.97 4.48L13.97 11.52Q14.03 12.53 13.28 13.28Q12.53 14.03 11.52 13.97L4.48 13.97Q3.47 13.97 2.75 13.25Q2.03 12.53 2.03 11.52L2.03 4.48ZM4.48 2.99Q3.89 2.99 3.44 3.44Q2.99 3.89 2.99 4.48L2.99 11.52Q2.99 12.11 3.44 12.56Q3.89 13.01 4.48 13.01L11.52 13.01Q12.11 13.01 12.56 12.56Q13.01 12.11 13.01 11.52L13.01 4.48Q13.01 3.89 12.56 3.44Q12.11 2.99 11.52 2.99L4.48 2.99Z",
+  chromeRestore: "M5.07 4Q5.23 3.57 5.63 3.28Q6.03 2.99 6.51 2.99L9.97 2.99Q11.25 2.99 12.13 3.87Q13.01 4.75 13.01 5.97L13.01 9.49Q13.01 9.97 12.72 10.37Q12.43 10.77 12 10.93L12 5.97Q12 5.17 11.41 4.59Q10.83 4 9.97 4L5.07 4ZM4.48 5.01L9.49 5.01Q10.13 5.01 10.56 5.44Q10.99 5.87 10.99 6.51L10.99 11.52Q10.99 12.11 10.56 12.56Q10.13 13.01 9.49 13.01L4.48 13.01Q3.89 13.01 3.44 12.56Q2.99 12.11 2.99 11.52L2.99 6.51Q2.99 5.87 3.44 5.44Q3.89 5.01 4.48 5.01ZM4.48 5.97Q4.27 5.97 4.13 6.13Q4 6.29 4 6.51L4 11.52Q4 11.73 4.13 11.87Q4.27 12 4.48 12L9.49 12Q9.71 12 9.87 11.87Q10.03 11.73 10.03 11.52L10.03 6.51Q10.03 6.29 9.87 6.13Q9.71 5.97 9.49 5.97L4.48 5.97Z",
+  chromeClose: "M2.61 2.72L2.67 2.67Q2.77 2.51 2.96 2.51Q3.15 2.51 3.31 2.61L8 7.31L12.64 2.67Q12.8 2.51 13.01 2.51Q13.23 2.51 13.36 2.64Q13.49 2.77 13.49 2.99Q13.49 3.2 13.33 3.36L8.69 8L13.33 12.64Q13.49 12.8 13.49 12.96Q13.49 13.12 13.39 13.28L13.33 13.33Q13.23 13.49 13.04 13.49Q12.85 13.49 12.69 13.39L8 8.69L3.36 13.33Q3.2 13.49 2.99 13.49Q2.77 13.49 2.64 13.36Q2.51 13.23 2.51 13.01Q2.51 12.8 2.67 12.64L7.31 8L2.67 3.36Q2.51 3.2 2.51 3.04Q2.51 2.88 2.61 2.72L2.67 2.67L2.61 2.72Z",
+};
+export function WindowGlyph({ name }: { name: WindowGlyphName }) {
+  return (
+    <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" fill-rule="evenodd" aria-hidden="true" focusable="false">
+      <path d={WINDOW_GLYPHS[name]} />
+    </svg>
+  );
 }
 
 // The icon of each meaning (only those VS Code has a button or mark for are

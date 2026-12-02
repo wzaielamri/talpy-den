@@ -13,6 +13,9 @@
 // The chat area's tiles (Task 19c, area/tiles.ts): what the app says of them (tileOpen, tile, tileReveal, tileClose) goes
 // there; at each state message the tiles the layout has that aren't drawn are asked for (the session gone and back,
 // the page loaded again); Ctrl+W and Ctrl+Tab are the tile with the keyboard's.
+// In a window of the app's with no frame of the desktop's (its config's titleBar: util/shell.ts), the page draws the
+// window's title bar (components/TitleBar.tsx) across its top, before its first frame: <html> says so (app-titled), and
+// the page scrolls in its body, under the bar (util/pageScroll.ts, styles.css html.app-titled).
 
 // (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
 // order the page draws in; a box's keys must never reach the page's own listeners)
@@ -35,13 +38,15 @@ import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
 import { SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
-import { isDark, post, postApp, postTile } from "./env";
+import { TitleBar } from "./components/TitleBar";
+import { followWindow } from "./components/WindowControls";
+import { isDark, post, postApp, postTile, postWindow } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
 import { HeldView } from "./util/heldView";
 import { pageScrollbarWidth, pageScrollTo, pageScrollTop } from "./util/pageScroll";
-import { shell } from "./util/shell";
+import { shell, titleBar } from "./util/shell";
 import { FieldHold } from "./util/unseen";
 import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
 
@@ -344,6 +349,8 @@ function start(): void {
   themed.observe(document.body, { attributes: true, attributeFilter: ["class"] });
   themed.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 
+  // (the app's window's own title bar: the page laid out under it from the start, the area too)
+  if (shell === "app" && titleBar) html.classList.add("app-titled");
   const root = document.createElement("div");
   root.id = "root";
   document.body.appendChild(root);
@@ -361,6 +368,15 @@ function start(): void {
     restWidth[shownView] = innerWidth;
     if (both && typeof both.width === "number" && restWidth.both === undefined) restWidth.both = both.width;
     areaLayout.subscribe(() => showArea());
+  }
+  // (the app's window's own title bar, across its top, the page under it from its first frame; its title as the area
+  // is, which the page has now)
+  if (shell === "app" && titleBar) {
+    followWindow(postWindow);
+    const bar = document.createElement("div");
+    bar.id = "titlebar";
+    document.body.prepend(bar);
+    render(<TitleBar />, bar);
   }
   // (the dashboard's narrow rules by its width now, before it's first drawn, so the first frame is as the media rules
   // drew it; then as it changes)

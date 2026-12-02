@@ -82,12 +82,15 @@ export function drawnWidth(area: AreaState, view: AreaView, windowWidth: number,
 }
 
 // The chat area's bar (its name, how many chats it holds, the view switch: ChatArea.tsx AreaBar), across its top, as
-// high as the dashboard's title (styles.css .view-title): the tiles are under it
+// high as the dashboard's title (styles.css .view-title): the tiles are under it. In a window that draws its own title
+// bar (components/TitleBar.tsx) the area has none: the window's bar over it, TITLE_BAR high, says it all
 export const AREA_BAR = 32;
+export const TITLE_BAR = 35;
 
 // The area's size beside the dashboard in a window of the "both" view's size (the app keeps it: the page's config):
 // what the area's tiles have when it's drawn there (the window less the dashboard, the gutter and the card's edge, and
-// the area's bar), for a tile added while it isn't (the dashboard alone becomes both)
-export function areaSizeIn(both: { width: number; height: number }, area: AreaState): { width: number; height: number } {
-  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width) - AREA_EDGE), height: Math.max(0, Math.round(both.height) - AREA_BAR) };
+// the bar over the area: its own, or the window's title bar), for a tile added while it isn't (the dashboard alone
+// becomes both)
+export function areaSizeIn(both: { width: number; height: number }, area: AreaState, bar = AREA_BAR): { width: number; height: number } {
+  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width) - AREA_EDGE), height: Math.max(0, Math.round(both.height) - bar) };
 }

@@ -47,9 +47,10 @@ import type { ChatPage, PaneChat, PaneHostMessage, PaneMessage } from "../../../
 import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
 import { activeView, type ChatChannel } from "../chat/scope";
+import { titleBar } from "../util/shell";
 import { createStore, type Store } from "../util/store";
 import { areaLayout, changeArea, newestState } from "./areaStore";
-import { areaSizeIn } from "./layout";
+import { AREA_BAR, areaSizeIn, TITLE_BAR } from "./layout";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 const CLOSE_KEYS = bindingsOf("close", "app"); // (Ctrl+W)
@@ -240,7 +241,8 @@ export function bothSizeIs(size: AreaSize): void {
 }
 // (neither known: no tile is too small, it scrolls)
 const sizeNow = (): AreaSize => {
-  const besideIt = bothSize.width > 0 ? areaSizeIn(bothSize, areaLayout.get()) : null;
+  // (the bar over the area: the window's own title bar, else the area's)
+  const besideIt = bothSize.width > 0 ? areaSizeIn(bothSize, areaLayout.get(), titleBar ? TITLE_BAR : AREA_BAR) : null;
   if (areaLayout.get().view === "dashboard" && besideIt) return besideIt;
   return areaSize.width > 0 ? areaSize : besideIt ?? { width: SIZE_MAX, height: SIZE_MAX };
 };
