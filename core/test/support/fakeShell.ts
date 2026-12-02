@@ -98,6 +98,10 @@ export class FakeShell implements AppShell {
     return this.focusedPage !== undefined;
   }
 
+  get dashboardFocused(): boolean {
+    return this.focusedPage !== undefined && this.focusedPage === this.dashboard;
+  }
+
   // The window of page gets the focus (none: no window of the app has it; "no page": a window of the app whose page
   // isn't there, as one still loading)
   focus(page: FakePage | "no page" | undefined): void {

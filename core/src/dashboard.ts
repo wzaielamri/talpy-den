@@ -188,7 +188,7 @@ export class Dashboard implements Disposable {
       // claims the lead on the focus, before either)
       host.focus.onDidChangeUse(() => {
         const focused = this.host.focus.focused;
-        if (focused && this.visible) this.clearUnseen();
+        if (this.looking) this.clearUnseen();
         // (the old-chats settings follow a choice made on Plasma or GNOME meanwhile: once a minute at most)
         if (focused && Date.now() - this.oldChatsSyncedAt > 60000) {
           this.oldChatsSyncedAt = Date.now();
@@ -486,11 +486,17 @@ export class Dashboard implements Disposable {
     this.visible = visible;
     // Just opened: show fresh numbers now, then poll at the faster pace
     if (visible) this.scheduleLocal(0);
-    if (visible && this.host.focus.focused) this.clearUnseen();
+    if (this.looking) this.clearUnseen();
   }
 
   isVisible(): boolean {
     return this.visible;
+  }
+
+  // You look at the dashboard: its view shown, in the window that has the focus (the app's: its dashboard's own window,
+  // not a Talpy Chat window, nor the dashboard behind one or on another screen; host.ts viewFocused)
+  private get looking(): boolean {
+    return this.visible && (this.host.focus.viewFocused ?? this.host.focus.focused);
   }
 
   // What the checks run with: this computer's (Python, its config dirs, the
@@ -1034,7 +1040,7 @@ export class Dashboard implements Disposable {
       if (f.stop) this.finishedUnopened.delete(f.id);
       else if (f.took >= min && !this.lookingAt(f.id)) this.finishedUnopened.set(f.id, f.at);
     }
-    const looking = this.visible && this.host.focus.focused;
+    const looking = this.looking;
     if (!looking)
       for (const f of changes.finished) {
         if (f.stop || f.took < min) continue;

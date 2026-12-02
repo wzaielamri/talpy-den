@@ -125,9 +125,14 @@ export interface HostServices {
   // window's state, onDidChange fires before onDidChangeUse: the window claims the lead on the focus (Notifier),
   // and coming back (AwayWatch -> Dashboard.cameBack -> Notifier.digest) shows "While you were away" only in
   // the window that leads.
+  // viewFocused: the window the dashboard's view is in has the focus, where the host's windows are more than that one
+  // (the app: its dashboard's window, not a Talpy Chat window, whose focus is focused all the same); none given:
+  // focused (VS Code's view is in its window). It changes with the focus, told by onDidChangeUse as the focus is: the
+  // dashboard counts what finishes while it isn't looked at by it (Dashboard.looking)
   readonly focus: {
     readonly focused: boolean; readonly onDidChange: Event<boolean>;
     readonly inUse: boolean; readonly onDidChangeUse: Event<boolean>;
+    readonly viewFocused?: boolean;
   };
   readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
   openExternal(url: string): Promise<boolean>;

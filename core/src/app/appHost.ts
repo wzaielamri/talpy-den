@@ -10,6 +10,9 @@
 //   closed is no answer, as a toast closed is; one that expired stays open (DesktopNotifications).
 // - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
 //   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
+// - The focus is any of the app's windows' (focused: a toast shows there, the window leads the notifications); you look
+//   at the dashboard only while its own window has it (viewFocused: what finishes meanwhile counts as seen), not while
+//   you're in a Talpy Chat window with the dashboard open behind it or on another screen.
 // - The app has no folders open, no remote, no Claude Code panel to reload.
 // - Open Settings shows the app's settings page (the dashboard's, vscode/webview/components/SettingsPage.tsx) in place of
 //   VS Code's Settings editor. Its rows (appSettings) go to each page as it opens, and to every page after each change
@@ -155,6 +158,10 @@ export class AppHost implements HostServices, Disposable {
       },
       get inUse() {
         return !lock.locked;
+      },
+      // (the dashboard's own window: a Talpy Chat window focused in front of it isn't looking at it)
+      get viewFocused() {
+        return shell.dashboardFocused;
       },
       onDidChange: this.focusChanged.event,
       onDidChangeUse: this.useChanged.event,

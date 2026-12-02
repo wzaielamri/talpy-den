@@ -16,7 +16,7 @@
 //   window.settings (VS Code's own change event), not for an answer. other() of a key outside OTHER_SETTINGS
 //   (which the hello and window.other don't carry) is its fallback, and a warning in the log, once per key.
 // - Focus: one window.focus fires focus.onDidChange (only when focused changed), then focus.onDidChangeUse
-//   (always), the order host.ts states.
+//   (always), the order host.ts states; its viewFocused (the app's window's) is read before either.
 // - State: one SharedState for all of a core's sessions of one kind of client (VS Code's windows share
 //   globalState; the app's state is its own and never mixes with theirs). Each hello seeds it, a later one's values
 //   winning. A write goes into it at once, and through to the window that made it.
@@ -149,6 +149,7 @@ export class RemoteHost implements HostServices, Disposable {
   private folders: readonly WindowFolder[];
   private isFocused: boolean;
   private isInUse: boolean;
+  private isViewFocused: boolean | undefined; // (the app's window says it; VS Code's doesn't)
   private remoteAuthority: string | undefined;
   // (what's open)
   private readonly validators = new Map<number, NonNullable<InputOptions["validateInput"]>>(); // input boxes', by id
@@ -170,6 +171,7 @@ export class RemoteHost implements HostServices, Disposable {
     this.folders = hello.folders ?? [];
     this.isFocused = hello.focused === true;
     this.isInUse = hello.inUse === true;
+    this.isViewFocused = typeof hello.viewFocused === "boolean" ? hello.viewFocused : undefined;
     this.remoteAuthority = hello.remoteAuthority;
     shared.seed(hello.state);
     const authority = () => this.remoteAuthority;
@@ -348,6 +350,7 @@ export class RemoteHost implements HostServices, Disposable {
     onDidChange: self.focusChanged.event,
     get inUse() { return self.isInUse; },
     onDidChangeUse: self.useChanged.event,
+    get viewFocused() { return self.isViewFocused; },
   }))(this);
 
   readonly clipboard = {
@@ -428,10 +431,11 @@ export class RemoteHost implements HostServices, Disposable {
   }
 
   // (for one change of the window's state: the focus first, if it changed, then the use)
-  private focusTold({ focused, inUse }: CoreEvents["window.focus"]): void {
+  private focusTold({ focused, inUse, viewFocused }: CoreEvents["window.focus"]): void {
     const changed = (focused === true) !== this.isFocused;
     this.isFocused = focused === true;
     this.isInUse = inUse === true;
+    this.isViewFocused = typeof viewFocused === "boolean" ? viewFocused : undefined;
     if (changed) this.focusChanged.fire(this.isFocused);
     this.useChanged.fire(this.isInUse);
   }

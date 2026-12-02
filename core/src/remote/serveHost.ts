@@ -71,9 +71,11 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
     inspect: valuesOf<Inspected>(keys, (key) => host.settings.inspect(key)),
   });
   const others = (keys: readonly string[]) => valuesOf(keys, (full) => host.settings.other<unknown>(...sectionAndKey(full), undefined));
+  // (the app's: whether its dashboard's window has the focus; VS Code's window tells none)
+  const viewFocused = (): { viewFocused?: boolean } => (host.focus.viewFocused === undefined ? {} : { viewFocused: host.focus.viewFocused });
   const tellFocus = () => {
     focusAhead = false;
-    send("window.focus", { focused: host.focus.focused, inUse: host.focus.inUse });
+    send("window.focus", { focused: host.focus.focused, inUse: host.focus.inUse, ...viewFocused() });
   };
   const tellAuthority = (remoteAuthority: string | undefined) => {
     toldAuthority = remoteAuthority;
@@ -180,7 +182,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       const variables = helperEnv(env.variables);
       return {
         sessionId: env.sessionId, remoteName: env.remoteName, remoteAuthority: tellAuthority(env.remoteAuthority), web: env.web,
-        focused: host.focus.focused, inUse: host.focus.inUse,
+        focused: host.focus.focused, inUse: host.focus.inUse, ...viewFocused(),
         folders: [...host.workspaceFolders()],
         settings: values,
         inspect,

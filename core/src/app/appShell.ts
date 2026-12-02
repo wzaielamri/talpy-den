@@ -30,6 +30,7 @@ export interface AppTarget extends DialogTarget { post(m: AppHostMessage): void 
 
 export interface AppShell {
   readonly focused: boolean; // one of the app's windows has the focus
+  readonly dashboardFocused: boolean; // the dashboard's window has it (not a Talpy Chat window)
   readonly onDidOpenPage: Event<AppTarget>; // a page began loading (the dashboard's, a Talpy Chat window's)
   readonly onDidOpenDashboard: Event<AppTarget>; // the dashboard's page began loading (after onDidOpenPage)
   readonly onDidChangeFocus: Event<void>; // (each change of which of its windows has it, or none)

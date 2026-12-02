@@ -2,6 +2,7 @@
 // its windows has the focus and their pages, the dashboard brought up, the file dialog, the clipboard, the browser
 // (only on what safeExternal passes) and the file manager, the log.
 // - focused: one of the app's windows has the focus, the dashboard's or a Talpy Chat window (chats.ts AppChats);
+//   dashboardFocused: the dashboard's has it;
 //   focusedTarget(): that window's page, undefined while it has none ready (one loading): AppHost then shows a toast in
 //   the dashboard, not brought up.
 // - The file dialogs over the window with the focus (a chat's attach, a picture's Save as, in its window), else the
@@ -45,6 +46,10 @@ export class ElectronShell implements AppShell, Disposable {
 
   get focused(): boolean {
     return this.pages.focused || this.chats.focused;
+  }
+
+  get dashboardFocused(): boolean {
+    return this.pages.focused;
   }
 
   // (each change of which window has it: the dashboard's or a chat's)

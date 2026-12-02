@@ -238,6 +238,24 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.deepEqual([host.focus.focused, host.focus.inUse], [false, true]);
     });
 
+    // (the app's: whether its dashboard's window has the focus, read as each change of the focus is told; VS Code's
+    // window says nothing of it)
+    test("focus: the app's view focused, read with the focus's change", async () => {
+      const { host, fake, settle } = make((f) => f.setAppFocus("other"));
+      assert.deepEqual([host.focus.focused, host.focus.viewFocused], [true, false]);
+      const heard: string[] = [];
+      host.focus.onDidChangeUse(() => heard.push(`use, view ${host.focus.viewFocused}`));
+      fake.setAppFocus("view");
+      await settle();
+      assert.deepEqual(heard, ["use, view true"], "the focus moved from a chat's window to the dashboard's: told");
+      assert.deepEqual([host.focus.focused, host.focus.viewFocused], [true, true]);
+      fake.setAppFocus(undefined);
+      await settle();
+      assert.deepEqual([host.focus.focused, host.focus.viewFocused], [false, false]);
+      const plain = make((f) => f.setFocused(true));
+      assert.equal(plain.host.focus.viewFocused, undefined, "VS Code's window: none");
+    });
+
     test("folders and their change event", async () => {
       const den: WindowFolder = { name: "den", path: "/home/me/den", remote: false, uri: "file:///home/me/den" };
       const app: WindowFolder = { name: "app", path: "/srv/app", remote: true, uri: "vscode-remote://ssh-remote%2Blab/srv/app" };

@@ -252,6 +252,35 @@ test("what finished unseen is cleared once the window has the focus with the vie
   }
 });
 
+// The app's windows: you look at the dashboard only while its own window has the focus. A Talpy Chat window focused
+// with the dashboard open behind it (or on another screen) isn't looking at it: what finishes then counts, and moving
+// between the chat windows doesn't clear it; the dashboard's window focused does (the owner, release 4: no badge)
+test("in the app, a chat window focused with the dashboard open isn't looking at the dashboard", () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; noteUnseen(c: Pick<Changes, "finished" | "waited">): void };
+  try {
+    const status = structuredClone(demoState(NOW).status!);
+    const done: Session = { ...status.groups[0].sessions[0], key: "fin", chatId: "fin", sessionId: "fin", state: "idle", stopped: null };
+    status.groups[0].sessions.push(done);
+    priv.status = status;
+    const finished = (at: number) => ({ id: petKeyOf(done), session: done, took: 600_000, at, stop: "" as const });
+    dash.setVisible(true);
+    fake.setAppFocus("other");
+    priv.noteUnseen({ finished: [finished(NOW)], waited: [] });
+    assert.deepEqual([dash.unseenCount(), dash.unseenFinishes()], [1, 1], "finished as you typed in a chat's window: unseen");
+    fake.setAppFocus(undefined);
+    fake.setAppFocus("other");
+    assert.equal(dash.unseenCount(), 1, "another chat window focused: still unseen");
+    fake.setAppFocus("view");
+    assert.equal(dash.unseenCount(), 0, "the dashboard's window focused: seen");
+    priv.noteUnseen({ finished: [finished(NOW + 1)], waited: [] });
+    assert.deepEqual([dash.unseenCount(), dash.unseenFinishes()], [0, 1], "it finished as you looked");
+  } finally {
+    dash.dispose();
+  }
+});
+
 // The tray icon's blink (the Plasma widget's unseenWaiting): a chat that began to need you while you weren't looking
 // counts until you look (the window focused with the view open) or until it doesn't need you any more; one that began
 // to while you looked doesn't count

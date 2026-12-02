@@ -49,7 +49,7 @@ const ACTIVATE = path.resolve(APP, "..", "core", "test", "support", "activate.py
 const FAKE_CHATS = path.resolve(APP, "..", "tools", "bench", "fake_chats.py");
 const CORE = path.join(APP, "dist", "core", "talpy-den-core.js");
 const NETWORK_TOOLS = ["curl", "wget", "ssh", "scp", "sftp", "nc", "ncat", "telnet", "ftp", "rsync", "git", "ping", "dig", "host", "nslookup"];
-const OTHER_TOOLS = ["kdeconnect-cli", "code", "okular", "xdg-open", "konsole", "gnome-terminal", "notify-send", "gsettings", "qdbus", "kioclient5", "kioclient"];
+const OTHER_TOOLS = ["kdeconnect-cli", "code", "okular", "xdg-open", "kde-open", "kde-open5", "gio", "konsole", "gnome-terminal", "notify-send", "gsettings", "qdbus", "kioclient5", "kioclient"];
 
 // Until what is true (polled), at most ms: false if it never was
 export async function until(what: () => boolean | Promise<boolean>, ms = 20000): Promise<boolean> {

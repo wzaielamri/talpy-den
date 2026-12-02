@@ -121,6 +121,7 @@ export class FakeHost implements HostServices {
   private watchers = new Set<{ keys: readonly string[]; listener: (keys: string[]) => void }>(); // (settings.watchOther's, until disposed)
   private isFocused = false;
   private isActive: boolean | undefined; // set: the window is in use whatever its focus (VS Code's `active`)
+  private isViewFocused: boolean | undefined; // set: the app's, whether its dashboard's window has the focus
 
   constructor(options: { client?: ClientKind } = {}) {
     this.environment = { web: false, sessionId: "fake-window", variables: { ...process.env }, client: options.client ?? "vscode" };
@@ -154,6 +155,17 @@ export class FakeHost implements HostServices {
   setFocused(focused: boolean): void {
     this.isFocused = focused;
     this.focusChanged.fire(focused);
+    this.useChanged.fire(this.isActive ?? focused);
+  }
+
+  // The app's: which of its windows has the focus, the dashboard's (view) or another (a Talpy Chat window), or none,
+  // told as one change of the window's state
+  setAppFocus(focus: "view" | "other" | undefined): void {
+    this.isViewFocused = focus === "view";
+    const focused = focus !== undefined;
+    const changed = focused !== this.isFocused;
+    this.isFocused = focused;
+    if (changed) this.focusChanged.fire(focused);
     this.useChanged.fire(this.isActive ?? focused);
   }
 
@@ -247,6 +259,7 @@ export class FakeHost implements HostServices {
     onDidChange: self.focusChanged.event,
     get inUse() { return self.isActive ?? self.isFocused; },
     onDidChangeUse: self.useChanged.event,
+    get viewFocused() { return self.isViewFocused; },
   }))(this);
 
   readonly clipboard = {

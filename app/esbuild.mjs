@@ -45,9 +45,10 @@ import { buildId } from "../core/build/buildId.mjs";
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
-// The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; and
-// the context menu's page, Task 17a): every other test gets the Electron stub. budgets.test.ts comes with Task 22.
-const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts"];
+// The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; the
+// context menu's page, Task 17a; the tray's badge for a chat that finishes unseen, release 4): every other test gets
+// the Electron stub. budgets.test.ts comes with Task 22.
+const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "trayBadge.test.ts"];
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");
 const production = process.argv.includes("--production");

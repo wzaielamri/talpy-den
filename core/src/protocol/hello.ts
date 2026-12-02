@@ -16,6 +16,7 @@ import { PROTOCOL } from "./version";
 
 export interface WindowHello {
   sessionId: string; remoteName?: string; remoteAuthority?: string; web: boolean; focused: boolean; inUse: boolean;
+  viewFocused?: boolean; // (the app's: its dashboard's window has the focus; host.ts)
   folders: WindowFolder[];
   // every talpyDen key the window declares, as settings.get takes it ("reopenIn"): its value, and where it's set
   settings: Record<string, unknown>;
