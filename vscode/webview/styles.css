@@ -3865,6 +3865,32 @@ body.chat-page {
   margin-left: auto;
 }
 
+/* Talpy Chat's conversation the whole width of its view (talpyDen.chatWidth "fill", the default: ChatView.tsx's
+   pane-fill), else the column above (a plan's or a run's page, doc.tsx, always); the side questions beside it, the room
+   they leave */
+.pane.pane-fill {
+  max-width: none;
+}
+
+.pane.pane-fill.side-beside {
+  margin-right: var(--side-w);
+  margin-left: 0;
+}
+
+/* The chat page's bar over its view (ChatView.tsx: a tile's is its frame, over its view), the whole width: the view's
+   column under it, and the side questions beside it under it too */
+.chat-view.with-bar {
+  --chat-bar-h: 32px;
+}
+
+.chat-view.with-bar > .pane {
+  height: calc(100cqh - var(--chat-bar-h));
+}
+
+.chat-view.with-bar .pane-side.beside {
+  top: var(--chat-bar-h);
+}
+
 body.vscode-light .pane,
 body.vscode-high-contrast-light .pane,
 body.vscode-light .pane-side,
@@ -3898,65 +3924,225 @@ body.vscode-high-contrast-light .pane-popups {
   gap: 4px 8px;
 }
 
-.pane-head .state-dot {
-  align-self: center;
-  margin-top: 0;
+/* Talpy Chat's bar (chat/ChatBar.tsx): one row, 32 px, over a chat's view, the same as a tile's frame (area/Frame.tsx)
+   and over the chat page (ChatView.tsx). Its ground the editor group header's (editorGroupHeader.tabsBackground), a
+   1 px line under it (editorGroup.border); in the chat's colour, that colour mixed into it: --bar-tint, 30 %, 18 % on a
+   light theme (where the theme's grey text, Light+'s #616161, stays readable on it: 4.1:1 on Black's, the darkest). Its
+   text the editor's (editor.foreground: Light+'s is black where its interface's text is grey), its icons icon.foreground.
+   A size container: where it's narrow its tools hide, the text size first (600 px), then the rest (460 px), into its
+   ⋯; nothing goes onto a second row, and its name, state and machine are cut with … (the machine first, then the
+   state) */
+.chat-bar {
+  --chat-bar-bg: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background, var(--td-bg)));
+  --bar-tint: 30%;
+  container: chat-bar / inline-size;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--vscode-editorGroup-border, var(--td-border));
+  background: var(--chat-bar-bg);
+  color: var(--vscode-editor-foreground, var(--vscode-foreground));
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: normal;
+  white-space: nowrap;
 }
 
-.pane-name {
-  flex: 1 1 10em;
-  min-width: 0;
+body.vscode-light .chat-bar,
+body.vscode-high-contrast-light .chat-bar {
+  --bar-tint: 18%;
+}
+
+.chat-bar.colored {
+  background: color-mix(in srgb, var(--bar-color) var(--bar-tint), var(--chat-bar-bg));
+}
+
+/* (Black on a dark theme, White on a light one: Black mixed in more, so its bar is clearly darker; both edged in the
+   text's colour under it, as the row's stripe and dot are) */
+body.vscode-dark .chat-bar[data-bar-color="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .chat-bar[data-bar-color="black"] {
+  --bar-tint: 70%;
+}
+
+body.vscode-dark .chat-bar[data-bar-color="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .chat-bar[data-bar-color="black"],
+body.vscode-light .chat-bar[data-bar-color="white"],
+body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
+  border-bottom-color: var(--vscode-foreground);
+}
+
+.chat-bar-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.chat-bar-name {
+  flex: 0 1 auto;
+  min-width: 3em;
   margin: 0;
   overflow: hidden;
-  font-size: 1.3em;
-  font-weight: 700;
+  font-size: inherit;
+  font-weight: 600;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-/* What it's doing, in a pill of its state's color */
-.pane-state {
-  padding: 1px 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--td-muted) 18%, transparent);
-  font-size: 0.85em;
-  white-space: nowrap;
+/* Its state in its row's words and colour, with the time its state gives: a pill on the editor's ground, so its colour
+   reads as on its row whatever the bar's colour; waiting for you, filled with the waiting colour */
+.chat-bar-state {
+  flex: 0 2 auto;
+  min-width: 2em;
+  box-sizing: border-box;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--vscode-editor-background, var(--td-bg));
+  color: var(--st, var(--td-muted));
+  font-size: 0.9em;
+  line-height: 18px;
+  text-overflow: ellipsis;
 }
 
-.pane-state.st-working {
-  background: color-mix(in srgb, var(--td-working) 22%, transparent);
-}
-
-.pane-state.st-waiting {
-  background: color-mix(in srgb, var(--td-waiting) 22%, transparent);
-  color: var(--td-waiting);
+.chat-bar-state.st-waiting {
+  background: var(--td-waiting);
+  color: var(--vscode-editor-background, var(--td-bg));
   font-weight: 600;
 }
 
-.pane-state.st-idle,
-.pane-state.st-done {
-  background: color-mix(in srgb, var(--td-idle) 20%, transparent);
+/* The machine it runs on (an SSH host, a container); its watcher out of reach, in the caution colour */
+.chat-bar-host {
+  flex: 0 3 auto;
+  min-width: 0;
+  overflow: hidden;
+  opacity: 0.8;
+  text-overflow: ellipsis;
 }
 
-.pane-state.st-new {
-  background: color-mix(in srgb, var(--td-muted) 18%, transparent);
+.chat-bar-host.caution {
+  flex-shrink: 1;
+  min-width: 3em;
+  color: var(--td-usage-medium);
+  font-weight: 600;
+  opacity: 1;
 }
 
-.pane-state.st-failed {
-  background: color-mix(in srgb, var(--td-failed) 20%, transparent);
-}
-
-.pane-sizes {
+/* Its buttons, VS Code's editor title actions (.editor-actions' monaco-action-bar: its .action-item 4 px apart, its
+   .action-label 3 px round a 16 px icon, 22 px, corners 4 px), the chat's tools first (a tile's view's, in its slot),
+   at its end; hovered toolbar.hoverBackground, focused focusBorder's 1 px outline inside it, checked (Unmaximize Tile)
+   actionBar.toggledBackground, off at 0.6 */
+.chat-bar-actions,
+.chat-bar-tools,
+.chat-bar-tools .pane-sizes {
   display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
 }
 
-/* Where it runs (a tag), and its folder */
+.chat-bar-actions {
+  margin-left: auto;
+}
+
+.chat-bar-tools-in {
+  display: contents;
+}
+
+.chat-bar-actions .icon-btn {
+  min-width: 22px;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--vscode-icon-foreground, inherit);
+}
+
+.chat-bar-actions .icon-btn:hover:not([aria-disabled="true"]):not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
+}
+
+.chat-bar-actions .icon-btn:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.chat-bar-actions .icon-btn.checked,
+.chat-bar-actions .icon-btn.checked:hover {
+  background: var(--vscode-actionBar-toggledBackground, var(--vscode-toolbar-activeBackground));
+}
+
+.chat-bar-actions .icon-btn[aria-disabled="true"],
+.chat-bar-actions .icon-btn:disabled {
+  opacity: 0.6;
+  background: transparent;
+  cursor: default;
+}
+
+/* (a tile's: a thin line between the chat's tools and the tile's own buttons) */
+.area-frame .chat-bar-tools:has(button) {
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+/* (narrow, by its width inside its padding: what goes into its ⋯ first. A tile's, with its own five buttons: the text
+   size at 560 px, the other tools at 400, Show as a Card, Maximize Tile and Open in its own window at 330 (its ⋯ has
+   them too); the chat page's, with its ⋯ alone: the text size at 430, the rest at 330. At 410 its state's words
+   without the time, whole, and its machine not named (the folder's line under it names it) unless its watcher can't
+   reach it) */
+.chat-bar-short {
+  display: none;
+}
+
+@container chat-bar (max-width: 560px) {
+  .area-frame .chat-bar-tools .pane-sizes {
+    display: none;
+  }
+}
+
+@container chat-bar (max-width: 400px) {
+  .area-frame .chat-bar-tools {
+    display: none;
+  }
+}
+
+@container chat-bar (max-width: 430px) {
+  .chat-view .chat-bar-tools .pane-sizes {
+    display: none;
+  }
+}
+
+@container chat-bar (max-width: 410px) {
+  .chat-bar-long,
+  .chat-bar-host:not(.caution) {
+    display: none;
+  }
+
+  .chat-bar-short {
+    display: inline;
+  }
+
+  /* (its short words whole: the name gives way first) */
+  .chat-bar-state:has(.chat-bar-short) {
+    flex-shrink: 0;
+  }
+}
+
+@container chat-bar (max-width: 330px) {
+  .chat-bar .chat-bar-tools,
+  .chat-bar .chat-bar-optional {
+    display: none;
+  }
+}
+
+/* Where it runs (tags), and its folder: the first line under the bar */
 .pane-folder {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: -6px;
-  padding-left: calc(8px + 8px);
   color: var(--td-muted);
 }
 
@@ -8144,9 +8330,9 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
   --chat-color-edge: var(--vscode-foreground);
 }
 
-/* A chat's colour by its name (ChatMenu.tsx ChatDot: its row's, its line's, Talpy Chat's header): the same dot, 8 px
-   across (the circle, r 4.5 with its 1.3 edge, is 10.3 of the icon's 16: the icon is drawn that much bigger, its room
-   kept to the dot's), after the name */
+/* A chat's colour by its name (ChatMenu.tsx ChatDot: its row's, its line's; Talpy Chat's bar has it as its ground): the
+   same dot, 8 px across (the circle, r 4.5 with its 1.3 edge, is 10.3 of the icon's 16: the icon is drawn that much
+   bigger, its room kept to the dot's), after the name */
 .chat-dot {
   --chat-dot-icon: calc(8px * 16 / 10.3);
   display: inline-flex;
@@ -8160,15 +8346,12 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
   margin: calc((8px - var(--chat-dot-icon)) / 2);
 }
 
-/* (a name that takes the line's room, a recent chat's and Talpy Chat's header's: as wide as it is, the dot right after
-   it, then the room) */
-.recent-name:has(+ .chat-dot),
-.pane-name:has(+ .chat-dot) {
+/* (a name that takes the line's room, a recent chat's: as wide as it is, the dot right after it, then the room) */
+.recent-name:has(+ .chat-dot) {
   max-width: max-content;
 }
 
-.recent-item > .chat-dot,
-.pane-head > .chat-dot {
+.recent-item > .chat-dot {
   margin-right: auto;
 }
 
@@ -8397,134 +8580,33 @@ html.area-both .area-body {
   border-top: 1px solid var(--vscode-editorGroup-border, var(--td-border));
 }
 
-/* Its frame (Task 21: area/Frame.tsx): VS Code 1.147's editor group title as a fresh VS Code
-   draws it, its modern UI on (workbench.experimental.modernUI's default) with connected tabs
-   (workbench.experimental.modernUIEditorTabStyle's default), the tile's chat its one tab. Laid
-   out by VS Code's own workbench.desktop.main.css in Electron (its editor title built as its
-   tabs control builds it), the title is 32 px high: its tab row, 31 (the tab's 24 px, the
-   CSS's --editor-group-tab-height there over the 28 + 1 its JS asks, and 4 px above and
-   under it less its 1 px stroke: --modern-ui-connected-tab-row-height), and the 1 px stroke
-   under the tabs (.tabs-container's padding-bottom); its tabs control's height there is that
-   (computeHeight: the container's offsetHeight). Its strip is
-   editorGroupHeader.connectedTabsBackground (VS Code's --modern-ui-connected-tab-strip-background
-   in that UI: that colour over the editor's, 43 43 43 in Dark Modern, as laid out) */
+/* Its frame (area/Frame.tsx): Talpy Chat's bar (.chat-bar, above), 32 px, at the tile's top, the whole width */
 .area-frame {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  display: flex;
-  align-items: flex-start;
-  box-sizing: border-box;
-  height: 32px;
-  background: var(--vscode-editorGroupHeader-connectedTabsBackground, var(--vscode-editorGroupHeader-tabsBackground, var(--td-bg)));
-  color: var(--vscode-foreground);
-  font-size: var(--vscode-font-size, 13px);
 }
 
-/* Its tab, the chat: VS Code's active connected tab (its .tab-fill on the tab's surface, the
-   editor's ground, --modern-ui-connected-tab-surface: editor.background), the row's height and
-   its stroke under it (31 + 1: it meets the chat's view under it), its top right corner round
-   (its cap radius, 7 px: 6 and the stroke; its top left square, as VS Code's .tab-fill in every
-   group, measured: 0 7px 0 0; beside the dashboard the first tile's is round where the area's
-   card's corner cuts it, as VS Code's editor part's does); 6 px in (a tab with its icon:
-   --modern-ui-editor-tab-left-inset, spacing-size60); its name in VS Code 1.147's connected
-   tab's foreground, modernEditorTab.activeForeground, in every group, the one with the keyboard
-   or not (.modern-ui-tabs.monaco-workbench: --modern-ui-editor-tab-unfocused-active-foreground:
-   var(--modern-ui-editor-tab-active-foreground)); it gives way to the buttons, cut with … */
-.area-frame-tab {
-  position: relative;
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  box-sizing: border-box;
-  /* (VS Code 1.147's fit tab in its modern UI: `.modern-ui-tabs .part.editor .tabs-container>.tab.sizing-fit` sets
-     width var(--tab-sizing-fit-width, auto) and min-width 0, its content's width; .tab.sizing-fit's 120 px is the
-     classic UI's) */
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px 0 6px;
-  overflow: hidden;
-  border-top-right-radius: 7px;
-  background: var(--vscode-editor-background, var(--td-bg));
-  color: var(--vscode-modernEditorTab-activeForeground, var(--vscode-foreground));
-  white-space: nowrap;
-}
-
-/* (Talpy Chat's icon before the name, as VS Code's Talpy Chat tab shows the extension's: its
-   .monaco-icon-label-iconpath, 16 px, 6 px before the name) */
-.area-frame-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-}
-
-.area-frame-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* What the tab says after its name, as VS Code's tab its description (.label-description: 0.9em,
-   0.5em after it; dimmed, 0.7): its state in its row's words and colour, with the time its
-   state gives (a waiting one's bold, as its row's), and its machine */
-.area-frame-state,
-.area-frame-host {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: 0.5em;
-  overflow: hidden;
-  font-size: 0.9em;
-  text-overflow: ellipsis;
-}
-
-.area-frame-state {
-  flex-shrink: 0.5;
-  color: var(--st);
-}
-
-.area-frame-state.st-waiting {
-  font-weight: 600;
-}
-
-/* (a tab's description: VS Code's .label-description, opacity .7; .95 on a light theme, its `.vs .monaco-icon-label>…>
-   .label-description` rule) */
-.area-frame-host {
-  opacity: 0.7;
-}
-
-body.vscode-light .area-frame-host {
-  opacity: 0.95;
-}
-
-/* Its colour (the chat menu's) as a 2 px line on the tab's top, where VS Code's
-   tab.activeBorderTop sits (its connected tab's top accent: spacing.size20, 2 px), over the
-   waiting outline (both show at once); Black on a dark theme and White on a light one edged in
-   the text's colour on both sides, as the row's stripe is */
-.area-frame-tab.colored::before {
-  content: "";
+/* Its colour round the whole tile, 2 px, over its edge (the frame's .area-frame-edge); Black on a dark theme and White
+   on a light one edged in the text's colour on both sides, as the row's stripe is */
+.area-frame-edge {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 3;
-  height: 2px;
-  background: var(--frame-color);
+  inset: 0;
+  z-index: 2;
+  box-shadow: inset 0 0 0 2px var(--bar-color);
   pointer-events: none;
 }
 
-body.vscode-dark .area-frame-tab[data-frame-color="black"]::before,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-frame-tab[data-frame-color="black"]::before,
-body.vscode-light .area-frame-tab[data-frame-color="white"]::before,
-body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::before {
-  height: 4px;
-  background: linear-gradient(var(--vscode-foreground) 1px, var(--frame-color) 1px 3px, var(--vscode-foreground) 3px);
+body.vscode-dark .area-frame-edge[data-bar-color="black"],
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-frame-edge[data-bar-color="black"],
+body.vscode-light .area-frame-edge[data-bar-color="white"],
+body.vscode-high-contrast-light .area-frame-edge[data-bar-color="white"] {
+  box-shadow: inset 0 0 0 1px var(--vscode-foreground), inset 0 0 0 3px var(--bar-color), inset 0 0 0 4px var(--vscode-foreground);
 }
 
-/* A tile waiting for you: a 2 px outline round the whole tile in the waiting colour (its row's,
-   --td-waiting), over its frame and view, under its colour's line */
+/* A tile waiting for you: a 2 px outline round the whole tile in the waiting colour (its row's, --td-waiting), over
+   its frame and view; its colour's frame, if it has one, inside it (both show), and its state's pill filled with it */
 .area-tile.waiting > .area-tile-in::after {
   content: "";
   position: absolute;
@@ -8534,49 +8616,8 @@ body.vscode-high-contrast-light .area-frame-tab[data-frame-color="white"]::befor
   pointer-events: none;
 }
 
-/* Its buttons: VS Code's editor title actions (.editor-actions: 4 px each side in its modern
-   UI; its .monaco-action-bar's .action-item, 4 px apart, and .action-label: 3 px round a 16 px
-   icon, 22 px, its corners 4 px as laid out there), in the row's height, the icon in
-   icon.foreground; hovered toolbar.hoverBackground, focused focusBorder's 1 px outline inside
-   it, checked (Unmaximize Tile) actionBar.toggledBackground (its toolbar's highlightToggledItems),
-   off at 0.6 */
-.area-frame-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  height: 31px;
-  margin-left: auto;
-  padding: 0 4px;
-}
-
-.area-frame-actions .icon-btn {
-  min-width: 22px;
-  width: 22px;
-  height: 22px;
-  padding: 3px;
-  border-radius: 4px;
-  color: var(--vscode-icon-foreground, inherit);
-}
-
-.area-frame-actions .icon-btn:hover:not([aria-disabled="true"]) {
-  background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
-}
-
-.area-frame-actions .icon-btn:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: -1px;
-}
-
-.area-frame-actions .icon-btn.checked,
-.area-frame-actions .icon-btn.checked:hover {
-  background: var(--vscode-actionBar-toggledBackground, var(--vscode-toolbar-activeBackground));
-}
-
-.area-frame-actions .icon-btn[aria-disabled="true"] {
-  opacity: 0.6;
-  background: transparent;
-  cursor: default;
+.area-tile.waiting .area-frame-edge {
+  inset: 2px;
 }
 
 /* Its chat's view, under its frame (a definite size: the view is a size container) */

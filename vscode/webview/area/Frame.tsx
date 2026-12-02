@@ -1,49 +1,41 @@
 // A tile's frame (Task 21; spec, "The chat area": "A tile's frame shows the chat's name, its state (working, waiting
 // for you, done), its host or container, and the time. A chat waiting for you gets a coloured frame, as its row does";
-// "Each frame has three buttons"). It's VS Code 1.147's editor group title as a fresh VS Code draws it (its modern UI
-// on, workbench.experimental.modernUI's default, with its connected tabs, modernUIEditorTabStyle's default
-// "connected"; workbench.desktop.main.js and .css), with the tile's one chat as its one tab:
-// - The title: a strip of editorGroupHeader.connectedTabsBackground (VS Code's --modern-ui-connected-tab-strip-background
-//   in that UI), 32 px high: its tab row, the tab's 24 px (the CSS's --editor-group-tab-height there, over the 28 + 1
-//   its tabs control asks for) and VS Code's 4 px above and under it, less its stroke (31), and the stroke under the
-//   tabs (1); its tabs control's height there is the row's (computeHeight: the container's offsetHeight). Laid out by
-//   VS Code's own CSS in Electron to check it: styles.css .area-frame.
-// - Its tab, the chat: Talpy Chat's icon (the extension's talpy-chat.svg, as VS Code's Talpy Chat tab shows it: 16 px,
-//   6 px in, 6 px before the name), its name in VS Code 1.147's connected tab's foreground (modernEditorTab.
-//   activeForeground, in every group alike: its modern UI's unfocused active foreground is the active one's), its top
-//   right corner round (the tile at the area card's corner: its top left too, the card's), then as a tab's
-//   description its state in its row's
-//   words and colour with the time its state gives (PaneChat.stateText, SessionRow's stateClass; one no Claude runs,
-//   "not running" and when it was last active, as its dashboard line words it: PaneChat.ago), and the machine it runs
-//   on (hostLabel: an SSH host, a container); on the editor's ground, connected to the chat's view under it.
-// - Its colour (the chat menu's, colorVar) as a 2 px line on the tab's top, where VS Code's tab.activeBorderTop sits
-//   (its connected tab draws its top accent so, 2 px: spacing.size20). While it waits for you, the whole tile has a 2 px
-//   outline in the waiting colour (--td-waiting, its row's): both show at once (the line over the outline). Black on a
-//   dark theme and White on a light one are edged in the text's colour, as the row's stripe and dot.
-// - Its buttons, VS Code's editor title actions (.editor-actions' monaco-action-bar: 22 px each, its 3 px padding round
-//   a 16 px icon, 4 px apart, toolbar.hoverBackground hovered, focusBorder's outline focused, a checked one in
-//   actionBar.toggledBackground; a press on one doesn't take the focus, as VS Code's action items stop their mousedown):
+// "Each frame has three buttons"). Release 4 (the owner's week with release 3: "it looks like a tab and you can stack
+// them which is not true"): one bar over the tile, Talpy Chat's bar (chat/ChatBar.tsx), the chat page's header the same:
+// - What it says: Talpy Chat's icon, the chat's name, its state in its row's words with the time its state gives
+//   (PaneChat.stateText; one no Claude runs, "not running" and when it was last active, as its dashboard line words it:
+//   PaneChat.ago) in a pill of its row's colour (SessionRow's stateClass), and the machine it runs on (hostLabel: an SSH
+//   host, a container; its watcher out of reach: in the caution colour, its tooltip says why).
+// - Then the chat's tools, which its view draws into the bar (its slot, BAR_TOOLS: ChatView.tsx), and the tile's buttons:
 //   Show as a Card / Show in Full, Maximize Tile (Unmaximize Tile, checked, while it is: Task 20), Open in its own
-//   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W); the top-right tile's, in the area alone, first the area's
-//   Switch Dashboard and Chat Area (lead: ChatArea.tsx, Task 22). Their keys are VS Code's ActionBar's (vs/base/browser/ui/
-//   actionbar, the bundle's So, as its editor title's toolbar makes it: horizontal, no preventLoopNavigation, no
-//   focusOnlyEnabledItems): one Tab stop (the item last focused, tabindex 0, the others -1: its items' focus() and
-//   blur()), ← and → to the one before and after, round from either end, Home and End to the first and last, Enter and
-//   Space run it; one that can't act now (Maximize Tile with one tile) is still there to the keys, as VS Code's
-//   disabled action items are (aria-disabled), and does nothing.
+//   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W); first, where given (lead), the area's Switch Dashboard and
+//   Chat Area. The tools hide where the tile is narrow (the text size first), the tile's buttons never; its ⋯ then has
+//   them. The whole is VS Code's action bar to the keys (util/actionBar.ts: one Tab stop, ← and → round, Home and End,
+//   Enter and Space; one that can't act now, Maximize Tile with one tile, still there to the keys, aria-disabled), a press
+//   on a button taking no focus.
+// - Its colour (the chat menu's): the bar's ground that colour (mixed into it as much as keeps it readable: styles.css
+//   --bar-tint), and the tile framed in it, 2 px round it (the frame's edge, an element of its own over the tile). While
+//   the chat waits for you the tile's outline is the waiting colour (ChatArea.tsx's .waiting), 2 px round the whole
+//   tile, outside the colour's frame (both show), and its state's pill is filled with it. Black on a dark theme and
+//   White on a light one are edged in the text's colour, as the row's stripe and dot.
+// - A right-click on it (but in a text field), or Shift+F10 or the ContextMenu key in it, opens the chat's menu at the
+//   pointer (or at the bar), with the tile's own items after the chat's: its view's (Readable column, the tools its
+//   width hides), then Show as a Card, Maximize Tile and Close.
 // - A press on it (but its buttons) takes the keyboard into the tile, clears a selection elsewhere (as a press does), and
 //   can drag it; a double-click expands it (Task 20, kept). Dragged out of the window, its chat opens in its own window
 //   and the tile closes (area/drag.ts).
 
 import type { JSX } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AreaTile } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
-import { colorVar, hostLabel } from "../../../core/src/shared/model";
 import type { PaneChat } from "../../../core/src/shared/pane";
-import { ChatMenuButton } from "../components/ChatMenu";
+import { BAR_KEYS, BAR_TOOLS, barColor, BarTitle, barSlot } from "../chat/ChatBar";
+import { ChatMenuButton, chatMenuOn } from "../components/ChatMenu";
+import type { MenuEntry } from "../components/ContextMenu";
 import { stateClass } from "../components/SessionRow";
 import { useActionBar } from "../util/actionBar";
-import { Icon, TalpyChatLogo } from "../util/icons";
+import { Icon } from "../util/icons";
 import { tileDragStart } from "./drag";
 import { focusTile } from "./tiles";
 
@@ -77,50 +69,70 @@ export function Frame(p: {
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
   const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";
   const noMaximize = !!p.alone && !maximized;
-  // (VS Code's ActionBar to the keys: one Tab stop, ← → round, Home End, a press taking no focus: util/actionBar.ts)
-  const bar = useActionBar();
+  // (VS Code's ActionBar to the keys: one Tab stop, ← → round, Home End, a press taking no focus; the view's tools too,
+  // those the bar's width shows: util/actionBar.ts)
+  const bar = useActionBar(BAR_KEYS);
+  // (the slot its view draws its tools into: the view's items for its ⋯ come back through it)
+  const tools = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (tools.current) barSlot(tools.current).restop = bar.restop;
+  });
+  // (its menu's own items, after the chat's: the view's, then the tile's; read as the menu is drawn, so they're current)
+  const now = useRef(p);
+  now.current = p;
+  const extra = useRef((): MenuEntry[][] => {
+    const q = now.current;
+    const view = (tools.current && barSlot(tools.current).items?.()) || [];
+    const own: MenuEntry[] = [
+      { id: "tile:card", label: q.tile.card ? FULL_TITLE : CARD_TITLE, run: () => q.onCard(!q.tile.card) },
+      { id: "tile:maximize", label: q.maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE, disabled: !!q.alone && !q.maximized, run: () => q.onMaximize() },
+      { id: "tile:close", label: "Close", key: "Ctrl+W", run: () => q.onClose() },
+    ];
+    return [...view, own];
+  }).current;
+  const menu = chat?.menu ? { facts: chat.menu, where: "tile" as const, post: (act: ChatAct, id: number) => p.post(act, id), extra } : null;
   return (
-    <div class="area-frame"
-      onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
-      onMouseDown={(e) => {
-        // (a press on its bar takes the keyboard into the tile, as VS Code focuses a group on a press on its tab;
-        // not the bar itself, which takes no focus, nor a text selection of its name)
-        if (!onFrame(e)) return;
-        e.preventDefault();
-        // (a selection elsewhere cleared, as a press's default clears it: kept from selecting the name, it didn't (20's
-        // deferred item); a text field's own selection is the field's, kept)
-        const at = document.activeElement;
-        const sel = getSelection();
-        if (sel && !sel.isCollapsed && !(at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement)) sel.removeAllRanges();
-        focusTile(tile.key, false);
-        const into = (e.currentTarget as HTMLElement).closest("[data-tile]");
-        if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)
-      }}
-      onDblClick={(e) => onFrame(e) && p.onExpand()}>
-      <div class={"area-frame-tab" + (color ? " colored" : "")} {...(color ? { "data-frame-color": color, style: { "--frame-color": colorVar(color) } } : {})}>
-        <TalpyChatLogo class="area-frame-icon" />
-        <span class="area-frame-name" title={name}>{name}</span>
-        {chat ? <span class={`area-frame-state ${tone}`} title={said}>{said}</span> : null}
-        {chat?.host ? <span class="area-frame-host" title={hostLabel(chat.host)}>{hostLabel(chat.host)}</span> : null}
+    <>
+      <div class={"area-frame chat-bar" + (color ? " colored" : "")} {...barColor(color)} {...(menu ? chatMenuOn(menu) : {})}
+        onPointerDown={(e) => onFrame(e) && tileDragStart(e, tile.key, name)}
+        onMouseDown={(e) => {
+          // (a press on its bar takes the keyboard into the tile, as VS Code focuses a group on a press on its tab;
+          // not the bar itself, which takes no focus, nor a text selection of its name)
+          if (!onFrame(e)) return;
+          e.preventDefault();
+          // (a selection elsewhere cleared, as a press's default clears it: kept from selecting the name, it didn't (20's
+          // deferred item); a text field's own selection is the field's, kept)
+          const at = document.activeElement;
+          const sel = getSelection();
+          if (sel && !sel.isCollapsed && !(at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement)) sel.removeAllRanges();
+          focusTile(tile.key, false);
+          const into = (e.currentTarget as HTMLElement).closest("[data-tile]");
+          if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)
+        }}
+        onDblClick={(e) => onFrame(e) && p.onExpand()}>
+        <BarTitle name={name} state={said} short={chat?.stateShort} tone={tone} host={chat?.host || undefined} trouble={chat?.watchTrouble || ""} legacy="area-frame" />
+        <div class="area-frame-actions chat-bar-actions" role="toolbar" aria-label={name} ref={bar.ref} {...bar.props}>
+          {p.lead}
+          <span class={BAR_TOOLS} ref={tools} />
+          <button type="button" class="icon-btn area-frame-card chat-bar-optional" title={card} aria-label={card} onClick={() => p.onCard(!tile.card)}>
+            <Icon name={tile.card ? "unfold" : "fold"} />
+          </button>
+          <button type="button" class={"icon-btn area-frame-maximize chat-bar-optional" + (maximized ? " checked" : "")} title={maximize} aria-label={maximize} aria-pressed={maximized}
+            aria-disabled={noMaximize || undefined} onClick={() => !noMaximize && p.onMaximize()}>
+            <Icon name="screenFull" />
+          </button>
+          <button type="button" class="icon-btn area-frame-window chat-bar-optional" title={OWN_WINDOW_TITLE} aria-label={OWN_WINDOW_TITLE} aria-disabled={!chat || undefined}
+            onClick={() => chat && p.post({ act: "window" })}>
+            <Icon name="window" />
+          </button>
+          {menu ? <ChatMenuButton {...menu} /> : null}
+          <button type="button" class="icon-btn area-frame-close" title={CLOSE_TITLE} aria-label="Close" onClick={p.onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
       </div>
-      <div class="area-frame-actions" role="toolbar" aria-label={name} ref={bar.ref} {...bar.props}>
-        {p.lead}
-        <button type="button" class="icon-btn area-frame-card" title={card} aria-label={card} onClick={() => p.onCard(!tile.card)}>
-          <Icon name={tile.card ? "unfold" : "fold"} />
-        </button>
-        <button type="button" class={"icon-btn area-frame-maximize" + (maximized ? " checked" : "")} title={maximize} aria-label={maximize} aria-pressed={maximized}
-          aria-disabled={noMaximize || undefined} onClick={() => !noMaximize && p.onMaximize()}>
-          <Icon name="screenFull" />
-        </button>
-        <button type="button" class="icon-btn area-frame-window" title={OWN_WINDOW_TITLE} aria-label={OWN_WINDOW_TITLE} aria-disabled={!chat || undefined}
-          onClick={() => chat && p.post({ act: "window" })}>
-          <Icon name="window" />
-        </button>
-        {chat?.menu ? <ChatMenuButton facts={chat.menu} where="tile" post={(act, id) => p.post(act, id)} /> : null}
-        <button type="button" class="icon-btn area-frame-close" title={CLOSE_TITLE} aria-label="Close" onClick={p.onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
-    </div>
+      {/* (its colour round the tile, over its edge: styles.css .area-frame-edge) */}
+      {color ? <div class="area-frame-edge" aria-hidden="true" {...barColor(color)} /> : null}
+    </>
   );
 }

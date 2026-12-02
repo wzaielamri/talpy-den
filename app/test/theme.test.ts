@@ -260,8 +260,9 @@ test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackg
   }
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
   assert.match(styles, /\.area-tile\.after-left \{\s*border-left: 1px solid var\(--vscode-editorGroup-border/, "between two tiles");
-  // (a tile's frame is VS Code's connected title since Task 21: its strip's colour, the group header's as its default)
-  assert.match(styles, /\.area-frame \{[^}]*background: var\(--vscode-editorGroupHeader-connectedTabsBackground, var\(--vscode-editorGroupHeader-tabsBackground/, "under a tile's frame");
+  // (a tile's frame is Talpy Chat's bar since release 4, the chat page's too: on the group header's ground, a line of
+  // the group's border under it)
+  assert.match(styles, /\.chat-bar \{[^}]*--chat-bar-bg: var\(--vscode-editorGroupHeader-tabsBackground,[^}]*border-bottom: 1px solid var\(--vscode-editorGroup-border/, "Talpy Chat's bar");
 });
 
 // A tile's frame (Task 21) is VS Code's editor group title as its modern UI draws it with connected tabs (its default):
@@ -300,11 +301,10 @@ test("theme.css has the colours of VS Code's connected editor title, light and d
   assert.ok(css.includes(".modern-ui-tabs.monaco-workbench .part.editor>.content .editor-group-container>.title.tabs{cursor:default;--editor-group-tab-height: 24px !important}"), "the tab's 24 px");
   assert.ok(css.includes("--modern-ui-editor-tab-active-foreground: var(--vscode-modernEditorTab-activeForeground)")
     && css.includes("--modern-ui-editor-tab-unfocused-active-foreground: var(--modern-ui-editor-tab-active-foreground)"), "the tab's name: one colour in every group");
+  // (since release 4 a tile's frame is Talpy Chat's bar, one row and no tab: its 32 px, a checked button as VS Code's)
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
-  assert.match(styles, /\.area-frame \{[^}]*height: 32px;[^}]*background: var\(--vscode-editorGroupHeader-connectedTabsBackground/, "the frame: its strip");
-  assert.match(styles, /\.area-frame-tab \{[^}]*background: var\(--vscode-editor-background[^}]*color: var\(--vscode-modernEditorTab-activeForeground/, "its tab");
-  assert.doesNotMatch(styles, /\.area-tile\.active \.area-frame-tab \{/, "the same in the active tile");
-  assert.match(styles, /\.area-frame-actions \.icon-btn\.checked,[^{]*\{\s*background: var\(--vscode-actionBar-toggledBackground/, "a checked button");
+  assert.match(styles, /\.chat-bar \{[^}]*height: 32px;/, "the bar: 32 px");
+  assert.match(styles, /\.chat-bar-actions \.icon-btn\.checked,[^{]*\{\s*background: var\(--vscode-actionBar-toggledBackground/, "a checked button");
 });
 
 // The chat area's drop overlay (Task 20) is VS Code's editor drop overlay: its indicator painted in

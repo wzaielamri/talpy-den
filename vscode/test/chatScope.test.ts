@@ -273,7 +273,7 @@ test("the chat view's CSS goes by its own size: container units, the window's fo
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim().replace(/\s+/g, " "), body: m[2] }));
   const drawn = viewClasses();
   for (const c of ["pane", "pane-side", "pane-bookmarks", "md-code", "md-copy", "cv", "cv-no", "agents", "agent-head", "tag", "icon-btn", "btn",
-                   "talpy-icon", "ask-box", "review-head", "commit-box", "chat-dot", "confirm", "state-dot", "pane-item", "turn"])
+                   "talpy-icon", "ask-box", "review-head", "commit-box", "chat-dot", "confirm", "chat-bar", "pane-item", "turn"])
     assert.ok(drawn.named(c), `(the view draws .${c})`);
   assert.ok(!drawn.named("recent-item") && !drawn.named("settings-page") && !drawn.named("week-readout"), "(not the dashboard's own)");
   const classesOf = (one: string) => one.split(/\s*[>+~]\s*|\s+/).filter((c) => !/^(body|html)\b/.test(c))

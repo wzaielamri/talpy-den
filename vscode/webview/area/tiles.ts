@@ -76,7 +76,8 @@ function markGone(key: string, gone: boolean): void {
 export const areaNotice: Store<{ text: string; n: number } | null> = createStore<{ text: string; n: number } | null>(null);
 
 // A tile's chat as its frame shows it (its chat message's PaneChat: Frame.tsx reads its name, state, reason, the
-// words and time of its state, its machine, whether it asks you something, its menu): set only when one of those
+// words and time of its state, its short words, when it was last active, its machine and whether its watcher reaches it,
+// whether it asks you something, its menu): set only when one of those
 // changes, so the rest of a chat message (what it's doing now, its tasks…) draws no frame. null: its view isn't open
 const chats = new Map<string, Store<PaneChat | null>>();
 export function tileChat(key: string): Store<PaneChat | null> {
@@ -87,7 +88,7 @@ export function tileChat(key: string): Store<PaneChat | null> {
   }
   return store;
 }
-const framed = (c: PaneChat) => JSON.stringify([c.name, c.chatId, c.host, c.state, c.reason ?? "", c.stateText, !!c.permission, c.menu]);
+const framed = (c: PaneChat) => JSON.stringify([c.name, c.chatId, c.host, c.state, c.reason ?? "", c.stateText, c.stateShort, c.ago ?? "", c.watchTrouble ?? "", !!c.permission, c.menu]);
 function frameChat(key: string, chat: PaneChat): void {
   const store = tileChat(key);
   const was = store.get();

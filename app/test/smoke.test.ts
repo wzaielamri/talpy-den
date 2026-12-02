@@ -1621,10 +1621,17 @@ describe("Talpy Chat's windows", skip, () => {
     const more = head.getByRole("button", { name: "More Actions...", exact: true });
     await more.waitFor({ timeout: 60000 });
     assert.equal(await head.locator("button").last().getAttribute("aria-label"), "More Actions...", "after its buttons");
+    // (its bar is VS Code's action bar: a press on the ⋯ takes no focus, and the keyboard goes back where it was)
+    const had = () => chat.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
+    const before = await had();
     await more.click();
     const open = chatMenuOn(chat);
     await open.waitFor({ timeout: 10000 });
-    assert.deepEqual(await menuLabels(chat), MENU.filter((l) => l !== "Open in its own window" && l !== "Delete this chat…"));
+    // (the chat's own items; then the view's: the tools its bar's width hides, if any, and Readable column)
+    const labels = await menuLabels(chat);
+    const own = MENU.filter((l) => l !== "Open in its own window" && l !== "Delete this chat…");
+    assert.deepEqual(labels.slice(0, own.length), own);
+    assert.equal(labels[labels.length - 1], "Readable column", labels.join(" | "));
     // Star there: the dashboard's line follows, and back
     const star = open.getByRole("menuitemcheckbox", { name: "Star" });
     await star.click();
@@ -1634,7 +1641,20 @@ describe("Talpy Chat's windows", skip, () => {
     await starred(false);
     await chat.keyboard.press("Escape");
     await open.waitFor({ state: "detached", timeout: 5000 });
-    assert.ok(await more.evaluate((e) => document.activeElement === e), "the keyboard back on the ⋯");
+    assert.equal(await had(), before, "the keyboard back where it was");
+    // a right-click on its bar (on its name here): the same menu (at the pointer, as the window's room lets it: the area
+    // test checks where); on its reply box, the box's own
+    const name = (await head.locator(".pane-name").boundingBox())!;
+    await chat.mouse.click(name.x + 5, name.y + name.height / 2, { button: "right" });
+    await open.waitFor({ timeout: 10000 });
+    assert.deepEqual(await menuLabels(chat), labels);
+    await chat.keyboard.press("Escape");
+    await open.waitFor({ state: "detached", timeout: 5000 });
+    await chat.locator("textarea.pane-reply").click({ button: "right" });
+    await chat.locator(".pane-edit-menu").waitFor({ timeout: 5000 });
+    assert.equal(await open.count(), 0, "not the chat's menu");
+    await chat.keyboard.press("Escape");
+    await chat.locator(".pane-edit-menu").waitFor({ state: "detached", timeout: 5000 });
     // (closed again, as the tests after it expect)
     const closed = chat.waitForEvent("close", { timeout: 10000 });
     await chatsApp.evaluate(({ BrowserWindow }) => {
@@ -1646,8 +1666,8 @@ describe("Talpy Chat's windows", skip, () => {
 
   // A chat's colour (Task 18a), given in its menu: a 3 px stripe on its line's very left edge, and VS Code's
   // circle-filled after its name, 8 px, in its colour (the theme's terminal colour), titled with its name; in its Talpy
-  // Chat window (the app's window header: the system draws the frame), the same dot after the header's name. Black on a
-  // dark theme (White on a light one) gets an edge in the text's colour, as the menu's swatches, so every colour reads
+  // Chat window, its bar in the colour (release 4: its ground, not a dot). Black on a dark theme (White on a light one)
+  // gets an edge in the text's colour, as the menu's swatches, so every colour reads
   const giveColor = async (p: Page, more: Locator, label: string) => {
     await noMenu(p);
     await more.click();
@@ -1669,7 +1689,7 @@ describe("Talpy Chat's windows", skip, () => {
     if (t !== "system") for (const p of pages) await p.waitForFunction((to) => document.body.classList.contains(`vscode-${to}`), t, { timeout: 10000 });
   };
 
-  test("a coloured chat shows its stripe and dot on its row, and its dot in its window's header", async () => {
+  test("a coloured chat shows its stripe and dot on its row, and its colour as its window's bar", async () => {
     const red = await themeColor(dash, "--vscode-terminal-ansiRed");
     await giveColor(dash, await lineMore(), "Red");
     const dot = line().locator(".chat-dot");
@@ -1685,31 +1705,41 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(await others.count() >= 2);
     assert.deepEqual([...new Set(await others.evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow)))], ["none"], "the others as before");
 
-    // its window: the same dot after the header's name
+    // its window: its bar in the colour, mixed into the bar's ground (as much as its theme keeps readable)
     await (await lineMore()).click();
     await chatMenuOn(dash).waitFor({ timeout: 10000 });
     const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
     await chatMenuOn(dash).getByRole("menuitem", { name: "Open in its own window" }).click();
     chat = await opened;
     const head = chat.locator(".pane-head");
-    const headDot = head.locator(".pane-name + .chat-dot");
-    await headDot.waitFor({ timeout: 60000 });
-    assert.equal(await headDot.getAttribute("title"), "Red: the colour you gave this chat");
-    assert.equal(await headDot.evaluate((e) => getComputedStyle(e).color), await themeColor(chat, "--vscode-terminal-ansiRed"));
-    const [hn, hd] = [(await head.locator(".pane-name").boundingBox())!, (await headDot.boundingBox())!];
-    assert.ok(hd.x - (hn.x + hn.width) < 10, `by the name (${Math.round(hd.x - hn.x - hn.width)} px after it)`);
+    const bar = chat.locator(".chat-bar.colored[data-bar-color=red]");
+    await bar.waitFor({ timeout: 60000 });
+    assert.equal(await head.locator(".chat-dot").count(), 0, "no dot: the bar is the colour");
+    const [ground, mixed] = await bar.evaluate((e) => {
+      const probe = document.createElement("span");
+      probe.style.background = `color-mix(in srgb, var(--vscode-terminal-ansiRed) ${getComputedStyle(e).getPropertyValue("--bar-tint").trim()}, var(--vscode-editorGroupHeader-tabsBackground))`;
+      document.body.append(probe);
+      const c = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [getComputedStyle(e).backgroundColor, c];
+    });
+    assert.equal(ground, mixed, "Red mixed into the bar's ground");
 
-    // Black, given in the window's menu: both follow; on a dark theme the dots and the stripe get an edge, on a light one none
+    // Black, given in the window's menu: both follow; on a dark theme the dots, the stripe and the bar get an edge, on a
+    // light one none
     await giveColor(chat, head.getByRole("button", { name: "More Actions...", exact: true }), "Black");
-    await chat.locator(".pane-head [data-chat-color=black]").waitFor({ timeout: 30000 });
+    await chat.locator(".chat-bar[data-bar-color=black]").waitFor({ timeout: 30000 });
     await line().locator(".chat-dot[data-chat-color=black]").waitFor({ timeout: 30000 });
     await theme("dark", dash, chat);
     const [fg, black] = [await themeColor(dash, "--vscode-foreground"), await themeColor(dash, "--vscode-terminal-ansiBlack")];
-    assert.ok(await edged(dash, "li.recent-item .chat-dot") && await edged(chat, ".pane-head .chat-dot"), "dark: Black's dots edged");
+    const barEdge = () => chat.locator(".chat-bar").evaluate((e) => getComputedStyle(e).borderBottomColor);
+    assert.ok(await edged(dash, "li.recent-item .chat-dot"), "dark: Black's dots edged");
+    assert.equal(await barEdge(), await themeColor(chat, "--vscode-foreground"), "dark: Black's bar edged");
     assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow),
       `${fg} 1px 0px 0px 0px inset, ${black} 3px 0px 0px 0px inset, ${fg} 4px 0px 0px 0px inset`, "dark: Black's stripe edged");
     await theme("light", dash, chat);
-    assert.ok(!(await edged(dash, "li.recent-item .chat-dot")) && !(await edged(chat, ".pane-head .chat-dot")), "light: Black reads as it is");
+    assert.ok(!(await edged(dash, "li.recent-item .chat-dot")), "light: Black reads as it is");
+    assert.notEqual(await barEdge(), await themeColor(chat, "--vscode-foreground"), "light: its bar too");
     assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow), `${await themeColor(dash, "--vscode-terminal-ansiBlack")} 3px 0px 0px 0px inset`);
     await theme("system");
 

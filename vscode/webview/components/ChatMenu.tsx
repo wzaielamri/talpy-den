@@ -26,8 +26,10 @@ import { createStore, useStore } from "../util/store";
 import { ContextMenu, type MenuAt, type MenuEntry, type MenuPalette } from "./ContextMenu";
 
 // post: the act to the core (the page's chatAct for its chat; Talpy Chat's for its own), with its id, which the answer
-// names (chatActDone)
-type Props = { facts: ChatMenuFacts; where: ChatMenuWhere; post(act: ChatAct, id: number): void; onDelete?(): void };
+// names (chatActDone). extra: groups of the place's own after the chat's (Talpy Chat's bar: its view's items and the
+// tools its width hides; a tile's Show as a Card, Maximize Tile and Close), read each time the menu is drawn; an item
+// the chat's own already has (the same words) isn't there twice
+type Props = { facts: ChatMenuFacts; where: ChatMenuWhere; post(act: ChatAct, id: number): void; onDelete?(): void; extra?(): MenuEntry[][] };
 
 // VS Code's tooltip for an item's … (its toolbars' More Actions..., as the app's toolbar)
 const MORE_ACTIONS = "More Actions...";
@@ -218,5 +220,7 @@ function OpenChatMenu({ open }: { open: Open }) {
       }),
     }, ...rows] : rows;
   });
-  return <ContextMenu label={ref.name || "Chat"} at={open.at} groups={groups} onClose={close} />;
+  const said = new Set(groups.flat().map((r) => ("palette" in r ? "" : r.label)));
+  const extra = (p.extra?.() ?? []).map((group) => group.filter((e) => !said.has(e.label))).filter((group) => group.length);
+  return <ContextMenu label={ref.name || "Chat"} at={open.at} groups={[...groups, ...extra]} onClose={close} />;
 }

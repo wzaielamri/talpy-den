@@ -27,7 +27,11 @@ import { AgentTree } from "../components/AgentTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { GoneNote } from "../components/GoneNote";
-import { ChatDot, ChatMenuButton, chatActTold } from "../components/ChatMenu";
+import { ChatMenuButton, chatActTold, chatMenuOn } from "../components/ChatMenu";
+import type { MenuEntry } from "../components/ContextMenu";
+import type { ChatAct } from "../../../core/src/shared/chatMenu";
+import { useActionBar } from "../util/actionBar";
+import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing, ToolDetail } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../../core/src/shared/model";
@@ -55,7 +59,7 @@ declare global {
   interface Window {
     // (side: the side questions panel's pick and whether it was open, kept; fresh: a new chat, which has none)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string }; fresh?: boolean };
+                   side?: { open: boolean; pick: string }; fresh?: boolean; column?: boolean };
   }
 }
 
@@ -1197,6 +1201,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     post({ type: "diffLayout", split: next });
   };
 
+  // The conversation's width (talpyDen.chatWidth): the view's whole width, or a column of a reading width in its middle
+  // (column); its ⋯'s Readable column sets it, for every chat
+  const [column, setColumn] = useState(!!config.column);
+  const readable = (next: boolean) => {
+    setColumn(next);
+    post({ type: "chatWidth", column: next });
+  };
+
   // A− / A+ and Ctrl+wheel: the text size, kept in talpyDen.chatTextScale (the app's keys too: Plasma's Ctrl+= / Ctrl+-,
   // and Ctrl+0, as it was: step 0)
   const zoom = (step: number) => {
@@ -1246,6 +1258,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "focusReply")   // (opened: to write in; it asks you something: out of the box, typing won't answer it)
         window.setTimeout(() => (m.asking ? (focusedHere() as HTMLElement | null)?.blur() : reply.current?.focus()), 0);
       else if (m.type === "diffLayout") setSplit(m.split);
+      else if (m.type === "chatWidth") setColumn(m.column);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
         const p = pending.current[m.id];
@@ -2984,6 +2997,92 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // transcript isn't written yet. Its note in either form, with the tile's Close)
   const gone = place === "tile" && loadMissing && (chat?.where ?? "closed") === "closed";
   const goneNote = gone ? <GoneNote onClose={onClose} /> : null;
+  // Its bar (chat/ChatBar.tsx): on the chat page, its own, over the view (its name, state, machine, colour, tools and ⋯);
+  // in a tile, its frame's (area/Frame.tsx), which has the rest: the view draws its tools into the frame's slot (in
+  // full: a card has none). Its tools: the text size, Move to a Claude Code panel, Remote Control, its window or terminal
+  const barTools = (
+    <>
+      <span class="pane-sizes">
+        <IconButton icon={I.zoomOut} label="Smaller text" title="Smaller text (Ctrl+wheel)" disabled={scale <= TEXT_SCALES[0] + 0.001} onClick={() => zoomNow.current(-1)} />
+        <IconButton icon={I.zoomIn} label="Larger text" title="Larger text (Ctrl+wheel)" disabled={scale >= TEXT_SCALES[TEXT_SCALES.length - 1] - 0.001} onClick={() => zoomNow.current(1)} />
+      </span>
+      {chat?.canMove ? (
+        <IconButton
+          icon={I.moveTo}
+          label="Move to a Claude Code panel…"
+          title={"Move to a Claude Code panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so."}
+          onClick={() => post({ type: "moveToClaudeCode" })}
+        />
+      ) : null}
+      {chat && !chat.fresh && chat.remoteSwitch ? (
+        // Remote Control on or off in a background chat (pressed while it's on)
+        <IconButton
+          icon={I.remoteControl}
+          label={chat.remoteControl ? "Turn off Remote Control" : "Turn on Remote Control"}
+          title={remoteSwitchTitle(!!chat.remoteControl, chat.remoteCan !== false)}
+          pressed={!!chat.remoteControl}
+          disabled={rcAsking || chat.remoteCan === false}
+          onClick={() => { setRcAsking(true); post({ type: "remoteControl", on: !chat.remoteControl }); }}
+        />
+      ) : null}
+      {chat && !chat.fresh && !chat.starting ? (
+        chat.where === "background" ? (
+          <IconButton
+            icon={I.terminal}
+            label="Open in a terminal"
+            title={keyed("Open in a terminal", "openWindow") + "\nThe background chat in a terminal too (claude attach): what it shows there, and its own prompts. It goes on running; nothing is lost."}
+            onClick={() => post({ type: "openWindow" })}
+          />
+        ) : (
+          <IconButton
+            icon={I.openWindow}
+            label="Open its window"
+            title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't open reopens in a terminal or a Claude Code panel, as the switch of Recent chats says."}
+            onClick={() => post({ type: "openWindow" })}
+          />
+        )
+      ) : null}
+    </>
+  );
+  // (what its tools draw by: a tile's are drawn into its frame's slot again only when one of these changed)
+  const toolsKey = [card, scale <= TEXT_SCALES[0] + 0.001, scale >= TEXT_SCALES[TEXT_SCALES.length - 1] - 0.001, chat?.canMove, chat?.fresh ? 1 : 0,
+                    chat?.starting, chat?.remoteSwitch, chat?.remoteControl, chat?.remoteCan, rcAsking, chat?.where].join("|");
+  // (the chat page's bar: VS Code's action bar to the keys, its tools' too)
+  const pageBar = useActionBar(BAR_KEYS);
+  // What its ⋯ adds after the chat's own items (read as the menu opens): the tools its bar's width hides, and Readable
+  // column (talpyDen.chatWidth), for every chat
+  const viewItemsNow = useRef<() => MenuEntry[][]>(() => []);
+  viewItemsNow.current = () => {
+    const tools = place === "page" ? pageBar.ref.current : root.current?.closest(".area-tile-in")?.querySelector(`:scope > .area-frame .${BAR_TOOLS}`) ?? null;
+    return [[...hiddenTools(tools), { id: "view:column", label: READABLE_COLUMN, checked: column, title: READABLE_COLUMN_TIP, run: () => readable(!column) }]];
+  };
+  const viewItems = useMemo(() => () => viewItemsNow.current(), []);
+  // (the chat page's bar's menu: its ⋯'s and a right-click's on it)
+  const barMenu = chat?.menu ? { facts: chat.menu, where: "header" as const, post: (act: ChatAct, id: number) => post({ type: "chatAct", act, id }), extra: viewItems } : null;
+  // (a tile's: its tools in its frame's bar, in a host element of their own in its slot, drawn as they change)
+  const slotHost = useMemo(() => (place === "tile" ? document.createElement("span") : null), []);
+  const slotDrawn = useRef("");
+  useLayoutEffect(() => {
+    if (!slotHost) return;
+    const slot = root.current?.closest(".area-tile-in")?.querySelector(`:scope > .area-frame .${BAR_TOOLS}`);
+    if (!slot) return;
+    if (slotHost.parentElement !== slot) {
+      slotHost.className = "chat-bar-tools-in";
+      slot.appendChild(slotHost);
+      slotDrawn.current = "";
+    }
+    const bar = barSlot(slot);
+    bar.items = card ? null : viewItems;
+    if (slotDrawn.current === toolsKey) return;
+    slotDrawn.current = toolsKey;
+    render(card ? null : <Fragment>{barTools}</Fragment>, slotHost);
+    bar.restop();
+  });
+  useLayoutEffect(() => () => {
+    if (!slotHost) return;
+    render(null, slotHost);
+    slotHost.remove();
+  }, []);
   // A tile's card: the dashboard's row for its chat (the area's), its last lines, and its reply box, two lines high,
   // with its send and attach buttons (what goes wrong said under them, as in full); nothing in it moves
   if (card) {
@@ -2992,7 +3091,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it)
       <ViewSeen.Provider value={shown}>
       <div class="chat-view card" ref={root} data-chat-view={scope.id} tabIndex={-1}>
-        <div class="pane pane-card" style={textStyle}>
+        <div class={"pane pane-card" + (column ? "" : " pane-fill")} style={textStyle}>
           {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
           {row}
           {goneNote}
@@ -3022,8 +3121,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     {/* (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
         (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
         does: nothing moves a tile's text with a transform) */}
-    <div class="chat-view" ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
-    <div class={"pane" + (place === "page" ? " pane-grow" : "") + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
+    <div class={"chat-view" + (place === "page" ? " with-bar" : "")} ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
+    {/* (the chat page's bar, over its view, the whole width: a tile's is its frame) */}
+    {place === "page" ? (
+      <div class={"chat-bar pane-head" + (chat?.menu?.color ? " colored" : "")} {...barColor(chat?.menu?.color ?? null)} {...(barMenu ? chatMenuOn(barMenu) : {})}>
+        {/* (while the working line says the turn's own time, the bar doesn't say a second one) */}
+        <BarTitle name={chat?.name ?? ""} heading legacy="pane" host={chat?.host || undefined} trouble={chat?.watchTrouble || ""}
+          tone={chat?.reason === "failed" ? "st-failed" : `st-${headState}`} short={starting && chat?.fresh ? undefined : chat?.stateShort}
+          state={starting && chat?.fresh ? "starting" : soFar.turn && chat?.state === "working" && chat.stateShort ? chat.stateShort
+            : (chat?.stateText ?? "") + (chat?.ago ? ` · ${chat.ago}` : "")} />
+        <div class="chat-bar-actions" role="toolbar" aria-label={chat?.name || "Talpy Chat"} ref={pageBar.ref} {...pageBar.props}>
+          <span class={BAR_TOOLS}>{barTools}</span>
+          {/* its menu, after its tools: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
+          {barMenu ? <ChatMenuButton {...barMenu} /> : null}
+        </div>
+      </div>
+    ) : null}
+    <div class={"pane" + (column ? "" : " pane-fill") + (place === "page" ? " pane-grow" : "") + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
       {big ? (
         <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={() => setBig(null)}>
@@ -3039,62 +3153,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         </div>
       ) : null}
       {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
-      <div class="pane-head">
-        {/* (a tile's frame has its name, state and colour: area/Frame.tsx) */}
-        {place === "tile" ? null : <span class={`state-dot st-${headState}`} aria-hidden="true" />}
-        {place === "tile" ? null : <h2 class="pane-name">{chat?.name ?? ""}</h2>}
-        {/* its colour, given in its menu: the same dot as its row's (the window header's, in the app: the system draws
-            the frame) */}
-        {place === "tile" ? null : <ChatDot color={chat?.menu?.color ?? null} />}
-        {chat?.host ? <Tag text={chat.host} caution={!!chat.watchTrouble}
-          title={`This chat runs on the SSH host ${chat.host}.` + (chat.watchTrouble ? `\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).` : "")} /> : null}
-        {/* (while the working line says the turn's own time, the header doesn't say a second one) */}
-        {place === "tile" ? null : <span class={`pane-state st-${headState}`}>{starting && chat?.fresh ? "starting"
-          : soFar.turn && chat?.state === "working" && chat.stateShort ? chat.stateShort : chat?.stateText ?? ""}</span>}
-        <span class="pane-sizes">
-          <IconButton icon={I.zoomOut} label="Smaller text" title="Smaller text (Ctrl+wheel)" disabled={scale <= TEXT_SCALES[0] + 0.001} onClick={() => zoom(-1)} />
-          <IconButton icon={I.zoomIn} label="Larger text" title="Larger text (Ctrl+wheel)" disabled={scale >= TEXT_SCALES[TEXT_SCALES.length - 1] - 0.001} onClick={() => zoom(1)} />
-        </span>
-        {chat?.canMove ? (
-          <IconButton
-            icon={I.moveTo}
-            label="Move to a Claude Code panel…"
-            title={"Move to a Claude Code panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so."}
-            onClick={() => post({ type: "moveToClaudeCode" })}
-          />
-        ) : null}
-        {chat && !chat.fresh && chat.remoteSwitch ? (
-          // Remote Control on or off in a background chat (pressed while it's on)
-          <IconButton
-            icon={I.remoteControl}
-            label={chat.remoteControl ? "Turn off Remote Control" : "Turn on Remote Control"}
-            title={remoteSwitchTitle(!!chat.remoteControl, chat.remoteCan !== false)}
-            pressed={!!chat.remoteControl}
-            disabled={rcAsking || chat.remoteCan === false}
-            onClick={() => { setRcAsking(true); post({ type: "remoteControl", on: !chat.remoteControl }); }}
-          />
-        ) : null}
-        {chat && !chat.fresh && !chat.starting ? (
-          chat.where === "background" ? (
-            <IconButton
-              icon={I.terminal}
-              label="Open in a terminal"
-              title={keyed("Open in a terminal", "openWindow") + "\nThe background chat in a terminal too (claude attach): what it shows there, and its own prompts. It goes on running; nothing is lost."}
-              onClick={() => post({ type: "openWindow" })}
-            />
-          ) : (
-            <IconButton
-              icon={I.openWindow}
-              label="Open its window"
-              title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't open reopens in a terminal or a Claude Code panel, as the switch of Recent chats says."}
-              onClick={() => post({ type: "openWindow" })}
-            />
-          )
-        ) : null}
-        {/* its menu, after its buttons: the chat's own (its row's, shared/chatMenu.ts; nothing in a new chat's) */}
-        {/* (none in a tile: its frame's ⋯ is the chat's menu there) */}
-        {chat?.menu && place !== "tile" ? <ChatMenuButton facts={chat.menu} where="header" post={(act, id) => post({ type: "chatAct", act, id })} /> : null}
-      </div>
       <div class="pane-folder">
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}
         {chat && chat.where === "background" && attachedTag(chat.attached) ? (
@@ -3268,7 +3326,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {/* (the chat's bookmarks: over the list's top right, or beside it; outside it, so it's laid out alone) */}
           {marksOn ? (
             <BookmarkList marks={marks.list} loaded={loadedKeys} more={more} capped={capped} settled={settled} going={markGoing} current={current}
-              findOpen={find.open} besideOk={!(sideShows && sideWide)} list={list} scope={scope} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
+              findOpen={find.open} besideOk={column && !(sideShows && sideWide)} list={list} scope={scope} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
           ) : null}
           {/* (Since you last looked: a line under the list, above what it asks and your reply; not over the
               list, where it hid the working line. It comes with the tab's first read, before you read) */}

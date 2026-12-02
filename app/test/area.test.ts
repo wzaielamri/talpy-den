@@ -1219,57 +1219,48 @@ describe("the frame and the card", () => {
     assert.ok(await until(async () => (state === "work" ? /^Working/ : /^Idle/).test(await said.innerText()), 30000), await said.innerText());
   };
 
-  test("a tile's frame shows the chat's name, state, host and time, its colour on top, and an outline while it waits", skip, async () => {
+  test("a tile's frame is one bar: the chat's name, state, host and time, its tools and the tile's buttons; its colour as its ground and round the tile, an outline while it waits", skip, async () => {
     await ready({ [SHORT]: "full", [LONG]: "full" });
     await live(LONG, "work");
-    // VS Code's editor group title with connected tabs: 32 px, its strip, its one tab on the editor's ground
+    // Talpy Chat's bar, 32 px, over the whole tile, on the group header's ground; the view right under it
     const f = frame(SHORT);
     const [fb, tb] = [(await f.boundingBox())!, (await tile(SHORT).boundingBox())!];
     assert.deepEqual([Math.round(fb.y - tb.y), Math.round(fb.height), Math.round(fb.width)], [0, 32, Math.round(tb.width)]);
     assert.equal(Math.round((await tile(SHORT).locator(".area-tile-body").boundingBox())!.y - tb.y), 32, "its view right under it");
-    assert.equal(await style(f, "background-color"), await color("--vscode-editorGroupHeader-connectedTabsBackground"));
-    const tab = f.locator(".area-frame-tab");
-    assert.equal(await style(tab, "background-color"), await color("--vscode-editor-background"));
-    // its name, its state in its row's words and colour, the time its state gives; on this computer, no machine named
+    assert.equal(await style(f, "background-color"), await color("--vscode-editorGroupHeader-tabsBackground"));
+    // its name, its state in its row's words with the time its state gives (a pill: waiting, filled with the waiting
+    // colour; else in its row's colour); on this computer, no machine named
     assert.equal((await f.locator(".area-frame-name").innerText()).trim(), "Bench short chat");
     const state = f.locator(".area-frame-state");
     assert.match(await state.innerText(), /^Needs input/);
     assert.equal(await state.evaluate((e) => e.classList.contains("st-waiting")), true);
-    assert.equal(await style(state, "color"), await color("--td-waiting"));
+    assert.deepEqual([await style(state, "background-color"), await style(state, "color")], [await color("--td-waiting"), await color("--vscode-editor-background")]);
     assert.ok(await until(async () => /^Working.* · \d+[smhd]/.test(await frame(LONG).locator(".area-frame-state").innerText()), 30000),
       await frame(LONG).locator(".area-frame-state").innerText());
     assert.equal(await style(frame(LONG).locator(".area-frame-state"), "color"), await color("--td-working"));
     assert.equal(await f.locator(".area-frame-host").count(), 0);
-    // a full tile's Talpy Chat header: no name, state dot, state or ⋯ of its own (the frame has them)
-    for (const part of [".pane-head .pane-name", ".pane-head .state-dot", ".pane-head .pane-state", ".chat-view .chat-menu-button"]) {
+    // one bar: the chat's tools in it, the view draws no header of its own (its name, state, tools or ⋯), and nothing
+    // of the bar is on a second row
+    for (const part of [".chat-view .chat-bar", ".chat-view .pane-head", ".chat-view .chat-menu-button", ".chat-view .pane-sizes"]) {
       assert.equal(await tile(SHORT).locator(part).count(), 0, part);
     }
-    // its name in VS Code 1.147's connected tab's foreground, modernEditorTab.activeForeground, in the tile with the
-    // keyboard and in the others alike (--modern-ui-editor-tab-unfocused-active-foreground is the active one's)
-    await box(LONG).click();
-    const modern = await color("--vscode-modernEditorTab-activeForeground");
-    assert.ok(await until(async () => (await style(frame(LONG).locator(".area-frame-tab"), "color")) === modern, 5000));
-    assert.equal(await style(tab, "color"), modern, "the tile without the keyboard too");
-    assert.equal(await style(f.locator(".area-frame-name"), "color"), modern);
-    // before its name, Talpy Chat's icon, the one the extension gives its tab (media/talpy-chat.svg), as VS Code's Talpy
-    // Chat tab shows it: 16 px, 6 px in (its tab's padding), the name 6 px after it (.monaco-icon-label-iconpath's margin)
-    const icon = tab.locator("img.area-frame-icon");
+    assert.deepEqual((await f.locator(".chat-bar-tools button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")))).slice(0, 2),
+      ["Smaller text", "Larger text"]);
+    const middles = await f.locator("button, .chat-bar-name, .chat-bar-state").evaluateAll((all) => all.map((e) => {
+      const r = e.getBoundingClientRect();
+      return r.top + r.height / 2;
+    }));
+    assert.ok(Math.max(...middles) - Math.min(...middles) < 2, `one row: ${JSON.stringify(middles)}`);
+    // before its name, Talpy Chat's icon (media/talpy-chat.svg), 16 px
+    const icon = f.locator("img.area-frame-icon");
     assert.equal(await icon.count(), 1);
     assert.match((await icon.getAttribute("src")) ?? "", /^data:image\/svg\+xml/);
-    const [ib, tabBox, nameBox] = [(await icon.boundingBox())!, (await tab.boundingBox())!, (await f.locator(".area-frame-name").boundingBox())!];
-    assert.deepEqual([Math.round(ib.width), Math.round(ib.height), Math.round(ib.x - tabBox.x), Math.round(nameBox.x - tabBox.x)], [16, 16, 6, 28]);
-    // its corners: the top right round, VS Code's connected tab's cap (7 px), the top left square as VS Code's tab-fill
-    // (both groups' 0 7px 0 0, measured); the first tile's, at the area card's corner, round by the card's 8 px
-    assert.equal(await style(tab, "border-radius"), "0px 7px 0px 0px");
-    const card = await dash.evaluate(() => {
-      const b = document.querySelector("#area .area-body")!;
-      const c = getComputedStyle(b);
-      return { inside: Math.round(b.getBoundingClientRect().left + b.clientLeft), top: Math.round(b.getBoundingClientRect().top), radius: c.borderTopLeftRadius, cut: c.overflow };
-    });
-    assert.deepEqual([Math.round(tabBox.x), Math.round(tabBox.y), card.radius, card.cut], [card.inside, card.top, "8px", "hidden"],
-      "the first tile's tab at the card's corner, which rounds it");
-    // its buttons, in order: VS Code's editor title actions, 22 px, their corners 4 px, the icon's colour icon.foreground
-    const buttons = await f.locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => {
+    const [ib, nameBox] = [(await icon.boundingBox())!, (await f.locator(".area-frame-name").boundingBox())!];
+    assert.deepEqual([Math.round(ib.width), Math.round(ib.height)], [16, 16]);
+    assert.ok(ib.x < nameBox.x, "the icon, then the name");
+    // the tile's buttons after the tools, in order: VS Code's editor title actions, 22 px, their corners 4 px, the icon's
+    // colour icon.foreground
+    const buttons = await f.locator(".area-frame-actions > button").evaluateAll((all) => all.map((b) => {
       const r = b.getBoundingClientRect();
       return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius];
     }));
@@ -1278,7 +1269,7 @@ describe("the frame and the card", () => {
     assert.equal(await f.getByRole("button", { name: "Close", exact: true }).getAttribute("title"), "Close (Ctrl+W)");
     assert.equal(await style(f.getByRole("button", { name: "Show as a Card", exact: true }), "color"), await color("--vscode-icon-foreground"));
     // hovered: toolbar.hoverBackground; pressed, it takes no focus (the caret stays in the box); checked:
-    // actionBar.toggledBackground
+    // actionBar.toggledBackground; a tool pressed takes none either
     const maximize = f.getByRole("button", { name: "Maximize Tile", exact: true });
     await maximize.hover();
     assert.equal(await style(maximize, "background-color"), await color("--vscode-toolbar-hoverBackground"));
@@ -1291,27 +1282,44 @@ describe("the frame and the card", () => {
     assert.equal(await dash.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "the keyboard where it was");
     await unmaximize.click();
     await f.getByRole("button", { name: "Maximize Tile", exact: true }).waitFor({ timeout: 5000 });
-    // its colour, given in the frame's ⋯: a 2 px line on its tab's top; it waits: the whole tile outlined, 2 px in the
-    // waiting colour, under the line (both show)
-    if ((await f.locator(".area-frame-tab.colored").count()) === 0) {
+    const size = () => tile(SHORT).locator(".pane").evaluate((e) => getComputedStyle(e).getPropertyValue("--pane-scale").trim());
+    const was = await size();
+    await f.getByRole("button", { name: "Larger text", exact: true }).click();
+    assert.ok(await until(async () => (await size()) !== was, 5000), "Larger text: its view's text");
+    assert.equal(await dash.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "the keyboard where it was");
+    await f.getByRole("button", { name: "Smaller text", exact: true }).click();
+    assert.ok(await until(async () => (await size()) === was, 5000));
+    // its colour, given in the frame's ⋯: the bar's ground that colour mixed into it, the tile framed in it, 2 px; it
+    // waits: the whole tile outlined, 2 px in the waiting colour, the colour's frame inside it (both show)
+    if ((await f.locator("[data-bar-color]").count()) === 0) {
       await f.getByRole("button", { name: "More Actions...", exact: true }).click();
       await menu().waitFor({ timeout: 10000 });
       await menu().getByRole("menuitemradio", { name: "Red", exact: true }).click();
       await menu().waitFor({ state: "detached", timeout: 5000 });
     }
-    await f.locator(".area-frame-tab.colored").waitFor({ timeout: 30000 }); // (once the status says so)
-    const line = await tab.evaluate((e) => {
-      const c = getComputedStyle(e, "::before");
-      return [c.backgroundColor, c.height, c.top, c.zIndex];
-    });
-    assert.deepEqual(line, [await color("--vscode-terminal-ansiRed"), "2px", "0px", "3"]);
+    await tile(SHORT).locator(".area-frame.colored[data-bar-color=red]").waitFor({ timeout: 30000 }); // (once the status says so)
+    // (as much of it as its theme keeps readable: --bar-tint, 30 % on a dark theme, 18 % on a light one)
+    const tint = (await style(f, "--bar-tint")).trim();
+    assert.equal(tint, await dash.evaluate(() => (document.body.classList.contains("vscode-light") ? "18%" : "30%")));
+    const tinted = await dash.evaluate((pc) => {
+      const probe = document.createElement("span");
+      probe.style.background = `color-mix(in srgb, var(--vscode-terminal-ansiRed) ${pc}, var(--vscode-editorGroupHeader-tabsBackground))`;
+      document.body.append(probe);
+      const c = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return c;
+    }, tint);
+    assert.equal(await style(f, "background-color"), tinted, "Red mixed into the bar's ground");
+    const edge = tile(SHORT).locator(".area-frame-edge");
+    assert.deepEqual(await edge.evaluate((e) => [getComputedStyle(e).boxShadow, getComputedStyle(e).top, getComputedStyle(e).zIndex]),
+      [`${await color("--vscode-terminal-ansiRed")} 0px 0px 0px 2px inset`, "2px", "2"], "its frame, inside the waiting outline");
     const outline = (id: string) => tile(id).locator(".area-tile-in").evaluate((e) => {
       const c = getComputedStyle(e, "::after");
       return c.content === "none" ? null : [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.position, c.zIndex, c.top, c.left];
     });
     assert.deepEqual(await outline(SHORT), ["2px", "solid", await color("--td-waiting"), "absolute", "2", "0px", "0px"]);
     assert.equal(await outline(LONG), null, "a working one: none");
-    assert.equal(await frame(LONG).locator(".area-frame-tab.colored").count(), 0, "one never coloured: none");
+    assert.equal(await tile(LONG).locator(".area-frame-edge, .area-frame.colored").count(), 0, "one never coloured: none");
   });
 
   test("full and card keep the draft and its pictures; the card shows the row, the last lines and a small reply box", skip, async () => {
@@ -1929,24 +1937,21 @@ describe("the frame and the card, on a page of their own", () => {
         t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }], theme: th });
         t.open(t.HOST_CHAT, {}, { color: c });
       }, [theme, colour]);
-      const tab = frameEl().locator(`.area-frame-tab[data-frame-color=${colour}]`);
-      await tab.waitFor({ timeout: 10000 });
-      const line = await tab.evaluate((e) => {
-        const c = getComputedStyle(e, "::before");
-        return [c.height, c.backgroundColor, c.backgroundImage];
-      });
+      const edge = tileEl().locator(`.area-frame-edge[data-bar-color=${colour}]`);
+      await edge.waitFor({ timeout: 10000 });
       const [fg, col] = [await colorOf("--vscode-foreground"), await colorOf(`--vscode-terminal-ansi${colour === "black" ? "Black" : "White"}`)];
-      assert.equal(line[0], "4px", theme);
-      assert.equal(line[2], `linear-gradient(${fg} 1px, ${col} 1px, ${col} 3px, ${fg} 3px)`, `${theme}: edged in the text's colour`);
+      assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow),
+        `${fg} 0px 0px 0px 1px inset, ${col} 0px 0px 0px 3px inset, ${fg} 0px 0px 0px 4px inset`, `${theme}: its frame edged in the text's colour`);
+      assert.equal(await frameEl().evaluate((e) => getComputedStyle(e).borderBottomColor), fg, `${theme}: its bar too`);
     }
     // the other way round, no edge: Black on a light theme
     await hp.evaluate(() => {
       const t = (window as unknown as Win).tiles;
       t.chat(t.HOST_CHAT, {}, { color: "black" });
     });
-    const plain = frameEl().locator(".area-frame-tab[data-frame-color=black]");
+    const plain = tileEl().locator(".area-frame-edge[data-bar-color=black]");
     await plain.waitFor({ timeout: 5000 });
-    assert.deepEqual(await plain.evaluate((e) => [getComputedStyle(e, "::before").height, getComputedStyle(e, "::before").backgroundImage]), ["2px", "none"]);
+    assert.equal(await plain.evaluate((e) => getComputedStyle(e).boxShadow), `${await colorOf("--vscode-terminal-ansiBlack")} 0px 0px 0px 2px inset`);
     // a chat no list shows (an older one): its card's line from what its chat says, and its frame, say when it was last
     // active, as a dashboard line words it
     await fresh();
@@ -1964,7 +1969,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(await frameEl().locator(".area-frame-state").innerText(), "not running · 2h 0m ago");
   });
 
-  test("the frame's buttons are VS Code's action bar to the keys: one Tab stop, ← → round, Home End, focus outlined", hskip, async () => {
+  test("the frame's buttons are VS Code's action bar to the keys, the chat's tools too: one Tab stop, ← → round, Home End, focus outlined", hskip, async () => {
     await fresh();
     await hp.evaluate(() => {
       const t = (window as unknown as Win).tiles;
@@ -1973,12 +1978,13 @@ describe("the frame and the card, on a page of their own", () => {
     });
     await tileEl().locator(".chat-view .pane-list").waitFor({ timeout: 10000 });
     const on = () => hp.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "");
-    const stops = () => frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => (b as HTMLElement).tabIndex));
-    assert.deepEqual(await stops(), [0, -1, -1, -1, -1], "one Tab stop: the first");
+    const stops = () => frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), (b as HTMLElement).tabIndex]));
+    assert.deepEqual(await stops(), [["Smaller text", 0], ["Larger text", -1], ["Open its window", -1], ["Show as a Card", -1], ["Maximize Tile", -1],
+                                     ["Open in its own window", -1], ["More Actions...", -1], ["Close", -1]], "one Tab stop: the first");
     await hp.keyboard.press("Tab");
-    assert.equal(await on(), "Show as a Card", "the first Tab stop of the page");
+    assert.equal(await on(), "Smaller text", "the first Tab stop of the page");
     // focused from the keys: VS Code's focusBorder, 1 px, inside it
-    const ring = await frameEl().getByRole("button", { name: "Show as a Card", exact: true }).evaluate((b) => {
+    const ring = await frameEl().getByRole("button", { name: "Smaller text", exact: true }).evaluate((b) => {
       const c = getComputedStyle(b);
       return [c.outlineStyle, c.outlineWidth, c.outlineColor, c.outlineOffset];
     });
@@ -1988,9 +1994,9 @@ describe("the frame and the card, on a page of their own", () => {
       await hp.keyboard.press(key);
       path.push(await on());
     }
-    assert.deepEqual(path, ["Maximize Tile", "Open in its own window", "More Actions...", "Close", "Show as a Card", "Close", "Close", "Show as a Card", "Close"],
+    assert.deepEqual(path, ["Larger text", "Open its window", "Show as a Card", "Maximize Tile", "Open in its own window", "Maximize Tile", "Close", "Smaller text", "Close"],
       "→ and ← round, the one that can't act now (Maximize Tile, one tile) still there, as VS Code's disabled items");
-    assert.deepEqual(await stops(), [-1, -1, -1, -1, 0], "the Tab stop moved with it");
+    assert.deepEqual((await stops()).map((s) => s[1]), [-1, -1, -1, -1, -1, -1, -1, 0], "the Tab stop moved with it");
     assert.equal(await frameEl().getByRole("button", { name: "Maximize Tile", exact: true }).getAttribute("aria-disabled"), "true");
     // Tab leaves the bar; Shift+Tab comes back to the one it left
     await hp.keyboard.press("Tab");
@@ -1998,15 +2004,57 @@ describe("the frame and the card, on a page of their own", () => {
     await hp.keyboard.press("Shift+Tab");
     assert.equal(await on(), "Close");
     // Enter runs one; on the one that can't act now, nothing
-    await hp.keyboard.press("Home");
-    await hp.keyboard.press("ArrowRight");
+    for (const key of ["ArrowLeft", "ArrowLeft", "ArrowLeft"]) await hp.keyboard.press(key);
+    assert.equal(await on(), "Maximize Tile");
     await hp.keyboard.press("Enter");
     await awhile(200);
     assert.equal(await frameEl().getByRole("button", { name: "Maximize Tile", exact: true }).getAttribute("aria-pressed"), "false", "nothing maximized");
-    await hp.keyboard.press("Home");
+    await hp.keyboard.press("ArrowLeft");
     await hp.keyboard.press("Enter");
     await tileEl().locator(".chat-view.card").waitFor({ timeout: 5000 });
     assert.equal(await on(), "Show in Full", "the keyboard stays on it");
+    // in its card, the chat's tools are gone from its bar (its card has no conversation to size)
+    assert.equal(await frameEl().locator(".chat-bar-tools button").count(), 0);
+  });
+
+  test("a right-click on the frame, or Shift+F10 in it, opens the chat's menu with the view's and the tile's items; narrow, the tools hidden are in it", hskip, async () => {
+    await fresh(1000, 600);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT, {}, { rename: true });
+    });
+    await tileEl().locator(".chat-view .pane-list").waitFor({ timeout: 10000 });
+    const open = hp.locator(".toolbar-menu");
+    const labels = async () => (await open.locator(".toolbar-menu-label").allInnerTexts()).map((l) => l.trim());
+    const name = (await frameEl().locator(".area-frame-name").boundingBox())!;
+    await hp.mouse.click(name.x + 4, name.y + name.height / 2, { button: "right" });
+    await open.waitFor({ timeout: 5000 });
+    const wide = await labels();
+    assert.ok(wide.includes("Rename…"), "the chat's own items");
+    assert.deepEqual(wide.slice(-4), ["Readable column", "Show as a Card", "Maximize Tile", "Close"], "then the view's, then the tile's");
+    assert.ok(!wide.includes("Smaller text"), "a tool the bar shows isn't there twice");
+    const box = (await open.boundingBox())!;
+    assert.ok(Math.abs(box.x - (name.x + 4)) < 4, "at the pointer");
+    await hp.keyboard.press("Escape");
+    await open.waitFor({ state: "detached", timeout: 5000 });
+    // narrow, the tools the bar hides are in it; Shift+F10 on its buttons opens it too, at the bar
+    await fresh(330, 500);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT);
+    });
+    await tileEl().locator(".chat-view .pane-list").waitFor({ timeout: 10000 });
+    assert.deepEqual(await frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label"))),
+      ["More Actions...", "Close"], "330 px: the ⋯ and Close");
+    await frameEl().getByRole("button", { name: "Close", exact: true }).focus();
+    await hp.keyboard.press("Shift+F10");
+    await open.waitFor({ timeout: 5000 });
+    const narrow = await labels();
+    for (const l of ["Smaller text", "Larger text", "Open its window", "Readable column", "Show as a Card", "Maximize Tile"]) assert.ok(narrow.includes(l), l);
+    await open.getByRole("menuitem", { name: "Larger text" }).click();
+    assert.ok(await until(async () => (await viewSaid("textSize")).length === 1, 5000), "a hidden tool runs from the menu");
   });
 
   test("keys in a card send, allow and answer nothing it doesn't show: Alt+1 and Alt+Y; in full they do", hskip, async () => {
@@ -2389,21 +2437,42 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(fits, true, "nothing of it under its fold");
   });
 
-  // 5 Minor 5: the frame's tab as VS Code's modern UI sizes a fit tab (min-width 0: `.modern-ui-tabs … .tab.sizing-fit
-  // {min-width:0!important}`), its host as a tab's description (opacity .7, .95 on a light theme: `.vs … .label-
-  // description{opacity:.95}`)
-  test("the frame's tab sizes to its content and its host dims as VS Code's description", hskip, async () => {
-    for (const [theme, opacity] of [["dark", "0.7"], ["light", "0.95"]] as const) {
-      await fresh(1000, 600);
-      await hp.evaluate((th) => {
-        const t = (window as unknown as Win).tiles;
-        t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }], theme: th });
-        t.open(t.HOST_CHAT);
-      }, theme);
-      await frameEl().locator(".area-frame-host").waitFor({ timeout: 10000 });
-      assert.equal(await frameEl().locator(".area-frame-tab").evaluate((e) => getComputedStyle(e).minWidth), "0px");
-      assert.equal(await frameEl().locator(".area-frame-host").evaluate((e) => getComputedStyle(e).opacity), opacity, theme);
-    }
+  // The bar names the chat's machine after its state, dimmed; its host's watcher out of reach, in the caution colour,
+  // its tooltip saying why (the tag the view's own header had); where the bar is narrow, it isn't named (the folder's
+  // line under it names it) but then
+  test("the frame names the chat's machine, dimmed, and in the caution colour while its watcher can't reach it", hskip, async () => {
+    await fresh(1000, 600);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT);
+    });
+    const host = frameEl().locator(".area-frame-host");
+    await host.waitFor({ timeout: 10000 });
+    assert.equal(await host.evaluate((e) => getComputedStyle(e).opacity), "0.8");
+    assert.equal(await host.getAttribute("title"), "This chat runs on the SSH host build-server.");
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, { watchTrouble: "check" });
+    });
+    await frameEl().locator(".area-frame-host.caution").waitFor({ timeout: 5000 });
+    assert.equal(await host.evaluate((e) => getComputedStyle(e).color), await colorOf("--td-usage-medium"));
+    assert.match((await host.getAttribute("title"))!, /can't watch build-server right now \(it couldn't be reached\)/);
+    assert.equal(await tileEl().locator(".chat-view .tag.caution").count(), 0, "said once, in the bar");
+    await fresh(400, 500);
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT);
+    });
+    await tileEl().locator(".chat-view .pane-list").waitFor({ timeout: 10000 });
+    assert.equal(await host.evaluate((e) => e.getClientRects().length), 0, "narrow: not named");
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, { watchTrouble: "check" });
+    });
+    await frameEl().locator(".area-frame-host.caution").waitFor({ timeout: 5000 });
+    assert.ok(await host.evaluate((e) => e.getClientRects().length > 0), "but while its watcher can't reach it");
   });
 
   // 5 Minor 6: a tile's menu (its right-click menu, placed in the window) closes as the tile scrolls (a tile under its
