@@ -70,6 +70,7 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
         const key = agentDetailKey(rowKey, a.id);
         const open = !!opened[key];
         const context = agentContextText(a);
+        const kind = a.type ? (a.model ? `${a.type} · ${a.model}` : a.type) : (a.model ?? ""); // (a workflow's agent: its model)
         return (
           <li key={a.id} class={`agent ag-${a.status}`} style={{ paddingLeft: `calc(var(--td-gu) * 0.9 * ${a.depth})` }}>
             <span class="agent-branch" aria-hidden="true">
@@ -86,7 +87,7 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
               >
                 <span class="agent-line">
                   <span class="agent-desc">{title}</span>
-                  {a.description && a.type ? <span class="agent-type">{a.model ? `${a.type} · ${a.model}` : a.type}</span> : null}
+                  {a.description && kind ? <span class="agent-type">{kind}</span> : null}
                   <span class={"agent-status" + (a.status === "failed" ? " failed" : "")}>{agentStatusText(a, now)}</span>
                   <Icon name={I.folded} class={open ? "open" : ""} />
                 </span>

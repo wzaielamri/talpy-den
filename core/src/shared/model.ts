@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
-import type { Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState } from "./types";
+import type { Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -135,6 +135,10 @@ export function toLocalClock(result: Status, offset: number): Status {
       shift(s.review as unknown as Record<string, unknown>, ["editedAt"]);
       shift(s.review?.tests as unknown as Record<string, unknown>, ["at"]);
       for (const a of s.agents?.tree ?? []) shift(a as unknown as Record<string, unknown>, ["started", "updated"]);
+      for (const r of s.workflows?.runs ?? []) {
+        shift(r as unknown as Record<string, unknown>, ["startedAt", "endedAt", "updatedAt"]);
+        for (const a of r.agents) shift(a as unknown as Record<string, unknown>, ["started", "firstStarted", "updated"]);
+      }
     }
     for (const c of [...(g.recent ?? []), ...(g.starred ?? [])]) {
       shift(c as unknown as Record<string, unknown>, ["lastActive"]);
@@ -667,9 +671,11 @@ export function summaryText(counts: Counts): string {
   return parts.length ? parts.join(" · ") : "No chats running";
 }
 
+// The subagents at work: a chat's own, and its workflows' (apart: none counted twice)
 export function agentsRunning(groups: Group[]): number {
   let n = 0;
-  for (const g of groups) for (const s of g.sessions) if (s.agents && s.state !== "done") n += s.agents.running;
+  for (const g of groups)
+    for (const s of g.sessions) if (s.state !== "done") n += (s.agents?.running ?? 0) + workflowAgentsRunning(s.workflows);
   return n;
 }
 
@@ -1848,6 +1854,84 @@ export function agentsNow(agents: { done: number; total: number; tree: Agent[] }
   const running = agents.tree.filter((a) => a.status === "running");
   if (running.length === 1) return { what: running[0].description || running[0].type, doing: running[0].activity || "" };
   return { what: running.length > 1 ? `${running.length} running` : agents.done >= agents.total ? "all done" : "none running", doing: "" };
+}
+
+// ---------------------------------------------------------------- a chat's workflows (Claude Code's Workflow tool)
+
+// How long a workflow that ended keeps a line of its own in Talpy Chat; after that it goes under the Earlier line
+export const WORKFLOW_FRESH_MS = 10 * 60000;
+
+// Its count as Claude Code's own line says it: its agents done of those started ("2/3"; "" before one started)
+export function workflowCount(run: Pick<WorkflowRun, "done" | "total">): string {
+  return run.total > 0 ? `${run.done}/${run.total}` : "";
+}
+
+// Its line's middle: the phase it's on, and its count ("Review · 2/3")
+export function workflowProgressText(run: Pick<WorkflowRun, "phase" | "done" | "total">): string {
+  return [run.phase, workflowCount(run)].filter(Boolean).join(" · ");
+}
+
+// Its bar: its agents done of those started (a run that ended done with none: full)
+export function workflowRatio(run: Pick<WorkflowRun, "done" | "total" | "state">): number {
+  return run.total > 0 ? Math.min(1, run.done / run.total) : run.state === "done" ? 1 : 0;
+}
+
+// How long it has run, or ran: "<1m", "12m", "1h 17m"
+export function workflowElapsed(run: Pick<WorkflowRun, "startedAt" | "endedAt">, now: number): string {
+  const ms = Math.max(0, (run.endedAt ?? now) - (run.startedAt ?? run.endedAt ?? now));
+  return ms < 60000 ? "<1m" : duration(ms);
+}
+
+// How it ended, in a word ("" while it runs)
+export function workflowEndText(run: Pick<WorkflowRun, "state">): string {
+  return run.state === "running" ? "" : run.state === "done" || run.state === "failed" ? run.state : "stopped";
+}
+
+// Its line's tooltip: its name and description, its agents, its phase, when it started and its tokens
+export function workflowTitle(run: WorkflowRun, now: number): string {
+  const lines = [run.name];
+  if (run.description) lines.push(run.description);
+  lines.push(`Workflow ${run.state === "running" ? "running" : workflowEndText(run)}: ${plural(run.total, "%1 agent", "%1 agents")} started, ` +
+    `${run.done} done${run.failed ? `, ${run.failed} failed` : ""}`);
+  const at = run.phases.findIndex((p) => p.title === run.phase);
+  if (run.phase) lines.push(`Phase ${at + 1} of ${run.phases.length}: ${run.phase}`);
+  if (run.startedAt) lines.push(`Started ${clockText(run.startedAt)}, ${run.state === "running" ? "running for" : "ran"} ${workflowElapsed(run, now)}`);
+  if (run.tokens) lines.push(`${formatTokens(run.tokens)} tokens: each agent's newest request, summed, as Claude Code counts them`);
+  return lines.join("\n");
+}
+
+// A chat's running workflows, as its row's tag says them: "Workflow 2/3" (two or more: "Workflows 3/7", all their
+// agents), or null for none running
+export function workflowTag(w: Workflows | null | undefined): { text: string; title: string } | null {
+  const running = (w?.runs ?? []).filter((r) => r.state === "running");
+  if (!running.length) return null;
+  const done = running.reduce((n, r) => n + r.done, 0), total = running.reduce((n, r) => n + r.total, 0);
+  const count = workflowCount({ done, total });
+  return {
+    text: running.length > 1 ? `Workflows ${count || running.length}` : count ? `Workflow ${count}` : "Workflow",
+    title: running.map((r) => `${r.name}${workflowProgressText(r) ? ": " + workflowProgressText(r) : ""}`).join("\n") +
+      "\n\nIts agents done, of those started, as Claude Code counts them. Click to see its phases and what each agent is doing.",
+  };
+}
+
+// Its runs as Talpy Chat lists them: a line each for those running and those that ended within WORKFLOW_FRESH_MS
+// (live), the older ones under one Earlier line (earlier); each in the backend's order
+export function workflowsShown(w: Workflows | null | undefined, now: number): { live: WorkflowRun[]; earlier: WorkflowRun[] } {
+  const live: WorkflowRun[] = [], earlier: WorkflowRun[] = [];
+  for (const r of w?.runs ?? []) (r.state === "running" || now - (r.endedAt ?? now) < WORKFLOW_FRESH_MS ? live : earlier).push(r);
+  return { live, earlier };
+}
+
+// Its agents at work, in its runs that run (each phase counts all of its own, the listed ones and the rest)
+export function workflowAgentsRunning(w: Workflows | null | undefined): number {
+  let n = 0;
+  for (const r of w?.runs ?? []) if (r.state === "running") for (const p of r.phases) n += p.running;
+  return n;
+}
+
+// What a run's folded line shows, as one string: its line is drawn again only when this changes (its time each minute)
+export function workflowLineKey(run: WorkflowRun, now: number): string {
+  return [run.id, run.state, run.name, run.phase, run.done, run.failed, run.total, run.tokens ?? "", workflowElapsed(run, now)].join("|");
 }
 
 // The tooltip of "Open the whole run"

@@ -4,6 +4,16 @@
 
 ### New
 
+- **Workflows in Talpy Chat and on the dashboard.** A chat that runs a
+  workflow (Claude Code's Workflow tool: a script that starts subagents in
+  phases) shows it as Claude Code does under its prompt: in its Talpy Chat
+  tab, a line with a thin bar, its name, the phase it's on and its count
+  (*Review · 2/3*: its agents done of those started), how long it has run
+  and its tokens. Click it for its phases and their agents (what each one is
+  doing; Open the whole run). One that ended keeps its line for 10 minutes,
+  then goes under *Earlier workflows*. A chat's row shows a running one as a
+  **Workflow 2/3** tag. Its agents aren't counted in the chat's **Agents**
+  tag: each workflow counts its own.
 - **Ultracode as a new chat's effort.** **New Chat…**'s ⚙ line, a new
   chat's ⚙ line in Talpy Chat and `talpyDen.newChatEffort` (`ultracode`)
   offer **Ultracode** right after Max: Extra high effort with ultracode on,

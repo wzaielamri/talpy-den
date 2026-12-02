@@ -1200,6 +1200,268 @@ button.pane-ctx[aria-expanded="true"] {
   font-size: 0.85em;
 }
 
+/* A chat's workflows (WorkflowTree.tsx), in its tab under the strip (ChatView.tsx WorkflowStrip) and under its
+   row (its Workflow tag): a line each in the spirit of Claude Code's own under its prompt (its name, a thin bar of
+   its agents done, its phase and count, and at its end how long it ran and its tokens, in the figures column: as
+   far in from the right as an agent's state and a phase's count, past their fold arrow); unfolded, its phases,
+   each with its agents as a chat's subagents show (AgentTree.tsx) */
+.wf-line,
+.wf-earlier {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-earlier {
+  color: var(--td-muted);
+}
+
+.wf-line .chevron,
+.wf-earlier .chevron {
+  flex: none;
+  opacity: 0.7;
+  transition: transform 0.15s;
+}
+
+.wf-line .chevron.open,
+.wf-earlier .chevron.open {
+  transform: rotate(90deg);
+}
+
+.wf-line:hover .wf-name,
+.wf-line:focus-visible .wf-name,
+.wf-earlier:hover,
+.wf-earlier:focus-visible {
+  text-decoration: underline;
+}
+
+.wf-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--td-disabled);
+}
+
+.wf-running .wf-dot {
+  background: var(--td-working);
+}
+
+.wf-done .wf-dot {
+  background: var(--td-idle);
+}
+
+.wf-failed .wf-dot {
+  background: var(--td-failed);
+}
+
+.wf-name {
+  flex: 0 1 auto;
+  min-width: 2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* (the task strip's bar, its fill in the state's colour: at work, done, failed; a run stopped: grey) */
+.wf-bar {
+  flex: none;
+  width: calc(var(--td-gu) * 5);
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--td-fg) 15%, transparent);
+  overflow: hidden;
+}
+
+.wf-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--td-idle);
+}
+
+.wf-failed .wf-bar > span {
+  background: var(--td-failed);
+}
+
+.wf-stopped .wf-bar > span {
+  background: var(--td-disabled);
+}
+
+/* the phase it's on gives way before its name; its count and how it ended never do */
+.wf-phase-now {
+  flex: 0 10 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-muted);
+}
+
+.wf-count {
+  flex: none;
+  margin-left: -2px;
+  white-space: nowrap;
+  color: var(--td-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-figures,
+.wf-phase-count {
+  flex: none;
+  margin-left: auto;
+  margin-right: 22px;
+  padding-left: 6px;
+  white-space: nowrap;
+  color: var(--td-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* (a phase's count is followed by its fold arrow, or by as much room: the arrow's own width and gap) */
+.wf-phase-count {
+  margin-right: 0;
+}
+
+/* narrow: the bar and the tokens give way first (the tokens stay in its tooltip) */
+@container (max-width: 420px) {
+  .wf-bar,
+  .wf-tokens {
+    display: none;
+  }
+}
+
+.wf-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-muted);
+  font-size: 0.85em;
+}
+
+.wf-phases {
+  margin: 1px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A phase: click it to show its agents (its fold arrow at its end, as an agent's) */
+.wf-phase-line {
+  display: flex;
+  box-sizing: border-box;
+  gap: 6px;
+  width: calc(100% + 4px);
+  min-width: 0;
+  margin: 0 -2px;
+  padding: 0 2px;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1.4;
+  text-align: left;
+}
+
+button.wf-phase-line {
+  cursor: pointer;
+}
+
+button.wf-phase-line:hover {
+  background: var(--td-hover);
+}
+
+.wf-phase-line > .icon,
+.wf-fold-room {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: calc((1.4em - 16px) / 2);
+  color: var(--td-muted);
+  transition: transform 120ms;
+}
+
+.wf-phase-line > .icon.open {
+  transform: rotate(90deg);
+}
+
+.wf-mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+  color: var(--td-muted);
+}
+
+/* (a green ✓, a red ×: the colour means something) */
+.wfp-done .wf-mark {
+  color: var(--td-idle);
+}
+
+.wfp-failed .wf-mark {
+  color: var(--td-failed);
+}
+
+.wf-phase-title {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wfp-running .wf-phase-title {
+  font-weight: 600;
+}
+
+.wfp-waiting .wf-phase-title,
+.wfp-stopped .wf-phase-title {
+  color: var(--td-muted);
+}
+
+.wf-phase-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--td-muted);
+}
+
+/* its agents under it, in by its mark's width */
+.wf-phase > .agents {
+  margin: 1px 0 3px calc(1em * 0.85 + 6px);
+}
+
+.wf-more {
+  color: var(--td-muted);
+  font-size: 0.85em;
+}
+
+/* under a chat's row: its running workflows' lines, an unfolded one's phases in by the fold arrow's width */
+.row-workflows {
+  margin: 2px 0 0;
+}
+
+.row-workflows .wf-tree {
+  margin: 0 0 2px calc(16px + 6px);
+}
+
+/* (a line's figures in the row's own column, under its state and context; its phases' and agents' under their fold
+   arrows, as a chat's subagents' under its row) */
+.row-workflows .wf-line .wf-figures {
+  margin-right: 0;
+}
+
 /* Continue on another account, under a chat a usage limit stopped */
 /* (at the line's right end, as Plasma puts them at the end of the step line) */
 .handover {

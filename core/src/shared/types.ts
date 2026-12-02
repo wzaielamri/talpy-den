@@ -31,6 +31,46 @@ export interface Agent {
   context?: number | null; // its context now (its newest reply's request, both ways), in tokens
 }
 
+// A workflow run's phase (talpy_den.py: workflow_phases): the script's own, in its order, then any other its agents name
+export interface WorkflowPhase {
+  title: string;
+  detail: string; // what the script says of it ("" for none)
+  state: string; // waiting (no agent started yet) | running | done | failed | stopped
+  done: number;
+  failed: number;
+  running: number;
+  total: number; // its agents started
+}
+
+// One of a workflow's agents: as a subagent of the chat's own (no task or report: its whole run has them), in a phase
+export type WorkflowAgent = Agent & { phase: string };
+
+// A chat's workflow run (Claude Code's Workflow tool: a script that starts subagents in phases; talpy_den.py:
+// WorkflowCache.session_workflows), counted as Claude Code's own line under its prompt counts it
+export interface WorkflowRun {
+  id: string; // its run id (wf_…)
+  name: string; // its script's meta.name (its run id when the script is gone)
+  description: string;
+  state: string; // running | done | failed | stopped
+  startedAt: number | null;
+  endedAt: number | null; // null while it runs
+  updatedAt: number | null; // its newest step
+  tokens: number | null; // each agent's newest request (both ways), summed; Claude's own count once it ended
+  done: number; // its agents done, of total started (Claude's "2/3")
+  failed: number;
+  total: number;
+  phase: string; // the phase it's on (the last it got to, once it ended)
+  phases: WorkflowPhase[];
+  agents: WorkflowAgent[]; // every running one, then the newest (agentsLeft: how many more there are)
+  agentsLeft: number;
+}
+
+export interface Workflows {
+  running: number;
+  total: number;
+  runs: WorkflowRun[]; // the running ones first, then those that ended, newest first
+}
+
 export interface SharedInfo {
   profiles: string[];
   openIn: string | null;
@@ -280,6 +320,9 @@ export interface Session {
   effort?: string | null; // reasoning effort, from the status line (low … max)
   costUsd: number | null;
   agents: { running: number; done: number; stopped: number; failed?: number; total: number; tree: Agent[] } | null;
+  // its workflow runs: the running ones, and those that ended while finished background jobs stay listed. Their
+  // agents aren't in agents: each run counts its own. Older backends leave it out.
+  workflows?: Workflows | null;
   shared: SharedInfo | null;
   jobId: string | null;
   jobSessionId: string | null;

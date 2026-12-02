@@ -1061,6 +1061,23 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     matches a chat.
   - Test: TranscriptFileTests.test_follows_linked_folders_and_marks_them_shared (test_chats.py),
     UsageTests.test_a_forked_subagent_starts_with_a_copy_of_the_call (test_week.py).
+- [ ] **Workflow runs.** A chat's Workflow tool run keeps `<project>/<id>/subagents/workflows/<runId>/journal.jsonl`
+  (compact JSON a line: `{"type":"started","key":…,"agentId":…,"label":…,"phase":…}`, `{"type":"result","key":…,
+  "agentId":…,"result":…}` with the key and agent id first, `{"type":"failed",…}`; no end mark, no times), its
+  agents' `agent-<id>.jsonl` beside it, its script `<project>/<id>/workflows/scripts/<name>-<runId>.js` (its
+  `export const meta = {name, description, phases: [{title, detail}]}` first) and, once it ended,
+  `<project>/<id>/workflows/<runId>.json` (status completed/failed/killed, startTime, durationMs, totalTokens,
+  agentCount, workflowProgress). Claude Code's own line counts its agents done of those started ("2/3") and its
+  tokens as each agent's newest request, both ways, summed. Read from the 2.1.334 binary and one real run.
+  - Used in: talpy_den.py WorkflowCache, read_journal (JOURNAL_END_HEAD), workflow_meta, workflow_snapshot
+    (WORKFLOW_STATES), find_agent_transcript; week.py transcript_kind.
+  - Check: have a throwaway chat run a two-phase workflow, then `ls $C/projects/$M/*/subagents/workflows/*/
+    $C/projects/$M/*/workflows/`, `head -c 300 $C/projects/$M/*/subagents/workflows/*/journal.jsonl` and, once it
+    ended, `jq '{status, startTime, durationMs, totalTokens, agentCount}' $C/projects/$M/*/workflows/wf_*.json`.
+  - Breaks: Talpy Chat's workflow lines and a row's Workflow tag are gone or wrong; a run that ended shows as
+    running until its chat's process ends (then "stopped").
+  - Test: WorkflowTests (test_talpy_den.py; its fixtures are written by hand from what 2.1.334 wrote, so they
+    can't tell you that Claude Code changed).
 - [ ] **How Claude names a project folder.** The start folder with every non-alphanumeric character turned
   into `-`. A chat stays filed under its start folder, wherever its `cd`s take it later. start_folder trusts a
   transcript's first `cwd` only if its mangled form is the folder's name. Claude's own shortening of very long

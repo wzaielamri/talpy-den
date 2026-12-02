@@ -20,6 +20,7 @@ interface UiState {
   colors: ChatColor[]; // the Chats tab shows only the chats of these colours (Filter by Color; core's colorShown); none: all
   agents: Record<string, true>;
   agentDetail: Record<string, true>; // by agentDetailKey(): row key + "|" + agent id
+  workflows: Record<string, true>; // a row's running workflows shown (its key), and a run of them unfolded (its key + "|wf|" + run id)
   peek: Record<string, true>;
   recent: Record<string, true>;
   starred: Record<string, true>; // an account's starred chats or plans unfolded: its key + "|chats" or "|plans"
@@ -40,6 +41,7 @@ function load(): UiState {
     colors: Array.isArray(saved?.colors) ? CHAT_COLORS.filter((c) => saved!.colors!.includes(c)) : [],
     agents: { ...(saved?.agents ?? {}) },
     agentDetail: { ...(saved?.agentDetail ?? {}) },
+    workflows: { ...(saved?.workflows ?? {}) },
     peek: { ...(saved?.peek ?? {}) },
     recent: { ...(saved?.recent ?? {}) },
     starred: { ...(saved?.starred ?? {}) },
@@ -84,6 +86,16 @@ export function setColorFilter(colors: ChatColor[]): void {
 export function toggleAgents(rowKey: string): void {
   const s = uiState.get();
   persist({ ...s, agents: toggled(s.agents, rowKey) });
+}
+
+// A row's running workflows (its Workflow tag), or one of them unfolded (workflowRunKey)
+export function toggleWorkflows(key: string): void {
+  const s = uiState.get();
+  persist({ ...s, workflows: toggled(s.workflows, key) });
+}
+
+export function workflowRunKey(rowKey: string, runId: string): string {
+  return `${rowKey}|wf|${runId}`;
 }
 
 export function toggleAgentDetail(key: string): void {

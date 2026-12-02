@@ -301,6 +301,7 @@ export interface PaneChat {
   mode: string;
   plan: { title: string } | null;
   agents: Session["agents"];
+  workflows?: Session["workflows"]; // its workflow runs (a line each under the header, beside its subagents' and tasks')
   tasks: Session["tasks"]; // its task list (the strip under the header), or null
   // A new chat (New Chat… in a Talpy Chat tab), till your first message starts it in the background:
   // its account, folder, the plan it carries out, and the model, effort and mode it starts with (its ⚙ line)

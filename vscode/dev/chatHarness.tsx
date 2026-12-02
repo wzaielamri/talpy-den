@@ -2,7 +2,8 @@
 // chat, its conversation, and its review when the page asks for it.
 
 import "../webview/chat";
-import type { ChatColor } from "../../core/src/shared/types";
+import { demoWorkflows } from "../../core/src/shared/demo";
+import type { ChatColor, WorkflowRun } from "../../core/src/shared/types";
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
 
 const params = new URLSearchParams(location.search);
@@ -102,6 +103,47 @@ const chat: PaneChat = {
     remoteCan: !ask, stop: "Interrupt or stop this chat…", working: !ask, hide: false, remove: false,
   },
 };
+// ?wf=1: a workflow at work (Claude Code's Workflow tool: its line under the strip); ?wf=all: with one that ended a
+// minute ago, one that failed and one stopped, both long ago (under "2 earlier workflows"); ?wf=open: the one at work
+// unfolded (its phases and agents), its running agent too; ?wf=many: 50 agents in its phases (the newest 40 listed;
+// &phases=open: its done phase's agents shown too)
+const wf = params.get("wf");
+if (wf) {
+  const run = demoWorkflows(now)!.runs[0];
+  const runs: WorkflowRun[] = [run];
+  if (wf === "all" || wf === "open")
+    runs.push(
+      { ...run, id: "wf_done", name: "release-notes", description: "Write the release notes from the merged pull requests", state: "done",
+        startedAt: now - 30 * 60_000, endedAt: now - 60_000, tokens: 402_300, done: 4, total: 4, phase: "Write",
+        phases: [{ title: "Gather", detail: "", state: "done", done: 3, failed: 0, running: 0, total: 3 },
+                 { title: "Write", detail: "", state: "done", done: 1, failed: 0, running: 0, total: 1 }], agents: [] },
+      { ...run, id: "wf_failed", name: "flaky-tests-hunt", description: "", state: "failed", startedAt: now - 5 * 3600_000,
+        endedAt: now - 4 * 3600_000, tokens: 1_204_000, done: 5, failed: 1, total: 6, phase: "Check",
+        phases: [{ title: "Run", detail: "", state: "done", done: 5, failed: 0, running: 0, total: 5 },
+                 { title: "Check", detail: "", state: "failed", done: 0, failed: 1, running: 0, total: 1 }], agents: [] },
+      { ...run, id: "wf_stopped", name: "dependency-bumps", description: "", state: "stopped", startedAt: now - 9 * 3600_000,
+        endedAt: now - 8 * 3600_000, tokens: 88_100, done: 1, failed: 0, total: 2, phase: "Bump",
+        phases: [{ title: "Bump", detail: "", state: "stopped", done: 1, failed: 0, running: 0, total: 2 }], agents: [] },
+    );
+  if (wf === "many") {
+    const agents = Array.from({ length: 40 }, (_, i) => ({ ...run.agents[i % 2], id: `m${i}`, description: `check:module-${i + 1}`,
+      phase: i < 30 ? "Build" : "Review", status: i < 37 ? "done" : "running", started: now - (50 - i) * 60_000 }));
+    Object.assign(run, { agents, agentsLeft: 10, done: 47, total: 50, phases: [
+      { ...run.phases[0], done: 40, total: 40 }, { ...run.phases[1], done: 7, running: 3, total: 10 }, run.phases[2]] });
+  }
+  chat.workflows = { running: 1, total: runs.length, runs };
+  if (wf === "many" && params.get("phases") === "open")
+    setTimeout(() => {
+      document.querySelector<HTMLButtonElement>(".wf-running")?.click();
+      setTimeout(() => document.querySelector<HTMLButtonElement>(".wfp-done .wf-phase-line")?.click(), 100);
+    }, 700);
+  if (wf === "open")
+    setTimeout(() => {
+      document.querySelector<HTMLButtonElement>(".wf-running")?.click();
+      setTimeout(() => document.querySelector<HTMLButtonElement>(".wf-tree .ag-running .agent-head")?.click(), 100);
+    }, 700);
+}
+
 // ?agents=one: one subagent runs (with ?tasks=0 the strip's line says its task, then the call it's on)
 if (params.get("agents") === "one" && chat.agents) {
   const tree = chat.agents.tree.filter((a) => a.id !== "a4");

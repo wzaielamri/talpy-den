@@ -940,6 +940,7 @@ class Pane implements Disposable, ReadPlace {
       mode: session?.peek?.mode ?? "",
       plan: session?.plan ? { title: session.plan.title } : null,
       agents: session?.agents ?? null,
+      workflows: session?.workflows ?? null,
       tasks: session?.tasks && session.tasks.total > 0 ? session.tasks : null,
       fresh: this.fresh ? { account: this.fresh.account, folder: this.fresh.short, plan: this.fresh.plan?.title ?? "",
                             ...(this.fresh.options ?? { model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode() }) } : null,

@@ -24,6 +24,7 @@ import { type ComponentChildren, Fragment, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
+import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { CardSummary } from "../area/CardSummary";
@@ -35,7 +36,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing, ToolDetail } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../../core/src/shared/model";
+import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { MadeLine, madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -628,6 +629,51 @@ function TaskStrip({ tasks, agents, open, setOpen, host, post }: {
       ) : null}
     </div>
   );
+}
+
+// Its workflows (Claude Code's Workflow tool), under its tasks' and subagents' line: a line each for those running and
+// those that ended a short while ago (WorkflowTree.tsx: its name, a thin bar, its phase and count, how long it ran and
+// its tokens), the ones that ended before under one Earlier line. A click unfolds a run: its phases and their agents,
+// made only then. Drawn again only when what it shows changes: a folded line's words (workflowLineKey: its time each
+// minute), an unfolded run's anything.
+function WorkflowStrip({ workflows, host, post }: {
+  workflows: NonNullable<PaneChat["workflows"]>; host: string; post: (m: PaneMessage) => void;
+}) {
+  const [open, setOpen] = useState<Record<string, boolean>>({}); // (a run unfolded, by its id; "": the earlier ones shown)
+  const [details, setDetails] = useState<Record<string, boolean>>({}); // (an agent unfolded: its last steps)
+  const now = Date.now();
+  const { live, earlier } = workflowsShown(workflows, now);
+  const shown = [...live, ...(open[""] ? earlier : [])];
+  const key = shown.map((r) => (open[r.id] ? `${JSON.stringify(r)}|${Math.floor(now / 60000)}` : workflowLineKey(r, now))).join("\n") +
+    `|${earlier.length}|${JSON.stringify(open)}|${JSON.stringify(details)}`;
+  const toggle = (id: string) => setOpen((was) => ({ ...was, [id]: !was[id] }));
+  return useMemo(() => {
+    const line = (r: (typeof shown)[number]) => (
+      <div key={r.id} class="wf-run">
+        <WorkflowLine run={r} now={now} open={!!open[r.id]} onToggle={() => toggle(r.id)} />
+        {open[r.id] ? (
+          <div class="pane-tasks-list">
+            <WorkflowTree run={r} now={now} rowKey="pane" host={host || undefined} opened={details}
+              onToggle={(k) => setDetails((was) => ({ ...was, [k]: !was[k] }))}
+              onOpenRun={(agentId) => post({ type: "openAgentRun", agentId })} />
+          </div>
+        ) : null}
+      </div>
+    );
+    return (
+      <div class="pane-workflows">
+        {live.map(line)}
+        {earlier.length ? (
+          <button type="button" class="wf-earlier" aria-expanded={!!open[""]} onClick={() => toggle("")}
+            title={open[""] ? "Fold them up again" : "The workflows of this chat that ended a while ago"}>
+            <Icon name={I.folded} class={"chevron" + (open[""] ? " open" : "")} />
+            {plural(earlier.length, "earlier workflow")}
+          </button>
+        ) : null}
+        {open[""] ? earlier.map(line) : null}
+      </div>
+    );
+  }, [key, host]);
 }
 
 function gapOf(kind: PaneItem["kind"], prev: PaneItem["kind"] | undefined, answer = false): string {
@@ -3268,6 +3314,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         <TaskStrip key={chat.chatId} tasks={chat.tasks} agents={chat.agents && chat.agents.total > 0 ? chat.agents : null} open={strip}
           setOpen={setStrip} host={chat.host} post={post} />
       ) : null}
+      {chat?.workflows?.runs.length ? <WorkflowStrip key={chat.chatId} workflows={chat.workflows} host={chat.host} post={post} /> : null}
       <div class="pane-tabs" role="tablist" ref={tabsRow}>
         {(["chat", "steps"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} class={tab === t ? "on" : ""} onClick={() => showTab(t)}

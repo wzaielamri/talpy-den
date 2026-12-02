@@ -2,7 +2,7 @@
 // Claude Code) and for the webview's dev harness. Nothing here is real: the
 // accounts, folders, hosts and chats are invented, times are relative to now.
 
-import type { HostProjects, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, Agent, ChatStats, Group, HostState, PermsData, Session, Status, UsageStats, ViewState, WeekChat, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
+import type { HostProjects, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, Agent, ChatStats, Group, HostState, PermsData, Session, Status, UsageStats, ViewState, WeekChat, WorkflowAgent, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -63,6 +63,37 @@ function agents(now: number): Session["agents"] {
     },
   ];
   return { running: 2, done: 1, stopped: 0, total: 3, tree };
+}
+
+// A workflow it runs (Claude Code's Workflow tool), in its second phase: two builders done, a reviewer at work
+export function demoWorkflows(now: number): Session["workflows"] {
+  const agent = (id: string, label: string, phase: string, status: string, activity: string, started: number, updated: number,
+                 context: number, more: Partial<WorkflowAgent> = {}): WorkflowAgent => ({
+    id, parent: null, depth: 0, type: "", description: label, phase, status, activity, started, updated, model: "Opus 5.5",
+    steps: [], running: [], context, ...more,
+  });
+  return {
+    running: 1, total: 1,
+    runs: [{
+      id: "wf_demo-0001-aa", name: "week-53-sweep", description: "Find every place that numbers ISO weeks, fix each one, then review the fixes",
+      state: "running", startedAt: now - 77 * MIN, endedAt: null, updatedAt: now - 8000, tokens: 911_500,
+      done: 2, failed: 0, total: 3, phase: "Review",
+      phases: [
+        { title: "Build", detail: "one fixer per module, one after another", state: "done", done: 2, failed: 0, running: 0, total: 2 },
+        { title: "Review", detail: "a read-only reviewer for every fix", state: "running", done: 0, failed: 0, running: 1, total: 1 },
+        { title: "Fix", detail: "one fixer applies the confirmed findings", state: "waiting", done: 0, failed: 0, running: 0, total: 0 },
+      ],
+      agents: [
+        agent("w1", "build:parser", "Build", "done", "Fixed parseIsoWeek() and its two callers", now - 77 * MIN, now - 52 * MIN, 312_400,
+              { steps: ["Read: week.ts", "Edit: week.ts", "Bash: npm test -- date"] }),
+        agent("w2", "build:reports", "Build", "done", "The weekly report numbers weeks with parseIsoWeek() now", now - 52 * MIN, now - 21 * MIN, 401_700,
+              { steps: ["Grep: getWeek", "Edit: report.ts", "Bash: npm test -- report"] }),
+        agent("w3", "review:parser", "Review", "running", "Running the date tests", now - 20 * MIN, now - 8000, 197_400,
+              { steps: ["Read: week.ts", "Grep: weeksInYear", "Bash: npm test -- date"], running: [{ line: "Bash: npm test -- date", since: now - 40_000 }] }),
+      ],
+      agentsLeft: 0,
+    }],
+  };
 }
 
 function totals(scale: number) {
@@ -135,6 +166,7 @@ function personal(now: number, phase: number): Group {
         state: parserState,
         since: now - (parserState === "working" ? 7 : 1) * MIN,
         agents: parserState === "working" ? agents(now) : null,
+        workflows: parserState === "working" ? demoWorkflows(now) : null,
         context: 62,
         contextLeft: 36,
         peek:

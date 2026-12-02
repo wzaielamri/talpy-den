@@ -28,6 +28,7 @@ import {
   stateText,
   tasksTitle,
   usageLevel,
+  workflowTag,
 } from "../../../core/src/shared/model";
 import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewPending, shownAsk, testsText, whereTag } from "../../../core/src/shared/pane";
 import type { Group, Session } from "../../../core/src/shared/types";
@@ -37,10 +38,11 @@ import { chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle 
 import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
-import { toggleAgentDetail, toggleAgents, togglePeek, uiState } from "../util/ui";
+import { toggleAgentDetail, toggleAgents, togglePeek, toggleWorkflows, uiState, workflowRunKey } from "../util/ui";
 import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { AgentTree } from "./AgentTree";
+import { WorkflowLine, WorkflowTree } from "./WorkflowTree";
 import { AskBox } from "./AskBox";
 import { useView } from "./context";
 import { I, Icon, T } from "../util/icons";
@@ -105,6 +107,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const petColor = pets.petColor(petKeyOf(s, host));
   const agents = s.agents;
   const showAgents = !!agents && !!ui.agents[rowKey];
+  // its running workflows: a tag ("Workflow 2/3") that shows their lines under it, each unfolding its phases and agents
+  const workflows = workflowTag(s.workflows);
+  const showWorkflows = !!workflows && !!ui.workflows[rowKey];
   // where it runs, in the chat tab's words (whereTag)
   const where = whereTag(chatWhere(s, false), s.terminalApp ?? "");
   const line = peekLine(s, liveMatch(s, useLiveView(s.sessionId, !host && !!s.pid)));
@@ -191,6 +196,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               title={`Subagents: ${agents.done} done, ${agents.running} running, ${agents.stopped} stopped${agents.failed ? `, ${agents.failed} failed` : ""}. Click to ${showAgents ? "hide" : "show"} what each one is doing.`}
               onClick={() => toggleAgents(rowKey)}
             />
+          ) : null}
+          {workflows ? (
+            <Tag text={workflows.text} active pressed={showWorkflows} title={workflows.title} onClick={() => toggleWorkflows(rowKey)} />
           ) : null}
           {s.overlaps?.length ? (
             <Tag
@@ -361,6 +369,23 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
         {showAgents && agents ? (
           <AgentTree tree={agents.tree} now={now} rowKey={rowKey} host={host} opened={ui.agentDetail} onToggle={toggleAgentDetail}
             onOpenRun={(agentId) => post({ type: "openAgentRun", chat, agentId })} />
+        ) : null}
+
+        {showWorkflows && s.workflows ? (
+          <div class="row-workflows">
+            {s.workflows.runs.filter((r) => r.state === "running").map((r) => {
+              const open = !!ui.workflows[workflowRunKey(rowKey, r.id)];
+              return (
+                <div key={r.id} class="wf-run">
+                  <WorkflowLine run={r} now={now} open={open} onToggle={() => toggleWorkflows(workflowRunKey(rowKey, r.id))} />
+                  {open ? (
+                    <WorkflowTree run={r} now={now} rowKey={rowKey} host={host} opened={ui.agentDetail} onToggle={toggleAgentDetail}
+                      onOpenRun={(agentId) => post({ type: "openAgentRun", chat, agentId })} />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         ) : null}
 
         {remove ? <DeleteAsk itemKey={`chat|${rowKey}`} /> : null}

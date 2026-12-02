@@ -273,3 +273,38 @@ describe("A chat's colour round its page", () => {
     }
   });
 });
+
+describe("a chat's workflows", () => {
+  // (each figure's right edge; the first line's parts that show, in order)
+  const rights = () => page.evaluate(() => [".wf-figures", ".wf-phase-count", ".wf-tree .agent-status"]
+    .flatMap((s) => [...document.querySelectorAll(s)].map((e) => Math.round(e.getBoundingClientRect().right))));
+  const firstLine = () => page.evaluate(() => [...document.querySelector(".wf-line")!.children]
+    .filter((e) => getComputedStyle(e).display !== "none" && e.textContent).map((e) => (e as HTMLElement).innerText.trim()));
+
+  test("a line each, as Claude Code's own: its count, time and tokens; a click unfolds its phases, the one it's on with its agents", skip, async () => {
+    await show("theme=dark&wf=all");
+    assert.equal(await page.locator(".pane-workflows > .wf-run > .wf-line").count(), 2, "the one at work and the one that just ended");
+    assert.deepEqual(await firstLine(), ["week-53-sweep", "Review", "· 2/3", "1h 17m · 911.5k tokens"]);
+    assert.equal(await page.locator(".wf-tree").count(), 0, "folded: nothing more is drawn");
+    await page.locator(".wf-line").first().click();
+    assert.equal(await page.locator(".wf-tree .wf-phase").count(), 3);
+    assert.equal(await page.locator(".wf-tree .agent").count(), 1, "the phase it's on shows its agent; the one done folds them up");
+    await page.locator(".wfp-done .wf-phase-line").click();
+    assert.equal(await page.locator(".wf-tree .agent").count(), 3, "till it's clicked");
+    const edges = await rights();
+    assert.equal(new Set(edges).size, 1, `one figures column: ${edges}`);
+    // the two that ended long ago, under one line
+    await page.locator(".wf-earlier").click();
+    assert.equal(await page.locator(".wf-line").count(), 4);
+  });
+
+  test("narrow: the bar and the tokens give way first, its count stays, nothing runs out of its line", skip, async () => {
+    await show("theme=light&wf=open", 400);
+    assert.deepEqual(await firstLine(), ["week-53-sweep", "Review", "· 2/3", "1h 17m"]);
+    assert.ok(await until(async () => (await page.locator(".wf-tree").count()) === 1, 3000));
+    const over = await page.evaluate(() => [...document.querySelectorAll(".wf-line, .wf-phase-line")].map((e) => e.scrollWidth - e.clientWidth));
+    assert.ok(over.every((n) => n <= 0), `${over}`);
+    const edges = await rights();
+    assert.equal(new Set(edges).size, 1, `one figures column: ${edges}`);
+  });
+});

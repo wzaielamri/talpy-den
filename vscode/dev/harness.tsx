@@ -5,7 +5,7 @@ import "../webview/main";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
 import { limitsAsked } from "../webview/util/stores";
 import type { ChatColor, HostMessage } from "../../core/src/shared/types";
-import { projectKey, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, uiState } from "../webview/util/ui";
+import { projectKey, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
@@ -125,6 +125,15 @@ function sendState(): void {
     if (!uiState.get().agents[key]) toggleAgents(key);
     const busy = withAgents.agents!.tree.find((a) => a.running?.length);
     if (busy && !uiState.get().agentDetail[agentDetailKey(key, busy.id)]) toggleAgentDetail(agentDetailKey(key, busy.id));
+  }
+  // ?workflows=1: the workflows of this computer's chat that runs one shown (its Workflow tag pressed); =open: its run
+  // unfolded too, its phases and their agents
+  const withWorkflow = params.get("workflows") ? first?.sessions.find((s) => s.workflows?.running) : undefined;
+  if (withWorkflow) {
+    const key = rowKeyOf(withWorkflow);
+    if (!uiState.get().workflows[key]) toggleWorkflows(key);
+    const run = workflowRunKey(key, withWorkflow.workflows!.runs[0].id);
+    if (params.get("workflows") === "open" && !uiState.get().workflows[run]) toggleWorkflows(run);
   }
   if (params.get("stars") === "1" && params.get("open") === "1" && first)
     for (const fold of ["|chats", "|plans"]) if (!uiState.get().starred[first.id + fold]) toggleStarred(first.id + fold);
