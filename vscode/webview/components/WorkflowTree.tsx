@@ -1,6 +1,6 @@
 import { agentsRunningFirst, formatTokens, plural, workflowCount, workflowElapsed, workflowEndText, workflowRatio, workflowTitle } from "../../../core/src/shared/model";
 import type { WorkflowRun } from "../../../core/src/shared/types";
-import { I, Icon } from "../util/icons";
+import { I, Icon, T } from "../util/icons";
 import { AgentTree } from "./AgentTree";
 
 // A chat's workflow run (Claude Code's Workflow tool: a script that starts subagents in phases), folded: a line in the
@@ -32,8 +32,13 @@ export function WorkflowLine({ run, now, open, onToggle }: { run: WorkflowRun; n
   );
 }
 
-// A phase's mark, as the task list's: done, failed, at work, stopped (its run ended first), not started yet
-const PHASE_MARK: Record<string, string> = { done: "✓", failed: "×", running: "▸", stopped: "■", waiting: "○" };
+// A phase's mark: done and failed as icons (green, red: the colour says something), at work, stopped (its run ended
+// first) and not started yet as the task list's text marks
+function PhaseMark({ state }: { state: string }) {
+  if (state === "done") return <Icon name={I.done} tone={T.done} />;
+  if (state === "failed") return <Icon name={I.failed} tone={T.failed} />;
+  return <>{state === "running" ? "▸" : state === "stopped" ? "■" : "○"}</>;
+}
 
 // Its phase's agents shown or not (a click on the phase toggles it): kept with the open subagents, by row, run and
 // phase, as a change from what it shows by itself (the phase it's on, one at work or one that failed: shown)
@@ -61,7 +66,7 @@ export function WorkflowTree({ run, now, rowKey, host, opened, onToggle, onOpenR
             (p.failed ? `, ${p.failed} failed` : "") + (p.running ? `, ${p.running} at work` : "") : "Not started yet");
           const inner = (
             <>
-              <span class="wf-mark">{PHASE_MARK[p.state] ?? "○"}</span>
+              <span class="wf-mark"><PhaseMark state={p.state} /></span>
               <span class="wf-phase-title">{p.title}</span>
               {p.detail ? <span class="wf-phase-detail">{p.detail}</span> : null}
               <span class="wf-phase-count">{p.total ? `${p.done}/${p.total}` : ""}</span>

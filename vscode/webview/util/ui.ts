@@ -104,7 +104,7 @@ export function toggleAgentDetail(key: string): void {
 }
 
 // A chat Claude moved to the background under a new id (its row's movedFrom)
-// keeps its subagents, theirs and its peek open, as it keeps its pet
+// keeps its subagents, theirs, its workflows and its peek open, as it keeps its pet
 // (pets/stage.ts sync): what was open under the id it had goes over to the new
 // one, as each state comes. Only for a moved row with something open under
 // its old key, unless the old id is still listed (both run).
@@ -117,7 +117,8 @@ export function followMovedRows(state: ViewState): void {
       if (!old) continue;
       const from = rowKeyOf({ ...r, chatId: old }, g.host), to = rowKeyOf(r, g.host);
       const runs = Object.keys(s.agentDetail).filter((k) => k.startsWith(from + "|"));
-      if (from === to || !(s.agents[from] || s.peek[from] || runs.length)) continue;
+      const flows = Object.keys(s.workflows).filter((k) => k === from || k.startsWith(from + "|"));
+      if (from === to || !(s.agents[from] || s.peek[from] || runs.length || flows.length)) continue;
       if (g.sessions.some((o) => (o.chatId || o.sessionId) === old)) continue;
       const moved = (map: Record<string, true>, keys: string[]): Record<string, true> => {
         const next = { ...map };
@@ -127,7 +128,8 @@ export function followMovedRows(state: ViewState): void {
         }
         return next;
       };
-      s = { ...s, agents: moved(s.agents, s.agents[from] ? [from] : []), peek: moved(s.peek, s.peek[from] ? [from] : []), agentDetail: moved(s.agentDetail, runs) };
+      s = { ...s, agents: moved(s.agents, s.agents[from] ? [from] : []), peek: moved(s.peek, s.peek[from] ? [from] : []), agentDetail: moved(s.agentDetail, runs),
+           workflows: moved(s.workflows, flows) };
       changed = true;
     }
   }

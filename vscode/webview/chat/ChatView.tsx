@@ -631,7 +631,7 @@ function TaskStrip({ tasks, agents, open, setOpen, host, post }: {
   );
 }
 
-// Its workflows (Claude Code's Workflow tool), under its tasks' and subagents' line: a line each for those running and
+// Its workflows (Claude Code's Workflow tool), under the line of its tasks or subagents: a line each for those running and
 // those that ended a short while ago (WorkflowTree.tsx: its name, a thin bar, its phase and count, how long it ran and
 // its tokens), the ones that ended before under one Earlier line. A click unfolds a run: its phases and their agents,
 // made only then. Drawn again only when what it shows changes: a folded line's words (workflowLineKey: its time each

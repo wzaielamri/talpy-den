@@ -1395,20 +1395,19 @@ button.wf-phase-line:hover {
   transform: rotate(90deg);
 }
 
+/* (as wide as an icon: done and failed are icons, the others text marks) */
 .wf-mark {
+  display: flex;
   flex: none;
-  width: 1em;
-  text-align: center;
+  justify-content: center;
+  width: 16px;
   color: var(--td-muted);
 }
 
-/* (a green ✓, a red ×: the colour means something) */
-.wfp-done .wf-mark {
-  color: var(--td-idle);
-}
-
-.wfp-failed .wf-mark {
-  color: var(--td-failed);
+.wf-mark > .icon {
+  width: 14px;
+  height: 14px;
+  margin-top: calc((1.4em - 14px) / 2);
 }
 
 .wf-phase-title {
@@ -1439,7 +1438,7 @@ button.wf-phase-line:hover {
 
 /* its agents under it, in by its mark's width */
 .wf-phase > .agents {
-  margin: 1px 0 3px calc(1em * 0.85 + 6px);
+  margin: 1px 0 3px calc(16px + 6px);
 }
 
 .wf-more {

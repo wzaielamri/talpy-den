@@ -2158,25 +2158,31 @@ class WorkflowCache:
             dirs = [d for d in (chat_dir / "subagents" / "workflows").iterdir() if WORKFLOW_RUN.match(d.name)]
         except OSError:
             return None
-        runs = []
+        runs, kept_from = [], now_ms - keep_ms
         for d in dirs:
             try:
-                run = self.run(d, chat_dir, agents, alive, since)
+                run = self.run(d, chat_dir, agents, alive, since, kept_from)
             except OSError:
                 continue
-            if run["state"] == "running" or (run["endedAt"] or 0) >= now_ms - keep_ms:
+            if run is None:
+                continue
+            if run["state"] == "running" or (run["endedAt"] or 0) >= kept_from:
                 runs.append(run)
+            else:  # (one that ended before: only what tells it did, so the cache doesn't keep old runs whole)
+                was = self.runs[str(d)]
+                self.runs[str(d)] = {"jsig": was["jsig"], "ssig": was["ssig"], "endedAt": run["endedAt"]}
+                self.changed = True
         if not runs:
             return None
         runs.sort(key=lambda r: (r["state"] != "running", -(r["startedAt"] or 0), r["id"]))
         running = sum(r["state"] == "running" for r in runs)
         return {"running": running, "total": len(runs), "runs": runs[:max(WORKFLOWS_LISTED, running)]}
 
-    def run(self, run_dir, chat_dir, agents, alive, since):
-        """One run, as session_workflows lists it (OSError: no journal)."""
+    def run(self, run_dir, chat_dir, agents, alive, since, kept_from=None):
+        """One run, as session_workflows lists it (OSError: no journal), or
+        None for one that ended before kept_from (ms) and didn't change since."""
         key, run_id = str(run_dir), run_dir.name
         old = self.old_runs.get(key)
-        old = old if isinstance(old, dict) and isinstance(old.get("calls"), dict) else None
         st = (run_dir / "journal.jsonl").stat()
         jsig = [st.st_size, st.st_mtime_ns]
         snap_path = chat_dir / "workflows" / f"{run_id}.json"
@@ -2185,6 +2191,11 @@ class WorkflowCache:
             ssig = [sst.st_size, sst.st_mtime_ns]
         except OSError:
             ssig = None
+        if isinstance(old, dict) and isinstance(old.get("endedAt"), int) and kept_from is not None \
+                and old["endedAt"] < kept_from and old.get("jsig") == jsig and old.get("ssig") == ssig:
+            self.runs[key] = old
+            return None
+        old = old if isinstance(old, dict) and isinstance(old.get("calls"), dict) else None
         final = old.get("final") if old else None
         if isinstance(final, dict) and old.get("jsig") == jsig and old.get("ssig") == ssig:
             # ended, and nothing of it changed since: as it was (one its chat's process left behind, until that
@@ -2222,7 +2233,7 @@ class WorkflowCache:
         ended = snap is not None
         rows = []
         for call in calls.values():
-            agent_id, label, phase, said = call
+            agent_id, label, phase, said = call[:4]
             if agent_id and AGENT_ID.match(agent_id) and not (label and phase) and len(call) == 4:
                 meta = read_json(run_dir / f"agent-{agent_id}.meta.json")
                 meta = meta if isinstance(meta, dict) else {}

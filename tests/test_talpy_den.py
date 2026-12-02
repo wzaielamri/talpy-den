@@ -1501,6 +1501,11 @@ phase('Build')
                                                               "durationMs": 1800_000})
         self.assertEqual(self.runs(keep_ms=3600_000 * 2)["runs"][0]["state"], "done")
         self.assertIsNone(self.runs(keep_ms=3600_000))
+        # (the cache keeps only when it ended: nothing of it is read again, till it changes)
+        self.assertEqual(set(json.loads((self.cache / "workflows.json").read_text())["runs"][str(self.run_dir)]), {"jsig", "ssig", "endedAt"})
+        with mock.patch.object(td, "read_journal", side_effect=AssertionError("read again")):
+            self.assertIsNone(self.runs(keep_ms=3600_000))
+        self.assertEqual(self.runs(keep_ms=3600_000 * 2)["runs"][0]["state"], "done", "(a longer window: read whole again)")
         self.assertIsNone(td.WorkflowCache(self.cache / "w2.json").session_workflows(
             self.proj / "other", td.AgentCache(self.cache / "a2.json"), True, None, int(self.now * 1000), 1), "no runs: None")
 
@@ -1565,6 +1570,14 @@ phase('Build')
         self.three_agents()
         run = self.runs()["runs"][0]
         self.assertEqual((run["name"], [p["title"] for p in run["phases"]]), ("wf_1234abcd-5ef", ["Build", "Review"]))
+
+    def test_a_journal_that_names_no_label_or_phase(self):
+        # (its agent's meta has them, and its model, till its replies name one)
+        self.agent("bb01", "review:parser", "Review", [self.turn(30, None)[0]])
+        self.journal({"type": "launched"}, {"type": "started", "key": "v2:%064x" % 7, "agentId": "bb01"})
+        for _ in range(2):  # (read once, then from the cache)
+            a = self.runs()["runs"][0]["agents"][0]
+            self.assertEqual((a["description"], a["phase"], a["model"], a["status"]), ("review:parser", "Review", "Opus", "running"))
 
     def test_its_agents_whole_run_opens(self):
         self.three_agents()
