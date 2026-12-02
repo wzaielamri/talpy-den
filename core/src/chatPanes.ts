@@ -61,6 +61,11 @@ function sideBySide(host: HostServices): boolean {
   return host.settings.get<unknown>("diffSideBySide", true) !== false;
 }
 
+// The conversation in a readable column (talpyDen.chatWidth "column"), else the view's whole width
+function readableColumn(host: HostServices): boolean {
+  return host.settings.get<unknown>("chatWidth", "fill") === "column";
+}
+
 // The conversation's text size (talpyDen.chatTextScale), times the host's font size
 function chatTextScale(host: HostServices): number {
   return textScale(host.settings.get<unknown>("chatTextScale", undefined));
@@ -706,7 +711,8 @@ class Pane implements Disposable, ReadPlace {
     // (its page: the settings it follows, the side questions panel's pick and whether it was open, kept;
     // fresh: a new chat's, which has none)
     const page: ChatPage = { tab, local: !this.host, scale: chatTextScale(services), split: sideBySide(services), font: this.settings.chatFont(),
-                             suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh, ...(tile ? { tile: true } : {}) };
+                             suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh, ...(tile ? { tile: true } : {}),
+                             ...(readableColumn(services) ? { column: true } : {}) };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else a tab of its own)
     this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page);
     this.shown = this.surface.visible;
@@ -745,6 +751,7 @@ class Pane implements Disposable, ReadPlace {
         if (keys.includes("chatTextScale")) this.post({ type: "textSize", scale: chatTextScale(services) });
         if (keys.includes("chatFont")) this.post({ type: "font", family: this.settings.chatFont() });
         if (keys.includes("diffSideBySide")) this.post({ type: "diffLayout", split: sideBySide(services) });
+        if (keys.includes("chatWidth")) this.post({ type: "chatWidth", column: readableColumn(services) });
         if (keys.includes("suggestReplies")) {
           this.post({ type: "suggest", on: suggests(services) });
           // (read again, with or without how its turn ended)
@@ -1404,6 +1411,9 @@ class Pane implements Disposable, ReadPlace {
         break;
       case "diffLayout":
         await services.settings.update("diffSideBySide", m.split === true, "global");
+        break;
+      case "chatWidth":
+        await services.settings.update("chatWidth", m.column === true ? "column" : "fill", "global");
         break;
       case "pickFiles": {
         // + : the host's own file dialog (VS Code's), in the chat's folder; an SSH host's chat takes pictures

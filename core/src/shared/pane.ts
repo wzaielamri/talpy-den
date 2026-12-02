@@ -389,7 +389,8 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 // whether its chat is this computer's (local), its text size, side by side changes, font and suggested replies as the
 // settings say, the side questions panel as kept (open, its pick), and whether it's a new chat (fresh); tile: the app's
 // chat area's (Task 19c: the chat in a tile of the dashboard's page, beside its own window if that's open too), else
-// not there (VS Code's tab, the app's chat window). Core/src/ports.ts's (PaneSurfaces.open)
+// not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
+// "column"), else not there (it fills the view). Core/src/ports.ts's (PaneSurfaces.open)
 export interface ChatPage {
   tab: "chat" | "review";
   local: boolean;
@@ -400,6 +401,7 @@ export interface ChatPage {
   side: { open: boolean; pick: SidePick };
   fresh: boolean;
   tile?: boolean;
+  column?: boolean;
 }
 
 // extension -> tab
@@ -416,6 +418,7 @@ export type PaneHostMessage =
   | { type: "textSize"; scale: number } // talpyDen.chatTextScale
   | { type: "font"; family: string } // talpyDen.chatFont, as a CSS font-family ("": VS Code's own)
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide
+  | { type: "chatWidth"; column: boolean } // talpyDen.chatWidth: a readable column (column), else the whole width
   | { type: "picked"; paths: string[] } // files picked to attach (+), attached as dropped ones
   | { type: "picture"; id: string; path: string; error: string } // a pasted picture, saved (path: where the chat opens it)
   | { type: "file"; id: string; path: string } // a file dropped on the tab: named in the reply (@path)
@@ -504,6 +507,7 @@ export type PaneMessage =
   | { type: "openMade"; path: string }
   | { type: "textSize"; scale: number } // A− / A+: talpyDen.chatTextScale
   | { type: "diffLayout"; split: boolean } // side by side or one after the other: talpyDen.diffSideBySide
+  | { type: "chatWidth"; column: boolean } // the ⋯'s Readable column: talpyDen.chatWidth
   | { type: "pickFiles" } // + : files to attach, from VS Code's file dialog (answered with "picked")
   | { type: "picture"; id: string; mime: string; data: string } // pasted in the reply (base64): saved, an SSH host's copied there
   | { type: "attach"; id: string; path: string } // a file dropped from VS Code's Explorer: a picture saved as one, a file named

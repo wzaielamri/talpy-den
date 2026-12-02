@@ -118,6 +118,25 @@ test("the conversation's font follows talpyDen.chatFont and the terminal's and t
   }
 });
 
+test("the conversation's width follows talpyDen.chatWidth, and the ⋯'s Readable column sets it", async () => {
+  const { fake, surfaces, panes } = setup();
+  try {
+    panes.open({ key: "w-1", chatId: "w-1", sessionId: "w-1", profileDir: ".claude", name: "x" } as ChatRef);
+    const surface = surfaces.opened[0];
+    assert.equal(surface.page.column, undefined, "the whole width, as before: nothing said");
+    surface.say({ type: "chatWidth", column: true });
+    await tick();
+    assert.deepEqual(fake.recorded.updates.filter((u) => u.key === "chatWidth"), [{ section: "talpyDen", key: "chatWidth", value: "column", scope: "global" }]);
+    fake.set("chatWidth", "fill");
+    assert.deepEqual(surface.of("chatWidth").map((m) => m.column), [true, false], "each change, to every open chat");
+    fake.set("chatWidth", "column");
+    panes.open({ key: "w-2", chatId: "w-2", sessionId: "w-2", profileDir: ".claude", name: "y" } as ChatRef);
+    assert.equal(surfaces.opened[1].page.column, true, "the next chat's page starts with it");
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app", async () => {
   const made = (key: string, path: string, type: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path, made: { type, name: path, size: null, path } }) as PaneItem;

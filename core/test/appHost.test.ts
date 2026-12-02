@@ -821,7 +821,7 @@ test("a dialog answer from a page never reaches the session", () => {
     commit: true, reviewed: true, openWindow: true, handoff: true, stop: true, remoteControl: true, openRemoteControl: true, chatOptions: true,
     openPlan: true, openAgentRun: true, moveToClaudeCode: true, chatAct: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, latest: true,
     sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, openPicture: true, made: true, openMade: true, textSize: true,
-    diffLayout: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
+    diffLayout: true, chatWidth: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
     setOptions: true, replies: true, hideReply: true, dictate: true, draftChanged: true,
   };
   for (const type of new Set([...Object.keys(webview), ...Object.keys(pane)])) {

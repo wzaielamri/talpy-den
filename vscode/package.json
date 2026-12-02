@@ -1040,6 +1040,18 @@
               "markdownDescription": "The font of Talpy Chat: the conversation and your reply.",
               "order": 8
             },
+            "talpyDen.chatWidth": {
+              "type": "string",
+              "enum": ["fill", "column"],
+              "enumItemLabels": ["Fill the window", "Readable column"],
+              "enumDescriptions": [
+                "The conversation as wide as its tab",
+                "The conversation in a column of a comfortable reading width, in the middle"
+              ],
+              "default": "fill",
+              "markdownDescription": "How wide Talpy Chat's conversation is: the whole width of its window, or a column of a comfortable reading width in its middle. Readable column in a chat's ⋯ menu switches it too.",
+              "order": 8
+            },
             "talpyDen.suggestReplies": {
               "type": "boolean",
               "default": true,
