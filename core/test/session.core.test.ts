@@ -347,6 +347,23 @@ for (const mode of MODES) {
     }
   });
 
+  // (release 4) the app's tray item with Open chats in the chat area: its tile (made and shown), not a window
+  test(`${mode}: the app's openChat opens the chat where Open chats in says`, linuxOnly, async () => {
+    const world = newWorld("app");
+    world.fake.values.set("chatOpensIn", "area");
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    try {
+      assert.ok(await until(() => listed(page.posts).length === 3), "the made-up chats are listed");
+      const chat = listed(page.posts).find((c) => c.name === "Bench short chat")!;
+      await session.run({ call: "openChat", chat: { key: chat.key, sessionId: chat.sessionId, chatId: chat.sessionId, name: chat.name } as never });
+      assert.ok(await until(() => world.fakes.chats.opened.length > 0), "its pane");
+      assert.deepEqual([world.fakes.chats.opened[0].page.tile, world.fakes.chats.opened[0].revealed], [true, 1], "in a tile, shown");
+    } finally {
+      await done();
+    }
+  });
+
   // (the final review) the tray's item names a chat as its menu was built: it's found again in the core's own state, as
   // a page's click is (by its row's key, else its id), so a ref gone stale (another name, an old command) isn't acted
   // on; a chat no list has any more opens nothing

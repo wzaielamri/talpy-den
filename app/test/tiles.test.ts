@@ -127,6 +127,34 @@ test("what the page says of a tile goes to its surface, never the session", asyn
   assert.equal(two.disposed, 1, "the tiles go with AppTiles");
 });
 
+// (release 4) A tile the page moved to its chat's new id (a new chat that started, one Claude moved: tileKey): its
+// surface under that key from then on, both ways, its view as it was; told (AppChats' draft and window follow). One of
+// that key there already isn't taken over
+test("a tile that follows its chat to a new id: its surface under that key, both ways", async () => {
+  const w = await world();
+  const one = w.open("|new-1");
+  const two = w.open("|c-2");
+  const keys: string[][] = [];
+  w.tiles.onDidChangeKey((e) => void keys.push([e.from, e.to]));
+  w.say({ type: "tileView", seen: ["|new-1", "|c-2"], focused: "|new-1" });
+  w.say({ type: "tileKey", key: "|new-1", to: "|c-1" });
+  assert.deepEqual(keys, [["|new-1", "|c-1"]]);
+  assert.equal(w.tiles.surfaceOf("|c-1"), one.surface);
+  assert.equal(w.tiles.surfaceOf("|new-1"), undefined);
+  assert.equal(one.surface.visible, true, "still seen");
+  const count = w.sent().length;
+  one.surface.post({ type: "focusReply", asking: false });
+  assert.deepEqual(w.sent().slice(count), [{ type: "tile", key: "|c-1", m: { type: "focusReply", asking: false } }]);
+  w.say({ type: "tile", key: "|c-1", m: { type: "more" } });
+  assert.deepEqual(one.heard, [{ type: "more" }]);
+  // onto a key there already: nothing
+  w.say({ type: "tileKey", key: "|c-1", to: "|c-2" });
+  assert.equal(w.tiles.surfaceOf("|c-1"), one.surface);
+  assert.equal(w.tiles.surfaceOf("|c-2"), two.surface);
+  assert.equal(keys.length, 1);
+  w.tiles.dispose();
+});
+
 test("visible: the window shown, not locked, and the page sees it; active: the window focused and the tile has the keyboard", async () => {
   const w = await world();
   const one = w.open("|c-1");

@@ -806,10 +806,11 @@ export type TileHostMessage =
   | { type: "tileReveal"; key: string } | { type: "tileClose"; key: string } | { type: "tileSessionLost" };
 
 // The dashboard's page to AppTiles, never the session: what a tile's view says, which tiles it shows and which one has
-// the keyboard (on every change of the view or the focus), and a tile you closed
+// the keyboard (on every change of the view or the focus), a tile you closed, and a tile that followed its chat to a
+// new id (tileKey: a new chat that started, one Claude moved; its surface under that key from then on)
 export type TilePageMessage =
   | { type: "tile"; key: string; m: PaneMessage } | { type: "tileView"; seen: string[]; focused: string | null }
-  | { type: "tileClose"; key: string };
+  | { type: "tileClose"; key: string } | { type: "tileKey"; key: string; to: string };
 
 // One of those (each checked: what it carries for a tile's view, the tile's surface checks as the core's Pane does)
 export function isTilePageMessage(m: unknown): m is TilePageMessage {
@@ -818,5 +819,6 @@ export function isTilePageMessage(m: unknown): m is TilePageMessage {
   if (m.type === "tileView") {
     return Array.isArray(m.seen) && m.seen.every((k) => typeof k === "string") && (m.focused === null || typeof m.focused === "string");
   }
+  if (m.type === "tileKey") return typeof m.key === "string" && typeof m.to === "string" && m.to.includes("|");
   return m.type === "tileClose" && typeof m.key === "string";
 }

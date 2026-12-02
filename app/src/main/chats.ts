@@ -81,7 +81,7 @@ interface ChatWindowOptions {
 // One chat's window, as the core's ChatPanes uses it
 class ChatWindow implements PaneSurface {
   inFrontAt = 0; // (when it last came in front, in fronts' order)
-  readonly chatKey: string;
+  chatKey: string; // (its chat's: as it opened, or the id its tile followed it to, AppChats.rekeyed)
   private readonly window: PageWindow<PageLoad>;
   private name: string;
   private early: unknown[] | undefined = []; // (posted before its first document began; undefined once it has)
@@ -233,9 +233,20 @@ export class AppChats implements PaneSurfaces, Disposable {
               private readonly o: { modal?: (page: AppPage) => boolean; log?: (m: string) => void; tiles?: AppTiles } = {}) {
     this.size = keptBounds(state.get<unknown>(SIZE_KEY, undefined), CHAT_SIZE, false);
     this.drafting = o.tiles?.onDidChangeDraft((e) => this.share(e.key, e.text, e.from));
+    this.rekeying = o.tiles?.onDidChangeKey((e) => this.rekeyed(e.from, e.to));
   }
 
   private readonly drafting: { dispose(): void } | undefined;
+  private readonly rekeying: { dispose(): void } | undefined;
+
+  // A tile followed its chat to a new id (a new chat that started, one Claude moved): its draft, and its window's key
+  // if it has one, follow it (the core's Pane did: ChatPanes.moved)
+  private rekeyed(from: string, to: string): void {
+    const draft = this.drafts.get(from);
+    this.drafts.delete(from);
+    if (draft !== undefined && !this.drafts.has(to)) this.drafts.set(to, draft);
+    for (const w of this.windows) if (w.chatKey === from) w.chatKey = to;
+  }
 
   // The open chat windows' pages, those ready
   get targets(): AppPage[] {
@@ -270,7 +281,7 @@ export class AppChats implements PaneSurfaces, Disposable {
     // (a tile of the dashboard's chat area: its surface is in the dashboard's page)
     if (page.tile && this.o.tiles) {
       const tile = this.o.tiles.open(key, title, page);
-      tile.onDidDispose(() => this.placeGone(key));
+      tile.onDidDispose(() => this.placeGone(tile.key));
       this.draftTo(key, tile);
       return tile;
     }
@@ -322,6 +333,7 @@ export class AppChats implements PaneSurfaces, Disposable {
     this.disposed = true;
     this.ending = true;
     this.drafting?.dispose();
+    this.rekeying?.dispose();
     this.drafts.clear();
     this.writeSize();
     for (const chat of [...this.windows]) chat.dispose();

@@ -15,9 +15,14 @@
 //   minimize event there: electron.d.ts), so a window shown whose document is hidden counts as unseen too (a new
 //   document is seen till it says). In the smoke tests (OFFSCREEN) show() and hide() say what the window manager would:
 //   shown and focused, the window that had the focus told it lost it; or neither (an offscreen document isn't asked).
-// - show() on Wayland maps anew (hides, then shows) a window that's mapped but not focused: focus() alone doesn't bring
-//   one up there (no activation token: KWin's focus-stealing prevention flashes its task bar entry), and KWin focuses a
-//   window as it maps. On X11, restore() and focus() do.
+// - show() on Wayland maps anew (hides, then shows) a window that's mapped but not focused while no window of the app's
+//   has the focus (a tray's click, a notification's, another app in front): focus() alone doesn't bring one up then (no
+//   activation token: KWin's focus-stealing prevention flashes its task bar entry), and KWin focuses a window as it
+//   maps, placing it anew. While one of the app's windows has the focus (Add to the chat area from a chat's window, a
+//   chat opened from the dashboard), focus() alone: Chromium asks the compositor by xdg-activation, with the token of
+//   that focused window's last input, which KWin grants; and the window stays where it is (release 4, the owner: "keep
+//   the main app in its place"). Should it not be granted, the window stays where it is, unfocused, never moved
+//   (remapsOnShow). On X11, restore() and focus() do.
 
 import type { BrowserWindow, WebContents } from "electron";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
@@ -95,6 +100,16 @@ export interface PageWindowOptions<P extends PageLoad> {
 // (where the window manager's focus would be in the smoke tests, where an offscreen window can't say it)
 let offscreenFocus: { viewed(change: { focus: boolean }): void } | undefined;
 
+// The app's windows that have the focus, as their focus and blur say (one at most, but a blur may come after the next
+// one's focus)
+const focusedWindows = new Set<object>();
+
+// Whether show() maps a window anew (see above): on Wayland, mapped and not focused, and no window of the app's has the
+// focus to ask for it
+export function remapsOnShow(o: { wayland: boolean; mapped: boolean; focused: boolean; appFocused: boolean }): boolean {
+  return o.wayland && o.mapped && !o.focused && !o.appFocused;
+}
+
 // A window of the app's with its page (makeWindow), as its owner works it
 export class PageWindow<P extends PageLoad> {
   readonly win: BrowserWindow;
@@ -132,6 +147,7 @@ export class PageWindow<P extends PageLoad> {
     win.on("closed", () => {
       this.unload();
       this.closed = true;
+      focusedWindows.delete(this);
       if (offscreenFocus === this) offscreenFocus = undefined;
       this.ended.fire(undefined);
       this.changed.dispose();
@@ -173,7 +189,9 @@ export class PageWindow<P extends PageLoad> {
       return this.viewed({ shown: true, minimized: false, focus: true });
     }
     if (this.win.isMinimized()) this.win.restore();
-    else if (onWayland() && this.win.isVisible() && !this.win.isFocused()) this.win.hide(); // (mapped anew: see above)
+    else if (remapsOnShow({ wayland: onWayland(), mapped: this.win.isVisible(), focused: this.win.isFocused(), appFocused: focusedWindows.size > 0 })) {
+      this.win.hide(); // (mapped anew: see above)
+    }
     this.win.show();
     this.win.focus();
   }
@@ -196,6 +214,8 @@ export class PageWindow<P extends PageLoad> {
     if (change.minimized !== undefined) this.minimized = change.minimized;
     if (change.documentSeen !== undefined) this.documentSeen = change.documentSeen;
     if (change.focus !== undefined) this.hasFocus = change.focus;
+    if (this.hasFocus) focusedWindows.add(this);
+    else focusedWindows.delete(this);
     this.changed.fire(undefined);
   }
 

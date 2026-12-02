@@ -12,7 +12,7 @@ import type { ChatRef, ViewState, WebviewMessage } from "../../core/src/shared/t
 import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
 import { areaSizeIn } from "../webview/area/layout";
 import { areaDrawn, areaNotice, areaSizeIs, areaSizeNow, bothSizeIs, closeTileByYou, dropOnArea, focusedTile, followTiles, gotTileMessage, goneTiles, openTiles, tileChannel, tileChat, tileSeen,
-         tilesOnState, tilesTalkTo, tileToOwnWindow, chatActAnswered } from "../webview/area/tiles";
+         tileRenderId, tilesOnState, tilesTalkTo, tileToOwnWindow, chatActAnswered } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -281,4 +281,51 @@ test("a tile dragged out of the window closes only on its window act's success a
   } finally {
     mock.timers.reset();
   }
+});
+
+// (release 4: Open chats in the chat area puts a new chat in a tile) A tile follows its chat to a new id: a new chat whose
+// first message started it ("|new-…" till then), one Claude moved. Its chat message names the id: the tile takes it in
+// its place, kept so (a restart finds it), the same view (its channel, its frame's chat, its draft, its render id), the
+// app's surface told first; what comes under the key it had meanwhile is its. A tile of that chat there already: this
+// one closes into it
+test("a tile follows its chat to a new id: a new chat that started, one Claude moved", () => {
+  const told: TilePageMessage[] = [];
+  tilesTalkTo((m) => told.push(m), () => undefined);
+  const fresh: ChatRef = { key: "new-1", sessionId: "", chatId: "new-1", profileDir: "/home/me/.claude", name: "New chat in x" };
+  const [S, T] = [chat("s-started"), chat("s-other")];
+  changeArea({ ...EMPTY_AREA, view: "both", root: { split: "row", sizes: [0.5, 0.5], children: [tileOf(fresh), tileOf(T)] }, active: "|new-1" });
+  for (const c of [fresh, T]) gotTileMessage({ type: "tileOpen", key: tileKey(c), title: c.name, page: PAGE });
+  const channel = tileChannel("|new-1");
+  const heard: string[] = [];
+  channel.listen((m) => void heard.push(m.type));
+  const frame = tileChat("|new-1");
+  const paneChat = (chatId: string, isNew = false) => ({ host: "", chatId, sessionId: chatId.startsWith("new-") ? "" : chatId, profileDir: "/home/me/.claude",
+                                                       name: "New chat in x", fresh: isNew ? {} : null, state: "working" }) as Any;
+  // still new: nothing moves
+  gotTileMessage({ type: "tile", key: "|new-1", m: { type: "chat", chat: paneChat("new-1", true) } });
+  assert.equal(tilesOf(areaLayout.get())[0].key, "|new-1");
+  // started under its id
+  told.length = 0;
+  gotTileMessage({ type: "tile", key: "|new-1", m: { type: "chat", chat: paneChat(S.sessionId) } });
+  const to = `|${S.sessionId}`;
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [to, tileKey(T)], "in its place");
+  assert.equal(areaLayout.get().active, to);
+  assert.equal(tilesOf(areaLayout.get())[0].chat.profileDir, "/home/me/.claude", "kept with its account's profile");
+  assert.deepEqual(told[0], { type: "tileKey", key: "|new-1", to }, "the app's surface first");
+  assert.equal(tileChannel(to), channel, "the same channel");
+  assert.equal(tileChat(to), frame, "its frame's chat");
+  assert.equal(frame.get()?.chatId, S.sessionId);
+  assert.ok(openTiles.get().has(to) && !openTiles.get().has("|new-1"), "open under its id");
+  assert.equal(tileRenderId(to), "|new-1", "drawn as the same element");
+  // its view posts under its id now; what comes under the key it had is its
+  channel.post({ type: "more" } as Any);
+  assert.deepEqual(told.filter((m) => m.type === "tile").map((m) => (m as Any).key), [to]);
+  gotTileMessage({ type: "tile", key: "|new-1", m: { type: "focusReply", asking: false } as Any });
+  assert.ok(heard.includes("focusReply"), "delivered to its view");
+  // moved again onto a chat that has a tile already: closes into it
+  told.length = 0;
+  gotTileMessage({ type: "tile", key: to, m: { type: "chat", chat: paneChat(T.sessionId) } });
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(T)]);
+  assert.ok(told.some((m) => m.type === "tileClose" && m.key === to), "its surface closed");
+  assert.equal(tileRenderId(to), to, "forgotten");
 });

@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import type { Actions } from "../src/actions";
 import type { Backend } from "../src/agents/claudeCode/backend";
-import { ChatPanes } from "../src/chatPanes";
+import { ChatPanes, openPlace } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import type { EditorPort, TerminalPort } from "../src/ports";
@@ -333,7 +333,7 @@ const tileSetup = (client: "app" | "vscode" = "app") => {
   } as unknown as Dashboard;
   const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
-  return { surfaces, panes, state, asked };
+  return { surfaces, panes, state, asked, fake };
 };
 
 test("a chat opens in a tile beside its window: two panes, one surface each, both told of an answer", async () => {
@@ -343,7 +343,7 @@ test("a chat opens in a tile beside its window: two panes, one surface each, bot
   const key = `|${waiting.chatId || waiting.sessionId}`;
   try {
     panes.open(ref, "chat");
-    panes.open(ref, "chat", true);
+    panes.open(ref, "chat", true, true); // (beside its window: a tile the page asks for again, which closes no window)
     assert.equal(surfaces.opened.length, 2, "a surface each");
     const [window, tile] = surfaces.opened;
     assert.deepEqual([window.key, tile.key], [key, key]);
@@ -418,7 +418,7 @@ test("closing the tile leaves the window", async () => {
   const ref = chatRefOf(row);
   try {
     panes.open(ref);
-    panes.open(ref, "chat", true);
+    panes.open(ref, "chat", true, true); // (beside its window: a tile the page asks for again, which closes no window)
     const [window, tile] = surfaces.opened;
     for (const s of [window, tile]) s.say({ type: "ready" });
     await tick();
@@ -433,6 +433,111 @@ test("closing the tile leaves the window", async () => {
     assert.equal(surfaces.opened[2].disposed, false, "closing the window leaves the tile");
   } finally {
     panes.dispose();
+  }
+});
+
+// (release 4, the owner: "when you add a chat to the chat area close that chat window") Put in the chat area (Add to
+// the chat area, a drop), a chat's own window closes once its tile is made: the page shows it (the app's tile is
+// unseen till then). One the page refused (no room: its surface closed) keeps its window; a tile asked for again (a
+// restore) is no add
+test("put in the chat area, a chat's own window closes once its tile is made, not when it's refused or restored", () => {
+  const { surfaces, panes, state } = tileSetup();
+  surfaces.tilesShown = false;
+  const rows = state.status!.groups.flatMap((g) => g.sessions);
+  const [a, b, c] = rows.map((s) => chatRefOf(s));
+  try {
+    // Add to the chat area (its window's menu, its row's)
+    panes.open(a);
+    panes.showTile(a);
+    const [windowA, tileA] = surfaces.opened;
+    assert.equal(tileA.page.tile, true);
+    assert.equal(windowA.disposed, false, "not before its tile is made");
+    tileA.visible = true; // (the page put it in its layout and shows it)
+    assert.deepEqual([windowA.disposed, tileA.disposed], [true, false], "its window closed, its tile stays");
+    // refused: the page had no room for it (its surface closed), its window stays
+    panes.open(b);
+    panes.showTile(b);
+    const [windowB, tileB] = surfaces.opened.slice(2);
+    tileB.dispose();
+    assert.equal(windowB.disposed, false, "a tile refused leaves the window");
+    // dropped on the area (openPane tile): the same, once it's made
+    panes.open(b, "chat", true);
+    const dropped = surfaces.opened[4];
+    assert.equal(windowB.disposed, false);
+    dropped.visible = true;
+    assert.equal(windowB.disposed, true, "a drop's window closed too");
+    // a tile the page asks for again (restore) closes no window; a chat in a tile already, added from its window: closed
+    panes.open(c);
+    panes.open(c, "chat", true, true);
+    const [windowC, tileC] = surfaces.opened.slice(5);
+    tileC.visible = true;
+    assert.equal(windowC.disposed, false, "a restore is no add");
+    panes.showTile(c);
+    assert.equal(windowC.disposed, true, "its tile there and shown: its window closes at once");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// (release 4, the owner: "option to choose where to open a chat per default in talpy chat app or a window") Open chats
+// in: each way a chat opens without asking for a place (a click on its row, Find a Chat, a notification's Open, the
+// tray's chats, New Chat…: all of them ChatPanes.open with no tile, or openNew) goes where it says
+test("openPlace: asked, there; else Open chats in's place, a chat with a window of its own brought up there; VS Code, its tab", () => {
+  for (const opensIn of ["window", "area"] as const) {
+    for (const hasWindow of [false, true]) {
+      assert.equal(openPlace(true, opensIn, hasWindow, true), "tile", "Add to the chat area, a drop, a restore");
+      assert.equal(openPlace(false, opensIn, hasWindow, true), "window", "Open in its own window");
+      assert.equal(openPlace(undefined, opensIn, hasWindow, false), "window", "VS Code has no chat area");
+      for (const asked of [true, false, undefined]) assert.equal(openPlace(asked, opensIn, hasWindow, false), "window");
+    }
+  }
+  assert.equal(openPlace(undefined, "window", false, true), "window");
+  assert.equal(openPlace(undefined, "window", true, true), "window");
+  assert.equal(openPlace(undefined, "area", false, true), "tile");
+  assert.equal(openPlace(undefined, "area", true, true), "window", "its window, brought up");
+});
+
+test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile is brought up there, one with a window there", () => {
+  const { surfaces, panes, state, fake } = tileSetup();
+  const rows = state.status!.groups.flatMap((g) => g.sessions);
+  const [a, b, c] = rows.map((s) => chatRefOf(s));
+  const group = state.status!.groups[0];
+  try {
+    // Their own window (the default): as before
+    panes.open(a);
+    assert.deepEqual(surfaces.opened.map((s) => s.page.tile), [undefined]);
+    fake.set("chatOpensIn", "area");
+    // the chat area: a tile, made and shown (the dashboard's window in front, the area showing it)
+    panes.open(b);
+    const tileB = surfaces.opened[1];
+    assert.deepEqual([tileB.page.tile, tileB.revealed], [true, 1]);
+    panes.open(b, "review");
+    assert.deepEqual([surfaces.opened.length, tileB.revealed], [2, 2], "in a tile already: brought up there");
+    // one with a window of its own: that window, brought up; nothing closes
+    panes.open(a);
+    assert.deepEqual([surfaces.opened.length, surfaces.opened[0].revealed, surfaces.opened[0].disposed], [2, 1, false]);
+    // asked for a place: there, whatever the setting
+    panes.open(c, "chat", false);
+    assert.equal(surfaces.opened[2].page.tile, undefined, "Open in its own window");
+    // New Chat…: in a tile, shown
+    panes.openNew(group, { path: "/tmp/x", short: "x" });
+    const fresh = surfaces.opened[3];
+    assert.deepEqual([fresh.page.tile, fresh.page.fresh, fresh.revealed], [true, true, 1]);
+    fake.set("chatOpensIn", "window");
+    panes.openNew(group, { path: "/tmp/x", short: "x" });
+    assert.deepEqual([surfaces.opened[4].page.tile, surfaces.opened[4].page.fresh], [undefined, true], "its own window, as before");
+  } finally {
+    panes.dispose();
+  }
+  // VS Code: the setting isn't there, its tab as before
+  const vscode = tileSetup("vscode");
+  try {
+    vscode.fake.set("chatOpensIn", "area");
+    vscode.panes.open(a);
+    vscode.panes.openNew(group, { path: "/tmp/x", short: "x" });
+    assert.deepEqual(vscode.surfaces.opened.map((s) => s.page.tile), [undefined, undefined]);
+  } finally {
+    vscode.panes.dispose();
   }
 });
 
@@ -614,7 +719,7 @@ test("a chat in a tile and in its window is read once for both, while either sho
     await tick();
     assert.equal(reads().length, 1, "its window reads it");
     // a tile beside it: the window's answer, no read of its own
-    panes.open(ref, "chat", true);
+    panes.open(ref, "chat", true, true); // (beside its window: a tile the page asks for again, which closes no window)
     const tile = surfaces.opened[1];
     tile.say({ type: "ready" });
     await tick();
@@ -706,7 +811,7 @@ test("a bookmark reached in one place is that place's alone; the other, and one 
   const { surfaces, panes, ref, reads } = twoPlaces();
   try {
     panes.open(ref);
-    panes.open(ref, "chat", true);
+    panes.open(ref, "chat", true, true); // (beside its window: a tile the page asks for again, which closes no window)
     const [window, tile] = surfaces.opened;
     for (const s of [window, tile]) s.say({ type: "ready" });
     await tick();
@@ -732,7 +837,7 @@ test("Show earlier is read for both places; Latest in one leaves the other's his
   const { surfaces, panes, ref, reads, limitOf } = twoPlaces();
   try {
     panes.open(ref);
-    panes.open(ref, "chat", true);
+    panes.open(ref, "chat", true, true); // (beside its window: a tile the page asks for again, which closes no window)
     const [window, tile] = surfaces.opened;
     for (const s of [window, tile]) s.say({ type: "ready" });
     await tick();

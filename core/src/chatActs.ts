@@ -71,11 +71,11 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       // (Talpy Chat: its own window in the app, its tab in VS Code; a made-up chat has none, and it says it didn't take:
       // a tile dragged out of the app's window closes only once its window opened)
       if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
-      o.panes.open(chat, "chat");
+      o.panes.open(chat, "chat", false);
       break;
     case "tile":
-      // (Add to the chat area: its pane in a tile of the app's dashboard window, shown, its window's left as it is;
-      // where there's no chat area, VS Code, it didn't take; a made-up chat has no pane)
+      // (Add to the chat area: its pane in a tile of the app's dashboard window, shown; its own window, if it's open,
+      // closes once the tile is made; where there's no chat area, VS Code, it didn't take; a made-up chat has no pane)
       if (!o.panes?.tilesHere) return { ok: false, message: "" };
       if (!o.actions.demoOnly()) o.panes.showTile(chat);
       break;

@@ -84,7 +84,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "star", on: true }, "star", ["chats", "c1", "lab", true]],
     [{ act: "keepGoing", on: true }, "keepGoing", [chat, true]],
     [{ act: "keepGoing", on: false }, "keepGoing", [chat, false]],
-    [{ act: "window" }, "panes.open", [chat, "chat"]],
+    [{ act: "window" }, "panes.open", [chat, "chat", false]], // (its own window, whatever Open chats in says)
     [{ act: "tile" }, "panes.showTile", [chat]],
     [{ act: "place" }, "open", [chat]],
     [{ act: "goOn" }, "queueContinue", [chat, false]],

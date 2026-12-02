@@ -97,6 +97,18 @@ export function paneGroup(state: Pick<ViewState, "status" | "hosts">, host: stri
   return found && host ? { ...found, host } : found;
 }
 
+// Open chats in (the app's chatOpensIn setting): a chat's own window, or the chat area
+export type ChatsOpenIn = "window" | "area";
+
+// Where a chat opens (ChatPanes.open): asked (tile: true, its tile; false, its own window), there; else as Open chats in
+// says: "window", its own window, as before the setting; "area", its tile (made, or brought up there), but a chat with a
+// window of its own open (hasWindow) is brought up there. Where there's no chat area (VS Code), its tab, whatever's asked
+export function openPlace(tile: boolean | undefined, opensIn: ChatsOpenIn, hasWindow: boolean, tilesHere: boolean): "window" | "tile" {
+  if (!tilesHere) return "window";
+  if (tile !== undefined) return tile ? "tile" : "window";
+  return opensIn === "area" && !hasWindow ? "tile" : "window";
+}
+
 export class ChatPanes implements Disposable, ChatPanesPort {
   private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
   // ... -> its tile of the app's chat area (Task 19c): a pane per place, so a chat can be in its own window and in a tile
@@ -171,19 +183,48 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return [this.panes.get(key), this.tiles.get(key)].filter((p): p is Pane => !!p);
   }
 
-  // tile: in a tile of the app's chat area (Add to the chat area; the page asking for a tile it shows again), a pane
-  // of its own beside its window's (where there's no chat area, VS Code, its tab as an open does). restore: the page
-  // asks again for a tile it keeps (the session gone and back, the page loaded again: area/tiles.ts tilesOnState),
-  // which, there already, stays as it is, not brought up (an ask that crossed the core's loss can come twice: the
-  // 22 review)
-  open(chat: ChatRef, tab: "chat" | "review" = "chat", tile = false, restore = false): void {
-    this.opened(chat, tab, tile, !restore);
+  // tile: true, in a tile of the app's chat area (a chat dropped in the area; the page asking for a tile it shows
+  // again), a pane of its own beside its window's (where there's no chat area, VS Code, its tab as an open does); false,
+  // its own window (its menu's Open in its own window); none given (a click on its row, Find a Chat, a notification, the
+  // tray's chats, the chat that needs you), where Open chats in says (openPlace). restore: the page asks again for a
+  // tile it keeps (the session gone and back, the page loaded again: area/tiles.ts tilesOnState), which, there already,
+  // stays as it is, not brought up (an ask that crossed the core's loss can come twice: the 22 review). A chat dropped
+  // in the area (tile, not a restore) leaves its own window: it closes once its tile is made (windowToTile)
+  open(chat: ChatRef, tab: "chat" | "review" = "chat", tile?: boolean, restore = false): void {
+    const place = openPlace(tile, this.opensIn(), this.panes.has(this.keyOf(chat)), this.tilesHere);
+    if (place === "window") return void this.opened(chat, tab, false, !restore);
+    if (tile === undefined) return this.showTile(chat, tab, false); // (Open chats in: the chat area)
+    this.opened(chat, tab, true, !restore);
+    if (!restore) this.windowToTile(this.keyOf(chat));
   }
 
-  // Add to the chat area (the chat menu's): its tile made (open's), or brought up, and shown either way: the
-  // dashboard's window in front, the area showing it (a tile the page asks for again, after the session went, isn't)
-  showTile(chat: ChatRef): void {
-    if (this.tilesHere && this.opened(chat, "chat", true)) this.tiles.get(this.keyOf(chat))?.reveal("chat");
+  // Add to the chat area (the chat menu's; leaving: its own window closes once its tile is made, windowToTile), and a
+  // chat Open chats in puts there (leaving false: one with a window of its own opens there, openPlace): its tile made
+  // (open's), or brought up, and shown either way: the dashboard's window in front, the area showing it (the dashboard
+  // alone becoming both: the page's tileOpen and tileReveal); a tile the page asks for again, after the session went,
+  // isn't
+  showTile(chat: ChatRef, tab: "chat" | "review" = "chat", leaving = true): void {
+    if (!this.tilesHere) return;
+    if (this.opened(chat, tab, true)) this.tiles.get(this.keyOf(chat))?.reveal(tab);
+    if (leaving) this.windowToTile(this.keyOf(chat));
+  }
+
+  // Open chats in (the app's chatOpensIn): "area", the chat area; anything else, a window of its own, as before
+  private opensIn(): ChatsOpenIn {
+    return this.host.settings.get<unknown>("chatOpensIn", "window") === "area" ? "area" : "window";
+  }
+
+  // A chat put in the chat area (Add to the chat area, a drop): its own window, if it has one, closes once its tile is
+  // made, as the page shows it (its tile's surface shown: the page took it into its layout); a tile the page refused (no
+  // room for it: its surface closed), or one nobody sees yet, leaves the window as it is till then. Its draft stays in
+  // the tile (one draft: the app's AppChats)
+  private windowToTile(key: string): void {
+    const window = this.panes.get(key);
+    const tile = this.tiles.get(key);
+    if (!window || !tile) return;
+    tile.onceShown(() => {
+      if (this.panes.get(key) === window) window.dispose();
+    });
   }
 
   // The chat's "<host>|<chat id>": by the id it had, or the new id Claude moved it to (its pane, if one has it so)
@@ -196,7 +237,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true): boolean {
     if (tile && !this.tilesHere) tile = false;
     // (the side bar's view is made first: chatPlace; a tile is in the dashboard's window, made already)
-    if (!tile && this.surfaces.openLater(() => this.open(chat, tab))) return false;
+    if (!tile && this.surfaces.openLater(() => this.open(chat, tab, false))) return false;
     // (looked at: off the focus view's Finished lines; a restore, the page asking for a tile it keeps, isn't a look)
     if (reveal) this.dash.opened(chat);
     const key = this.keyOf(chat);
@@ -233,8 +274,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // message there starts it in the background (pane.py --start, with the permission hook for it
   // alone), a task at once; plan: one it carries out (its first message, with what you wrote); options: the model,
   // effort and mode it starts with (none: the new-chat settings, as it starts)
+  // (the app's, Open chats in the chat area: in a tile, shown, as a chat that opens there; the page's tile follows its id
+  // as it starts, area/tiles.ts)
   openNew(group: Group, folder: { path: string; short: string }, task = "", plan?: PlanItem, draft = "", options?: ChatStartOptions): void {
     if (this.surfaces.openLater(() => this.openNew(group, folder, task, plan, draft, options))) return; // (as open)
+    const tile = this.tilesHere && this.opensIn() === "area";
     const id = `new-${Date.now()}-${++this.newChats}`;
     const host = group.host ?? "";   // (an SSH host's or a container's account: it starts there)
     const chat: ChatRef = { key: id, sessionId: "", chatId: id, profileDir: group.chatProfile, name: `New chat in ${folder.short}`,
@@ -242,10 +286,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const fresh: Fresh = { profile: group.chatProfile, account: group.title, cwd: folder.path, short: folder.short,
                            plan: plan ? { slug: plan.slug, profileDir: plan.profileDir, title: plan.title } : null,
                            task: task || (plan ? "Implement this plan." : ""), ...(draft ? { draft } : {}), ...(options ? { options: { ...options } } : {}) };
-    const created = new Pane(this, chat, "chat", fresh);
-    this.panes.set(`${host}|${id}`, created);
-    created.onClosed(() => (this.panes.forEach((p, k) => p === created && this.panes.delete(k)), this.watchesChanged()));
+    const created = new Pane(this, chat, "chat", fresh, tile);
+    const place = tile ? this.tiles : this.panes;
+    place.set(`${host}|${id}`, created);
+    created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
     this.watchesChanged();
+    if (tile) created.reveal("chat"); // (the dashboard's window in front, the area showing it, as Add to the chat area)
   }
 
   // A tab's chat Claude moved to the background under a new id goes on under that one (Pane.follow); a tile's in its
@@ -766,6 +812,18 @@ class Pane implements Disposable, ReadPlace {
       // (the terminal's font and the editor's, which talpyDen.chatFont picks from)
       services.settings.watchOther(CHAT_FONT_KEYS)(() => this.post({ type: "font", family: this.settings.chatFont() })),
     );
+  }
+
+  // run once its surface is shown (now, if it is), unless it closes first
+  onceShown(run: () => void): void {
+    if (this.disposed) return;
+    if (this.surface.visible) return run();
+    const watch = this.surface.onDidChangeView(() => {
+      if (this.disposed || !this.surface.visible) return;
+      watch.dispose();
+      run();
+    });
+    this.disposables.push(watch);
   }
 
   reveal(tab: "chat" | "review"): void {

@@ -11,6 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { after } from "node:test";
+import { SETTINGS } from "../../src/app/schema";
 import type { Disposable } from "../../src/events";
 import type { HostServices } from "../../src/host";
 import type { ClientKind } from "../../src/protocol/hello";
@@ -220,7 +221,8 @@ function connectedWorld(fake: FakeHost, fakes: FakePorts): SessionWorld {
     if (joined) return joined;
     if (disposed) throw new Error("the world is disposed");
     const [win, core] = connectionPair();
-    const servedHost = serveHost(win, fake, declaredKeys());
+    // (an app's window declares every setting of the schema, as app/src/main/session.ts; VS Code's, its package.json's)
+    const servedHost = serveHost(win, fake, fake.environment.client === "app" ? SETTINGS.map((s) => s.key) : declaredKeys());
     const servedPorts = servePorts(win, fakes, fake);
     const hello = { ...servedHost.snapshot(), ...servedPorts.snapshot() };
     const host = new RemoteHost(core, hello, new SharedState(), fake.environment.client);

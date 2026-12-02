@@ -188,6 +188,7 @@ export class FakeSurface implements PaneSurface {
 // own, shown as it opens. A change of any of it is told (onDidChangePlace), before what waited goes on
 export class FakeSurfaces implements PaneSurfaces {
   opened: FakeSurface[] = [];
+  tilesShown = true; // (false: a tile opens unseen, as the app's does till its page shows it: set visible then)
   private waiting: (() => void) | undefined;
   private later = false;
   private side = false;
@@ -233,7 +234,7 @@ export class FakeSurfaces implements PaneSurfaces {
   // (the side bar its place but not made yet: a tab of its own, as VS Code's ChatSurfaces falls back to)
   open(key: string, title: string, page: ChatPage): PaneSurface {
     const inSide = this.side && !this.later;
-    const surface = new FakeSurface(key, title, page, inSide ? this.sideOn : true);
+    const surface = new FakeSurface(key, title, page, page.tile && !this.tilesShown ? false : inSide ? this.sideOn : true);
     if (inSide) {
       this.inSide?.dispose();
       this.inSide = surface;

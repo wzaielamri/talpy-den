@@ -9,6 +9,7 @@ import { mock, test } from "node:test";
 import type { DialogTarget } from "../../core/src/app/dialogs";
 import type { ViewPage } from "../../core/src/ports";
 import { AppPages, SecondStarts } from "../src/main/dashboard";
+import { remapsOnShow } from "../src/main/pageWindow";
 import { setAppTheme, useTheme } from "../src/main/windows";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import { app, BrowserWindow, screen } from "./electron-stub";
@@ -420,6 +421,47 @@ test("show on Wayland maps anew a window that's mapped but not focused; on X11 i
       app.commandLine.switches.delete("ozone-platform");
     }
   }
+});
+
+// (release 4, the owner: "keep the main app in its place") ... but while a window of the app's has the focus (Add to the
+// chat area from a chat's window), the request is the focused app's own, which KWin's xdg-activation grants: focus()
+// alone, the window left where it is, never mapped anew (KWin would place it again, beside the chat's window)
+test("show on Wayland while another window of the app's has the focus: focused where it is, not mapped anew", async () => {
+  app.commandLine.switches.set("ozone-platform", "wayland");
+  try {
+    const d = dashboard();
+    await d.pages.show();
+    const win = d.win();
+    const other = dashboard(); // (another window of the app's: a chat's, say)
+    await other.pages.show();
+    const otherWin = other.win();
+    assert.equal(other.pages.focused, true);
+    const seen: string[] = [];
+    for (const e of ["hide", "show", "focus"]) win.on(e, () => void seen.push(e));
+    await d.pages.show();
+    assert.deepEqual(seen, ["show", "focus"], "not hidden first");
+    assert.equal(d.pages.focused, true);
+    // that window gone, another app's in front: mapped anew, as before
+    other.pages.dispose();
+    otherWin.destroy();
+    new BrowserWindow().focus();
+    seen.length = 0;
+    await d.pages.show();
+    assert.deepEqual(seen, ["hide", "show", "focus"]);
+    d.pages.dispose();
+    win.destroy();
+  } finally {
+    app.commandLine.switches.delete("ozone-platform");
+  }
+});
+
+test("remapsOnShow: only on Wayland, mapped, unfocused, and no window of the app's focused", () => {
+  const base = { wayland: true, mapped: true, focused: false, appFocused: false };
+  assert.equal(remapsOnShow(base), true);
+  assert.equal(remapsOnShow({ ...base, wayland: false }), false);
+  assert.equal(remapsOnShow({ ...base, mapped: false }), false, "hidden: shown, a map of its own");
+  assert.equal(remapsOnShow({ ...base, focused: true }), false);
+  assert.equal(remapsOnShow({ ...base, appFocused: true }), false);
 });
 
 // A view switch the window won't be resized for (maximized, full screen, or its size already the view's): the page told

@@ -25,7 +25,9 @@
 //   asked for again at the next state, as a restore asks (the 19c review).
 // - What's in a tile's box (draftChanged, either way) is kept here too: a tile whose view went with a lost session
 //   comes back with it, and the app has it again.
-// - A tile's chat Claude moved to a new id is asked for under that one, the tile keeping its place (movedTile).
+// - A tile's chat Claude moved to a new id is asked for under that one, the tile keeping its place (movedTile); an open
+//   tile whose chat says it has a new id (a new chat its first message started, one Claude moved) follows it at once,
+//   the same view under the new key (tileMoved), the app's surface told (tileKey).
 // - Its frame (Task 21: area/Frame.tsx) shows what its chat says (its chat message: its name, state and the time its
 //   state gives, its machine, whether it waits for you, its menu), each tile's own: one tile's chat changing draws no
 //   other, and a message that changes nothing the frame shows draws nothing.
@@ -120,6 +122,7 @@ interface Channel extends ChatChannel {
   waiting: PaneHostMessage[]; // (what came before its view listened, or while nobody sees it: drawn once it's seen)
   core: boolean; // (visible, as its surface last said)
   told: boolean; // (visible, as its view was last told: true till it's told otherwise, as a view starts)
+  key: string; // (its tile's, now: a tile follows its chat to a new id, tileMoved)
 }
 const channels = new Map<string, Channel>();
 
@@ -127,15 +130,15 @@ function channelOf(key: string): Channel {
   let c = channels.get(key);
   if (c) return c;
   const made: Channel = {
-    heard: new Set(), waiting: [], core: true, told: true,
+    heard: new Set(), waiting: [], core: true, told: true, key,
     post: (m: PaneMessage) => {
-      if (channels.get(key) !== made) return;
-      keepDraft(key, m);
-      toTiles({ type: "tile", key, m });
+      if (channels.get(made.key) !== made) return;
+      keepDraft(made.key, m);
+      toTiles({ type: "tile", key: made.key, m });
     },
     listen(fn) {
       made.heard.add(fn);
-      tellVisible(key); // (seen or not as it starts: what waited for it drawn now, or once it's seen)
+      tellVisible(made.key); // (seen or not as it starts: what waited for it drawn now, or once it's seen)
       if (made.told) drawWaiting(made);
       return () => void made.heard.delete(fn);
     },
@@ -244,6 +247,9 @@ const sizeNow = (): AreaSize => {
 export const areaSizeNow = sizeNow;
 
 export function gotTileMessage(m: TileHostMessage): void {
+  // (said under a tile's key before it followed its chat to a new id, on its way as it did: its key now, tileMoved)
+  const now = m.type !== "tileOpen" && "key" in m ? movedKeys.get(m.key) : undefined;
+  if (now) m = { ...m, key: now } as TileHostMessage;
   switch (m.type) {
     case "tileOpen": {
       asked.delete(m.key);
@@ -284,6 +290,13 @@ export function gotTileMessage(m: TileHostMessage): void {
     case "tile": {
       const said = m.m;
       if (!channels.has(m.key) && !openTiles.get().has(m.key)) return;
+      // (its chat under another id now: a new chat that started, one Claude moved to a new id: the tile follows it)
+      if (said.type === "chat" && said.chat.chatId && !said.chat.fresh) {
+        const to = `${said.chat.host ?? ""}|${said.chat.chatId}`;
+        const moved = to === m.key ? "no" : tileMoved(m.key, to, said.chat);
+        if (moved === "closed") return;
+        if (moved === "moved") return gotTileMessage({ ...m, key: to });
+      }
       // (a tile asked for as the page started: its first conversation says whether its chat is there; gone, and no list
       // shows it: a restart's chat that's gone, its tile dropped without a word)
       if (said.type === "conversation" && restoring.delete(m.key)) {
@@ -424,7 +437,57 @@ function closeTileHere(key: string): void {
   chats.delete(key);
   seenTiles.delete(key);
   everAsked.delete(key);
+  renderIds.delete(key);
+  for (const [was, now] of movedKeys) if (now === key) movedKeys.delete(was);
   toTiles({ type: "tileClose", key });
+}
+
+// A tile's chat under another id now (its chat message says so: a new chat's first message started it, Claude moved one
+// to a new id): the tile follows it, in its place (movedTile), as what it is (its view, its channel, its frame's chat,
+// its draft: the same, under the new key, so nothing of it is drawn anew), and the app's surface with it (tileKey); kept
+// so, a restart finds it by that id. What comes under the key it had meanwhile is its (movedKeys). A tile of that chat
+// there already: this one closes into it. "no": not a tile of the layout
+const movedKeys = new Map<string, string>(); // (a key a tile had → its key now)
+const renderIds = new Map<string, string>(); // (a tile's key → the key it was first drawn under: ChatArea's, tileRenderId)
+export function tileRenderId(key: string): string {
+  return renderIds.get(key) ?? key;
+}
+function tileMoved(from: string, to: string, chat: PaneChat): "moved" | "closed" | "no" {
+  const layout = areaLayout.get();
+  const all = tilesOf(layout);
+  if (!all.some((t) => t.key === from)) return "no";
+  if (all.some((t) => t.key === to)) {
+    closeTileHere(from);
+    return "closed";
+  }
+  const at = to.indexOf("|");
+  const host = to.slice(0, Math.max(0, at));
+  const id = to.slice(at + 1);
+  const ref: ChatRef = tileRow(newestState.get(), to)
+    ?? { key: id, sessionId: chat.sessionId || id, chatId: id, profileDir: chat.profileDir, name: chat.name, ...(host ? { host } : {}) };
+  const move = <T>(map: Map<string, T>) => {
+    if (!map.has(from)) return;
+    map.set(to, map.get(from)!);
+    map.delete(from);
+  };
+  const channel = channels.get(from);
+  if (channel) channel.key = to;
+  move(channels);
+  move(chats);
+  move(seenTiles);
+  move(drafts);
+  move(heldChats);
+  for (const set of [asked, quiet, restoring, everAsked, closedAsked]) if (set.delete(from)) set.add(to);
+  for (const w of windowActs.values()) if (w.key === from) w.key = to;
+  renderIds.set(to, tileRenderId(from));
+  renderIds.delete(from);
+  for (const [was, now] of movedKeys) if (now === from) movedKeys.set(was, to);
+  movedKeys.set(from, to);
+  if (openTiles.get().has(from)) openTiles.set(new Map([...openTiles.get()].map(([k, v]) => [k === from ? to : k, v])));
+  markGone(from, false);
+  toTiles({ type: "tileKey", key: from, to }); // (the app's surface first: what the page tells next is under the new key)
+  changeArea(movedTile(layout, from, ref));
+  return "moved";
 }
 
 // You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the area's active one then (the one last active

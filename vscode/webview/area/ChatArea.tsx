@@ -58,7 +58,7 @@ import { CardRow } from "./CardRow";
 import { dropShown } from "./drag";
 import { Frame, tileName } from "./Frame";
 import { dashMax, dashWidthIn } from "./layout";
-import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, toggleExpand, toggleMaximize } from "./tiles";
+import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, tileRenderId, toggleExpand, toggleMaximize } from "./tiles";
 
 const SWITCH = "talpyDen.app.switchView";
 
@@ -360,13 +360,15 @@ function DropOverlay() {
   );
 }
 
-// The tiles' keys in the order they came (drawn so: see above), as the layout has them now
+// The tiles in the order they came (drawn so: see above), as the layout has them now, by the key each was first drawn
+// under (tileRenderId: a tile that follows its chat to a new id is the same element)
 let drawnOrder: string[] = [];
 function inDrawnOrder(tiles: AreaTile[]): AreaTile[] {
-  const keys = new Set(tiles.map((t) => t.key));
-  drawnOrder = [...drawnOrder.filter((k) => keys.has(k)), ...tiles.map((t) => t.key).filter((k) => !drawnOrder.includes(k))];
-  const byKey = new Map(tiles.map((t) => [t.key, t]));
-  return drawnOrder.map((k) => byKey.get(k)!);
+  const ids = tiles.map((t) => tileRenderId(t.key));
+  const now = new Set(ids);
+  drawnOrder = [...drawnOrder.filter((k) => now.has(k)), ...ids.filter((k) => !drawnOrder.includes(k))];
+  const byId = new Map(tiles.map((t, i) => [ids[i], t]));
+  return drawnOrder.map((k) => byId.get(k)!);
 }
 
 // The area: the dashboard's sash beside it ("both"), alone the Switch button, its tiles, and while it has none, its
@@ -427,7 +429,7 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number 
             <p class="area-empty-line">{EMPTY_LINE}</p>
           </div>
         ) : inDrawnOrder(all).map((t) => (
-          <TileMemo key={t.key} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2}
+          <TileMemo key={tileRenderId(t.key)} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2}
             active={area.active === t.key} switched={switchIn === t.key ? onSwitch : null} />
         ))}
         {bars.map((sash) => <TileSash key={sash.id} sash={sash} size={size} ends={endsOf(sash)} />)}

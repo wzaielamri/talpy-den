@@ -47,7 +47,7 @@ import { fitScreen, keptBounds, onPage, onWayland, type WindowBounds } from "./w
 
 export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
 const STATE_KEY = "ui.dashboard";
-const TILE_KINDS = new Set<unknown>(["tile", "tileView", "tileClose"]); // (what the page says of its tiles: TilePageMessage)
+const TILE_KINDS = new Set<unknown>(["tile", "tileView", "tileClose", "tileKey"]); // (what the page says of its tiles: TilePageMessage)
 const BOUNDS_KEY = "ui.dashboardBounds";
 const WRITE_MS = 1000; // (the page's state: written at most this often; the bounds, this long after the last move)
 

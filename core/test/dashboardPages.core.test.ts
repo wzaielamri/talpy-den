@@ -561,11 +561,15 @@ test("openPane with tile opens the chat in a tile, found by its id when its row'
   receive({ type: "openPane", chat: { key: local.key }, tile: true });
   receive({ type: "openPane", chat: { key: local.key } });
   receive({ type: "openPane", chat: { key: local.key }, tab: "review", tile: "yes" });
-  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, false], [chatRefOf(local), "chat", false, false], [chatRefOf(local), "review", false, false]]);
+  // (no tile asked: undefined, where Open chats in says, as a click on a row; release 4)
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, false], [chatRefOf(local), "chat", undefined, false], [chatRefOf(local), "review", undefined, false]]);
+  // (a click on its row: no place asked either)
+  receive({ type: "open", chat: { key: local.key } });
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat"]]);
   // (a tile the page asks for again: a restore, not brought up if it's there (Task 22); only a tile is one)
   receive({ type: "openPane", chat: { key: local.key }, tile: true, restore: true });
   receive({ type: "openPane", chat: { key: local.key }, restore: true });
-  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, true], [chatRefOf(local), "chat", false, false]]);
+  assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, true], [chatRefOf(local), "chat", undefined, false]]);
   // asked again with the key it had: by its id (a running chat's, a recent one's)
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: local.sessionId, chatId: local.chatId || local.sessionId }, tile: true });
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: recent.sessionId }, tile: true });

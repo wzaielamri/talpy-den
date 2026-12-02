@@ -10,7 +10,9 @@
 // - What the page says of its tiles comes here (AppPages hands isTilePageMessage messages to tileRoute before the
 //   session's), never to the session: a tile's view's messages to its surface ("focus" and "paste" are the surface's
 //   own, as a chat window's; "draftChanged" goes to AppChats: onDidChangeDraft), which tiles the page shows and which
-//   one has the keyboard (tileView), and a tile you closed (tileClose: its surface goes, and its Pane).
+//   one has the keyboard (tileView), a tile you closed (tileClose: its surface goes, and its Pane), and a tile that
+//   followed its chat to a new id (tileKey: a new chat that started, one Claude moved; its surface goes on under that
+//   key, onDidChangeKey telling AppChats, whose draft and window of it follow).
 // - visible: the window shown and not minimized, the screen not locked, and the page shows the tile (tileView.seen:
 //   not in the dashboard alone, nor under another maximized); active: the window shown with the focus, and the tile has
 //   the keyboard. onDidChangeView on each change of either, and nothing else. A tile nobody sees isn't visible, so the
@@ -46,7 +48,9 @@ class TileSurface implements PaneSurface {
   readonly onDidChangeView = this.changed.event;
   readonly onDidDispose = this.gone.event;
 
-  constructor(readonly key: string, public title: string, private readonly owner: AppTiles) {}
+  // key: its chat's "<host>|<chat id>", the one the page has it under (a tile that follows its chat to a new id: that
+  // one, tileKey)
+  constructor(public key: string, public title: string, private readonly owner: AppTiles) {}
 
   post(message: PaneHostMessage): void {
     if (!this.closed) this.owner.send(this, { type: "tile", key: this.key, m: message });
@@ -99,7 +103,9 @@ export class AppTiles implements Disposable {
   private readonly disposables: Disposable[] = [];
   private readonly watched = new Map<ViewPage, Disposable>(); // (each dashboard page there, till it closes)
   private readonly drafted = new Emitter<{ key: string; text: string; from: PaneSurface }>();
+  private readonly rekeyed = new Emitter<{ from: string; to: string }>();
   readonly onDidChangeDraft = this.drafted.event; // (what's in a tile's box changed: AppChats puts it in the chat's window)
+  readonly onDidChangeKey = this.rekeyed.event; // (a tile followed its chat to a new id: AppChats' draft and window follow)
 
   // pages: the dashboard's window (its page, its view); lock: the screen's; log: the app's
   constructor(private readonly pages: AppPages, private readonly lock: LockState, private readonly log: (m: string) => void) {
@@ -135,7 +141,7 @@ export class AppTiles implements Disposable {
 
   // A tile's surface in the dashboard's page (one per chat: another for the same key takes its place), the page told;
   // no page: the window made (not shown), the tile the page that loads in it
-  open(key: string, title: string, page: ChatPage): PaneSurface {
+  open(key: string, title: string, page: ChatPage): PaneSurface & { readonly key: string } {
     const before = this.tiles.get(key);
     if (before) this.close(before, false);
     const surface = new TileSurface(key, title, this);
@@ -159,6 +165,18 @@ export class AppTiles implements Disposable {
     const surface = this.tiles.get(m.key);
     if (!surface) return;
     if (m.type === "tileClose") return this.close(surface, false);
+    if (m.type === "tileKey") {
+      // (the page's tile followed its chat to a new id: its surface under that key, as the core's Pane has it already;
+      // one of that key there already isn't taken over)
+      if (this.tiles.has(m.to)) return;
+      this.tiles.delete(m.key);
+      surface.key = m.to;
+      this.tiles.set(m.to, surface);
+      if (this.focused === m.key) this.focused = m.to;
+      if (this.seen.delete(m.key)) this.seen.add(m.to);
+      this.rekeyed.fire({ from: m.key, to: m.to });
+      return;
+    }
     const said = m.m;
     if (said.type === "focus") return; // (active is the page's tileView)
     if (said.type === "paste") {
@@ -187,6 +205,7 @@ export class AppTiles implements Disposable {
     for (const d of this.watched.values()) d.dispose();
     this.watched.clear();
     this.drafted.dispose();
+    this.rekeyed.dispose();
   }
 
   // ---- the surfaces'
