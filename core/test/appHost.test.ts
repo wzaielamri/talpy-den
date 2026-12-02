@@ -792,6 +792,7 @@ test("a dialog answer from a page never reaches the session", () => {
     dialogActive: { type: "dialogActive", id: 1, version: 1, indices: [0] },
     dialogSelection: { type: "dialogSelection", id: 1, version: 1, indices: [0] },
     dialogButton: { type: "dialogButton", id: 1, index: 0 },
+    dialogChoose: { type: "dialogChoose", id: 1 },
   };
   const appKinds: AppPageMessage[] = [
     { type: "appSetting", key: "recentChats", value: 7 },

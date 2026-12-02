@@ -8,6 +8,7 @@
 
 import type { Event } from "./events";
 import type { ClientKind } from "./protocol/hello";
+import type { NewChatAnswer, NewChatForm } from "./shared/newChat";
 
 export type MessageLevel = "info" | "warning" | "error";
 // title: what the text starts with that names its subject (a chat's title, then " — " and the rest), for a host that
@@ -105,6 +106,9 @@ export interface HostServices {
   quickPick<T extends PickItem>(options: QuickPickOptions): QuickPick<T>; // (shown once show() is called)
   input(options?: InputOptions): Promise<string | undefined>;
   choose(options: ChooseOptions): Promise<string[] | undefined>;
+  // The app's New chat dialog (shared/newChat.ts): every choice of a new chat at once, answered once (its go false:
+  // cancelled; undefined: gone, its page closed). Only the app has it; VS Code's New Chat… is its quick pick
+  newChatDialog?(form: NewChatForm): Promise<NewChatAnswer | undefined>;
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R>;
   statusMessage(text: string, ms: number): void;
   readonly settings: HostSettings;

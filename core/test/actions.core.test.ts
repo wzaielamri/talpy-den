@@ -1,5 +1,6 @@
 // The actions on their host alone (no vscode): what a Delete asks before anything goes, the terminal a chat
-// opens in, which file system a new chat's folder dialog browses, and Find a Chat's pick list.
+// opens in, which file system a new chat's folder dialog browses, Find a Chat's pick list, and the app's New chat
+// dialog in place of VS Code's quick pick.
 
 import assert from "node:assert/strict";
 import * as os from "node:os";
@@ -8,6 +9,10 @@ import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import type { Answer, Backend, FindAnswer } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
+import type { PickItem } from "../src/host";
+import type { ChatPanesPort } from "../src/ports";
+import type { ClientKind } from "../src/protocol/hello";
+import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import type { ChatRef, Group } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeTerminals } from "./support/fakePorts";
@@ -23,9 +28,13 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // Actions over a FakeHost, with what they ran: the backend's helpers (without the --config-dir of the machine
 // the tests run on) and the terminals. currentHost: the host a Remote-SSH window is connected to; groups: this
 // computer's accounts (work alone, by default), canShare: they can share chats; found: what this computer's
-// search finds (Find a Chat; no SSH host answers); visible: the dashboard is in view (by default)
-const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; visible?: boolean } = {}) => {
-  const fake = new FakeHost();
+// search finds (Find a Chat; no SSH host answers); visible: the dashboard is in view (by default); client: the kind
+// of window (VS Code's, unless said); claudeCode: VS Code's Claude Code is on this computer's account (the app's Claude
+// Code chat tab); hostGroups: the accounts of the SSH host lab, which answered its last check (another than the
+// window's)
+const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; visible?: boolean;
+                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[] } = {}) => {
+  const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
   const backend = {
@@ -36,7 +45,10 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     find: async () => opts.found,
   } as unknown as Backend;
   const editor = new FakeEditor(); // (no Claude Code panel)
-  const hosts = opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : [];
+  const hosts = [
+    ...(opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : []),
+    ...(opts.hostGroups ? [{ name: "lab", current: false, ok: true, result: { groups: opts.hostGroups, cli: { installed: true } } }] : []),
+  ];
   const errors: string[] = [];
   const watched: string[] = []; // (the hosts whose login is watched)
   const refreshed: string[] = []; // (the checks asked for after an action: "" this computer's, else the host polled)
@@ -44,12 +56,15 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
     watchLogin: (host: string) => void watched.push(host),
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
-    claudeCodeInfo: () => ({ available: false, profileKey: null }), answeringHosts: () => [],
+    claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined),
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
-  return { fake, terminals, helpers, errors, watched, refreshed, actions };
+  // (Talpy Chat's new tabs: what each was opened with)
+  const opened: unknown[][] = [];
+  actions.panes = { openNew: (...args: unknown[]) => void opened.push(args) } as unknown as ChatPanesPort;
+  return { fake, terminals, helpers, errors, watched, refreshed, actions, opened };
 };
 
 // A Delete is asked on its line, in the view: describeDelete gives it the question (the backend's
@@ -246,4 +261,161 @@ test("mark: jump.py --mark with the chat's id, its host, and only what changed; 
   ]);
   assert.deepEqual(refreshed, ["", "", "", "", ""]);
   assert.deepEqual(errors, ["Couldn't change it: Not a colour: purple"]);
+});
+
+// ---------------------------------------------------------------- the app's New chat dialog
+
+// work with two folders: one Claude trusts, one it doesn't
+const withFolders = () => ({
+  ...work(),
+  projects: [
+    { path: "/w/app", short: "~/app", newChatCommand: "cd /w/app 2>/dev/null; claude", trusted: true },
+    { path: "/w/notes", short: "~/notes", newChatCommand: "cd /w/notes 2>/dev/null; claude", trusted: false },
+  ],
+}) as unknown as Group;
+
+// The dialog's answer, as its page gives it: Start, on its first account, in its first folder, with new chats' defaults
+const answer = (form: NewChatForm, change: Partial<NewChatAnswer> = {}): NewChatAnswer => ({
+  go: true, account: form.account, task: "", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
+  model: form.model, effort: form.effort, mode: form.mode, ...change,
+});
+
+// The quick pick's item that starts there, as VS Code's user picks it
+const item = (start: string, folder?: string) => (items: readonly PickItem[]) =>
+  items.find((i) => (i as { start?: string }).start === start && (folder === undefined || (i as { folder?: { path: string } }).folder?.path === folder));
+
+test("New Chat… is one dialog in the app, VS Code's quick pick in VS Code", async () => {
+  const vscode = setup({ groups: [withFolders()] });
+  await vscode.actions.newChat();
+  assert.deepEqual([vscode.fake.recorded.picks.length, vscode.fake.recorded.newChats.length], [1, 0]);
+  const app = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")] });
+  await app.actions.newChat();
+  assert.deepEqual([app.fake.recorded.newChats.length, app.fake.recorded.picks.length, app.fake.recorded.inputs.length], [1, 0, 0], "no list, no question");
+  // every account, each folder once, where its chats can open
+  const form = app.fake.recorded.newChats[0];
+  assert.deepEqual(form.accounts.map((a) => [a.where === "", a.folders.map((f) => [f.path, !f.talpy, f.background]), a.places.map((p) => p.place), a.other]), [
+    [true, [["/w/app", true, true], ["/w/notes", false, false]], ["talpy", "terminal"], "choose"],
+    [false, [], ["talpy", "terminal"], "type"],
+  ]);
+  assert.equal(form.account, 0);
+  // a plan: its own account alone
+  const planned = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")] });
+  await planned.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: "/w/app" } as never);
+  assert.deepEqual([planned.fake.recorded.newChats[0].accounts.length, planned.fake.recorded.newChats[0].fixed, planned.fake.recorded.newChats[0].plan], [1, true, true]);
+});
+
+// What the dialog's answer starts is what VS Code's quick pick starts for the same choice (the app's terminal is the
+// desktop's: VS Code's set to it, to compare): Talpy Chat, a folder it doesn't trust (in a terminal), a terminal, a task
+// in the background, and the app's Claude Code chat tab
+test("the dialog's answer starts what the quick pick's item starts, for each place", async () => {
+  const both = async (pick: (items: readonly PickItem[]) => PickItem | undefined, change: Partial<NewChatAnswer>, task?: string) => {
+    const vscode = setup({ groups: [withFolders()] });
+    vscode.fake.values.set("openIn", "system");
+    vscode.fake.answer.pick = pick;
+    await vscode.actions.newChat("w", undefined, undefined, task);
+    const app = setup({ client: "app", groups: [withFolders()] });
+    app.fake.answer.newChat = (form) => answer(form, { task: task ?? "", ...change });
+    await app.actions.newChat("w");
+    return { vscode, app };
+  };
+  // Talpy Chat: a tab on the folder, the dialog's model, effort and mode for it alone
+  let { vscode, app } = await both(item("talpy", "/w/app"), { place: "talpy" });
+  assert.deepEqual(app.opened.map((a) => a.slice(1, 5)), vscode.opened.map((a) => a.slice(1, 5)));
+  assert.deepEqual(app.opened[0][1], { path: "/w/app", short: "~/app" });
+  assert.deepEqual([vscode.opened[0][5], app.opened[0][5]], [undefined, { model: "opus", effort: "xhigh", mode: "" }]);
+  // a folder Claude doesn't trust: a terminal, in both
+  ({ vscode, app } = await both(item("terminal", "/w/notes"), { place: "talpy", folder: { kind: "listed", index: 1 } }));
+  assert.deepEqual([app.helpers, app.opened], [vscode.helpers, []]);
+  assert.deepEqual(app.helpers, [["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/notes", "--model", "opus", "--effort", "xhigh"]]]);
+  // a terminal
+  ({ vscode, app } = await both(item("terminal", "/w/app"), { place: "terminal" }));
+  assert.deepEqual(app.helpers, vscode.helpers);
+  assert.equal(app.helpers.length, 1);
+  // a task with no window
+  ({ vscode, app } = await both(item("background", "/w/app"), { when: "background" }, "Fix the flaky test"));
+  assert.deepEqual(app.helpers, vscode.helpers);
+  assert.deepEqual(app.helpers, [["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--bg", "--prompt", "Fix the flaky test", "--model", "opus", "--effort", "xhigh"]]]);
+  // the app's Claude Code chat tab: VS Code's, in the folder the dialog picked (none asked next)
+  const panel = setup({ client: "app", groups: [withFolders()], claudeCode: true });
+  panel.fake.answer.newChat = (form) => {
+    assert.deepEqual(form.accounts[0].places.map((p) => p.place), ["talpy", "terminal", "panel"]);
+    return answer(form, { place: "panel" });
+  };
+  await panel.actions.newChat("w");
+  assert.deepEqual([panel.helpers, panel.fake.recorded.picks.length], [[["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--vscode"]]], 0]);
+});
+
+// A task for later: the day and the time asked next, as the quick pick's Later… asks them, the folder the dialog's
+test("a task for later asks its day and time next, in the dialog's folder", async () => {
+  const app = setup({ client: "app", groups: [withFolders()] });
+  app.fake.answer.newChat = (form) => answer(form, { task: "Fix the flaky test", when: "schedule" });
+  app.fake.answer.pick = (items) => items[1]; // (tomorrow)
+  app.fake.answer.input = () => "09:00";
+  await app.actions.newChat();
+  assert.equal(app.fake.recorded.picks.length, 1, "the day, no folder asked");
+  const [script, args] = app.helpers[0];
+  assert.deepEqual([script, args.slice(0, 4), args.includes("--scheduled"), args.slice(args.indexOf("--prompt"), args.indexOf("--prompt") + 2)],
+    ["jump.py", ["--queue", ".claude-work", "--cwd", "/w/app"], true, ["--prompt", "Fix the flaky test"]]);
+  // with no task, nothing starts with no window: refused, said
+  const none = setup({ client: "app", groups: [withFolders()] });
+  none.fake.answer.newChat = (form) => answer(form, { when: "background" });
+  await none.actions.newChat();
+  assert.deepEqual([none.helpers, none.errors.length], [[], 1]);
+});
+
+// No folder known yet (the owner's SSH host with no project folder): the dialog offers its home folder and a folder of
+// your own: chosen in the folder dialog on this computer, typed on a host, where it starts in a terminal there
+test("with no folder known, the dialog offers Home and Choose a folder… (Type a folder… on a host)", async () => {
+  const app = setup({ client: "app", hostGroups: [work("lab")] });
+  const forms: NewChatForm[] = [];
+  const answers: ((form: NewChatForm) => NewChatAnswer)[] = [];
+  app.fake.answer.newChat = (form) => (forms.push(form), answers.shift()?.(form));
+  answers.push((form) => answer(form, { place: "terminal", folder: { kind: "chosen", path: "/srv/new" } }));
+  await app.actions.newChat("w");
+  const here = forms[0].accounts[0];
+  assert.deepEqual([here.folders, here.home?.path, here.home?.short, here.other], [[], os.homedir(), "~", "choose"]);
+  assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", "/srv/new", "--model", "opus", "--effort", "xhigh"]]);
+  // its home folder
+  answers.push((form) => answer(form, { place: "terminal", folder: { kind: "home" } }));
+  await app.actions.newChat("w");
+  assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", os.homedir(), "--model", "opus", "--effort", "xhigh"]]);
+  // a folder chosen for Talpy Chat: whether Claude trusts it is asked first, as for the quick pick's Choose folder…
+  const trusting = setup({ client: "app", answers: [{ path: "/srv/new", short: "/srv/new", trusted: true }] });
+  trusting.fake.answer.newChat = (form) => answer(form, { place: "talpy", folder: { kind: "chosen", path: "/srv/new" } });
+  await trusting.actions.newChat("w");
+  assert.deepEqual(trusting.helpers, [["jump.py", ["--pick-folder", ".claude-work", "--cwd", "/srv/new"]]]);
+  assert.deepEqual(trusting.opened[0][1], { path: "/srv/new", short: "/srv/new" });
+  // the host's: its home, or a folder typed there; in a terminal there
+  answers.push((form) => {
+    const lab = form.accounts.findIndex((a) => a.where !== "");
+    assert.deepEqual([form.accounts[lab].folders, form.accounts[lab].home?.short, form.accounts[lab].other], [[], "~", "type"]);
+    return answer(form, { account: lab, place: "talpy", folder: { kind: "typed", text: "~/proj" } });
+  });
+  await app.actions.newChat("w", "lab");
+  assert.deepEqual(app.helpers.at(-1), ["remote.py", ["--open", "lab", "cd /home/me/proj 2>/dev/null; claude --model opus --effort xhigh"]]);
+  answers.push((form) => answer(form, { place: "terminal", folder: { kind: "home" } }));
+  await app.actions.newChat("w", "lab");
+  assert.deepEqual(app.helpers.at(-1), ["remote.py", ["--open", "lab", "cd /home/me 2>/dev/null; claude --model opus --effort xhigh"]]);
+  assert.equal(forms[3].accounts[forms[3].account].where, "on lab", "opened on the host's account");
+});
+
+// Cancelled: nothing starts, the task typed is offered again next time; where it opened last time is where the next opens;
+// the model, effort and mode picked are this chat's alone; an answer that isn't one it offered starts nothing
+test("the dialog keeps a cancelled task and where it opened last; its options are the chat's alone", async () => {
+  const app = setup({ client: "app", groups: [withFolders()] });
+  const forms: NewChatForm[] = [];
+  const answers: ((form: NewChatForm) => NewChatAnswer)[] = [];
+  app.fake.answer.newChat = (form) => (forms.push(form), answers.shift()?.(form));
+  answers.push((form) => answer(form, { go: false, task: "Fix the flaky test" }));
+  await app.actions.newChat();
+  assert.deepEqual([app.helpers, app.opened], [[], []]);
+  answers.push((form) => answer(form, { task: form.task, place: "terminal", model: "sonnet", effort: "", mode: "plan" }));
+  await app.actions.newChat();
+  assert.equal(forms[1].task, "Fix the flaky test");
+  assert.deepEqual(app.helpers.map(([s, a]) => [s, a.slice(-6)]), [["jump.py", ["--prompt", "Fix the flaky test", "--model", "sonnet", "--permission-mode", "plan"]]]);
+  assert.deepEqual(app.fake.recorded.updates, [], "new chats' settings unchanged");
+  answers.push((form) => answer(form, { account: 3 }));
+  await app.actions.newChat();
+  assert.deepEqual([forms[2].task, forms[2].place], ["", "terminal"]);
+  assert.equal(app.helpers.length, 1, "nothing more started");
 });

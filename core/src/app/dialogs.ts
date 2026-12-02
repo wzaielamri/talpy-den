@@ -16,14 +16,16 @@
 // - A page that closes with a dialog open: it resolves as dismissed (undefined; a quickPick hides, as Escape), and a
 //   progress task runs on. Disposed: the same, and the page told to close them.
 // - statusMessage and progress go to the page without waiting for an answer; progress shows till its task ends.
-// - modalOn(page): a modal message box is open there (from when it's posted till it's answered, closed or its page
-//   goes), which holds that window's keys and its close, as VS Code's dialog holds VS Code's (the app's chat windows)
+// - modalOn(page): a modal message box (or the New chat dialog) is open there (from when it's posted till it's
+//   answered, closed or its page goes), which holds that window's keys and its close, as VS Code's dialog holds VS
+//   Code's (the app's chat windows: Ctrl+W doesn't take the task you're typing with it)
 // - No timeouts: a dialog may stay open for hours.
 
 import { type Disposable, Emitter, type Event } from "../events";
 import type { HostServices, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick, QuickPickOptions } from "../host";
 import { KEPT_VERSIONS } from "../remote/methods";
 import type { Dialog, DialogButton, DialogHostMessage, DialogItem, DialogPageMessage } from "../shared/dialogs";
+import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
 
 // A page a dialog shows in: the dashboard's, or a Talpy Chat window's
 export interface DialogTarget {
@@ -144,6 +146,20 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
     return typeof answer === "string" ? answer : undefined;
   }
 
+  // The New chat dialog (shared/newChat.ts), over the page as a modal message is: its answer as the page gave it (the
+  // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a folder… asks choose (the app's
+  // folder dialog, while the dialog stays), and the folder picked is told back (dialogUpdate's chosen)
+  async newChat(form: NewChatForm, choose: () => Promise<string | undefined>): Promise<NewChatAnswer | undefined> {
+    const answer = await this.ask<NewChatAnswer>(true, (id) => ({ kind: "newChat", id, form }), (m, done, page, open) => {
+      if (m.type === "dialogChoose") {
+        void choose().then((chosen) => {
+          if (chosen && open()) page.post({ type: "dialogUpdate", id: m.id, chosen });
+        }, () => undefined);
+      } else if (m.type === "dialogAnswer") done(m.newChat && typeof m.newChat === "object" ? m.newChat : undefined);
+    });
+    return answer ?? undefined;
+  }
+
   // The task runs here at once; the page shows it once it's there, till the task ends (closed meanwhile: it runs on)
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R> {
     let ended = false;
@@ -231,7 +247,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
         shownOn.onDidClose(() => finish(undefined, false)),
       );
       const shown = dialog(id);
-      if (shown.kind === "message" && shown.modal) this.modals.set(id, shownOn);
+      if ((shown.kind === "message" && shown.modal) || shown.kind === "newChat") this.modals.set(id, shownOn);
       shownOn.post({ type: "dialog", dialog: shown });
     });
   }

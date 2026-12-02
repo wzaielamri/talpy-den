@@ -8,6 +8,8 @@
 // set of items is one), and each of its buttons has a number for good (index), so a row or a button clicked just as
 // new ones come still names the one clicked.
 
+import type { NewChatAnswer, NewChatForm } from "./newChat";
+
 // A row of a pick list (host.ts PickItem as it shows): separator, a heading line, not a choice; icon, a codicon id
 export interface DialogItem { label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean; separator?: boolean; icon?: string }
 
@@ -29,30 +31,35 @@ export type Dialog =
   // statusMessage: shown ms (VS Code: in its status bar)
   | { kind: "status"; id: number; text: string; ms: number }
   // a task running in the core, until dialogClose; where: VS Code's status bar ("window") or a toast ("notification")
-  | { kind: "progress"; id: number; title: string; where?: "window" | "notification" };
+  | { kind: "progress"; id: number; title: string; where?: "window" | "notification" }
+  // the app's New chat dialog (shared/newChat.ts), over the dimmed page as a modal message is; VS Code has its quick pick
+  | { kind: "newChat"; id: number; form: NewChatForm };
 
 // core -> page
 export type DialogHostMessage =
   | { type: "dialog"; dialog: Dialog }
   // a pick list's caller changed it (version comes with items, and with active and selected, which index that
-  // version's items); an input's problem with the value typed last (null: none)
+  // version's items); an input's problem with the value typed last (null: none); the folder a New chat dialog's
+  // Choose a folder… picked (dialogChoose)
   | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
-      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null }
+      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: string }
   | { type: "dialogClose"; id: number };
 
 // page -> core
 export type DialogPageMessage =
   // an action, a row (pick), the rows ticked (pickMany), the value (input), or null: dismissed (Escape, closed, gone
   // after its time). A live pick's: Enter (its indices: what's picked, told just before as dialogSelection), or null:
-  // hidden
-  | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null }
+  // hidden. A New chat dialog's: newChat (go false: cancelled), or none (gone with its page)
+  | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null; newChat?: NewChatAnswer }
   // typed: an input's (to validate) or a live pick's
   | { type: "dialogValue"; id: number; value: string }
   // a live pick's: the row under the cursor, the rows ticked (or picked), of the items of that version
   | { type: "dialogActive"; id: number; version: number; indices: number[] }
   | { type: "dialogSelection"; id: number; version: number; indices: number[] }
   // a title bar button pressed: its index
-  | { type: "dialogButton"; id: number; index: number };
+  | { type: "dialogButton"; id: number; index: number }
+  // a New chat dialog's Choose a folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
+  | { type: "dialogChoose"; id: number };
 
 // How long a toast shows before it goes, by its level, as VS Code's (NotificationsToasts.PURGE_TIMEOUT): a page's toast
 // counted from when it came while the page is visible (vscode/webview/util/dialogs.ts toastExpires), the app's desktop
@@ -65,7 +72,7 @@ export function toastSticky(d: { kind: "message"; level: "info" | "warning" | "e
   return d.kind === "progress" || (d.level === "error" && d.actions.length > 0);
 }
 
-const PAGE_TYPES: ReadonlySet<string> = new Set<DialogPageMessage["type"]>(["dialogAnswer", "dialogValue", "dialogActive", "dialogSelection", "dialogButton"]);
+const PAGE_TYPES: ReadonlySet<string> = new Set<DialogPageMessage["type"]>(["dialogAnswer", "dialogValue", "dialogActive", "dialogSelection", "dialogButton", "dialogChoose"]);
 
 // Whether a page's message is one of these: its host's to answer, never the dashboard's or a chat's
 export function isDialogPageMessage(m: unknown): m is DialogPageMessage {

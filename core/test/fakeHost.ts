@@ -7,6 +7,7 @@ import type {
   QuickPickOptions, SettingScope, WindowFolder,
 } from "../src/host";
 import type { ClientKind } from "../src/protocol/hello";
+import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 
 // A pick list a test drives as a user would: types in it, presses a title bar button, ticks items, accepts or
 // closes it; what the caller set on it stays readable (items, buttons, busy…)
@@ -73,6 +74,7 @@ export class FakeHost implements HostServices {
     picks: [] as { items: readonly PickItem[]; options?: PickOptions }[],
     inputs: [] as InputOptions[],
     choices: [] as ChooseOptions[],
+    newChats: [] as NewChatForm[], // (the New chat dialogs shown: the app's)
     progress: [] as { where: "window" | "notification"; title: string }[],
     quickPicks: [] as FakeQuickPick<PickItem>[],
     external: [] as string[],
@@ -96,6 +98,8 @@ export class FakeHost implements HostServices {
     // the core's)
     input?: (o: InputOptions) => string | undefined | Promise<string | undefined>;
     choose?: (o: ChooseOptions) => string[] | undefined;
+    // the New chat dialog's answer, as its page gives it (undefined: its page went)
+    newChat?: (form: NewChatForm) => NewChatAnswer | undefined;
   } = {};
 
   values = new Map<string, unknown>(); // talpyDen.<key> -> value
@@ -194,6 +198,11 @@ export class FakeHost implements HostServices {
   async choose(options: ChooseOptions): Promise<string[] | undefined> {
     this.recorded.choices.push(options);
     return this.answer.choose?.(options);
+  }
+
+  async newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
+    this.recorded.newChats.push(form);
+    return this.answer.newChat?.(form);
   }
 
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R> {

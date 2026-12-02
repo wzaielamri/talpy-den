@@ -30,6 +30,7 @@ const ALLOWED: Record<string, string[]> = {
     "In VS Code", // (New Chat…'s Claude Code chat tab: VS Code's panel)
     "in VS Code, in a folder you pick", // (the app's: VS Code's panel, through jump.py)
     "A Claude Code chat tab in VS Code", // (the same, its folder)
+    "Claude Code's chat tab in VS Code", // (the same, in the app's New chat dialog)
     "The folder VS Code opens it in",
     "Couldn't open a new chat in VS Code",
     // (the command, by the title and category the app's command menu shows it under too: Task 12's, every command of
@@ -57,6 +58,8 @@ const ALLOWED: Record<string, string[]> = {
   // (the command, as the app's command menu shows it too: Task 12)
   "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Permission Prompts from Talpy Den…”"],
   "vscode/webview/components/Messages.tsx": ["run “Talpy Den: Toggle Demo Data” to go back"],
+  // (the app's New chat dialog: where its Claude Code opens, VS Code's panel)
+  "vscode/webview/util/newChat.ts": ["Claude Code's chat tab in VS Code"],
   // (the app's command menu, by VS Code's words for its own: the gear menu's Command Palette..., with its key)
   "vscode/webview/components/AppToolbar.tsx": ["=Command Palette..."],
   "core/src/shared/pane.ts": [

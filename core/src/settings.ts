@@ -30,6 +30,14 @@ export function xdgDir(env: Readonly<NodeJS.ProcessEnv>, name: XdgName, fallback
 // (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is)
 export const CHAT_FONT_KEYS = ["terminal.integrated.fontFamily", "editor.fontFamily"] as const;
 
+// The model, effort and permission mode a new chat starts with (claude's values; "": Claude's own default)
+export interface ChatStartOptions { model: string; effort: string; mode: string }
+
+// claude's options for them
+export function chatOptionArgsOf(o: ChatStartOptions): string[] {
+  return [...(o.model ? ["--model", o.model] : []), ...(o.effort ? ["--effort", o.effort] : []), ...(o.mode ? ["--permission-mode", o.mode] : [])];
+}
+
 export class Settings {
   constructor(private readonly host: HostServices) {}
 
@@ -122,10 +130,7 @@ export class Settings {
 
   // claude's options for the model, effort and permission mode new chats start with (New Chat… picks them)
   chatOptionArgs(): string[] {
-    const model = this.newChatModel();
-    const effort = this.newChatEffort();
-    const mode = this.newChatMode();
-    return [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(mode ? ["--permission-mode", mode] : [])];
+    return chatOptionArgsOf({ model: this.newChatModel(), effort: this.newChatEffort(), mode: this.newChatMode() });
   }
 
   // (application settings: only your user settings hold them, never a

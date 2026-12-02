@@ -22,7 +22,7 @@
 //   winning. A write goes into it at once, and through to the window that made it.
 // - Environment: what kind of window it is (environment.client) is its hello's client.
 // - No timeouts: a dialog may stay open for hours.
-// - The connection closed: an open message, pick, pickMany, input or choose resolves undefined (as Escape), an
+// - The connection closed: an open message, pick, pickMany, input, choose or New chat dialog resolves undefined (as Escape), an
 //   open pick list hides (onDidHide, as Escape), clipboard.read resolves "", and any other request rejects with
 //   the connection's Error("closed: <reason>"); one asked after the close does the same at once. A progress
 //   task runs on in the core.
@@ -37,6 +37,7 @@ import {
 } from "../host";
 import type { Connection } from "../protocol/connection";
 import type { ClientKind, WindowHello } from "../protocol/hello";
+import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
 import { call, type CoreEvents, handleCore, hearCore, type Inspected, KEPT_VERSIONS, tell, type WindowEvents } from "./methods";
 
 // An app's window is pinged this often, and is answering while each ping is answered within PING_ANSWER_MS (its note
@@ -272,6 +273,12 @@ export class RemoteHost implements HostServices, Disposable {
   async choose(options: ChooseOptions): Promise<string[] | undefined> {
     const paths = await this.dialog(call(this.conn, "host.choose", { options }));
     return Array.isArray(paths) ? paths : undefined;
+  }
+
+  // (the app's: actions.ts asks it of the app's windows alone)
+  async newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
+    const answer = await this.dialog(call(this.conn, "host.newChat", { form }));
+    return answer && typeof answer === "object" ? answer : undefined;
   }
 
   // The task runs here; the window shows it till it's done (closed meanwhile: it runs on)

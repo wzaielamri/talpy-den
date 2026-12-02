@@ -29,6 +29,7 @@
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { Emitter, type Disposable, type Event } from "../events";
 import type {
   ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, WindowFolder,
@@ -36,6 +37,7 @@ import type {
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
 import type { AppHostMessage, AppPageMessage } from "../shared/app";
+import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
 import type { AppTheme } from "../shared/theme";
 import { nextView, withView } from "../shared/area";
 import { isDialogPageMessage, TOAST_MS, toastSticky, type DialogHostMessage, type DialogPageMessage } from "../shared/dialogs";
@@ -62,6 +64,7 @@ export interface AppHostOptions {
   theme?: { readonly theme: AppTheme; readonly onDidChange: Event<AppTheme> }; // the app's colours' (followTheme.ts ThemeFollower)
 }
 
+const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button, for New chat's Choose a folder…)
 const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
 const APP_NAME = "Talpy Den";
 
@@ -305,6 +308,13 @@ export class AppHost implements HostServices, Disposable {
 
   choose(options: ChooseOptions): Promise<string[] | undefined> {
     return this.shell.choose(options);
+  }
+
+  // New Chat…'s dialog, where you look (else the dashboard, brought up); its Choose a folder… is the app's folder dialog,
+  // from your home folder
+  newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
+    return this.here.newChat(form, async () =>
+      (await this.shell.choose({ kind: "folder", defaultPath: homedir(), openLabel: CHOOSE_FOLDER, title: CHOOSE_FOLDER }))?.[0]);
   }
 
   // In the window you look at (VS Code: its status bar, or a toast); with none, the task runs and nothing shows

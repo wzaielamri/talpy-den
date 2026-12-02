@@ -16,6 +16,7 @@ import { Emitter } from "../src/events";
 import type { PickButton, PickItem } from "../src/host";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../src/shared/dialogs";
 import { isDialogPageMessage } from "../src/shared/dialogs";
+import { answerOf, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf } from "../src/shared/model";
 import { FakeHost } from "./fakeHost";
@@ -441,6 +442,60 @@ test("two dialogs at once: each answer goes to its own caller", async () => {
   assert.equal(await asked, a);
   one.dispose();
   two.dispose();
+});
+
+// The app's New chat dialog: shown as a modal box is (over the page you look at), its Choose a folder… asks the folder
+// dialog while it stays open and tells the page the folder picked (nothing when that's cancelled), and its answer comes
+// back once; a page that goes, as dismissed
+test("newChat: Choose a folder… is told back while it's open; its answer comes back once", async () => {
+  const { page, dialogs, asked } = setup();
+  const form = { title: "New chat", accounts: [] } as unknown as NewChatForm;
+  let folders = ["/srv/new"];
+  const answer = { go: true, account: 0, task: "Fix it", folder: { kind: "chosen", path: "/srv/new" }, place: "terminal", when: "now", model: "", effort: "", mode: "" } as NewChatAnswer;
+  const asking = dialogs.newChat(form, async () => folders.shift());
+  await turns();
+  const d = page.last("newChat");
+  assert.deepEqual([asked, d.form, dialogs.modalOn(page)], [[true], form, true], "it holds its window's keys and close, as a modal box does");
+  page.say({ type: "dialogChoose", id: d.id });
+  await turns();
+  page.say({ type: "dialogChoose", id: d.id }); // (cancelled this time: nothing told)
+  await turns();
+  assert.deepEqual(page.updates(d.id), [{ type: "dialogUpdate", id: d.id, chosen: "/srv/new" }]);
+  page.say({ type: "dialogAnswer", id: d.id, newChat: answer });
+  assert.deepEqual(await asking, answer);
+  assert.deepEqual([page.closes(d.id), dialogs.modalOn(page)], [1, false]);
+  // its page gone: as dismissed
+  folders = [];
+  const gone = dialogs.newChat(form, async () => undefined);
+  await turns();
+  page.close();
+  assert.equal(await gone, undefined);
+  dialogs.dispose();
+});
+
+// What the core takes of the New chat dialog's answer: only what its form offered
+test("newChat: an answer with anything the form didn't offer is refused", () => {
+  const account = { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "type", homeDir: "/home/me" };
+  const form = {
+    accounts: [account, { ...account, other: "choose" }], account: 0, fixed: false,
+    models: [{ value: "opus" }], efforts: [{ value: "" }], modes: [{ value: "" }],
+  } as unknown as NewChatForm;
+  const good: NewChatAnswer = { go: true, account: 0, task: "", folder: { kind: "typed", text: "~/proj" }, place: "talpy", when: "now", model: "opus", effort: "", mode: "" };
+  assert.deepEqual(answerOf(good, form), good);
+  assert.deepEqual(answerOf({ ...good, account: 1, folder: { kind: "chosen", path: "/srv/x" } }, form)?.folder, { kind: "chosen", path: "/srv/x" });
+  for (const bad of [
+    { ...good, folder: { kind: "typed", text: "proj" } }, // (not a full path)
+    { ...good, folder: { kind: "chosen", path: "/srv/x" } }, // (this account's are typed)
+    { ...good, folder: { kind: "listed", index: 1 } },
+    { ...good, folder: { kind: "home" } }, // (it has none)
+    { ...good, place: "elsewhere" },
+    { ...good, when: "never" },
+    { ...good, model: "gpt" },
+    { ...good, account: 2 },
+    { ...good, go: "yes" },
+    null,
+  ]) assert.equal(answerOf(bad, form), null, JSON.stringify(bad));
+  assert.equal(answerOf({ ...good, account: 1, folder: { kind: "chosen", path: "/srv/x" } }, { ...form, fixed: true }), null, "a plan's account stays");
 });
 
 test("nowhere to ask: dismissed at once", async () => {

@@ -12,7 +12,8 @@
 //   TOASTS_SHOWN at once (older ones wait for room); one with no action, folded, goes after its level's TOAST_MS,
 //   counted from when it came while the page is visible (one with actions stays till it's answered: toastExpires);
 //   each said as it comes through VS Code's alert region, as its notifications are (util/aria.ts);
-// - a status message, and a task's progress in the "window": VS Code's status bar text, at the bottom left.
+// - a status message, and a task's progress in the "window": VS Code's status bar text, at the bottom left;
+// - the app's New chat dialog (NewChatDialog.tsx), over the dimmed page as a modal message: its own keys.
 // The keys are VS Code's (its quick input's on Linux, read in the installed 1.147 bundle: quickInput.next and previous,
 // pageNext and pagePrevious, first and last, nextSeparator and previousSeparator, each with the modifiers it's bound
 // with): ↑ ↓ and Ctrl+↑ ↓ move the cursor past headings and round, PageUp and PageDown (with Ctrl or Alt too) a page,
@@ -32,6 +33,7 @@ import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from ".
 import { I, Icon, type IconName } from "../util/icons";
 import { quickInputOpened, quickInputShown } from "../util/quickInput";
 import { useReducedMotion } from "./BlinkDot";
+import { NewChatDialog } from "./NewChatDialog";
 import { GLYPH_BEATS } from "./TalpyIcon";
 
 const LEVEL_ICON: Record<Of<"message">["level"], IconName> = { info: CODICONS.info, warning: CODICONS.warning, error: CODICONS.error };
@@ -174,7 +176,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
   const toasts = s.shownToasts();
   const windowProgress = s.status.filter((x) => x.d.kind === "progress");
   const message = [...s.status].reverse().find((x) => x.d.kind === "status");
-  if (!s.picker && !modal && !toasts.length && !s.status.length) return null;
+  if (!s.picker && !s.newChat && !modal && !toasts.length && !s.status.length) return null;
   return (
     <div class={"dialog-layer" + (windowProgress.length || message ? " with-status" : "") + (modal ? " with-modal" : "")} ref={layer}>
       {windowProgress.length || message ? (
@@ -196,6 +198,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
         </div>
       ) : null}
       {s.picker ? <QuickInput key={s.picker.d.id} p={s.picker} s={s} under={!!modal} /> : null}
+      {s.newChat ? <NewChatDialog key={s.newChat.d.id} n={s.newChat} s={s} under={!!modal} /> : null}
       {modal ? <ModalBox key={modal.id} d={modal} s={s} /> : null}
     </div>
   );
@@ -206,6 +209,11 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
 function keyDown(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
   if (e.isComposing) return;
   if (s.modals.length) return modalKey(s, e, root);
+  // (the New chat dialog has every key while it shows, over the dimmed page, as a modal message has: its own handling)
+  if (s.newChat) {
+    e.stopImmediatePropagation();
+    return s.newChat.keys?.(e);
+  }
   const p = s.picker;
   const target = e.target instanceof Node ? e.target : null;
   const box = root?.querySelector<HTMLElement>(".quick-input");

@@ -129,6 +129,10 @@ function shownTexts(fake: FakeHost, page: FakePage): string[] {
     ...fake.recorded.picks.flatMap((p) => [p.options?.title, p.options?.placeHolder, ...p.items.flatMap(item)]),
     ...fake.recorded.quickPicks.flatMap((q) => [q.options.title, q.options.placeHolder, ...q.items.flatMap(item)]),
     ...fake.recorded.inputs.flatMap((i) => [i.title, i.prompt, i.placeHolder]),
+    ...fake.recorded.newChats.flatMap((f) => [f.title, f.taskHint, ...f.accounts.flatMap((a) => [
+      a.label, a.where, a.blocked, a.needsTask, a.otherTalpy, ...a.off, ...a.places.flatMap((p) => [p.hint, p.task]),
+      ...[...a.folders, ...(a.home ? [a.home] : [])].map((x) => x.talpy),
+    ])]),
     ...fake.recorded.status,
     ...statesOf(page.posts).flatMap((s) => [s.actionError, s.actionInfo]),
   ].filter((t): t is string => typeof t === "string" && t !== "");
@@ -566,10 +570,13 @@ for (const mode of MODES) {
       qp.accept(found());
       await finding;
       assert.ok(await until(() => asked("jump.py").filter((a) => a[0] === "--remote-edit").length === 3), "picked, it opens in VS Code too");
-      // New Chat…: Start with a task…, then Later, at a time you pick…: the day, then the time (none given)
-      world.fake.answer.pick = (items) => items.find((i) => i.label.includes("Start with a task")) ?? items.find((i) => i.label.includes("Later, at a time")) ?? items[0];
-      world.fake.answer.input = (o) => (o.prompt?.startsWith("What should Claude do") ? "Fix the flaky test" : undefined);
+      // New Chat…: its dialog, a task to start later, in a folder chosen there: the day, then the time (none given)
+      world.fake.answer.newChat = (form) => ({ go: true, account: form.account, task: "Fix the flaky test", folder: { kind: "chosen", path: "/srv/app" },
+                                               place: form.place, when: "schedule", model: form.model, effort: form.effort, mode: form.mode });
+      world.fake.answer.pick = (items) => items[0];
+      world.fake.answer.input = () => undefined;
       await session.run({ call: "newChat" });
+      assert.equal(world.fake.recorded.newChats.length, 1, "the app's dialog, not the quick pick");
       assert.equal(world.fake.recorded.inputs.at(-1)?.prompt,
         "The time it starts, e.g. 14:30. It starts in the background then (or as soon as Talpy Den runs again).");
       await world.settle();
@@ -668,8 +675,8 @@ for (const mode of MODES) {
 
   // Reopen in a Claude Code panel, with VS Code on this computer (its Claude on the made-up account): a chat that
   // isn't running reopens in VS Code's Claude Code panel through jump.py, as Plasma's openChatsIn "vscode" does, never
-  // in a panel of the window's; New Chat…'s Claude Code chat tab starts one there too (jump.py --new-chat --vscode), in
-  // a folder picked next (the app has none open)
+  // in a panel of the window's; the New chat dialog's Claude Code starts one there too (jump.py --new-chat --vscode), in
+  // the folder picked in it (the app has none open)
   test(`${mode}: in the app, reopenIn claudeCode resumes the chat in VS Code through jump.py, and starts a new one there`, linuxOnly, async () => {
     const env = testEnvironment();
     const settings = path.join(env.home, ".config", "Code", "User", "settings.json");
@@ -686,13 +693,14 @@ for (const mode of MODES) {
       page.say({ type: "open", chat: { key: listed(page.posts).find((c) => c.name === "Bench short chat")!.key } });
       assert.ok(await until(() => asked("jump.py").length > 0), "jump.py reopens it");
       assert.deepEqual(asked("jump.py"), [["--resume", SHORT, "--profile", ".claude", "--vscode"]]);
-      // (the made-up account has no project folder of its own yet: the folder dialog's)
-      world.fake.answer.pick = (items) => items.find((i) => i.label.includes("Claude Code chat tab")) ?? items.find((i) => i.label.includes("Choose folder"));
-      world.fake.answer.choose = () => [path.join(env.home, BENCH_APP)];
+      // (the made-up account has no project folder of its own yet: one chosen in the dialog's Choose a folder…)
+      world.fake.answer.newChat = (form) => ({ go: true, account: form.account, task: "", folder: { kind: "chosen", path: path.join(env.home, BENCH_APP) },
+                                               place: "panel", when: "now", model: form.model, effort: form.effort, mode: form.mode });
       await session.run({ call: "newChat" });
-      assert.deepEqual(world.fake.recorded.picks.map((p) => p.items.filter((i) => i.label.includes("Claude Code chat tab")).map((i) => i.description)),
-        [["in VS Code, in a folder you pick"], []], "offered as VS Code offers it, its folder picked next");
-      assert.deepEqual(world.fake.recorded.choices.map((c) => [c.kind, c.openLabel]), [["folder", "Start Chat Here"]]);
+      const form = world.fake.recorded.newChats[0];
+      assert.deepEqual([form.accounts[form.account].folders, form.accounts[form.account].places.map((p) => p.place)], [[], ["talpy", "terminal", "panel"]],
+        "offered as VS Code offers it");
+      assert.deepEqual([world.fake.recorded.picks, world.fake.recorded.choices], [[], []], "nothing asked next");
       assert.deepEqual(asked("jump.py")[1], ["--new-chat", ".claude", "--cwd", path.join(env.home, BENCH_APP), "--vscode"]);
       assert.deepEqual([world.fakes.terminals.runs, world.fakes.editor.calls.filter((c) => c.name === "openPanelChat")], [[], []], "no terminal, no panel");
     } finally {

@@ -3,6 +3,7 @@
 // post an answer, draw again, tell the time and whether the page shows, and keep the keyboard's place to put it back.
 
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
+import type { NewChatAnswer } from "../../../core/src/shared/newChat";
 import { groupStep, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows } from "./dialogs";
 
 export type Of<K extends Dialog["kind"]> = Extract<Dialog, { kind: K }>;
@@ -17,7 +18,7 @@ export interface DialogPage {
   holdFocus(): (() => void) | null;
   // A box that takes the keyboard shown (a pick, an input box, a modal message): the page's other quick input (the
   // app's command menu) gives way, as VS Code shows one quick input at a time and its modal over everything
-  boxOpened?(kind: "pick" | "input" | "modal"): void;
+  boxOpened?(kind: "pick" | "input" | "modal" | "newChat"): void;
 }
 
 // A pick list shown: what's typed, the row under the cursor and the rows ticked (item indices), and what the list
@@ -28,12 +29,20 @@ export interface InputOpen { kind: "input"; d: Of<"input">; value: string; probl
 // A toast: its time, counted from when it came while the page shows; expanded: unfolded by its chevron
 export interface ToastOpen { d: Of<"message"> | Of<"progress">; clock: ToastClock; expanded: boolean }
 export interface StatusOpen { d: Of<"status"> | Of<"progress">; timer?: ReturnType<typeof setTimeout> }
+// The New chat dialog shown (the app's): the folder Choose a folder… picked, told by the core (chosen, counted: told,
+// for the dialog to take it once); answer: its answer as it stands, which the dialog sets (a dismissal sends it, go
+// false, so the task typed is kept); keys: the dialog's own key handling, which the layer hands every key while it shows
+export interface NewChatOpen {
+  d: Of<"newChat">; chosen: string; told: number;
+  answer?: () => NewChatAnswer; keys?: (e: KeyboardEvent) => void;
+}
 
 // Whether a toast goes once its time is up (an unfolded one, or one with actions, stays: toastExpires)
 const expires = (t: ToastOpen): boolean => toastExpires(t.d, t.expanded);
 
 export class Shown {
   picker: PickOpen | InputOpen | undefined;
+  newChat: NewChatOpen | undefined;
   modals: Of<"message">[] = [];
   toasts: ToastOpen[] = []; // (oldest first)
   status: StatusOpen[] = []; // (oldest first)
@@ -67,16 +76,32 @@ export class Shown {
     if (d.kind === "message") this.post({ type: "dialogAnswer", id: d.id, index: null });
     else if (d.kind === "pick") this.post({ type: "dialogAnswer", id: d.id, ...(d.many ? { indices: null } : { index: null }) });
     else if (d.kind === "input") this.post({ type: "dialogAnswer", id: d.id, value: null });
+    else if (d.kind === "newChat") this.dropNewChat();
     this.close(d.id);
   }
 
   // Another quick input shown in its place (the app's command menu: VS Code's quick input shows one at a time, the new
-  // one replacing the one shown): the pick or input box dismissed, the keyboard left where the new one has it
+  // one replacing the one shown): the pick or input box (or the New chat dialog) dismissed, the keyboard left where the
+  // new one has it
   giveWay(): void {
-    if (!this.picker) return;
+    if (!this.picker && !this.newChat) return;
     this.dropPicker();
+    this.dropNewChat();
     if (!this.modals.length) this.restoreFocus = undefined;
     this.changed();
+  }
+
+  // The New chat dialog's Start (go) or Cancel: its answer, and it's gone
+  newChatAnswered(n: NewChatOpen, answer: NewChatAnswer): void {
+    if (this.newChat !== n) return;
+    this.post({ type: "dialogAnswer", id: n.d.id, newChat: answer });
+    this.close(n.d.id);
+    this.changed();
+  }
+
+  // Its Choose a folder…: the app's folder dialog (the folder picked comes back as the dialog's chosen)
+  chooseFolder(n: NewChatOpen): void {
+    if (this.newChat === n) this.post({ type: "dialogChoose", id: n.d.id });
   }
 
   // A title bar button pressed: its number
@@ -233,11 +258,20 @@ export class Shown {
         break;
       case "pick":
       case "input":
-        // (one shown already: dismissed, the keyboard given back only once the last box closes, not between the two)
+        // (one shown already: dismissed, the keyboard given back only once the last box closes, not between the two;
+        // the New chat dialog too: one quick input at a time)
         this.dropPicker();
+        this.dropNewChat();
         this.holdFocus();
         this.picker = d.kind === "pick" ? pickOpen(d) : { kind: "input", d, value: d.value ?? "", problem: null, answering: false };
         this.page.boxOpened?.(d.kind);
+        break;
+      case "newChat":
+        this.dropPicker();
+        this.dropNewChat();
+        this.holdFocus();
+        this.newChat = { d, chosen: "", told: 0 };
+        this.page.boxOpened?.("newChat");
         break;
       case "status":
         this.status.push({ d, timer: setTimeout(() => {
@@ -259,6 +293,14 @@ export class Shown {
   }
 
   private update(m: Update): void {
+    const n = this.newChat;
+    if (n && n.d.id === m.id) {
+      if (typeof m.chosen === "string" && m.chosen) {
+        n.chosen = m.chosen;
+        n.told++;
+      }
+      return;
+    }
     const p = this.picker;
     if (!p || p.d.id !== m.id) return;
     if (p.kind === "input") {
@@ -291,12 +333,13 @@ export class Shown {
 
   private close(id: number): void {
     if (this.picker?.d.id === id) this.picker = undefined;
+    if (this.newChat?.d.id === id) this.newChat = undefined;
     this.modals = this.modals.filter((d) => d.id !== id);
     this.toasts = this.toasts.filter((t) => t.d.id !== id);
     for (const s of this.status) if (s.d.id === id) clearTimeout(s.timer);
     this.status = this.status.filter((s) => s.d.id !== id);
     // (no box left: the keyboard back where it was)
-    if (!this.picker && !this.modals.length && this.restoreFocus !== undefined) {
+    if (!this.picker && !this.newChat && !this.modals.length && this.restoreFocus !== undefined) {
       const back = this.restoreFocus;
       this.restoreFocus = undefined;
       back?.();
@@ -311,8 +354,18 @@ export class Shown {
     this.picker = undefined;
   }
 
+  // The New chat dialog shown dismissed without giving the keyboard back (another box takes it): its answer as it
+  // stands, go false, so the task typed is kept for next time (none: dismissed with nothing)
+  private dropNewChat(): void {
+    const n = this.newChat;
+    if (!n) return;
+    const answer = n.answer?.();
+    this.post({ type: "dialogAnswer", id: n.d.id, ...(answer ? { newChat: { ...answer, go: false } } : { index: null }) });
+    this.newChat = undefined;
+  }
+
   private find(id: number): boolean {
-    return this.picker?.d.id === id || this.modals.some((d) => d.id === id) || this.toasts.some((t) => t.d.id === id) || this.status.some((s) => s.d.id === id);
+    return this.picker?.d.id === id || this.newChat?.d.id === id || this.modals.some((d) => d.id === id) || this.toasts.some((t) => t.d.id === id) || this.status.some((s) => s.d.id === id);
   }
 
   private holdFocus(): void {

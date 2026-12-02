@@ -27,7 +27,7 @@ import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
-import { cacheDir, CHAT_FONT_KEYS, type Settings, settingsOf } from "./settings";
+import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
@@ -83,6 +83,7 @@ interface Fresh {
   plan: { slug: string; profileDir: string; title: string } | null;
   task: string; // sent as its first message once the tab is ready
   draft?: string; // or put in its box, to send yourself (Continue in a new chat's handoff note)
+  options?: ChatStartOptions; // the model, effort and mode it starts with (the app's New chat dialog's; none: the settings')
 }
 
 // The account a tab's chat is on, to start another chat there (Continue in a new chat): the group
@@ -230,16 +231,17 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // A new chat in a tab of its own, for that account and folder, with nothing started yet: your first
   // message there starts it in the background (pane.py --start, with the permission hook for it
-  // alone), a task at once; plan: one it carries out (its first message, with what you wrote)
-  openNew(group: Group, folder: { path: string; short: string }, task = "", plan?: PlanItem, draft = ""): void {
-    if (this.surfaces.openLater(() => this.openNew(group, folder, task, plan, draft))) return; // (as open)
+  // alone), a task at once; plan: one it carries out (its first message, with what you wrote); options: the model,
+  // effort and mode it starts with (none: the new-chat settings, as it starts)
+  openNew(group: Group, folder: { path: string; short: string }, task = "", plan?: PlanItem, draft = "", options?: ChatStartOptions): void {
+    if (this.surfaces.openLater(() => this.openNew(group, folder, task, plan, draft, options))) return; // (as open)
     const id = `new-${Date.now()}-${++this.newChats}`;
     const host = group.host ?? "";   // (an SSH host's or a container's account: it starts there)
     const chat: ChatRef = { key: id, sessionId: "", chatId: id, profileDir: group.chatProfile, name: `New chat in ${folder.short}`,
                             cwd: folder.path, kind: "chat", pid: null, ...(host ? { host } : {}) };
     const fresh: Fresh = { profile: group.chatProfile, account: group.title, cwd: folder.path, short: folder.short,
                            plan: plan ? { slug: plan.slug, profileDir: plan.profileDir, title: plan.title } : null,
-                           task: task || (plan ? "Implement this plan." : ""), ...(draft ? { draft } : {}) };
+                           task: task || (plan ? "Implement this plan." : ""), ...(draft ? { draft } : {}), ...(options ? { options: { ...options } } : {}) };
     const created = new Pane(this, chat, "chat", fresh);
     this.panes.set(`${host}|${id}`, created);
     created.onClosed(() => (this.panes.forEach((p, k) => p === created && this.panes.delete(k)), this.watchesChanged()));
@@ -871,7 +873,7 @@ class Pane implements Disposable, ReadPlace {
       agents: session?.agents ?? null,
       tasks: session?.tasks && session.tasks.total > 0 ? session.tasks : null,
       fresh: this.fresh ? { account: this.fresh.account, folder: this.fresh.short, plan: this.fresh.plan?.title ?? "",
-                            model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode() } : null,
+                            ...(this.fresh.options ?? { model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode() }) } : null,
       starting,
       menu: this.menuOf(state, session, recent),
     };
@@ -969,7 +971,8 @@ class Pane implements Disposable, ReadPlace {
           // (on an SSH host or in a container: started there, with Talpy Den's permission hook copied there;
           // this computer's extra Claude folders stay here)
           return await this.owner.ext.backend.pane([
-            "--start", f.profile, "--cwd", f.cwd, ...(file ? ["--text-file", file] : ["--text", text]), ...this.settings.chatOptionArgs(),
+            "--start", f.profile, "--cwd", f.cwd, ...(file ? ["--text-file", file] : ["--text", text]),
+            ...(f.options ? chatOptionArgsOf(f.options) : this.settings.chatOptionArgs()),
             ...(f.plan ? ["--plan", f.plan.slug, "--plan-profile", f.plan.profileDir] : []), ...(suggests(this.owner.ext.host) ? ["--suggest"] : []),
             ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
           ], 180000);
@@ -1053,7 +1056,13 @@ class Pane implements Disposable, ReadPlace {
         }
         break;
       case "chatOptions":
-        if ([m.model, m.effort, m.mode].every((v) => typeof v === "string")) await this.settings.setChatOptions(m.model, m.effort, m.mode);
+        if (![m.model, m.effort, m.mode].every((v) => typeof v === "string")) break;
+        // (a chat the New chat dialog gave its own: it starts with these now too)
+        if (this.fresh?.options) {
+          this.fresh.options = { model: m.model, effort: m.effort, mode: m.mode };
+          void this.pushChat();
+        }
+        await this.settings.setChatOptions(m.model, m.effort, m.mode);
         break;
       case "more":
         // Show earlier: read further back (its chat's read, for this pane: chatRead.ts)

@@ -7,6 +7,7 @@
 
 import type { Comparison } from "./comparisons";
 import type { Event } from "./events";
+import type { ChatStartOptions } from "./settings";
 import type { ChatPage, PaneHostMessage, PaneMessage } from "./shared/pane";
 import type { Answers, AskShown, ChatColor, ChatRef, Decision, Group, HostMessage, Overall, PlanItem } from "./shared/types";
 import type { Place } from "./terminal";
@@ -90,8 +91,10 @@ export interface ChatPanesPort {
   // tile: its pane in a tile of the app's chat area (the chat menu's Add to the chat area), beside its window's;
   // restore: a tile the page asks for again, which isn't brought up if it's there
   open(chat: ChatRef, tab?: "chat" | "review", tile?: boolean, restore?: boolean): void;
-  // A new chat in a pane of its own, nothing started yet; plan: one it carries out (actions' newChat)
-  openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem): void;
+  // A new chat in a pane of its own, nothing started yet; plan: one it carries out (actions' newChat); draft: put in its
+  // box to send yourself; options: the model, effort and mode it starts with (the app's New chat dialog's; none: the
+  // new-chat settings, as it starts)
+  openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem, draft?: string, options?: ChatStartOptions): void;
   // An answer to what a waiting chat asks, to the prompt shown and no other; changed: it asks something
   // else now (notify's handle and askQuestions: Allow, Deny, Approve, Keep planning, Claude's questions)
   answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note?: string, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }>;

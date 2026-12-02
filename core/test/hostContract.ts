@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { helperEnv } from "../src/agents/claudeCode/backend";
 import type { ChooseOptions, HostServices, PickButton, PickItem, WindowFolder } from "../src/host";
+import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import type { FakeHost } from "./fakeHost";
 
 export interface HostWorld { host: HostServices; fake: FakeHost; settle(): Promise<void> }
@@ -116,6 +117,25 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.deepEqual(fake.recorded.choices[1], local);
       fake.answer.choose = () => undefined;
       assert.equal(await host.choose({ kind: "file" }), undefined, "Escape");
+    });
+
+    // The app's New chat dialog: the form goes as it is, the page's answer comes back as it gave it (the core checks it)
+    test("newChatDialog shows the form and returns the page's answer, undefined when its page went", async () => {
+      const { host, fake } = make();
+      const form: NewChatForm = {
+        title: "New chat", plan: false, task: "", taskHint: "What should Claude do? (optional)",
+        accounts: [{ label: "work · Team", where: "", machine: "This computer", folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }],
+                     home: null, other: "choose", homeDir: "/home/me", otherTalpy: "", otherBackground: true,
+                     places: [{ place: "terminal", hint: "a", task: "b" }], off: [], blocked: "", needsTask: "", limit: "", later: true }],
+        account: 0, fixed: false, place: "talpy", model: "opus", effort: "", mode: "",
+        models: [{ value: "opus", label: "Opus" }], efforts: [{ value: "", label: "Claude's default effort" }], modes: [{ value: "", label: "Claude's default mode" }],
+      };
+      const answer: NewChatAnswer = { go: true, account: 0, task: "Fix it", folder: { kind: "listed", index: 0 }, place: "terminal", when: "now", model: "opus", effort: "", mode: "" };
+      fake.answer.newChat = () => answer;
+      assert.deepEqual(await host.newChatDialog?.(form), answer);
+      assert.deepEqual(fake.recorded.newChats, [form]);
+      fake.answer.newChat = () => undefined;
+      assert.equal(await host.newChatDialog?.(form), undefined, "gone");
     });
 
     test("progress runs the task and returns its result", async () => {

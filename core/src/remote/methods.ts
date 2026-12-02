@@ -23,6 +23,7 @@ import type {
 import type { ChatPage, ChatPlace, Place, PlanComment, WindowView } from "../ports";
 import { CLOSING, type Connection } from "../protocol/connection";
 import type { SessionCall } from "../session";
+import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
 import type { PaneHostMessage, PaneMessage } from "../shared/pane";
 import type { HostMessage } from "../shared/types";
 
@@ -67,6 +68,8 @@ export interface ToWindow {
   // id: what input.validate names it by while it's open; validates: the caller gave validateInput
   "host.input": { p: { id: number; options: Omit<InputOptions, "validateInput">; validates: boolean }; r: string | null };
   "host.choose": { p: { options: ChooseOptions }; r: string[] | null };
+  // the app's New chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went
+  "host.newChat": { p: { form: NewChatForm }; r: NewChatAnswer | null };
   "host.clipboard.read": { p: Record<string, never>; r: string };
   "host.clipboard.write": { p: { text: string }; r: void };
   "host.openExternal": { p: { url: string }; r: boolean };
