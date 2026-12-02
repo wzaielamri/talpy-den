@@ -3330,6 +3330,59 @@ class JobsFileTests(unittest.TestCase):
         self.assertTrue(self.here(now + td.JOBS_HOST_FRESH_MS + 1000))
         self.assertEqual([j["host"] for j in self.jobs()], ["", ""])
 
+    def test_a_chat_you_put_aside_is_in_it_as_its_row_shows_it(self):
+        # (Mark as done, Snooze: done, or idle snoozed, while its hold holds; the core's shownState and holdNow)
+        now = 10_000_000
+
+        def asks(chat, **more):
+            return dict({"key": f".claude/{chat}/live", "chatId": chat, "sessionId": chat, "name": chat, "state": "waiting",
+                         "since": 1000, "cwdShort": "~/app", "detail": "Shall I push?",
+                         "peek": {"prompt": "Merge it", "replyLine": "Shall I push?"},
+                         "permission": {"toolUse": "toolu_01A"}}, **more)
+
+        def hold(s, kind, until=None):
+            return {"kind": kind, "at": now - 60_000, "until": until, "said": td.hold_said(s),
+                    "ask": (s.get("permission") or {}).get("toolUse")}
+        rows = [asks("done"), asks("later"), asks("over"), asks("changed"), asks("other-ask"), asks("lab-only"),
+                asks("resumed", chatId="done", sessionId="resumed")]   # (a session the chat was resumed in: its row)
+        marks = [{"chat": "done", "host": "", "hold": hold(rows[0], "done")},
+                 {"chat": "later", "host": "", "hold": hold(rows[1], "snooze", now + 60_000)},
+                 {"chat": "over", "host": "", "hold": hold(rows[2], "snooze", now)},   # (its time came)
+                 {"chat": "changed", "host": "", "hold": hold(dict(rows[3], detail="Shall I merge?"), "done")},
+                 {"chat": "other-ask", "host": "", "hold": hold(dict(rows[4], permission={"toolUse": "toolu_01B"}), "done")},
+                 {"chat": "lab-only", "host": "lab", "hold": hold(rows[5], "done")},   # (a host's chat of that id is another)
+                 {"chat": "colour-only", "host": "", "color": "red"}]
+        groups = [{"name": "work", "sessions": rows}]
+        state = lambda jobs: [(j["name"], j["state"]) for j in jobs]
+        self.assertEqual(state(td.place_jobs(groups, holds=td.held_chats(marks), now_ms=now)), [
+            ("done", "done"), ("later", "idle"), ("over", "waiting"), ("changed", "waiting"), ("other-ask", "waiting"),
+            ("lab-only", "waiting"), ("resumed", "done")])
+        self.assertEqual(state(td.place_jobs(groups, holds=td.held_chats(marks), now_ms=now - 1))[2], ("over", "idle"))
+        # a host's chat, by this computer's marks for that host
+        self.assertEqual(state(td.place_jobs(groups, "lab", "ssh", holds=td.held_chats(marks, "lab"), now_ms=now)),
+                         [(s["name"], "done" if s["name"] == "lab-only" else "waiting") for s in rows])
+        # it went on, or a later row of the chat waits as it did: as it is (a chat's first row decides, as the core's)
+        rows[0]["state"] = "working"
+        self.assertEqual(state(td.place_jobs(groups, holds=td.held_chats(marks), now_ms=now))[0::6],
+                         [("done", "working"), ("resumed", "waiting")])
+        # no holds: nothing hashed
+        with mock.patch.object(td, "hold_said", side_effect=AssertionError("hashed")):
+            self.assertEqual(len(td.place_jobs(groups, holds={}, now_ms=now)), len(rows))
+
+    def test_a_hosts_chats_put_aside_from_this_computers_marks(self):
+        cache = Path(self.tmp.name) / "local/.cache/talpy-den"
+        rows = [{"key": ".claude/c1/live", "chatId": "c1", "sessionId": "c1", "name": "Train", "state": "waiting",
+                 "detail": "Allow Bash?"}]
+        groups = [{"name": "work", "sessions": rows}]
+        td.change_mark(cache, "c1", "lab", hold={"kind": "snooze", "at": 1000, "until": None,
+                                                 "said": td.hold_said(rows[0]), "ask": None})
+        self.assertEqual(td.host_holds(cache, groups, "lab"), {"c1": td.load_marks(cache)["chats"][0]["hold"]})
+        self.assertEqual(td.host_holds(cache, groups, "podman:web"), {})
+        # none waits: marks.json isn't read
+        rows[0]["state"] = "working"
+        with mock.patch.object(td, "load_marks", side_effect=AssertionError("read")):
+            self.assertEqual(td.host_holds(cache, groups, "lab"), {})
+
     def test_in_your_runtime_folder(self):
         import pwd
         runtime, cache = Path(self.tmp.name) / "run", Path(self.tmp.name) / "cache"
@@ -3344,6 +3397,60 @@ class JobsFileTests(unittest.TestCase):
         with mock.patch.dict(os.environ):
             os.environ.pop("XDG_RUNTIME_DIR", None)
             self.assertEqual(td.jobs_file_path(own, cache), cache / "jobs.json")
+
+
+class HoldPortTests(unittest.TestCase):
+    """The core's holdSaid and holdNow (model.ts), as the jobs file decides with them (place_jobs)."""
+
+    # (shared with core/test/holds.test.ts's HOLD_SAID_VECTORS: the same rows, the same words)
+    VECTORS = [
+        ({"peek": None, "detail": ""}, "878f5675"),
+        ({"peek": {"prompt": "Merge it", "replyLine": "Shall I fast-forward main?"}, "detail": "Shall I fast-forward main?"},
+         "ffc9e192"),
+        ({"peek": {"prompt": "Café crème, s’il vous plaît", "replyLine": "Voilà: déjà fait"}, "detail": ""}, "9c56a05b"),
+        ({"peek": {"prompt": "Ship it 🚀", "replyLine": "Done ✅"}, "detail": "Bash: rm -rf build 🧹"}, "516f1a33"),
+        ({"detail": "Allow Bash?"}, "ef956509"),
+        ({"peek": {"prompt": "\ud83d", "replyLine": ""}, "detail": ""}, "a6f612a4"),   # (half an emoji: one unit)
+    ]
+
+    def test_what_a_chat_had_said_as_the_core_hashes_it(self):
+        for s, said in self.VECTORS:
+            self.assertEqual(td.hold_said(s), said, s)
+        self.assertEqual(td.hold_said({"peek": "a prompt", "detail": ""}), "878f5675")   # (a peek that isn't one: none)
+
+    def test_whether_a_hold_still_holds(self):
+        s = {"state": "waiting", "detail": "Shall I push?", "peek": {"prompt": "Merge it", "replyLine": "Shall I push?"},
+             "permission": {"toolUse": "toolu_01A", "request": "r1"}}
+        hold = {"kind": "snooze", "at": 0, "until": 2000, "said": td.hold_said(s), "ask": "toolu_01A"}
+        self.assertEqual(td.hold_now(hold, s, 1000), "on")
+        self.assertEqual(td.hold_now(hold, dict(s, permission={"toolUse": "toolu_01A", "request": "r2"}), 1000), "on")
+        self.assertEqual(td.hold_now(hold, dict(s, permission=None), 1000), "on")   # (it asks by keys now: the same)
+        self.assertEqual(td.hold_now(hold, dict(s, state="working"), 1000), "changed")
+        self.assertEqual(td.hold_now(hold, dict(s, detail="Shall I push too?"), 1000), "changed")
+        self.assertEqual(td.hold_now(hold, dict(s, peek={"prompt": "Merge it", "replyLine": "Done."}), 1000), "changed")
+        self.assertEqual(td.hold_now(hold, dict(s, permission={"toolUse": "toolu_01B"}), 1000), "changed")
+        self.assertEqual(td.hold_now(hold, s, 2000), "ended")
+        self.assertEqual(td.hold_now(dict(hold, kind="done", until=None), s, 10 ** 13), "on")
+        self.assertEqual(td.hold_now(dict(hold, until=None), s, 10 ** 13), "on")   # (snoozed until it changes)
+
+
+class HeldJobsCheckTests(Fixture):
+    """This computer's check puts a chat you put aside in the jobs file as its row shows it."""
+
+    def test_through_the_status_check(self):
+        env = dict(os.environ, HOME=str(self.home))
+        run = lambda: json.loads(subprocess.run([sys.executable, "-I", str(ROOT / "package/contents/code/talpy_den.py"),
+                                                 "--no-tokens", "--instance", "1/1", "--interval-ms", "2000"],
+                                                capture_output=True, text=True, env=env).stdout)
+        cache = self.home / ".cache/talpy-den"
+        jobs = lambda: {j["id"]: j["state"] for j in json.loads((cache / "jobs.json").read_text())["jobs"]}
+        first = run()
+        row = next(s for g in first["groups"] for s in g["sessions"] if s["sessionId"] == "waiting")
+        self.assertEqual(jobs()[row["key"]], "waiting")
+        td.change_mark(cache, "waiting", hold={"kind": "done", "at": 1000, "until": None, "said": td.hold_said(row),
+                                               "ask": None})
+        run()
+        self.assertEqual(jobs()[row["key"]], "done")
 
 
 def chat_line(kind, content, msg_id=None, stop=None, ts=None, **kw):

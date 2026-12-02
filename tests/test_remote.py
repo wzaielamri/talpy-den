@@ -396,6 +396,27 @@ class StatusTests(FakeSSH):
         self.assertFalse(remote.status("lab", tokens=False)["ok"])
         self.assertEqual((json.loads(path.read_text())["jobs"], json.loads(path.read_text())["accounts"]), ([], []))
 
+    def test_its_chat_put_aside_goes_in_the_jobs_file_as_it_shows(self):
+        # (Mark as done or Snooze on a host's chat: kept in this computer's marks, with the host)
+        path = Path(os.environ["XDG_RUNTIME_DIR"]) / "talpy-den/jobs.json"
+        own = mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(Path.home())))
+        own.start()
+        self.addCleanup(own.stop)
+        row = {"key": ".claude/c1/live", "chatId": "c1", "sessionId": "c1", "name": "Train", "state": "waiting",
+               "detail": "Allow Bash?", "peek": {"prompt": "Train it", "replyLine": "Shall I start?"}}
+        answer = lambda: {"host": "lab", "ok": True, "result": {"generatedAt": int(time.time() * 1000),
+                                                                "groups": [{"name": "work", "sessions": [dict(row)]}]}}
+        remote.publish_host_jobs(answer())
+        self.assertEqual([j["state"] for j in json.loads(path.read_text())["jobs"]], ["waiting"])
+        td.change_mark(td.cache_dir(Path.home()), "c1", "lab", hold={"kind": "snooze", "at": 1000, "until": None,
+                                                                     "said": td.hold_said(row), "ask": None})
+        remote.publish_host_jobs(answer())
+        (job,) = json.loads(path.read_text())["jobs"]
+        self.assertEqual((job["host"], job["name"], job["state"]), ("lab", "Train", "idle"))
+        row["peek"] = {"prompt": "Train it", "replyLine": "Started. Shall I tune it?"}   # (it said something new)
+        remote.publish_host_jobs(answer())
+        self.assertEqual([j["state"] for j in json.loads(path.read_text())["jobs"]], ["waiting"])
+
     def test_a_chat_id_that_is_a_flag_is_dropped(self):
         # (passed on as a word of jump.py's command line, "--screenshot" was taken for that flag)
         rows = [{"sessionId": "--screenshot"}, {"sessionId": "abc12345", "chatId": "--pick-files"},

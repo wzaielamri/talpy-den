@@ -1028,17 +1028,19 @@ def status(host, *args, **kw):
 
 def publish_host_jobs(out):
     """A host's or container's chats and accounts in the jobs file (talpy_den.py's, for other programs), on
-    this computer's clock; none while it can't be reached (a check that failed)."""
+    this computer's clock; none while it can't be reached (a check that failed). A chat of it you put aside
+    as its row shows it (its marks are this computer's)."""
     try:
         p, now = place(out["host"]), int(time.time() * 1000)
         result = out.get("result") if out.get("ok") else None
+        cache = td.cache_dir(Path.home())
         jobs = accounts = None
         if isinstance(result, dict):
             offset = now - (td.number(result.get("generatedAt")) or now)   # (as remember_answer has it)
             where = p.engine if p.container else "ssh"
-            jobs = td.place_jobs(result.get("groups"), p.id, where, offset)
+            jobs = td.place_jobs(result.get("groups"), p.id, where, offset,
+                                 holds=td.host_holds(cache, result.get("groups"), p.id), now_ms=now)
             accounts = td.place_accounts(result.get("groups"), p.id, where, offset)
-        cache = td.cache_dir(Path.home())
         td.publish_jobs(td.jobs_file_path(Path.home(), cache), cache, p.id, jobs, now, accounts)
     except (OSError, ValueError, TypeError, KeyError):
         pass

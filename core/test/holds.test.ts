@@ -92,6 +92,22 @@ test("a hold holds while the chat waits as it did; it goes on, says or asks some
   assert.equal(snoozeUntil("change", at), null);
 });
 
+// What a chat had said, as a word: the backend hashes it the same way (talpy_den.py hold_said, for the jobs file), so
+// these vectors are asserted to the same values in tests/test_talpy_den.py (HoldPortTests): over UTF-16 code units
+// (an emoji is two, a lone surrogate one), a missing peek or field as ""
+const HOLD_SAID_VECTORS: [Pick<Session, "detail" | "peek">, string][] = [
+  [{ peek: null, detail: "" }, "878f5675"],
+  [{ peek: { activity: "", prompt: "Merge it", reply: "", replyLine: "Shall I fast-forward main?", at: null }, detail: "Shall I fast-forward main?" }, "ffc9e192"],
+  [{ peek: { activity: "", prompt: "Café crème, s’il vous plaît", reply: "", replyLine: "Voilà: déjà fait", at: null }, detail: "" }, "9c56a05b"],
+  [{ peek: { activity: "", prompt: "Ship it 🚀", reply: "", replyLine: "Done ✅", at: null }, detail: "Bash: rm -rf build 🧹" }, "516f1a33"],
+  [{ detail: "Allow Bash?" }, "ef956509"],
+  [{ peek: { activity: "", prompt: "\ud83d", reply: "", replyLine: "", at: null }, detail: "" }, "a6f612a4"],
+];
+
+test("what a chat had said, as a word: the same as the backend's (shared vectors)", () => {
+  for (const [s, said] of HOLD_SAID_VECTORS) assert.equal(holdSaid(s), said, JSON.stringify(s));
+});
+
 test("holds go on the rows as the status comes in: by chat (a moved chat's new id), the stale ones to clear, the next end", () => {
   const asks = row("asks", "waiting");
   const done = row("done-by-you", "waiting");

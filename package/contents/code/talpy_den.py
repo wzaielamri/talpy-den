@@ -10393,19 +10393,31 @@ def jobs_file_path(home, cache_root):
     return cache_root / "jobs.json"
 
 
-def place_jobs(groups, host="", where="local", offset_ms=0):
+def place_jobs(groups, host="", where="local", offset_ms=0, holds=None, now_ms=0):
     """The jobs file's entries for the chats of groups (a status check's): of this computer (host ""), else
     of the SSH host or container host (where: "ssh", or its engine), their times put on this computer's
     clock (offset_ms: how far its clock is from this one's). Only what a status shows: no prompts, replies
-    or what a chat asks."""
-    jobs = []
+    or what a chat asks. A chat you put aside (holds: held_chats's, of this place) is in it as its row shows
+    it while its hold still holds at now_ms (hold_now, by the chat's first row, as the core's applyHolds):
+    done, or idle snoozed (the core's shownState), not waiting."""
+    jobs, verdicts = [], {}
     for g in groups if isinstance(groups, list) else []:
         for s in g.get("sessions") or [] if isinstance(g, dict) else []:
-            if not isinstance(s, dict) or s.get("state") not in STATE_ORDER:
+            if not isinstance(s, dict):
+                continue
+            state = s.get("state")
+            chat = (s.get("chatId") or s.get("sessionId")) if holds else None
+            hold = holds.get(chat) if isinstance(chat, str) else None
+            if hold:
+                if chat not in verdicts:
+                    verdicts[chat] = hold_now(hold, s, now_ms)
+                if verdicts[chat] == "on":
+                    state = "done" if hold["kind"] == "done" else "idle"
+            if state not in STATE_ORDER:
                 continue
             since, started = number(s.get("since")), number(s.get("startedAt"))
             jobs.append({"id": (host + ":" if host else "") + str(s.get("key") or ""), "name": s.get("name") or "",
-                         "state": s["state"], "since": int(since + offset_ms) if since is not None else None,
+                         "state": state, "since": int(since + offset_ms) if since is not None else None,
                          "startedAt": int(started + offset_ms) if started is not None else None,
                          "account": g.get("name") or "", "folder": s.get("cwdShort") or "",
                          "host": host, "where": where})
@@ -11866,6 +11878,52 @@ def valid_hold(hold):
     if ask is not None and not (isinstance(ask, str) and TOOL_USE_ID.match(ask)):
         return None
     return {"kind": hold["kind"], "at": hold["at"], "until": until, "said": said, "ask": ask}
+
+
+UTF16_UNITS = "utf-16-le" if sys.byteorder == "little" else "utf-16-be"  # (a str's UTF-16 code units, as uint16s)
+
+
+def hold_said(session):
+    """What a waiting chat (a status row) had said, in a word: the core's holdSaid (model.ts), FNV-1a (32 bits)
+    over your last prompt, Claude's last reply line and what it needs, a line each, 8 hex digits. Over UTF-16
+    code units, as JavaScript's charCodeAt counts them (a character past U+FFFF is two; a lone surrogate one)."""
+    peek = session.get("peek") if isinstance(session.get("peek"), dict) else {}
+    text = "\n".join("" if v is None else v if isinstance(v, str) else str(v)
+                     for v in (peek.get("prompt"), peek.get("replyLine"), session.get("detail")))
+    h = 0x811C9DC5
+    for unit in memoryview(text.encode(UTF16_UNITS, "surrogatepass")).cast("H"):
+        h = ((h ^ unit) * 0x01000193) & 0xFFFFFFFF
+    return "%08x" % h
+
+
+def hold_now(hold, session, now_ms):
+    """A hold put on a chat (valid_hold's) by its status row, at now_ms, as the core's holdNow (model.ts) has it:
+    "on" while the chat waits as it did then; "changed" once it doesn't (it went on or ended, it said something
+    new, it asks another permission); "ended" once a snooze's time came."""
+    if session.get("state") != "waiting" or hold_said(session) != hold.get("said"):
+        return "changed"
+    permission = session.get("permission") if isinstance(session.get("permission"), dict) else {}
+    ask = permission.get("toolUse")
+    if hold.get("ask") and ask and ask != hold["ask"]:
+        return "changed"
+    return "ended" if hold.get("kind") == "snooze" and hold.get("until") is not None and now_ms >= hold["until"] else "on"
+
+
+def held_chats(marks, host=""):
+    """{chat id: hold} of the chats put aside of host ("": this computer), of marked_chats's list (this
+    computer's status's "marks"): place_jobs's holds."""
+    return {m["chat"]: m["hold"] for m in marks if isinstance(m, dict) and m.get("hold") and isinstance(m.get("chat"), str)
+            and (m.get("host") or "") == host} if isinstance(marks, list) else {}
+
+
+def host_holds(cache_root, groups, host):
+    """held_chats of host's chats (an SSH host's or a container's answer, groups), from marks.json, read only
+    when one of them waits: only a waiting chat can be put aside."""
+    if not any(isinstance(s, dict) and s.get("state") == "waiting"
+               for g in (groups if isinstance(groups, list) else []) if isinstance(g, dict)
+               for s in (g.get("sessions") if isinstance(g.get("sessions"), list) else [])):
+        return {}
+    return held_chats(marked_chats(cache_root), host)
 
 
 def load_marks(cache_root):
@@ -14485,9 +14543,12 @@ def main(argv=None):
                 except Exception as exc:
                     result["errors"].append(f"chats' colours and Notify me: {exc}")
             if (not remote or local) and (keep_going or cleanup_check or result.get("notifier") is True):
-                try:  # (this computer's chats and accounts for other programs: the jobs file, when they changed)
-                    publish_jobs(jobs_file_path(home, cache_root), cache_root, "", place_jobs(result["groups"]),
-                                 int(time.time() * 1000), place_accounts(result["groups"]))
+                try:  # (this computer's chats and accounts for other programs: the jobs file, when they changed;
+                    # a chat you put aside as its row shows it, by the marks listed above)
+                    now_ms = int(time.time() * 1000)
+                    publish_jobs(jobs_file_path(home, cache_root), cache_root, "",
+                                 place_jobs(result["groups"], holds=held_chats(result.get("marks")), now_ms=now_ms),
+                                 now_ms, place_accounts(result["groups"]))
                 except Exception as exc:
                     result["errors"].append(f"jobs file: {exc}")
                 try:  # (old chats: Talpy Den's daily cleanup, when it's the one that cleans, cleanup.py)
