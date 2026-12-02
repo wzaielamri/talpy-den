@@ -4,6 +4,17 @@
 
 ### New
 
+- **Mark as done and Snooze.** A chat that needs you has **Mark as done**
+  and **Snooze** (for 1 hour, 3 hours, until tomorrow 9:00, until it
+  changes) in its menu: it shows as done or *Snoozed till 14:00* and leaves
+  the badge, Focus, the status item and notifications until it changes or
+  its time comes. **Mark as needing me** and **Unsnooze** undo them.
+- **Talpy Chat: Chat width.** The conversation fills the tab
+  (`talpyDen.chatWidth`: `fill`, the default); `column` is the old 860 px
+  column, also *Readable column* in a chat's ⋯ menu.
+- **Talpy Chat: a picture has Open and Save as…** on its line and in its
+  right-click menu (VS Code's save dialog, from your Downloads folder); an
+  SSH host's picture is brought here first.
 - **Talpy Den's core, once for all your windows (optional).** Each window
   runs Talpy Den's core itself: its checks, its Python, Talpy Chat's logic,
   its notifications. From a clone of the repository, `./install.sh --core`
@@ -75,6 +86,18 @@
 
 ### Better
 
+- **Talpy Chat's header is one bar, in the chat's colour.** The chat's name,
+  state and machine, then its buttons and its ⋯, in one row; a chat you gave
+  a colour has it as the bar's ground. A right-click on the bar opens the
+  chat's menu.
+- **Talpy Chat: Show earlier keeps your place.** The older messages come in
+  above what you were reading, which stays where it was.
+- **Talpy Chat: a message's time, bookmark and Copy show above it,** never
+  over its text, and step aside while you drag a selection.
+- **Talpy Chat: the Review tab shows at once,** compared ahead as a chat's
+  turn ends and kept while nothing it compared changes; git is asked once
+  per folder, not once per file.
+- **Filter by Color shows each colour's dot** before its name.
 - **A chat on an SSH host opens faster, and its tab no longer keeps a slow
   link busy.** A host's answers come back compressed (zlib on the host, put
   back as it was here): on a made-up chat, a read of 960 items came back as
@@ -178,6 +201,14 @@
 
 ### Fixed
 
+- **Menus: a row's letters are whole again.** The bottoms of g, y and p
+  were cut (the chat menu's *Keep going after limits*).
+- **Deep Dig: Talpy's words show over his head.** His bubble showed far
+  below him when he bumped into something deep down.
+- **Talpy's Run: his feet take turns and keep pace with the ground.** One
+  foot bobbed fast while the other never moved.
+- **A task queued for later** (New Chat… → Start with a task… → Later…) no
+  longer comes back as the next New Chat…'s unsent task.
 - **A message or /compact for when the turn ends goes once Claude's turn is
   over.** It waited while the chat counted as at work, and Claude Code counts
   a chat as at work while a background subagent or shell it started runs: a
