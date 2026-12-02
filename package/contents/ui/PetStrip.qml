@@ -677,7 +677,10 @@ Item {
         id: bubbleBox
         property Item owner: null
         readonly property real ownerX: owner ? owner.px : strip.width / 2
-        readonly property real headTop: owner ? owner.ground - owner.lift - strip.bodyHeight : strip.height
+        // (where he's drawn: up in your hand, or where a game has him, Deep Dig's high up its
+        // stage; read only while there's a bubble: a game moves him every frame)
+        readonly property real headTop: owner && bubble.text !== ""
+            ? owner.ground - owner.lift * owner.pop - owner.gameLift - strip.bodyHeight : strip.height
         readonly property bool roomAbove: headTop - height - Kirigami.Units.smallSpacing >= 0
         readonly property bool rightSide: ownerX + strip.bodyWidth / 2 + width + Kirigami.Units.smallSpacing <= strip.width
         visible: bubble.text !== "" && owner !== null
@@ -687,7 +690,7 @@ Item {
         x: roomAbove ? Math.max(0, Math.min(strip.width - width, ownerX - width / 2))
                      : rightSide ? ownerX + strip.bodyWidth / 2 + Kirigami.Units.smallSpacing
                                  : Math.max(0, ownerX - strip.bodyWidth / 2 - width - Kirigami.Units.smallSpacing)
-        y: roomAbove ? headTop - height - Kirigami.Units.smallSpacing : Math.max(0, headTop)
+        y: roomAbove ? headTop - height - Kirigami.Units.smallSpacing : Math.max(0, Math.min(strip.height - height, headTop))
         radius: height / 2
         color: Kirigami.Theme.backgroundColor
         border.width: 1

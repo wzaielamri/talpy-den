@@ -1083,6 +1083,12 @@ export class Pet {
     return g ? g.lift ?? 0 : this.settleLift;
   }
 
+  // How high he's drawn above his floor (px): in your hand, or where a game has him (the Run's
+  // jump, Deep Dig's place up its tall stage); his words go over his head there
+  get drawnLift(): number {
+    return this.lift * this.pop + this.gameLift();
+  }
+
   // A scored game: how far it turns him (degrees, 0 upright: Deep Dig's head-down), 0 when none is on
   private gameTurn(): number {
     const g = this.scored();

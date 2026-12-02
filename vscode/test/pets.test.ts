@@ -650,6 +650,32 @@ test("Talpy's Run grows the stage while on, and a chat that needs you ends it, c
   stage.destroy();
 });
 
+// Deep Dig has him high up its tall stage: what he says as he bumps into something goes over his
+// head there, not down at the stage's floor where he stands when no game is on
+test("in Deep Dig his words go over his head, high up the stage, not at its floor", () => {
+  const t = load();
+  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {}, saveBest() {} });
+  t.resize[0]([{ contentRect: { width: 400, height: 256 } }]); // (16 grid units: Deep Dig's height)
+  t.intersect[0]([{ isIntersecting: true }]);
+  stage.update(heroInput("idle"));
+  const hero = stage.pets[0];
+  hero.startGame(false, "dig");
+  assert.equal(hero.play.name, "dig");
+  for (let i = 0; i < 60; i++) {
+    t.advance(16);
+    stage.loop(); // (up to his place, a quarter down the stage)
+  }
+  hero.play.over("stone"); // he bumps into a stone: "Oof!" or the like
+  stage.loop();
+  assert.equal(stage.bubbleEl.hidden, false);
+  const [x, y] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(String(stage.bubbleEl.style.transform))!.slice(1).map(Number);
+  const headTop = hero.ground - hero.drawnLift - stage.bodyHeight;
+  assert.ok(hero.drawnLift > stage.height / 2, "he's high up the stage");
+  assert.ok(y + 16 <= headTop && y + 16 >= headTop - 8, `over his head (${y} for a head at ${Math.round(headTop)})`);
+  assert.ok(Math.abs(x + 20 - hero.px) <= 1, "over his middle");
+  stage.destroy();
+});
+
 // Playful Talpy off: no cookie, no joke bubbles; the pets' Talpys pick calm moves
 test("with Playful Talpy off the hero takes no cookie and tells no jokes", () => {
   const t = load();

@@ -1372,6 +1372,15 @@ class PlasmaDigTests(unittest.TestCase):
         self.assertIn("x: Math.min(Math.max(Kirigami.Units.smallSpacing, pet.px - width / 2), parent.width - width - Kirigami.Units.smallSpacing)", ui)
         self.assertIn('visible: pet.scoredOn && pet.gameState === "run"', ui)   # (the distance once it's on: not under the hint)
 
+    def test_his_bubble_goes_over_his_head_where_hes_drawn(self):
+        # (Deep Dig has him high up its tall stage: his words there, not at its floor, where VS Code's
+        # go too: stage.ts renderBubble, by Pet.drawnLift; read only while there's a bubble)
+        bubble = self.strip[self.strip.index("        id: bubbleBox"):][:1400]
+        self.assertIn('owner && bubble.text !== ""', bubble)
+        self.assertIn("owner.ground - owner.lift * owner.pop - owner.gameLift - strip.bodyHeight", bubble)
+        self.assertIn("y: pet.ground - pet.lift * pet.pop - pet.gameLift - floorY", self.pet)   # (where he's drawn)
+        self.assertIn("Math.min(strip.height - height, headTop)", bubble)   # (beside him: inside the stage)
+
     def test_he_settles_back_as_a_game_ends(self):
         # (no snap to the floor, nor upright in a frame, as a dig ends: eased back while the stage shrinks)
         for prop in ("gameLift", "gameTurn"):

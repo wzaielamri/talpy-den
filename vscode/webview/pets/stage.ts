@@ -759,13 +759,14 @@ export class Stage implements PetStage, Animator {
     const o = this.bubbleOwner;
     if (!o || this.bubbleEl.hidden) return;
     const { w, h } = this.bubbleSize;
-    const headTop = o.ground - o.lift - this.bodyHeight;
+    // (where he's drawn: up in your hand, or where a game has him, Deep Dig's high up its stage)
+    const headTop = o.ground - o.drawnLift - this.bodyHeight;
     const roomAbove = headTop - h - SMALL >= 0;
     const rightSide = o.px + this.bodyWidth / 2 + w + SMALL <= this.width;
     const x = roomAbove ? Math.max(0, Math.min(this.width - w, o.px - w / 2))
       : rightSide ? o.px + this.bodyWidth / 2 + SMALL
       : Math.max(0, o.px - this.bodyWidth / 2 - w - SMALL);
-    const y = roomAbove ? headTop - h - SMALL : Math.max(0, headTop);
+    const y = roomAbove ? headTop - h - SMALL : Math.max(0, Math.min(this.height - h, headTop));
     const at = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (at !== this.bubbleAt) {
       this.bubbleAt = at;
