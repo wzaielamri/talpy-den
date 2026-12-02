@@ -123,7 +123,7 @@ class VsCodeCrispTests(unittest.TestCase):
         page = css_rules("body.chat-page")
         self.assertIn("background: var(--vscode-editor-background, transparent);", page[0][1])
         # (a Talpy Chat view's own, the chat page's or a tile's: chat/ChatView.tsx's root)
-        (_, view), = css_rules(".chat-view")
+        (_, view), = [r for r in css_rules(".chat-view") if r[0] == ".chat-view"]  # (not .chat-view.with-bar: the chat page's bar)
         self.assertIn("background: var(--vscode-editor-background, transparent);", view)
         (_, conversation), = [r for r in css_rules(".pane-list") if r[0] == ".pane-list" and "overflow-y" in r[1]]
         self.assertIn("background: var(--vscode-editor-background, transparent);", conversation)
