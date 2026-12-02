@@ -630,7 +630,8 @@ class InstallTests(unittest.TestCase):
         env = self.core_env()
         out = subprocess.run(["bash", "-c", 'node() { :; }; export -f node; exec bash "$0" --yes --core', str(ROOT / "install.sh")],
                              capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                             env={"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log), **env})
+                             env={"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
+                                  "TALPY_DEN_SYSTEM_UNITS": str(self.system_units), **env})
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("isn't an absolute path", out.stderr)
         self.assertFalse(self.core.exists())
