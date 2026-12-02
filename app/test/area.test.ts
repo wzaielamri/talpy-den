@@ -816,7 +816,8 @@ describe("tiles", () => {
     await box(tile(LONG)).click();
     await box(tile(LONG)).pressSequentially("Check the parser");
     assert.ok(await until(async () => (await box(chat.locator("body")).inputValue()) === "Check the parser", 5000), await box(chat.locator("body")).inputValue());
-    await box(chat.locator("body")).click();
+    // (its box pressed at its left end: the chats' permission toasts, at the window's bottom right, can lie over its middle)
+    await box(chat.locator("body")).click({ position: { x: 12, y: 10 } });
     await chat.keyboard.press("End");
     await box(chat.locator("body")).pressSequentially(" first");
     assert.ok(await until(async () => (await box(tile(LONG)).inputValue()) === "Check the parser first", 5000), await box(tile(LONG)).inputValue());
