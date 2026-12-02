@@ -66,6 +66,8 @@ export function WorkflowTree({ run, now, rowKey, host, opened, onToggle, onOpenR
             (p.failed ? `, ${p.failed} failed` : "") + (p.running ? `, ${p.running} at work` : "") : "Not started yet");
           const inner = (
             <>
+              {/* (in from its workflow as a chat's agents are from their line: the same branch) */}
+              <span class="agent-branch wf-branch" aria-hidden="true">└</span>
               <span class="wf-mark"><PhaseMark state={p.state} /></span>
               <span class="wf-phase-title">{p.title}</span>
               {p.detail ? <span class="wf-phase-detail">{p.detail}</span> : null}

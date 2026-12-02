@@ -1436,9 +1436,14 @@ button.wf-phase-line:hover {
   color: var(--td-muted);
 }
 
-/* its agents under it, in by its mark's width */
+/* a phase's branch, as an agent's (.agent-branch): its mark and title in from the workflow's line */
+.wf-branch {
+  width: 0.75em;
+}
+
+/* its agents under it, in by its branch's width: their branches under its mark */
 .wf-phase > .agents {
-  margin: 1px 0 3px calc(16px + 6px);
+  margin: 1px 0 3px calc(0.75em + 6px);
 }
 
 .wf-more {
