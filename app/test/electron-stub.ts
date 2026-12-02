@@ -4,6 +4,7 @@
 
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
+import * as zlib from "node:zlib";
 
 // A Web request as protocol.handle gives one (only its url is read)
 export interface StubRequest { url: string }
@@ -363,38 +364,85 @@ export const screen = {
   },
 };
 
+// An image's pixels, as Electron's bitmap has them: BGRA, each colour premultiplied by its alpha
+export interface StubPixels { bitmap: Buffer; width: number; height: number }
+
 // An image as nativeImage reads it from a file: its path, empty when there's no file there, and the representations
-// added for other scales (from: the file of the image whose data URL it was given)
+// added for other scales (from: the file of the image whose data URL it was given; image: that image). Its pixels: one,
+// white and opaque, unless it has its own (made from a bitmap, or read while nativeImage.realPixels is on)
 export class StubImage {
-  readonly representations: { scaleFactor: number; from: string }[] = [];
-  constructor(readonly path: string, private readonly empty: boolean) {}
+  readonly representations: { scaleFactor: number; from: string; image?: StubImage }[] = [];
+  constructor(readonly path: string, private readonly empty: boolean, readonly pixels?: StubPixels) {}
   isEmpty(): boolean {
     return this.empty;
   }
   getSize(): { width: number; height: number } {
+    if (this.pixels) return { width: this.pixels.width, height: this.pixels.height };
     return this.empty ? { width: 0, height: 0 } : { width: 1, height: 1 };
   }
-  // (one pixel, white and opaque, as Electron gives a bitmap: BGRA; nativeImage.createFromBitmap names the image it
-  // makes from it after this one, and its colour)
+  // (as Electron gives a bitmap: BGRA; nativeImage.createFromBitmap names the image it makes from it after this one,
+  // and its colour)
   toBitmap(): Buffer {
     bitmapOf = this.path;
-    return Buffer.from([255, 255, 255, 255]);
+    return this.pixels ? Buffer.from(this.pixels.bitmap) : Buffer.from([255, 255, 255, 255]);
   }
   toDataURL(): string {
-    return `data:image/png;stub,${this.path}`;
+    const url = `data:image/png;stub,${this.path}`;
+    dataUrls.set(url, this);
+    return url;
   }
   addRepresentation(o: { scaleFactor?: number; dataURL?: string }): void {
-    this.representations.push({ scaleFactor: o.scaleFactor ?? 1, from: (o.dataURL ?? "").replace(/^data:image\/png;stub,/, "") });
+    const image = dataUrls.get(o.dataURL ?? "");
+    this.representations.push({ scaleFactor: o.scaleFactor ?? 1, from: (o.dataURL ?? "").replace(/^data:image\/png;stub,/, ""), ...(image ? { image } : {}) });
   }
 }
 
 let bitmapOf = ""; // (the image whose bitmap was taken last)
+const dataUrls = new Map<string, StubImage>(); // (the images by the data URLs they gave: the last one for each)
+
+// A PNG's pixels as Electron's bitmap has them (8-bit RGBA, not interlaced: as trayIcons.mjs's canvas writes them)
+function pngPixels(file: string): StubPixels {
+  const png = fs.readFileSync(file);
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  if (png[24] !== 8 || png[25] !== 6 || png[28] !== 0) throw new Error(`${file}: not an 8-bit RGBA PNG`);
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(chunks));
+  const stride = width * 4;
+  const bitmap = Buffer.alloc(stride * height);
+  let before = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const row = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let x = 0; x < stride; x++) {
+      const left = x >= 4 ? row[x - 4] : 0;
+      const up = before[x];
+      const corner = x >= 4 ? before[x - 4] : 0;
+      const p = left + up - corner;
+      const nearest = Math.abs(p - left) <= Math.abs(p - up) && Math.abs(p - left) <= Math.abs(p - corner) ? left
+        : Math.abs(p - up) <= Math.abs(p - corner) ? up : corner;
+      row[x] = (row[x] + [0, left, up, (left + up) >> 1, nearest][filter]) & 255;
+    }
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, a] = row.subarray(x * 4, x * 4 + 4);
+      bitmap.set([Math.round((b * a) / 255), Math.round((g * a) / 255), Math.round((r * a) / 255), a], y * stride + x * 4);
+    }
+    before = row;
+  }
+  return { bitmap, width, height };
+}
 
 export const nativeImage = {
-  // An image made from a bitmap: named "<the image the bitmap was taken from> <its first pixel's colour>"
-  createFromBitmap(bitmap: Buffer, _o: { width: number; height: number; scaleFactor?: number }): StubImage {
+  realPixels: false, // (a test that reads the pixels turns it on: the images read from files have theirs then)
+  // An image made from a bitmap: named "<the image the bitmap was taken from> <its first pixel's colour>", its pixels
+  // the bitmap's
+  createFromBitmap(bitmap: Buffer, o: { width: number; height: number; scaleFactor?: number }): StubImage {
     const hex = [bitmap[2], bitmap[1], bitmap[0]].map((c) => c.toString(16).padStart(2, "0")).join("");
-    return new StubImage(`${bitmapOf} #${hex}`, false);
+    return new StubImage(`${bitmapOf} #${hex}`, false, { bitmap: Buffer.from(bitmap), width: o.width, height: o.height });
   },
   createFromPath(file: string): StubImage {
     let empty = true;
@@ -403,7 +451,7 @@ export const nativeImage = {
     } catch {
       // (no file: an empty image, as Electron's)
     }
-    return new StubImage(file, empty);
+    return new StubImage(file, empty, !empty && nativeImage.realPixels ? pngPixels(file) : undefined);
   },
 };
 

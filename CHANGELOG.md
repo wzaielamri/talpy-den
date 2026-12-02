@@ -7,7 +7,7 @@
 - **New chat in the app is one calm dialog:** the account, what Claude should do, the folder (with Choose a folder…, also where none is known yet), where it opens and what it starts with, in one place instead of a long list.
 - **Talpy Chat has one bar, in the chat's colour:** its name, state, machine and buttons in one row, its colour as the bar's ground and a frame round its tile and its window (and as its row's ground in the dashboard), its menu on a right-click, and the conversation as wide as the window.
 - **Mark a chat that needs you as done, or snooze it:** for an hour, three hours, until tomorrow or until it changes; it stops counting as needing you until then.
-- **The app: a Color theme setting (Default, Light, Dark), its settings in sections, and a tray icon that shows on a dark panel.**
+- **The app: a Color theme setting (Default, Light, Dark), its settings in sections, and a tray icon that shows on a dark panel, with the widget's badge and blink.**
 - **SSH hosts and containers answer faster on a slow connection:** the code Talpy Den sends with every check now goes compressed, a quarter of its size, so a chat on a host opens in Talpy Chat in about 1.4 s instead of 3.6 s over a home uplink.
 - **Talpy Chat no longer redraws its whole window 60 times a second while a tool runs:** its blinking dot and every Talpy glyph now move on one shared beat.
 - **One Talpy Den core for all your VS Code windows, if you like:** `./install.sh --core` runs it as a background service its socket starts; without it each window runs its own, as before.
@@ -34,6 +34,7 @@
 - **The app: Color theme.** A new setting, first on the settings page: Default follows the desktop's dark or light mode, as before; Light and Dark keep the app to one, choosing your VS Code theme of that type, else its partner (Light+ for Dark+), else the default theme. It applies at once to every window, and the line under it says which theme that gives.
 - **The app's settings page lists its sections,** as VS Code's Settings editor: a click shows one, the one you're in is marked as you scroll, and a search lists only the sections it found something in. In a narrow window they're a row of tabs under the search box.
 - **The app's tray icon shows on a dark panel over light apps.** It took the apps' colours, so with a dark Plasma style over light application colours it was dark on a dark panel. It now takes the panel's own colours (on KDE the Plasma style's, on GNOME the dark top bar), as the Plasma widget's icon does, and follows a change of style.
+- **The app's tray icon has a badge, and blinks, as the Plasma widget's panel icon does.** The count of the chats that need you, in red, else of those that finished since you last looked at the dashboard, in green (the Plasma style's own red and green): 1 to 9, then 9+. Talpy blinks while a chat that needs you hasn't been seen, until you look at the dashboard, and three times when a chat finishes. **Blink the tray icon** (Settings, App) turns the blinking off; the first start takes the widget's own setting for it.
 - **The app's notifications show Talpy Den's icon** instead of a blank page; the rpm installs the icon at 48, 64 and 128 px too.
 - **The app's colours** come from VS Code 1.148's themes.
 - **Filter by Color shows each colour's dot** before its name.

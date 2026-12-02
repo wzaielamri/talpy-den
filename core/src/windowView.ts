@@ -5,7 +5,8 @@
 //   other windows too); then the count of chats that need you (with the warning colour) or that work; then, with
 //   two or more accounts, the one VS Code's Claude runs on (accountSwitch.ts; the app's: plain claude's), then the
 //   5-hour usage: of that account, when it has numbers. Its hover links to changing the default account;
-// - the Activity Bar badge: chats that need you, else chats that finished since you last looked;
+// - the Activity Bar badge: chats that need you, else chats that finished since you last looked (the app's tray icon
+//   shows it too, and blinks while a chat that began to need you hasn't been seen);
 // - the context keys the menus show by, the plans folders Send Feedback's button shows in, the plan files that
 //   take comments;
 // - Talpy Chat's view with no chat in it.
@@ -68,11 +69,12 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
   return [...focus.needs.map((i) => chat(i, "waiting")), ...focus.working.map((i) => chat(i, "working"))].slice(0, max);
 }
 
-// The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount); account:
+// The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount), and those that
+// began to need you since then (Dashboard.unseenWaitingCount); account:
 // the one VS Code's Claude runs on, as the account switch shows it (none: one account); projectPlans: the files
 // of the plans in projects' own plans folders the view lists; folders: those the window has open; currentHost:
 // the SSH host or container it's on
-export function windowView(state: ViewState, unseen: number, account: AccountShown | null, settings: Settings,
+export function windowView(state: ViewState, unseen: { finished: number; waiting: number }, account: AccountShown | null, settings: Settings,
                            projectPlans: ReadonlySet<string>, folders: readonly WindowFolder[], currentHost?: string): WindowView {
   const waiting = countStates(allGroups(state.status, state.hosts)).waiting;
   // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
@@ -90,7 +92,8 @@ export function windowView(state: ViewState, unseen: number, account: AccountSho
   const groups = machineStatus(state, currentHost)?.groups ?? [];
   return {
     status: statusBarView(state, account, settings.showUsageInStatusBar()),
-    badge: { waiting, finished: unseen },
+    badge: { waiting, finished: unseen.finished },
+    blink: { unseen: unseen.waiting, on: settings.trayBlink() },
     context,
     planFiles: [...projectPlans],
     currentHost,

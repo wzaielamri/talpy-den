@@ -41,7 +41,7 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
     assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
     assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
   });
-  assert.deepEqual(SETTINGS.slice(48).map((s) => s.key), ["markdownApp", "startAtLogin", "chatOpensIn", "colorTheme"]);
+  assert.deepEqual(SETTINGS.slice(48).map((s) => s.key), ["markdownApp", "startAtLogin", "trayBlink", "chatOpensIn", "colorTheme"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
   assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "includeCurrentRemote"]);
   assert.equal(specOf("markdownApp")?.clients?.[0], "app");
@@ -75,11 +75,11 @@ test("every Plasma setting is mapped, and a mapped key names a schema setting or
       assert.ok(m.not.length > 0);
     }
   }
-  assert.equal(used.size, 45, "each target once");
+  assert.equal(used.size, 46, "each target once");
   assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 33 + 1 /* markdownApp */);
   assert.equal(PLASMA_KEYS.paneTextPercent && "convert" in PLASMA_KEYS.paneTextPercent && PLASMA_KEYS.paneTextPercent.convert, "percentToScale");
   assert.equal(Object.values(PLASMA_KEYS).filter((m) => "later" in m).length, 6);
-  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 3);
+  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 2);
 });
 
 test("each default is valid for its own setting", () => {
@@ -118,7 +118,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 48 - 3 + 4);
+  assert.equal(shown, 48 - 3 + 5);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
   assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 1);

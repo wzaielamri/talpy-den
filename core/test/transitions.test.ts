@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoState } from "../src/shared/demo";
+import { petKeyOf } from "../src/shared/model";
 import type { Group, SessionState } from "../src/shared/types";
 import { askText, askTitle, TransitionTracker } from "../src/transitions";
 
@@ -46,6 +47,25 @@ test("waiting notifies at most once a minute per chat, and failures sound differ
   const failed = t.track("", oneChat("done", NOW + 90000, "failed"), NOW + 90000, undefined, OPTS);
   assert.equal(failed.sound, "failed");
   assert.match(failed.notices[0].title, /failed/);
+});
+
+// The chats that began to need you (the tray icon blinks for them): each time one does, within the minute's quiet too;
+// not on the first poll, nor one you put aside
+test("a chat that began to need you is listed each time it does, not one put aside", () => {
+  const t = new TransitionTracker();
+  const first = oneChat("waiting", NOW);
+  const id = petKeyOf(first[0].sessions[0]);
+  assert.equal(t.track("", first, NOW, undefined, OPTS).waited, undefined, "the first poll only learns");
+  t.track("", oneChat("working", NOW + 1000), NOW + 1000, undefined, OPTS);
+  assert.deepEqual(t.track("", oneChat("waiting", NOW + 2000), NOW + 2000, undefined, OPTS).waited, [id]);
+  assert.equal(t.track("", oneChat("waiting", NOW + 2500), NOW + 2500, undefined, OPTS).waited, undefined, "still waiting");
+  t.track("", oneChat("working", NOW + 3000), NOW + 3000, undefined, OPTS);
+  const again = t.track("", oneChat("waiting", NOW + 4000), NOW + 4000, undefined, OPTS);
+  assert.deepEqual([again.notices.length, again.waited], [0, [id]], "within the minute: not told, still listed");
+  t.track("", oneChat("working", NOW + 5000), NOW + 5000, undefined, OPTS);
+  const held = oneChat("waiting", NOW + 6000);
+  held[0].sessions[0].held = { kind: "snooze", at: NOW, until: NOW + 3600000, said: "", ask: null };
+  assert.equal(t.track("", held, NOW + 6000, undefined, OPTS).waited, undefined, "put aside");
 });
 
 test("the next permission prompt within a minute is told, the same one isn't told again", () => {

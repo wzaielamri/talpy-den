@@ -120,7 +120,7 @@ test("the status bar's colours, and its hover's lines", () => {
 // something of that kind is hidden here or on a host shown)
 test("needsYou and hidden.<kind> follow the state", () => {
   const { settings } = windowSettings();
-  const context = (state: ViewState) => windowView(state, 0, null, settings, new Set(), []).context;
+  const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context;
   assert.deepEqual(context(withStates(demoState(NOW), ["waiting", "working"])), {
     "talpyDen.needsYou": true, "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false, "talpyDen.hidden.memories": false,
     "talpyDen.hidden.projects": false, "talpyDen.planFolders": [],
@@ -139,8 +139,17 @@ test("needsYou and hidden.<kind> follow the state", () => {
 // The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)
 test("the badge counts the chats that need you and those that finished unseen", () => {
   const { settings } = windowSettings();
-  assert.deepEqual(windowView(withStates(demoState(NOW), ["waiting", "working"]), 3, null, settings, new Set(), []).badge, { waiting: 1, finished: 3 });
-  assert.deepEqual(windowView(withStates(demoState(NOW), []), 0, null, settings, new Set(), []).badge, { waiting: 0, finished: 0 });
+  assert.deepEqual(windowView(withStates(demoState(NOW), ["waiting", "working"]), { finished: 3, waiting: 0 }, null, settings, new Set(), []).badge, { waiting: 1, finished: 3 });
+  assert.deepEqual(windowView(withStates(demoState(NOW), []), { finished: 0, waiting: 0 }, null, settings, new Set(), []).badge, { waiting: 0, finished: 0 });
+});
+
+// The app's tray icon blinks for the chats that began to need you unseen, unless its setting (trayBlink) is off
+test("the tray's blink: the chats that began to need you unseen, and whether it's on", () => {
+  const { fake, settings } = windowSettings();
+  const state = withStates(demoState(NOW), ["waiting", "waiting"]);
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set(), []).blink, { unseen: 2, on: true });
+  fake.values.set("trayBlink", false);
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set(), []).blink, { unseen: 2, on: false });
 });
 
 // Send Feedback's button on a plan's file: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders (and the
@@ -149,11 +158,11 @@ test("planFolders lists the plans folders of the extra config dirs and the proje
   const { fake, settings } = windowSettings();
   fake.values.set("extraConfigDirs", ["/data/claude-alt", "/data/claude-alt"]);
   const plans = new Set(["/w/app/.claude/plans/a.md", "/w/app/.claude/plans/b.md", "/w/api/docs/plans/c.md"]);
-  let view = windowView(demoState(NOW), 0, null, settings, plans, []);
+  let view = windowView(demoState(NOW), { finished: 0, waiting: 0 }, null, settings, plans, []);
   assert.deepEqual(view.context["talpyDen.planFolders"], ["/data/claude-alt/plans", "/w/app/.claude/plans", "/w/api/docs/plans"]);
   assert.deepEqual(view.planFiles, ["/w/app/.claude/plans/a.md", "/w/app/.claude/plans/b.md", "/w/api/docs/plans/c.md"]);
   fake.environment.variables.CLAUDE_CONFIG_DIR = "/data/claude-own";
-  view = windowView(demoState(NOW), 0, null, settings, new Set(), []);
+  view = windowView(demoState(NOW), { finished: 0, waiting: 0 }, null, settings, new Set(), []);
   assert.deepEqual(view.context["talpyDen.planFolders"], ["/data/claude-own/plans", "/data/claude-alt/plans"]);
   assert.deepEqual(view.planFiles, []);
 });
@@ -169,24 +178,24 @@ test("the empty chat view offers the window's folders on its machine's default a
   const state = demoState(NOW);
   const personal = state.status!.groups[0];
   // one account here: not named
-  assert.deepEqual(windowView(state, 0, null, settings, new Set(), folders).emptyChat,
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), folders).emptyChat,
     { folders: [{ uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" }], account: undefined });
   // two: the default one, named
   state.status!.groups.push({ ...personal, id: "work", title: "work · Team", profileKeys: [".claude-work"], defaultHere: true, sessions: [] });
-  assert.deepEqual(windowView(state, 0, null, settings, new Set(), folders).emptyChat.account, "work · Team");
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), folders).emptyChat.account, "work · Team");
   // a window on build-server: its folders there, on its account
-  const remote = windowView(state, 0, null, settings, new Set(), folders, "build-server");
+  const remote = windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), folders, "build-server");
   assert.equal(remote.currentHost, "build-server");
   assert.deepEqual(remote.emptyChat, { folders: [{ uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api", name: "api", path: "build-server:/srv/api" }],
                                        account: undefined });
   // (no folder open: New chat… only)
-  assert.deepEqual(windowView(state, 0, null, settings, new Set(), []).emptyChat.folders, []);
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).emptyChat.folders, []);
 });
 
 // The tray's menu (Q14): the chats that need you (the one waiting longest first), then those at work, ten at most
 test("the tray's chats: the ones that need you, then those at work, ten at most, each with its colour", () => {
   const { settings } = windowSettings();
-  const chats = (state: ViewState) => windowView(state, 0, null, settings, new Set(), []).chats;
+  const chats = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).chats;
   const base = withStates(demoState(NOW), ["working", "waiting", "idle"]);
   base.status!.marks = []; // (the demo has some)
   const group = base.status!.groups.find((g) => g.sessions.length)!;

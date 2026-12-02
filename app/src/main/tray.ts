@@ -10,6 +10,12 @@
 //   either one painted in the panel's exact text colour where that's known and isn't Breeze's or Breeze Dark's, which
 //   they're drawn in (tinted); where the panel isn't known, by the apps' theme (nativeTheme), as before. Set again only
 //   when it changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
+// - on it, as on the widget's panel icon (trayBadge.ts): a badge with the count of the chats that need you (red), else of
+//   those that finished since you last looked (green), the view's badge (the Activity Bar's in VS Code); and it blinks
+//   (every 450 ms, Talpy whole or a fifth) while a chat that began to need you hasn't been seen (view.blink.unseen: the
+//   core's, cleared as you look at the dashboard), and three times when one finishes unseen (view.badge.finished grows),
+//   unless the setting trayBlink is off. Its timer runs only while it blinks, with the icon in a tray; each step sets
+//   a picture made once (kept for the panel's colours it was made in);
 // - the tooltip: VS Code's hover as plain text, a line for each of its paragraphs: "Talpy Den" ("Talpy Den (demo
 //   data)"), the item's lines (the chats' summary; each account's usage, by name; a host not reachable), then the
 //   account Claude runs on (with two accounts or more). No bold title, no rule and no link (Change the default
@@ -49,6 +55,7 @@ import type { StatusBarView, TrayChat, WindowPort, WindowView } from "../../../c
 import type { SessionCall } from "../../../core/src/session";
 import type { ChatColor, Overall } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
+import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withBadge } from "./trayBadge";
 
 export interface AppTrayOptions {
   pages: AppPages; // the dashboard
@@ -108,6 +115,12 @@ export class AppTray implements WindowPort, Disposable {
   private tip = ""; // (the tooltip, as set)
   private menuItems = ""; // (what the menu's items were made from)
   private missing = false; // (an icon file not there: said once)
+  private pictures = new Map<string, NativeImage>(); // (the icons made with a badge or dimmed, by what they show)
+  private picturesLook = ""; // (the panel's look they were made for: made anew for another)
+  private pulses = 0; // (the blink's steps left for a chat that finished: the widget's pulses)
+  private finishedBefore = 0; // (the badge's chats finished unseen, as last shown)
+  private dim = false; // (the blink's step: Talpy at a fifth)
+  private blinkTimer: NodeJS.Timeout | undefined;
   private disposed = false;
   private readonly changed = new Emitter<void>();
   private readonly listening: { dispose(): void }[] = [];
@@ -123,7 +136,10 @@ export class AppTray implements WindowPort, Disposable {
     this.listening.push(o.pages.onDidAskClose(() => void this.closed()));
     app.on("window-all-closed", this.allClosed);
     if (app.commandLine.getSwitchValue("ozone-platform") === "headless") return;
-    this.listening.push(o.watcher.onDidChange(() => this.make()));
+    this.listening.push(o.watcher.onDidChange(() => {
+      this.make();
+      this.blink();
+    }));
     if (o.panel) this.listening.push(o.panel.onDidChange(() => this.setIcon()));
     this.make();
   }
@@ -135,8 +151,14 @@ export class AppTray implements WindowPort, Disposable {
 
   show(view: WindowView): void {
     if (this.disposed) return;
+    // (a chat finished unseen: three blinks; fewer unseen, you looked (or it's at work again): what's left of them stops)
+    const finished = view.badge.finished;
+    if (finished > this.finishedBefore) this.pulses = PULSES;
+    else if (finished < this.finishedBefore) this.pulses = 0;
+    this.finishedBefore = finished;
     this.shown = view;
     this.paint();
+    this.blink();
     this.changed.fire(undefined);
   }
 
@@ -147,6 +169,8 @@ export class AppTray implements WindowPort, Disposable {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    clearInterval(this.blinkTimer);
+    this.blinkTimer = undefined;
     for (const d of this.listening) d.dispose();
     app.off("window-all-closed", this.allClosed);
     nativeTheme.off("updated", this.themed);
@@ -162,6 +186,34 @@ export class AppTray implements WindowPort, Disposable {
     this.tray.on("click", () => this.clicked());
     nativeTheme.on("updated", this.themed);
     this.paint();
+    this.blink();
+  }
+
+  // The blink's timer, as the view says: running while the icon blinks (a chat that began to need you not seen yet, or
+  // the steps left of one that finished; blinking on, the icon in a tray the desktop shows), else stopped, Talpy whole
+  // again and the steps left dropped
+  private blink(): void {
+    const view = this.shown;
+    const on = !this.disposed && !!this.tray && this.o.watcher.shown && !!view?.blink?.on && (view.blink.unseen > 0 || this.pulses > 0);
+    if (on) {
+      this.blinkTimer ??= setInterval(() => this.beat(), BLINK_MS);
+      return;
+    }
+    this.pulses = 0;
+    if (this.blinkTimer) clearInterval(this.blinkTimer);
+    this.blinkTimer = undefined;
+    if (this.dim) {
+      this.dim = false;
+      this.setIcon();
+    }
+  }
+
+  // A step of the blink: Talpy dimmed or whole (one picture set), a step of the pulses gone
+  private beat(): void {
+    this.dim = !this.dim;
+    if (this.pulses > 0) this.pulses--;
+    this.setIcon();
+    this.blink();
   }
 
   // The icon, its tooltip and its menu, as the last view has them
@@ -238,10 +290,52 @@ export class AppTray implements WindowPort, Disposable {
   private setIcon(): void {
     if (this.disposed || !this.tray) return;
     const overall = this.shown?.status.overall ?? "none";
-    const key = this.iconKey(overall);
+    const badge = this.shown ? trayBadge(this.shown.badge) : undefined;
+    const fill = badge ? badgeFill(badge.urgent, this.o.panel?.colors) : "";
+    const key = `${this.iconKey(overall)}${badge ? ` badge-${badge.label} ${fill}` : ""}${this.dim ? " dimmed" : ""}`;
     if (key === this.icon) return;
     this.icon = key;
-    this.tray.setImage(this.image(overall));
+    this.tray.setImage(badge || this.dim ? this.picture(key, overall, badge && { label: badge.label, fill }, this.dim) : this.image(overall));
+  }
+
+  // The icon with its badge, or dimmed (the blink's step), or both: Talpy's pose as image() has it (painted in the
+  // panel's colour where it's to be), at a fifth when dimmed, the badge on it (not dimmed: the widget dims its icon, not
+  // the badge); at both scales. Made once for what it shows (key), kept while the panel's look stays
+  private picture(key: string, overall: Overall, badge: { label: string; fill: string } | undefined, dim: boolean): NativeImage {
+    const look = this.look();
+    const lookKey = `${look.theme} ${look.tint ?? ""}`;
+    if (lookKey !== this.picturesLook) {
+      this.pictures.clear();
+      this.picturesLook = lookKey;
+    }
+    const kept = this.pictures.get(key);
+    if (kept) return kept;
+    const file = this.iconFile(overall, look.theme);
+    const tint = look.tint ? rgbOf(look.tint) : undefined;
+    const at = (scale: 1 | 2): NativeImage | undefined => {
+      const pose = nativeImage.createFromPath(scale === 1 ? file : file.replace(/\.png$/, "-2x.png"));
+      if (pose.isEmpty()) return undefined;
+      const { width, height } = pose.getSize();
+      let bitmap = pose.toBitmap();
+      if (tint) bitmap = tintBitmap(bitmap, tint);
+      if (dim) bitmap = dimmed(bitmap);
+      if (badge) {
+        const label = nativeImage.createFromPath(path.join(this.o.iconDir, badgeFile(badge.label, scale === 2)));
+        if (!label.isEmpty()) {
+          const size = label.getSize();
+          bitmap = withBadge(bitmap, width, label.toBitmap(), size.width, size.height, rgbOf(badge.fill), scale);
+        } else if (!this.missing) {
+          this.missing = true;
+          this.o.log?.(`The tray's badge ${badgeFile(badge.label, scale === 2)} isn't there (${this.o.iconDir})`);
+        }
+      }
+      return nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 1 });
+    };
+    const [one, two] = [at(1), at(2)];
+    if (!one || !two) return this.image(overall); // (an icon file not there: as image() has it, and says)
+    one.addRepresentation({ scaleFactor: 2, dataURL: two.toDataURL() });
+    this.pictures.set(key, one);
+    return one;
   }
 
   private setMenu(): void {

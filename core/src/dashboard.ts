@@ -24,7 +24,7 @@ import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
@@ -105,6 +105,8 @@ export class Dashboard implements Disposable {
   private claudeCodeCheckedAt = 0;
   // Chats that finished a turn while you weren't looking (trackKey -> when)
   private unseen = new Map<string, number>();
+  // Chats that began to need you while you weren't looking (trackKey), as long as they do: the tray's icon blinks
+  private unseenWaiting = new Set<string>();
   // Chats that finished a turn you haven't looked at yet (the focus view's
   // Finished lines, as in the widget): trackKey -> when, until you open that
   // chat (its tab, or the chat itself). Unlike unseen, showing the view leaves them.
@@ -114,7 +116,7 @@ export class Dashboard implements Disposable {
   private digest: DigestCard | null = null;
   private readonly onStateEmitter = new Emitter<ViewState>();
   private readonly onUnseenEmitter = new Emitter<void>();
-  // (what finished unseen changed: the Activity Bar badge's count)
+  // (what finished unseen changed: the Activity Bar badge's count; or what began to need you unseen: the tray's blink)
   readonly onUnseen = this.onUnseenEmitter.event;
   private readonly onPetEventEmitter = new Emitter<PetEvent>();
   private readonly onLiveEmitter = new Emitter<{ live: Record<string, LiveView>; changed: string[] }>();
@@ -1030,14 +1032,17 @@ export class Dashboard implements Disposable {
       if (f.stop) this.finishedUnopened.delete(f.id);
       else if (f.took >= min && !this.lookingAt(f.id)) this.finishedUnopened.set(f.id, f.at);
     }
-    if (!(this.visible && this.host.focus.focused))
+    const looking = this.visible && this.host.focus.focused;
+    if (!looking)
       for (const f of changes.finished) if (!f.stop && f.took >= min) this.unseen.set(f.id, f.at);
-    if (changes.finished.length) this.onUnseenEmitter.fire();
+    if (!looking) for (const id of changes.waited ?? []) this.unseenWaiting.add(id);
+    if (changes.finished.length || (!looking && changes.waited?.length)) this.onUnseenEmitter.fire();
   }
 
   private clearUnseen(): void {
-    if (!this.unseen.size) return;
+    if (!this.unseen.size && !this.unseenWaiting.size) return;
     this.unseen.clear();
+    this.unseenWaiting.clear();
     this.onUnseenEmitter.fire();
   }
 
@@ -1053,6 +1058,17 @@ export class Dashboard implements Disposable {
       if (state === "idle" || state === "done") n++;
     }
     return n;
+  }
+
+  // How many chats began to need you since you last looked, and still do: the tray's icon blinks for them (the Plasma
+  // widget's unseenWaiting). One that doesn't need you now (answered, put aside, gone) is let go
+  unseenWaitingCount(): number {
+    if (!this.unseenWaiting.size) return 0;
+    const st = this.state();
+    const waiting = new Set<string>();
+    for (const g of allGroups(st.status, st.hosts)) for (const s of g.sessions) if (needsYou(s)) waiting.add(trackKey(s, g.host));
+    for (const id of [...this.unseenWaiting]) if (!waiting.has(id)) this.unseenWaiting.delete(id);
+    return this.unseenWaiting.size;
   }
 
   // You opened a chat: it's looked at
@@ -1131,7 +1147,8 @@ export class Dashboard implements Disposable {
   }
 
   seen(id: string): void {
-    if (this.unseen.delete(id)) this.onUnseenEmitter.fire();
+    const finished = this.unseen.delete(id);
+    if (this.unseenWaiting.delete(id) || finished) this.onUnseenEmitter.fire();
   }
 
   // Back at VS Code after a while: what happened, in one notification

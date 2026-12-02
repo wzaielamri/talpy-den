@@ -223,11 +223,22 @@ test("Plasma's defaults that are the app's own write nothing", () => {
 test("the later (3b) keys are named in the log, and the not-the-app's are skipped", () => {
   const w = world();
   try {
-    w.plasma({ phoneDevice: "x", shortcutTalpyChat: true, iconBlink: false, focusView: true, newChatInVscode: true });
+    w.plasma({ phoneDevice: "x", shortcutTalpyChat: true, focusView: true, newChatInVscode: true });
     const r = w.run();
     assert.deepEqual(r.keys, []);
     assert.deepEqual(w.lines, ["import: the widget's phoneDevice, shortcutTalpyChat come with the phone settings (3b), not now"]);
     assert.equal(fs.existsSync(settingsPath(w.env)), false);
+  } finally { w.done(); }
+});
+
+// The widget's panel icon that doesn't blink: the app's tray icon doesn't either
+test("the widget's iconBlink off turns the tray's blink off", () => {
+  const w = world();
+  try {
+    w.plasma({ iconBlink: false });
+    const r = w.run();
+    assert.deepEqual(r.keys, ["trayBlink"]);
+    assert.equal(w.read(settingsPath(w.env)).trayBlink, false);
   } finally { w.done(); }
 });
 

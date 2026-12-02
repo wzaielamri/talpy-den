@@ -241,6 +241,46 @@ test("what finished unseen is cleared once the window has the focus with the vie
   }
 });
 
+// The tray icon's blink (the Plasma widget's unseenWaiting): a chat that began to need you while you weren't looking
+// counts until you look (the window focused with the view open) or until it doesn't need you any more; one that began
+// to while you looked doesn't count
+test("a chat that began to need you unseen counts until you look, or it no longer needs you", () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; noteUnseen(c: Pick<Changes, "finished" | "waited">): void };
+  let told = 0;
+  const heard = dash.onUnseen(() => told++);
+  try {
+    const status = structuredClone(demoState(NOW).status!);
+    const ask = (id: string): Session => ({ ...status.groups[0].sessions[0], key: id, chatId: id, sessionId: id, state: "waiting", stopped: null, held: null });
+    const [a, b] = [ask("a"), ask("b")];
+    status.groups[0].sessions.push(a, b);
+    priv.status = status;
+    priv.noteUnseen({ finished: [], waited: [petKeyOf(a), petKeyOf(b)] });
+    assert.equal(dash.unseenWaitingCount(), 2);
+    assert.equal(told, 1, "told: the window's view is made again");
+    // answered in the chat: let go
+    a.state = "working";
+    assert.equal(dash.unseenWaitingCount(), 1);
+    a.state = "waiting";
+    assert.equal(dash.unseenWaitingCount(), 1, "waiting again: only a new wait counts");
+    fake.setFocused(true);
+    dash.setVisible(true);
+    assert.equal(dash.unseenWaitingCount(), 0, "seen");
+    told = 0;
+    priv.noteUnseen({ finished: [], waited: [petKeyOf(a)] });
+    assert.deepEqual([dash.unseenWaitingCount(), told], [0, 0], "it began to need you as you looked");
+    dash.setVisible(false);
+    priv.noteUnseen({ finished: [], waited: [petKeyOf(b)] });
+    assert.equal(dash.unseenWaitingCount(), 1);
+    dash.seen(petKeyOf(b));
+    assert.equal(dash.unseenWaitingCount(), 0, "its chat opened from the shortcut");
+  } finally {
+    heard.dispose();
+    dash.dispose();
+  }
+});
+
 // The Projects tab's read sets which plans the view lists (the window's plan files: they take comments and Send
 // Feedback), and it changes no state: the dashboard tells that it came in, so the window shows the files at
 // once. A read that failed keeps the projects read before: nothing new to tell

@@ -48,6 +48,16 @@ test("KDE: the Plasma style's own colours, not the apps' colour scheme (Breeze D
   assert.deepEqual(await panelColors(w.env), { dark: true, text: "#d0e0f0" });
 });
 
+// The tray icon's badge: red for the chats that need you, green for those that finished, as the widget's
+// (Kirigami.Theme's negativeTextColor, positiveTextColor): the style's, else the colour scheme's, where they're given
+test("KDE: the style's negative and positive text colours, the badge's red and green", async () => {
+  const style = "[Colors:Window]\nBackgroundNormal=32,35,38\nForegroundNormal=252,252,252\nForegroundNegative=218,68,83\nForegroundPositive=39,174,96\n";
+  const w = world({ "config/plasmarc": "[Theme]\nname=breeze-dark\n", "sys/data/plasma/desktoptheme/breeze-dark/colors": style });
+  assert.deepEqual(await panelColors(w.env), { dark: true, text: "#fcfcfc", negative: "#da4453", positive: "#27ae60" });
+  const scheme = "[Colors:Window]\nBackgroundNormal=239,240,241\nForegroundNormal=35,38,41\nForegroundNegative=#ff0000\n";
+  assert.deepEqual(await panelColors(world({ "config/kdeglobals": scheme }).env), { dark: false, text: "#232629", negative: "#ff0000" });
+});
+
 test("KDE: a style with no colors file (Breeze's own, \"default\") is drawn in the colour scheme's", async () => {
   // none named: "default"; kdeglobals' window colours
   assert.deepEqual(await panelColors(world({ "config/kdeglobals": LIGHT_SCHEME }).env), { dark: false, text: "#232629" });

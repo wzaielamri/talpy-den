@@ -11,6 +11,11 @@
 // Code's theme. A colour that wouldn't read on the panel (under 3:1 against Breeze's or Breeze Dark's window
 // background: Black on the dark one, Blue near it) gets a one pixel edge in the panel's text colour, as the pages'
 // Black on a dark theme and White on a light one.
+// And the icon's badge's labels (AppTray's badge: the chats that need you, else those that finished unseen), 1 to 9 and
+// 9+ (named 9plus), white on nothing, each as big as its badge (as tall as half the icon, as wide as the label needs:
+// a circle for one digit), for the 22 px icon and the 44 px one, in the Plasma widget's badge's font (Noto Sans, bold;
+// Plasma's own), on whole pixels; the tray colours the badge itself, in the panel's red or green:
+//   build/tray/badge-<1..9|9plus>.png and badge-<1..9|9plus>-2x.png
 // Electron's nativeImage can't read SVG on Linux, hence PNGs. The states are the core's (OVERALLS). Every pose is drawn
 // at one size and place, the four poses' ink together filling the icon but for a margin of a pixel (two at 44 px), so
 // Talpy doesn't jump or change size as the state changes, and the ground he sits on ends on a whole row of pixels at each
@@ -41,6 +46,11 @@ const GROUNDS = { light: "#eff0f1", dark: "#31363b" }; // (the panel's backgroun
 const THEME = path.join(APP, "..", "vscode", "webview", "theme.css");
 const DOT_SIZES = [{ px: 16, suffix: "" }, { px: 32, suffix: "-2x" }];
 const DOT_COLOURS = { light: "light", dark: "dark" }; // (theme.css's html[data-theme=...] block: Light Modern's, Dark Modern's)
+// The badge at each size: its height, its label's font size and the room either side of the label. Chromium hints the
+// font's digits to whole pixels (an 8 is 6 or 8 px tall at 9 to 10 px, 15 or 17 at 22), so each size is picked for a
+// digit with as much room above as below: 8 px in 12 at 22 px, 15 in 23 at 44
+const BADGE = { 22: { height: 12, font: 9.8, pad: 2 }, 44: { height: 23, font: 22, pad: 4 } };
+const BADGE_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "9+"];
 
 // The overall states, as the core lists them (core/src/shared/types.ts OVERALLS)
 function overalls() {
@@ -105,6 +115,30 @@ function drawDots({ dots, sizes }) {
         ctx.stroke();
       }
       out[`dot-${name}${suffix}.png`] = canvas.toDataURL("image/png");
+    }
+  }
+  return out;
+}
+
+// In the page: each badge label drawn white, its ink in the middle of its badge on whole pixels, as PNG data URLs by name
+function drawBadges({ sizes, labels, badge }) {
+  const out = {};
+  for (const { px, suffix } of sizes) {
+    const { height: h, font: size, pad } = badge[px];
+    for (const label of labels) {
+      const canvas = document.createElement("canvas");
+      const font = `bold ${size}px "Noto Sans", sans-serif`;
+      let ctx = canvas.getContext("2d");
+      ctx.font = font;
+      const m = ctx.measureText(label);
+      const [inkW, inkH] = [m.actualBoundingBoxLeft + m.actualBoundingBoxRight, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent];
+      canvas.width = Math.max(h, Math.ceil(inkW) + 2 * pad);
+      canvas.height = h;
+      ctx = canvas.getContext("2d");
+      ctx.font = font;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(label, Math.round((canvas.width - inkW) / 2 + m.actualBoundingBoxLeft), Math.round((h - inkH) / 2 + m.actualBoundingBoxAscent));
+      out[`badge-${label.replace("+", "plus")}${suffix}.png`] = canvas.toDataURL("image/png");
     }
   }
   return out;
@@ -208,7 +242,8 @@ async function inElectron() {
     await win.loadURL("about:blank");
     const given = { font: fs.readFileSync(FONT).toString("base64"), glyphs: glyphs(), sizes: SIZES, colours: COLOURS };
     const { icons, notes } = await win.webContents.executeJavaScript(`(${draw.toString()})(${JSON.stringify(given)})`);
-    const drawn = { ...icons, ...(await win.webContents.executeJavaScript(`(${drawDots.toString()})(${JSON.stringify({ dots: dots(), sizes: DOT_SIZES })})`)) };
+    const drawn = { ...icons, ...(await win.webContents.executeJavaScript(`(${drawDots.toString()})(${JSON.stringify({ dots: dots(), sizes: DOT_SIZES })})`)),
+                    ...(await win.webContents.executeJavaScript(`(${drawBadges.toString()})(${JSON.stringify({ sizes: SIZES, labels: BADGE_LABELS, badge: BADGE })})`)) };
     fs.rmSync(OUT, { recursive: true, force: true });
     fs.mkdirSync(OUT, { recursive: true });
     for (const [name, url] of Object.entries(drawn)) {

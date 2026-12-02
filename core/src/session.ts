@@ -163,14 +163,14 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const mondayFirst = setTimeout(() => void mondayRecap(), MONDAY_FIRST_MS);
   held.push({ dispose: () => (clearInterval(mondayTimer), clearTimeout(mondayFirst)) });
   // What the window shows outside the pages (windowView.ts), worked out again whenever a part of it may have
-  // changed: the state, what finished unseen, the settings (the plans folders, the usage in the status bar), the
+  // changed: the state, what finished or began to need you unseen, the settings (the plans folders, the usage in the status bar), the
   // open folders (Talpy Chat's empty view) and the Projects tab's read (the plan files). A view equal to the one
   // shown last isn't shown again; the account the status bar names is the switch's, as of the last state (its
   // update can offer a reload: once per state, as it always was)
   let accountShown: AccountShown | null = null;
   let windowShown = "";
   const showWindow = (state: ViewState = dash.state()) => {
-    const next = windowView(state, dash.unseenCount(), accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
+    const next = windowView(state, { finished: dash.unseenCount(), waiting: dash.unseenWaitingCount() }, accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
     const json = JSON.stringify(next);
     if (json === windowShown) return;
     windowShown = json;

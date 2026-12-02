@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
 import type { DashboardClose, LastWindowClose } from "../../core/src/app/trayHost";
@@ -22,8 +22,9 @@ import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
 import type { PanelColors } from "../../core/src/platform/linux/panelColors";
 import { AppTray, menuName, quitApp, startOrExit, tintBitmap } from "../src/main/tray";
+import { badgeFill, badgeFile, BREEZE_BADGE, dimmed, trayBadge, withBadge } from "../src/main/trayBadge";
 import { setAppTheme } from "../src/main/windows";
-import { app, BrowserWindow, nativeTheme, Tray } from "./electron-stub";
+import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, Tray } from "./electron-stub";
 
 const APP = path.join(__dirname, "..", ".."); // (app/out/test: the app's folder)
 const ICONS = path.join(APP, "build", "tray");
@@ -38,10 +39,11 @@ function dashboard(): AppPages {
 }
 
 // The window's view, as the core makes it: the status bar item's for state (an account named or none)
-function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[] } = {}): WindowView {
+function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[]; badge?: WindowView["badge"]; blink?: WindowView["blink"] } = {}): WindowView {
   return {
     status: statusBarView(state, o.account ?? null, true),
-    badge: { waiting: 0, finished: 0 },
+    badge: o.badge ?? { waiting: 0, finished: 0 },
+    blink: o.blink ?? { unseen: 0, on: true },
     context: { "talpyDen.needsYou": !!o.needsYou },
     planFiles: [],
     emptyChat: { folders: [] },
@@ -445,7 +447,7 @@ test("every Overall state has its icons", () => {
   };
   const names = (OVERALLS as readonly Overall[]).flatMap((o) => ["light", "dark"].flatMap((t) => [`${o}-${t}.png`, `${o}-${t}-2x.png`])).sort();
   for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
-    assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith("dot-")).sort() : [], names, dir); // (the chats' dots: their own test)
+    assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith("dot-") && !f.startsWith("badge-")).sort() : [], names, dir); // (the chats' dots, the badges: their own tests)
     for (const name of names) {
       assert.deepEqual(size(path.join(dir, name)), name.endsWith("-2x.png") ? [44, 44] : [22, 22], name);
       // (the ground Talpy sits on, its ink's lowest row, is a sharp line: a whole pixel, at both sizes)
@@ -658,4 +660,241 @@ test("a start that throws is said, shown, and the app exits", () => {
   assert.match(said[0], /couldn't start.*EIO/);
   assert.deepEqual(boxes, [["Talpy Den couldn't start", "Error: EIO: i/o error, write"]]);
   assert.deepEqual(exits, [1]);
+});
+
+// ---------------------------------------------------------------- the badge and the blink (trayBadge.ts)
+
+// A pixel of an image made with its pixels (BGRA, premultiplied, as Electron's), as [r, g, b, a]
+function pixel(image: StubImage, x: number, y: number): number[] {
+  const { bitmap, width } = image.pixels!;
+  const at = (y * width + x) * 4;
+  return [bitmap[at + 2], bitmap[at + 1], bitmap[at], bitmap[at + 3]];
+}
+
+// A pixel of Talpy's, whole (opaque), away from the badge (the icon's bottom left quarter)
+function talpyAt(image: StubImage): [number, number] {
+  for (let y = 21; y > 11; y--) for (let x = 0; x < 10; x++) if (pixel(image, x, y)[3] === 255) return [x, y];
+  throw new Error("no ink in the bottom left quarter");
+}
+
+const rgba = (hex: string) => [...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), 255];
+
+// The widget's rule (CompactRepresentation.qml): one count, the most urgent: the chats that need you, red, else those
+// that finished since you last looked, green; the panel's colours where they're known, else Breeze's
+test("the badge counts the chats that need you, red, else those that finished unseen, green: 1 to 9, then 9+", () => {
+  assert.equal(trayBadge({ waiting: 0, finished: 0 }), undefined);
+  assert.deepEqual(trayBadge({ waiting: 3, finished: 5 }), { label: "3", urgent: true });
+  assert.deepEqual(trayBadge({ waiting: 0, finished: 2 }), { label: "2", urgent: false });
+  assert.deepEqual(trayBadge({ waiting: 9, finished: 0 }), { label: "9", urgent: true });
+  assert.deepEqual(trayBadge({ waiting: 0, finished: 12 }), { label: "9+", urgent: false });
+  assert.deepEqual([badgeFill(true), badgeFill(false)], [BREEZE_BADGE.negative, BREEZE_BADGE.positive]);
+  assert.deepEqual([badgeFill(true, { negative: "#FF0000", positive: "#00aa00" }), badgeFill(false, { negative: "#ff0000", positive: "#00aa00" })], ["#ff0000", "#00aa00"]);
+  assert.equal(badgeFill(false, { negative: "#ff0000" }), BREEZE_BADGE.positive, "the panel's green not known: Breeze's");
+  assert.equal(badgeFill(true, { negative: "red" }), BREEZE_BADGE.negative, "not a colour it takes");
+  assert.deepEqual([badgeFile("3"), badgeFile("9+", true)], ["badge-3.png", "badge-9plus-2x.png"]);
+});
+
+// build/trayIcons.mjs's labels: each white, as big as its badge (12 px tall at 22 px, 23 at 44; a circle for a digit,
+// wider for 9+, never wider than the icon), in build/tray and in the built app
+test("every badge label has its pictures, white, as big as its badge, at 22 px and 44 px", () => {
+  nativeImage.realPixels = true;
+  try {
+    for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
+      for (const label of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "9+"]) {
+        for (const double of [false, true]) {
+          const file = path.join(dir, badgeFile(label, double));
+          const image = nativeImage.createFromPath(file);
+          const { width, height } = image.getSize();
+          assert.equal(height, double ? 23 : 12, file);
+          assert.ok(label === "9+" ? width > height && width <= (double ? 44 : 22) : width === height, `${file}: ${width}`);
+          const { bitmap } = image.pixels!;
+          let ink = 0;
+          for (let i = 0; i < bitmap.length; i += 4) {
+            assert.deepEqual([bitmap[i], bitmap[i + 1], bitmap[i + 2]], [bitmap[i + 3], bitmap[i + 3], bitmap[i + 3]], `${file}: white`);
+            if (bitmap[i + 3] >= 200) ink++;
+          }
+          assert.ok(ink >= (double ? 20 : 4), `${file}: its label is there (${ink})`);
+          assert.ok(fs.readFileSync(file).equals(fs.readFileSync(path.join(ICONS, badgeFile(label, double)))), `${file}: the drawn one`);
+        }
+      }
+    }
+  } finally {
+    nativeImage.realPixels = false;
+  }
+});
+
+// The badge on the icon: at its top right corner, in the panel's red or green (Breeze's where they aren't known), its
+// label white, parted from Talpy by a ring the panel shows through; Talpy as he is elsewhere; at 22 px and 44 px
+test("the icon shows its badge: the chats that need you in red, else those that finished in green, in the panel's colours", () => {
+  nativeImage.realPixels = true;
+  const panel = panelState({ dark: true, text: "#fcfcfc" });
+  try {
+    const t = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" }, panel });
+    const plain = nativeImage.createFromPath(path.join(ICONS, "waiting-dark.png"));
+    t.tray.show(view(withStates("waiting"), { badge: { waiting: 3, finished: 1 } }));
+    const image = t.icon.image;
+    const double = image.representations.find((r) => r.scaleFactor === 2)!.image!;
+    assert.deepEqual([image.getSize(), double.getSize()], [{ width: 22, height: 22 }, { width: 44, height: 44 }]);
+    assert.deepEqual([pixel(image, 16, 1), pixel(double, 32, 2)], [rgba(BREEZE_BADGE.negative), rgba(BREEZE_BADGE.negative)], "Breeze's red: the panel's isn't known");
+    assert.equal(pixel(image, 9, 6)[3], 0, "the ring: the panel shows through");
+    const [x, y] = talpyAt(plain);
+    assert.deepEqual(pixel(image, x, y), pixel(plain, x, y), "Talpy as he is");
+    // the label white where its ink is whole
+    const label = nativeImage.createFromPath(path.join(ICONS, "badge-3.png"));
+    const ink = [...Array(12 * 12).keys()].find((i) => pixel(label, i % 12, Math.floor(i / 12))[3] === 255)!;
+    assert.deepEqual(pixel(image, 10 + (ink % 12), Math.floor(ink / 12)), [255, 255, 255, 255]);
+    // none needs you, twelve finished: 9+, in the panel's own green
+    panel.set({ dark: true, text: "#fcfcfc", negative: "#ff0000", positive: "#00aa00" });
+    t.tray.show(view(withStates("idle"), { badge: { waiting: 0, finished: 12 } }));
+    assert.deepEqual(t.icon.image.getSize(), { width: 22, height: 22 });
+    assert.deepEqual(pixel(t.icon.image, 12, 1), rgba("#00aa00"));
+    // a badge's picture is made once: shown again, the same one
+    t.tray.show(view(withStates("waiting"), { badge: { waiting: 3, finished: 0 } }));
+    const red = t.icon.image;
+    assert.deepEqual(pixel(red, 16, 1), rgba("#ff0000"));
+    t.tray.show(view(withStates("waiting"), { badge: { waiting: 4, finished: 0 } }));
+    t.tray.show(view(withStates("waiting"), { badge: { waiting: 3, finished: 0 } }));
+    assert.equal(t.icon.image, red);
+    // none: the pose's own file again
+    const images = t.icon.images;
+    t.tray.show(view(withStates("waiting")));
+    assert.deepEqual([path.basename(t.icon.image.path), t.icon.images], ["waiting-dark.png", images + 1]);
+    t.tray.dispose();
+  } finally {
+    nativeImage.realPixels = false;
+  }
+});
+
+// The composing itself (Electron's bitmaps: BGRA, premultiplied): the badge's pixels over the icon's, the ring cleared,
+// what's away from it left as it was; dimmed, every channel at a fifth
+test("a badge is drawn into the icon's bitmap, and a dimmed bitmap is at a fifth", () => {
+  const px = 22;
+  const icon = Buffer.alloc(px * px * 4, 200); // (all of it ink)
+  const label = Buffer.alloc(12 * 12 * 4); // (no ink: the badge alone)
+  const out = withBadge(icon, px, label, 12, 12, [218, 68, 83], 1);
+  assert.equal(out.length, icon.length);
+  const at = (x: number, y: number) => [...out.subarray((y * px + x) * 4, (y * px + x) * 4 + 4)];
+  assert.deepEqual(at(16, 6), [83, 68, 218, 255], "the badge, BGRA");
+  assert.deepEqual(at(9, 6), [0, 0, 0, 0], "the ring");
+  assert.deepEqual(at(2, 20), [200, 200, 200, 200], "away from it");
+  assert.ok(at(20, 1)[3] > 0 && at(20, 1)[3] < 255, "its round edge: part of the pixel");
+  assert.ok(icon.every((v) => v === 200), "the icon given is left as it is");
+  assert.deepEqual(withBadge(icon, px, label, 30, 12, [0, 0, 0], 1), icon, "a badge wider than the icon: the icon as it is");
+  assert.deepEqual([...dimmed(Buffer.from([255, 100, 10, 255]))], [51, 20, 2, 51]);
+});
+
+// The widget's blink: every 450 ms Talpy at a fifth, then whole, the badge as it is, while a chat that began to need
+// you hasn't been seen (the core's view.blink.unseen); each step one picture set, each picture made once; seen, it stops
+// whole and no timer runs
+test("the icon blinks while a chat that needs you hasn't been seen, a picture each 450 ms, and stops whole once it's seen", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  nativeImage.realPixels = true;
+  try {
+    const t = tray();
+    const waits = (unseen: number) => view(withStates("waiting"), { badge: { waiting: 1, finished: 0 }, blink: { unseen, on: true } });
+    t.tray.show(waits(1));
+    const [whole, images] = [t.icon.image, t.icon.images];
+    mock.timers.tick(449);
+    assert.equal(t.icon.images, images, "not before 450 ms");
+    mock.timers.tick(1);
+    const dim = t.icon.image;
+    assert.equal(t.icon.images, images + 1);
+    assert.notEqual(dim, whole);
+    const [x, y] = talpyAt(whole);
+    assert.deepEqual(pixel(dim, x, y), pixel(whole, x, y).map((v) => Math.round(v * 0.2)), "Talpy at a fifth");
+    assert.deepEqual(pixel(dim, 16, 1), pixel(whole, 16, 1), "the badge as it is");
+    mock.timers.tick(450);
+    assert.equal(t.icon.image, whole, "whole again: the picture kept");
+    mock.timers.tick(450 * 5);
+    assert.deepEqual([t.icon.images, t.icon.image], [images + 7, dim], "one picture a step");
+    // the same view again: it goes on
+    t.tray.show(waits(1));
+    mock.timers.tick(450);
+    assert.deepEqual([t.icon.images, t.icon.image], [images + 8, whole]);
+    // seen: whole at once, then nothing
+    mock.timers.tick(450);
+    assert.equal(t.icon.image, dim);
+    t.tray.show(waits(0));
+    assert.deepEqual([t.icon.image, t.icon.images], [whole, images + 10]);
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, images + 10, "no timer");
+    t.tray.dispose();
+  } finally {
+    mock.timers.reset();
+    nativeImage.realPixels = false;
+  }
+});
+
+// A chat that finished unseen (the badge's finished grows): three blinks, six steps, then whole; one more: three again;
+// fewer (you looked): they stop
+test("a chat that finished unseen pulses the icon three times; looking stops it", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const t = tray();
+    const finished = (n: number) => view(withStates("idle"), { badge: { waiting: 0, finished: n } });
+    t.tray.show(finished(0));
+    t.tray.show(finished(1));
+    const [whole, images] = [t.icon.image, t.icon.images];
+    mock.timers.tick(450 * 10);
+    assert.deepEqual([t.icon.images, t.icon.image], [images + 6, whole], "six steps, whole at the end");
+    t.tray.show(finished(1));
+    mock.timers.tick(450 * 3);
+    assert.equal(t.icon.images, images + 6, "the same count: nothing");
+    t.tray.show(finished(2));
+    mock.timers.tick(450 * 10);
+    assert.equal(t.icon.images, images + 6 + 1 + 6, "another: three blinks again");
+    t.tray.show(finished(3));
+    mock.timers.tick(450);
+    const dim = t.icon.image;
+    t.tray.show(finished(0));
+    assert.notEqual(t.icon.image, dim);
+    assert.equal(path.basename(t.icon.image.path), "idle-light.png", "seen: whole, no badge");
+    const after = t.icon.images;
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, after, "no timer");
+    t.tray.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// The setting trayBlink off (view.blink.on false): no blink and no pulses; turned off mid-blink, whole at once. No tray
+// the desktop shows: no timer. Disposed (the app quits): none
+test("no blink with the setting off, without a tray to show it in, or once the tray is gone", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const t = tray();
+    const icon = (unseen: number, on: boolean, finished = 0) => view(withStates("waiting"), { badge: { waiting: 1, finished }, blink: { unseen, on } });
+    t.tray.show(icon(1, false));
+    const [whole, images] = [t.icon.image, t.icon.images];
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, images, "off: no timer");
+    t.tray.show(icon(1, false, 1));
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, images, "off: no pulses either");
+    t.tray.show(icon(1, true, 1));
+    mock.timers.tick(450);
+    assert.equal(t.icon.images, images + 1);
+    t.tray.show(icon(1, false, 1));
+    assert.deepEqual([t.icon.image, t.icon.images], [whole, images + 2], "turned off: whole at once");
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, images + 2);
+    // the desktop's tray gone: stops; back: blinks again
+    t.tray.show(icon(1, true, 1));
+    mock.timers.tick(450);
+    t.watcher.set(false);
+    assert.equal(t.icon.image, whole);
+    const gone = t.icon.images;
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, gone, "no tray: no timer");
+    t.watcher.set(true);
+    mock.timers.tick(450);
+    assert.equal(t.icon.images, gone + 1);
+    t.tray.dispose();
+    const disposed = t.icon.images;
+    mock.timers.tick(5000);
+    assert.equal(t.icon.images, disposed, "disposed: no timer");
+  } finally {
+    mock.timers.reset();
+  }
 });

@@ -214,7 +214,11 @@ export interface TrayChat {
 // What a window shows of Talpy Den outside its pages (windowView.ts), whole each time
 export interface WindowView {
   status: StatusBarView;
-  badge: { waiting: number; finished: number }; // the Activity Bar badge's (model.ts badgeOf)
+  badge: { waiting: number; finished: number }; // the Activity Bar badge's (model.ts badgeOf); the app's tray icon's too
+  // The app's tray icon blinks while a chat that needs you hasn't been seen (unseen: those that began to need you since
+  // you last looked, Dashboard.unseenWaitingCount) and pulses when one finishes unseen (badge.finished grows), as the
+  // Plasma widget's panel icon; on: blinking is on (the app's setting trayBlink)
+  blink: { unseen: number; on: boolean };
   // what the window's menus show by: talpyDen.needsYou, talpyDen.hidden.<kind>, talpyDen.planFolders
   context: Record<string, unknown>;
   planFiles: string[]; // the projects' plans listed (plan comments and Send Feedback take them)

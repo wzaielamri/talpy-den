@@ -74,6 +74,8 @@ export class Settings {
   // The app's own: whether it starts when the user logs in (off till the first start's Yes writes its autostart entry:
   // it says whether the entry is there, app/firstStart.ts)
   startAtLogin(): boolean { return this.values.get<boolean>("startAtLogin", false) === true; }
+  // The app's own: its tray icon blinks while a chat needs you, and pulses when one finishes (the Plasma widget's iconBlink)
+  trayBlink(): boolean { return this.values.get<boolean>("trayBlink", true) !== false; }
   // Where chats open: VS Code's terminal, or the desktop's (the widget's way: jump.py, remote.py). The app has no
   // terminal of its own, so its chats open in the desktop's whatever the setting says (a file the app may share)
   openIn(): "system" | "vscode" {

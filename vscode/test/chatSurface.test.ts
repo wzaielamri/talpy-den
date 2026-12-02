@@ -204,16 +204,16 @@ test("Talpy Chat's empty view offers what the window shows, again when that chan
     const made = fakeView();
     provider.resolveWebviewView(made.view);
     assert.match(made.view.webview.html, /<a class="button" href="command:talpyDen.newChat">New chat…<\/a>/, "nothing shown yet: New chat… only");
-    window.show(windowView(state, 0, null, settingsOf(host), new Set(), folders));
+    window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders));
     assert.match(made.view.webview.html, /New chat in talpy-den/);
     assert.doesNotMatch(made.view.webview.html, /default account/, "one account: not named");
     state.status!.groups.push({ ...state.status!.groups[0], id: "work", title: "work · Team", defaultHere: true, sessions: [] });
-    window.show(windowView(state, 0, null, settingsOf(host), new Set(), folders));
+    window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders));
     assert.match(made.view.webview.html, /On work · Team, the default account\./);
     // (a chat in the view: what the window shows next doesn't take its place)
     const page: ChatPage = { tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "" }, fresh: false };
     surfaces.open("|c1", "fix the tests", page);
-    window.show(windowView(state, 0, null, settingsOf(host), new Set(), []));
+    window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), []));
     assert.match(made.view.webview.html, /chat\.js/);
   } finally {
     setVersion("1.90.0");

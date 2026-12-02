@@ -29,7 +29,7 @@ export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
   sshUsage: { setting: "sshUsage" },
   keepDoneHours: { setting: "keepDoneHours" },
   showUsageInPanel: { setting: "showUsageInStatusBar" },
-  iconBlink: { not: "the panel icon's, release 4" },
+  iconBlink: { setting: "trayBlink" },
   mondayRecap: { setting: "mondayRecap" },
   dictateLanguage: { setting: "dictateLanguage" },
   focusView: { not: "the page's own saved state, as in VS Code" },

@@ -43,6 +43,7 @@ export interface Changes {
   petEvents: PetEvent[];
   sound: SoundKind; // the most urgent of this poll's notifications
   finished: Finished[];
+  waited?: string[]; // the chats that began to need you this poll ("<source>|<key>", as Finished's id; not one put aside)
 }
 
 export interface NotifyOptions {
@@ -97,6 +98,7 @@ export function mergeChanges(a: Changes, b: Changes): Changes {
     petEvents: [...a.petEvents, ...b.petEvents],
     sound: SOUND_RANK[b.sound] > SOUND_RANK[a.sound] ? b.sound : a.sound,
     finished: [...a.finished, ...b.finished],
+    ...(a.waited || b.waited ? { waited: [...(a.waited ?? []), ...(b.waited ?? [])] } : {}),
   };
 }
 
@@ -163,6 +165,7 @@ export class TransitionTracker {
         const pk = petKeyOf(s, host);
         if (s.state === "waiting") {
           if (s.held) continue; // (you put it aside: no alert while that holds, Dashboard's holds)
+          (changes.waited ??= []).push(sid); // (the tray's icon blinks for it till you look: within the minute's quiet too)
           // At most one "needs input" alert per session per minute, unless it
           // asks something new (the next command after you allowed one)
           const last = this.lastWaitingAlert.get(sid);
