@@ -9157,22 +9157,158 @@ body.vscode-high-contrast-light .area-frame-edge[data-bar-color="white"] {
   padding-left: 0;
 }
 
-/* (they give way as the card gets lower, cut from the top: the specificity of .pane > :not(.pane-list), which keeps the
-   rest of a pane's parts whole, outdone; the final review's 5 Minor 1) */
-.pane.pane-card > .pane-card-lines {
+/* The card's summary (area/CardSummary.tsx; release 4): your last message, Claude's last reply rendered, what the chat
+   does now, in the room between its row and its reply box, in the interface's font as the dashboard's rows are (code in
+   the code font), lined up with the row's name (past its state dot). It gives way as the card gets lower: Claude's
+   reply first (from its foot up, faded out where it's cut), then the rest; the line of what it does now stays whole.
+   (the specificity of .pane > :not(.pane-list), which keeps the rest of a pane's parts whole, outdone; the final
+   review's 5 Minor 1) */
+.pane.pane-card > .card-summary {
   flex-shrink: 1;
 }
 
-.pane-card-lines {
+.card-summary {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  justify-content: flex-end;
+  gap: 10px;
+  min-height: 0;
+  padding-left: 12px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* (its air above and below inside it, so a card too low for it has none of it: it gives way whole) */
+.card-summary > :first-child {
+  margin-top: 4px;
+}
+
+.card-summary > :last-child {
+  margin-bottom: 4px;
+}
+
+/* yours: one line, small and muted, after your › */
+.card-you {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: baseline;
+  min-width: 0;
+  color: var(--td-muted);
+  font-size: 0.92em;
+}
+
+/* (yours and Claude's marks in one column, under the row's state dot; their words under its name) */
+.card-you-mark {
+  flex: none;
+  width: 12px;
+  color: var(--pane-you);
+  font-weight: 700;
+  text-align: center;
+}
+
+.card-you-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Claude's: its dot, its reply as the chat renders it; faded out at its foot while it's cut (.cut) */
+.card-reply {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  gap: 4px;
   min-height: 0;
   overflow: hidden;
-  color: var(--td-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+}
+
+.card-reply.cut {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.6em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.6em), transparent);
+}
+
+.card-reply-dot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 1.5em;
+}
+
+.card-reply-dot::before {
+  content: "";
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--pane-claude);
+}
+
+.card-reply-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-reply-body .md {
+  line-height: 1.5;
+}
+
+.card-reply-body .md > * + * {
+  margin-top: 0.5em;
+}
+
+.card-reply-body .md-h1,
+.card-reply-body .md-h2 {
+  font-size: 1.12em;
+}
+
+.card-reply-body .md-h3 {
+  font-size: 1.05em;
+}
+
+/* what it does now: its words in its state's colour, framed in it as a toggle that's on is (thin, a faint tint), its
+   text after them, two lines at most */
+.card-now {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  margin-left: -12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--card-now) 55%, transparent);
+  background: color-mix(in srgb, var(--card-now) 8%, transparent);
+  --card-now: var(--td-tag-border);
+}
+
+.card-now.working {
+  --card-now: var(--td-working);
+}
+
+.card-now.waiting {
+  --card-now: var(--td-waiting);
+}
+
+.card-now-label {
+  flex: none;
+  color: var(--card-now);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.card-now.asks .card-now-label {
+  color: inherit;
+}
+
+.card-now-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .pane-card .pane-replybox,

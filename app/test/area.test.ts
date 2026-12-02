@@ -1392,11 +1392,11 @@ describe("the frame and the card", () => {
     const row = card.locator(".card-row div.session");
     assert.equal((await row.locator("button.session-name").innerText()).trim(), "Bench long chat");
     assert.match(await row.locator(".state-text").innerText(), /^Working/);
-    // its last lines: Claude's last reply's last four as text, cut with …
-    const lines = (await card.locator(".pane-card-lines").innerText()).split("\n");
-    assert.equal(lines.length, 4, lines.join(" | "));
-    assert.match(lines[0], /^… /, "cut");
-    assert.equal(lines[3], lastWords);
+    // its summary (release 4): your last message, one line; Claude's last reply rendered as in full, from its start
+    // (faded where it's cut); what it does now
+    assert.ok((await card.locator(".card-you-text").innerText()).trim().length > 0, "your last message");
+    assert.equal((await card.locator(".card-reply-body .md > p").last().innerText()).trim(), lastWords, "its reply, rendered");
+    assert.match(await card.locator(".card-now.working .card-now-label").innerText(), /^Working/);
     // its reply box: the chat's own, two lines high, the draft and its picture in it, its send and attach buttons
     assert.equal(await box(LONG).inputValue(), draft);
     assert.equal(await box(LONG).getAttribute("rows"), "2");
@@ -2465,7 +2465,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(ground, plan, "the plan's ground under its table");
   });
 
-  // 5 Minor 1: a card's last lines give way as its tile gets lower (cut from the top), its row, its reply box and its
+  // 5 Minor 1: a card's summary gives way as its tile gets lower (Claude's reply first), its row, its reply box and its
   // buttons staying in it
   test("a card's last lines give way, its buttons staying in it", hskip, async () => {
     await fresh(500, 250 + 32); // (the area's bar over it: area/layout.ts AREA_BAR)
@@ -2476,7 +2476,7 @@ describe("the frame and the card, on a page of their own", () => {
     });
     const card = tileEl().locator(".pane-card");
     await card.waitFor({ timeout: 10000 });
-    assert.equal(await card.locator(".pane-card-lines").evaluate((e) => getComputedStyle(e).flexShrink), "1");
+    assert.equal(await card.locator(".card-summary").evaluate((e) => getComputedStyle(e).flexShrink), "1");
     const fits = await card.evaluate((c) => c.scrollHeight <= c.clientHeight + 1);
     assert.equal(fits, true, "nothing of it under its fold");
   });

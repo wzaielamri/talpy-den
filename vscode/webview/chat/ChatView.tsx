@@ -16,7 +16,7 @@
 //
 // A tile (Task 21) is either form of one view, its frame (area/Frame.tsx) over it: full, the whole Talpy Chat but
 // its header's name, state and ⋯ (the frame has them); or its card (spec, "The card"): the dashboard's row for its
-// chat (row: the area's), its last lines (cardLines: Claude's last reply's last four) and its own reply box, two lines
+// chat (row: the area's), its summary (area/CardSummary.tsx: the last exchange, and what it does now) and its own reply box, two lines
 // high, with its send and attach buttons. The same view either way, so what's in its box and its pictures stay. A
 // tile's chat that's gone (its conversation missing: deleted) says so, with a Close that closes the tile (onClose).
 
@@ -26,6 +26,7 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentTree } from "../components/AgentTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
+import { CardSummary } from "../area/CardSummary";
 import { GoneNote } from "../components/GoneNote";
 import { ChatMenuButton, chatActTold, chatMenuOn } from "../components/ChatMenu";
 import type { MenuEntry } from "../components/ContextMenu";
@@ -3083,10 +3084,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     render(null, slotHost);
     slotHost.remove();
   }, []);
-  // A tile's card: the dashboard's row for its chat (the area's), its last lines, and its reply box, two lines high,
-  // with its send and attach buttons (what goes wrong said under them, as in full); nothing in it moves
+  // A tile's card: the dashboard's row for its chat (the area's), its summary (area/CardSummary.tsx: the last exchange,
+  // Claude's reply rendered, and what it does now), and its reply box, two lines high, with its send and attach buttons
+  // (what goes wrong said under them, as in full); nothing in it moves
   if (card) {
-    const lines = cardLines(items);
     return (
       // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it)
       <ViewSeen.Provider value={shown}>
@@ -3095,7 +3096,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
           {row}
           {goneNote}
-          {lines ? <div class="pane-card-lines" title={lastReply(items)?.text ?? ""}>{lines}</div> : <div class="pane-card-lines" />}
+          <CardSummary items={items} chat={chat} />
           {/* (its machine out of reach: the tag its window's header has) */}
           {chat?.host && chat.watchTrouble ? <Tag text={chat.host} caution
             title={`This chat runs on the SSH host ${chat.host}.\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).`} /> : null}
