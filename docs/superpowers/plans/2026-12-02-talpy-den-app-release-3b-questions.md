@@ -44,3 +44,11 @@ For `2026-12-02-talpy-den-app-release-3b.md`. Execution goes ahead on the defaul
   - the default account's radios.
 - **Why:** parity with the widget, which has no submenus either.
 - **The other way:** a "More" submenu for the games, Playful Talpy and the usage page, to keep the top short.
+
+## The owner's answers (2026-12-03)
+
+- **Q1:** yes, the app's own bus name, answering KWin's script only.
+- **Q2:** Ctrl+Alt+Shift+C.
+- **Q3:** yes, each chat's window back where it was, also after a restart; a new one beside the dashboard.
+- **Q4:** not asked; the default stands (both send while both run; turn one off).
+- **Q5:** **the other way**: a "More" submenu for the games, Playful Talpy and the usage page; the rest of the widget's items flat.
