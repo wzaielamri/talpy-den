@@ -1,0 +1,61 @@
+// A made-up New chat dialog's form (core/src/shared/newChat.ts), as the core would send the app's page one, for the dev
+// pages (harness.tsx's ?dialog=newchat, newChatHarness.tsx): this computer's work account of four, two of them on an SSH
+// host (one in a container there). folders=0: no folder known yet; host=1: it opens on the host's account (its folders
+// typed, none known yet); accounts=1: that one alone; plan=1: a plan it carries out; limit=1: the account at its usage
+// limit
+
+import type { NewChatAccount, NewChatFolder, NewChatForm, NewChatPlaceOffer } from "../../core/src/shared/newChat";
+
+export function newChatForm(params: URLSearchParams): NewChatForm {
+  const folder = (path: string, extra: Partial<NewChatFolder> = {}): NewChatFolder =>
+    ({ path, short: path.replace(/^\/home\/alice/, "~"), talpy: "", background: true, ...extra });
+  const places: NewChatPlaceOffer[] = [
+    { place: "talpy", hint: "Your first message there starts it, in the background", task: "It starts in the background, Talpy Chat open on it" },
+    { place: "terminal", hint: "Claude in your terminal app", task: "It starts at once, in your terminal app" },
+    { place: "panel", hint: "Claude Code's chat tab in VS Code", task: "Claude Code's chat tab in VS Code, the task typed in for you to send" },
+  ];
+  const here: NewChatAccount = {
+    label: "work · Team", where: "", machine: "This computer",
+    folders: params.get("folders") === "0" ? [] : [
+      folder("/home/alice/projects/webapp"), folder("/home/alice/projects/api"),
+      folder("/home/alice/Documents/notes", { talpy: "Opens in a terminal: Claude doesn't trust this folder yet", background: false }),
+      folder("/home/alice/projects/talpy-den-display"),
+    ],
+    home: { path: "/home/alice", short: "~", talpy: "Opens in a terminal, where Claude asks whether to trust it", background: false },
+    other: "choose", homeDir: "/home/alice", otherTalpy: "", otherBackground: true,
+    places, off: [], blocked: "", needsTask: "", limit: params.get("limit") === "1" ? "in 1h 12m, at 14:00" : "", later: true,
+  };
+  const host: NewChatAccount = {
+    label: "work · Team", where: "on gpu-lab", machine: "gpu-lab", folders: [],
+    home: { path: "", short: "~", talpy: "Opens in a terminal: Claude may not trust this folder yet", background: false },
+    other: "type", homeDir: "/home/alice", otherTalpy: "Opens in a terminal: Claude may not trust this folder yet", otherBackground: false,
+    places: places.slice(0, 2), off: [], blocked: "", needsTask: "", limit: "", later: true,
+  };
+  const accounts = params.get("accounts") === "1" ? [here] : [
+    here, { ...here, label: "personal · Pro", limit: "" }, host,
+    { ...host, label: "build · Max", where: "in web on gpu-lab", machine: "web on gpu-lab", places: places.slice(1, 2),
+      off: ["Talpy Chat isn't offered: web on gpu-lab is stopped"] },
+  ];
+  const plan = params.get("plan") === "1";
+  return {
+    title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
+    taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : "What should Claude do? (optional)",
+    accounts, account: params.get("host") === "1" ? 2 : 0, fixed: plan, place: "talpy",
+    model: "opus", effort: "xhigh", mode: "auto",
+    models: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]].map(([value, label]) => ({ value, label })),
+    efforts: [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Claude's default effort"]]
+      .map(([value, label]) => ({ value, label })),
+    modes: [
+      ["default", "Manual", "asks you before it edits files or runs commands"],
+      ["acceptEdits", "Accept edits", "edits files without asking; other actions still ask you"],
+      ["plan", "Plan mode", "looks around and writes a plan, changes nothing until you approve it"],
+      ["auto", "Auto mode", "goes ahead with what it judges safe, asks you about the rest"],
+      ["dontAsk", "Don't ask", "what isn't allowed already is refused, without asking you"],
+      ["bypassPermissions", "Bypass permissions", "runs everything without asking"],
+      ["", "Claude's default mode", "the one your Claude settings start chats in"],
+    ].map(([value, label, detail]) => ({ value, label, detail })),
+  };
+}
+
+// The folder Choose a folder… picks (the app's folder dialog's, made up)
+export const CHOSEN_FOLDER = "/home/alice/projects/new-thing";

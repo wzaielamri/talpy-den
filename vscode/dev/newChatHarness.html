@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Talpy Den · New chat</title>
+    <!-- Bundle first: node esbuild.mjs --harness (writes dev/out/newChatHarness.js and newChatHarness.css).
+         The theme is the webviews' own (webview/theme.css): ?theme=dark (the default) or light, or any palette's key
+         (dark-2026…); the form's choices: dev/newChatForm.ts. -->
+    <link rel="stylesheet" href="../webview/theme.css" />
+    <link rel="stylesheet" href="out/newChatHarness.css" />
+    <script>
+      (function () {
+        var theme = new URLSearchParams(location.search).get("theme") || "dark";
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+    <style>
+      body {
+        min-height: 100vh;
+        margin: 0;
+        background: var(--vscode-sideBar-background);
+        color: var(--vscode-foreground);
+      }
+    </style>
+  </head>
+  <body><script src="out/newChatHarness.js"></script></body>
+</html>

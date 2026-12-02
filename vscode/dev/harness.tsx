@@ -9,7 +9,7 @@ import { projectKey, setFocus, setTab, toggleAgentDetail, toggleAgents, togglePr
 import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
-import type { NewChatAccount, NewChatFolder, NewChatForm, NewChatPlaceOffer } from "../../core/src/shared/newChat";
+import { CHOSEN_FOLDER, newChatForm } from "./newChatForm";
 
 const params = new URLSearchParams(location.search);
 let phase = Number(params.get("phase")) || 0;
@@ -224,62 +224,15 @@ setInterval(() => {
 
 setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
 
-// ?dialog=newchat: the app's New chat dialog, on this computer's work account of three, two of them on a host (&accounts=1:
-// that one alone; &folders=0: no folder known yet; &host=1: on the host's account, whose folders are typed, with
-// none yet; &plan=1: a plan it carries out; &menu=folder|account|model|effort|mode|later: that menu open; &limit=1: the
-// account at its usage limit). Its answer goes to the console (the core's Choose a folder… answers a made-up folder)
+// ?dialog=newchat: the app's New chat dialog over the dashboard (its form: dev/newChatForm.ts, which says what &folders=0,
+// &host=1, &accounts=1, &plan=1 and &limit=1 change; &menu=folder|account|model|effort|mode|later: that menu open). Its
+// answer goes to the console; Choose a folder… picks a made-up folder
 if (params.get("dialog") === "newchat")
   setTimeout(() => {
-    const noFolders = params.get("folders") === "0";
-    const folder = (path: string, extra: Partial<NewChatFolder> = {}): NewChatFolder =>
-      ({ path, short: path.replace(/^\/home\/alice/, "~"), talpy: "", background: true, ...extra });
-    const places: NewChatPlaceOffer[] = [
-      { place: "talpy", hint: "Your first message there starts it, in the background", task: "It starts in the background, Talpy Chat open on it" },
-      { place: "terminal", hint: "Claude in your terminal app", task: "It starts at once, in your terminal app" },
-      { place: "panel", hint: "Claude Code's chat tab in VS Code", task: "Claude Code's chat tab in VS Code, the task typed in for you to send" },
-    ];
-    const here: NewChatAccount = {
-      label: "work · Team", where: "", machine: "This computer",
-      folders: noFolders ? [] : [
-        folder("/home/alice/projects/webapp"), folder("/home/alice/projects/api"),
-        folder("/home/alice/Documents/notes", { talpy: "Opens in a terminal: Claude doesn't trust this folder yet", background: false }),
-        folder("/home/alice/projects/talpy-den-display"),
-      ],
-      home: { path: "/home/alice", short: "~", talpy: "Opens in a terminal, where Claude asks whether to trust it", background: false },
-      other: "choose", homeDir: "/home/alice", otherTalpy: "", otherBackground: true,
-      places, off: [], blocked: "", needsTask: "", limit: params.get("limit") === "1" ? "in 1h 12m, at 14:00" : "", later: true,
-    };
-    const host: NewChatAccount = {
-      label: "work · Team", where: "on gpu-lab", machine: "gpu-lab", folders: [],
-      home: { path: "", short: "~", talpy: "Opens in a terminal: Claude may not trust this folder yet", background: false },
-      other: "type", homeDir: "/home/alice", otherTalpy: "Opens in a terminal: Claude may not trust this folder yet", otherBackground: false,
-      places: places.slice(0, 2), off: [], blocked: "", needsTask: "", limit: "", later: true,
-    };
-    const accounts = params.get("accounts") === "1" ? [here]
-      : [here, { ...here, label: "personal · Pro", limit: "" }, host, { ...host, label: "build · Max", where: "in web on gpu-lab", machine: "web on gpu-lab",
-                                                                          places: places.slice(1, 2), off: ["Talpy Chat isn't offered: web on gpu-lab is stopped"] }];
-    const plan = params.get("plan") === "1";
-    const form: NewChatForm = {
-      title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
-      taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : "What should Claude do? (optional)",
-      accounts, account: params.get("host") === "1" ? 2 : 0, fixed: plan, place: "talpy",
-      model: "opus", effort: "xhigh", mode: "auto",
-      models: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]].map(([value, label]) => ({ value, label })),
-      efforts: [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Claude's default effort"]].map(([value, label]) => ({ value, label })),
-      modes: [
-        ["default", "Manual", "asks you before it edits files or runs commands"],
-        ["acceptEdits", "Accept edits", "edits files without asking; other actions still ask you"],
-        ["plan", "Plan mode", "looks around and writes a plan, changes nothing until you approve it"],
-        ["auto", "Auto mode", "goes ahead with what it judges safe, asks you about the rest"],
-        ["dontAsk", "Don't ask", "what isn't allowed already is refused, without asking you"],
-        ["bypassPermissions", "Bypass permissions", "runs everything without asking"],
-        ["", "Claude's default mode", "the one your Claude settings start chats in"],
-      ].map(([value, label, detail]) => ({ value, label, detail })),
-    };
-    send({ type: "dialog", dialog: { kind: "newChat", id: 1, form } } as never);
+    send({ type: "dialog", dialog: { kind: "newChat", id: 1, form: newChatForm(params) } } as never);
     window.addEventListener("harness-post", (event) => {
-      const m = (event as CustomEvent).detail as { type: string; id?: number };
-      if (m.type === "dialogChoose") send({ type: "dialogUpdate", id: 1, chosen: "/home/alice/projects/new-thing" } as never);
+      const m = (event as CustomEvent).detail as { type: string };
+      if (m.type === "dialogChoose") send({ type: "dialogUpdate", id: 1, chosen: CHOSEN_FOLDER } as never);
     });
     const menu = params.get("menu");
     if (menu) setTimeout(() => (document.querySelector(`.new-chat [data-menu="${menu}"]`) as HTMLElement | null)?.click(), 200);

@@ -47,7 +47,7 @@ process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
 // The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; and
 // the context menu's page, Task 17a): every other test gets the Electron stub. budgets.test.ts comes with Task 22.
-const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts"];
+const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts"];
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");
 const production = process.argv.includes("--production");
