@@ -1000,6 +1000,7 @@ def make_session(profile, home, *, sid, pid, name, cwd, kind, entrypoint, state,
         "effort": None,  # the reasoning effort, from the status line (low … max)
         "costUsd": None,
         "agents": None,
+        "workflows": None,  # its workflow runs (WorkflowCache.session_workflows)
         "shared": None,
         "tmux": False,  # runs in a tmux pane: it can be interrupted (Esc)
         # working on what it runs in the background alone, its own turn over (turn_over): a message
@@ -1305,6 +1306,11 @@ def finish_row(row, job, job_id, profile, ctx, alive):
             row["state"], row["reason"], row["detail"] = "idle", "", ""
         # (one that works again, or waits for you, got past it)
         row["stopped"] = dict(peek["stopped"]) if peek.get("stopped") and row["state"] in ("idle", "done") else None
+        workflows = getattr(ctx, "workflows", None)
+        if workflows is not None and ctx.agents is not None and path is not None:
+            # (a chat's runs are in its folder, beside its transcript; its agents' as its other subagents')
+            row["workflows"] = workflows.session_workflows(path.parent / path.stem, ctx.agents, alive,
+                                                           row["startedAt"] if alive else None, ctx.now_ms, ctx.keep_done_ms)
         files = chats.changed_files(path, row["cwd"], ctx.own_folders)
         row["changes"] = chats.changes(path, row["cwd"], ctx.home, ctx.own_folders, files)
         tests = getattr(ctx, "tests", None)
@@ -1885,6 +1891,415 @@ class AgentCache:
                 pass
 
 
+# ---------------------------------------------------------------- workflows
+#
+# Claude Code's Workflow tool runs a script that starts subagents in phases.
+# A chat keeps each run under its folder, projects/<proj>/<id>/:
+# subagents/workflows/<runId>/journal.jsonl (a line per agent call started,
+# per result, per failure: no end mark, no times), each agent's
+# agent-<id>.jsonl and .meta.json beside it, workflows/scripts/<name>-<runId>.js
+# (the script, its `export const meta = {name, description, phases}` first)
+# and, once the run ended, workflows/<runId>.json (Claude's snapshot of it: how
+# it ended, when it started, how long it ran, its tokens). Claude Code's own
+# line for a run ("○ name ━━━── 2/3 · 1h17m · ↓ 911.5k tokens") counts its
+# agents done of those started, and its tokens as each agent's newest request,
+# both ways (context_size), summed.
+
+WORKFLOW_CACHE_VERSION = 1
+WORKFLOWS_LISTED = 5  # a chat's runs listed: every running one, then the newest that ended
+WORKFLOW_AGENTS_LISTED = 40  # a run's agents listed: every running one, then the newest
+WORKFLOW_SCRIPT_HEAD = 16384  # how much of a run's script is read: its meta comes first
+WORKFLOW_SNAPSHOT_MAX = 16 << 20  # a bigger snapshot isn't read (its result can be big): its end counts as done
+WORKFLOW_PHASES_MAX = 24
+WORKFLOW_KEYS_MAX = 2000  # agent calls a journal is read for (a real run has far fewer)
+JOURNAL_LINE_MAX = 65536  # of a longer journal line (a big result), its start is read, the rest skipped
+WORKFLOW_RUN = re.compile(r"^wf_[A-Za-z0-9_-]{1,64}$")
+WORKFLOW_STATES = {"completed": "done", "failed": "failed", "killed": "stopped", "paused": "stopped"}
+# a result's or a failure's start, as Claude writes it (its result, which can be big, is never parsed)
+JOURNAL_END_HEAD = re.compile(rb'^\{"type":"(result|failed)","key":"([^"\\]{1,200})","agentId":"([^"\\]{0,100})"')
+JS_STRING = r"""('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.|\$(?!\{))*`)"""
+JS_STRING_AT = re.compile(JS_STRING, re.S)
+JS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": ""}
+
+
+def js_string(literal):
+    """A JavaScript string literal's text: its quotes off, its escapes read."""
+    def unescape(m):
+        c = m.group(1)
+        if c[0] in "ux" and len(c) > 1:
+            try:
+                return chr(int(c[2:-1] if c[1] == "{" else c[1:], 16))
+            except ValueError:
+                return c
+        return JS_ESCAPES.get(c, c)
+    return re.sub(r"\\(u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)", unescape, literal[1:-1], flags=re.S)
+
+
+def js_closing(text, start):
+    """Where the bracket at start closes in JavaScript source (strings and
+    comments passed over), or -1."""
+    depth, i, n = 0, start, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            m = JS_STRING_AT.match(text, i)
+            if not m:
+                return -1
+            i = m.end()
+            continue
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if c in "[{(":
+            depth += 1
+        elif c in "]})":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def workflow_meta(text):
+    """(name, description, [[title, detail]]) of a workflow script's
+    `export const meta = {…}`, a literal read without running it ("" and []
+    for what it doesn't say)."""
+    m = re.search(r"\bmeta\s*=\s*\{", text)
+    if not m:
+        return "", "", []
+    start = m.end() - 1
+    end = js_closing(text, start)
+    body = text[start:end + 1] if end > 0 else text[start:]
+    phases = []
+    p = re.search(r"\bphases\s*:\s*\[", body)
+    if p:
+        a = p.end() - 1
+        b = js_closing(body, a)
+        block = body[a:b + 1] if b > 0 else body[a:]
+        body = body[:p.start()] + (body[b + 1:] if b > 0 else "")
+        i = 1
+        while len(phases) < WORKFLOW_PHASES_MAX:
+            o = block.find("{", i)
+            c = js_closing(block, o) if o >= 0 else -1
+            if c < 0:
+                break
+            item = block[o:c + 1]
+            title = re.search(r"\btitle\s*:\s*" + JS_STRING, item, re.S)
+            detail = re.search(r"\bdetail\s*:\s*" + JS_STRING, item, re.S)
+            if title:
+                phases.append([short_text(js_string(title.group(1)), 60),
+                               short_text(js_string(detail.group(1)), 200) if detail else ""])
+            i = c + 1
+    name = re.search(r"\bname\s*:\s*" + JS_STRING, body, re.S)
+    description = re.search(r"\bdescription\s*:\s*" + JS_STRING, body, re.S)
+    return (short_text(js_string(name.group(1)), 80) if name else "",
+            short_text(js_string(description.group(1)), 300) if description else "", phases)
+
+
+def journal_record(calls, line, whole):
+    """One journal line into calls ({key: [agent id, label, phase, "started" |
+    "done" | "failed"]}, in the order they first started); whole: the line
+    read whole (else only its start, of a big result)."""
+    m = JOURNAL_END_HEAD.match(line)
+    if m:
+        kind, key, agent = m.group(1).decode(), m.group(2).decode("utf-8", "replace"), m.group(3).decode("utf-8", "replace")
+        rec = {}
+    elif whole:
+        try:
+            rec = json.loads(line)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(rec, dict):
+            return
+        kind, key, agent = rec.get("type"), rec.get("key"), rec.get("agentId")
+    else:
+        return
+    if kind not in ("started", "result", "failed") or not isinstance(key, str) or not isinstance(agent, str):
+        return
+    call = calls.get(key)
+    if call is None and len(calls) >= WORKFLOW_KEYS_MAX:
+        return
+    if kind == "started":
+        label, phase = rec.get("label"), rec.get("phase")
+        # (started again: a retry of the same call, by a new agent; it keeps its place)
+        calls[key] = [agent, short_text(label, 80) if isinstance(label, str) else "",
+                      short_text(phase, 60) if isinstance(phase, str) else "", "started"]
+    elif call is None:  # (a result with no start: a skipped call)
+        calls[key] = [agent, "", "", "done" if kind == "result" else "failed"]
+    else:
+        call[0] = agent or call[0]
+        call[3] = "done" if kind == "result" else "failed"
+
+
+def read_journal(path, calls, offset):
+    """A run's journal read from byte offset on into calls (journal_record):
+    the offset it got to. Of a long line only its start is read."""
+    try:
+        f = open(path, "rb")
+    except OSError:
+        return offset
+    with f:
+        f.seek(offset)
+        while True:
+            line = f.readline(JOURNAL_LINE_MAX)
+            whole = line.endswith(b"\n")
+            if not whole:
+                if len(line) < JOURNAL_LINE_MAX:
+                    break  # (the end, or a line not written whole yet)
+                while True:  # (a big result: on to its end)
+                    more = f.readline(JOURNAL_LINE_MAX)
+                    if more.endswith(b"\n") or len(more) < JOURNAL_LINE_MAX:
+                        break
+                if not more.endswith(b"\n"):
+                    break
+            offset = f.tell()
+            journal_record(calls, line, whole)
+    return offset
+
+
+def workflow_snapshot(path):
+    """What Claude's snapshot of a run that ended says: {"state", "startedAt",
+    "endedAt", "tokens", "done", "failed", "total", "name", "phases"}, or
+    None (none, or too big to read)."""
+    data = read_json(path, WORKFLOW_SNAPSHOT_MAX)
+    if not isinstance(data, dict):
+        return None
+    status = data.get("status")
+    state = WORKFLOW_STATES.get(status) if isinstance(status, str) else None
+    state = state or ("failed" if data.get("error") else "done")
+    started = to_ms(data.get("startTime")) or to_ms(data.get("timestamp"))
+    took = data.get("durationMs")
+    took = took if isinstance(took, (int, float)) and not isinstance(took, bool) and took >= 0 else None
+    ended = started + int(took) if started is not None and took is not None else to_ms(data.get("timestamp"))
+    rows = {}  # (an agent's newest row: Claude keeps one per agent, by its index)
+    progress = data.get("workflowProgress")
+    for r in progress if isinstance(progress, list) else []:
+        if isinstance(r, dict) and r.get("type") == "workflow_agent":
+            rows[repr(r.get("index"))] = r
+    count = data.get("agentCount")
+    count = count if isinstance(count, int) and not isinstance(count, bool) else 0
+    tokens = data.get("totalTokens")
+    phases = data.get("phases")
+    return {
+        "state": state, "startedAt": started, "endedAt": ended,
+        "tokens": tokens if isinstance(tokens, int) and not isinstance(tokens, bool) else None,
+        "done": sum(r.get("state") == "done" for r in rows.values()),
+        "failed": sum(r.get("state") == "error" for r in rows.values()),
+        "total": max(count, len(rows)),
+        "name": short_text(data["workflowName"], 80) if isinstance(data.get("workflowName"), str) else "",
+        "phases": [[short_text(p["title"], 60), short_text(p["detail"], 200) if isinstance(p.get("detail"), str) else ""]
+                   for p in (phases if isinstance(phases, list) else [])[:WORKFLOW_PHASES_MAX]
+                   if isinstance(p, dict) and isinstance(p.get("title"), str)],
+    }
+
+
+def same_phase(a, b):
+    """Whether two phase names are one phase, as Claude Code matches them: the
+    same whatever the case, or one the other's start."""
+    a, b = a.lower().strip(), b.lower().strip()
+    if not a or not b:
+        return a == b
+    return a == b or a.startswith(b) or b.startswith(a)
+
+
+def workflow_phases(declared, rows, running):
+    """A run's phases ([{"title", "detail", "state", "done", "failed",
+    "running", "total"}]): the script's, in its order, then any other an agent
+    names; and the one it's on (the last with an agent at work, else the last
+    with agents; "" for none). running: whether the run still runs."""
+    phases = [{"title": t, "detail": d, "done": 0, "failed": 0, "running": 0, "total": 0} for t, d in declared]
+    for r in rows:
+        name = r["phase"] or "Agents"
+        phase = next((p for p in phases if same_phase(p["title"], name)), None)
+        if phase is None:
+            if len(phases) >= WORKFLOW_PHASES_MAX:
+                phase = phases[-1]
+            else:
+                phase = {"title": name, "detail": "", "done": 0, "failed": 0, "running": 0, "total": 0}
+                phases.append(phase)
+        r["phase"] = phase["title"]
+        phase["total"] += 1
+        if r["status"] in ("done", "failed", "running"):
+            phase[r["status"]] += 1
+    for p in phases:
+        p["state"] = ("waiting" if not p["total"] else "running" if p["running"]
+                      else ("failed" if p["failed"] else "done") if p["done"] + p["failed"] == p["total"]
+                      else "running" if running else "stopped")
+    now = [p for p in phases if p["running"]] or [p for p in phases if p["total"]]
+    return phases, now[-1]["title"] if now else ""
+
+
+class WorkflowCache:
+    """Remembers what each workflow run's files said, by their (size, mtime),
+    between checks: a journal is read on from where it was, a script's meta
+    and a run's snapshot once, and a run that ended is kept whole, so a check
+    whose files didn't change reads nothing (each agent's transcript goes
+    through the AgentCache, which reads one again only once it changed)."""
+
+    def __init__(self, path):
+        self.path = path
+        data = read_json(path)
+        ok = isinstance(data, dict) and data.get("version") == WORKFLOW_CACHE_VERSION
+        self.old = data if ok else {}
+        self.old_runs = data["runs"] if ok and isinstance(data.get("runs"), dict) else {}
+        self.runs, self.changed = {}, not ok
+
+    def session_workflows(self, chat_dir, agents, alive, since, now_ms, keep_ms):
+        """A chat's workflow runs (chat_dir: projects/<proj>/<id>): {"running",
+        "total", "runs": [run]} or None. Every running one, and those that ended
+        within keep_ms (the newest WORKFLOWS_LISTED of them all listed).
+        agents: the AgentCache; alive, since: as session_agents."""
+        try:
+            dirs = [d for d in (chat_dir / "subagents" / "workflows").iterdir() if WORKFLOW_RUN.match(d.name)]
+        except OSError:
+            return None
+        runs = []
+        for d in dirs:
+            try:
+                run = self.run(d, chat_dir, agents, alive, since)
+            except OSError:
+                continue
+            if run["state"] == "running" or (run["endedAt"] or 0) >= now_ms - keep_ms:
+                runs.append(run)
+        if not runs:
+            return None
+        runs.sort(key=lambda r: (r["state"] != "running", -(r["startedAt"] or 0), r["id"]))
+        running = sum(r["state"] == "running" for r in runs)
+        return {"running": running, "total": len(runs), "runs": runs[:max(WORKFLOWS_LISTED, running)]}
+
+    def run(self, run_dir, chat_dir, agents, alive, since):
+        """One run, as session_workflows lists it (OSError: no journal)."""
+        key, run_id = str(run_dir), run_dir.name
+        old = self.old_runs.get(key)
+        old = old if isinstance(old, dict) and isinstance(old.get("calls"), dict) else None
+        st = (run_dir / "journal.jsonl").stat()
+        jsig = [st.st_size, st.st_mtime_ns]
+        snap_path = chat_dir / "workflows" / f"{run_id}.json"
+        try:
+            sst = snap_path.stat()
+            ssig = [sst.st_size, sst.st_mtime_ns]
+        except OSError:
+            ssig = None
+        final = old.get("final") if old else None
+        if isinstance(final, dict) and old.get("jsig") == jsig and old.get("ssig") == ssig:
+            # ended, and nothing of it changed since: as it was (one its chat's process left behind, until that
+            # chat, back, works on it)
+            if ssig is not None or not (alive and (since is None or (final.get("updatedAt") or 0) >= since)):
+                self.runs[key] = old
+                return final
+        entry = old or {}
+        calls, offset = entry.get("calls") or {}, entry.get("offset")
+        if not isinstance(offset, int) or offset > st.st_size:  # (a journal only grows: one that didn't is read anew)
+            calls, offset = {}, 0
+        if entry.get("jsig") != jsig:
+            offset = read_journal(run_dir / "journal.jsonl", calls, offset)
+        # the script's meta, read again only when it changed (an edit before a resume)
+        script = entry.get("script") if isinstance(entry.get("script"), list) and len(entry.get("script")) == 6 else None
+        scripts = chat_dir / "workflows" / "scripts"
+        if script:
+            found = scripts / script[0]
+        else:
+            found = next(iter(sorted(scripts.glob(f"*-{run_id}.js"))), None) if scripts.is_dir() else None
+        script_ms = None
+        if found is not None:
+            try:
+                fst = found.stat()
+                script_ms = int(fst.st_mtime * 1000)
+                if not script or script[1:3] != [fst.st_size, fst.st_mtime_ns]:
+                    head = read_plain(found, WORKFLOW_SCRIPT_HEAD, head=True)
+                    meta = workflow_meta(head.decode("utf-8", "replace")) if head is not None else ("", "", [])
+                    script = [found.name, fst.st_size, fst.st_mtime_ns, *meta]
+            except OSError:
+                script = None
+        snap = entry.get("snap") if entry.get("ssig") == ssig and "snap" in entry else (
+            workflow_snapshot(snap_path) if ssig is not None else None)
+        snap = snap if isinstance(snap, dict) else None
+        ended = snap is not None
+        rows = []
+        for call in calls.values():
+            agent_id, label, phase, said = call
+            if agent_id and AGENT_ID.match(agent_id) and not (label and phase) and len(call) == 4:
+                meta = read_json(run_dir / f"agent-{agent_id}.meta.json")
+                meta = meta if isinstance(meta, dict) else {}
+                call[1] = label or short_text(str(meta.get("description") or ""), 80)
+                call[2] = phase or short_text(str(meta.get("workflowPhase") or ""), 60)
+                call.append(str(meta["model"]).capitalize() if isinstance(meta.get("model"), str) and meta["model"] else "")
+                label, phase = call[1], call[2]
+            if agent_id and AGENT_ID.match(agent_id):
+                status, activity, ts, started, model, detail, first = agents.progress(
+                    run_dir / f"agent-{agent_id}.jsonl", said == "done")
+            else:  # (a call skipped: no agent ran it)
+                status, activity, ts, started, model, detail, first = "done", "skipped", None, None, None, {}, None
+            status = "done" if said == "done" else "failed" if said == "failed" else status
+            rows.append({
+                "id": agent_id, "parent": None, "depth": 0, "type": "", "description": label or agent_id, "phase": phase,
+                "status": status, "activity": activity, "started": started,
+                "firstStarted": first if first != started else None, "updated": ts,
+                "model": model or (call[4] if len(call) > 4 else "") or None,
+                "steps": detail.get("steps") or [], "running": (detail.get("running") or []) if status == "running" else [],
+                "context": detail.get("context"),
+            })
+        last = max([st.st_mtime_ns // 1_000_000] + [r["updated"] for r in rows if r["updated"]])
+        state = snap["state"] if ended else "running"
+        if state == "running" and (not alive or (since and last < since)):
+            state = "stopped"  # (its chat's process ended before it did, or a process before this one ran it)
+        if state != "running":
+            for r in rows:
+                if r["status"] == "running":
+                    r["status"], r["running"] = "stopped", []
+        starts = [t for t in [script_ms] + [r["firstStarted"] or r["started"] for r in rows] if t]
+        started_at = (snap or {}).get("startedAt") or (min(starts) if starts else last)
+        declared = (script[5] if script else []) or (snap or {}).get("phases") or []
+        phases, now = workflow_phases(declared, rows, state == "running")
+        contexts = [r["context"] for r in rows if isinstance(r["context"], int)]
+        listed = rows
+        if len(rows) > WORKFLOW_AGENTS_LISTED:  # every running one, then the newest
+            keep = {id(r) for r in rows if r["status"] == "running"}
+            for r in sorted(rows, key=lambda r: -(r["started"] or 0)):
+                if len(keep) >= WORKFLOW_AGENTS_LISTED:
+                    break
+                keep.add(id(r))
+            listed = [r for r in rows if id(r) in keep]
+        run = {
+            "id": run_id,
+            "name": (script[3] if script else "") or (snap or {}).get("name") or run_id,
+            "description": script[4] if script else "",
+            "state": state,  # running, done, failed or stopped
+            "startedAt": started_at,
+            "endedAt": None if state == "running" else ((snap or {}).get("endedAt") or last),
+            "updatedAt": last,  # its newest step
+            # its tokens as Claude Code's line counts them: each agent's newest request, summed (Claude's own, once it ended)
+            "tokens": snap["tokens"] if ended and snap["tokens"] is not None else (sum(contexts) if contexts else None),
+            # its agents done of those started, as Claude Code's line counts them, and those that failed
+            "done": snap["done"] if ended else sum(r["status"] == "done" for r in rows),
+            "failed": snap["failed"] if ended else sum(r["status"] == "failed" for r in rows),
+            "total": snap["total"] if ended else len(rows),
+            "phase": now,  # the phase it's on (the last one it got to, once it ended)
+            "phases": phases,
+            "agents": listed,  # as session_agents' tree (no task or report: its whole run has them), each with its phase
+            "agentsLeft": len(rows) - len(listed),
+        }
+        self.runs[key] = {"jsig": jsig, "ssig": ssig, "offset": offset, "calls": calls, "script": script,
+                          "snap": snap, "final": run if state != "running" else None}
+        self.changed = self.changed or self.runs[key] != old
+        return run
+
+    def save(self):
+        now = time.time()
+        data = {"version": WORKFLOW_CACHE_VERSION, "runs": self.runs}
+        kept = keep_unused(self.old, data, ("runs",), now)
+        if self.changed or kept or set(self.runs) != set(self.old_runs):
+            try:
+                write_json_atomic(self.path, data)
+            except OSError:
+                pass
+
+
 # ---------------------------------------------------------------- a subagent's whole run, to read
 #
 # Claude Code has no way to open a subagent from outside (its terminal shows
@@ -2119,6 +2534,9 @@ def find_agent_transcript(profiles, chat_id, agent_id, profile_key=None):
     for p in sorted(profiles, key=lambda p: p.key != profile_key):
         for path in p.path.glob(f"projects/*/{chat_id}/subagents/agent-{agent_id}.jsonl"):
             return p, path
+        # (one of a workflow's agents: in its run's folder)
+        for path in p.path.glob(f"projects/*/{chat_id}/subagents/workflows/wf_*/agent-{agent_id}.jsonl"):
+            return p, path
     return None, None
 
 
@@ -2129,7 +2547,8 @@ def agent_run(home, extra_dirs, chat_id, agent_id, profile_key=None):
     if path is None:
         return False, "Can't find that subagent's transcript", None, None
     meta = read_json(path.with_name(f"agent-{agent_id}.meta.json"))
-    parent = path.parent.parent.parent / f"{chat_id}.jsonl"
+    folder = next(d for d in path.parents if d.name == "subagents")  # (a workflow's agents are a level or two deeper)
+    parent = folder.parent.parent / f"{chat_id}.jsonl"
     try:
         name, cwd, _ = read_chat_info(parent, parent.stat().st_size)
     except OSError:
@@ -12484,7 +12903,8 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
     ctx = Context(
         home=home, profiles=profiles, snapshot_root=snapshot_root, now_ms=now_ms,
         keep_done_ms=int(keep_done_hours * 3600_000),
-        agents=AgentCache(cache_root / "agents.json"), links=LinkCache(cache_root / "links.json"),
+        agents=AgentCache(cache_root / "agents.json"), workflows=WorkflowCache(cache_root / "workflows.json"),
+        links=LinkCache(cache_root / "links.json"),
         chats=ChatCache(cache_root / "chats.json"), slugs=SlugCache(cache_root / "plans.json"), changed={},
         tests=TestsCache(cache_root / "tests.json"),
         plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root),
@@ -12725,6 +13145,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         for s in g["sessions"]:
             counts[s["state"]] += 1
     ctx.agents.save()
+    ctx.workflows.save()
     ctx.links.save()
     ctx.chats.save()
     ctx.slugs.save()

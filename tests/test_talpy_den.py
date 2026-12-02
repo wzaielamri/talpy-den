@@ -1368,6 +1368,212 @@ class AgentTests(Fixture):
         self.assertEqual(td.ing_form(""), "")
 
 
+class WorkflowTests(Fixture):
+    """Workflows (Claude Code's Workflow tool): a chat's runs from their journal, script, snapshot and agents' transcripts."""
+
+    SCRIPT = """export const meta = {
+  name: 'fix-weeks',
+  description: "Find the week bug, fix it, then review",
+  phases: [
+    { title: 'Build', detail: 'two builders, {one} after another' },  // (a comment: { not a phase })
+    { title: `Review`, detail: 'one reviewer, it\\'s read-only' },
+    { title: "Fix", },
+  ],
+}
+const COMMON = `phases: [{ title: 'Not one' }]`
+phase('Build')
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.proj = self.home / ".claude-work/projects/-w-proj"
+        write(self.proj / "busy.jsonl", json.dumps({"type": "user", "timestamp": iso(self.now - 900), "sessionId": "busy",
+                                                    "message": {"role": "user", "content": "run the workflow"}}) + "\n")
+        self.chat = self.proj / "busy"
+        self.run_dir = self.chat / "subagents/workflows/wf_1234abcd-5ef"
+        write(self.chat / "workflows/scripts/fix-weeks-wf_1234abcd-5ef.js", self.SCRIPT)
+
+    def turn(self, ago, context=None, end=False, tool=None):
+        """An agent's transcript lines: its prompt, then a reply (its usage: context tokens in all), ago s ago."""
+        reply = {"type": "assistant", "timestamp": iso(self.now - ago), "isSidechain": True,
+                 "message": {"role": "assistant", "model": "claude-opus-5-5", "id": "msg_%d" % ago,
+                             "stop_reason": "end_turn" if end else "tool_use",
+                             "content": [{"type": "text", "text": "Done: fixed it"}] if end
+                             else [{"type": "tool_use", "id": "toolu_%d" % ago, "name": "Bash",
+                                    "input": {"command": "npm test", "description": tool or "Run the tests"}}]}}
+        if context:
+            reply["message"]["usage"] = {"input_tokens": 5, "cache_read_input_tokens": context - 1005,
+                                         "cache_creation_input_tokens": 600, "output_tokens": 400}
+        return [{"type": "user", "timestamp": iso(self.now - ago - 30), "isSidechain": True,
+                 "message": {"role": "user", "content": "go"}}, reply]
+
+    def agent(self, agent_id, label, phase, lines):
+        write(self.run_dir / f"agent-{agent_id}.meta.json", {"agentType": "workflow-subagent", "description": label,
+                                                             "workflowPhase": phase, "inWorkflowRun": True, "model": "opus"})
+        write(self.run_dir / f"agent-{agent_id}.jsonl", "".join(json.dumps(l) + "\n" for l in lines))
+
+    def journal(self, *records, append=False):
+        path = self.run_dir / "journal.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a" if append else "w") as f:
+            f.write("".join((r if isinstance(r, str) else json.dumps(r, separators=(",", ":"))) + "\n" for r in records))
+
+    @staticmethod
+    def started(n, agent_id, label, phase):
+        return {"type": "started", "key": "v2:%064x" % n, "agentId": agent_id, "label": label, "phase": phase}
+
+    @staticmethod
+    def result(n, agent_id, payload="ok"):
+        return {"type": "result", "key": "v2:%064x" % n, "agentId": agent_id, "result": {"summary": payload},
+                "toolsUsed": ["Bash"], "sessionId": "busy"}
+
+    def three_agents(self):
+        self.agent("aa01", "build:parser", "Build", self.turn(600, 100_000, end=True))
+        self.agent("aa02", "build:tests", "Build", self.turn(400, 150_000, end=True))
+        self.agent("aa03", "review:parser", "Review", self.turn(20, 60_000, tool="Review the parser fix"))
+        self.journal({"type": "launched"}, self.started(1, "aa01", "build:parser", "Build"), self.result(1, "aa01"),
+                     self.started(2, "aa02", "build:tests", "Build"), self.result(2, "aa02"),
+                     self.started(3, "aa03", "review:parser", "Review"))
+
+    def runs(self, alive=True, since=None, keep_ms=24 * 3600_000, cache=None):
+        cache = cache or td.WorkflowCache(self.cache / "workflows.json")
+        agents = td.AgentCache(self.cache / "agents.json")
+        out = cache.session_workflows(self.chat, agents, alive, since, int(self.now * 1000), keep_ms)
+        cache.save()
+        agents.save()
+        return out
+
+    def test_a_running_run_as_claude_counts_it(self):
+        self.three_agents()
+        busy = next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == "busy")
+        w = busy["workflows"]
+        self.assertEqual((w["running"], w["total"]), (1, 1))
+        run = w["runs"][0]
+        self.assertEqual((run["id"], run["name"], run["description"], run["state"]),
+                         ("wf_1234abcd-5ef", "fix-weeks", "Find the week bug, fix it, then review", "running"))
+        # its agents done of those started, its tokens as each agent's newest request summed, the phase it's on
+        self.assertEqual((run["done"], run["failed"], run["total"], run["tokens"], run["phase"]), (2, 0, 3, 310_000, "Review"))
+        self.assertEqual([(p["title"], p["state"], p["done"], p["total"]) for p in run["phases"]],
+                         [("Build", "done", 2, 2), ("Review", "running", 0, 1), ("Fix", "waiting", 0, 0)])
+        self.assertEqual(run["phases"][0]["detail"], "two builders, {one} after another")
+        self.assertEqual(run["phases"][1]["detail"], "one reviewer, it's read-only")
+        self.assertEqual([(a["id"], a["description"], a["phase"], a["status"], a["model"], a["context"]) for a in run["agents"]], [
+            ("aa01", "build:parser", "Build", "done", "Opus 5.5", 100_000),
+            ("aa02", "build:tests", "Build", "done", "Opus 5.5", 150_000),
+            ("aa03", "review:parser", "Review", "running", "Opus 5.5", 60_000)])
+        self.assertEqual(run["agents"][2]["activity"], "Reviewing the parser fix")
+        self.assertIsNone(run["endedAt"])
+        self.assertLess(run["startedAt"], int(self.now * 1000))
+        # its agents aren't the chat's own subagents: those are counted apart (none here)
+        self.assertIsNone(busy["agents"])
+
+    def test_a_run_that_ended_as_claude_says(self):
+        self.three_agents()
+        start = int(self.now * 1000) - 700_000
+        write(self.chat / "workflows/wf_1234abcd-5ef.json", {
+            "runId": "wf_1234abcd-5ef", "status": "killed", "startTime": start, "durationMs": 650_000, "totalTokens": 312_345,
+            "agentCount": 2, "workflowName": "fix-weeks", "script": "…", "result": None,
+            "workflowProgress": [{"type": "workflow_agent", "index": 0, "state": "done"}, {"type": "workflow_log", "message": "x"},
+                                 {"type": "workflow_agent", "index": 1, "state": "start"},
+                                 {"type": "workflow_agent", "index": 1, "state": "done"},
+                                 {"type": "workflow_agent", "index": 2, "state": "error"}]})
+        run = self.runs()["runs"][0]
+        self.assertEqual((run["state"], run["startedAt"], run["endedAt"], run["tokens"]), ("stopped", start, start + 650_000, 312_345))
+        self.assertEqual((run["done"], run["failed"], run["total"]), (2, 1, 3))
+        # (the agent it was on when it was stopped isn't running any more)
+        self.assertEqual([a["status"] for a in run["agents"]], ["done", "done", "stopped"])
+        self.assertEqual(run["phases"][1]["state"], "stopped")
+        for status, state in (("completed", "done"), ("failed", "failed")):
+            write(self.chat / "workflows/wf_1234abcd-5ef.json", {"status": status, "startTime": start, "durationMs": 9})
+            self.assertEqual(self.runs()["runs"][0]["state"], state)
+
+    def test_its_chat_gone_or_restarted_it_is_stopped(self):
+        self.three_agents()
+        self.assertEqual(self.runs(alive=False)["runs"][0]["state"], "stopped")
+        # (a resumed chat keeps its id: a run of the process before it, with no end, doesn't run any more)
+        self.assertEqual(self.runs(since=int(self.now * 1000) + 60_000)["runs"][0]["state"], "stopped")
+        run = self.runs(since=int(self.now * 1000) - 3600_000)["runs"][0]
+        self.assertEqual((run["state"], [a["status"] for a in run["agents"]]), ("running", ["done", "done", "running"]))
+
+    def test_one_that_ended_stays_as_long_as_done_jobs(self):
+        self.three_agents()
+        write(self.chat / "workflows/wf_1234abcd-5ef.json", {"status": "completed", "startTime": int(self.now * 1000) - 7200_000,
+                                                              "durationMs": 1800_000})
+        self.assertEqual(self.runs(keep_ms=3600_000 * 2)["runs"][0]["state"], "done")
+        self.assertIsNone(self.runs(keep_ms=3600_000))
+        self.assertIsNone(td.WorkflowCache(self.cache / "w2.json").session_workflows(
+            self.proj / "other", td.AgentCache(self.cache / "a2.json"), True, None, int(self.now * 1000), 1), "no runs: None")
+
+    def test_journal_read_on_from_where_it_was(self):
+        self.three_agents()
+        self.runs()
+        offsets = []
+        real = td.read_journal
+        with mock.patch.object(td, "read_journal", lambda path, calls, offset: offsets.append(offset) or real(path, calls, offset)):
+            # a result too big to read whole (its start is enough), a retry of the review by a new agent, and a line not
+            # written whole yet
+            self.journal(self.result(3, "aa03", "x" * (td.JOURNAL_LINE_MAX * 2)), self.started(3, "aa04", "review:parser", "Review"),
+                         append=True)
+            with open(self.run_dir / "journal.jsonl", "a") as f:
+                f.write('{"type":"result","key":"v2:%064x","agentId":"aa04","res' % 3)
+            self.agent("aa04", "review:parser", "Review", self.turn(5, 70_000, tool="Read the diff"))
+            size = (self.run_dir / "journal.jsonl").stat().st_size
+            run = self.runs()["runs"][0]
+            self.assertEqual([(a["id"], a["status"]) for a in run["agents"]], [("aa01", "done"), ("aa02", "done"), ("aa04", "running")])
+            self.assertEqual(run["tokens"], 100_000 + 150_000 + 70_000)
+            with open(self.run_dir / "journal.jsonl", "a") as f:
+                f.write('ult":{}}\n')
+            run = self.runs()["runs"][0]
+            self.assertEqual((run["done"], run["total"], run["phases"][1]["state"]), (3, 3, "done"))
+        first, second = offsets
+        self.assertGreater(first, 0)
+        self.assertLess(second, size, "the line not written whole was read again once it was")
+        self.assertGreater(second, first)
+
+    def test_nothing_read_while_nothing_changed(self):
+        self.three_agents()
+        write(self.chat / "workflows/wf_1234abcd-5ef.json", {"status": "completed", "startTime": int(self.now * 1000) - 60_000})
+        self.runs()
+        reads = []
+        for name in ("read_journal", "workflow_meta", "workflow_snapshot", "agent_progress", "read_json"):
+            real = getattr(td, name)
+            patcher = mock.patch.object(td, name, (lambda real, name: lambda *a, **k: reads.append(name) or real(*a, **k))(real, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        cache = td.WorkflowCache(self.cache / "workflows.json")  # (its own file: read once, as each check does)
+        reads.clear()
+        run = self.runs(cache=cache)["runs"][0]
+        self.assertEqual(run["state"], "done")
+        self.assertEqual([r for r in reads if r != "read_json"], [])
+        self.assertLessEqual(reads.count("read_json"), 2, "only the caches' own files")
+        # a running one: its agents' transcripts go through the AgentCache, read again only once one changed
+        (self.chat / "workflows/wf_1234abcd-5ef.json").unlink()
+        self.runs()
+        reads.clear()
+        self.runs()
+        self.assertEqual([r for r in reads if r != "read_json"], [])
+
+    def test_script_meta_read_without_running_it(self):
+        name, description, phases = td.workflow_meta(self.SCRIPT)
+        self.assertEqual((name, description), ("fix-weeks", "Find the week bug, fix it, then review"))
+        self.assertEqual(phases, [["Build", "two builders, {one} after another"], ["Review", "one reviewer, it's read-only"], ["Fix", ""]])
+        self.assertEqual(td.workflow_meta("const x = 1"), ("", "", []))
+        self.assertEqual(td.workflow_meta("export const meta = { name: 'cut"), ("", "", []))
+        self.assertEqual(td.workflow_meta('export const meta = {description: "a \\"b\\" \\u00e9", name: `n`}')[:2], ("n", 'a "b" é'))
+        # (no script: its run named by its id, the phases its agents name, in the order they started)
+        (self.chat / "workflows/scripts/fix-weeks-wf_1234abcd-5ef.js").unlink()
+        self.three_agents()
+        run = self.runs()["runs"][0]
+        self.assertEqual((run["name"], [p["title"] for p in run["phases"]]), ("wf_1234abcd-5ef", ["Build", "Review"]))
+
+    def test_its_agents_whole_run_opens(self):
+        self.three_agents()
+        ok, _, title, markdown = td.agent_run(self.home, (), "busy", "aa03")
+        self.assertTrue(ok)
+        self.assertEqual(title, "review:parser")
+        self.assertIn("npm test", markdown)
+
+
 class TokenCountTests(unittest.TestCase):
     def test_the_unit_by_what_it_rounds_to(self):
         self.assertEqual([td.token_count(n) for n in (999, 1500, 999_949, 999_960, 2_500_000)],
