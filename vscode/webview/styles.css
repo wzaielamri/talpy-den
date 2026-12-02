@@ -3999,7 +3999,11 @@ body.vscode-high-contrast-light .chat-bar {
   --bar-tint: 18%;
 }
 
+/* (its buttons as far in from the frame a colour draws round its tile or page (.area-frame-edge, below) as a bar's
+   without one are from its edge: 7 px from the right, so the frame, 5 px at most, never covers the last one's focus
+   ring or hover ground; the same whether the tile waits or not, so nothing moves as it starts to) */
 .chat-bar.colored {
+  padding-right: 7px;
   background: color-mix(in srgb, var(--bar-color) var(--bar-tint), var(--chat-bar-bg));
 }
 
@@ -8913,11 +8917,15 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
    chatStripe), left of the pet's bar, which stays (the row's padding), and the whole row tinted in it (the owner's
    release 4 ask: the colour as its background, not only its edge). The tint is an image over the row's ground, so the
    hover's shade (a background colour: .session:hover, .recent-item:hover, .focus-line:hover) shows under it, and the
-   row's buttons' ground takes it too (.row-actions, by --chat-tint). As much of the colour as keeps the row's texts
-   readable on it (--row-tint): 14 % on a dark theme, 10 % on a light one (Dark Modern's dim text, #9d9d9d, 4.5:1 or
-   more on every colour's tint, White's the lightest; Light+'s grey text, #616161, 4.5:1 on Black's, the darkest); Black
-   on a dark theme mixed in more, 45 %, so its row is clearly darker, as its bar is. Black's stripe on a dark theme and White's on
-   a light one edged in the text's colour as the dot is, so it reads */
+   row's buttons' ground takes it too (.row-actions, by --chat-tint). As much of each colour as keeps the row's dim
+   text (descriptionForeground: its folder, model, times and figures) readable on it (--row-tint) in all ten of VS
+   Code's own themes (theme.css): 4.5:1 or more, or, in a theme whose own hovered row has less (Dark 2026's 4.1:1,
+   Light+'s and Light (Visual Studio)'s 4.0:1), as much as that, the floor accepted, as the bar's is; hovered (the tint
+   over the hover's shade), 80 % of the theme's own hovered row's or more. On a dark theme 14 %, the light colours less:
+   Green and Cyan 10 %, Yellow and White 7 % (Dark 2026's and Dark+'s the closest); Black more, 45 %, so its row is
+   clearly darker, as its bar is. On a light theme 6 %, Black 4 % (Light+'s the closest: its dim text, #717171, is
+   4.4:1 on its side bar untinted). Black's stripe on a dark theme and White's on a light one edged in the text's
+   colour as the dot is, so it reads */
 [data-chat-stripe] {
   --row-tint: 14%;
   --chat-tint: color-mix(in srgb, var(--chat-stripe) var(--row-tint), transparent);
@@ -8925,14 +8933,27 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
   background-image: linear-gradient(var(--chat-tint), var(--chat-tint));
 }
 
-body.vscode-light [data-chat-stripe],
-body.vscode-high-contrast-light [data-chat-stripe] {
+:is(body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light)) :is([data-chat-stripe="green"], [data-chat-stripe="cyan"]) {
   --row-tint: 10%;
+}
+
+:is(body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light)) :is([data-chat-stripe="yellow"], [data-chat-stripe="white"]) {
+  --row-tint: 7%;
 }
 
 body.vscode-dark [data-chat-stripe="black"],
 body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="black"] {
   --row-tint: 45%;
+}
+
+body.vscode-light [data-chat-stripe],
+body.vscode-high-contrast-light [data-chat-stripe] {
+  --row-tint: 6%;
+}
+
+body.vscode-light [data-chat-stripe="black"],
+body.vscode-high-contrast-light [data-chat-stripe="black"] {
+  --row-tint: 4%;
 }
 
 body.vscode-dark [data-chat-stripe="black"],
@@ -9167,8 +9188,9 @@ html.area-both .area-body {
 
 /* Its colour round the whole tile, 3 px (--chat-frame: thicker than it was, so a tile in a colour is spotted at once,
    the owner's release 4 ask), over its edge (the frame's .area-frame-edge), drawn over what's under it, so nothing in
-   the tile moves: the bar's buttons, 5 px in from its top and 4 px from its right, and the view's scroller and reply
-   box, 12 and 16 px in, stay clear of it, the waiting outline's 2 px with it too (4 px would cover the buttons' top);
+   the tile moves. It reaches 5 px in at most (3 px; waiting, the waiting outline's 2 px and 3; Black on a dark theme
+   and White on a light one, 1 + 3 + 1; waiting, 2 + 2 + 1), so the bar's buttons, 5 px in from its top and, in a colour,
+   7 px from its right (.chat-bar.colored), and the view's scroller and reply box, 12 and 16 px in, stay clear of it;
    the chat page the same, round the whole page (ChatView.tsx's .chat-frame-edge, over its side questions' panel, under
    its menus). Black on a dark theme and White on a light one edged in the text's colour on both sides, as the row's
    stripe is */
@@ -9209,12 +9231,13 @@ body.vscode-high-contrast-light :is(.area-frame-edge, .chat-frame-edge)[data-bar
   inset: 2px;
 }
 
-/* (Black's and White's edge while it waits: the waiting outline is its outer side, so only its inner line, 2 + 4 px in
-   all over the tile's edge, as much as the 2 px frame and its two lines took) */
+/* (Black's and White's edge while it waits: the waiting outline is its outer side, so only its inner line, and the
+   colour 2 px, 2 + 3 px in all, no further in than the others reach, clear of the bar's buttons' top) */
 body.vscode-dark .area-tile.waiting .area-frame-edge[data-bar-color="black"],
 body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-tile.waiting .area-frame-edge[data-bar-color="black"],
 body.vscode-light .area-tile.waiting .area-frame-edge[data-bar-color="white"],
 body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-color="white"] {
+  --chat-frame: 2px;
   box-shadow: inset 0 0 0 var(--chat-frame) var(--bar-color), inset 0 0 0 calc(var(--chat-frame) + 1px) var(--vscode-foreground);
 }
 

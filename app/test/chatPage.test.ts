@@ -253,3 +253,23 @@ describe("a message's hover tools", () => {
     assert.ok(await until(async () => (await page.locator(".pane-hoverbar .md-copy.copied").count()) === 1, 3000), "Copied");
   });
 });
+
+// A chat in a colour: the page framed in it, round the whole page (Black on a dark theme and White on a light one
+// edged in the text's colour), over the page, so nothing moves; the bar's buttons sit as far in as the frame reaches,
+// or further, so their focus ring and hover ground show whole
+describe("A chat's colour round its page", () => {
+  test("leaves the bar's buttons clear of its frame", skip, async () => {
+    for (const [theme, colour, reach] of [["dark", "red", 3], ["dark", "black", 5], ["light", "white", 5], ["light", "black", 3]] as const) {
+      await show(`theme=${theme}&color=${colour}`);
+      const { widest, right, top } = await page.evaluate(() => {
+        const view = document.querySelector(".chat-view")!.getBoundingClientRect();
+        const shadow = getComputedStyle(document.querySelector(".chat-view > .chat-frame-edge")!).boxShadow;
+        const last = [...document.querySelectorAll(".chat-view > .chat-bar button")].at(-1)!.getBoundingClientRect();
+        return { widest: Math.max(...[...shadow.matchAll(/([\d.]+)px inset/g)].map((m) => Number(m[1]))), right: view.right - last.right,
+                 top: Math.round(last.top - view.top) };
+      });
+      assert.equal(widest, reach, `${theme}, ${colour}: how far in it reaches`);
+      assert.ok(right >= reach && top >= reach, `${theme}, ${colour}: the last button ${right} px from the right, ${top} from the top`);
+    }
+  });
+});

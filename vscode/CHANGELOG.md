@@ -69,17 +69,19 @@
   Continue on … did, now for any chat no Claude is busy with.
 - **A colour for a chat, and a filter by colour.** A chat you give one of
   VS Code's eight colours in its menu gets a stripe on its row's left edge
-  and a dot after its name, on the view and in its Talpy Chat tab's header;
-  every window shows the same, kept with the chat's star. Black on a dark
-  theme and White on a light one get an edge, so they read; chats you never
-  colour look as before. **Filter by Color**, beside Focus in the view's
-  header, shows only the chats of the colours you check (more than one at
-  once): running, recent and starred ones, in Focus too, whose heading then
-  names the filter and says when other chats need you. An account with none
-  of them keeps its usage bars and says so in one line. **Clear Filters**
-  shows every chat again, and the view keeps the filter as it keeps Focus.
-  Focus's button is now a target (VS Code's Zen Mode icon), so the two
-  don't look alike.
+  and a dot after its name, on the view and in its Talpy Chat tab's header,
+  and its row, its recent chat's line and its Focus line are tinted in it
+  (as much of it as keeps the text readable); its Talpy Chat tab is framed
+  in it, 3 px round the whole page. Every window shows the same, kept with
+  the chat's star. Black on a dark theme and White on a light one get an
+  edge, so they read; chats you never colour look as before. **Filter by
+  Color**, beside Focus in the view's header, shows only the chats of the
+  colours you check (more than one at once): running, recent and starred
+  ones, in Focus too, whose heading then names the filter and says when
+  other chats need you. An account with none of them keeps its usage bars
+  and says so in one line. **Clear Filters** shows every chat again, and the
+  view keeps the filter as it keeps Focus. Focus's button is now a target
+  (VS Code's Zen Mode icon), so the two don't look alike.
 - **The view's pages can draw VS Code's dialogs, settings page and command
   menu themselves,** for a window that has none of its own: quick picks,
   input boxes, message boxes, toasts and progress with VS Code's look, keys
@@ -94,10 +96,6 @@
   state and machine, then its buttons and its ⋯, in one row; a chat you gave
   a colour has it as the bar's ground. A right-click on the bar opens the
   chat's menu.
-- **A chat's colour is easier to spot.** Its row in the view, its recent
-  chat's line and its Focus line are tinted in it, not only its stripe and
-  dot (as much of it as keeps the text readable), and its Talpy Chat tab is
-  framed in it, 3 px round the whole page.
 - **Talpy Chat: Show earlier keeps your place.** The older messages come in
   above what you were reading, which stays where it was.
 - **Talpy Chat: a message's time, bookmark and Copy show above it,** never

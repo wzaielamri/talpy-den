@@ -1976,6 +1976,21 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(await offer.count(), 0);
   });
 
+  // (how far in from the tile's right edge its colour's frame reaches (where its edge is, inside the waiting outline,
+  // and its widest line), and how far in from its right and top edges the bar's last button is: never under it, so
+  // its focus ring and hover ground show whole)
+  const clear = () => tileEl().evaluate((tile) => {
+    const inner = tile.querySelector(".area-tile-in")!.getBoundingClientRect();
+    const edge = tile.querySelector(".area-frame-edge")!;
+    const widest = Math.max(...[...getComputedStyle(edge).boxShadow.matchAll(/([\d.]+)px inset/g)].map((m) => Number(m[1])));
+    const last = [...tile.querySelectorAll(".area-frame-actions > button")].at(-1)!.getBoundingClientRect();
+    return { reach: inner.right - edge.getBoundingClientRect().right + widest, right: inner.right - last.right, top: Math.round(last.top - inner.top) };
+  });
+  const assertClear = async (what: string) => {
+    const { reach, right, top } = await clear();
+    assert.ok(right >= reach && top >= reach, `${what}: the frame ${reach} px in, the last button ${right} px from the right, ${top} from the top`);
+  };
+
   test("Black on a dark theme and White on a light one are edged; a chat no list shows: its line and when it was last active", hskip, async () => {
     for (const [theme, colour] of [["dark", "black"], ["light", "white"]] as const) {
       await fresh();
@@ -1990,14 +2005,18 @@ describe("the frame and the card, on a page of their own", () => {
       assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow),
         `${fg} 0px 0px 0px 1px inset, ${col} 0px 0px 0px 4px inset, ${fg} 0px 0px 0px 5px inset`, `${theme}: its frame edged in the text's colour`);
       assert.equal(await frameEl().evaluate((e) => getComputedStyle(e).borderBottomColor), fg, `${theme}: its bar too`);
-      // waiting: the waiting outline its outer side, only its inner line (the bar's buttons clear of the two)
+      await assertClear(`${theme}, ${colour}`);
+      // waiting: the waiting outline its outer side, only its inner line, the colour 2 px (no further in than the others)
+      const at = (await clear()).right;
       await hp.evaluate((c) => {
         const t = (window as unknown as Win).tiles;
         t.chat(t.HOST_CHAT, { state: "waiting", stateText: "Needs input · 1m", stateShort: "Needs input" }, { color: c });
       }, colour);
       await hp.locator("#area .area-tile.waiting").waitFor({ timeout: 5000 });
-      assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow), `${col} 0px 0px 0px 3px inset, ${fg} 0px 0px 0px 4px inset`,
+      assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow), `${col} 0px 0px 0px 2px inset, ${fg} 0px 0px 0px 3px inset`,
         `${theme}: waiting`);
+      await assertClear(`${theme}, ${colour}, waiting`);
+      assert.equal((await clear()).right, at, `${theme}: nothing in the bar moves as it starts to wait`);
     }
     // the other way round, no edge: Black on a light theme
     await hp.evaluate(() => {
@@ -2007,6 +2026,7 @@ describe("the frame and the card, on a page of their own", () => {
     const plain = tileEl().locator(".area-frame-edge[data-bar-color=black]");
     await plain.waitFor({ timeout: 5000 });
     assert.equal(await plain.evaluate((e) => getComputedStyle(e).boxShadow), `${await colorOf("--vscode-terminal-ansiBlack")} 0px 0px 0px 3px inset`);
+    await assertClear("Black on a light theme");
     // a chat no list shows (an older one): its card's line from what its chat says, and its frame, say when it was last
     // active, as a dashboard line words it
     await fresh();

@@ -826,8 +826,10 @@ const tintOf = (p: Page, name: string, pc: string) => p.evaluate(([v, at]) => {
   probe.remove();
   return c;
 }, [name, pc]);
-// (how much of it: 14 % on a dark theme, 10 % on a light one)
-const rowTint = (p: Page) => p.evaluate(() => (document.body.classList.contains("vscode-light") ? "10%" : "14%"));
+// (how much of it, as keeps the row's dim text readable on it: on a dark theme 14 %, Green and Cyan 10 %, Yellow and
+// White 7 %, Black 45 %; on a light one 6 %, Black 4 %)
+const rowTint = (p: Page, colour: string) => p.evaluate((c) => (document.body.classList.contains("vscode-light") ? (c === "black" ? "4%" : "6%")
+  : ({ black: "45%", green: "10%", cyan: "10%", yellow: "7%", white: "7%" } as Record<string, string>)[c] ?? "14%"), colour);
 test("the demo's coloured chats: their stripe, tint and dot, a host's too; filtered, an account with none says so and keeps its usage bars", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   await demo(true);
@@ -856,9 +858,9 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     assert.equal(ranking.stripe, `${green} 3px 0px 0px 0px inset`);
     assert.equal(ranking.dot?.title, "Green: the colour you gave this chat");
     // and the row's ground: the colour mixed in, as much as keeps its texts readable
-    const pc = await rowTint(page);
+    const pc = await rowTint(page, "blue");
     assert.equal(parser.tint, await tintOf(page, "--vscode-terminal-ansiBlue", pc), "its row tinted in its colour");
-    assert.equal(ranking.tint, await tintOf(page, "--vscode-terminal-ansiGreen", pc));
+    assert.equal(ranking.tint, await tintOf(page, "--vscode-terminal-ansiGreen", await rowTint(page, "green")), "less of a light colour on a dark theme");
     for (const r of now.filter((r) => r !== parser && r !== ranking)) assert.deepEqual([r.stripe, r.tint, r.dot], ["none", "none", null], `${r.name}: no colour, as before`);
 
     // the filter: its button beside Focus, VS Code's filter (Focus's icon isn't a funnel: VS Code's target, its Zen
@@ -1741,7 +1743,7 @@ describe("Talpy Chat's windows", skip, () => {
     assert.deepEqual([...new Set(await others.evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow + " " + getComputedStyle(e).backgroundImage)))],
       ["none none"], "the others as before");
     // the line tinted in it; the pointer on it: the hover's shade under the tint, and its buttons' ground the same
-    const redTint = await tintOf(dash, "--vscode-terminal-ansiRed", await rowTint(dash));
+    const redTint = await tintOf(dash, "--vscode-terminal-ansiRed", await rowTint(dash, "red"));
     assert.equal(await line().evaluate((e) => getComputedStyle(e).backgroundImage), redTint, "its line tinted in its colour");
     await line().hover();
     const hover = await themeColor(dash, "--td-hover");
