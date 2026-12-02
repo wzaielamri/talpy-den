@@ -319,6 +319,16 @@ test("its colour row is named", skip, async () => {
   await gone();
 });
 
+// Release 4: a row's letters are whole: its label's box (which cuts what's longer than the row with an ellipsis) holds
+// the font's descenders, the g of "going" and the y of "Notify" (it cut them, at a line height of one em)
+test("a row's label holds its letters, descenders too", skip, async () => {
+  await open({ x: 120, y: 120 });
+  const labels = await menu().locator(".toolbar-menu-label").evaluateAll((all) => all.map((l) => [l.textContent, l.scrollHeight <= l.clientHeight]));
+  assert.deepEqual(labels.filter(([, whole]) => !whole), [], "labels cut");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
 // 4b Minor 6: rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu
 // keeps it (↑ ↓ and Escape still its own)
 test("rows added place it again inside the window; the focused row gone, the menu keeps the keyboard", skip, async () => {

@@ -8031,11 +8031,14 @@ button.pane-side-from:hover {
   height: 1em;
 }
 
+/* (its line as tall as the font's own, not the item's line-height: 1, which its overflow, for the ellipsis, would cut
+   the descenders of: the g of "going", the y of "Notify") */
 .toolbar-menu-label {
   flex: 1 1 auto;
   min-width: 0;
   padding: 0 2em;
   overflow: hidden;
+  line-height: normal;
   text-overflow: ellipsis;
 }
 
