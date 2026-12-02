@@ -147,12 +147,19 @@ export const clipboard = {
   },
 };
 
-// (each open dialog's parent window: undefined, none)
+// (each open dialog's parent window: undefined, none; a save dialog's options, and the path it answers: saveAnswer)
 export const dialog = {
   parents: [] as unknown[],
+  saves: [] as unknown[],
+  saveAnswer: undefined as string | undefined,
   async showOpenDialog(...args: unknown[]): Promise<{ canceled: boolean; filePaths: string[] }> {
     this.parents.push(args.length > 1 ? args[0] : undefined);
     return { canceled: true, filePaths: [] };
+  },
+  async showSaveDialog(...args: unknown[]): Promise<{ canceled: boolean; filePath?: string }> {
+    this.parents.push(args.length > 1 ? args[0] : undefined);
+    this.saves.push(args.at(-1));
+    return this.saveAnswer ? { canceled: false, filePath: this.saveAnswer } : { canceled: true };
   },
 };
 

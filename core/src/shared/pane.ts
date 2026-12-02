@@ -502,9 +502,13 @@ export type PaneMessage =
   | { type: "sidePrefs"; open?: boolean; pick?: SidePick }
   | { type: "openPicture"; path: string } // a picture of yours, in VS Code's image viewer
   | { type: "made"; id: number; path: string; step?: string } // a made file unfolded (madeAsk): answered with "made"
-  // a made file opened (this computer's): a picture in VS Code's image viewer, a plan in its editor, a page or
-  // another file in your browser or the app for it
-  | { type: "openMade"; path: string }
+  // a made file opened (this computer's): a picture in VS Code's image viewer (the app: the system's), a plan in its
+  // editor, a page or another file in your browser or the app for it; a picture of an SSH host's chat, or one Claude
+  // saw (step) that isn't here any more, from its copy here (pane.py --made --as-file)
+  | { type: "openMade"; path: string; step?: string }
+  // a picture saved as… (the host's save dialog, in your Downloads folder with its name), copied there; a picture of
+  // an SSH host's chat from its copy here, as openMade. Said under the box: "result" saveMade
+  | { type: "saveMade"; path: string; step?: string }
   | { type: "textSize"; scale: number } // A− / A+: talpyDen.chatTextScale
   | { type: "diffLayout"; split: boolean } // side by side or one after the other: talpyDen.diffSideBySide
   | { type: "chatWidth"; column: boolean } // the ⋯'s Readable column: talpyDen.chatWidth

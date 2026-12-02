@@ -2,6 +2,7 @@
 // change applies at the next poll. Each window's own: settingsOf(host) reads
 // them through that window's host (a core process serves several windows).
 
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
@@ -213,4 +214,17 @@ export function settingsOf(host: HostServices): Settings {
 // Talpy Den's cache folder, as the window's environment (HostServices.environment.variables) places it
 export function cacheDir(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(xdgDir(env, "XDG_CACHE_HOME", ".cache"), "talpy-den");
+}
+
+// Your Downloads folder, where a save dialog starts (a picture's Save as): XDG_DOWNLOAD_DIR in user-dirs.dirs (in
+// $XDG_CONFIG_HOME), as the desktop's file dialogs and browsers take it; else ~/Downloads when it's there; else the
+// home folder
+export async function downloadsDir(env: Readonly<NodeJS.ProcessEnv>): Promise<string> {
+  const home = homeOf(env);
+  const dirs = await fs.promises.readFile(path.join(xdgDir(env, "XDG_CONFIG_HOME", ".config"), "user-dirs.dirs"), "utf8").catch(() => "");
+  const set = /^XDG_DOWNLOAD_DIR="([^"]*)"\s*$/m.exec(dirs)?.[1].replace(/^\$HOME(?=\/|$)/, home);
+  // (the spec: an absolute path or $HOME/…; set to the home folder itself, downloads are turned off: the home folder)
+  if (set && path.isAbsolute(set) && path.resolve(set) !== path.resolve(home)) return path.resolve(set);
+  const usual = path.join(home, "Downloads");
+  return (await fs.promises.stat(usual).catch(() => null))?.isDirectory() ? usual : home;
 }

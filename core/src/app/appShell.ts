@@ -20,7 +20,7 @@
 // its connection still open is left out within a minute, and VS Code's windows notify again.
 
 import type { Event } from "../events";
-import type { ChooseOptions } from "../host";
+import type { ChooseOptions, SaveOptions } from "../host";
 import type { WindowView } from "../ports";
 import type { AppHostMessage, AppShown } from "../shared/app";
 import type { DialogTarget } from "./dialogs";
@@ -37,6 +37,7 @@ export interface AppShell {
   dashboardTarget(bringUp: boolean): Promise<AppTarget>; // the dashboard's page (made if need be), its window shown and focused first when bringUp
   showDashboard(show?: { what: AppShown; key?: string }): Promise<void>; // shown and focused; what: one of its app panels, key: a setting's
   choose(options: ChooseOptions): Promise<string[] | undefined>;
+  saveTo(options: SaveOptions): Promise<string | undefined>; // the save dialog, over the window with the focus, as choose
   clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
   openUrl(url: string): Promise<boolean>; // given only what safeExternal passed
   openPath(path: string): Promise<void>; // this computer's file, in the system's default app for it

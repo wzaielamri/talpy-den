@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { Emitter, type Event } from "../../core/src/events";
 import type {
   ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
-  QuickPickOptions, WindowFolder,
+  QuickPickOptions, SaveOptions, WindowFolder,
 } from "../../core/src/host";
 import { currentRemoteAuthority } from "./remoteHost";
 
@@ -102,6 +102,18 @@ export class VsCodeHost implements HostServices {
     const kept = options.localOnly ? picked.filter((u) => u.scheme === "file") : picked;
     if (!kept.length) return undefined;
     return kept.map((u) => (options.onRemote ? u.path : u.fsPath));
+  }
+
+  // (this computer's file: a Remote window's dialog shows this computer's files for a file: default, and one it picks
+  // on the remote isn't kept)
+  async saveTo(options: SaveOptions): Promise<string | undefined> {
+    const picked = await vscode.window.showSaveDialog({
+      defaultUri: vscode.Uri.file(options.defaultPath),
+      ...(options.saveLabel ? { saveLabel: options.saveLabel } : {}),
+      ...(options.title ? { title: options.title } : {}),
+      ...(options.filters ? { filters: options.filters } : {}),
+    });
+    return picked?.scheme === "file" ? picked.fsPath : undefined;
   }
 
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R> {

@@ -67,6 +67,11 @@ export interface ChooseOptions {
   filters?: Record<string, string[]>;
 }
 
+// Where a file is saved, asked in the host's save dialog: defaultPath the folder and name it starts with (this
+// computer's), saveLabel its button; the answer is this computer's path (a Remote window's dialog can also pick the
+// remote's: none then)
+export interface SaveOptions { defaultPath: string; title?: string; saveLabel?: string; filters?: Record<string, string[]> }
+
 // Where a setting is written (a caller keeps a value in the scope it is already set in)
 export type SettingScope = "global" | "workspace" | "workspaceFolder";
 
@@ -109,6 +114,7 @@ export interface HostServices {
   // The app's New chat dialog (shared/newChat.ts): every choice of a new chat at once, answered once (its go false:
   // cancelled; undefined: gone, its page closed). Only the app has it; VS Code's New Chat… is its quick pick
   newChatDialog?(form: NewChatForm): Promise<NewChatAnswer | undefined>;
+  saveTo(options: SaveOptions): Promise<string | undefined>; // (undefined: Escape)
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R>;
   statusMessage(text: string, ms: number): void;
   readonly settings: HostSettings;

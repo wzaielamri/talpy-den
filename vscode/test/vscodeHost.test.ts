@@ -107,6 +107,23 @@ test("choose a folder: canSelectFolders, the default path and the open label", a
   assert.equal(await make().choose({ kind: "folder" }), undefined);
 });
 
+test("saveTo: the save dialog at this computer's default path, its label and filters; only this computer's path back", async () => {
+  stub.answers.set("showSaveDialog", vscode.Uri.file("/home/me/Pictures/plot.png"));
+  const filters = { "PNG picture": ["png"] };
+  assert.equal(await make().saveTo({ defaultPath: "/home/me/Downloads/plot.png", title: "Save Picture As", filters }), "/home/me/Pictures/plot.png");
+  const o = last().args[0] as { defaultUri: vscode.Uri; title: string; filters: unknown; saveLabel?: string };
+  assert.equal(o.defaultUri.scheme, "file");
+  assert.equal(o.defaultUri.fsPath, "/home/me/Downloads/plot.png");
+  assert.equal(o.title, "Save Picture As");
+  assert.deepEqual(o.filters, filters);
+  assert.equal("saveLabel" in o, false);
+  stub.answers.set("showSaveDialog", undefined);
+  assert.equal(await make().saveTo({ defaultPath: "/home/me/a.png" }), undefined, "Escape");
+  // (a Remote window's dialog can pick the remote's: not this computer's file, so none)
+  stub.answers.set("showSaveDialog", vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+box", path: "/srv/a.png" }));
+  assert.equal(await make().saveTo({ defaultPath: "/home/me/a.png" }), undefined);
+});
+
 test("choose on the remote uses the remote scheme", async () => {
   stub.env.remoteName = "ssh-remote";
   stub.setWorkspaceFolders([{ name: "proj", uri: vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+box", path: "/srv/proj" }) }]);

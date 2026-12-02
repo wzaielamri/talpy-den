@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
@@ -38,7 +38,7 @@ import type { Answers, Decision, Session } from "../../../core/src/shared/types"
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
-import { MadeLine, madeTold } from "../components/MadeLine";
+import { MadeLine, madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
@@ -148,10 +148,12 @@ function Popup({ place, style, children }: { place: ViewPlace; style: Record<str
 
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
 // conversation, Copy (what's selected), Copy message (as its Copy button) and Select all (every
-// message); on the reply box, Undo, Redo, Cut, Copy, Paste (VS Code's own, as Ctrl+V: a picture
+// message); on a picture Claude made or read, its Open and Save as… first (MadeLine's, and why not:
+// cant); on the reply box, Undo, Redo, Cut, Copy, Paste (VS Code's own, as Ctrl+V: a picture
 // too) and Select all. Elsewhere in the tab, VS Code's own menu (Cut, Copy, Paste)
-type EditAt = { where: "list" | "box"; x: number; y: number; it: PaneItem | null; chosen: string };
-type EditDo = "copy" | "quote" | "explain" | "askFrom" | "copyMessage" | "bookmark" | "selectAll" | "undo" | "redo" | "cut" | "paste";
+type EditAt = { where: "list" | "box"; x: number; y: number; it: PaneItem | null; chosen: string; picture?: { made: Made; cant: string } | null };
+type EditDo = "copy" | "quote" | "explain" | "askFrom" | "copyMessage" | "bookmark" | "selectAll" | "undo" | "redo" | "cut" | "paste"
+  | "openPicture" | "savePicture";
 const EDIT_KEYS: Record<string, string> = { copy: "Ctrl+C", bookmark: "Ctrl+D", selectAll: "Ctrl+A", undo: "Ctrl+Z", redo: MAC ? "Ctrl+Shift+Z" : "Ctrl+Y", cut: "Ctrl+X", paste: "Ctrl+V" };
 // (explain: the chat can have side questions, Explain this after Quote in reply, then Ask from here on a
 // message of yours or Claude's reply; at: the point in the view's root, room: the view's size)
@@ -160,7 +162,7 @@ function EditMenu({ at, room, marked, explain, onDo }: {
 }) {
   const mark = at.where === "list" && !!at.it && canBookmark(at.it);   // (yours, or Claude's reply, once it's in the chat)
   const from = explain && mark && fromKeyOk(at.it!.key);
-  const tall = at.where === "box" ? 190 : (mark ? 120 : 90) + (explain ? 26 : 0) + (from ? 26 : 0);
+  const tall = at.where === "box" ? 190 : (mark ? 120 : 90) + (explain ? 26 : 0) + (from ? 26 : 0) + (at.picture ? 61 : 0);
   const item = (what: EditDo, text: string, enabled = true, tip?: string) => (
     <button type="button" role="menuitem" disabled={!enabled} title={tip} onClick={() => onDo(what)}>
       <span class="grow">{text}</span>
@@ -173,6 +175,13 @@ function EditMenu({ at, room, marked, explain, onDo }: {
          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       {at.where === "list" ? (
         <>
+          {at.picture ? (
+            <>
+              {item("openPicture", "Open picture", !at.picture.cant, at.picture.cant || undefined)}
+              {item("savePicture", "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP)}
+              <div class="pane-menu-sep" role="separator" />
+            </>
+          ) : null}
           {item("copy", "Copy", at.chosen !== "")}
           {item("quote", QUOTE_MENU, at.chosen.trim() !== "")}
           {explain ? item("explain", EXPLAIN_BUTTON, at.chosen.trim() !== "") : null}
@@ -2651,6 +2660,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (what === "copyMessage" && at.it) copyItem(at.it, true);
       else if (what === "bookmark" && at.it) toggleMark(at.it);
       else if (what === "selectAll") selectAllNow.current();
+      else if (what === "openPicture" && at.picture && !at.picture.cant) openMade(post, at.picture.made);
+      else if (what === "savePicture" && at.picture && !at.picture.cant) saveMade(post, at.picture.made);
       return;
     }
     if (!box) return;
@@ -3326,12 +3337,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               e.preventDefault();
               const row = t.closest<HTMLElement>(".pane-you[data-key], .pane-claude[data-key]:not(.pane-asked)");
               const it = row ? shownNow.current.find((i) => String(i.key) === row.dataset.key) ?? null : null;
+              // (a picture Claude made or read: its line or the picture itself)
+              const pic = t.closest<HTMLElement>(".pane-made[data-picture]");
+              const made = pic ? shownNow.current.find((i) => String(i.key) === pic.dataset.key)?.made ?? null : null;
               setChipMenu(null);
               // (the page has one selection: a tile's Copy copies what's selected in it, not in another tile)
               const sel = window.getSelection();
               const mine = !!sel && (place === "page" || (!!root.current?.contains(sel.anchorNode) && root.current.contains(sel.focusNode)));
               const chosen = mine ? sel!.toString() : "";
-              setEditMenu({ where: "list", ...menuPoint(e.clientX, e.clientY), it, chosen });
+              setEditMenu({ where: "list", ...menuPoint(e.clientX, e.clientY), it, chosen, picture: made ? { made, cant: pic!.dataset.cant ?? "" } : null });
             }}
           >
             {find.open ? (

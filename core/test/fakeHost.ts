@@ -4,7 +4,7 @@
 import { Emitter } from "../src/events";
 import type {
   ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
-  QuickPickOptions, SettingScope, WindowFolder,
+  QuickPickOptions, SaveOptions, SettingScope, WindowFolder,
 } from "../src/host";
 import type { ClientKind } from "../src/protocol/hello";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
@@ -75,6 +75,7 @@ export class FakeHost implements HostServices {
     inputs: [] as InputOptions[],
     choices: [] as ChooseOptions[],
     newChats: [] as NewChatForm[], // (the New chat dialogs shown: the app's)
+    saves: [] as SaveOptions[],
     progress: [] as { where: "window" | "notification"; title: string }[],
     quickPicks: [] as FakeQuickPick<PickItem>[],
     external: [] as string[],
@@ -100,6 +101,7 @@ export class FakeHost implements HostServices {
     choose?: (o: ChooseOptions) => string[] | undefined;
     // the New chat dialog's answer, as its page gives it (undefined: its page went)
     newChat?: (form: NewChatForm) => NewChatAnswer | undefined;
+    saveTo?: (o: SaveOptions) => string | undefined;
   } = {};
 
   values = new Map<string, unknown>(); // talpyDen.<key> -> value
@@ -203,6 +205,11 @@ export class FakeHost implements HostServices {
   async newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
     this.recorded.newChats.push(form);
     return this.answer.newChat?.(form);
+  }
+
+  async saveTo(options: SaveOptions): Promise<string | undefined> {
+    this.recorded.saves.push(options);
+    return this.answer.saveTo?.(options);
   }
 
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R> {

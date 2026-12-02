@@ -4,7 +4,8 @@
 // - focused: one of the app's windows has the focus, the dashboard's or a Talpy Chat window (chats.ts AppChats);
 //   focusedTarget(): that window's page, undefined while it has none ready (one loading): AppHost then shows a toast in
 //   the dashboard, not brought up.
-// - The file dialog over the window with the focus (a chat's attach, in its window), else the dashboard's.
+// - The file dialogs over the window with the focus (a chat's attach, a picture's Save as, in its window), else the
+//   dashboard's.
 // - post: the app's messages to every page, the dashboard's and each chat window's; onDidOpenPage: each page that begins
 //   loading, the dashboard's and each chat window's (what the host posts to it waits till it's ready).
 // - view: the window's last view (the tray's from Task 9), for the command menu's context (Task 12).
@@ -14,7 +15,7 @@ import type { AppShell, AppTarget } from "../../../core/src/app/appShell";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import { safeExternal } from "../../../core/src/app/links";
 import { type Disposable, Emitter, type Event } from "../../../core/src/events";
-import type { ChooseOptions } from "../../../core/src/host";
+import type { ChooseOptions, SaveOptions } from "../../../core/src/host";
 import type { WindowView } from "../../../core/src/ports";
 import type { AppHostMessage, AppShown } from "../../../core/src/shared/app";
 import type { AppPages } from "./dashboard";
@@ -86,6 +87,15 @@ export class ElectronShell implements AppShell, Disposable {
     const parent = this.chats.focusedWindow ?? this.pages.window;
     const chosen = parent && !parent.isDestroyed() ? await dialog.showOpenDialog(parent, shape) : await dialog.showOpenDialog(shape);
     return chosen.canceled || !chosen.filePaths.length ? undefined : chosen.filePaths;
+  }
+
+  async saveTo(options: SaveOptions): Promise<string | undefined> {
+    const filters = options.filters ? Object.entries(options.filters).map(([name, extensions]) => ({ name, extensions })) : undefined;
+    const shape = { title: options.title, buttonLabel: options.saveLabel, defaultPath: options.defaultPath, filters,
+                    properties: ["createDirectory", "showOverwriteConfirmation"] as ("createDirectory" | "showOverwriteConfirmation")[] };
+    const parent = this.chats.focusedWindow ?? this.pages.window;
+    const chosen = parent && !parent.isDestroyed() ? await dialog.showSaveDialog(parent, shape) : await dialog.showSaveDialog(shape);
+    return chosen.canceled || !chosen.filePath ? undefined : chosen.filePath;
   }
 
   readonly clipboard = {

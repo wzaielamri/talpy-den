@@ -3,9 +3,12 @@
 // Unfolded: a picture at the tab's width; a plan rendered; a page never drawn here, Open in
 // browser and Show source; another file, Open. What it shows is read only then (the
 // extension: pane.py --made, a picture as a data: URL), again at each unfold (the file as it
-// is now; a picture Claude read: what it saw, from the transcript)
+// is now; a picture Claude read: what it saw, from the transcript). A picture's line has Open and
+// Save as… at its right, shown on hover or focus (and in the picture's right-click menu: ChatView's
+// EditMenu), folded or not: an SSH host's picture, or one Claude saw that isn't here any more, is
+// brought here first (the core's madeHere); one that can't be, they say why
 import { useEffect, useRef, useState } from "preact/hooks";
-import { madeAsk, madeLine, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
+import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { I, Icon } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { shell } from "../util/shell";
@@ -31,6 +34,23 @@ function ask(post: (m: PaneMessage) => void, path: string, step: string | undefi
 
 const ICONS = { picture: I.madePicture, plan: I.plan, page: I.madePage, file: I.madeFile } as const;
 
+export const SAVE_PICTURE_TIP = "Save a copy: in your Downloads folder, or where you pick";
+
+// Why a picture can't be opened or saved ("" when it can): this computer's own file can, even one too big to show; one
+// gone that Claude didn't read (nothing of it is kept) can't, nor one its unfolding found gone, or too big to bring here
+// from its SSH host (pane.py's cap: 8 MB)
+export function pictureCant(m: Made, local: boolean, shown: Shown | null): string {
+  if (local && !m.gone) return "";
+  if (m.gone && !m.step) return "It isn't there any more";
+  if (shown && !shown.ok && shown.big) return local ? shown.message || "It's too big" : "It's too big to bring here from the SSH host";
+  if (shown && !shown.ok && shown.gone) return shown.message || "It isn't there any more";
+  return "";
+}
+
+// A picture's Open and Save as… (madeHere: brought here first, for an SSH host's)
+export const openMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "openMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
+export const saveMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "saveMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
+
 export function MadeLine({ item, open, onToggle, gap, local, post }: {
   item: PaneItem; open: boolean; onToggle: () => void; gap: string; local: boolean; post: (m: PaneMessage) => void;
 }) {
@@ -52,23 +72,35 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
       asked.current = 0;
     };
   }, [wanted, m.path, m.step]);
-  const openIt = () => post({ type: "openMade", path: m.path });
+  const picture = m.type === "picture";
+  const cant = picture ? pictureCant(m, local, shown) : "";
+  const openIt = () => (picture ? openMade(post, m) : post({ type: "openMade", path: m.path }));
   const canOpen = local && !m.gone;
   const opens = m.type === "picture" ? words(shell).openPicture : m.type === "plan" ? words(shell).openPlan : "In the app for it";
   return (
-    <div data-key={item.key} class={`pane-item pane-made ${gap}`}>
+    <div data-key={item.key} class={`pane-item pane-made ${gap}`} data-picture={picture ? "" : undefined} data-cant={picture ? cant : undefined}>
       <span class="pane-gutter" aria-hidden="true" />
       <div class="pane-body">
-        <button type="button" class="pane-made-line" aria-expanded={open} onClick={onToggle}
-          title={m.gone ? `${m.path}\nIt isn't there any more` : `${m.path}\n${open ? "Fold it" : "Click to see it"}`}>
-          <Icon name={I.folded} class={"chevron" + (open ? " open" : "")} />
-          <Icon name={ICONS[m.type] ?? I.madeFile} />
-          <span class="pane-made-name">{madeLine(item)}</span>
-        </button>
+        <div class="pane-made-head">
+          <button type="button" class="pane-made-line" aria-expanded={open} onClick={onToggle}
+            title={m.gone ? `${m.path}\nIt isn't there any more` : `${m.path}\n${open ? "Fold it" : "Click to see it"}`}>
+            <Icon name={I.folded} class={"chevron" + (open ? " open" : "")} />
+            <Icon name={ICONS[m.type] ?? I.madeFile} />
+            <span class="pane-made-name">{madeLine(item)}</span>
+          </button>
+          {picture ? (
+            <span class="pane-made-acts">
+              <button type="button" class="md-copy" aria-disabled={cant ? "true" : undefined} title={cant || opens}
+                onClick={cant ? undefined : openIt}>Open</button>
+              <button type="button" class="md-copy" aria-disabled={cant ? "true" : undefined} title={cant || SAVE_PICTURE_TIP}
+                onClick={cant ? undefined : () => saveMade(post, m)}>Save as…</button>
+            </span>
+          ) : null}
+        </div>
         {open ? (
           <div class="pane-made-shown">
             {m.type === "picture" && shown?.ok && shown.src ? (
-              <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onClick={canOpen ? openIt : undefined} />
+              <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onClick={cant ? undefined : openIt} />
             ) : null}
             {m.type === "plan" && shown?.ok && typeof shown.text === "string" ? (
               <div class="pane-made-text">
@@ -95,7 +127,7 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
                   <Icon name={I.showSource} />{source ? "Hide source" : "Show source"}
                 </button>
               ) : null}
-              {m.type !== "page" && canOpen ? (
+              {(m.type === "plan" || m.type === "file") && canOpen ? (
                 <button type="button" class="btn secondary small" title={opens} onClick={openIt}>
                   <Icon name={I.openRun} />Open
                 </button>

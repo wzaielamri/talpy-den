@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { helperEnv } from "../src/agents/claudeCode/backend";
-import type { ChooseOptions, HostServices, PickButton, PickItem, WindowFolder } from "../src/host";
+import type { ChooseOptions, HostServices, PickButton, PickItem, SaveOptions, WindowFolder } from "../src/host";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import type { FakeHost } from "./fakeHost";
 
@@ -136,6 +136,16 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.deepEqual(fake.recorded.newChats, [form]);
       fake.answer.newChat = () => undefined;
       assert.equal(await host.newChatDialog?.(form), undefined, "gone");
+    });
+
+    test("saveTo returns the path picked, undefined on Escape", async () => {
+      const { host, fake } = make();
+      fake.answer.saveTo = (o) => o.defaultPath.replace("Downloads", "Pictures");
+      const shown: SaveOptions = { defaultPath: "/home/me/Downloads/plot.png", title: "Save the picture as", saveLabel: "Save", filters: { Pictures: ["png"] } };
+      assert.equal(await host.saveTo(shown), "/home/me/Pictures/plot.png");
+      assert.deepEqual(fake.recorded.saves[0], shown);
+      fake.answer.saveTo = () => undefined;
+      assert.equal(await host.saveTo({ defaultPath: "/home/me/a.png" }), undefined, "Escape");
     });
 
     test("progress runs the task and returns its result", async () => {

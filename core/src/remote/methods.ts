@@ -18,7 +18,7 @@
 import type { Comparison } from "../comparisons";
 import type { Disposable } from "../events";
 import type {
-  ChooseOptions, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPickOptions, SettingScope, WindowFolder,
+  ChooseOptions, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPickOptions, SaveOptions, SettingScope, WindowFolder,
 } from "../host";
 import type { ChatPage, ChatPlace, Place, PlanComment, WindowView } from "../ports";
 import { CLOSING, type Connection } from "../protocol/connection";
@@ -70,6 +70,7 @@ export interface ToWindow {
   "host.choose": { p: { options: ChooseOptions }; r: string[] | null };
   // the app's New chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went
   "host.newChat": { p: { form: NewChatForm }; r: NewChatAnswer | null };
+  "host.saveTo": { p: { options: SaveOptions }; r: string | null };
   "host.clipboard.read": { p: Record<string, never>; r: string };
   "host.clipboard.write": { p: { text: string }; r: void };
   "host.openExternal": { p: { url: string }; r: boolean };

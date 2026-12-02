@@ -3614,6 +3614,46 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   background: var(--td-hover);
 }
 
+/* (its line, and a picture's Open and Save as… at its right, as a code block's Copy, shown on hover or focus; their
+   room kept, so nothing moves; at the hover bar's right edge, 4 px in) */
+.pane-made-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pane-made-head > .pane-made-line {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pane-made-acts {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0 4px 0 auto;
+  font-size: 0.85em;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pane-made:hover .pane-made-acts,
+.pane-made-head:has(:focus-visible) .pane-made-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pane-made-acts .md-copy[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pane-made-acts .md-copy[aria-disabled="true"]:hover {
+  border-color: transparent;
+  color: var(--td-muted);
+}
+
 .pane-made-line .icon {
   flex: none;
   width: 1em;

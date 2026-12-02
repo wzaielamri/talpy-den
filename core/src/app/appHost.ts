@@ -32,7 +32,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { Emitter, type Disposable, type Event } from "../events";
 import type {
-  ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, WindowFolder,
+  ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, SaveOptions, WindowFolder,
 } from "../host";
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
@@ -315,6 +315,10 @@ export class AppHost implements HostServices, Disposable {
   newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
     return this.here.newChat(form, async () =>
       (await this.shell.choose({ kind: "folder", defaultPath: homedir(), openLabel: CHOOSE_FOLDER, title: CHOOSE_FOLDER }))?.[0]);
+  }
+
+  saveTo(options: SaveOptions): Promise<string | undefined> {
+    return this.shell.saveTo(options);
   }
 
   // In the window you look at (VS Code: its status bar, or a toast); with none, the task runs and nothing shows

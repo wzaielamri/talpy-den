@@ -27,7 +27,7 @@ import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
-import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, type Settings, settingsOf } from "./settings";
+import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
@@ -718,6 +718,13 @@ export function picturesDir(env: Readonly<NodeJS.ProcessEnv>): string {
 function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
   return path.resolve(file).startsWith(picturesDir(env) + path.sep);
 }
+// (a picture Claude made or read, as pane.py made.py PICTURES names one)
+const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
+// (a path in the home folder as ~/…, as a line under the box says it)
+function tildePath(file: string, env: Readonly<NodeJS.ProcessEnv>): string {
+  const home = homeOf(env);
+  return file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file;
+}
 
 class Pane implements Disposable, ReadPlace {
   private surface: PaneSurface;
@@ -1066,6 +1073,21 @@ class Pane implements Disposable, ReadPlace {
     }
   }
 
+  // A made file as a file here, to open or save: this computer's own, as it is; a picture of an SSH host's chat, or one
+  // Claude saw (a Read's step) that isn't here any more, as a copy kept here (pane.py --made --as-file, as Plasma's Talpy
+  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days)
+  private async madeHere(file: string, step: string | undefined): Promise<{ file: string } | { message: string }> {
+    if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
+    if (!MADE_PICTURE.test(file)) return { message: "it's on the SSH host" };
+    const r = await this.owner.ext.backend.pane([
+      "--made", this.chatId, "--path", file, ...(step ? ["--step", step] : []), "--as-file",
+      ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
+    ], this.host ? 60000 : 20000);
+    if (r.ok && typeof r.file === "string") return { file: r.file };
+    const why = String(r.message ?? "it couldn't be read");
+    return { message: why.charAt(0).toLowerCase() + why.slice(1) };
+  }
+
   private async loadReview(): Promise<void> {
     const r = await this.owner.ext.backend.pane([
       "--review", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
@@ -1362,11 +1384,39 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "openMade": {
-        // this computer's: a picture in VS Code's image viewer, a plan in its editor, a page in your browser, a PDF in its app
-        // (by its file: URL, as the host opens a link)
-        if (typeof m.path !== "string" || this.host || !this.read.made.paths.has(m.path)) break;
-        if (/\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(m.path)) await services.openFile(m.path);
-        else await services.openExternal(pathToFileURL(m.path).href);
+        // this computer's: a picture in VS Code's image viewer (the app: the system's), a plan in its editor, a page in
+        // your browser, a PDF in its app (by its file: URL, as the host opens a link); an SSH host's picture, or one Claude
+        // saw that isn't here any more, from its copy here (madeHere)
+        if (typeof m.path !== "string" || !this.read.made.paths.has(m.path)) break;
+        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
+        const here = await this.madeHere(m.path, step);
+        if ("message" in here) this.result("openMade", { ok: false, message: `Couldn't open it: ${here.message}` });
+        else if (/\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(here.file)) await services.openFile(here.file);
+        else await services.openExternal(pathToFileURL(here.file).href);
+        break;
+      }
+      case "saveMade": {
+        // a picture saved as…: the save dialog in your Downloads folder, with its name; copied there (an SSH host's
+        // from its copy here: madeHere). Saved, or why not, said under the box
+        if (typeof m.path !== "string" || !this.read.made.paths.has(m.path) || !MADE_PICTURE.test(m.path)) break;
+        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
+        const here = await this.madeHere(m.path, step);
+        if ("message" in here) {
+          this.result("saveMade", { ok: false, message: `Couldn't save it: ${here.message}` });
+          break;
+        }
+        const name = path.basename(m.path), ext = path.extname(name).slice(1).toLowerCase();
+        const to = await services.saveTo({ defaultPath: path.join(await downloadsDir(this.env), name), title: "Save Picture As",
+                                           filters: { [`${ext.toUpperCase()} picture`]: ext === "jpg" || ext === "jpeg" ? ["jpg", "jpeg"] : [ext] } });
+        if (!to) break;
+        try {
+          if (path.resolve(to) !== path.resolve(here.file)) await fs.promises.copyFile(here.file, to);
+          this.result("saveMade", { ok: true, message: `Saved as ${tildePath(to, this.env)}` });
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "ENOENT" && !this.host ? "it isn't there any more"
+            : code === "EACCES" || code === "EPERM" ? "that folder can't be written to" : (e as Error).message}` });
+        }
         break;
       }
       case "copy":

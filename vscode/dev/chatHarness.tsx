@@ -214,11 +214,14 @@ if (params.get("answers")) {
     setTimeout(() => document.querySelectorAll<HTMLButtonElement>(".pane-asked-toggle").forEach((b) => b.click()), 900);
 }
 
-// ?made=1: what Claude made under its steps and its reply (a picture it wrote, one it read, a plan, a
-// page, one gone, a PDF); ?made=open: each unfolded (a page's source too); &host=lab: an SSH host's
+// ?made=1: what Claude made under its steps and its reply (a picture it wrote, a big one, one it read, a plan, a
+// page, one gone, a PDF); ?made=open: each unfolded (a page's source too); &host=lab: an SSH host's (the big picture
+// can't be brought here: its Open and Save as… say why); a picture's Save as… answers as the core does
 const madeSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2aa198"/>'
   + '<path d="M18 34l9 9 19-21" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>';
-const madeFiles: Record<string, { src?: string; text?: string; cut?: boolean } | { ok: false; message: string }> = {
+const madeFiles: Record<string, { src?: string; text?: string; cut?: boolean } | { ok: false; message: string; big?: boolean }> = {
+  "/home/alice/projects/webapp/media/curves.png": params.get("host")
+    ? { ok: false, big: true, message: "It's too big to show here (a file of 41 MB)" } : { src: "../media/icon.png" },
   "/home/alice/projects/webapp/media/badge.svg": { src: "data:image/svg+xml;base64," + btoa(madeSvg) },
   "/tmp/shots/week53.png": { src: "../media/icon.png" },
   "/home/alice/.claude/plans/brave-otter.md": { text: "# Fix the week numbers\n\n1. Make `isoWeek` count 53 weeks in a long year.\n2. Add a test for **2026-12-31**.\n3. Check week 1 of 2027." },
@@ -232,6 +235,7 @@ if (params.get("made")) {
     { kind: "you", key: "u1", text: "Draw a badge for week 53, check how the report looks, and write down the plan.", at: now - 400_000 },
     { kind: "tool", key: "w1", name: "Write", line: "Write: badge.svg", status: "ok", summary: "1 line", at: now - 390_000, diff: [] },
     made("w1/made/0", "/home/alice/projects/webapp/media/badge.svg", "picture", 241),
+    made("w1/made/1", "/home/alice/projects/webapp/media/curves.png", "picture", 41_900_000),
     { kind: "tool", key: "p1", name: "Write", line: "Write: brave-otter.md", status: "ok", summary: "6 lines", at: now - 380_000, diff: [] },
     made("p1/made/0", "/home/alice/.claude/plans/brave-otter.md", "plan", 3172, {}, "Plan: Fix the week numbers"),
     { kind: "tool", key: "e1", name: "Edit", line: "Edit: weeks.html", status: "ok", summary: "2 lines added, 1 removed", at: now - 370_000, diff: [] },
@@ -346,7 +350,11 @@ window.addEventListener("harness-post", (e: Event) => {
     const a = m as unknown as { id: number; path: string };
     const f = madeFiles[a.path];
     setTimeout(() => send(f && !("ok" in f) ? { type: "made", id: a.id, ok: true, ...f }
+                                           : f ? { type: "made", id: a.id, ...f }
                                            : { type: "made", id: a.id, ok: false, message: "It isn't there any more", gone: true }), 120);
+  } else if (m.type === "saveMade") {   // (the save dialog, then: saved, under the box)
+    const name = (m as unknown as { path: string }).path.split("/").pop();
+    setTimeout(() => send({ type: "result", kind: "saveMade", ok: true, message: `Saved as ~/Downloads/${name}` }), 300);
   } else if (m.type === "picture") {
     const id = (m as unknown as { id: string }).id;
     setTimeout(() => send({ type: "picture", id, path: `/home/alice/.cache/talpy-den/images/20261026-1015${id.slice(-2)}.png`, error: "" }), 200);

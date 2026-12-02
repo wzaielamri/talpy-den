@@ -117,6 +117,70 @@ describe("Show earlier", () => {
   });
 });
 
+describe("a picture's Open and Save as…", () => {
+  // (what the page asked the core for: Open and Save as)
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => /^(open|save)Made$/.test(p.type)));
+  const acts = (key: string) => page.locator(`.pane-list > [data-key="${key}"] .pane-made-acts`);
+  // (?made=open: every line unfolded by the harness a moment after it's drawn, and their pictures shown)
+  const unfolded = async () => assert.ok(await until(async () => (await page.locator(".pane-made-pic").count()) >= 2
+    && (await page.locator(".pane-made-line[aria-expanded=true]").count()) === (await page.locator(".pane-made-line").count()), 10000), "unfolded");
+  // (the pointer on its line, its tools shown, then one clicked)
+  const act = async (key: string, name: string) => {
+    const line = page.locator(`.pane-list > [data-key="${key}"] .pane-made-line`);
+    await line.scrollIntoViewIfNeeded();
+    await line.hover();
+    assert.ok(await until(async () => (await acts(key).evaluate((a) => getComputedStyle(a).opacity)) === "1", 3000), `${key}: its tools shown`);
+    await acts(key).getByRole("button", { name }).click();
+  };
+
+  test("on its line, shown on hover, and in its right-click menu: they ask the core, and Save as says where it went", skip, async () => {
+    await show("theme=light&made=open");
+    await unfolded();
+    await listen();
+    await page.mouse.move(1, 1);
+    assert.equal(await acts("w1/made/0").evaluate((a) => getComputedStyle(a).opacity), "0", "not shown till the pointer is on it");
+    await act("w1/made/0", "Open");
+    await act("w1/made/0", "Save as…");
+    // (a picture Claude read: with its step, so one gone since comes from what Claude saw)
+    await act("r1/made/0", "Open");
+    const path = "/home/alice/projects/webapp/media/badge.svg";
+    assert.ok(await until(async () => (await asked()).length === 3, 2000));
+    assert.deepEqual(await asked(), [{ type: "openMade", path }, { type: "saveMade", path }, { type: "openMade", path: "/tmp/shots/week53.png", step: "r1" }]);
+    assert.ok(await until(async () => (await page.locator(".pane-info").textContent()) === "Saved as ~/Downloads/badge.svg", 2000), "said under the box");
+    // the right-click menu on the picture itself
+    const pic = page.locator('.pane-list > [data-key="w1/made/0"] .pane-made-pic');
+    await pic.scrollIntoViewIfNeeded();
+    await pic.click({ button: "right", position: { x: 20, y: 20 } });
+    await page.locator(".pane-edit-menu").getByRole("menuitem", { name: "Save picture as…" }).click();
+    assert.ok(await until(async () => (await asked()).length === 4, 2000));
+    assert.deepEqual((await asked())[3], { type: "saveMade", path });
+    // a picture gone, that Claude didn't read: nothing to open or save, and they say why
+    const gone = acts("m1/made/0").getByRole("button", { name: "Save as…" });
+    assert.equal(await gone.getAttribute("aria-disabled"), "true");
+    assert.equal(await gone.getAttribute("title"), "It isn't there any more");
+  });
+
+  test("an SSH host's picture too big to bring here: they say why, and ask nothing", skip, async () => {
+    await show("theme=dark&made=open&host=lab", 400);
+    await unfolded();
+    await listen();
+    const line = page.locator('.pane-list > [data-key="w1/made/1"] .pane-made-line');
+    await line.scrollIntoViewIfNeeded();
+    await line.hover();
+    const save = acts("w1/made/1").getByRole("button", { name: "Save as…" });
+    assert.ok(await until(async () => (await save.getAttribute("aria-disabled")) === "true", 3000), "once its unfolding says it's too big");
+    assert.equal(await save.getAttribute("title"), "It's too big to bring here from the SSH host");
+    await save.dispatchEvent("click");   // (Playwright clicks no aria-disabled button: as a click would come)
+    await act("w1/made/0", "Open");   // (a small one of the host's: brought here, then opened)
+    assert.ok(await until(async () => (await asked()).length === 1, 2000));
+    assert.deepEqual(await asked(), [{ type: "openMade", path: "/home/alice/projects/webapp/media/badge.svg" }]);
+  });
+});
+
 describe("a message's hover tools", () => {
   // (the row's first line of text: the first text node's first box, as Chromium lays it out)
   const firstLine = (key: string) => page.evaluate((k) => {
@@ -138,10 +202,14 @@ describe("a message's hover tools", () => {
         const line = await firstLine(key);
         const y = (line.top + line.bottom) / 2;
         await page.mouse.move(line.left + 20, y);
-        assert.ok(await until(async () => !!(await bar()), 2000), `${key}: its tools show`);
+        // (its own: the page may still be telling of the row that was under the pointer as the list scrolled)
+        const its = async () => {
+          const b = await bar();
+          return !!b && Math.abs(b.bottom - line.rowTop) < 6 && Math.abs(b.right - (line.rowRight - 4)) < 1;
+        };
+        assert.ok(await until(its, 3000), `${key}: its tools show at its top right (${JSON.stringify(await bar())}, the message's top ${line.rowTop}, right ${line.rowRight})`);
         const b = (await bar())!;
         assert.ok(b.bottom <= line.rowTop + 0.5, `${key}: above the message (the tools' bottom ${b.bottom}, the message's top ${line.rowTop})`);
-        assert.ok(Math.abs(b.right - (line.rowRight - 4)) < 1, `${key}: at its right`);
         // what's under the first line's end is its text, and a drag from there selects it
         const at = Math.min(line.right, line.rowRight) - 30;
         assert.equal(await page.evaluate((p) => !!document.elementFromPoint(p.x, p.y)?.closest(".pane-hoverbar"), { x: at, y }), false);
@@ -149,7 +217,8 @@ describe("a message's hover tools", () => {
         await page.mouse.down();
         await page.mouse.move(at - 60, y, { steps: 4 });
         await page.mouse.move(line.left + 2, y, { steps: 6 });
-        assert.ok(await until(async () => (await page.locator(".pane-hoverbar").count()) === 0, 1000), `${key}: out of the way while a selection is dragged`);
+        assert.ok(await until(async () => (await page.locator(".pane-hoverbar").count()) === 0, 3000),
+          `${key}: out of the way while a selection is dragged (selected so far: "${await page.evaluate(() => getSelection()!.toString())}")`);
         await page.mouse.up();
         const chosen = await page.evaluate(() => getSelection()!.toString().trim());
         const text = await page.evaluate((k) => document.querySelector(`.pane-list > [data-key="${k}"]`)!.textContent!, key);

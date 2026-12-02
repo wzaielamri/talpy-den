@@ -26,13 +26,19 @@ import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
 const NOW = 1_800_000_000_000;
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
+// (what takes a few turns of its own: a file read and copied)
+const until = async (what: () => boolean, ms: number) => {
+  for (const end = Date.now() + ms; !what() && Date.now() < end;) await tick();
+};
 
-// The core's ChatPanes over a FakeHost and FakeSurfaces; items: what a read of the conversation gives
-const setup = (items: PaneItem[] = []) => {
+// The core's ChatPanes over a FakeHost and FakeSurfaces; items: what a read of the conversation gives; other: pane.py's
+// answer to anything else
+const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string, unknown>) => {
   const fake = new FakeHost();
   const surfaces = new FakeSurfaces();
   const backend = {
-    pane: async (args: string[]) => (args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items, more: false, stamp: "s1" }),
+    pane: async (args: string[]) => (args[0] !== "--conversation" && other ? other(args)
+      : args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items, more: false, stamp: "s1" }),
   } as unknown as Backend;
   const state = demoState(NOW);
   const dash = {
@@ -153,6 +159,93 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     assert.deepEqual(fake.recorded.external, [pathToFileURL("/a/my report #2.pdf").href], "(as a file: URL, its # and spaces kept)");
   } finally {
     panes.dispose();
+  }
+});
+
+// Open and Save as on a picture Claude made or read: this computer's file itself; an SSH host's, or one Claude saw that
+// isn't here any more, from its copy here (pane.py --made --as-file); Save as in a save dialog in your Downloads folder
+// (user-dirs.dirs), with its name, copied there, said under the box
+test("Open and Save as on a picture: this computer's file, else its copy here; saved where the dialog says", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-save-"));
+  const made = (key: string, file: string, step?: string): PaneItem =>
+    ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path.basename(file),
+       made: { type: "picture", name: path.basename(file), size: 4, path: file, ...(step ? { step } : {}) } }) as PaneItem;
+  const asked: string[][] = [];
+  const shot = path.join(home, "plot.png"), kept = path.join(home, "kept.png"), gone = path.join(home, "gone.png");
+  const copyHere = (args: string[]) => (asked.push(args), { ok: true, type: "picture", mime: "image/png", file: kept, size: 13 });
+  const opened = (world: ReturnType<typeof setup>, ref: Partial<ChatRef>) => {
+    world.fake.environment.variables.HOME = home;
+    delete world.fake.environment.variables.XDG_CONFIG_HOME;
+    world.panes.open({ profileDir: ".claude", name: "x", ...ref } as ChatRef);
+    const surface = world.surfaces.opened[0];
+    surface.say({ type: "ready" });
+    return surface;
+  };
+  try {
+    fs.mkdirSync(path.join(home, ".config"));
+    fs.writeFileSync(path.join(home, ".config", "user-dirs.dirs"), 'XDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOWNLOAD_DIR="$HOME/Fetched"\n');
+    fs.mkdirSync(path.join(home, "Fetched"));
+    fs.writeFileSync(shot, "here");
+    fs.writeFileSync(kept, "from the host");
+    // This computer's chat
+    const here = setup([made("w1/made/0", shot), made("r1/made/0", gone, "r1")], copyHere);
+    try {
+      const surface = opened(here, { key: "s-1", chatId: "s-1", sessionId: "s-1" });
+      await tick();
+      // Open: the file itself; one Claude saw that's gone since, its copy here
+      surface.say({ type: "openMade", path: shot });
+      surface.say({ type: "openMade", path: gone, step: "r1" });
+      await until(() => here.fake.recorded.files.length === 2, 3000);
+      assert.deepEqual(here.fake.recorded.files, [shot, kept]);
+      assert.deepEqual(asked.map((a) => a.slice(0, 7)), [["--made", "s-1", "--path", gone, "--step", "r1", "--as-file"]]);
+      // Save as: the dialog in Fetched (user-dirs.dirs), with its name; copied where it says
+      here.fake.answer.saveTo = (o) => path.join(path.dirname(o.defaultPath), "mine.png");
+      surface.say({ type: "saveMade", path: shot });
+      await until(() => surface.of("result").length === 1, 3000);
+      assert.deepEqual(here.fake.recorded.saves, [{ defaultPath: path.join(home, "Fetched", "plot.png"), title: "Save Picture As", filters: { "PNG picture": ["png"] } }]);
+      assert.equal(fs.readFileSync(path.join(home, "Fetched", "mine.png"), "utf8"), "here");
+      assert.deepEqual(surface.of("result").at(-1), { type: "result", kind: "saveMade", ok: true, message: "Saved as ~/Fetched/mine.png" });
+      // Escape: nothing; a file the conversation doesn't show: not even a dialog
+      here.fake.answer.saveTo = () => undefined;
+      surface.say({ type: "saveMade", path: shot });
+      surface.say({ type: "saveMade", path: "/etc/passwd" });
+      await until(() => here.fake.recorded.saves.length === 2, 3000);
+      await tick();
+      assert.equal(here.fake.recorded.saves.length, 2);
+      assert.equal(surface.of("result").length, 1);
+    } finally {
+      here.panes.dispose();
+    }
+    // An SSH host's chat: its copy here, for Open and for Save as
+    const lab = setup([made("p1/made/0", "/srv/run/curve.png")], copyHere);
+    lab.fake.answer.saveTo = (o) => o.defaultPath;
+    try {
+      const surface = opened(lab, { key: "lab|h-1", chatId: "h-1", sessionId: "h-1", host: "lab" });
+      await tick();
+      surface.say({ type: "openMade", path: "/srv/run/curve.png" });
+      surface.say({ type: "saveMade", path: "/srv/run/curve.png" });
+      await until(() => surface.of("result").length === 1, 3000);
+      assert.deepEqual(lab.fake.recorded.files, [kept]);
+      assert.deepEqual(asked.slice(1).map((a) => [a[0], a[3], a.includes("--as-file"), a[a.indexOf("--host") + 1]]),
+                       [["--made", "/srv/run/curve.png", true, "lab"], ["--made", "/srv/run/curve.png", true, "lab"]]);
+      assert.equal(fs.readFileSync(path.join(home, "Fetched", "curve.png"), "utf8"), "from the host");
+    } finally {
+      lab.panes.dispose();
+    }
+    // (too big to bring here: why, under the box, and no dialog)
+    const big = setup([made("p1/made/0", "/srv/run/huge.png")], () => ({ ok: false, big: true, message: "It's too big to show here (a file of 40 MB)" }));
+    try {
+      const surface = opened(big, { key: "lab|h-2", chatId: "h-2", sessionId: "h-2", host: "lab" });
+      await tick();
+      surface.say({ type: "saveMade", path: "/srv/run/huge.png" });
+      await until(() => surface.of("result").length === 1, 3000);
+      assert.deepEqual(surface.of("result").at(-1), { type: "result", kind: "saveMade", ok: false, message: "Couldn't save it: it's too big to show here (a file of 40 MB)" });
+      assert.equal(big.fake.recorded.saves.length, 0);
+    } finally {
+      big.panes.dispose();
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 

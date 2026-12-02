@@ -319,6 +319,7 @@ export const window = {
   },
   showInputBox: async (...args: unknown[]) => call("showInputBox", args),
   showOpenDialog: async (...args: unknown[]) => call("showOpenDialog", args),
+  showSaveDialog: async (...args: unknown[]) => call("showSaveDialog", args),
   setStatusBarMessage: (m: string, ms?: number) => (recorded.messages.push(m), call("setStatusBarMessage", [m, ms]), disposable()),
   withProgress: async <T>(o: unknown, task: (p: { report(): void }) => Promise<T>) => (call("withProgress", [o]), task({ report() {} })),
 };

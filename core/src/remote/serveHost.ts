@@ -126,6 +126,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
     handle(conn, "host.choose", async ({ options }) => (await host.choose(options)) ?? null),
     // (the app's; a window without one: as if it went)
     handle(conn, "host.newChat", async ({ form }) => (host.newChatDialog ? (await host.newChatDialog(form)) ?? null : null)),
+    handle(conn, "host.saveTo", async ({ options }) => (await host.saveTo(options)) ?? null),
     handle(conn, "host.clipboard.read", () => host.clipboard.read()),
     handle(conn, "host.clipboard.write", ({ text }) => host.clipboard.write(text)),
     handle(conn, "host.openExternal", ({ url }) => host.openExternal(url)),

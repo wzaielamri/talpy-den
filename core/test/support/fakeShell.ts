@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import type { AppShell, AppTarget } from "../../src/app/appShell";
 import type { DialogTarget } from "../../src/app/dialogs";
 import { Emitter } from "../../src/events";
-import type { ChooseOptions } from "../../src/host";
+import type { ChooseOptions, SaveOptions } from "../../src/host";
 import type { LockState } from "../../src/platform/linux/lock";
 import type { Notice, Notices } from "../../src/platform/linux/notifications";
 import type { WindowView } from "../../src/ports";
@@ -69,13 +69,14 @@ export class FakeShell implements AppShell {
     dashboardTargets: [] as boolean[], // (each dashboardTarget asked: whether it was brought up)
     shown: [] as Show[],
     chosen: [] as ChooseOptions[],
+    saved: [] as SaveOptions[],
     urls: [] as string[],
     paths: [] as string[],
     revealed: [] as string[],
     logs: [] as string[], // "<level>: <text>"
     posts: [] as AppHostMessage[],
   };
-  answer: { choose?: (o: ChooseOptions) => string[] | undefined } = {};
+  answer: { choose?: (o: ChooseOptions) => string[] | undefined; saveTo?: (o: SaveOptions) => string | undefined } = {};
   clip = "";
   view: WindowView | undefined = undefined;
   dashboardShown = true; // (its window shows: not hidden to the tray, not minimized)
@@ -140,6 +141,11 @@ export class FakeShell implements AppShell {
   async choose(options: ChooseOptions): Promise<string[] | undefined> {
     this.recorded.chosen.push(options);
     return this.answer.choose?.(options);
+  }
+
+  async saveTo(options: SaveOptions): Promise<string | undefined> {
+    this.recorded.saved.push(options);
+    return this.answer.saveTo?.(options);
   }
 
   readonly clipboard = {

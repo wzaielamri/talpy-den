@@ -105,7 +105,7 @@
           };
         };
         // (?side=open: the side questions panel kept open, &pick=haiku its model; ?new=1: a new chat's)
-        window.CLAUDE_CHAT = { tab: params.get("review") === "1" ? "review" : "chat", local: true,
+        window.CLAUDE_CHAT = { tab: params.get("review") === "1" ? "review" : "chat", local: !params.get("host"),
                                side: { open: params.get("side") === "open", pick: params.get("pick") || "" }, fresh: !!params.get("new") };
       })();
     </script>

@@ -151,6 +151,21 @@ test("the file dialog opens over the focused chat window, else over the dashboar
   host.dispose();
 });
 
+// The save dialog (a picture's Save as) the same: over the chat window you're in; its path, or none on Escape
+test("the save dialog opens over the focused chat window, with the path and name it starts at; its answer back", async () => {
+  const { shell, chat, host } = appHost();
+  chat.state.focused = true;
+  dialog.saveAnswer = "/home/me/Pictures/plot.png";
+  const asked = { defaultPath: "/home/me/Downloads/plot.png", title: "Save Picture As", filters: { "PNG picture": ["png"] } };
+  assert.equal(await host.saveTo(asked), "/home/me/Pictures/plot.png");
+  assert.equal((dialog.parents.at(-1) as { name?: string } | undefined)?.name, "a chat's window");
+  assert.deepEqual(dialog.saves.at(-1), { title: "Save Picture As", buttonLabel: undefined, defaultPath: "/home/me/Downloads/plot.png",
+                                          filters: [{ name: "PNG picture", extensions: ["png"] }], properties: ["createDirectory", "showOverwriteConfirmation"] });
+  dialog.saveAnswer = undefined;
+  assert.equal(await shell.saveTo({ defaultPath: "/home/me/a.png" }), undefined, "Escape");
+  host.dispose();
+});
+
 // A page that opens, the dashboard's or a chat window's, is told the settings page's rows (AppHost, through the shell's
 // onDidOpenPage): what's posted to it waits till it's ready (pageWindow.ts)
 // (the dashboard's, then its chat area: Task 19b; a chat window's, none)

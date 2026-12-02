@@ -31,7 +31,7 @@
 
 import { type Disposable, Emitter, type Event } from "../events";
 import {
-  type ChooseOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel,
+  type ChooseOptions, type SaveOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel,
   type MessageOptions, OTHER_SETTINGS, type PickButton, type PickItem, type PickOptions, type QuickPick, type QuickPickOptions,
   type WindowFolder,
 } from "../host";
@@ -279,6 +279,11 @@ export class RemoteHost implements HostServices, Disposable {
   async newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
     const answer = await this.dialog(call(this.conn, "host.newChat", { form }));
     return answer && typeof answer === "object" ? answer : undefined;
+  }
+
+  async saveTo(options: SaveOptions): Promise<string | undefined> {
+    const path = await this.dialog(call(this.conn, "host.saveTo", { options }));
+    return typeof path === "string" ? path : undefined;
   }
 
   // The task runs here; the window shows it till it's done (closed meanwhile: it runs on)
