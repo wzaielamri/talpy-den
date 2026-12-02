@@ -20,7 +20,8 @@ import { statusBarView } from "../../core/src/windowView";
 import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
-import { AppTray, menuName, quitApp, startOrExit } from "../src/main/tray";
+import type { PanelColors } from "../../core/src/platform/linux/panelColors";
+import { AppTray, menuName, quitApp, startOrExit, tintBitmap } from "../src/main/tray";
 import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeTheme, Tray } from "./electron-stub";
 
@@ -89,8 +90,22 @@ function trayWatcher(shown = true) {
   return watcher;
 }
 
+// The panel's colours, as the core's PanelWatch follows them (undefined: not known)
+function panelState(colors?: PanelColors) {
+  const changes = new Emitter<PanelColors | undefined>();
+  const panel = {
+    colors,
+    onDidChange: changes.event,
+    set(now: PanelColors | undefined) {
+      panel.colors = now;
+      changes.fire(now);
+    },
+  };
+  return panel;
+}
+
 function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
-                   lastClosing?: () => Promise<LastWindowClose> } = {}) {
+                   lastClosing?: () => Promise<LastWindowClose>; panel?: ReturnType<typeof panelState> } = {}) {
   const ran: SessionCall[] = [];
   const labels: string[] = [];
   const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0, lastClosing: 0 };
@@ -99,7 +114,7 @@ function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void;
   const before = Tray.made.length;
   const made = new AppTray({
     pages, run: (call, label) => void (ran.push(call), labels.push(label)), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
-    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher, env: o.env ?? {},
+    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher, env: o.env ?? {}, panel: o.panel,
     closing: async () => {
       asked.closing++;
       return o.closes ?? "hide";
@@ -498,6 +513,60 @@ test("the tray's icons follow the desktop's dark or light, not VS Code's theme",
     nativeTheme.shouldUseDarkColors = false;
     setAppTheme({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern" });
   }
+});
+
+// Release 4: the owner's panel is dark (Breeze Dark's Plasma style) over light apps (Breeze Light's colour scheme): the
+// icon follows the panel (the core's PanelWatch), not the apps; it's painted in the panel's own text colour where that
+// isn't the one it's drawn in, as the Plasma widget's panel icon is. The menu's dots stay the apps' (the menu is drawn in
+// the colour scheme)
+test("the icon is the panel's colours, not the apps': a dark panel over light apps gets the light glyph", () => {
+  nativeTheme.shouldUseDarkColors = false;
+  const panel = panelState({ dark: true, text: "#fcfcfc" });
+  try {
+    const t = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" }, panel });
+    t.tray.show(view(withStates("waiting"), { chats: [chat("Fix", "waiting", "red")] }));
+    const icon = () => path.basename(t.icon.image.path);
+    const dot = () => path.basename((t.icon.menu!.items.find((i) => i.label === "Fix — waiting") as { icon: { path: string } }).icon.path);
+    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-light.png"], "Breeze Dark's text, as drawn: the file itself");
+    assert.deepEqual(t.icon.image.representations.map((r) => path.basename(r.from)), ["waiting-dark-2x.png"]);
+    // another style's text colour: the glyph painted in it, its 2x too
+    const images = t.icon.images;
+    panel.set({ dark: true, text: "#D0E0F0" });
+    assert.equal(t.icon.images, images + 1);
+    assert.equal(icon(), "waiting-dark.png #d0e0f0");
+    assert.deepEqual(t.icon.image.representations.map((r) => path.basename(r.from)), ["waiting-dark-2x.png #d0e0f0"]);
+    // the same again: not set again
+    panel.set({ dark: true, text: "#d0e0f0" });
+    assert.equal(t.icon.images, images + 1);
+    // a light panel; then one known only to be dark (GNOME's top bar)
+    panel.set({ dark: false, text: "#232629" });
+    assert.equal(icon(), "waiting-light.png");
+    panel.set({ dark: true });
+    assert.equal(icon(), "waiting-dark.png");
+    // the apps' theme changing moves the dots, not the icon
+    nativeTheme.shouldUseDarkColors = true;
+    nativeTheme.emit("updated");
+    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-dark.png"]);
+    nativeTheme.shouldUseDarkColors = false;
+    nativeTheme.emit("updated");
+    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-light.png"]);
+    // not known: the apps', as before
+    panel.set(undefined);
+    assert.equal(icon(), "waiting-light.png");
+    t.tray.dispose();
+    panel.set({ dark: true });
+    assert.equal(icon(), "waiting-light.png", "disposed: no more");
+  } finally {
+    nativeTheme.shouldUseDarkColors = false;
+  }
+});
+
+// Electron's bitmap is BGRA with each colour premultiplied by its alpha (checked in Electron 45: a pixel of the #fcfcfc
+// glyph at alpha 90 reads 89, 89, 89), so a pixel painted keeps its alpha and takes the colour times it
+test("a glyph painted in a colour keeps its shape", () => {
+  const bitmap = Buffer.from([89, 89, 89, 90, 0, 0, 0, 0, 252, 252, 252, 255]);
+  assert.deepEqual([...tintBitmap(bitmap, [208, 224, 240])], [85, 79, 73, 90, 0, 0, 0, 0, 240, 224, 208, 255]);
+  assert.deepEqual([...bitmap.subarray(0, 4)], [89, 89, 89, 90], "the bitmap given is left as it is");
 });
 
 test("a chat item opens its chat", () => {

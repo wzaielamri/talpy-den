@@ -4,7 +4,11 @@
 // it can:
 // - the icon: Talpy, held still in the pose for view.status.overall, the glyph VS Code's item shows
 //   (build/tray/<overall>-<light|dark>.png, and -2x.png at twice the scale, drawn by build/trayIcons.mjs from
-//   vscode/media/talpy-glyphs.woff), in the panel's text colour for the system's theme (nativeTheme), set again only
+//   vscode/media/talpy-glyphs.woff), in the panel's own text colour, as the Plasma widget's panel icon is: the panel's
+//   colours are the core's to read (core/src/platform/linux/panelColors.ts: on KDE the Plasma style's, which can be dark
+//   over light apps, release 4; GNOME's top bar dark), the -dark glyph on a dark panel, the -light one on a light one,
+//   either one painted in the panel's exact text colour where that's known and isn't Breeze's or Breeze Dark's, which
+//   they're drawn in (tinted); where the panel isn't known, by the apps' theme (nativeTheme), as before. Set again only
 //   when it changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
 // - the tooltip: VS Code's hover as plain text, a line for each of its paragraphs: "Talpy Den" ("Talpy Den (demo
 //   data)"), the item's lines (the chats' summary; each account's usage, by name; a host not reachable), then the
@@ -19,10 +23,11 @@
 //   After Go to the Chat That Needs You, the chats that need you, then those at work, ten at most (view.chats; Q14):
 //   "name — waiting" or "name — working", a click running {call: "openChat"}; each with its colour as a dot: the
 //   icon dot-<color>-<light|dark>.png (and -2x) where the panel draws a menu item's icon (trayMenuIcons: KDE), else a
-//   "● " before the name; no colour, no dot. The dots follow the desktop's dark or light (nativeTheme), as the icon,
-//   never VS Code's theme: they sit in the desktop's panel.
+//   "● " before the name; no colour, no dot. The dots follow the apps' dark or light (nativeTheme), never VS Code's
+//   theme: the menu is drawn in the desktop's colour scheme (Plasma's tray menus are the apps' kind of menu, not the
+//   panel's), not in the panel's colours.
 //   Made again only when its items change (Electron's Linux tray takes a changed menu only through setContextMenu): the
-//   chats' ids, names, states and colours, whether one needs you, the desktop's theme; never on a timer.
+//   chats' ids, names, states and colours, whether one needs you, the apps' theme; never on a timer.
 // Plasma's whole right-click menu (Default Account, the games) is release 3b's.
 // The icon is made once the desktop has a tray (watcher: a StatusNotifierItem watcher on the session bus), also one
 // that comes after the app started, and kept as it goes (Chromium registers it with the next watcher by itself).
@@ -38,6 +43,7 @@ import * as path from "node:path";
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
 import type { DashboardClose, LastWindowClose } from "../../../core/src/app/trayHost";
 import { type Disposable, Emitter } from "../../../core/src/events";
+import type { PanelState } from "../../../core/src/platform/linux/panelColors";
 import { type TrayState, trayMenuIcons } from "../../../core/src/platform/linux/trayWatch";
 import type { StatusBarView, TrayChat, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
@@ -54,6 +60,7 @@ export interface AppTrayOptions {
   closing: () => Promise<DashboardClose>; // what closing the dashboard does now (core/src/app/trayHost.ts dashboardCloses)
   lastClosing: () => Promise<LastWindowClose>; // what no window left does now (trayHost.ts lastWindowCloses)
   iconDir: string; // the icons' folder (dist/tray)
+  panel?: PanelState; // the panel's colours (core/src/platform/linux/panelColors.ts PanelWatch); none known: the apps' (nativeTheme)
   env?: Readonly<NodeJS.ProcessEnv>; // the app's environment (XDG_CURRENT_DESKTOP: whether the panel draws menu icons); default: the process's
   log?: (m: string) => void;
 }
@@ -62,6 +69,22 @@ export interface AppTrayOptions {
 // data)"), the item's lines, the account Claude runs on
 export function trayTip(status: StatusBarView): string {
   return ["Talpy Den" + (status.demo ? " (demo data)" : ""), ...status.lines, ...(status.account ? [status.account.tip] : [])].join("\n");
+}
+
+// The colour the glyphs are drawn in for each (build/trayIcons.mjs COLOURS: Breeze's panel text, Breeze Dark's)
+const DRAWN: Readonly<Record<"light" | "dark", string>> = { light: "#232629", dark: "#fcfcfc" };
+
+// A glyph's pixels in another colour, its shape (its alpha) as it is: Electron's bitmap (nativeImage's toBitmap, BGRA,
+// each colour premultiplied by its alpha, as Chromium keeps it), and rgb the colour
+export function tintBitmap(bitmap: Buffer, rgb: readonly [number, number, number]): Buffer {
+  const out = Buffer.from(bitmap);
+  for (let i = 0; i + 3 < out.length; i += 4) {
+    const a = out[i + 3];
+    out[i] = Math.round((rgb[2] * a) / 255);
+    out[i + 1] = Math.round((rgb[1] * a) / 255);
+    out[i + 2] = Math.round((rgb[0] * a) / 255);
+  }
+  return out;
 }
 
 // Quit (the tray's; the command menu's, Task 12): the session ends first (its connection closed), then the app quits
@@ -81,7 +104,7 @@ export function menuName(name: string): string {
 export class AppTray implements WindowPort, Disposable {
   private shown: WindowView | undefined; // (the last view)
   private tray: Tray | undefined; // (once the desktop has a tray; never on the headless platform)
-  private icon = ""; // (the icon's file, as set)
+  private icon = ""; // (the icon's file, and its colour where it's painted, as set)
   private tip = ""; // (the tooltip, as set)
   private menuItems = ""; // (what the menu's items were made from)
   private missing = false; // (an icon file not there: said once)
@@ -101,6 +124,7 @@ export class AppTray implements WindowPort, Disposable {
     app.on("window-all-closed", this.allClosed);
     if (app.commandLine.getSwitchValue("ozone-platform") === "headless") return;
     this.listening.push(o.watcher.onDidChange(() => this.make()));
+    if (o.panel) this.listening.push(o.panel.onDidChange(() => this.setIcon()));
     this.make();
   }
 
@@ -134,7 +158,7 @@ export class AppTray implements WindowPort, Disposable {
   private make(): void {
     if (this.disposed || this.tray || !this.o.watcher.shown) return;
     this.tray = new Tray(this.image("none"));
-    this.icon = this.iconFile("none");
+    this.icon = this.iconKey("none");
     this.tray.on("click", () => this.clicked());
     nativeTheme.on("updated", this.themed);
     this.paint();
@@ -168,18 +192,43 @@ export class AppTray implements WindowPort, Disposable {
     else void pages.show();
   }
 
-  private iconFile(overall: Overall): string {
-    return path.join(this.o.iconDir, `${overall}-${nativeTheme.shouldUseDarkColors ? "dark" : "light"}.png`);
+  // How the icon is drawn: the glyph for a dark panel or a light one, and the panel's text colour to paint it in where
+  // that's known and isn't the one it's drawn in
+  private look(): { theme: "light" | "dark"; tint?: string } {
+    const panel = this.o.panel?.colors;
+    if (!panel) return { theme: nativeTheme.shouldUseDarkColors ? "dark" : "light" };
+    const theme = panel.dark ? "dark" : "light";
+    const text = panel.text?.toLowerCase();
+    return text && /^#[0-9a-f]{6}$/.test(text) && text !== DRAWN[theme] ? { theme, tint: text } : { theme };
+  }
+
+  private iconFile(overall: Overall, theme: "light" | "dark"): string {
+    return path.join(this.o.iconDir, `${overall}-${theme}.png`);
+  }
+
+  // (what the icon set is: its file, and its colour where it's painted)
+  private iconKey(overall: Overall): string {
+    const look = this.look();
+    return `${this.iconFile(overall, look.theme)}${look.tint ? ` ${look.tint}` : ""}`;
   }
 
   // The icon, with its 44 px one (<name>-2x.png) as the image at twice the scale (nativeImage would take a
-  // <name>@2x.png by itself, a name the public check reads as an email address)
+  // <name>@2x.png by itself, a name the public check reads as an email address), each painted in the panel's colour
+  // where it's to be (tintBitmap)
   private image(overall: Overall): NativeImage {
-    const file = this.iconFile(overall);
-    const image = nativeImage.createFromPath(file);
+    const look = this.look();
+    const file = this.iconFile(overall, look.theme);
+    const plain = nativeImage.createFromPath(file);
     const double = nativeImage.createFromPath(file.replace(/\.png$/, "-2x.png"));
-    if (!image.isEmpty() && !double.isEmpty()) image.addRepresentation({ scaleFactor: 2, dataURL: double.toDataURL() });
-    if ((image.isEmpty() || double.isEmpty()) && !this.missing) {
+    const rgb = look.tint ? ([1, 3, 5].map((i) => parseInt(look.tint!.slice(i, i + 2), 16)) as [number, number, number]) : undefined;
+    const paint = (from: NativeImage): NativeImage => {
+      if (!rgb || from.isEmpty()) return from;
+      const { width, height } = from.getSize();
+      return nativeImage.createFromBitmap(tintBitmap(from.toBitmap(), rgb), { width, height, scaleFactor: 1 });
+    };
+    const image = paint(plain);
+    if (!plain.isEmpty() && !double.isEmpty()) image.addRepresentation({ scaleFactor: 2, dataURL: paint(double).toDataURL() });
+    if ((plain.isEmpty() || double.isEmpty()) && !this.missing) {
       this.missing = true;
       this.o.log?.(`The tray's icon ${path.basename(file)} isn't there, or its -2x one (${this.o.iconDir})`);
     }
@@ -189,9 +238,9 @@ export class AppTray implements WindowPort, Disposable {
   private setIcon(): void {
     if (this.disposed || !this.tray) return;
     const overall = this.shown?.status.overall ?? "none";
-    const file = this.iconFile(overall);
-    if (file === this.icon) return;
-    this.icon = file;
+    const key = this.iconKey(overall);
+    if (key === this.icon) return;
+    this.icon = key;
     this.tray.setImage(this.image(overall));
   }
 
@@ -205,6 +254,7 @@ export class AppTray implements WindowPort, Disposable {
     this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(needsYou, chats)));
   }
 
+  // (the menu's: the apps' dark or light, which the desktop draws its menus in)
   private dark(): boolean {
     return nativeTheme.shouldUseDarkColors;
   }

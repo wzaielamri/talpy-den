@@ -27,7 +27,8 @@
 // The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
 // desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
-// open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icons stay the panel's (tray.ts).
+// open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icon is the panel's colours' (the
+// core's PanelWatch: the Plasma style's on KDE, tray.ts).
 // The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
 // size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
 // dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
@@ -54,6 +55,7 @@ import type { Disposable } from "../../../core/src/events";
 import { DesktopEditor } from "../../../core/src/platform/linux/handoff";
 import { LockWatch } from "../../../core/src/platform/linux/lock";
 import { DesktopNotifications } from "../../../core/src/platform/linux/notifications";
+import { PanelWatch } from "../../../core/src/platform/linux/panelColors";
 import { DesktopTerminals } from "../../../core/src/platform/linux/terminals";
 import { TrayWatch } from "../../../core/src/platform/linux/trayWatch";
 import { cacheDir, settingsOf } from "../../../core/src/settings";
@@ -136,6 +138,7 @@ if (!app.requestSingleInstanceLock()) {
     importOnce({ settings: settingsFile, state: stateFile, env, log: say("info") });
     const lock = new LockWatch(say("info"));
     const trayWatch = new TrayWatch(say("info"), env); // (whether the desktop has a tray for the app's icon)
+    const panel = new PanelWatch(env, say("info")); // (the panel's colours, the icon's)
     const notifications = new DesktopNotifications(env, say("info"));
     let route: AppHost | undefined; // (the host, once it's made: what the pages say that's the app's)
     // (the chat area as kept: the dashboard's page starts with it, its window made at its view's size and resized as
@@ -191,6 +194,7 @@ if (!app.requestSingleInstanceLock()) {
       closing: () => dashboardCloses(env),
       lastClosing: () => lastWindowCloses(env),
       iconDir: path.join(__dirname, "tray"),
+      panel,
       env,
       log: say("warn"),
     });
@@ -219,7 +223,7 @@ if (!app.requestSingleInstanceLock()) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
     const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
-      trayWatch, settingsFile];
+      trayWatch, panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {

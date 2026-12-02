@@ -364,6 +364,15 @@ export class StubImage {
   isEmpty(): boolean {
     return this.empty;
   }
+  getSize(): { width: number; height: number } {
+    return this.empty ? { width: 0, height: 0 } : { width: 1, height: 1 };
+  }
+  // (one pixel, white and opaque, as Electron gives a bitmap: BGRA; nativeImage.createFromBitmap names the image it
+  // makes from it after this one, and its colour)
+  toBitmap(): Buffer {
+    bitmapOf = this.path;
+    return Buffer.from([255, 255, 255, 255]);
+  }
   toDataURL(): string {
     return `data:image/png;stub,${this.path}`;
   }
@@ -372,7 +381,14 @@ export class StubImage {
   }
 }
 
+let bitmapOf = ""; // (the image whose bitmap was taken last)
+
 export const nativeImage = {
+  // An image made from a bitmap: named "<the image the bitmap was taken from> <its first pixel's colour>"
+  createFromBitmap(bitmap: Buffer, _o: { width: number; height: number; scaleFactor?: number }): StubImage {
+    const hex = [bitmap[2], bitmap[1], bitmap[0]].map((c) => c.toString(16).padStart(2, "0")).join("");
+    return new StubImage(`${bitmapOf} #${hex}`, false);
+  },
   createFromPath(file: string): StubImage {
     let empty = true;
     try {
