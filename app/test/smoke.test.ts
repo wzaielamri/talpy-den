@@ -1881,10 +1881,12 @@ describe("Talpy Chat's windows", skip, () => {
   // page draws while its chat works (its working Talpy moves on the beat, its reply box's caret blinks: Playwright
   // gives every page it drives the focus, as the window in front has it); with the screen locked it's told it isn't
   // visible, its Talpy holds still and its focused reply box is read-only, with no caret (AppChats;
-  // webview/util/unseen.ts), and it draws nothing. The made-up chats don't run, so the chat's page is told it works as
-  // the session tells it of a turn under way: its own last chat message again, at work. Minimized and restored as the
-  // window manager would say it (an offscreen window is never shown), and AppPages asked what it makes of it
-  test("nothing is drawn while the dashboard is hidden, minimized or the screen is locked", async (t) => {
+  // webview/util/unseen.ts), and it draws nothing; the same with its window hidden or minimized. The made-up chats
+  // don't run, so the chat's page is told it works as the session tells it of a turn under way: its own last chat
+  // message again, at work. Minimized and restored (the dashboard's window and the chat's), and the chat's window hidden
+  // and shown, as the window manager would say it (an offscreen window is never shown), and AppPages asked what it makes
+  // of it
+  test("nothing is drawn while the dashboard is hidden, minimized or the screen is locked, nor by a chat's window hidden or minimized", async (t) => {
     type Test = { talpyDenTest: { pages: { visible: boolean; window: { emit(e: string): void }; hide(): void; show(): Promise<void> }; session: { run(c: unknown): Promise<void> } }; paints: Record<string, number> };
     // a chat's window again (the test before closed it), what the session tells its page of its chat kept (chatSaid),
     // and told as at work while chatWorking says so
@@ -2003,6 +2005,24 @@ describe("Talpy Chat's windows", skip, () => {
       assert.ok(seen.unlocked > 20, `unlocked: ${seen.unlocked} paints`);
       assert.ok(seen.chatUnlocked > 3, `the working chat's window, unlocked: ${seen.chatUnlocked} paints`);
       assert.deepEqual(await box(), { focused: true, readOnly: false }, "the reply box as it was");
+
+      // the chat's window hidden, then minimized, as the window manager says it (Electron's events: X11's, or the app's
+      // own Minimize on Wayland): its page told nobody sees it, and nothing drawn; shown again, it draws again. (First
+      // the demo's toast gone from its page: its close, when its time is up, draws once whatever is seen)
+      assert.ok(await until(async () => (await chat.locator(".dialog-toast").count()) === 0, 30000), "the demo's toast gone");
+      const chatWindow = (event: string) => chatsApp.evaluate(({ BrowserWindow }, e) => {
+        BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!.emit(e);
+      }, event);
+      for (const [gone, back] of [["hide", "show"], ["minimize", "restore"]]) {
+        await chatWindow(gone);
+        assert.ok(await until(async () => (await told(chat)) === "false", 10000), `${gone}: the chat's page told nobody sees it`);
+        seen[`chat ${gone}`] = (await paints()).chat;
+        assert.equal(seen[`chat ${gone}`], 0, `${gone}: the chat's window drew ${seen[`chat ${gone}`]} frames in 2 s`);
+        await chatWindow(back);
+        assert.ok(await until(async () => (await told(chat)) === "true", 10000), `${back}: the chat's page told it's seen`);
+        seen[`chat ${back}`] = (await paints()).chat;
+        assert.ok(seen[`chat ${back}`] > 3, `${back}: the working chat's window drew ${seen[`chat ${back}`]} frames in 2 s`);
+      }
     } finally {
       chatsWorld!.lock(false);
       t.diagnostic(`paints in 2 s (the dashboard's; the working chat window's): ${JSON.stringify(seen)}`);
