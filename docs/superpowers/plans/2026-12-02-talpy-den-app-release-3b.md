@@ -47,7 +47,7 @@ Release 3's plans give the shape and the habits:
 
 The week of use that came after them: `2026-12-02-talpy-den-app-r4-week-of-use.md`.
 
-Questions for the owner: `2026-12-02-talpy-den-app-release-3b-questions.md`. Execution goes ahead on the defaults written there.
+Questions for the owner: `2026-12-02-talpy-den-app-release-3b-questions.md`, with the owner's answers (2026-12-03) at its end. Q1–Q3 are the defaults, Q4's default stands (not asked); Q5 went the other way (a "More" submenu in the tray menu, Task 26).
 
 ## Progress and handoff
 
@@ -59,6 +59,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
   - Questions are collected, not asked.
 - **Docs and changelogs:** a task never edits `CHANGELOG.md`, `vscode/CHANGELOG.md` or `docs/*.md`. Its report has a "Docs" section with its lines, and the controller writes them as it merges the wave, in one commit. That keeps a wave's files disjoint.
 - **Execution ledger:** `.superpowers/sdd/2026-12-02-talpy-den-app-release-3b/progress.md` (git-ignored scratch). Every `Ruling:` line made on the owner's behalf is copied into a rulings file at the end, as for release 3.
+- **Pre-flight (applied, 2026-12-03):** 53 findings (18 blocking), written into the tasks; see "Pre-flight (2026-12-03)" at the end.
 
 | Wave | Task | Status | Commits | Review | Notes |
 |---|---|---|---|---|---|
@@ -83,10 +84,10 @@ Kept current after every task (the owner's rule: "always save and update the pla
 |---|---|---|
 | 1 | 24, 25, 27, 28, 29 | nothing |
 | 2 | 26, 30, 31, 32, 33 | 24 (for 26, 30, 31, 32: `session.ts`, `settings.ts`, the schema, the settings page) and 25 (for 33) |
-| 3 | 34, 35, 36 | 24 (34), 30 and 32 (35), 33 (36; and 34 waits for 33's `main.ts`) |
+| 3 | 34, 35, 36 | 24 (34), 24, 30 and 31 (35: `appHost.ts`, `dashboard.ts`, `host.ts`), 33 (36; and 34 waits for 33's `main.ts`) |
 | 4 | 37 | everything; the owner's go-ahead for its laptop steps |
 
-Files shared across waves, never within one: `core/src/session.ts` (24, then 26), `core/src/settings.ts` (24, then 31), `core/src/dashboard.ts` (30, then 35), `core/src/app/appHost.ts` (24, then 35), `core/src/shared/types.ts` (24, then 32), `core/src/dashboardPages.ts` (24, then 32), `vscode/webview/components/SettingsPage.tsx` (24, then 32), `core/src/host.ts` (31, then 35), `app/src/main/main.ts` (33, then 34), `core/src/platform/linux/windowPlaces.ts` and `app/src/main/kwin.ts` (33, then 36).
+Files shared across waves, never within one: `core/src/session.ts` (24, then 26), `core/src/settings.ts` and `core/src/app/settingsFile.ts` (24, then 31), `core/src/app/schema.ts` (24, then 34), `core/src/dashboard.ts` and `core/test/dashboard.core.test.ts` (30, then 35), `core/src/app/appHost.ts` (24, then 35), `core/test/appHost.test.ts` (24, then 26, then 35), `core/src/shared/types.ts`, `core/src/dashboardPages.ts`, `vscode/webview/components/SettingsPage.tsx` and `vscode/webview/main.tsx` (24, then 32), `core/src/host.ts` and `core/test/remoteHost.test.ts` (31, then 35), `core/test/notifications.test.ts` (29, then 35), `app/src/main/main.ts` (33, then 34), `core/src/platform/linux/windowPlaces.ts`, `app/src/main/kwin.ts`, `app/src/main/pageWindow.ts`, `core/test/windowPlaces.test.ts` and `app/test/kwin.test.ts` (33, then 36).
 
 **Mechanical or judgment:**
 - Mechanical (a cheap model can do them): 29, and 26 but for its radio items' check.
@@ -215,7 +216,7 @@ What this release adds or sharpens:
   - A test that wants a stand-in of its own puts it first on `PATH` itself.
   - `systemd-run --user` is the only use of the owner's user manager, to cap the memory.
 - **A private bus, where a test needs one** (Tasks 25 and 33):
-  - It is its own `dbus-daemon` with a config written into the test's folder: `<listen>unix:dir=…</listen>`, `<auth>EXTERNAL</auth>`, and no `<servicedir>` or `<standard_session_servicedirs/>`, so nothing can be activated (no portal, no kdeconnect).
+  - It is its own `dbus-daemon` with a config written into the test's folder: `<type>session</type>`, `<listen>unix:dir=…</listen>`, `<auth>EXTERNAL</auth>`, the session bus's policy (`<policy context="default">` with `<allow send_destination="*" eavesdrop="true"/>`, `<allow eavesdrop="true"/>`, `<allow own="*"/>`: with no policy, dbus-daemon 1.16 rejects every message, checked for this plan), and no `<servicedir>` or `<standard_session_servicedirs/>`, so nothing can be activated (no portal, no kdeconnect).
   - Started inside `iso`, so the environment is set on its command.
   - Never the owner's bus.
 - **KWin, by hand only, never on the owner's session:** `tools/kwin/nested.sh` (Task 33) runs a nested `kwin_wayland --virtual` on a private bus, under `iso`'s rules.
@@ -233,12 +234,13 @@ What this release adds or sharpens:
   - Every existing test keeps passing; a test moves rather than disappears.
   - VS Code's own tests stay green: the extension's `npm test` and its parity test.
   - Each report gives the four counts.
+  - Until Task 29 is merged, the app's check runs its files one at a time: `iso bash -c 'cd app && npm run check && node esbuild.mjs && node esbuild.mjs --tests && node --test --test-concurrency=1 "out/test/**/*.test.js"'`.
 - **Lean tests:** a test per behaviour a reviewer could reject, not per line. A small fix gets the suite, not new tests. Checks run once per stage.
 - **Clients:**
   - **VS Code** shares the core and the pages. Each task says what VS Code shares and keeps unchanged.
   - **GNOME** is not at parity, only kept from breaking: its extension runs `talpy_den.py` (Task 28).
   - **Plasma:** the widget stays as it is. Release 4 replaces it. No task changes `package/contents/ui`. `talpy_den.py`'s output stays the same for it (Task 28).
-- **Python:** `package/contents/code` changes only in Task 28 (`talpy_den.py`) and Task 28's tools. Python 3.7 compatible.
+- **Python:** `package/contents/code` changes only in Task 28 (`talpy_den.py`, and `worker.py`'s docstring) and Task 28's tools. Python 3.7 compatible.
 
 ## Review Focus
 
@@ -256,7 +258,7 @@ Most likely to bite first. Each line names its pinning test and the task that ow
    - Pinned by Task 30: `VS Code's session never pings the phone` and `one ping per chat that begins to wait; within the minute's quiet, none again`.
 4. **Two chats with one name, a renamed chat, a screen that went away.**
    - Expected: a chat window comes back where that chat's window was, keyed by its id. A kept place on a missing screen is left to KWin.
-   - Pinned by Task 36: `two chats with one name: each window comes back at its own place` and `a kept place on a screen that's gone: KWin places it`.
+   - Pinned by Task 36: `two chats with one name: each window comes back at its own place` and `the app's place on a screen that's gone: KWin places it` (windowPlaces.test.ts: the script decides it).
 5. **A notification replaced or closed while it's being answered.**
    - Expected: a chat's next notification replaces its last on the desktop, and the last one's buttons answer nothing. An inline reply reaches the chat once. A waiting one closes when the chat stops waiting.
    - Pinned by Task 35: `a chat's next notification replaces its last: the last answers null`, `an inline reply is sent to the chat once` and `a waiting notification is closed once its chat stops waiting`.
@@ -311,16 +313,20 @@ tools/
 
 **Files:**
 - Modify:
-  - `core/src/app/schema.ts`: the seven rows below, and `SettingSpec`'s new fields. `problemWith` refuses a `system` row's key, so `SettingsFile.update` never writes one.
+  - `core/src/app/schema.ts`: the seven rows below, and `SettingSpec`'s new fields. `problemWith` refuses a `system` row's key (AppHost's `setting` checks it before it writes).
+  - `core/src/app/settingsFile.ts`: `update` refuses a `system` key (problemWith's words) and `get` never reads one from the file. Today `update` writes whatever it's given; the schema test below calls it directly.
   - `core/src/app/plasmaKeys.ts`: phone and shortcut keys → `setting`; `paneTerminalFont` → `not`; the `later` kind goes.
+  - `core/src/app/importSettings.ts`: its `later` branch and its "come with the phone settings (3b)" log line go (`importSettings.test.ts`'s "the later (3b) keys are named in the log…" test moves to the new one below).
   - `core/src/settings.ts`: six getters.
+  - `core/src/agents/claudeCode/backend.ts`: `action` passes `devices` through (see Consumes).
   - `core/src/shared/types.ts`: the `settingRow` kinds.
-  - `core/src/dashboardPages.ts`: routes `settingRow` to `SettingRows`.
-  - `core/src/session.ts`: makes `SettingRows` and hands `DashboardPages` an `extras` object with `rows` and the existing `accounts`, for Task 32.
+  - `core/src/dashboardPages.ts`: routes `settingRow` to `SettingRows`, only in the app's session (`host.environment.client === "app"`; one from VS Code's page is ignored).
+  - `core/src/session.ts`: makes `SettingRows` and hands `DashboardPages` an `extras` object with `rows` and the existing `accounts`, for Task 32 (a last, optional constructor argument: the tests' `new DashboardPages(…)` stay as they are).
   - `core/src/app/appHost.ts`: `shownInApp` leaves `kdeOnly` rows out off KDE; a `system` row's value in `appSettings` is left out (the page asks the core for it).
   - `vscode/webview/components/SettingsPage.tsx`, `vscode/webview/util/settingsPage.ts`.
+  - `vscode/webview/main.tsx`: its message switch hands `settingRow` to the settings page (a store, as `appSettings`), and `showPanel` gives `SettingsPage` the core's `post` beside `postApp` (today it gets `postApp` only, and `settingRow` is a `WebviewMessage`).
 - Create: `core/src/settingRows.ts`, `core/test/settingRows.test.ts`.
-- Test: `core/test/schema.test.ts`, `core/test/importSettings.test.ts`, `vscode/test/settingsPage.test.ts`, `core/test/dashboardPages.core.test.ts`.
+- Test: `core/test/schema.test.ts`, `core/test/importSettings.test.ts`, `vscode/test/settingsPage.test.ts`, `core/test/dashboardPages.core.test.ts`, `core/test/appHost.test.ts`, `core/test/backend.test.ts`.
 
 **Interfaces:**
 - Produces (schema rows, appended after `trayIcon`, all `clients: ["app"]`; the words are the widget's, in the schema's plain style):
@@ -367,7 +373,7 @@ tools/
   - **keyboardAnswers:** `load` runs `pane.py --shortcuts status`, giving `{on}`. `set` runs `--shortcuts on|off`; `said` is its message, then status again.
   - **pickHosts:** `run({ call: "pickHosts" })`.
   - The page asks `load` when the row's section shows. Nothing is asked again unless the page asks.
-- Consumes: `Backend.action`, `Backend.pane`, `isKde` (`core/src/platform/linux/desktop.ts`).
+- Consumes: `Backend.action`, `Backend.pane`, `isKde` (`core/src/platform/linux/desktop.ts`). `Backend.action` keeps only the keys it lists and drops `devices` today, so it gains `devices` (each `{ id, name, reachable }`, checked); `core/src/agents/claudeCode/backend.ts` is Task 24's to change, and `backend.test.ts` gets the case.
 
 - [ ] **Step 1: Write the failing tests.**
   - `schema.test.ts`:
@@ -383,8 +389,8 @@ tools/
   - `settingsPage.test.ts`:
     - `a row with choices from the core shows them once told, the saved value kept while they come`;
     - `an action's button posts run and shows what the core said under the row`;
-    - `a system row has no Reset Setting and no modified bar`;
-    - `a kdeOnly row isn't listed off KDE` (on `appSettings`' rows).
+    - `a system row has no Reset Setting and no modified bar`.
+  - `appHost.test.ts`: `a kdeOnly row isn't listed off KDE, and a system row's value isn't sent` (`appSettings` with `XDG_CURRENT_DESKTOP=KDE` and `GNOME`; the page only shows the rows it's told, so this is the host's test).
 - [ ] **Step 2: Run them:** `iso bash -c 'cd core && npm test'` and the same in `vscode/`. Expected: they fail.
 - [ ] **Step 3: Implement the schema rows, the getters, `plasmaKeys`, `SettingRows`, the routing and the page.**
   - The page draws:
@@ -418,7 +424,7 @@ tools/
   ```ts
   // core/src/platform/linux/dbus.ts
   export type BusAddress = { path: string } | { abstract: string };
-  export function busAddress(env: Readonly<NodeJS.ProcessEnv>): BusAddress | null;   // unix:path= or unix:abstract= only; anything else: null
+  export function busAddress(env: Readonly<NodeJS.ProcessEnv>): BusAddress | null;   // the first unix:path= or unix:abstract= of the ;-list (guid= and other keys ignored, %XX undone); anything else: null
   export type BusValue = string | number;   // s o g as strings; u i as numbers (the only types it carries)
   export interface BusMessage {
     type: "call" | "return" | "error" | "signal"; serial: number; replySerial?: number;
@@ -448,7 +454,7 @@ tools/
     readonly onDidLose: Event<void>;                  // the connection closed: the app goes on without KWin's word
   }
   ```
-  - The handshake: `\0AUTH EXTERNAL <uid in hex>\r\n`, then `BEGIN`, `Hello`, `RequestName`, and `AddMatch` for `NameOwnerChanged` with arg0 `org.kde.KWin`.
+  - The handshake: `\0AUTH EXTERNAL <the uid's decimal digits, hex-encoded: 1000 → 31303030>\r\n`, its `OK <guid>`, then `BEGIN`, `Hello`, `RequestName`, and `AddMatch` for `NameOwnerChanged` with arg0 `org.kde.KWin`.
   - Each Tell or Ask is checked against KWin's owner, which is asked once and then followed by that signal.
   - A `Peer.Ping` is answered. Any other member gets `UnknownMethod`.
   - Reads and writes are on the socket's own events, with no timer but a call's timeout.
@@ -459,14 +465,14 @@ tools/
     - `marshal and unmarshal agree, and match gdbus's bytes` (a Hello, a RequestName, a method return with `u`, a call with `s` whose string holds non-ASCII; the fixtures are captured from a real `gdbus` on a private bus, written into the test);
     - `a message cut anywhere asks for more bytes`;
     - `a malformed one or one over 1 MiB throws BusError`;
-    - `busAddress takes unix:path and unix:abstract, refuses tcp, nonce-tcp, unixexec and garbage`.
+    - `busAddress takes unix:path and unix:abstract (with dbus-daemon's ,guid=…), refuses tcp, nonce-tcp, unixexec and garbage`.
   - `appBus.test.ts`, on `privateBus.ts` (a `dbus-daemon` of the test's own, as the Global Constraints say; skipped with that reason where `dbus-daemon` is missing):
     - `the name is the app's; a second app finds it taken`;
     - `Tell from KWin's owner reaches onTell` (a second SessionBus in the test owns `org.kde.KWin` and calls);
     - `Ask from KWin's owner gets the answer as JSON`;
     - `a call from a connection that doesn't own org.kde.KWin is refused and tells nothing` (AccessDenied, onTell silent);
     - `KWin's owner changes: the new owner is heard, the old refused`;
-    - `a malformed message ends the connection, said once` (raw bytes written by the test; onDidLose fires once, no throw);
+    - `a malformed message ends the connection, said once` (a Unix socket of the test's own as DBUS_SESSION_BUS_ADDRESS, through `start`'s `connect`: it answers the handshake, then writes bytes that aren't a message, since dbus-daemon never passes one on; onDidLose fires once, no throw);
     - `a real gdbus client is refused` (`gdbus call --address <private> --dest … --method …Windows1.Tell '"{}"'`: gdbus isn't KWin's owner, so AccessDenied; the guard holds against a client the core didn't write);
     - `no bus: start says so once and gives null`, under `iso`'s dead bus.
 - [ ] **Step 2:** run them: `iso bash -c 'cd core && npm test'`. Expected: they fail.
@@ -483,16 +489,18 @@ tools/
 
 **Model:** mechanical, but for the radio items, which need the owner's check.
 
-**What it adds:** the widget's right-click menu items in the tray's menu. The order:
+**What it adds:** the widget's right-click menu items in the tray's menu. The order (the owner's answer to Q5: the games, Playful Talpy and the usage page in a "More" submenu; the rest flat):
 - Open Talpy Den, Go to the Chat That Needs You, the chats, New Chat…, Find a Chat…;
 - separator; Refresh, Show Hidden Chats/Plans/Memories/Projects Again (n) (each only when some are hidden);
-- separator; Play Peekaboo with Talpy, Run with Talpy, Dig with Talpy (with `showPet` and `playfulTalpy`), and Playful Talpy (a check item, with `showPet`);
-- Open Usage Page on claude.ai;
+- separator; **More**, a submenu:
+  - Play Peekaboo with Talpy, Run with Talpy, Dig with Talpy (with `showPet` and `playfulTalpy`), and Playful Talpy (a check item, with `showPet`);
+  - Open Usage Page on claude.ai (always, so More is never empty);
 - separator; Default Account as radio items (each account the widget's `defaultChoices` rule allows, when more than one);
 - separator; Open Settings, Quit Talpy Den.
 
 **Files:**
 - Modify: `core/src/ports.ts` (`TrayMenuView`, `WindowView.menu`), `core/src/windowView.ts` (`trayMenu`), `core/src/session.ts` (three calls), `app/src/main/tray.ts`.
+- Modify too, for `WindowView.menu` (a required field): the `WindowView` literals in `core/test/portsContract.ts`, `core/test/appHost.test.ts`, `vscode/test/made.test.ts`, `vscode/test/chatSurface.test.ts` and `vscode/test/pane.test.ts` gain an empty menu, or their type-check fails.
 - Test: `core/test/windowView.core.test.ts`, `core/test/session.core.test.ts`, `app/test/tray.test.ts`.
 
 **Interfaces:**
@@ -513,20 +521,20 @@ tools/
   //   | { call: "setPlayful"; on: boolean }      (talpyDen.playfulTalpy, as the app's playfulOn/Off)
   //   | { call: "openUsagePage" }                (https://claude.ai/settings/usage, through the host's openExternal)
   ```
-  The items' words are the widget's and VS Code's command titles: "Show Hidden Chats Again (3)" as `showHiddenText`; Playful Talpy as a check item; the radios under a "Default Account" heading as the widget's.
+  The items' words are the widget's and VS Code's command titles: "Show Hidden Chats Again (3)" as the widget's `showHiddenText` (the core's words: `actions.ts` `HIDDEN_NOUNS`); Playful Talpy as a check item; the radios under a "Default Account" heading as the widget's. `setPlayful` and `openUsagePage` do what the app's commands `talpyDen.playfulOn`/`Off` and `talpyDen.openUsagePage` do (`core/src/app/commands.ts`, `USAGE_PAGE`); they're SessionCalls because the tray reaches only the session's `run`, and wiring the app's actions into the tray would touch `main.ts` (Task 33's in this wave).
 
 - [ ] **Step 1: Write the failing tests.**
   - `windowView.core.test.ts`: `the tray's menu: hidden counts, games with pets and playful, accounts only when more than one can be the default` (the demo state and a two-account state).
   - `session.core.test.ts`: `makeDefault switches to that account as the widget does` (the backend's `accounts.py --default <profile>` call), `setPlayful sets playfulTalpy`, `openUsagePage opens claude.ai's usage page`.
   - `tray.test.ts`:
-    - `the menu has the widget's items in its order, each running its call`;
+    - `the menu has the widget's items in its order, each running its call; the games, Playful Talpy and the usage page under More`;
     - `the default account is the checked radio, a click on another switches`;
-    - `with no pets: no games and no Playful Talpy`.
+    - `with no pets: More holds only the usage page`.
 - [ ] **Step 2:** run them. Expected: they fail.
 - [ ] **Step 3: Implement.** `setMenu`'s "made" key gains the menu view, so an unchanged menu isn't rebuilt. The games run `{ call: "play", game }`, which shows the dashboard first.
-- [ ] **Step 4:** the four checks. Commit: "The app's tray menu has the widget's right-click menu: Refresh, Show Hidden… Again, the games, Playful Talpy, the usage page and the default account's radios…"
+- [ ] **Step 4:** the four checks. Commit: "The app's tray menu has the widget's right-click menu: Refresh, Show Hidden… Again, the games, Playful Talpy and the usage page under More, and the default account's radios…"
 
-**What only the owner's desktop shows:** the radios as Plasma's tray draws Electron's `type: "radio"` items through dbusmenu (a filled circle on the default); the menu's length with chats listed. If the radios don't read, the fallback is the widget's own radio pictures (`package/contents/icons/radio-on.svg`, `radio-off.svg`) as item icons.
+**What only the owner's desktop shows:** the radios as Plasma's tray draws Electron's `type: "radio"` items through dbusmenu (a filled circle on the default); More as Plasma's tray draws a submenu; the menu's length with chats listed. If the radios don't read, the fallback is the widget's own radio pictures (`package/contents/icons/radio-on.svg`, `radio-off.svg`) as item icons.
 
 **Clients:**
 - VS Code: `WindowView.menu` is ignored by VS Code's window. Its ⋯ menu is unchanged.
@@ -544,7 +552,7 @@ tools/
 **Files:**
 - Create: `vscode/webview/chat/sameItems.ts`, `vscode/webview/chat/ItemRow.tsx`, `vscode/test/sameItems.test.ts`.
 - Modify: `vscode/webview/chat/ChatView.tsx` (the conversation's list maps items to `ItemRow`).
-- Test: `app/test/chatPage.test.ts`.
+- Test: `app/test/chatPage.test.ts`, with `vscode/dev/chatHarness.tsx` (a new step on request, and the item rows Preact diffs counted by key through preact's `options.diffed`: one bundle with the page).
 
 **Interfaces:**
 - Produces:
@@ -553,7 +561,7 @@ tools/
   // next, with each item equal to prev's of the same key (every field the same) replaced by prev's object
   export function reuseItems(prev: readonly PaneItem[], next: readonly PaneItem[]): PaneItem[];
   // vscode/webview/chat/ItemRow.tsx
-  export interface ItemRowProps { item: PaneItem; view: RowView; act: RowActs }   // view: what the row shows of the page's state (open, fold, find marks, selection…); act: stable callbacks
+  export interface ItemRowProps { item: PaneItem; view: RowView; act: RowActs }   // view: what the row shows of the page's state (open, fold, its gap, asking, going, a queued one's countdown…; find's marks and the selection aren't drawn by rows: the Highlight API and the DOM's); act: stable callbacks
   export class ItemRow extends Component<ItemRowProps> { shouldComponentUpdate(next: ItemRowProps): boolean }   // item and act by identity, view field by field
   ```
   - `RowView` holds only what differs per row, made per row, so one row's change doesn't draw another.
@@ -564,12 +572,12 @@ tools/
   - `sameItems.test.ts`:
     - `an item with the same content keeps its object, a changed one doesn't`;
     - `a key that's new, gone or moved: the result is next's order`.
-  - `chatPage.test.ts`, under the Electron isolation:
-    - `a new step in a 120-item chat changes only its own row and the working line` (a MutationObserver in the page counts mutated item elements by key: only the new key and the working line);
-    - `find, fold and a selection still draw the rows they touch` (a find mark set on item 3 changes item 3 alone).
-- [ ] **Step 2:** run them. Expected: the mutation test fails (every row re-renders).
+  - `chatPage.test.ts`, under the Electron isolation (its harness's Electron `PATH` begins with `process.env.PATH`, so `iso`'s stand-ins come first there too; today it is `/usr/local/bin:/usr/bin:/bin`):
+    - `a new step in a 100-item chat diffs only its own row` (the harness counts, by key, the row elements under `ItemRow` that Preact diffs: a component that bails out is still reported, its children aren't. A MutationObserver can't tell, since Preact already leaves an unchanged row's elements alone and the cost is the diff. At the pane's 120 items, the row that leaves the top is diffed too);
+    - `find, fold and a selection still work` (a fold toggled on item 3 diffs item 3 alone; find's marks, drawn with the Highlight API, and a selection across items 3–5 are still there after a new step).
+- [ ] **Step 2:** run them. Expected: the rows-diffed test fails (every row is diffed again).
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Measure:** the perf harness's "a new step 2/s" and "stream" scenarios (120 items, and 500). Give the main thread's task ms per step before and after in the report: about 12 ms before; aim for under 3 ms with 120. The timing goes in the report, not into a test.
+- [ ] **Step 4: Measure:** the "a new step 2/s" and "stream" scenarios (120 items, and 500) of the week of use's perf script (`measure.mjs`, outside the repository: the controller hands it over, its `REPO` set to the task's worktree). Give the main thread's task ms per step before and after in the report: about 12 ms before; aim for under 3 ms with 120. The timing goes in the report, not into a test.
 - [ ] **Step 5: Render:** before and after screenshots of the chat harness's conversation are identical (a pixel diff of 0).
 - [ ] **Step 6:** the four checks. Commit: "A working chat draws only the rows that changed: a new step draws its own row and the working line, not the whole conversation (… ms → … ms a step with 120 messages)"
 
@@ -592,22 +600,22 @@ tools/
 
 **Files:**
 - Create: `tools/bench/status_cost.py`, `tests/test_status_cost.py`.
-- Modify: `tools/bench/fake_chats.py` (`--many N`), `package/contents/code/talpy_den.py` (the hot spots found; the first candidate is `all_transcripts`).
+- Modify: `tools/bench/fake_chats.py` (`--many N`), `package/contents/code/talpy_den.py` (the hot spots found; the first candidate is `all_transcripts`), `package/contents/code/worker.py` (its docstring's list of caches).
 
 **Interfaces:**
 - Produces:
   - `python3 -I tools/bench/fake_chats.py HOME --many N`: N made-up transcripts (seeded, sizes 20–400 KB) over `~/.claude`, `~/.claude-work` and `~/.claude-home`, in 40 project folders, older than the bench chats.
   - `python3 -I tools/bench/status_cost.py HOME [--checks N] [--profile]`: N checks in one Python, as the worker runs them. It prints each check's CPU ms, the median after the first five, and with `--profile`, cProfile's top 25 by cumulative time.
   - In `talpy_den.py`: any cache between checks is kept as the worker's other caches are (module level, keyed by the environment it was worked out in and by each file's or folder's stat), as `worker.py`'s docstring lists them. Add the new one to that list.
-- [ ] **Step 1: Measure.** Under `iso`: `fake_chats.py "$HOME/den" --many 1200`, then `status_cost.py "$HOME/den" --checks 40 --profile`. Record the median and the top functions in the report. If `all_transcripts` (a glob and a stat of every transcript at each check) leads, the expected fix is `os.scandir` with a per-folder list kept by the folder's `st_mtime_ns`, re-statting only that folder's files when the folder changed or a file of it is the newest. The fix follows the profile, not this guess.
-- [ ] **Step 2: Write the failing tests** (`test_status_cost.py`):
-  - `a check with nothing changed answers what a fresh Python answers` (the same JSON, for the many-transcripts home, twice in one process, then a fresh `talpy_den.py`);
-  - `a transcript appended between two checks is seen by the second`;
+- [ ] **Step 1: Measure.** Under `iso`, in one run (each `iso` has its own temp home, gone after it; `$HOME` inside the single quotes is that home, never the owner's): `iso bash -c 'python3 -I tools/bench/fake_chats.py "$HOME/den" --many 1200 && python3 -I tools/bench/status_cost.py "$HOME/den" --checks 40 --profile'`. Record the median and the top functions in the report. If `all_transcripts` (a glob and a stat of every transcript at each check) leads, the expected fix is `os.scandir` with a per-folder list kept by the folder's `st_mtime_ns`, listing a folder again only when its `st_mtime_ns` changed (a transcript added or removed; an append changes only the file, so each file is still statted). The fix follows the profile, not this guess.
+- [ ] **Step 2: Write the tests** (`test_status_cost.py`; the first three guard the cut and pass before it; the cost test fails before it, under `TALPY_DEN_REALTIME=1`):
+  - `a check with nothing changed answers what a fresh Python answers` (the same JSON, for a `--many 60` home, twice in one process, then a fresh `talpy_den.py`; the 1,200-transcript home only for the cost test, run on request);
+  - `a transcript appended between two checks is seen by the second` (one that isn't its folder's newest, its folder's mtime unchanged);
   - `a new transcript file and a removed one are seen by the next check`;
   - `a check where nothing changed costs at most 20 ms of CPU with 1,200 transcripts` (median of 20 after 5, `time.process_time`; skipped unless `TALPY_DEN_REALTIME=1`, as the scroll tests).
 - [ ] **Step 3: Implement the cut.** Python 3.7.
 - [ ] **Step 4: Measure again**, as Step 1. The report gives before and after.
-- [ ] **Step 5:** the four checks, and `TALPY_DEN_REALTIME=1 iso python3 -m unittest tests.test_status_cost`. Commit: "A status check where nothing changed costs … ms, not …, with 1,200 transcripts: …"
+- [ ] **Step 5:** the four checks, and `iso env TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_status_cost.py` (inside `iso`, whose `env -i` drops a variable set before it; `-m unittest tests.…` can't import the tests' `claude_guard`). Commit: "A status check where nothing changed costs … ms, not …, with 1,200 transcripts: …"
 
 **What only the owner's desktop shows:**
 - The worker's CPU on the owner's own files (Task 37).
@@ -615,7 +623,7 @@ tools/
 
 **Clients:**
 - VS Code and the app: the same checks, cheaper.
-- GNOME and Plasma: they run `talpy_den.py` too. Their output is unchanged (the first test), and they gain the saving.
+- GNOME and Plasma: they run `talpy_den.py` too. Their output is unchanged (the first test). They start a Python for each check (`poll.py`), so a cache kept between checks is the worker's alone; they gain what the cut saves within one check.
 
 ---
 
@@ -626,10 +634,10 @@ tools/
 **What it adds:** `npm test` in `app/` passes in one run. Today a different timing test fails each time the files run at once: real Electron windows count paints while they starve each other. The core's one timing test that "needs the CPU to itself" gets a bound that holds under the other suites' load.
 
 **Files:**
-- Modify: `app/package.json` (`test`: `node --test --test-concurrency=1 "out/test/**/*.test.js"`), and the core's test that fails under load (found by running the core's suite while the app's runs).
+- Modify: `app/package.json` (`test`'s last command becomes `node --test --test-concurrency=1 "out/test/**/*.test.js"`; the two builds before it stay), and the core's test that fails under load (found by running the core's suite while the app's runs).
 
-- [ ] **Step 1:** find the core's timing test. Run `iso bash -c 'cd core && npm test'` five times while `iso bash -c 'cd app && npm test'` runs; the one that fails is it.
-- [ ] **Step 2:** change the two. The core's test measures its own baseline first and bounds against it, or checks an order rather than a time, never a longer fixed sleep.
+- [ ] **Step 1:** find the core's timing test. Run `iso bash -c 'cd core && npm test'` five times while `iso bash -c 'cd app && npm test'` runs; the one that fails is it (likely `notifications.test.ts`'s "expired, with the server heard…", a timing test with sleeps that the week of use saw fail under load).
+- [ ] **Step 2:** change the two. The core's test measures its own baseline first and bounds against it, or checks an order rather than a time, never a longer fixed sleep. If it's in a test file Task 24 also changes (its Test list), say so in the report: the controller merges 24 first, then 29 on top.
 - [ ] **Step 3:** the app's suite three times in a row, and the core's five times under load: green. Then the four checks. Commit: "The app's tests run one file at a time, so their paint counts don't starve each other; the core's … test bounds against its own baseline"
 
 **Clients:** tests only.
@@ -648,8 +656,8 @@ tools/
 
 **Files:**
 - Create: `core/src/phone.ts`, `core/test/phone.test.ts`.
-- Modify: `core/src/transitions.ts` (`Changes.alerts`), `core/src/dashboard.ts` (`react` tells the phone).
-- Test: `core/test/transitions.test.ts`, `core/test/notify.core.test.ts`.
+- Modify: `core/src/transitions.ts` (`Changes.alerts`, carried by `mergeChanges` as `waited` is: `dashboard.ts` merges `track`'s changes with `limitResets`' and `overlaps`' before `react`), `core/src/dashboard.ts` (`react` tells the phone).
+- Test: `core/test/transitions.test.ts`, `core/test/dashboard.core.test.ts`.
 
 **Interfaces:**
 - Consumes: Task 24's getters; `AwayWatch.holding`; `Notifier.isLeader()`; `Backend.action("jump.py", …)`.
@@ -683,12 +691,13 @@ tools/
     - `a chat with Notify me off: nothing`;
     - `sends go one at a time, in order; a failure is logged once, never the text`.
   - `transitions.test.ts`: `alerts: a chat that begins to wait, once within the minute's quiet; one put aside or quiet isn't listed`.
-  - `notify.core.test.ts`, a session's world:
+  - `dashboard.core.test.ts`, the Dashboard on a FakeHost with the stub notifier its tests use, and a backend whose `action` notes each `jump.py --phone` (no Python, no `kdeconnect-cli`). The phone is told in `Dashboard.react`, which `notify.core.test.ts` (the Notifier alone) never runs:
     - `one ping per chat that begins to wait; within the minute's quiet, none again`;
     - `VS Code's session never pings the phone`;
-    - `only the leader pings` (two app sessions);
-    - `the demo pings nothing` (a stub `kdeconnect-cli` logs its calls).
-- [ ] **Step 2:** run them. Expected: they fail.
+    - `only the leader pings` (the notifier's `isLeader` false: none);
+    - `the demo pings nothing`.
+    (The last three are guards: green before the change too, as nothing pings before it; the demo never reaches `react` at all.)
+- [ ] **Step 2:** run them. Expected: they fail, but the three guards.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** the four checks. Commit: "Phone notifications in the app, as the widget sends them: …"
 
@@ -711,9 +720,9 @@ tools/
 - Create: `core/src/platform/linux/fonts.ts`, `core/test/fonts.test.ts`.
 - Modify:
   - `core/src/app/settingsFile.ts`: `other()` and `watchOther()` answer the two keys from a `DesktopFonts`.
-  - `core/src/settings.ts`: `chatFont()`'s "ui" reads `other("talpyDen.app", "uiFontFamily", "")`.
+  - `core/src/settings.ts`: `chatFont()`'s "ui" reads `other("talpyDen.app", "uiFontFamily", "")`, and `CHAT_FONT_KEYS` gains `"talpyDen.app.uiFontFamily"` (`ChatPanes` posts `font` only on a change of those keys: `chatPanes.ts`'s `watchOther(CHAT_FONT_KEYS)`).
   - `core/src/host.ts`: `OTHER_SETTINGS` gains `"talpyDen.app.uiFontFamily"`.
-  - `app/src/main/session.ts`: attaches `DesktopFonts` to the settings file, and refreshes on focus.
+  - `app/src/main/session.ts`: attaches `DesktopFonts` to the settings file, and refreshes on focus (`host.focus.onDidChange`). It's given `host: HostServices`, so it attaches where `host.settings instanceof SettingsFile`; `main.ts` stays Task 33's in this wave.
 - Test: `core/test/settings.test.ts`, `core/test/settingsFile.test.ts`, `core/test/remoteHost.test.ts`.
 
 **Interfaces:**
@@ -773,10 +782,11 @@ All of it is the core's `Accounts` operations, made public. Log out and Remove a
 **Files:**
 - Create: `vscode/webview/components/AccountsPage.tsx`, `vscode/webview/util/accountsPage.ts`, `vscode/test/accountsPage.test.ts`.
 - Modify:
-  - `core/src/accounts.ts`: the operations made public; `AccountInfo` moves to `shared/types.ts`, re-exported here.
+  - `core/src/accounts.ts`: the operations made public; `AccountInfo` moves to `shared/types.ts`, and `accountDetail` to `shared/model.ts` (its one `CLIENT_WORDS` word written there), both re-exported here. The page can't import `accounts.ts` or `clientWords.ts`: the webview's type-check has no Node types and takes only `core/src/shared` (`vscode/webview/tsconfig.json`).
   - `core/src/shared/types.ts`: `accountsPage` kinds.
   - `core/src/dashboardPages.ts`: routes them to `extras.accounts` (Task 24 handed it over).
   - `vscode/webview/components/SettingsPage.tsx`: the Accounts section, last, in the section list.
+  - `vscode/webview/main.tsx`: its message switch hands `accountsPage` to the page (as Task 24's `settingRow`).
 - Test: `core/test/accounts.core.test.ts`.
 
 **Interfaces:**
@@ -802,7 +812,7 @@ All of it is the core's `Accounts` operations, made public. Log out and Remove a
   export function cardLines(a: AccountInfo, shell: Shell): { title: string; tags: string[]; detail: string };
   export function cardButtons(a: AccountInfo, ctx: { canDefault: boolean; shownCount: number }): { id: AccountAct; label: string; enabled: boolean; tip: string }[];
   ```
-  The words and enabled rules are the widget's `configAccounts.qml`, in the app's words (`wordsFor("app")`: no "VS Code's Claude"). Each tooltip is the widget's.
+  The words and enabled rules are the widget's `configAccounts.qml`, in the app's words (`accountDetail(a, "app")` and the page's `util/words.ts` for the `app` shell: no "VS Code's Claude"). Each tooltip is the widget's.
 
 - [ ] **Step 1: Write the failing tests.**
   - `accounts.core.test.ts`:
@@ -844,9 +854,9 @@ Seen again, the window draws the newest at once.
 **Files:**
 - Create: `app/src/main/kwin.ts`, `app/test/kwin.test.ts`, `tools/kwin/nested.sh`.
 - Modify:
-  - `core/src/platform/linux/windowPlaces.ts`: the script tells, `SEEN_JS`, and `placesWanted` becomes KDE with `place` only on Wayland.
+  - `core/src/platform/linux/windowPlaces.ts`: the script tells, `SEEN_JS`, `placesWanted` becomes KDE with `place` only on Wayland, and `KWinPlaces` gains `onDidLoad` (fired after each load and reload; it has none today), which `AppKWin` takes as `loaded`.
   - `app/src/main/pageWindow.ts`: `kwinSeen`, and `windowsShown`.
-  - `app/src/main/main.ts`: starts `AppBus` on KDE, then `AppKWin`, then `startPlaces` with the bus.
+  - `app/src/main/main.ts`: starts `AppBus` on KDE, then `AppKWin`, then `startPlaces` with the bus (the bus connects asynchronously: windows shown meanwhile are mapped as the script starts).
 - Test: `core/test/windowPlaces.test.ts`, `app/test/windows.test.ts`.
 
 **Interfaces:**
@@ -855,7 +865,7 @@ Seen again, the window draws the newest at once.
   ```ts
   // core/src/platform/linux/windowPlaces.ts
   export type KWinWord =
-    | { kind: "added"; id: string; caption: string }   // Ask: answered {} here; Task 36 answers a place
+    | { kind: "added"; id: string; caption: string; existing?: true }   // Ask: answered {} here; Task 36 answers a place. existing: told for each of the app's windows already there as the script starts
     | { kind: "seen"; id: string; seen: boolean }      // Tell, only on a change
     | { kind: "gone"; id: string };                    // Tell; Task 36 adds its place
   export const SEEN_JS: string;   // the script's seenOf(w, windows, now) and covers(rects, r, slack): plain ES2017 text, the same text the tests run
@@ -865,19 +875,19 @@ Seen again, the window draws the newest at once.
   // viewed() takes kwinSeen?: boolean | null; visible is false while kwinSeen === false
   // app/src/main/kwin.ts
   export class AppKWin implements Disposable {
-    constructor(o: { bus: AppBus; log: (m: string) => void });
+    constructor(o: { bus: AppBus; loaded: Event<void>; log: (m: string) => void });   // loaded: KWinPlaces' onDidLoad, each (re)load
     // added: the window shown most recently (within 2 s) whose title is the caption and has no KWin id is it
-    // seen: that window's viewed({ kwinSeen }); gone: forgotten
-    // the bus lost, or the script loaded again: every window viewed({ kwinSeen: null })
+    // seen: that window's viewed({ kwinSeen }); gone: forgotten, and that window's viewed({ kwinSeen: null }) (a new KWin window starts seen: the script tells only changes)
+    // the bus lost, or the script loaded again: every window viewed({ kwinSeen: null }); an existing added is mapped by title among the windows with no KWin id (two of one title: neither, both stay seen)
   }
   ```
   - **The script's rules:**
     - a window of the app is unseen when it is minimized, not on the current desktop (and not on all), not in the current activity, or `hiddenByShowDesktop`;
-    - or when the frames of the windows above it in `workspace.stackingOrder` cover it with 4 px of slack. Those windows are normal or dialog windows that are themselves not minimized and on the current desktop and activity.
+    - or when the frames of the windows above it in `workspace.stackingOrder` cover it with 4 px of slack. Those windows are normal or dialog windows that are themselves not minimized, on the current desktop and activity, and opaque (`opacity` 1: one KWin makes see-through leaves what's under it in sight).
   - **Recomputed on KWin's signals only:**
     - `workspace.stackingOrderChanged`, `windowAdded` and `windowRemoved`;
     - `currentDesktopChanged`, `currentActivityChanged` and `showingDesktopChanged`;
-    - each window's `frameGeometryChanged`, `minimizedChanged` and `desktopsChanged`.
+    - each window's `frameGeometryChanged`, `minimizedChanged`, `desktopsChanged` and `activitiesChanged` (all in libkwin.so.6 6.8.3), the windows already there as the script starts included.
 
     Only the app's windows are tested, and only a change is told.
   - **KWin 6.8.3's API names**, found in `libkwin.so.6` for this plan: `callDBus`, `stackingOrder`, `stackingOrderChanged`, `showingDesktopChanged`, `hiddenByShowDesktop`. Step 1 confirms them at run time.
@@ -886,23 +896,25 @@ Seen again, the window draws the newest at once.
   - takes `iso`'s environment (`env -i`, stand-ins, `--core=1:1`);
   - starts a private bus with `dbus-run-session --config-file` (no service folders; the environment set on that command);
   - inside it, runs `kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --output-count 2 --socket wayland-td3b`, with `KDE_DEBUG=1` and `QT_FORCE_STDERR_LOGGING=1`;
-  - runs the app from the checkout on that socket with `TALPY_DEN_CORE=off`, a made-up home and a failing `claude`.
+  - runs the app from the checkout on that socket (`WAYLAND_DISPLAY=wayland-td3b`, `--ozone-platform=wayland`, `XDG_CURRENT_DESKTOP=KDE`: `env -i` dropped it, and `isKde` reads it) with `TALPY_DEN_CORE=off`, a made-up home and a failing `claude`.
 
-  A probe script loaded first prints which API names exist, and whether `callDBus`'s last-argument callback gets the reply. Write both in the report. If the callback isn't there, stop and say so: Task 36's design needs it.
+  A probe script loaded first prints which API names exist, and whether `callDBus`'s last-argument callback gets the reply; a test connection on the private bus checks that the script's call comes from `org.kde.KWin`'s owner. Write all three in the report. If the callback isn't there, or the sender isn't KWin's owner, stop and say so: Task 36's design and Task 25's guard need them.
 - [ ] **Step 2: Write the failing tests.**
   - `windowPlaces.test.ts`:
     - `the script's covers agrees with cover.mjs on random windows` (1,000 seeded cases);
     - `seenOf: minimized, another desktop, Show Desktop, covered by two windows together: unseen`;
     - `a window with a strip showing is seen` (5 px of it, past the 4 px slack);
     - `the script is told only changes`;
-    - `placesWanted: KDE on X11 and Wayland, places on Wayland only`.
+    - `placesWanted: KDE on X11 and Wayland, places on Wayland only` (the existing `none on X11, GNOME or another desktop: nothing asked` becomes: on KDE's X11, loaded with no place; GNOME or another desktop, nothing asked).
   - `kwin.test.ts`, a fake `AppBus`:
     - `added maps KWin's id to the window shown under that title`;
     - `two windows of one title shown one after the other each get their own id`;
     - `seen false makes the window unseen; true seen again`;
     - `the word from KWin lost: every window counts as seen again`;
-    - `a window shown again under a new KWin id is mapped anew`.
-  - `windows.test.ts`: `a window KWin says nobody sees draws nothing, and draws again once seen`. Offscreen: its page is told `visible: false`, 0 paints in 2 s, then paints.
+    - `a window shown again under a new KWin id is mapped anew`;
+    - `a window hidden while unseen and shown again is seen till KWin says otherwise`;
+    - `windows up before the script loaded are mapped as it starts`.
+  - `windows.test.ts`, on the Electron stub (AppKWin on a fake `AppBus`): `a window KWin says nobody sees is told it's hidden and isn't read for, and is told it's seen again once KWin says so` (the dashboard's page told `visible: false`, a chat's surface not visible). That a page told hidden draws nothing is `chatPage.test.ts`'s; the real paints are Step 5's, in the nested KWin.
 - [ ] **Step 3:** run them. Expected: they fail.
 - [ ] **Step 4: Implement.** The script stays a loop over windows per signal, with no timer and no polling.
 - [ ] **Step 5: In the nested KWin** (Step 1's harness), with a working chat window open: minimize it from KWin (`workspace.activeWindow.minimized = true` from a test script), cover it with a second window, switch desktops, Show Desktop. Each time:
@@ -937,7 +949,7 @@ A key that can't be taken is said once in the log.
 
 **Files:**
 - Create: `core/src/app/shortcut.ts`, `core/test/shortcut.test.ts`, `app/src/main/shortcut.ts`, `app/test/shortcut.test.ts`.
-- Modify: `app/src/main/main.ts` (makes `AppShortcut` once the app is ready, and disposes it at quit).
+- Modify: `app/src/main/main.ts` (makes `AppShortcut` once the app is ready, and disposes it at quit), `core/src/app/schema.ts` (`problemWith` refuses a `shortcutKey` that `acceleratorProblem` refuses).
 
 **Interfaces:**
 - Consumes: Task 24's getters; the tray's session runner and `pages`.
@@ -954,7 +966,7 @@ A key that can't be taken is said once in the log.
     // registers key() at once and again on a change (unregisterAll first); "" registers nothing
   }
   ```
-  - `acceleratorProblem` also checks the settings value: `SettingsFile`'s `problemWith` uses it for `shortcutKey`.
+  - `acceleratorProblem` also checks the settings value: `schema.ts`'s `problemWith` (which AppHost's `setting` and `SettingsFile`'s reading use) calls it for `shortcutKey`. `core/src/app/shortcut.ts` has no import, as `schema.ts` has none: the pages read `schema.ts`, and their type-check has no Node.
   - The settings page's row says, in its description, that on Plasma's Wayland the key is kept in System Settings.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -988,7 +1000,7 @@ A key that can't be taken is said once in the log.
 
 **What it adds:** for a chat's desktop notification (the app, no window of it focused), as the widget's:
 - **a pose:** with `showPet`, Talpy in a pose for the kind (`oncall`, `trophy`, `sad`, `limit`, `error`) in place of the app's icon. Without it, and for every notification that isn't a chat's (the Monday recap, an error), the app's icon stays, as today.
-- **the inline reply:** KDE's reply field (`x-kde-reply-placeholder-text`, `NotificationReplied`) where the server offers `inline-reply`, in place of the "Reply…" button that brings up the dashboard's input.
+- **the inline reply:** KDE's reply field where the server's capabilities have `inline-reply`: an action keyed `inline-reply` (labelled "Reply") with the hints `x-kde-reply-placeholder-text` and `x-kde-reply-submit-button-text`, answered by `NotificationReplied`, in place of the "Reply…" button that brings up the dashboard's input. The reply's text is never logged.
 - **one notification per chat:** the next one replaces the last (`replaces_id`), and the last's buttons answer nothing.
 - **a waiting one closed** once its chat stops waiting (`CloseNotification`).
 
@@ -998,12 +1010,13 @@ In-window toasts stay as VS Code's.
 - Modify:
   - `core/src/host.ts`: `notice?`, `withdraw?`, and their types.
   - `core/src/notify.ts`: `poseOf`, the `notice` path, `settle`.
-  - `core/src/dashboard.ts`: calls `settle` with the rows waiting now.
+  - `core/src/dashboard.ts`: calls `settle` with the rows waiting now (every source's, keyed by `petKeyOf` as the notices are, inside `react`'s try); `dashboard.core.test.ts`'s stub notifiers gain `settle() {}`.
   - `core/src/app/appHost.ts`: `notice` and `withdraw`.
   - `core/src/platform/linux/notifications.ts`.
   - `core/src/remote/methods.ts`, `remoteHost.ts`, `serveHost.ts`: `host.notice` and `host.withdraw`, for an app window only.
-  - `core/esbuild.mjs`: copies `package/contents/pets/notify-*.svg` into `<outdir>/pets/`.
-  - `core/test/fakeHost.ts`.
+  - `core/esbuild.mjs` and `app/esbuild.mjs` (its `backend()`, which makes the app's `dist/core`, the rpm's `resources/core`): each copies `package/contents/pets/notify-*.svg` into `pets/` beside `code/`. With `core/esbuild.mjs` alone, the app's `codeDir/../pets` isn't there and every notification quietly keeps the app's icon.
+  - `core/test/fakeHost.ts`: `notice` and `withdraw` only on a FakeHost made with `{ notices: true }` (recorded as `notices` and `withdrawn`), so every existing test's FakeHost, VS Code's and the app's, keeps `message` and its `recorded.messages`.
+  - `core/test/support/fakeShell.ts`: `FakeNotices` takes the new `Notices` (`close`, `inlineReply`, and a `Notice`'s `key`, `icon` and `reply`).
 - Test: `core/test/notifications.test.ts`, `core/test/notify.core.test.ts`, `core/test/appHost.test.ts`, `core/test/remoteHost.test.ts`, `app/test/rpm.test.ts`.
 
 **Interfaces:**
@@ -1045,7 +1058,7 @@ In-window toasts stay as VS Code's.
   - **Across the connection:** `RemoteHost.notice` and `withdraw` exist only when the hello's client is `"app"`, so VS Code's connected window keeps `message`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `notifications.test.ts`, with the stub `gdbus` of release 3:
+  - `notifications.test.ts`, with the stub `gdbus` of release 3, which also answers `GetCapabilities` (with `inline-reply` and without) and logs `CloseNotification`:
     - `a chat's next notification replaces its last: the last answers null`;
     - `close(key) closes it, and it answers null`;
     - `an inline reply comes back as its text, escapes undone` (`it's "fine" \ ok`);
@@ -1055,10 +1068,10 @@ In-window toasts stay as VS Code's.
     - `an inline reply is sent to the chat once`;
     - `a waiting notification is closed once its chat stops waiting`;
     - `the pose follows the kind, and showPet off gives the app's icon`;
-    - `VS Code's host: toasts as before` (the parity scenario's messages unchanged).
+    - `VS Code's host: toasts as before` (the parity scenario's messages unchanged; a guard, green before the change too).
   - `appHost.test.ts`: `a focused page gets the toast; no focused window, the desktop with key, icon and reply`.
   - `remoteHost.test.ts`: `notice and withdraw cross the connection for the app's window only`.
-  - `rpm.test.ts`: `the rpm carries the poses beside the core's code` (`resources/core/pets/notify-oncall.svg`).
+  - `rpm.test.ts`: `the build puts the poses beside the core's code` (`dist/core/pets/notify-oncall.svg`, beside its existing `dist/core/talpy-den-core.js` check, so it runs in every `npm test`); the rpm-gated list gains `/opt/talpy-den/resources/core/pets/notify-oncall.svg`.
 - [ ] **Step 2:** run them. Expected: they fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** the four checks. Commit: "The app's desktop notifications are the widget's: Talpy in a pose, KDE's reply field, one per chat, and a waiting one closed once answered…"
@@ -1087,17 +1100,18 @@ In-window toasts stay as VS Code's.
 
 How:
 - **On Wayland:** KWin's script asks the app (`added`, answered with the place or `beside`) and tells it where a window was as it goes (`gone`).
-- **On X11:** the app sets the bounds itself.
-- **The places:** kept in `app-state.json` (`ui.places`). At most 50 chats, the oldest dropped; those of chats that are gone are dropped at start, as tiles are.
+- **On X11:** the app sets the bounds itself, and keeps them as the window moves or resizes (written a second after the last, as the dashboard's `ui.dashboardBounds` is today: that one stays the dashboard's on X11).
+- **The places:** kept in `app-state.json` (`ui.places`). At most 50 chats, the one used longest ago dropped first (Q3: the 50 used last). Nothing drops a chat's place for being gone: the app's main process has no list of chats to tell it by (and a gone tile isn't dropped either: it says "This chat is gone.").
 
 **Files:**
 - Create: `core/src/app/beside.ts`, `core/src/app/placesKept.ts`, `core/test/beside.test.ts`, `core/test/placesKept.test.ts`.
 - Modify:
   - `core/src/platform/linux/windowPlaces.ts`: `added` answered, `gone` with the place, `BESIDE_JS`.
   - `app/src/main/kwin.ts`: answers places.
-  - `app/src/main/chats.ts`: a window's place key; the X11 bounds.
+  - `app/src/main/chats.ts`: a window's place key (a chat that moves to a new id, `rekeyed`, takes its place along); the X11 bounds.
+  - `app/src/main/pageWindow.ts`: a window's place (its key and its owner's `placesOf(state)`, given by chats.ts and dashboard.ts), so AppKWin answers and keeps through the window it mapped, and `main.ts` (Task 34's, this wave) isn't touched.
   - `app/src/main/dashboard.ts`: its place key; restore at start.
-  - `app/test/electron-stub.ts`: `screen.getDisplayMatching`, if the X11 tests need it.
+  - `app/test/electron-stub.ts`: it has `screen.getDisplayMatching` already; only what more the X11 tests need.
 - Test: `core/test/windowPlaces.test.ts`, `app/test/kwin.test.ts`, `app/test/chats.test.ts`.
 
 **Interfaces:**
@@ -1115,32 +1129,33 @@ How:
   }
   export type PlaceKey = "dashboard" | `chat:${string}`;   // chat:<host>|<chatId or sessionId>
   export class PlacesKept {
-    constructor(state: StateFile);
+    constructor(state: StateFile);   // made through placesOf(state): one per state file (AppChats', AppPages' and AppKWin's the same), as settingsOf(host)
     get(key: PlaceKey): KeptPlace | undefined;
     set(key: PlaceKey, p: KeptPlace): void;
-    prune(alive: (key: PlaceKey) => boolean): void;   // at most 50 chats, the oldest first
+    prune(): void;   // at most 50 chats, the one used longest ago first; the dashboard's is never dropped
   }
   // KWinWord's "added" is answered { place?: KeptPlace; beside?: { width: number; minWidth: number; minHeight: number } }
-  // "gone" gains place: KeptPlace
+  // "gone" gains place: KeptPlace; a new Tell, { kind: "moved"; id; place }, as a move or resize ends (interactiveMoveResizeFinished) and as the window is maximized or tiled (maximizedChanged, tileChanged): a window still open as the app quits or the session ends keeps its last place
   ```
   - A tile is never kept: it isn't a window.
   - A place whose screen is gone, or no longer holds it, is left to KWin, as today's script does.
-  - The script's own memory stays the fallback when the app doesn't answer within 50 ms (the dashboard, and a chat shown again at once).
+  - The script's own memory places a window at once, as today (the dashboard, and a chat shown again at once); only a window it doesn't place waits for the app's answer, and it is moved as the answer comes (`callDBus`'s reply callback: a plain KWin script has no timer, nor may it). An error (the app gone) calls no callback: KWin's own place stays. Step 4 says whether the answer's move lands before the window's first frame.
 
 - [ ] **Step 1: Write the failing tests.**
   - `beside.test.ts`: `beside the dashboard on the side with more room, as tall as it, kept on its screen` (the widget's cases: room on the right, on the left, too narrow for the wanted width, a bottom panel).
   - `placesKept.test.ts`:
     - `kept per chat, at most 50, the oldest dropped`;
-    - `a chat that's gone is dropped at start`.
+    - `the dashboard's place is never dropped`.
   - `windowPlaces.test.ts`:
     - `the script moves a window to the place the app answered`;
     - `beside: the script computes it from the dashboard's frame and the screen's area`;
-    - `no answer within 50 ms: the script's own memory`.
+    - `the script's own memory places a window at once; the app is asked only for one it doesn't place; no answer: KWin's place`;
+    - `the app's place on a screen that's gone: KWin places it`.
   - `kwin.test.ts`:
     - `two chats with one name: each window comes back at its own place`;
     - `a renamed chat's window comes back at its place`;
-    - `a kept place on a screen that's gone: KWin places it`;
-    - `the dashboard comes back where it was after a restart`.
+    - `the dashboard comes back where it was after a restart`;
+    - `a chat window open as the app quits comes back where it was after a restart`.
   - `chats.test.ts`: `on X11 a chat's window opens at its kept bounds, or beside the dashboard`.
 - [ ] **Step 2:** run them. Expected: they fail.
 - [ ] **Step 3: Implement.**
@@ -1200,7 +1215,7 @@ How:
   - [ ] Talpy Chat in the Konsole font (Chat font: Terminal font); Interface font in Plasma's.
   - [ ] A chat's window reopened: where it was, after a restart too; a new one beside the dashboard.
   - [ ] Settings → Accounts: the cards as the widget's page; Make Default, Log in….
-  - [ ] The tray menu: the widget's items; the default account's radio.
+  - [ ] The tray menu: the widget's items, the games, Playful Talpy and the usage page under More; the default account's radio.
   - [ ] A working chat window behind another one, and minimized from the task bar: Talpy holds still, and the renderer's CPU drops (System Monitor).
 - [ ] **Step 4:** the four checks, the rpm built (`npm run rpm` in the throwaway container) and `TALPY_DEN_RPM=… npm test`. Commit: "Release 3b: the budgets measured again with everything on, the docs…"
 
@@ -1215,7 +1230,7 @@ How:
 Each task adds its lines here as it makes them, with the reason the platform forces. These are the ones foreseen; each task confirms or rewords its own.
 
 - Task 24: the phone, the shortcut and keyboard answers are settings of the app's page only. VS Code has no such settings (VS Code has its own keys and no phone), and these are what the widget has.
-- Task 26: the tray's menu has the widget's right-click items. VS Code's status bar item has no menu.
+- Task 26: the tray's menu has the widget's right-click items. VS Code's status bar item has no menu. The games, Playful Talpy and the usage page are under More, where the widget lists them flat (the owner's answer to Q5: a shorter menu).
 - Task 31: "Terminal font" is the desktop terminal's font, and "Interface font" is the desktop's. In VS Code, they're its integrated terminal's and its own: the app has no terminal and no font setting of its own.
 - Task 32: the Accounts page is a section of the settings page, as the widget's settings page. VS Code keeps Claude Accounts… as a quick pick, which the app's command menu also has.
 - Task 34: the global shortcut is the app's, everywhere on the desktop. VS Code's keys act in its own windows. This replaces Task 12's line "the app has no global keys yet (Plasma's, 3b)".
@@ -1241,3 +1256,66 @@ Each task adds its lines here as it makes them, with the reason the platform for
   - `notice`, `withdraw` and `NoticeRequest` (35) are used only there.
   - `shortcutKey` (24) is used by 34.
 - **Proportion:** bodies are left to the implementer. Code blocks are signatures, and the algorithms the plan fixes are named (`beside` is the widget's `paneGeometry`, `covers` is `cover.mjs`'s).
+
+## Pre-flight (2026-12-03)
+
+Every task checked against the code at `1713cffb`, with the owner's answers. Each finding is applied in its task above; (B) marks the blocking ones: an implementer following the plan would have failed, or shipped something wrong.
+
+- F1 (B) Private bus: with no `<policy>`, dbus-daemon 1.16 rejects every message (tried for this plan), so every private-bus test and `nested.sh` would hang. The config gains `<type>session</type>` and the session bus's policy.
+- F2 Until Task 29 merges, the app's check runs its files one at a time (Global Constraints, the checks).
+- F3 (B) Q5 went the other way: Task 26's games, Playful Talpy and usage page are under "More". Applied in Task 26's order, tests and owner's check, the Differences, Task 37's tick list and the header's questions line.
+- F4 (B) Task 24: `SettingsFile.update` writes any key, but the schema test calls it directly for a `system` row. `settingsFile.ts` is added: `update` refuses a system key, and `get` never reads one.
+- F5 (B) Task 24: `Backend.action` drops `devices`, so the phone list could never come through. `backend.ts` passes it, with a `backend.test.ts` case.
+- F6 Task 24: `importSettings.ts`'s `later` branch and log line go; their test moves.
+- F7 (B) Tasks 24 and 32: `vscode/webview/main.tsx` must hand `settingRow` and `accountsPage` to the page, and `SettingsPage` gets the core's `post` beside `postApp`. Added to both tasks' files.
+- F8 Task 24: "a kdeOnly row isn't listed off KDE" moves to `appHost.test.ts`; on the page it couldn't fail.
+- F9 Task 24: `settingRow` is taken only in the app's session, and `extras` is DashboardPages' last, optional argument.
+- F10 Task 25: `busAddress` takes the first unix entry of a `;` list, ignoring `guid=` and undoing `%XX`.
+- F11 Task 25: AUTH EXTERNAL sends the uid's decimal digits hex-encoded (1000 → 31303030).
+- F12 Task 25: the malformed-message test uses a socket of its own, since dbus-daemon never passes a bad message on.
+- F13 Task 26: `setPlayful` and `openUsagePage` stay SessionCalls, with why: the tray reaches only the session, and the app's commands would need `main.ts` (Task 33's).
+- F14 (B) Task 26: `WindowView.menu` is required, so the `WindowView` literals in five test files are added to the task (their type-check would fail).
+- F15 (B) Task 27: the MutationObserver test passes before the change (Preact leaves unchanged rows' DOM alone, and find marks are the Highlight API). It now counts the rows Preact diffs, by key, through `options.diffed` in the chat harness.
+- F16 Task 27: `RowView` holds no find marks and no selection (rows don't draw them).
+- F17 Task 27: the perf script is outside the repository; the controller hands it over, and its path isn't written here.
+- F18 Task 27: the chat page harness's Electron `PATH` starts with `iso`'s, so the stand-ins come first there too.
+- F19 (B) Task 28: `TALPY_DEN_REALTIME` moves inside `iso` (`env -i` dropped it, so the cost test skipped green), and the run uses `discover -p` (`-m unittest tests.…` can't import `claude_guard`).
+- F20 (B) Task 28: Step 1 runs as one `iso` with `$HOME` inside the quotes. Two runs can't share a temp home, and an outer `$HOME` would put 250 MB in the owner's.
+- F21 Task 28: the suggested cut lists a folder again by its mtime but still stats each file, since an append changes only the file. The append test names that case.
+- F22 Task 28: `worker.py` (its docstring) is in the files, and the Python constraint says so.
+- F23 Task 28: the widget and GNOME run a fresh `poll.py` per check, so a kept cache is the worker's alone.
+- F24 Task 28: the default tests use a `--many 60` home. 1,200 transcripts only for the cost test.
+- F25 Task 28: only the cost test fails first; the other three are guards.
+- F26 Task 29: `test` keeps its two builds; only its last command gains `--test-concurrency=1`.
+- F27 Task 29: the likely flaky test is named (`notifications.test.ts`'s "expired, with the server heard…"), with the merge order if it's a file of Task 24's.
+- F28 Task 30: `alerts` is carried by `mergeChanges`; `dashboard.ts` merges before `react`.
+- F29 Task 30: the phone's session tests move to `dashboard.core.test.ts`, since the phone is told in `react`. The three guard tests are marked.
+- F30 (B) Task 31: `CHAT_FONT_KEYS` gains `talpyDen.app.uiFontFamily`; without it, open chats never get the desktop's interface font.
+- F31 Task 31: `app/src/main/session.ts` attaches the fonts through `host.settings instanceof SettingsFile`, so `main.ts` (Task 33's) stays untouched.
+- F32 (B) Task 32: the page can't import `accounts.ts` or `clientWords.ts` (no Node types, `shared/` only). `accountDetail` moves to `shared/model.ts`, and the words come from the page's `util/words.ts`.
+- F33 (B) Task 33: `gone` also resets that window's `kwinSeen`. Otherwise a window hidden while unseen comes back unseen for good.
+- F34 (B) Task 33: windows already up when the script loads are told as `existing` added. `AppKWin` hears each (re)load through `KWinPlaces.onDidLoad`, which is new.
+- F35 (B) Task 33: `windows.test.ts` runs on the Electron stub and can't count paints, and the world has no KWin. It now checks what the page is told; Step 5 measures the paints.
+- F36 Task 33: the per-window `activitiesChanged` signal is added.
+- F37 Task 33: the existing "none on X11, GNOME or another desktop" test moves to KDE's X11 rule.
+- F38 Task 33: the nested harness sets `XDG_CURRENT_DESKTOP=KDE` and the Wayland socket. The spike also checks that the script's call comes from `org.kde.KWin`'s owner.
+- F39 Task 33: a see-through window above another doesn't cover it.
+- F40 Task 34: `problemWith` is `schema.ts`'s, not `SettingsFile`'s. `schema.ts` is added, and `core/src/app/shortcut.ts` stays import-free.
+- F41 (B) Task 35: the app's build is `app/esbuild.mjs`, so the poses are copied there too. The test checks `dist/core/pets` in every `npm test`.
+- F42 Task 35: `FakeHost.notice` is opt-in, so existing tests keep `message`; `FakeNotices` follows the new `Notices`.
+- F43 Task 35: `dashboard.core.test.ts`'s stub notifiers gain `settle`, and `settle` runs inside `react`'s try.
+- F44 Task 35: the inline reply's wire details are added (the `inline-reply` action and the submit hint). The reply's text is never logged, and the stub gdbus answers `GetCapabilities`.
+- F45 Task 35: "VS Code's host: toasts as before" is marked a guard.
+- F46 (B) Task 36: a plain KWin script has no timer, so "within 50 ms" can't be. The script's memory places at once; the app's answer moves a window as it comes; no answer leaves KWin's place.
+- F47 (B) Task 36: the app's main process has no chat list (and gone tiles aren't dropped), so places are pruned by age only.
+- F48 (B) Task 36: one `PlacesKept` per state file (`placesOf`), reached through `pageWindow.ts`. Otherwise Task 36 would edit `main.ts`, which Task 34 edits in the same wave.
+- F49 Task 36: a window open at quit keeps its place. A `moved` Tell comes as a move or resize ends; on X11, bounds are kept as the window moves.
+- F50 Task 36: "a screen that's gone" is the script's to decide, so its test moves to `windowPlaces.test.ts`. Review Focus 4 follows.
+- F51 Task 36: the stub already has `getDisplayMatching`, and a `rekeyed` chat takes its place along.
+- F52 Waves: Task 35 waits for 24, 30 and 31 (`appHost.ts`, `dashboard.ts`, `host.ts`), not 32. No task changes wave.
+- F53 Waves: the shared-files line now also lists `settingsFile.ts`, `schema.ts`, `main.tsx`, `pageWindow.ts` and the shared test files. Within a wave, the files stay disjoint.
+
+Not applied:
+- The widget's menu lists at most four accounts in Default Account. The tray lists every one that the `defaultChoices` rule allows, since Electron's menu has no fixed slots.
+- The widget's Show Hidden counts in its menu are this computer's alone. The tray keeps `windowView`'s counts, which include the hosts shown, as VS Code's ⋯ menu does.
+- `WindowView.menu` stays required rather than optional (F14). The core always sends it, and an optional field would hide a menu that's missing.
