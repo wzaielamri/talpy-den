@@ -319,9 +319,21 @@ export interface NewChat {
 }
 
 // A new chat's ⚙ line: the model, effort and permission mode it starts with (the same words as
-// Plasma's; "": Claude's own default)
+// Plasma's; "": Claude's own default). CHAT_EFFORTS is /effort's list too, where ultracode is a
+// toggle of its own (pickerItems); a new chat starts with one of NEW_CHAT_EFFORTS
 export const CHAT_MODELS: [string, string][] = [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]];
 export const CHAT_EFFORTS: [string, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Claude's default effort"]];
+// Claude's ultracode (an effort of its own: Extra high, with ultracode on; claude --effort ultracode,
+// and /effort's toggle here)
+export const ULTRACODE = "ultracode";
+export const ULTRACODE_DETAIL = "Extra high effort, with ultracode on";
+// The efforts a new chat can start with (New Chat…, the app's New chat dialog, the ⚙ line, the
+// newChatEffort setting): /effort's, and Ultracode right after Max
+export const NEW_CHAT_EFFORTS: [string, string][] = [...CHAT_EFFORTS.slice(0, -1), [ULTRACODE, "Ultracode"], ...CHAT_EFFORTS.slice(-1)];
+// An effort as a line of options says it: "Extra high effort", "Ultracode", "Claude's default effort"
+export function effortWords(value: string, label: string): string {
+  return value && value !== ULTRACODE ? `${label} effort` : label;
+}
 export const CHAT_MODES: [string, string][] = [["default", "Manual (asks first)"], ["acceptEdits", "Accept edits"], ["plan", "Plan"], ["auto", "Auto"],
   ["dontAsk", "Don't ask"], ["bypassPermissions", "Bypass permissions"], ["", "Claude's default mode"]];
 
@@ -649,9 +661,6 @@ export function pickLabel(kind: "model" | "effort", value: string): string {
   if (kind === "effort") return `${known ? known[1] : value} effort`;
   return known ? known[1] : value;
 }
-
-// Claude's ultracode (an effort of its own: Extra high, with ultracode on; /effort's toggle here)
-export const ULTRACODE = "ultracode";
 
 // What a chat uses now (pane.py --conversation's "options", chatpick.options_now): what Claude
 // wakes it with, else what you picked for its next message (next), else what it last ran on (its

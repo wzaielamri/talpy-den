@@ -975,6 +975,7 @@
                 "high",
                 "xhigh",
                 "max",
+                "ultracode",
                 ""
               ],
               "enumItemLabels": [
@@ -983,10 +984,11 @@
                 "High",
                 "Extra high",
                 "Max",
+                "Ultracode",
                 "Claude's default"
               ],
               "default": "xhigh",
-              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; **New Chat…** changes it).",
+              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; **New Chat…** changes it). **Ultracode** is Extra high effort with ultracode on.",
               "order": 5
             },
             "talpyDen.newChatMode": {

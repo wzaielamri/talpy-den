@@ -232,9 +232,11 @@ Rectangle {
                 // that follows the box's own width in a row: a binding loop at every start)
                 implicitContentWidthPolicy: T.ComboBox.WidestTextWhenCompleted
                 implicitWidth: implicitContentWidth + leftPadding + rightPadding
-                readonly property var values: ["low", "medium", "high", "xhigh", "max", ""]
+                // (ultracode: claude --effort ultracode, Extra high with ultracode on)
+                readonly property var values: ["low", "medium", "high", "xhigh", "max", "ultracode", ""]
                 model: [i18nc("reasoning effort", "Low"), i18nc("reasoning effort", "Medium"), i18nc("reasoning effort", "High"),
-                        i18nc("reasoning effort", "Extra high"), i18nc("reasoning effort", "Max"), i18n("Claude's default")]
+                        i18nc("reasoning effort", "Extra high"), i18nc("reasoning effort", "Max"), i18nc("reasoning effort", "Ultracode"),
+                        i18n("Claude's default")]
                 currentIndex: Math.max(0, values.indexOf(Plasmoid.configuration.newChatEffort))
                 onActivated: Plasmoid.configuration.newChatEffort = values[currentIndex]
 
@@ -242,7 +244,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     anchors.fill: parent
                     mainText: i18n("Model and effort")
-                    subText: i18n("The chat starts with them (claude --model, --effort); you can still change them in it (/model, /effort). The next new chat starts with the same.")
+                    subText: i18n("The chat starts with them (claude --model, --effort; Ultracode: Extra high effort, with ultracode on); you can still change them in it (/model, /effort). The next new chat starts with the same.")
                 }
             }
         }

@@ -6,6 +6,7 @@ import {
   type NewChatAccount, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
   tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
+import { effortWords } from "../../../core/src/shared/pane";
 
 // What's picked: the account (its index), the task, the folder, where it opens (as picked: shown where the account
 // offers it, placeShown), the model, effort and mode; typed: what's typed in Type a folder…, kept while it's away;
@@ -188,12 +189,12 @@ export function answerFor(form: NewChatForm, s: NewChatState, go: boolean, when:
   };
 }
 
-// The words a choice of the model, effort or mode shows on its chip (the effort's with "effort", as New Chat…'s line
-// says it)
+// The words a choice of the model, effort or mode shows on its chip (the effort's with "effort" but Ultracode, as New
+// Chat…'s line says it)
 export function chipText(kind: "model" | "effort" | "mode", form: NewChatForm, value: string): string {
   const list = kind === "model" ? form.models : kind === "effort" ? form.efforts : form.modes;
   const label = list.find((c) => c.value === value)?.label ?? value;
-  return kind === "effort" && value ? `${label} effort` : label;
+  return kind === "effort" ? effortWords(value, label) : label;
 }
 
 // The next row of a menu ↑ (-1) or ↓ (1) goes to, past those that can't be picked, round; none yet: the first (↓) or

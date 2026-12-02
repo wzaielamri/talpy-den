@@ -59,7 +59,7 @@ import {
 import {
   answerOf, NEW_CHAT_PLACES, type NewChatAccount, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
-import { remoteControlPage } from "./shared/pane";
+import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place } from "./terminal";
 
@@ -95,9 +95,11 @@ function listedFolders(o: NewChatOffer): Project[] {
 }
 
 // The models, reasoning efforts and permission modes a new chat can start
-// with (claude --model, --effort, --permission-mode; "": Claude's own default)
+// with (claude --model, --effort, --permission-mode; "": Claude's own default). The efforts are
+// Talpy Chat's ⚙ line's: Ultracode after Max (claude --effort ultracode), its detail saying what it is
 const MODELS: [string, string][] = [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]];
-const EFFORTS: [string, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Claude's default effort"]];
+const EFFORTS = NEW_CHAT_EFFORTS;
+const effortDetail = (value: string) => (value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {});
 const MODES: [string, string, string][] = [
   ["default", "Manual", "asks you before it edits files or runs commands"],
   ["acceptEdits", "Accept edits", "edits files without asking; other actions still ask you"],
@@ -108,12 +110,12 @@ const MODES: [string, string, string][] = [
   ["", "Claude's default mode", "the one your Claude settings start chats in"],
 ];
 
-// "Opus · Extra high effort · Auto mode": what new chats start with
+// "Opus · Extra high effort · Auto mode" (or "Opus · Ultracode · Auto mode"): what new chats start with
 export function chatOptionsText(model: string, effort: string, mode = ""): string {
   const m = MODELS.find(([v]) => v === model)?.[1] ?? model;
   const e = EFFORTS.find(([v]) => v === effort)?.[1] ?? effort;
   const p = MODES.find(([v]) => v === mode)?.[1] ?? mode;
-  return `${m} · ${effort ? `${e} effort` : e} · ${p}`;
+  return `${m} · ${effortWords(effort, e)} · ${p}`;
 }
 
 // The plain chat command inside "cd FOLDER 2>/dev/null; COMMAND" (how the
@@ -1322,7 +1324,7 @@ export class Actions {
       place: NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
       model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode(),
       models: MODELS.map(([value, label]) => ({ value, label })),
-      efforts: EFFORTS.map(([value, label]) => ({ value, label })),
+      efforts: EFFORTS.map(([value, label]) => ({ value, label, ...effortDetail(value) })),
       modes: MODES.map(([value, label, detail]) => ({ value, label, detail })),
     };
     const answer = answerOf(await this.host.newChatDialog?.(form), form);
@@ -1631,14 +1633,14 @@ export class Actions {
     );
     if (!model) return;
     const effort = await this.host.pick(
-      EFFORTS.map(([value, label]) => ({ label, value, description: value === this.settings.newChatEffort() ? "now" : "" })),
+      EFFORTS.map(([value, label]) => ({ label, value, ...effortDetail(value), description: value === this.settings.newChatEffort() ? "now" : "" })),
       { title: `…${model.label}, with the reasoning effort…`, placeHolder: "how hard it thinks (claude --effort; /effort changes it in the chat)" },
     );
     if (!effort) return;
     const mode = await this.host.pick(
       MODES.map(([value, label, detail]) => ({ label, value, detail, description: value === this.settings.newChatMode() ? "now" : "" })),
       {
-        title: `…${model.label} and ${effort.label.toLowerCase()}${effort.value ? " effort" : ""}, in the permission mode…`,
+        title: `…${model.label} and ${effortWords(effort.value, effort.label).toLowerCase()}, in the permission mode…`,
         placeHolder: "how freely it may act (claude --permission-mode; Shift+Tab changes it in the chat)",
       },
     );

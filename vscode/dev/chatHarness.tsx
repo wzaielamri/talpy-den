@@ -276,14 +276,14 @@ if (typed)
     box.dispatchEvent(new Event("input", { bubbles: true }));
   }, 300);
 
-// ?new=1: a new chat's tab (New Chat… in a Talpy Chat tab), empty, with its ⚙ line; ?new=task: its task
-// sent as its first message at once, Starting… till it's listed
+// ?new=1: a new chat's tab (New Chat… in a Talpy Chat tab), empty, with its ⚙ line (&effort=ultracode: the effort
+// it starts with); ?new=task: its task sent as its first message at once, Starting… till it's listed
 const fresh = params.get("new");
 if (fresh)
   Object.assign(chat, { chatId: "new-1", sessionId: "", name: "New chat in ~/repos/app", cwd: "/home/alice/repos/app", state: "done",
                         stateText: "new", route: "background", busy: false, atWork: false, permission: null, changes: 0, where: "new",
                         attached: null, mode: "", plan: null, agents: null, tasks: null, queued: null, canMove: false,
-                        fresh: { account: "work · Team", folder: "~/repos/app", plan: "", model: "opus", effort: "xhigh", mode: "default" },
+                        fresh: { account: "work · Team", folder: "~/repos/app", plan: "", model: "opus", effort: params.get("effort") ?? "xhigh", mode: "default" },
                         menu: { ...chat.menu, fresh: true } });
 
 // ?chips=yesno|options|either|limit: its turn over, with suggested replies (Claude's question's,

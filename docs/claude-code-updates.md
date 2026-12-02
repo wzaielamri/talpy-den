@@ -854,7 +854,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   be one word, `--allowedTools=RULE`: a separate RULE would swallow the prompt.
   - Used in: talpy_den.py chat_options, EFFORT_LEVELS, ULTRACODE, PERMISSION_MODES, GO_ON_MODES,
     go_on_options, picture_options, go_on_with; chatpick.py pick_value, label, MODEL_ALIASES; pane.py
-    start_chat; core/src/shared/pane.ts CHAT_MODELS, CHAT_EFFORTS, CHAT_MODES, ULTRACODE, modelKey,
+    start_chat; core/src/shared/pane.ts CHAT_MODELS, CHAT_EFFORTS, NEW_CHAT_EFFORTS, CHAT_MODES, ULTRACODE, modelKey,
     withPick, pickerItems, nowText; core/src/actions.ts MODELS, EFFORTS, MODES; ChatPane.qml,
     NewChatOptions.qml, NewChatBox.qml.
   - Check: `claude --help | grep -A4 -E -- '--(model|effort|permission-mode|allowedTools)'`; `has ultracode`;
@@ -866,7 +866,9 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     PictureTests.test_a_chat_whose_task_names_a_picture_can_open_it (test_tasks.py);
     HostTaskTests.test_a_picture_goes_there_for_a_task_that_opens_it (test_remote.py);
     ChatPickTests.test_ultracode_on_and_off_for_this_chat (test_pane.py); vscode/test/pane.test.ts "a command
-    runs as its kind says on the chat's route (Plasma's commandRun: the same rule and words)".
+    runs as its kind says on the chat's route (Plasma's commandRun: the same rule and words)";
+    core/test/actions.core.test.ts "Ultracode is an effort after Max, and a new chat starts with claude --effort
+    ultracode wherever it starts".
 - [ ] **Variables Claude gives its children.** Talpy Den strips `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`,
   `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`,
   `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_EFFORT`,

@@ -31,16 +31,18 @@ Flow {
         }
     }
     PlasmaComponents3.ComboBox {
-        readonly property var values: ["low", "medium", "high", "xhigh", "max", ""]
+        // (ultracode: claude --effort ultracode, Extra high with ultracode on; core/src/shared/pane.ts NEW_CHAT_EFFORTS)
+        readonly property var values: ["low", "medium", "high", "xhigh", "max", "ultracode", ""]
         model: [i18nc("reasoning effort", "Low"), i18nc("reasoning effort", "Medium"), i18nc("reasoning effort", "High"),
-                i18nc("reasoning effort", "Extra high"), i18nc("reasoning effort", "Max"), i18n("Claude's default effort")]
+                i18nc("reasoning effort", "Extra high"), i18nc("reasoning effort", "Max"), i18nc("reasoning effort", "Ultracode"),
+                i18n("Claude's default effort")]
         currentIndex: Math.max(0, values.indexOf(Plasmoid.configuration.newChatEffort))
         onActivated: Plasmoid.configuration.newChatEffort = values[currentIndex]
         TipArea {
             textFormat: Text.PlainText
             anchors.fill: parent
             mainText: i18n("Reasoning effort")
-            subText: i18n("How hard Claude thinks (claude --effort); /effort changes it in the chat. The next new chat starts with the same.")
+            subText: i18n("How hard Claude thinks (claude --effort; Ultracode: Extra high effort, with ultracode on); /effort changes it in the chat. The next new chat starts with the same.")
         }
     }
     PlasmaComponents3.ComboBox {

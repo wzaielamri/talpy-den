@@ -2,9 +2,10 @@
 // pages (harness.tsx's ?dialog=newchat, newChatHarness.tsx): this computer's work account of four, two of them on an SSH
 // host (one in a container there). folders=0: no folder known yet; host=1: it opens on the host's account (its folders
 // typed, none known yet); accounts=1: that one alone; plan=1: a plan it carries out; limit=1: the account at its usage
-// limit
+// limit; effort=ultracode (or another): the effort it starts with (Extra high)
 
 import type { NewChatAccount, NewChatFolder, NewChatForm, NewChatPlaceOffer } from "../../core/src/shared/newChat";
+import { NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "../../core/src/shared/pane";
 
 export function newChatForm(params: URLSearchParams): NewChatForm {
   const folder = (path: string, extra: Partial<NewChatFolder> = {}): NewChatFolder =>
@@ -41,10 +42,9 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
     taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : "What should Claude do? (optional)",
     accounts, account: params.get("host") === "1" ? 2 : 0, fixed: plan, place: "talpy",
-    model: "opus", effort: "xhigh", mode: "auto",
+    model: "opus", effort: params.get("effort") ?? "xhigh", mode: "auto",
     models: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]].map(([value, label]) => ({ value, label })),
-    efforts: [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Claude's default effort"]]
-      .map(([value, label]) => ({ value, label })),
+    efforts: NEW_CHAT_EFFORTS.map(([value, label]) => ({ value, label, ...(value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {}) })),
     modes: [
       ["default", "Manual", "asks you before it edits files or runs commands"],
       ["acceptEdits", "Accept edits", "edits files without asking; other actions still ask you"],

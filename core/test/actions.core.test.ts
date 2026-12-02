@@ -3,19 +3,24 @@
 // dialog in place of VS Code's quick pick.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import { test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import type { Answer, Backend, FindAnswer } from "../src/agents/claudeCode/backend";
+import { specOf } from "../src/app/schema";
 import type { Dashboard } from "../src/dashboard";
 import type { PickItem } from "../src/host";
 import type { ChatPanesPort } from "../src/ports";
 import type { ClientKind } from "../src/protocol/hello";
+import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
+import { NEW_CHAT_EFFORTS } from "../src/shared/pane";
 import type { ChatRef, Group } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeTerminals } from "./support/fakePorts";
+import { repoPath } from "./support/repo";
 
 const work = (host?: string) => ({
   id: "w", title: "work", name: "work", chatProfile: ".claude-work", profileKeys: [".claude-work"], sessions: [], projects: [],
@@ -418,4 +423,58 @@ test("the dialog keeps a cancelled task and where it opened last; its options ar
   await app.actions.newChat();
   assert.deepEqual([forms[2].task, forms[2].place], ["", "terminal"]);
   assert.equal(app.helpers.length, 1, "nothing more started");
+});
+
+// (2026-12-02) Ultracode, right after Max, is an effort a new chat starts with: claude --effort ultracode (Extra high
+// with ultracode on, as Claude Code takes it), on every way one starts: the app's dialog (Talpy Chat, a terminal, a task
+// with no window, an SSH host's), VS Code's quick pick (its ⚙ line, then the newChatEffort setting); the setting's
+// choices and Plasma's new-chat boxes are the same list
+test("Ultracode is an effort after Max, and a new chat starts with claude --effort ultracode wherever it starts", async () => {
+  const efforts = NEW_CHAT_EFFORTS.map(([v]) => v);
+  assert.deepEqual(efforts, ["low", "medium", "high", "xhigh", "max", "ultracode", ""]);
+  const app = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")] });
+  const forms: NewChatForm[] = [];
+  const answers: ((form: NewChatForm) => NewChatAnswer)[] = [];
+  app.fake.answer.newChat = (form) => (forms.push(form), answers.shift()?.(form));
+  const ultracode = (change: Partial<NewChatAnswer>) => (form: NewChatForm) => answer(form, { effort: "ultracode", ...change });
+  // Talpy Chat: its tab starts with it (pane.py --start takes chatOptionArgsOf's)
+  answers.push(ultracode({ place: "talpy" }));
+  await app.actions.newChat("w");
+  assert.deepEqual(forms[0].efforts.map((e) => e.value), efforts);
+  assert.ok(forms[0].efforts[5].detail, "it says what it is");
+  assert.deepEqual(app.opened[0][5], { model: "opus", effort: "ultracode", mode: "" });
+  assert.deepEqual(chatOptionArgsOf(app.opened[0][5] as ChatStartOptions), ["--model", "opus", "--effort", "ultracode"]);
+  // a terminal, and a task with no window
+  answers.push(ultracode({ place: "terminal" }));
+  await app.actions.newChat("w");
+  assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--model", "opus", "--effort", "ultracode"]]);
+  answers.push(ultracode({ task: "Fix it", when: "background" }));
+  await app.actions.newChat("w");
+  assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--bg", "--prompt", "Fix it", "--model", "opus", "--effort", "ultracode"]]);
+  // an SSH host's, in a terminal there: with no task, and with one (remote.py --task: the host starts it)
+  answers.push(ultracode({ place: "terminal", folder: { kind: "home" } }));
+  await app.actions.newChat("w", "lab");
+  assert.deepEqual(app.helpers.at(-1), ["remote.py", ["--open", "lab", "cd /home/me 2>/dev/null; claude --model opus --effort ultracode"]]);
+  answers.push(ultracode({ place: "terminal", folder: { kind: "home" }, task: "Fix it" }));
+  await app.actions.newChat("w", "lab");
+  const [script, args] = app.helpers.at(-1)!;
+  assert.deepEqual([script, args.slice(0, 2), args.slice(args.indexOf("--model"))], ["remote.py", ["--task", "lab"], ["--model", "opus", "--effort", "ultracode"]]);
+
+  // VS Code: its ⚙ line lists it after Max and keeps it for new chats, and the next one starts with it
+  const vscode = setup({ groups: [withFolders()] });
+  const listed: (readonly PickItem[])[] = [];
+  const value = (v: string) => (items: readonly PickItem[]) => (listed.push(items), items.find((i) => (i as { value?: string }).value === v));
+  const steps = [item("options"), value("opus"), value("ultracode"), value(""), item("terminal", "/w/app")];
+  vscode.fake.answer.pick = (items) => steps.shift()?.(items);
+  await vscode.actions.newChat("w");
+  assert.deepEqual(listed[1].map((i) => (i as { value?: string }).value), efforts);
+  assert.equal(vscode.fake.recorded.updates.find((u) => u.key === "newChatEffort")?.value, "ultracode");
+  assert.equal(vscode.terminals.runs.at(-1)?.command, "cd /w/app 2>/dev/null; claude --model opus --effort ultracode");
+
+  // the setting offers the same choices, and so do Plasma's new-chat box and its Talpy Chat's ⚙ line
+  assert.deepEqual(specOf("newChatEffort")?.enum, efforts);
+  for (const qml of ["NewChatOptions.qml", "NewChatBox.qml"]) {
+    const text = fs.readFileSync(repoPath("package", "contents", "ui", qml), "utf8");
+    assert.ok(text.includes(`values: ${JSON.stringify(efforts).replace(/,/g, ", ")}`), `${qml}'s efforts`);
+  }
 });

@@ -4,6 +4,10 @@
 
 ### New
 
+- **Ultracode as a new chat's effort.** **New Chat…**'s ⚙ line, a new
+  chat's ⚙ line in Talpy Chat and `talpyDen.newChatEffort` (`ultracode`)
+  offer **Ultracode** right after Max: Extra high effort with ultracode on,
+  as `claude --effort ultracode` starts it (Claude Code 2.1.312 or newer).
 - **Mark as done and Snooze.** A chat that needs you has **Mark as done**
   and **Snooze** (for 1 hour, 3 hours, until tomorrow 9:00, until it
   changes) in its menu: it shows as done or *Snoozed till 14:00* and leaves

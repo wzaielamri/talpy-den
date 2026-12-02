@@ -210,7 +210,7 @@
       <default>opus</default>
     </entry>
     <entry name="newChatEffort" type="String">
-      <label>The reasoning effort new chats start with, picked in the new-chat box (low, medium, high, xhigh, max; empty: Claude's default)</label>
+      <label>The reasoning effort new chats start with, picked in the new-chat box (low, medium, high, xhigh, max, ultracode: xhigh with ultracode on; empty: Claude's default)</label>
       <default>xhigh</default>
     </entry>
     <entry name="recapRules" type="Bool">

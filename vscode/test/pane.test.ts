@@ -685,8 +685,10 @@ test("a chat's tab shown again waits on its transcript again, one watcher at a t
 });
 
 // New Chat… in a Talpy Chat tab: an empty tab for the account and folder, its first message starts the chat in
-// the background (pane.py --start), and the tab goes on with it under its id; one sent meanwhile goes to it after
+// the background (pane.py --start, with the new-chat model, effort and mode: Ultracode here, claude --effort
+// ultracode), and the tab goes on with it under its id; one sent meanwhile goes to it after
 test("a new chat's tab starts it with its first message, then goes on with it", async () => {
+  overrides.set("newChatEffort", "ultracode");
   const NEW = "c0ffee00-0000-4000-8000-000000000001";
   const calls: string[][] = [];
   let release: () => void = () => undefined;
@@ -706,7 +708,7 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
   const group = { id: "g", title: "work · Team", chatProfile: ".claude-work" } as never;
   p.openNew(group, { path: "/home/me/repos/app", short: "~/repos/app" }, "Fix the tests");
   const panel = recorded.panels.at(-1)!;
-  const chats = () => panel.sent.filter((m) => (m as { type: string }).type === "chat").map((m) => (m as { chat: { chatId: string; fresh?: { account: string; folder: string } | null; starting?: boolean; where: string; stateText: string } }).chat);
+  const chats = () => panel.sent.filter((m) => (m as { type: string }).type === "chat").map((m) => (m as { chat: { chatId: string; fresh?: { account: string; folder: string; effort: string } | null; starting?: boolean; where: string; stateText: string } }).chat);
   try {
     panel.show(true);
     panel.receive({ type: "ready" });
@@ -714,6 +716,7 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
     assert.equal((panel as unknown as { title: string }).title, "New chat in ~/repos/app");
     const first = chats().at(-1)!;
     assert.deepEqual([first.fresh?.account, first.fresh?.folder, first.where, first.stateText, first.starting], ["work · Team", "~/repos/app", "new", "new", false]);
+    assert.equal(first.fresh?.effort, "ultracode", "its ⚙ line");
     assert.ok(panel.sent.some((m) => JSON.stringify(m) === JSON.stringify({ type: "startWith", text: "Fix the tests" })), "the task goes as its first message");
     assert.equal(calls.length, 0, "nothing read or started before it's sent");
     panel.receive({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false, id: 1 });
@@ -721,7 +724,7 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
     await tick();
     assert.equal(calls.filter((c) => c[0] === "--start").length, 1, "started once");
     const start = calls.find((c) => c[0] === "--start")!;
-    assert.deepEqual(start.slice(0, 6), ["--start", ".claude-work", "--cwd", "/home/me/repos/app", "--text", "Fix the tests"]);
+    assert.deepEqual(start.slice(0, 10), ["--start", ".claude-work", "--cwd", "/home/me/repos/app", "--text", "Fix the tests", "--model", "opus", "--effort", "ultracode"]);
     assert.equal(chats().at(-1)!.starting, true, "Starting…");
     release();
     await tick(50);
@@ -734,6 +737,7 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
   } finally {
     p.dispose();
     release();
+    overrides.delete("newChatEffort");
   }
 });
 
