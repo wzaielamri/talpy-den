@@ -1556,19 +1556,10 @@ button.wf-phase-line:hover {
   color: var(--st);
 }
 
-/* A chat you put aside while it needed you (SessionRow: its menu's Snooze, Mark as done): snoozed, its words muted;
-   marked done, as done, with a small mark that you did it (VS Code's account, before the words, a little smaller) */
+/* A chat you put aside while it needed you (SessionRow: its menu's Snooze, Mark as done): it says so in words, no
+   icon; "Snoozed till 14:00" muted, "Marked done · 4m" as a done chat's */
 .session.held-snooze > .session-main .state-text {
   color: var(--td-muted);
-}
-
-.state-text > .held-mark {
-  display: inline-block;
-  width: 0.9em;
-  height: 0.9em;
-  margin-right: 3px;
-  vertical-align: -0.1em;
-  opacity: 0.8;
 }
 
 .folder {

@@ -46,7 +46,6 @@ import { WorkflowLine, WorkflowTree } from "./WorkflowTree";
 import { AskBox } from "./AskBox";
 import { useView } from "./context";
 import { I, Icon, T } from "../util/icons";
-import { CODICONS } from "../util/dialogs";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
 import { Elided } from "./Elided";
@@ -146,8 +145,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const toReview = reviewPending(s, view.status, host);
   const tests = testsText(s.review);
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
-  // you put it aside while it needed you (its menu's Mark as done, Snooze): it shows as done, or snoozed (muted),
-  // till it changes or its time comes (the core's: held)
+  // you put it aside while it needed you (its menu's Mark as done, Snooze): it says so in words, Marked done or
+  // Snoozed till … (muted), till it changes or its time comes (the core's: held)
   const held = s.held ? ` held-${s.held.kind}` : "";
   const heldTitle = !s.held ? ""
     : s.held.kind === "done" ? "\nYou marked it done while it needed you. It needs you again once it changes: it goes on, or asks something new."
@@ -257,8 +256,6 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           ) : null}
           {toReview && tests ? <TestsTag tests={tests} /> : null}
           <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle}>
-            {/* (marked done by you: a small mark of it, VS Code's account) */}
-            {s.held?.kind === "done" ? <Icon name={CODICONS.account} class="held-mark" /> : null}
             {stateText(s, now)}
           </span>
         </div>

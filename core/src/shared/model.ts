@@ -482,9 +482,10 @@ export function snoozeUntil(choice: SnoozeFor, now: Date): number | null {
   return null;
 }
 
-// A chat you put aside, in words (its row's state): "Snoozed till 14:00", "Snoozed until it changes", "Done"
+// A chat you put aside, in words, no icon (its row's state, its Talpy Chat bar's, its tile's): "Marked done · 4m" (since
+// you marked it), "Snoozed till 14:00", "Snoozed until it changes"
 export function heldText(hold: ChatHold, now: number): string {
-  if (hold.kind === "done") return `Done · ${duration(Math.max(0, now - hold.at))}`;
+  if (hold.kind === "done") return `Marked done · ${duration(Math.max(0, now - hold.at))}`;
   return hold.until !== null ? `Snoozed till ${startText(hold.until, now)}` : "Snoozed until it changes";
 }
 

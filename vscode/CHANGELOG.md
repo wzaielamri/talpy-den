@@ -20,10 +20,10 @@
   as `claude --effort ultracode` starts it (Claude Code 2.1.312 or newer).
 - **Mark as done and Snooze.** A chat that needs you has **Mark as done**
   and **Snooze** (for 1 hour, 3 hours, until tomorrow 9:00, until it
-  changes) in its menu: it shows as done or *Snoozed till 14:00* and leaves
-  the badge, Focus, the status item and notifications until it changes or
-  its time comes; the jobs file (a desk display) lists it as done or idle
-  too. **Mark as needing me** and **Unsnooze** undo them.
+  changes) in its menu: it reads *Marked done · 4m* or *Snoozed till
+  14:00* and leaves the badge, Focus, the status item and notifications
+  until it changes or its time comes; the jobs file (a desk display) lists
+  it as done or idle too. **Mark as needing me** and **Unsnooze** undo them.
 - **Talpy Chat: Chat width.** The conversation fills the tab
   (`talpyDen.chatWidth`: `fill`, the default); `column` is the old 860 px
   column, also *Readable column* in a chat's ⋯ menu.

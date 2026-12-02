@@ -3,7 +3,8 @@
 
 import "../webview/chat";
 import { demoWorkflows } from "../../core/src/shared/demo";
-import type { ChatColor, WorkflowRun } from "../../core/src/shared/types";
+import { heldText, shownState } from "../../core/src/shared/model";
+import type { ChatColor, ChatHold, WorkflowRun } from "../../core/src/shared/types";
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
 
 const params = new URLSearchParams(location.search);
@@ -142,6 +143,14 @@ if (wf) {
       document.querySelector<HTMLButtonElement>(".wf-running")?.click();
       setTimeout(() => document.querySelector<HTMLButtonElement>(".wf-tree .ag-running .agent-head")?.click(), 100);
     }, 700);
+}
+
+// ?ask=keys&held=done|snooze: the chat that waits, put aside (its menu's Mark as done, Snooze for 2 hours 4 minutes
+// ago): its bar says it as its row does (chatPanes.ts: shown, stateText)
+const heldOf = params.get("held");
+if (heldOf === "done" || heldOf === "snooze") {
+  const hold: ChatHold = { kind: heldOf, at: now - 4 * 60_000, until: heldOf === "snooze" ? now + 2 * 3_600_000 : null, said: "00000000", ask: null };
+  Object.assign(chat, { shown: shownState({ state: chat.state, held: hold }), stateText: heldText(hold, now), stateShort: heldText(hold, now) });
 }
 
 // ?agents=one: one subagent runs (with ?tasks=0 the strip's line says its task, then the call it's on)

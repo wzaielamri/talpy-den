@@ -64,8 +64,8 @@ test("a chat you put aside counts as it shows: done or snoozed, not needing you;
   // none needs you: the window's state is idle, not waiting (the status item, the tray's icon)
   const aside = [groupOf([done, later])];
   assert.equal(overallState(aside, countStates(aside)), "idle");
-  // its words: done as a done chat's (since you marked it), snoozed till when; what it asked, as what it said last
-  assert.equal(stateText(done, NOW), "Done · 1m");
+  // its words: marked done (since you marked it), snoozed till when; what it asked, as what it said last
+  assert.equal(stateText(done, NOW), "Marked done · 1m");
   assert.equal(stateText(later, NOW), `Snoozed till ${new Date(NOW + 2 * 3_600_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
   assert.equal(stateText({ ...later, held: { ...later.held!, until: null } }, NOW), "Snoozed until it changes");
   assert.deepEqual(peekLine(done), { kind: "result", text: "Shall I fast-forward main?" });
