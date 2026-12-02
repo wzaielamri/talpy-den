@@ -198,37 +198,65 @@ function EditMenu({ at, room, marked, explain, onDo }: {
 }
 
 // On the message under the pointer (yours, or Claude's reply): its time, and Copy (copyText: a
-// reply as Markdown, yours as you typed it), at its top right corner, over it, so nothing moves.
+// reply as Markdown, yours as you typed it), in the room above its top right corner (each such message
+// has that room: styles.css --pane-tools-room), never over its text, so all of it can be selected; nothing moves.
 // One for the list, moved to the message hovered: a long chat has nothing more for each message
 // (its time is worked out only here), and Copied says it for a moment, as a code block's Copy. Between
 // them its bookmark (filled once it's bookmarked: marked), so Copy stays where it was; hovered: the
-// key it's on, for Ctrl+D while the pointer is on the bar
+// key it's on, for Ctrl+D while the pointer is on the bar. The pointer in the room between messages keeps
+// it (on its way up to it); while you drag a selection it's out of the way, till the button is up
 function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { list: { current: HTMLDivElement | null }; itemOf: (key: string) => PaneItem | undefined;
                     copied: string; onCopy: (it: PaneItem) => void; marked: (key: string) => boolean; onMark: (it: PaneItem) => void;
                     hovered: { current: string } }) {
   const [on, setOn] = useState<{ key: string; top: number; right: number } | null>(null);
+  const [selecting, setSelecting] = useState(false);
   hovered.current = on?.key ?? "";
   useEffect(() => {
     const el = list.current;
     if (!el) return undefined;
     const over = (e: MouseEvent) => {
       const t = e.target as Element | null;
-      if (!t || t.closest(".pane-hoverbar")) return;
+      if (!t || t === el || t.closest(".pane-hoverbar")) return;
       const row = t.closest<HTMLElement>(".pane-you[data-key], .pane-claude[data-key]:not(.pane-asked)");
+      // (its bottom on the message's top: .pane-hoverbar is drawn above that)
       const next = row && row.parentElement === el
         ? { key: row.dataset.key ?? "", top: row.offsetTop, right: el.clientWidth - row.offsetLeft - row.offsetWidth } : null;
       setOn((was) => (was && next && was.key === next.key && was.top === next.top && was.right === next.right) || was === next ? was : next);
     };
     const out = () => setOn(null);
+    // (a selection dragged from the list: hidden once there is one, till the button is up; listened to only meanwhile)
+    let release: (() => void) | null = null;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || (e.target as Element | null)?.closest?.(".pane-hoverbar")) return;
+      release?.();
+      const changed = () => {
+        const sel = document.getSelection();
+        if (sel && !sel.isCollapsed) setSelecting(true);
+      };
+      const up = () => {
+        release = null;
+        document.removeEventListener("selectionchange", changed);
+        window.removeEventListener("pointerup", up, true);
+        window.removeEventListener("pointercancel", up, true);
+        setSelecting(false);
+      };
+      release = up;
+      document.addEventListener("selectionchange", changed);
+      window.addEventListener("pointerup", up, true);
+      window.addEventListener("pointercancel", up, true);
+    };
     el.addEventListener("mouseover", over);
     el.addEventListener("mouseleave", out);
+    el.addEventListener("pointerdown", down);
     return () => {
+      release?.();
       el.removeEventListener("mouseover", over);
       el.removeEventListener("mouseleave", out);
+      el.removeEventListener("pointerdown", down);
     };
   }, []);
   const it = on ? itemOf(on.key) : undefined;
-  if (!on || !it) return null;
+  if (!on || !it || selecting) return null;
   const done = copied === on.key;
   const isMarked = marked(it.key);
   return (

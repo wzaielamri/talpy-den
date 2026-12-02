@@ -4841,21 +4841,47 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   flex: 0 0 8px;
 }
 
-/* The hovered message's time and Copy, over its top right corner (one for the list) */
+/* The hovered message's time and Copy (one for the list), in the room above its top right corner, its bottom on the
+   message's top (HoverBar: top), so it never covers any of its text. Each message it's drawn for has that room above
+   it: a new turn's gap (yours), or --pane-tools-room (Claude's, your answer under what it answers, the first) */
+.pane-list {
+  --pane-tools-room: 1.35em;   /* (the bar's height and a little: 0.8em × 1.25 and its frame) */
+}
+
+.pane-list > .pane-you:not(.turn),
+.pane-list > .pane-claude:not(.pane-asked):not(.turn) {
+  margin-top: var(--pane-tools-room);
+}
+
+/* (under New since …: its line in the room's top part, the bar under it) */
+.pane-list > .pane-new-since:has(+ .pane-you, + .pane-claude:not(.pane-asked)) {
+  --room: 1.1em;
+}
+
+.pane-list > .pane-new-since + .pane-you,
+.pane-list > .pane-new-since + .pane-claude:not(.pane-asked) {
+  margin-top: calc(1.1em + var(--pane-tools-room));
+}
+
 .pane-hoverbar {
   position: absolute;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin: 3px 4px 0 0;
-  padding: 1px 2px 1px 8px;
+  gap: 3px;
+  margin: -2px 4px 0 0;
+  padding: 0 1px 0 6px;
   border: 1px solid var(--td-border);
   border-radius: 4px;
   background: var(--td-bg);
   color: var(--td-muted);
-  font-size: 0.85em;
-  line-height: 1.5;
+  font-size: 0.8em;
+  line-height: 1.25;
+  transform: translateY(-100%);
+}
+
+.pane-hoverbar button {
+  line-height: 1.1;
 }
 
 .pane-hoverbar .pane-when {
@@ -4867,7 +4893,7 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
 .pane-hoverbar .pane-mark-btn {
   min-width: 0;
   height: auto;
-  padding: 1px 3px;
+  padding: 0 3px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
@@ -4882,8 +4908,8 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
 }
 
 .pane-hoverbar .pane-mark-btn .icon {
-  width: 1.15em;
-  height: 1.15em;
+  width: 1.1em;
+  height: 1.1em;
 }
 
 /* (Copy and Copied in one place: the button is as wide with either) */

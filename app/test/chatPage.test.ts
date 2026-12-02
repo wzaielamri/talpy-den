@@ -116,3 +116,63 @@ describe("Show earlier", () => {
     assert.ok(await until(async () => Math.abs((await topOf("L5")) - 8) < 2, 3000), "the bookmark gone to, at the list's top");
   });
 });
+
+describe("a message's hover tools", () => {
+  // (the row's first line of text: the first text node's first box, as Chromium lays it out)
+  const firstLine = (key: string) => page.evaluate((k) => {
+    const row = document.querySelector(`.pane-list > [data-key="${k}"]`)!;
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.textContent!.trim() && !n.parentElement!.closest(".pane-gutter") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+    const range = document.createRange();
+    range.selectNodeContents(walk.nextNode()!);
+    const r = range.getClientRects()[0], box = row.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, rowTop: box.top, rowRight: box.right };
+  }, key);
+  const bar = () => page.evaluate(() => document.querySelector(".pane-hoverbar")?.getBoundingClientRect().toJSON() ?? null);
+
+  for (const [theme, width] of [["dark", 720], ["light", 400]] as const) {
+    test(`never cover the text, and a selection under where they show works (${theme}, ${width} px)`, skip, async () => {
+      await show(`theme=${theme}&long=8`, width);
+      for (const key of ["L1", "L2"]) {   // (a reply of Claude's, a message of yours)
+        await page.evaluate((k) => document.querySelector(`.pane-list > [data-key="${k}"]`)!.scrollIntoView({ block: "center" }), key);
+        const line = await firstLine(key);
+        const y = (line.top + line.bottom) / 2;
+        await page.mouse.move(line.left + 20, y);
+        assert.ok(await until(async () => !!(await bar()), 2000), `${key}: its tools show`);
+        const b = (await bar())!;
+        assert.ok(b.bottom <= line.rowTop + 0.5, `${key}: above the message (the tools' bottom ${b.bottom}, the message's top ${line.rowTop})`);
+        assert.ok(Math.abs(b.right - (line.rowRight - 4)) < 1, `${key}: at its right`);
+        // what's under the first line's end is its text, and a drag from there selects it
+        const at = Math.min(line.right, line.rowRight) - 30;
+        assert.equal(await page.evaluate((p) => !!document.elementFromPoint(p.x, p.y)?.closest(".pane-hoverbar"), { x: at, y }), false);
+        await page.mouse.move(at, y);
+        await page.mouse.down();
+        await page.mouse.move(at - 60, y, { steps: 4 });
+        await page.mouse.move(line.left + 2, y, { steps: 6 });
+        assert.ok(await until(async () => (await page.locator(".pane-hoverbar").count()) === 0, 1000), `${key}: out of the way while a selection is dragged`);
+        await page.mouse.up();
+        const chosen = await page.evaluate(() => getSelection()!.toString().trim());
+        const text = await page.evaluate((k) => document.querySelector(`.pane-list > [data-key="${k}"]`)!.textContent!, key);
+        assert.ok(chosen.length > 20 && text.includes(chosen), `${key}: its first line selected ("${chosen}")`);
+        await page.mouse.move(line.left + 22, y + 1);
+        assert.ok(await until(async () => !!(await bar()), 2000), `${key}: back once the button is up`);
+        await page.evaluate(() => getSelection()!.removeAllRanges());
+      }
+    });
+  }
+
+  test("stay while the pointer goes up to them, and Copy copies the message", skip, async () => {
+    await show("theme=dark&long=8");
+    await page.evaluate(() => document.querySelector('.pane-list > [data-key="L3"]')!.scrollIntoView({ block: "center" }));
+    const line = await firstLine("L3");
+    await page.mouse.move(line.rowRight - 40, (line.top + line.bottom) / 2);
+    assert.ok(await until(async () => !!(await bar()), 2000));
+    const b = (await bar())!;
+    // (up through the room above the message, onto Copy)
+    await page.mouse.move(line.rowRight - 40, line.rowTop - 1, { steps: 3 });
+    await page.mouse.move(b.right - 20, (b.top + b.bottom) / 2, { steps: 3 });
+    assert.ok(!!(await bar()), "still there");
+    await page.locator(".pane-hoverbar .md-copy").click();
+    assert.ok(await until(async () => (await page.locator(".pane-hoverbar .md-copy.copied").count()) === 1, 3000), "Copied");
+  });
+});
