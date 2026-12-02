@@ -160,7 +160,6 @@ if (!tests) {
     esbuild.build({ ...node, metafile: true, entryPoints: { preload: "src/preload/preload.ts" }, outdir: "dist", platform: "browser", target: "chrome140", external: ["electron"] }),
     esbuild.build({ ...node, metafile: true, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "dist/core" }),
   ]);
-  await licenses(bundles.map((b) => b.metafile));
   backend("dist/core");
   copyFileSync(join("..", "statusline-snippet.sh"), join("dist", "core", "statusline-snippet.sh"));
   // VS Code's pages, built as its package builds them, in a folder of the app's
@@ -168,6 +167,9 @@ if (!tests) {
   rmSync(built, { recursive: true, force: true });
   const vscode = spawnSync(process.execPath, [join("..", "vscode", "esbuild.mjs"), "--webview", "--production", "--outdir", built], { stdio: "inherit" });
   if (vscode.status !== 0) process.exit(vscode.status ?? 1);
+  // (the notices after the pages' build: it copies the widget's files into vscode/vendor, which the pages import and a
+  // fresh clone doesn't have yet)
+  await licenses(bundles.map((b) => b.metafile));
   rmSync("dist/ui", { recursive: true, force: true });
   mkdirSync("dist/ui", { recursive: true });
   for (const name of ["webview.js", "chat.js", "webview-style.css"]) copyFileSync(join(built, name), join("dist", "ui", name));
