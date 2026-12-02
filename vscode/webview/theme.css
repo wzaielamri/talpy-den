@@ -32,7 +32,7 @@ html {
   --text-link-decoration: none;
 }
 
-/* palettes: written by app/build/themes.ts from VS Code 1.147.0: don't edit by hand */
+/* palettes: written by app/build/themes.ts from VS Code 1.148.0: don't edit by hand */
 
 html[data-theme="dark"] {
   --vscode-foreground: #cccccc;
@@ -227,8 +227,8 @@ html[data-theme="light"] {
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #005fb8; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
-  --vscode-editorSuggestWidget-selectedBackground: #e8e8e8; /* registry: quickInputList.focusBackground */
-  --vscode-editorSuggestWidget-selectedForeground: #000000; /* registry: quickInputList.focusForeground */
+  --vscode-editorSuggestWidget-selectedBackground: #005fb8; /* registry: quickInputList.focusBackground */
+  --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e5e5e5;
@@ -275,10 +275,9 @@ html[data-theme="light"] {
   --vscode-quickInput-background: #f8f8f8;
   --vscode-quickInput-foreground: #3b3b3b;
   --vscode-quickInputTitle-background: rgba(0, 0, 0, 0.06); /* registry: rgba(0, 0, 0, 0.06) */
-  /* registry: oneOf(quickInput.list.focusBackground, list.activeSelectionBackground) */
-  --vscode-quickInputList-focusBackground: #e8e8e8;
-  --vscode-quickInputList-focusForeground: #000000; /* registry: list.activeSelectionForeground */
-  --vscode-quickInputList-focusIconForeground: #000000; /* registry: list.activeSelectionIconForeground */
+  --vscode-quickInputList-focusBackground: #005fb8;
+  --vscode-quickInputList-focusForeground: #ffffff;
+  --vscode-quickInputList-focusIconForeground: #ffffff;
   --vscode-list-highlightForeground: #0066bf; /* registry: "#0066BF" */
   /* registry: ifDefinedThenElse(list.activeSelectionBackground, list.highlightForeground, "#BBE7FF") */
   --vscode-list-focusHighlightForeground: #0066bf;
@@ -581,7 +580,7 @@ html[data-theme="light-2026"] {
   --vscode-editorSuggestWidget-selectedForeground: #202020;
   /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
-  --vscode-editorGroupHeader-connectedTabsBackground: #eaeaea;
+  --vscode-editorGroupHeader-connectedTabsBackground: #f0f0f3;
   --vscode-modernEditorTab-activeForeground: #202020; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd; /* light_vs.json */
   /* (Talpy Chat's: a change's diff (VS Code's diff editor's) and its line numbers, the suggestions under its box, its
