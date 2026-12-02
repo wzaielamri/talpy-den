@@ -16,6 +16,9 @@ import { app, BrowserWindow, screen } from "./electron-stub";
 
 const THEME = path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"); // (app/out/test: the repository's)
 
+// The stand-in's windows are X11's, placed where the app says (windows.ts onWayland), whatever session runs the tests
+delete process.env.WAYLAND_DISPLAY;
+
 // The app's state file as AppPages uses it: what it holds, and each write (key, value, when)
 function stateFile(values: Record<string, unknown> = {}) {
   const writes: { key: string; value: unknown; at: number }[] = [];
