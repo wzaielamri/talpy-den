@@ -133,6 +133,18 @@ function sendState(): void {
       s.state = "idle";
       s.permission = null;
     }
+  // ?held=1: chats you put aside while they needed you (the core's holds): the one that waits marked done, another
+  // that waits snoozed till two hours from now, and a third that waits, not put aside
+  if (params.get("held") === "1") {
+    const all = groups.flatMap((g) => g.sessions);
+    const waits = all.find((s) => s.state === "waiting");
+    const others = all.filter((s) => s !== waits && s.state !== "working").slice(0, 2);
+    const hold = (kind: "done" | "snooze", until: number | null) => ({ kind, at: Date.now() - 4 * 60_000, until, said: "00000000", ask: null });
+    if (waits) waits.held = hold("done", null);
+    if (others[0]) Object.assign(others[0], { state: "waiting", detail: "Shall I fast-forward main to this branch?", permission: null, stopped: null,
+                                               held: hold("snooze", Date.now() + 2 * 3_600_000) });
+    if (others[1]) Object.assign(others[1], { state: "waiting", detail: "Which branch should I merge into?", permission: null, stopped: null });
+  }
   // ?question=1: the chat that waits asks Claude's questions instead of a permission
   const waiting = groups.flatMap((g) => g.sessions).find((s) => s.state === "waiting" && s.permission);
   if (params.get("question") === "1" && waiting?.permission)

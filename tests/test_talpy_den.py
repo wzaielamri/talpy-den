@@ -1757,6 +1757,40 @@ class MarkTests(Fixture):
         self.assertEqual(td.marked_chats(self.cache, {self.ID: self.NEW}), [{"chat": self.NEW, "host": "box", "notify": False},
                                                                            {"chat": self.NEW, "host": "", "color": "blue"}])
 
+    def test_a_hold_is_kept_with_the_marks_and_goes_only_as_asked(self):
+        # (Release 4: a chat put aside while it needed you, Mark as done or Snooze: kept beside its colour; taken off
+        # with held_at only while it's that hold, so the core's clear of a stale one never takes one put since)
+        hold = {"kind": "snooze", "at": 1000, "until": 5000, "said": "0123abcd", "ask": "toolu_01X"}
+        td.change_mark(self.cache, self.ID, color="red")
+        td.change_mark(self.cache, self.ID, hold=hold)
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.ID, "host": "", "color": "red", "hold": hold}])
+        self.assertEqual(td.marked_chats(self.cache), [{"chat": self.ID, "host": "", "color": "red", "hold": hold}])
+        td.change_mark(self.cache, self.ID, hold=None, held_at=999)  # (another hold's: this one stays)
+        self.assertEqual(td.load_marks(self.cache)["chats"][0]["hold"], hold)
+        td.change_mark(self.cache, self.ID, hold=None, held_at=1000)
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.ID, "host": "", "color": "red"}])
+        # a hold alone is kept (no colour, Notify me on), and its entry goes with it
+        done = {"kind": "done", "at": 2000, "until": None, "said": "ffffffff", "ask": None}
+        td.change_mark(self.cache, self.ID, "box", hold=done)
+        self.assertEqual(td.load_marks(self.cache)["chats"][1], {"id": self.ID, "host": "box", "hold": done})
+        td.change_mark(self.cache, self.ID, "box", hold=None)
+        self.assertEqual(len(td.load_marks(self.cache)["chats"]), 1)
+        # what isn't one: refused, and one in the file that isn't is left out
+        for bad in ({"kind": "later"}, dict(done, until=9000), dict(hold, said="words"), dict(hold, ask="a b"), dict(hold, at=0)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                td.change_mark(self.cache, self.ID, hold=bad)
+        path = td.state_dir(self.cache) / "marks.json"
+        path.write_text(json.dumps({"chats": [{"id": self.ID, "host": "", "hold": dict(hold, kind="later")}]}))
+        self.assertEqual(td.load_marks(self.cache)["chats"], [])
+
+    def test_a_hold_follows_a_moved_chat(self):
+        # (as its colour: Claude moved it to the background under a new id)
+        hold = {"kind": "done", "at": 1000, "until": None, "said": "0123abcd", "ask": None}
+        td.change_mark(self.cache, self.ID, hold=hold)
+        self.assertEqual(td.marked_chats(self.cache, {self.ID: self.NEW}), [{"chat": self.NEW, "host": "", "hold": hold}])
+        td.marks_moved(self.cache, {self.ID: self.NEW})
+        self.assertEqual(td.load_marks(self.cache)["chats"], [{"id": self.NEW, "host": "", "hold": hold}])
+
     def test_a_deleted_chat_takes_its_mark_along(self):
         # (as its star: sharing.delete_chat here, remote.delete for a host's, forget_deleted)
         td.change_mark(self.cache, self.ID, color="red")

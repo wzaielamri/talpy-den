@@ -2695,5 +2695,28 @@ class MarkTests(unittest.TestCase):
                 jump.main(bad)
 
     def test_mark_needs_a_change(self):
-        self.assertEqual(self.mark(self.ID), {"ok": False, "message": "Nothing to change: give --color or --notify"})
+        self.assertFalse(self.mark(self.ID)["ok"])
         self.assertFalse((td.state_dir(self.root) / "marks.json").exists())
+
+    def test_hold_flags(self):
+        # (Release 4: Mark as done and Snooze, from the core: when it's put aside is noted here)
+        with mock.patch("time.time", return_value=1700000000.0):
+            self.assertTrue(self.mark(self.ID, "--hold", "snooze", "--until", "1700003600000", "--said", "0123abcd",
+                                      "--ask", "toolu_01X", "--host", "box")["ok"])
+        hold = {"kind": "snooze", "at": 1700000000000, "until": 1700003600000, "said": "0123abcd", "ask": "toolu_01X"}
+        self.assertEqual(td.load_marks(self.root)["chats"], [{"id": self.ID, "host": "box", "hold": hold}])
+        # --held-at: only that hold goes (another's, put since, stays)
+        self.assertTrue(self.mark(self.ID, "--hold", "none", "--held-at", "1", "--host", "box")["ok"])
+        self.assertEqual(len(td.load_marks(self.root)["chats"]), 1)
+        self.assertTrue(self.mark(self.ID, "--hold", "none", "--held-at", "1700000000000", "--host", "box")["ok"])
+        self.assertEqual(td.load_marks(self.root)["chats"], [])
+        self.assertTrue(self.mark(self.ID, "--hold", "done", "--said", "0123abcd")["ok"])
+        self.assertEqual(td.load_marks(self.root)["chats"][0]["hold"]["kind"], "done")
+        self.assertTrue(self.mark(self.ID, "--hold", "none")["ok"])
+        self.assertEqual(td.load_marks(self.root)["chats"], [])
+        # what isn't one changes nothing: no word for what it said, a time for a chat marked done
+        self.assertFalse(self.mark(self.ID, "--hold", "done")["ok"])
+        self.assertFalse(self.mark(self.ID, "--hold", "done", "--until", "5", "--said", "0123abcd")["ok"])
+        self.assertEqual(td.load_marks(self.root)["chats"], [])
+        with self.assertRaises(SystemExit):
+            jump.main(["--star", self.ID, "--hold", "done"])

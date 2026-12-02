@@ -5,7 +5,7 @@
 // facts it was given); the page draws it as VS Code's context menu (ContextMenu.tsx: its look, its keys, the keyboard
 // back where it was) and says which act, for which chat (post: the dashboard's chatAct, Talpy Chat's for its own);
 // Delete this chat… is the row's own question (onDelete: its DeleteAsk). Its colours are a palette row, VS Code's eight
-// with their names, then Reset to default. Star, Keep going after limits and Notify me switch in place: the menu
+// with their names, then Reset to default; Snooze's how-longs a submenu. Star, Keep going after limits and Notify me switch in place: the menu
 // stays open and the ✓ flips at once; the row follows when the status comes. A switch flips back only when its own
 // act failed: each act goes with an id, and the core answers that page with what came of it (chatActDone; the
 // failure itself is said where you are: the dashboard's error line, Talpy Chat's line under its box); never on time
@@ -203,10 +203,13 @@ function OpenChatMenu({ open }: { open: Open }) {
     : item.id === "hide" ? `Hide this chat\n${hideHint("chats", ref.host)}` : item.id === "delete" ? `Delete this chat…\n${deleteHint("chat")}` : undefined);
   const groups = chatMenu(facts, p.where, shell).map((group): (MenuEntry | MenuPalette)[] => {
     const swatches = group.filter((i) => i.act?.act === "color" && i.act.color);
-    const rows: (MenuEntry | MenuPalette)[] = group.filter((i) => !swatches.includes(i)).map((item) => ({
-      id: item.id === "color" ? "color-none" : item.id, label: item.label, title: title(item), disabled: item.disabled,
-      ...(item.toggle ? { checked: !!item.on, keepOpen: true } : {}), run: run(item),
-    }));
+    // (Snooze's submenu: each how long, an entry of its own)
+    const entry = (item: ChatMenuItem): MenuEntry => ({
+      id: item.id === "color" ? "color-none" : item.act?.act === "hold" ? `hold-${item.act.hold}` : item.id, label: item.label, title: title(item),
+      disabled: item.disabled, ...(item.toggle ? { checked: !!item.on, keepOpen: true } : {}),
+      ...(item.items ? { submenu: item.items.map(entry) } : {}), run: run(item),
+    });
+    const rows: (MenuEntry | MenuPalette)[] = group.filter((i) => !swatches.includes(i)).map(entry);
     return swatches.length ? [{
       label: COLOR_LABEL,
       palette: swatches.map((item) => {

@@ -348,6 +348,79 @@ test("an entry's colour dot: before its name, in its colour, the size of a chat'
   await gone();
 });
 
+// Release 4: an entry with a submenu (the chat menu's Snooze), as VS Code's Menu has them: its chevron; the pointer over
+// it opens its submenu beside the menu, its first row level with it, over another row closes it; → Enter Space open it
+// with its first row having the keyboard, ↑ ↓ Home End go round it, ← and Escape close it (the keyboard back on its
+// entry, the menu still open); a row of it runs and closes the menu; where there's no room to the right, to the left
+test("a submenu opens beside its entry, by the pointer and by the keys, and closes back to it", skip, async () => {
+  const sub = () => menu().locator(".toolbar-submenu");
+  await page.evaluate(() => { (window as unknown as Win).seen.ran.length = 0; (window as unknown as Win).seen.keys.length = 0; });
+  const openSnooze = async (at: { x: number; y: number }) => {
+    await page.evaluate((a) => (window as unknown as { openMenu(at: unknown, kind: string): void }).openMenu(a, "snooze"), at);
+    await menu().first().waitFor({ timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector(".toolbar-menu")?.contains(document.activeElement));
+  };
+  await openSnooze({ x: 120, y: 120 });
+  const entry = menu().first().locator("button[data-sub=snooze]");
+  assert.deepEqual([await entry.getAttribute("aria-haspopup"), await entry.getAttribute("aria-expanded")], ["menu", "false"]);
+  assert.equal(await entry.locator(".menu-submenu-indicator svg").count(), 1, "its chevron");
+  assert.equal(await sub().count(), 0);
+  // the pointer: over it opens, beside the menu, its first row level with it
+  await entry.hover();
+  await sub().waitFor({ timeout: 5000 });
+  assert.equal(await entry.getAttribute("aria-expanded"), "true");
+  assert.equal(await sub().getAttribute("role"), "menu");
+  assert.equal(await sub().getAttribute("aria-label"), "Snooze");
+  assert.deepEqual(await sub().locator("[role=menuitem]").allInnerTexts(), ["For 1 hour", "For 3 hours", "Until tomorrow, 09:00", "Until it changes"]);
+  const [m, e, first] = [(await menu().first().boundingBox())!, (await entry.boundingBox())!, (await sub().locator("button").first().boundingBox())!];
+  const s = (await sub().boundingBox())!;
+  assert.ok(Math.abs(s.x - (m.x + m.width)) <= 1, "to the menu's right");
+  assert.ok(Math.abs(first.y - e.y) <= 1, "its first row level with its entry");
+  assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector(".toolbar-submenu")!).boxShadow !== "none"), "a menu's shadow");
+  await menu().first().getByRole("menuitem", { name: "Mark as done" }).hover();
+  await sub().waitFor({ state: "detached", timeout: 5000 });
+  // the keys
+  const press = async (k: string, expect: string) => {
+    await page.keyboard.press(k);
+    assert.equal(await on(), expect, k);
+  };
+  await press("ArrowDown", "Snooze");
+  await press("ArrowRight", "For 1 hour");
+  assert.equal(await sub().count(), 1);
+  await press("ArrowDown", "For 3 hours");
+  await press("End", "Until it changes");
+  await press("ArrowDown", "For 1 hour"); // (round)
+  await press("ArrowLeft", "Snooze");
+  assert.equal(await sub().count(), 0, "← closed it");
+  await press("Enter", "For 1 hour");
+  await press("Escape", "Snooze");
+  assert.equal(await sub().count(), 0, "Escape closed it, the menu stays");
+  assert.equal(await menu().count(), 1);
+  await press(" ", "For 1 hour");
+  await press("ArrowUp", "Until it changes");
+  assert.deepEqual((await seen()).ran, [], "nothing ran yet");
+  await page.keyboard.press("Enter");
+  await gone();
+  assert.deepEqual((await seen()).ran, ["change"]);
+  assert.deepEqual((await seen()).keys.filter((k) => !["Control", "Shift"].includes(k)), [], "the page saw none of its keys");
+  // a click on a row of it runs it and closes the menu
+  await openSnooze({ x: 120, y: 120 });
+  await menu().first().locator("button[data-sub=snooze]").click();
+  await sub().locator("button", { hasText: "For 3 hours" }).click();
+  await gone();
+  assert.deepEqual((await seen()).ran, ["change", "3h"]);
+  // no room to the right: to the menu's left
+  await openSnooze({ x: 760, y: 120 });
+  await menu().first().locator("button[data-sub=snooze]").hover();
+  await sub().waitFor({ timeout: 5000 });
+  const [m2, s2] = [(await menu().first().boundingBox())!, (await sub().boundingBox())!];
+  assert.ok(Math.abs(s2.x + s2.width - m2.x) <= 1, `to its left: ${JSON.stringify([m2, s2])}`);
+  assert.ok(s2.x >= 0 && s2.x + s2.width <= 900);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
 // 4b Minor 6: rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu
 // keeps it (↑ ↓ and Escape still its own)
 test("rows added place it again inside the window; the focused row gone, the menu keeps the keyboard", skip, async () => {

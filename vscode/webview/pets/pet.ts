@@ -19,7 +19,7 @@
 // opens the chat when clicked (drag it for fun: it digs back to its spot).
 
 import type { ChatRef, GameName as Games, Session } from "../../../core/src/shared/types";
-import { hostLabel, stateText } from "../../../core/src/shared/model";
+import { hostLabel, shownState, stateText } from "../../../core/src/shared/model";
 import { CookieGame, type CookieWords } from "../../vendor/talpy/cookie.mjs";
 import { Films } from "../../vendor/talpy/films.mjs";
 import { DECOR, SCORED, pickGame, type Game, type RunThing } from "../../vendor/talpy/games.mjs";
@@ -362,10 +362,11 @@ export class Pet {
     if (this.lone) return this.stage.heroInput?.mood || "loading";
     const c = this.chat;
     if (!c) return "idle";
-    if (c.state === "waiting") return "needs";
-    if (c.state === "working") return c.agents && c.agents.running > 0 ? "agents" : "working";
+    const state = shownState(c); // (one you put aside: done, or snoozed as idle)
+    if (state === "waiting") return "needs";
+    if (state === "working") return c.agents && c.agents.running > 0 ? "agents" : "working";
     if (c.stopped && !c.stopped.over) return "limit"; // a usage limit (or the login) stopped it
-    if (c.state === "idle") return "idle"; // ready for your next message
+    if (state === "idle") return "idle"; // ready for your next message
     if (c.reason === "failed") return "failed";
     return "done"; // done: results to look at
   }

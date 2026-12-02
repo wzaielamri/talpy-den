@@ -154,7 +154,7 @@ export class TransitionTracker {
           // the hook's request came a poll after the chat began to wait, or it
           // asks something else now (answered in the chat, then the next
           // prompt): told, with buttons that answer this prompt
-          if ((!told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet)
+          if ((!told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet && !s.held)
             changes.notices.push({ key: sid, kind: "waiting", title: askTitle(s),
                                    body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
           this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
@@ -162,6 +162,7 @@ export class TransitionTracker {
         if (prev === s.state) continue;
         const pk = petKeyOf(s, host);
         if (s.state === "waiting") {
+          if (s.held) continue; // (you put it aside: no alert while that holds, Dashboard's holds)
           // At most one "needs input" alert per session per minute, unless it
           // asks something new (the next command after you allowed one)
           const last = this.lastWaitingAlert.get(sid);

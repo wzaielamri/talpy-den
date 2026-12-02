@@ -16,11 +16,16 @@
 // Rows: an entry (a check where `checked`, a colour's dot before its label where `dot` (Filter by Color's), its key
 // after it, `keepOpen` runs it without closing the menu) or a palette
 // row of colour swatches (VS Code's `circle-filled` each, in its colour, its label the tooltip and the name, the
-// checked one marked; one with no colour an empty ring), the row named by its label. The classes `toolbar-menu`, `toolbar-menu-label`,
+// checked one marked; one with no colour an empty ring), the row named by its label. An entry with a `submenu` (the
+// chat menu's Snooze) has VS Code's chevron-right at its end and opens its submenu as VS Code's Menu does: beside the
+// menu (to its right, else its left), its first row level with the entry; the pointer over the entry, a click, → Enter
+// or Space on it open it (the keys with its first row having the keyboard); in it ↑ ↓ Home End go round its rows, ← and
+// Escape close it, the keyboard back on its entry; the pointer over another row closes it. One submenu deep. The
+// classes `toolbar-menu`, `toolbar-menu-label`,
 // `toolbar-menu-keybinding` and `[role=separator]` stay beside VS Code's (`monaco-menu`, `action-item`, `keybinding`)
 // for the app's smoke tests.
 
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CODICONS } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
 import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
@@ -28,18 +33,56 @@ import { menuRoom, placeAtElement, placeAtPoint, placeUnder } from "../util/menu
 import { holdKeys } from "../util/popupKeys";
 
 // (dot: a colour's dot before its label, a chat's own (.chat-dot): its id for the edge Black and White get, its colour)
+// (submenu: its rows, shown beside it: an entry that has one runs nothing itself)
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string;
-                             dot?: { id: string; color: string }; run(): void }
+                             dot?: { id: string; color: string }; submenu?: MenuEntry[]; run(): void }
 export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
 // at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
 // lists open theirs at the focused row
 export type MenuAt = { x: number; y: number } | { under: HTMLElement } | { row: HTMLElement };
 
 const ROW = "[data-row]"; // (an entry, or a palette row: the keyboard's stops, ↑ ↓)
+const SUB_ROW = "[data-sub-row]"; // (a submenu's entries)
 const STOP = "button:not(:disabled)"; // (what takes the keyboard in a row)
 
 export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette)[][]; at: MenuAt; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null);
+  // the entry whose submenu is open (its id), the submenu, and whether its first row takes the keyboard as it opens
+  const [sub, setSub] = useState<string | null>(null);
+  const subBox = useRef<HTMLDivElement>(null);
+  const subFirst = useRef(false);
+  const [idBase] = useState(() => `td-menu-${++menus}`);
+  const subNow = useRef<string | null>(null);
+  subNow.current = sub;
+  const openSub = (id: string | null, first = false) => {
+    if (id !== null && id === subNow.current) {
+      if (first) subBox.current?.querySelector<HTMLElement>(STOP)?.focus(); // (open already: its first row)
+      return;
+    }
+    subFirst.current = first;
+    setSub(id);
+  };
+
+  // A submenu open: beside the menu, to its right where it fits, else to its left, its first row level with its entry
+  // (its padding and border above it), inside the window; its first row with the keyboard when a key opened it
+  useLayoutEffect(() => {
+    const menu = box.current;
+    const list = subBox.current;
+    const entry = sub && menu ? [...menu.querySelectorAll<HTMLElement>("[data-sub]")].find((e) => e.dataset.sub === sub) : null;
+    if (!menu || !list || !entry) return;
+    const room = { width: window.innerWidth, height: window.innerHeight };
+    list.style.maxHeight = `${menuRoom(room.height)}px`;
+    const [m, at, size] = [menu.getBoundingClientRect(), entry.getBoundingClientRect(), list.getBoundingClientRect()];
+    const left = m.right + size.width <= room.width ? m.right : Math.max(0, m.left - size.width);
+    const lead = list.clientTop + (list.firstElementChild ? (list.firstElementChild as HTMLElement).offsetTop : 0);
+    const top = Math.max(0, Math.min(at.top - lead, room.height - size.height));
+    list.style.left = `${left}px`;
+    list.style.top = `${top}px`;
+    if (subFirst.current) {
+      subFirst.current = false;
+      list.querySelector<HTMLElement>(STOP)?.focus();
+    }
+  }, [sub]);
   const before = useRef<HTMLElement | null>(null); // (where the keyboard was as it opened)
   const props = useRef(p);
   props.current = p;
@@ -112,10 +155,12 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     none();
     // (VS Code's MOUSE_MOVE, a move that moved: the enabled item under it has the keyboard, a disabled one none; its
     // MOUSE_OUT, to outside the menu: none)
+    // (and over a row of the menu itself: its submenu open, another's closed)
     const moved = (e: MouseEvent) => {
       if (e.movementX === 0 && e.movementY === 0) return;
       const over = e.target instanceof Element ? e.target.closest<HTMLElement>("button") : null;
       if (!over || !menu.contains(over)) return;
+      if (over.matches(ROW)) openSub(over.dataset.sub && over.matches(STOP) ? over.dataset.sub : null);
       if (over.matches(STOP)) {
         if (document.activeElement !== over) over.focus({ preventScroll: true });
       } else none();
@@ -133,8 +178,36 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       inside: (t) => menu.contains(t),
       key: (e) => {
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
-        const list = rows();
         const now = document.activeElement as HTMLElement | null;
+        // in a submenu: ↑ ↓ Home End round its rows, Enter and Space run one, ← and Escape back to its entry
+        const inSub = subBox.current;
+        if (inSub && now && inSub.contains(now)) {
+          if (e.key === "ArrowLeft" || e.key === "Escape") {
+            e.preventDefault();
+            const entry = [...menu.querySelectorAll<HTMLElement>("[data-sub]")].find((r) => r.dataset.sub === subNow.current);
+            openSub(null);
+            entry?.focus();
+            return true;
+          }
+          const subRows = [...inSub.querySelectorAll<HTMLElement>(SUB_ROW)].filter((r) => r.matches(STOP));
+          const step = menuStep(subRows.length, subRows.indexOf(now), e.key);
+          if (step === null || step === "close") {
+            if (!menuHolds(e.key) && e.key !== "ArrowRight") return false;
+            e.preventDefault();
+            return true;
+          }
+          if (step === "run") return true; // (its click)
+          e.preventDefault();
+          subRows[step]?.focus();
+          return true;
+        }
+        // on an entry with a submenu: → Enter Space open it, its first row with the keyboard
+        if (now?.dataset.sub && now.matches(STOP) && (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          openSub(now.dataset.sub, true);
+          return true;
+        }
+        const list = rows();
         const at = list.findIndex((r) => r === now || r.contains(now));
         const swatches = now?.closest("[data-palette]") ? [...now.closest("[data-palette]")!.querySelectorAll<HTMLElement>(STOP)] : [];
         if (swatches.length && now) {
@@ -154,7 +227,10 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
         if (step === "run") return true; // (the item's own: its click)
         e.preventDefault();
         if (step === "close") close();
-        else stopOf(list[step])?.focus();
+        else {
+          openSub(null); // (another row: a submenu open closes)
+          stopOf(list[step])?.focus();
+        }
         return true;
       },
     });
@@ -192,23 +268,44 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
               </button>
             ))}
           </div>
-        ) : (
-          <button key={row.id || row.label} type="button" class={`action-item action-menu-item${row.checked ? " checked" : ""}`} data-row
-            role={row.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={row.checked} disabled={row.disabled} title={row.title}
-            onClick={() => choose(row.run, row.keepOpen)}>
-            <span class="menu-item-check" aria-hidden="true">{row.checked ? <Icon name={I.done} /> : null}</span>
-            <span class="action-label toolbar-menu-label">
-              {row.dot ? (
-                <span class="chat-dot menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
-                  <Icon name={CODICONS["circle-filled"]} />
-                </span>
-              ) : null}
-              {row.label}
-            </span>
-            {row.key ? <span class="keybinding toolbar-menu-keybinding">{row.key}</span> : null}
-          </button>
-        )),
+        ) : row.submenu ? (
+          // (the entry where it was whether its submenu shows or not: drawn again, it would lose the keyboard)
+          [entry(row, false), sub === row.id ? (
+            <div key={`sub-${row.id}`} ref={subBox} id={`${idBase}-${row.id}`} class="monaco-menu toolbar-menu toolbar-submenu" role="menu"
+              aria-label={row.label} tabIndex={-1}>
+              {row.submenu.map((r) => entry(r, true))}
+            </div>
+          ) : null]
+        ) : entry(row, false)),
       ])}
     </div>
   );
+
+  // An entry (of a submenu: inSub), with a check where it's checked, a colour's dot, its label, its key or, with a
+  // submenu, VS Code's chevron
+  function entry(row: MenuEntry, inSub: boolean) {
+    const opens = !inSub && !!row.submenu;
+    return (
+      <button key={row.id || row.label} type="button" class={`action-item action-menu-item${row.checked ? " checked" : ""}`}
+        {...(inSub ? { "data-sub-row": "" } : { "data-row": "" })} data-sub={opens ? row.id : undefined}
+        role={row.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={row.checked} disabled={row.disabled} title={row.title}
+        aria-haspopup={opens ? "menu" : undefined} aria-expanded={opens ? sub === row.id : undefined}
+        aria-controls={opens && sub === row.id ? `${idBase}-${row.id}` : undefined}
+        onClick={() => (opens ? openSub(row.id) : choose(row.run, row.keepOpen))}>
+        <span class="menu-item-check" aria-hidden="true">{row.checked ? <Icon name={I.done} /> : null}</span>
+        <span class="action-label toolbar-menu-label">
+          {row.dot ? (
+            <span class="chat-dot menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
+              <Icon name={CODICONS["circle-filled"]} />
+            </span>
+          ) : null}
+          {row.label}
+        </span>
+        {row.key ? <span class="keybinding toolbar-menu-keybinding">{row.key}</span> : null}
+        {opens ? <span class="menu-submenu-indicator" aria-hidden="true"><Icon name={CODICONS["chevron-right"]} /></span> : null}
+      </button>
+    );
+  }
 }
+
+let menus = 0; // (each menu's own ids: its submenu's, for aria-controls)

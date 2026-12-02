@@ -6,9 +6,9 @@
 // core's (chatActs.ts runChatAct); a page only says which act, for which chat. A chat is its id and host, never its
 // name: two chats of one name have their own facts and menu.
 
-import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, colorName,
+import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         shareTitle, startText, talpyPlace, canEndChat } from "./model";
+         shareTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
 
@@ -19,17 +19,21 @@ export type ChatAct =
   | { act: "tile" }          // Add to the chat area (the app's: openPane in a tile, Task 19c)
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel)
   | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
-  | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" };
+  | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" }
+  // a chat that needs you put aside (Mark as done; Snooze, for how long: SNOOZES), or needing you again ("none")
+  | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
 const PLAIN: readonly string[] = ["window", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide"];
+const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
 export function isChatAct(v: unknown): v is ChatAct {
   if (!v || typeof v !== "object") return false;
-  const a = v as { act?: unknown; on?: unknown; color?: unknown };
+  const a = v as { act?: unknown; on?: unknown; color?: unknown; hold?: unknown };
   if (typeof a.act !== "string") return false;
   if (a.act === "color") return a.color === null || (typeof a.color === "string" && (CHAT_COLORS as readonly string[]).includes(a.color));
+  if (a.act === "hold") return typeof a.hold === "string" && HOLDS.includes(a.hold);
   if (SWITCHES.includes(a.act)) return typeof a.on === "boolean";
   return PLAIN.includes(a.act);
 }
@@ -48,6 +52,9 @@ export interface ChatMenuFacts {
   remote: "on" | "off" | null; remoteCan: boolean;    // remoteCan false: shown disabled, remoteSwitchTitle's why as its title
   stop: string | null;                                // its label (the row's words), null: none
   working: boolean; hide: boolean; remove: boolean;   // remove: Delete this chat… (the row's DeleteAsk)
+  // it needs you ("needs": Mark as done, Snooze), or you put it aside ("done", "snooze": undone by Mark as needing me,
+  // Unsnooze; the core's session.held); null: neither. Older facts leave it out
+  hold?: "needs" | "done" | "snooze" | null;
 }
 
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
@@ -101,6 +108,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       working: s.state === "working",
       hide: canHide(s),
       remove: canRemove(s),
+      hold: s.held ? s.held.kind : s.state === "waiting" ? "needs" : null,
     };
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where the switch above them says, when it can
@@ -142,14 +150,24 @@ export function bareMenuFacts(ref: ChatRef, status: Status | null): ChatMenuFact
 
 // An item of the menu: its act (none: the page's own, Delete this chat…, asked on the row), its words and its tooltip
 // (the row button's it replaces, where there was one), a switch's state (toggle, on), and whether it's greyed out
-export interface ChatMenuItem { id: ChatAct["act"] | "delete"; label: string; title?: string; toggle?: boolean; on?: boolean; disabled?: boolean; act?: ChatAct }
+// (items: a submenu's, Snooze's, which has no act of its own)
+export interface ChatMenuItem { id: ChatAct["act"] | "delete" | "snooze"; label: string; title?: string; toggle?: boolean; on?: boolean; disabled?: boolean; act?: ChatAct;
+                                items?: ChatMenuItem[] }
+
+// Snooze's submenu: how long, each its own act (snoozeUntil); tomorrow's time as this computer's clock says it
+function snoozeItems(now: number): ChatMenuItem[] {
+  const label = (c: SnoozeFor) => c === "1h" ? "For 1 hour" : c === "3h" ? "For 3 hours"
+    : c === "tomorrow" ? `Until tomorrow, ${clockText(snoozeUntil("tomorrow", new Date(now))!)}` : "Until it changes";
+  return SNOOZES.map((c) => ({ id: "hold" as const, label: label(c), act: { act: "hold" as const, hold: c } }));
+}
 
 // VS Code's words for its colour picker (vs/workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker:
 // resetColor; its colours are colorName's)
 const RESET_COLOR = "Reset to default";
 
 // The menu's groups, in order, a line between them (a group with nothing in it isn't there): the palette (VS Code's
-// eight colours, CHAT_COLORS, then Reset to default), the switches, where it opens (the app: Add to the chat area first),
+// eight colours, CHAT_COLORS, then Reset to default), a chat that needs you put aside (Mark as done, Snooze and its
+// submenu) or back (Mark as needing me, Unsnooze), the switches, where it opens (the app: Add to the chat area first),
 // what else can be done, then Stop,
 // Hide and Delete. client: which window it's in (the app: a chat has its own window; VS Code: Talpy Chat's tab);
 // now: for Go on at …'s time
@@ -164,6 +182,17 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     // (always there, as VS Code's picker has it: with no colour given it does nothing)
     { id: "color", label: RESET_COLOR, ...(f.color !== null ? { act: { act: "color", color: null } as const } : {}) },
   ];
+  // a chat that needs you: put aside (Mark as done, Snooze), or, put aside, needing you again
+  const later = "It stops counting as needing you (the badge, notifications, Focus) until it changes: it goes on, or asks something new.";
+  const aside: ChatMenuItem[] = f.hold === "needs" ? [
+    { id: "hold", label: "Mark as done", act: { act: "hold", hold: "done" }, title: `Mark as done\nIt shows as done. ${later}` },
+    { id: "snooze", label: "Snooze", items: snoozeItems(now),
+      title: `Snooze\nIt shows as snoozed till the time you pick. ${later.replace(" until it changes:", " until then, or until it changes:")}` },
+  ] : f.hold === "done" ? [
+    { id: "hold", label: "Mark as needing me", act: { act: "hold", hold: "none" }, title: "Mark as needing me\nYou marked it done: it counts as needing you again." },
+  ] : f.hold === "snooze" ? [
+    { id: "hold", label: "Unsnooze", act: { act: "hold", hold: "none" }, title: "Unsnooze\nIt counts as needing you again." },
+  ] : [];
   const switches: ChatMenuItem[] = [
     { id: "star", label: "Star", toggle: true, on: f.starred, act: { act: "star", on: !f.starred },
       title: f.starred ? "Unstar this chat\nA starred chat stays listed under its account's ★ Starred chats, however old it is."
@@ -210,5 +239,5 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     ...(f.hide ? [{ id: "hide" as const, label: "Hide this chat", act: { act: "hide" as const } }] : []),
     ...(f.remove && (where === "row" || where === "card") ? [{ id: "delete" as const, label: "Delete this chat…" }] : []),
   ];
-  return [palette, switches, opens, more, last].filter((group) => group.length);
+  return [palette, aside, switches, opens, more, last].filter((group) => group.length);
 }

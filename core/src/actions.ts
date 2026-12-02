@@ -1557,6 +1557,21 @@ export class Actions {
     return done;
   }
 
+  // A chat that needs you put aside (Mark as done, Snooze: what it had said then, and a snooze's end; holds.ts), or
+  // needing you again (null), kept with its marks (jump.py --mark --hold), an SSH host's chat's here too
+  async hold(chat: ChatRef, hold: { kind: "done" | "snooze"; until: number | null; said: string; ask: string | null } | null): Promise<ActResult> {
+    if (this.demoOnly()) return NOT_DONE;
+    const answer = await this.backend.action("jump.py", [
+      "--mark", chat.chatId || chat.sessionId,
+      ...(hold ? ["--hold", hold.kind, ...(hold.until !== null ? ["--until", String(hold.until)] : []), "--said", hold.said,
+                  ...(hold.ask ? ["--ask", hold.ask] : [])] : ["--hold", "none"]),
+      ...(chat.host ? ["--host", chat.host] : []), ...this.settings.configDirArgs(),
+    ]);
+    const done = this.outcome(answer, "Couldn't change it");
+    void this.dash.refresh(true);
+    return done;
+  }
+
   // A queued task: cancelled (it doesn't start)
   async unqueue(id: string): Promise<void> {
     if (this.demoOnly()) return;

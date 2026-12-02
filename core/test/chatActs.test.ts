@@ -14,6 +14,7 @@ import { ChatPanes, renameRun } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { queueGoOn } from "../src/dashboardPages";
 import type { ChatAct } from "../src/shared/chatMenu";
+import { holdSaid } from "../src/shared/model";
 import type { ChatRef, Group, RecentChat, Session, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
@@ -142,6 +143,41 @@ test("color and notify are one jump.py --mark each", async () => {
     ["jump.py", ["--mark", "c1", "--notify", "off", "--host", "lab"]],
     ["jump.py", ["--mark", "c1", "--color", "none"]],
   ]);
+});
+
+// Release 4: Mark as done and Snooze put a chat that waits for you aside, with what it had said then (holdSaid) and
+// the prompt it asks (its tool use), a snooze's end from this computer's clock; back with --hold none; a chat that
+// doesn't wait (any more) is refused; hidden, a chat put aside loses its hold too
+test("Mark as done, Snooze and back are jump.py --mark --hold, for a chat that waits for you", async () => {
+  const waits = session({ state: "waiting", detail: "Shall I push?", permission: { tool: "Bash", line: "Bash: git push", command: "git push", file: "",
+    diff: [], always: "", request: null, toolUse: "toolu_01A", answer: "hook" } });
+  const { helpers, deps, errors } = realActions(stateOf([account("personal", 40, { sessions: [waits] })]));
+  const chat = { key: waits.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
+  const said = holdSaid(waits);
+  const before = Date.now();
+  await runChatAct(deps, chat, { act: "hold", hold: "done" });
+  await runChatAct(deps, chat, { act: "hold", hold: "1h" });
+  await runChatAct(deps, chat, { act: "hold", hold: "change" });
+  await runChatAct(deps, chat, { act: "hold", hold: "none" });
+  const until = Number(helpers[1][1][helpers[1][1].indexOf("--until") + 1]);
+  assert.ok(until >= before + 3_600_000 && until <= Date.now() + 3_600_000, "an hour from now");
+  assert.deepEqual(helpers, [
+    ["jump.py", ["--mark", "c1", "--hold", "done", "--said", said, "--ask", "toolu_01A"]],
+    ["jump.py", ["--mark", "c1", "--hold", "snooze", "--until", String(until), "--said", said, "--ask", "toolu_01A"]],
+    ["jump.py", ["--mark", "c1", "--hold", "snooze", "--said", said, "--ask", "toolu_01A"]],
+    ["jump.py", ["--mark", "c1", "--hold", "none"]],
+  ]);
+  // one that doesn't wait: nothing written, said why
+  const idle = realActions(stateOf([account("personal", 40, { sessions: [session()] })]));
+  assert.equal((await runChatAct(idle.deps, chat, { act: "hold", hold: "done" })).ok, false);
+  assert.deepEqual(idle.helpers, []);
+  assert.equal(idle.errors.length, 1);
+  assert.deepEqual(errors, []);
+  // hidden while put aside: its hold goes too
+  const held = realActions(stateOf([account("personal", 40, { sessions: [{ ...waits, held: { kind: "done", at: NOW, until: null, said, ask: null } }] })]));
+  await runChatAct(held.deps, chat, { act: "hide" });
+  assert.deepEqual(held.helpers.map(([, args]) => args.slice(0, 1).concat(args.includes("--hold") ? ["--hold", args[args.indexOf("--hold") + 1]] : [])),
+                   [["--dismiss"], ["--mark", "--hold", "none"]]);
 });
 
 // Talpy Chat's panes over a FakeHost, with a backend whose pane.py answers --complete with offers (null: it fails)

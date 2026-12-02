@@ -6,8 +6,8 @@ import type { Actions, ActResult } from "./actions";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { ChatAct } from "./shared/chatMenu";
-import { goOnAt, machineStatus, queuedChat } from "./shared/model";
-import type { ChatRef, RecentChat, ViewState } from "./shared/types";
+import { goOnAt, holdSaid, machineStatus, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
+import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
 
 // (queueContinue: what came of it, as runChatAct's)
 export interface ChatActDeps { actions: Actions; panes: ChatPanes | undefined; dash: Dashboard; queueContinue(chat: ChatRef, keep: boolean): Promise<ActResult> }
@@ -103,7 +103,34 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       break;
     case "hide":
       await o.actions.dismiss(chat);
+      // (a chat you'd put aside, hidden: its hold goes too)
+      if (rowOf(o.dash, chat)?.held) await o.actions.hold(chat, null);
       break;
+    case "hold":
+      return holdAct(o, chat, act.hold);
   }
   return { ok: true, message: "" };
+}
+
+// The chat's row as the core has it now (this computer's or its host's), by its row's key, else by its chat
+function rowOf(dash: Dashboard, chat: ChatRef): Session | null {
+  const sessions = (machineStatus(dash.state(), chat.host)?.groups ?? []).flatMap((g) => g.sessions ?? []);
+  const id = chat.chatId || chat.sessionId;
+  return sessions.find((s) => s.key === chat.key) ?? sessions.find((s) => (s.chatId || s.sessionId) === id) ?? null;
+}
+
+// Mark as done, Snooze (for how long) or back (none), for a chat that waits for you as the core sees it now: what it had
+// said then goes with it (holdSaid, its permission's tool use), so a change shows (holds.ts)
+const NOT_WAITING = "It doesn't wait for you now: nothing to put aside.";
+async function holdAct(o: ChatActDeps, chat: ChatRef, hold: "done" | SnoozeFor | "none"): Promise<ActResult> {
+  if (hold === "none") return outcome(await o.actions.hold(chat, null));
+  const s = rowOf(o.dash, chat);
+  if (!s || s.state !== "waiting") {
+    o.dash.setActionError(NOT_WAITING);
+    return { ok: false, message: NOT_WAITING };
+  }
+  return outcome(await o.actions.hold(chat, {
+    kind: hold === "done" ? "done" : "snooze", until: hold === "done" ? null : snoozeUntil(hold, new Date()),
+    said: holdSaid(s), ask: s.permission?.toolUse ?? null,
+  }));
 }

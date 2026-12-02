@@ -11408,16 +11408,42 @@ def starred_of(stars, host=""):
 # changes them; this computer's status lists them ("marks": marked_chats), so
 # every client of the core shows the same. (The Plasma widget ignores them
 # until its list becomes the thin one.)
+#
+# A chat that needs you can be put aside there too (its menu's Mark as done
+# and Snooze): its "hold" ({"kind": "done" or "snooze", "at": when, "until": a
+# snooze's end or None, "said": a word for what it had said, "ask": the tool
+# use it asked about or None}). The core decides with it (it counts as done or
+# snoozed while the chat waits as it did then: core/src/holds.ts) and clears
+# it once the chat changes or its snooze ends (--hold none --held-at AT).
 
 MARK_COLORS = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
 KEEP = object()  # (change_mark: leave this part as it is)
+HOLD_KINDS = ("done", "snooze")
+HOLD_SAID = re.compile(r"^[0-9a-f]{8}$")  # (model.ts holdSaid: FNV-1a, 8 hex digits)
+TOOL_USE_ID = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
+
+
+def valid_hold(hold):
+    """A chat's hold as marks.json keeps it (the core's ChatHold), or None for
+    one that isn't one."""
+    if not isinstance(hold, dict) or hold.get("kind") not in HOLD_KINDS or not whole_ms(hold.get("at")):
+        return None
+    until, said, ask = hold.get("until"), hold.get("said"), hold.get("ask")
+    if until is not None and (hold["kind"] != "snooze" or not whole_ms(until)):
+        return None
+    if not isinstance(said, str) or not HOLD_SAID.match(said):
+        return None
+    if ask is not None and not (isinstance(ask, str) and TOOL_USE_ID.match(ask)):
+        return None
+    return {"kind": hold["kind"], "at": hold["at"], "until": until, "said": said, "ask": ask}
 
 
 def load_marks(cache_root):
-    """{"chats": [{"id", "host", "color"?, "notify"?}]}: each chat's colour
-    (MARK_COLORS) and "notify": False when Notify me is off, in the order
-    they were first given ("host": "" for this computer's). Valid entries
-    only, and none that says nothing (no colour, Notify me on)."""
+    """{"chats": [{"id", "host", "color"?, "notify"?, "hold"?}]}: each chat's
+    colour (MARK_COLORS), "notify": False when Notify me is off, and its hold
+    (valid_hold: you put it aside), in the order they were first given
+    ("host": "" for this computer's). Valid entries only, and none that says
+    nothing (no colour, Notify me on, no hold)."""
     data = read_json(state_dir(cache_root) / "marks.json")
     data = data if isinstance(data, dict) else {}
     items = data.get("chats") if isinstance(data.get("chats"), list) else []
@@ -11433,6 +11459,9 @@ def load_marks(cache_root):
             entry["color"] = i["color"]
         if i.get("notify") is False:
             entry["notify"] = False
+        hold = valid_hold(i.get("hold"))
+        if hold:
+            entry["hold"] = hold
         if len(entry) > 2:
             seen.add((i["id"], host))
             out.append(entry)
@@ -11452,11 +11481,13 @@ def change_marks(cache_root, change):
             write_json_atomic(state / "marks.json", marks)
 
 
-def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP):
-    """A chat's colour (one of MARK_COLORS, or None: none) and Notify me (a
-    bool) of this computer's or of host's, only what's given (KEEP: as it
-    is). An entry with no colour and Notify me on is taken out. ValueError,
-    and nothing written, for what isn't a chat, a host or a colour."""
+def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP, hold=KEEP, held_at=None):
+    """A chat's colour (one of MARK_COLORS, or None: none), Notify me (a
+    bool) and hold (valid_hold's, or None: none; held_at: only the hold put
+    at that time is taken off, so one put since stays) of this computer's or
+    of host's, only what's given (KEEP: as it is). An entry with no colour,
+    Notify me on and no hold is taken out. ValueError, and nothing written,
+    for what isn't a chat, a host, a colour or a hold."""
     host = host or ""
     if not valid_id(chat_id):
         raise ValueError(f"Not a chat: {chat_id!r}")
@@ -11466,6 +11497,8 @@ def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP):
         raise ValueError(f"Not a colour: {color!r}")
     if notify is not KEEP and not isinstance(notify, bool):
         raise ValueError(f"Notify me is on or off: {notify!r}")
+    if hold is not KEEP and hold is not None and valid_hold(hold) != hold:
+        raise ValueError(f"Not a hold: {hold!r}")
 
     def change(chats):
         at = next((n for n, m in enumerate(chats) if (m["id"], m["host"]) == (chat_id, host)), None)
@@ -11478,6 +11511,10 @@ def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP):
             entry.pop("notify", None)
             if not notify:
                 entry["notify"] = False
+        if hold is not KEEP and (held_at is None or (entry.get("hold") or {}).get("at") == held_at):
+            entry.pop("hold", None)
+            if hold:
+                entry["hold"] = hold
         if at is not None and entry == chats[at]:
             return False
         if at is None and len(entry) == 2:
@@ -11530,8 +11567,8 @@ def forget_mark(cache_root, chat_id, host=""):
 
 
 def marked_chats(cache_root, moves=None):
-    """The chats' colours and Notify me, as this computer's status lists them
-    ("marks": [{"chat", "host", "color"?, "notify"?}]): this computer's each
+    """The chats' colours, Notify me and holds, as this computer's status lists them
+    ("marks": [{"chat", "host", "color"?, "notify"?, "hold"?}]): this computer's each
     under the id it goes on under now (moves, chat_moves); an SSH host's as
     kept (its answers move them: follow_host_moves). Of two that come to one
     chat, the one given under its own id."""

@@ -23,6 +23,7 @@ import {
   talpyPlace,
   reopensInClaudeCode,
   resetAtText,
+  shownState,
   startText,
   stateText,
   tasksTitle,
@@ -43,6 +44,7 @@ import { AgentTree } from "./AgentTree";
 import { AskBox } from "./AskBox";
 import { useView } from "./context";
 import { I, Icon, T } from "../util/icons";
+import { CODICONS } from "../util/dialogs";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
 import { Elided } from "./Elided";
@@ -139,9 +141,15 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const toReview = reviewPending(s, view.status, host);
   const tests = testsText(s.review);
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
+  // you put it aside while it needed you (its menu's Mark as done, Snooze): it shows as done, or snoozed (muted),
+  // till it changes or its time comes (the core's: held)
+  const held = s.held ? ` held-${s.held.kind}` : "";
+  const heldTitle = !s.held ? ""
+    : s.held.kind === "done" ? "\nYou marked it done while it needed you. It needs you again once it changes: it goes on, or asks something new."
+    : `\nYou snoozed it while it needed you. It needs you again ${s.held.until !== null ? `at ${startText(s.held.until, now)}, or sooner ` : ""}once it changes: it goes on, or asks something new.`;
 
   return (
-    <RowShell tone={`${stateClass(s.state, s.reason)}${stopped}`} flip={rowKey} menu={menu} petColor={petColor}
+    <RowShell tone={`${stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={rowKey} menu={menu} petColor={petColor}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: stopTitle(chat), onClick: () => post({ type: "stop", chat }) } : null}>
         <div class="session-line">
@@ -240,7 +248,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             />
           ) : null}
           {toReview && tests ? <TestsTag tests={tests} /> : null}
-          <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "")}>
+          <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle}>
+            {/* (marked done by you: a small mark of it, VS Code's account) */}
+            {s.held?.kind === "done" ? <Icon name={CODICONS.account} class="held-mark" /> : null}
             {stateText(s, now)}
           </span>
         </div>
@@ -340,7 +350,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           </div>
         ) : null}
 
-        {s.state === "waiting" && s.permission ? (
+        {s.state === "waiting" && s.permission && !s.held ? (
           <AskBox ask={s.permission} max={6} compact
             onAnswer={(decision, note, answers) => post({ type: "answerPermission", chat, decision, note, answers, shown: shownAsk(s.permission) })}
             onWholePlan={() => post({ type: "openPane", chat, tab: "chat" })} />

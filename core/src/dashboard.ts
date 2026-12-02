@@ -30,6 +30,7 @@ import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from
 import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
+import { applyHolds, holdKey, type StaleHold } from "./holds";
 
 const HIDDEN_POLL_MS = 10000;
 // An SSH host or a container that isn't shown, whose chats that keep going are all idle there, with nothing
@@ -85,6 +86,11 @@ export class Dashboard implements Disposable {
   private hostTimer?: NodeJS.Timeout;
   private retryTimer?: NodeJS.Timeout; // Python didn't work: try again (its own timer: polls mustn't cancel it)
   private demoTimer?: NodeJS.Timeout;
+  // Chats you put aside (holds.ts): the holds asked to be cleared ("<host>|<chat>|<at>", until the status no longer
+  // lists them), and the next snooze's end (one timer, at that moment only: then the chat counts again)
+  private holdsCleared = new Set<string>();
+  private holdTimer?: NodeJS.Timeout;
+  private holdTimerAt: number | null = null;
   private demoPhase: number | null = null;
   private projectsData: ProjectsData | null = null; // the Projects tab's, as last read
   // each SSH host's (week.py --projects --on HOST), as last read; the reads on their way
@@ -351,6 +357,7 @@ export class Dashboard implements Disposable {
     clearTimeout(this.hostTimer);
     clearTimeout(this.retryTimer);
     clearInterval(this.demoTimer);
+    clearTimeout(this.holdTimer);
     clearTimeout(this.messageTimers.error);
     clearTimeout(this.messageTimers.info);
     for (const w of this.watches.values()) w.stop();
@@ -645,6 +652,9 @@ export class Dashboard implements Disposable {
       if (this.disposed) return; // (the window closed while it ran: no notices, no queued task started for it)
       if (status) {
         this.errorText = status.errors.length ? status.errors.join("\n") : "";
+        // (the chats you put aside, by its marks, before anything counts them: the hosts' too, their marks are in it)
+        this.holdsCleared = new Set([...this.holdsCleared].filter((k) => status.marks?.some((m) => m.hold && holdKey(m.chat, m.host || "", m.hold.at) === k)));
+        this.putAside(status, [...this.hosts.values()], true);
         const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(status, chat), quiet: (chat: string) => !chatMark(status, chat).notify };
         const changes = mergeChanges(
           mergeChanges(
@@ -799,6 +809,8 @@ export class Dashboard implements Disposable {
       if (answer.ok && answer.result) {
         // on this computer's clock: the host's may be off
         const result = toLocalClock(answer.result, Date.now() - (answer.result.generatedAt || Date.now()));
+        // (the chats you put aside there, by their marks here, before anything counts them)
+        this.putAside(null, [{ name: host, ok: true, result }]);
         // (its chats that keep going, and their marks, are kept here: this computer's status lists them)
         const opts = { ...this.notifyOptions(), kept: (chat: string) => !!keptChat(this.status, chat, host),
                        quiet: (chat: string) => !chatMark(this.status, chat, host).notify };
@@ -1059,6 +1071,49 @@ export class Dashboard implements Disposable {
       if (state === "working" || state === "waiting" || (state === undefined && checked(id))) this.finishedUnopened.delete(id);
     }
     return [...this.finishedUnopened.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  }
+
+  // ---------------------------------------------------------------- chats you put aside
+
+  // The holds on this computer's rows (status, as it comes in; null: as they are) and on hosts' (an answer as it comes
+  // in, or all of them: every), by the marks this computer's status lists (holds.ts applyHolds), now: the stale ones
+  // cleared, the next snooze's end timed (each source's, holdNext; every: only the sources given have one)
+  private holdNext = new Map<string, number>();
+  private putAside(status: Status | null, hosts: Pick<HostState, "name" | "ok" | "result">[], every = false, now = Date.now()): void {
+    if (this.demoPhase !== null) return;
+    if (every) this.holdNext.clear();
+    const marks = (status ?? this.status)?.marks;
+    const apply = (source: string, groups: Group[], judge: boolean) => {
+      const { stale, next } = applyHolds(groups, source, marks, now, this.holdsCleared, judge);
+      for (const s of stale) this.clearHold(s);
+      if (next === null) this.holdNext.delete(source);
+      else this.holdNext.set(source, next);
+    };
+    if (status) apply("", status.groups, true);
+    for (const h of hosts) if (h.result) apply(h.name, h.result.groups, h.ok);
+    const next = this.holdNext.size ? Math.min(...this.holdNext.values()) : null;
+    if (next === this.holdTimerAt) return;
+    clearTimeout(this.holdTimer);
+    this.holdTimerAt = next;
+    this.holdTimer = next === null ? undefined : setTimeout(() => {
+      // (a snooze ended: its chat counts again, told at once; no sound, nothing changed in the chat)
+      this.holdTimerAt = null;
+      this.putAside(this.status, [...this.hosts.values()], true);
+      this.emit();
+      this.onUnseenEmitter.fire(); // (the badge counts it again)
+    }, Math.max(0, next - now) + 50);
+  }
+
+  // A hold that no longer holds (its chat changed, its snooze ended): its mark cleared, that hold only (one put since
+  // stays: --held-at), once
+  private clearHold(s: StaleHold): void {
+    const key = holdKey(s.chat, s.host, s.at);
+    if (this.holdsCleared.has(key)) return;
+    this.holdsCleared.add(key);
+    void this.backend.action("jump.py", ["--mark", s.chat, "--hold", "none", "--held-at", String(s.at),
+      ...(s.host ? ["--host", s.host] : []), ...this.settings.configDirArgs()]).then((r) => {
+      if (!r.ok) this.host.log.warn(`Couldn't clear a chat's snooze or Mark as done: ${r.message}`);
+    });
   }
 
   // The chats that need you, most urgent first (model.chatsNeedingYou)

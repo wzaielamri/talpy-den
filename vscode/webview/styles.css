@@ -1294,6 +1294,21 @@ button.pane-ctx[aria-expanded="true"] {
   color: var(--st);
 }
 
+/* A chat you put aside while it needed you (SessionRow: its menu's Snooze, Mark as done): snoozed, its words muted;
+   marked done, as done, with a small mark that you did it (VS Code's account, before the words, a little smaller) */
+.session.held-snooze > .session-main .state-text {
+  color: var(--td-muted);
+}
+
+.state-text > .held-mark {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 3px;
+  vertical-align: -0.1em;
+  opacity: 0.8;
+}
+
 .folder {
   flex: 1 1 0;
 }
@@ -8040,6 +8055,29 @@ button.pane-side-from:hover {
   overflow: hidden;
   line-height: normal;
   text-overflow: ellipsis;
+}
+
+/* An entry with a submenu (ContextMenu.tsx: the chat menu's Snooze): VS Code's chevron-right in the label's end
+   padding, as the check is in its start (VS Code's .submenu-indicator); its submenu a menu of its own, beside it */
+.toolbar-menu .menu-submenu-indicator {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  height: 100%;
+}
+
+.toolbar-menu .menu-submenu-indicator svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* (its submenu open: it stays lit, as VS Code's Menu keeps the item of an open submenu focused) */
+.toolbar-menu button[aria-expanded="true"] {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-list-hoverForeground);
 }
 
 /* A colour's dot before an entry's label (Filter by Color's: a chat's own dot, .chat-dot below), on its line's

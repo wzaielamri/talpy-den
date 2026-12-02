@@ -179,6 +179,18 @@ export interface ChatMark {
   host?: string; // an SSH host's or a container's ("" or missing: this computer's); kept here, as its star
   color?: ChatColor;
   notify?: false;
+  hold?: ChatHold; // you put it aside while it needed you (its menu's Mark as done, Snooze)
+}
+
+// A chat that needed you, put aside by you (its menu's Mark as done and Snooze; talpy_den.py change_mark's hold): it
+// doesn't count as needing you (the badge, the tray, Focus, the status item, notifications) while it waits as it did
+// then, until it changes (it goes on, it asks something else) or, snoozed, until its time comes (model.ts holdNow)
+export interface ChatHold {
+  kind: "done" | "snooze";
+  at: number; // when you put it aside
+  until: number | null; // a snooze's end (null: until it changes; a chat marked done always)
+  said: string; // what it had said then, as holdSaid hashes it (its last prompt and reply): another is a change
+  ask: string | null; // the prompt it asked then (its permission's tool use), if it asked one: another is a change
 }
 
 // The plan a chat made (talpy_den.py: plan_of)
@@ -297,6 +309,9 @@ export interface Session {
   terminalApp?: string | null; // the terminal it runs in otherwise, by name (Konsole, kitty…)
   attached?: { in: "terminal" | "tmux" | "vscode"; app: string } | null; // a background session shown in a terminal too (claude attach)
   movedFrom?: { id: string; at: number | null } | null; // Claude moved it to the background under a new id: the id it had, when
+  // you put it aside while it waits as it did then (the core's, from its mark: Dashboard's holds), so it doesn't count as
+  // needing you: shown done or snoozed (model.ts shownState); none otherwise
+  held?: ChatHold | null;
   // How it takes a message from the chat tab (talpy_den.py: reply_route);
   // older backends leave these out
   reply?: ReplyRoute;

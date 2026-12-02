@@ -10,7 +10,7 @@ import * as path from "node:path";
 import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import { cacheDir } from "./settings";
-import { duration, hostLabel } from "./shared/model";
+import { duration, hostLabel, needsYou } from "./shared/model";
 import type { Group, Session } from "./shared/types";
 import type { Changes, PetEvent } from "./transitions";
 
@@ -43,7 +43,7 @@ export function digestOf(away: number, happened: Happened[], resets: string[], g
                          quiet?: (chatId: string, host?: string) => boolean): Digest | null {
   const waiting: { session: Session; host?: string }[] = [];
   for (const g of groups)
-    for (const s of g.sessions) if (s.state === "waiting" && !quiet?.(s.chatId || s.sessionId, g.host)) waiting.push({ session: s, host: g.host });
+    for (const s of g.sessions) if (needsYou(s) && !quiet?.(s.chatId || s.sessionId, g.host)) waiting.push({ session: s, host: g.host });
   waiting.sort((a, b) => (a.session.since ?? now) - (b.session.since ?? now));
   // each chat once, as it last ended (a usage limit that showed a poll after
   // its turn ended comes after the "finished")

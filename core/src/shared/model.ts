@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
-import type { Agent, ChangeSummary, ChatColor, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState } from "./types";
+import type { Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -422,10 +422,66 @@ export function claudeCodeReopenHint(g: Pick<Group, "host" | "vscodeHere" | "pro
   return "Opens the chat in a Claude Code panel, in the VS Code window that has the chat's folder (opened if it isn't).";
 }
 
+// (a chat you put aside counts as it shows: shownState)
 export function countStates(groups: Group[]): Counts {
   const c: Counts = { waiting: 0, working: 0, idle: 0, done: 0, limit: 0 };
-  for (const g of groups) for (const s of g.sessions) if (atLimit(s)) c.limit += 1; else if (s.state in c) c[s.state] += 1;
+  for (const g of groups)
+    for (const s of g.sessions) {
+      const state = shownState(s);
+      if (atLimit(s)) c.limit += 1; else if (state in c) c[state] += 1;
+    }
   return c;
+}
+
+// ---------------------------------------------------------------- chats you put aside
+
+// The state a chat shows and counts in: one you marked done shows done, one you snoozed idle (its row says till when:
+// stateText); else its own. Its session keeps its own state: Talpy Chat answers what it asks by that
+export function shownState(s: Pick<Session, "state"> & { held?: ChatHold | null }): Session["state"] {
+  return s.held ? (s.held.kind === "done" ? "done" : "idle") : s.state;
+}
+
+// It needs you: it waits for you, and you haven't put it aside
+export function needsYou(s: Pick<Session, "state"> & { held?: ChatHold | null }): boolean {
+  return s.state === "waiting" && !s.held;
+}
+
+// What a waiting chat had said, in a word (FNV-1a of your last prompt, Claude's last reply and what it needs, as its
+// row has them): another one later is a change, a new question (holdNow). A word, so its words aren't kept with its mark
+export function holdSaid(s: Pick<Session, "detail" | "peek">): string {
+  const text = `${s.peek?.prompt ?? ""}\n${s.peek?.replyLine ?? ""}\n${s.detail ?? ""}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+// A hold put on a chat, now: "on" while the chat waits as it did then; "changed" once it doesn't (it went on or ended,
+// it said something new, it asks another permission); "ended" once a snooze's time came
+export function holdNow(hold: ChatHold, s: Pick<Session, "state" | "detail" | "peek" | "permission">, now: number): "on" | "changed" | "ended" {
+  if (s.state !== "waiting" || holdSaid(s) !== hold.said) return "changed";
+  const ask = s.permission?.toolUse ?? null;
+  if (hold.ask && ask && ask !== hold.ask) return "changed";
+  return hold.kind === "snooze" && hold.until !== null && now >= hold.until ? "ended" : "on";
+}
+
+// Snooze's choices (the chat menu's Snooze submenu) and when each ends: in 1 hour, in 3 hours, tomorrow at 9:00 here,
+// or not on time at all (until it changes: null)
+export const SNOOZES = ["1h", "3h", "tomorrow", "change"] as const;
+export type SnoozeFor = typeof SNOOZES[number];
+export function snoozeUntil(choice: SnoozeFor, now: Date): number | null {
+  if (choice === "1h") return now.getTime() + 3_600_000;
+  if (choice === "3h") return now.getTime() + 3 * 3_600_000;
+  if (choice === "tomorrow") return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0).getTime();
+  return null;
+}
+
+// A chat you put aside, in words (its row's state): "Snoozed till 14:00", "Snoozed until it changes", "Done"
+export function heldText(hold: ChatHold, now: number): string {
+  if (hold.kind === "done") return `Done · ${duration(Math.max(0, now - hold.at))}`;
+  return hold.until !== null ? `Snoozed till ${startText(hold.until, now)}` : "Snoozed until it changes";
 }
 
 // A chat a usage limit stopped, until it resets (whether a process still has
@@ -469,11 +525,12 @@ export function focusLists(groups: Group[], finished: readonly string[] = []): F
       if (seen.has(key)) continue;
       seen.add(key);
       const item = { key, session: s, group: g };
-      if (s.state === "waiting") out.needs.push(item);
-      else if (s.state === "working") out.working.push(item);
+      const state = shownState(s); // (one you put aside: as it shows)
+      if (state === "waiting") out.needs.push(item);
+      else if (state === "working") out.working.push(item);
       else if (unopened.has(key)) out.finished.push(item);
       else if (atLimit(s)) out.rest.limit += 1;
-      else out.rest[s.state === "idle" ? "idle" : "done"] += 1;
+      else out.rest[state === "idle" ? "idle" : "done"] += 1;
     }
   }
   const since = (i: FocusItem) => i.session.since ?? 0;
@@ -487,7 +544,7 @@ export function overallState(groups: Group[], counts: Counts): Overall {
   if (counts.waiting) return "waiting";
   if (counts.working) return "working";
   // finished jobs kept for the record don't count as running
-  return groups.some((g) => g.sessions.some((s) => (s.state === "idle" || s.state === "done") && s.pid !== null))
+  return groups.some((g) => g.sessions.some((s) => (shownState(s) === "idle" || shownState(s) === "done") && s.pid !== null))
     ? "idle"
     : "none";
 }
@@ -747,7 +804,7 @@ export function petKeyOf(session: Pick<Session, "sessionId" | "key"> & { chatId?
 }
 
 export function firstWaiting(groups: Group[]): { session: Session; group: Group } | null {
-  for (const g of groups) for (const s of g.sessions) if (s.state === "waiting") return { session: s, group: g };
+  for (const g of groups) for (const s of g.sessions) if (needsYou(s)) return { session: s, group: g };
   return null;
 }
 
@@ -783,7 +840,8 @@ export function resetText(w: LimitWindow, now: number): string {
   return `resets in ${w.resetsAt - now < 60000 ? "<1m" : duration(w.resetsAt - now)}`;
 }
 
-export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { stopped?: Stop | null }, now: number): string {
+export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { stopped?: Stop | null; held?: ChatHold | null }, now: number): string {
+  if (s.held) return heldText(s.held, now); // (you put it aside)
   const since = s.since ? ` · ${duration(now - s.since)}` : "";
   const reason = s.reason ? ` · ${s.reason}` : "";
   if (s.stopped && (s.state === "idle" || s.state === "done")) {
@@ -1008,21 +1066,23 @@ export class TickerTurns {
 
 // The line under a chat's folder: what it's doing (working), what it needs
 // (waiting), its result (a finished background session) or what Claude said
-// last (your turn, done); live: its live view (live mode)
+// last (your turn, done); live: its live view (live mode). One you put aside
+// as it shows (shownState): what it asked, then, as what it said last
 export function peekLine(
-  s: Pick<Session, "state" | "detail" | "reason" | "peek" | "tasks"> & { stopped?: Stop | null },
+  s: Pick<Session, "state" | "detail" | "reason" | "peek" | "tasks"> & { stopped?: Stop | null; held?: ChatHold | null },
   live: LiveView | null = null,
 ): { kind: "activity" | "needs" | "result" | "reply" | "recap" | "stopped"; text: string } | null {
   const peek = s.peek;
-  if (s.state === "working") {
+  const state = shownState(s);
+  if (state === "working") {
     const what = doingText(s, live) || s.tasks?.current || "";
     return what ? { kind: "activity", text: `▸ ${what}` } : null;
   }
-  if (s.state === "waiting") return { kind: "needs", text: s.detail || peek?.activity || reasonText(s.reason) };
+  if (state === "waiting") return { kind: "needs", text: s.detail || peek?.activity || reasonText(s.reason) };
   // what stopped it (a usage limit), then a background session's result,
   // Claude's recap of the chat, what Claude said last
   if (s.stopped) return { kind: "stopped", text: stopText(s.stopped) };
-  if (s.state === "done" && s.detail) return { kind: "result", text: s.detail };
+  if ((state === "done" || s.held) && s.detail) return { kind: "result", text: s.detail };
   if (peek?.recap?.text) return { kind: "recap", text: `Recap: ${peek.recap.text.split("\n")[0]}` };
   return peek?.replyLine ? { kind: "reply", text: `Claude: ${peek.replyLine}` } : null;
 }
@@ -1631,7 +1691,7 @@ export function chatsNeedingYou(groups: Group[], unseen: ReadonlyMap<string, num
       const spot = { id: trackKey(s, g.host), session: s, host: g.host };
       if (seen.has(spot.id)) continue; // the chat's most urgent row came first
       seen.add(spot.id);
-      if (s.state === "waiting") waiting.push(spot);
+      if (needsYou(s)) waiting.push(spot); // (not one you put aside)
       else if (unseen.has(spot.id) && (s.state === "idle" || s.state === "done")) finished.push({ spot, at: unseen.get(spot.id)! });
     }
   waiting.sort((a, b) => (a.session.since ?? 0) - (b.session.since ?? 0));
