@@ -143,7 +143,7 @@ export class PageWindow<P extends PageLoad> {
     this.win = win;
     if (own) {
       bar = new WindowState(win, () => this.focused, (m) => this.current?.send(m),
-        { offscreen: OFFSCREEN, minimized: () => this.viewed({ minimized: true, focus: false }) });
+        { offscreen: OFFSCREEN, minimized: () => this.viewed({ minimized: true, focus: false }), seen: () => this.visible });
       this.bar = bar;
       // (the desktop's right-click on the bar's drag region: the page's menu, not the desktop's window menu)
       win.on("system-context-menu", (event) => {

@@ -62,10 +62,11 @@ test("each window takes the Title bar setting as it's made: the app's own has no
   }
 });
 
-test("its page is told the window's focus and maximized state once each change, and nothing with the desktop's frame", () => {
+test("its page is told the window's focus and maximized state once each change while it's seen, and nothing with the desktop's frame", () => {
   const o = open("own");
   o.start();
   o.ready();
+  o.win.show();
   o.win.focus();
   assert.deepEqual(o.told(), [{ type: "appWindow", focused: true, maximized: false }]);
   o.win.emit("focus"); // (said again, nothing changed: not told again)
@@ -82,9 +83,20 @@ test("its page is told the window's focus and maximized state once each change, 
   o.win.emit("focus");
   o.ready();
   assert.equal(o.told().length, before, "nothing it started with told again");
+  // hidden (in the tray), or minimized: nobody sees its bar, which draws nothing; told as it's seen again, what changed
+  const told = o.told().length;
+  o.win.hide();
+  o.win.emit("blur");
+  o.win.maximize();
+  o.win.minimize();
+  o.win.show();
+  assert.equal(o.told().length, told, "nothing told while it's unseen");
+  o.win.restore();
+  assert.deepEqual(o.told().slice(told), [{ type: "appWindow", focused: false, maximized: true }], "told as it's seen");
   // what changed before its script was ready waits for it
   const p = open("own");
   p.start();
+  p.win.show();
   p.win.maximize();
   assert.deepEqual(p.told(), []);
   p.ready();
@@ -94,6 +106,7 @@ test("its page is told the window's focus and maximized state once each change, 
   setTitleBarStyle("own");
   d.start();
   d.ready();
+  d.win.show();
   d.win.focus();
   d.win.maximize();
   assert.deepEqual(d.told(), []);

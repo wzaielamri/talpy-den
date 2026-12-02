@@ -9,12 +9,13 @@
 //   page), which VS Code uses on Linux unless it's a snap under Wayland: Electron 45.4.1 crashes as such a window is made
 //   on Chromium's headless platform, where the app's tests run, and it couldn't be seen to work under Wayland. So the
 //   page draws the buttons, as VS Code's custom window controls do (`window.controlsStyle` "custom", its choice for a
-//   snap under Wayland): vscode/webview/components/TitleBar.tsx.
-// - A window's frame is fixed as it's made: a change of the setting is taken by the windows made after it (setStyle).
+//   snap under Wayland): vscode/webview/components/WindowControls.tsx.
+// - A window's frame is fixed as it's made: a change of the setting is taken by the windows made after it
+//   (setTitleBarStyle; the dashboard's: AppPages.restyled).
 // - Its page is told how the window is (WindowState, once each change: VS Code's title bar part follows the host's
 //   focus and the window's maximized state, its max/restore button and its resizer): focused (the window's focus, as
 //   PageWindow has it, offscreen too) and maximized (its maximize and unmaximize events), and starts with it (its
-//   config's titleBar, TitleBarStart: no wrong first frame).
+//   config's titleBar, TitleBarStart: no wrong first frame); nothing while the window is hidden or minimized.
 // - What its page asks (windowAct: its buttons, its menu's Minimize, Maximize, Restore and Close): the window does it,
 //   as VS Code's native host's minimizeWindow, maximizeWindow, unmaximizeWindow and closeWindow; a close is the
 //   window's close (the dashboard's hides it to the tray as its close always did; a chat window's closes it).
@@ -50,10 +51,12 @@ export function titleBarStyle(): TitleBarStyle {
 }
 
 // How a window with its own bar is, as its page is told it: send each change, once (told: what its page has now, its
-// config's at its start). offscreen (the smoke tests' windows, never shown: windows.ts OFFSCREEN): what the window
-// manager would do for the bar's buttons is said instead, as PageWindow's show() says it (minimized: its view told it
-// is; maximized kept here), since Electron would show a window it maximizes or minimizes
-export interface WindowStateOptions { offscreen?: boolean; minimized?(): void }
+// config's at its start); none while nobody sees the window (seen: PageWindow's visible, hidden or minimized), whose
+// bar draws nothing then: what changed meanwhile is told as it's seen again. offscreen (the smoke tests' windows, never
+// shown: windows.ts OFFSCREEN): what the window manager would do for the bar's buttons is said instead, as PageWindow's
+// show() says it (minimized: its view told it is; maximized kept here), since Electron would show a window it
+// maximizes or minimizes
+export interface WindowStateOptions { offscreen?: boolean; minimized?(): void; seen?(): boolean }
 export class WindowState {
   private told: TitleBarStart | undefined;
   private maximizedOffscreen = false;
@@ -77,9 +80,9 @@ export class WindowState {
     return this.told;
   }
 
-  // The focus or the maximized state may have changed: the page told when it did
+  // The focus or the maximized state may have changed: the page told when it did, once it's seen
   changed(): void {
-    if (this.win.isDestroyed()) return;
+    if (this.win.isDestroyed() || this.o.seen?.() === false) return;
     const now = this.now();
     if (this.told && now.focused === this.told.focused && now.maximized === this.told.maximized) return;
     this.told = now;
