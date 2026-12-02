@@ -400,6 +400,23 @@ window.addEventListener("harness-post", (e: Event) => {
     }
     setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: true,
       stamp: `r${Date.now()}`, ...turnEnd, ...marksOf(), limit: 240, reach: key, reached } }), 400);
+  } else if (m.type === "more") {
+    // (Show earlier: ?earlier=N more made-up messages before the first, read a moment later, as pane.py reads further
+    // back; each click N more, till ?earlierAll (default 3) clicks, then no Show earlier; &earlierCode=1: some with a
+    // code block, &earlierPics=1: some with a picture of yours)
+    const n = Number(params.get("earlier") ?? 0), all = Number(params.get("earlierAll") ?? 3);
+    if (!n) return;
+    earlierReads += 1;
+    const first = items[0]?.at ?? now;
+    items.unshift(...Array.from({ length: n }, (_, i): PaneItem => {
+      const k = `E${earlierReads}-${i}`, at = first - (n - i) * 60_000;
+      if (i % 2 === 0) return { kind: "you", key: k, text: `Earlier ${earlierReads}.${i}: and what about the weeks of the year before?`, at,
+                                ...(params.get("earlierPics") && i % 4 === 0 ? { thumbs: [{ path: `/home/alice/.cache/talpy-den/images/e${i}.png`, src: pictureOf(i) }] } : {}) };
+      return { kind: "claude", key: k, text: `Earlier reply ${earlierReads}.${i}: the year before had **53 weeks** too.\n\n- one\n- two`
+        + (params.get("earlierCode") && i % 3 === 1 ? "\n\n```ts\nconst week = isoWeek(date);\nif (week > weeksInYear(date)) return 1;\nreturn week;\n```" : ""), at };
+    }));
+    setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: earlierReads < all, stamp: `e${earlierReads}`, ...turnEnd, ...marksOf() } }),
+               Number(params.get("earlierMs") ?? 300));
   } else if (m.type === "typeIn") {
     setTimeout(() => send({ type: "result", kind: "typein", ok: true, message: "It's in the clipboard. Paste it into its terminal" }), 300);
   } else if (m.type === "send" && params.get("unhooked") === "1") {
@@ -421,6 +438,12 @@ window.addEventListener("harness-post", (e: Event) => {
 // ?long=N: N more made-up messages first, to go up and down in
 let marks: Bookmark[] = [];
 let marksV = 0;
+let earlierReads = 0;
+// (a made-up picture of yours, a tall one: a picture's height settles only once it's decoded)
+function pictureOf(i: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="hsl(${(i * 47) % 360} 60% 60%)"/></svg>`;
+  return "data:image/svg+xml;base64," + btoa(svg);
+}
 const marked = (params.get("bookmarks") ?? "").split(",").filter(Boolean);
 const extra = Number(params.get("long") ?? 0);
 if (extra > 0)

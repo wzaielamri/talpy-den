@@ -392,6 +392,17 @@ function ContextPill({ ctx, open, onOpen }: { ctx: ContextLeft; open: boolean; o
   );
 }
 
+// The first row in the list's view (a keyed item of it, not a day's line), and its top from the list's top
+function placeIn(list: HTMLElement): { key: string; at: number } | null {
+  const top = list.getBoundingClientRect().top;
+  for (const row of list.children) {
+    const key = (row as HTMLElement).dataset?.key;
+    if (key === undefined) continue;
+    const r = row.getBoundingClientRect();
+    if (r.bottom > top + 1) return { key, at: r.top - top };
+  }
+  return null;
+}
 function firstRows(list: HTMLElement): Map<string, HTMLElement> {
   const out = new Map<string, HTMLElement>();
   for (const row of list.children) {
@@ -770,6 +781,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [shown, setShown] = useState(true); // (the tab in front: its working Talpy moves only then)
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  // Show earlier: the first item when it was clicked (null: none on its way), and the row to keep in its place on the
+  // screen as the answer is drawn (placeIn: the first one in view, its top from the list's)
+  const earlierFrom = useRef<string | null>(null);
+  const keepPlace = useRef<{ key: string; at: number } | null>(null);
   // What came in below while you're scrolled up (the "3 new" badge): the keys there when you
   // left the end, till you're back at it
   const [seen, setSeen] = useState<ReadonlySet<string> | null>(null);
@@ -1350,11 +1365,19 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setLoadError(a.message || "Can't read this chat");
           setLoadMissing(!!a.missing);
           setGoing("");   // (a read further back for a bookmark: it didn't)
+          earlierFrom.current = null;
         }
         else if (!a.unchanged) {
           if (!firstRead.current && a.items?.length) firstRead.current = { at: Date.now(), last: lastReply(a.items)?.key ?? "" };
           const el = list.current;
           if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; // (on another tab: as when you left)
+          // (Show earlier asked: what you read now stays where it is as this answer is drawn, the older part above it;
+          // the answer that brings it, a first item other than the one at the click, ends the wait)
+          if (earlierFrom.current !== null && el) {
+            keepPlace.current = placeIn(el);
+            if (keepPlace.current) follow.current = false;
+            if (String(a.items?.[0]?.key ?? "") !== earlierFrom.current) earlierFrom.current = null;
+          }
           setLoadError("");
           setTurn({ ended: a.ended ?? null, over: !!a.over, asks: a.asks ?? null, predicted: a.predicted ?? null });
           setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [] });
@@ -2071,6 +2094,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const el = list.current;
     follow.current = true;
     seenNow.current = null;
+    earlierFrom.current = null;
+    keepPlace.current = null;
     setSeen(null);
     setGoing("");
     setPendingJump(null);
@@ -2255,6 +2280,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     });
     return out;
   }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine]);
+  // (Show earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
+  // it; from there, with the list no longer at its top, Chromium's scroll anchoring keeps it there as the rows' heights
+  // settle: a picture decoded, a diff laid out side by side. Before a bookmark's jump, which goes where it goes)
+  useLayoutEffect(() => {
+    const k = keepPlace.current, el = list.current;
+    keepPlace.current = null;
+    if (!k || !el || !conversation) return;
+    const row = firstRows(el).get(k.key);
+    if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - k.at;
+  }, [steps]);
   // (New since …, seen on this tab: all of it in the list's view for NEW_SINCE_SEEN_MS with the list at rest,
   // the tab in front and the list done going where it goes, newsince.mjs newSinceLooking; a glimpse as it
   // scrolls past doesn't count: each scroll starts the wait again. Looked at only while it isn't seen here)
@@ -3278,7 +3313,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             {/* (room for the bar above the first row, so Show earlier isn't under it: it's above what you read, which stays put) */}
             {find.open ? <div class="pane-find-room" aria-hidden="true" /> : null}
             {more ? (
-              <button type="button" class="btn secondary small pane-more" onClick={() => post({ type: "more" })}>
+              <button type="button" class="btn secondary small pane-more"
+                onClick={() => { earlierFrom.current = String(itemsNow.current[0]?.key ?? ""); post({ type: "more" }); }}>
                 Show earlier
               </button>
             ) : capped ? (
