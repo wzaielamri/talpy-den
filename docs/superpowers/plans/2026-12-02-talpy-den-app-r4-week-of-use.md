@@ -3,6 +3,34 @@
 Branch `worktree-app-r4`, on top of release 3 (`worktree-app-r3`, 700c7f34). Seven areas were built in parallel, then
 merged and checked together. Every suite passes on the merged tree (see "Tests").
 
+## The afternoon's round (your follow-ups)
+
+| You said | Now |
+|---|---|
+| Ultracode isn't shown as an option | **Ultracode** after Max wherever a new chat's effort is picked (dialog, New Chat…, Talpy Chat's ⚙ line, the setting, Plasma's box); starts as `claude --effort ultracode` |
+| A slightly thicker frame | 3 px round a coloured tile, and round a coloured chat window too; the bar's buttons stay clear of it |
+| Colour as the row's background in the dashboard | A coloured chat's row (and its Recent and Focus lines) is tinted in its colour, readable in every VS Code theme |
+| The tray icon doesn't show the count and doesn't blink | The widget's badge (red: chats that need you; else green: finished unseen) and its blink (while one needs you unseen; three blinks when one finishes); Settings → App → Blink the tray icon |
+| Snooze / Mark as done don't reach VS Code and the display | The display: the jobs file now applies them (same rule as the core, checked by shared test values). VS Code: install this branch's `.vsix` (the old one runs its own core, which doesn't know them) |
+| The Mark as done icon isn't intuitive | Words: "Marked done · 4m"; no icon |
+| Why doesn't the window's title bar go dark | The app draws its own title bar, copied from VS Code's on Linux (its sizes, buttons, colours, focus dimming), with the view switch in it; Settings → Appearance → **Title bar** → The desktop's brings KDE's back |
+| Workflows don't show in Talpy Den | A line per workflow under a chat's header (bar, name, phase, agents done/started, time, tokens, as Claude Code's own), unfolding into phases and agents; a "Workflow 2/3" tag on the chat's row |
+| Why is Default light | Your global theme (Fedora's) has a dark Plasma style but light application colours; Default follows the application colours, as every app does. Dark: Color theme → Dark, or System Settings → Colors → Breeze Dark |
+
+**Try on your desktop (title bar):** open the app (no KDE frame, dark bar in Dark); drag the bar (also to the top edge
+and the side edges for tiling, and a maximized window down); double-click it; resize from every edge and corner (the top
+edge too); the middle button shows Restore whenever it's maximized; minimize and bring it back (task bar, tray); Close,
+Alt+F4, Ctrl+W, Alt+F3 (KWin's menu still); right-click the empty bar (the app's menu at the pointer); the edges without
+KWin's shadow next to other windows; the bars dim when the window loses focus; Title bar → The desktop's.
+**Tray:** the badge's number and colour, the blink while a chat waits unseen, three blinks when one finishes.
+**Display:** snooze a waiting chat; the display shows it idle at its next check.
+
+**More open questions (choice taken in brackets):** the title bar is left-aligned (VS Code centres it) [left]; a right-click on
+the empty bar opens the app's menu, KWin's stays on Alt+F3 [app's]; no "reopen windows now" when the setting changes
+[not offered]; a chat window's bar is 35 px, a tile's 32 px [as is]; the snoozed pill keeps the idle colour [as is];
+workflow "2/3" counts agents as Claude Code does, not phases [agents]; a finished workflow keeps its line 10 minutes,
+then goes under "Earlier workflows" for 24 h [so]; workflow agents' file edits aren't in the Review tab [not added].
+
 ## What changed (your list → what it does now)
 
 | You said | Now |
