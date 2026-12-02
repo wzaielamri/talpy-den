@@ -31,6 +31,24 @@ the empty bar opens the app's menu, KWin's stays on Alt+F3 [app's]; no "reopen w
 workflow "2/3" counts agents as Claude Code does, not phases [agents]; a finished workflow keeps its line 10 minutes,
 then goes under "Earlier workflows" for 24 h [so]; workflow agents' file edits aren't in the Review tab [not added].
 
+## The evening's round
+
+| You said | Now |
+|---|---|
+| The dashboard comes back on the main screen after the tray hides it | It comes back exactly where it was (maximized and tiled too): a KWin script of the app's remembers its place, as the widget's chat windows are placed. A chat window closed and reopened later is still placed by KWin |
+| An indent for the workflow list, as the agents' | An unfolded workflow's phases hang off it on the agents' branch (└), a phase's agents one step further in |
+| The tray shows no number when something finishes | Fixed: typing in a chat window counted as looking at the dashboard, so nothing finished was ever unseen. Now only the dashboard's own window, focused, counts |
+| Move slowly while working; colour? | Talpy glances every 1.5 s while a chat works (never while locked or idle); Settings → Appearance → Tray icon: Plain (default) or Colored |
+| Is the app still fast when hidden? | A working chat window drew 10–20 frames a second, also behind other windows (Wayland can't tell it's covered). Now 4, about half the CPU; hidden and minimized-by-the-app windows draw nothing (tested) |
+
+**Known gap:** a window minimized by KDE itself (task bar, shortcut) isn't told to the page: Chromium 156 reads KWin's
+"suspended" state but doesn't turn it into the page's visibility. KWin sends such a window no frames, so it should draw
+nothing anyway; the app still counts it as seen. A fix would watch minimize through the app's KWin script.
+
+**Try:** tray hide/show on each screen, maximized, tiled; the green number when a chat finishes while you type in another
+chat's window; Talpy glancing while a chat works; the renderer's CPU with a working chat window open (it was 15–21%,
+expected about 6–8% now).
+
 ## What changed (your list → what it does now)
 
 | You said | Now |
