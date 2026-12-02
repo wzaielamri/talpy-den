@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks";
-import { colorName, hostLabel, summaryText, tooltipLines } from "../../../core/src/shared/model";
+import { colorName, colorVar, hostLabel, summaryText, tooltipLines } from "../../../core/src/shared/model";
 import { CHAT_COLORS, type ChatColor, type Counts, type Group, type HostState, type Overall } from "../../../core/src/shared/types";
 import { editorTab, post, postApp } from "../env";
 import { CODICONS } from "../util/dialogs";
@@ -124,7 +124,8 @@ export function Header(props: {
 // is on (as VS Code shows its toggled filters: testing's Filter Coverage to Test, icon filter, toggled filterFilled);
 // its menu VS Code's context menu (ContextMenu.tsx, under the button, its end at the button's): VS Code's eight colours
 // as check items, by their names (more than one at once), a line, then VS Code's Clear Filters (markers/browser/
-// markersView clearFilter, also settingsEditor2's), greyed with none picked. An item closes the menu, as VS Code's
+// markersView clearFilter, also settingsEditor2's), greyed with none picked. Each colour's name has its dot before
+// it, the dot a chat's row shows (ContextMenu's entry dot: VS Code's group colour picker shows each colour so too). An item closes the menu, as VS Code's
 // menus' do. VS Code's views filter with "More Filters..." beside a text box (views/viewFilter): this one filters by
 // colour alone, so its button says so, as VS Code's Filter by Workspace and Filter by Inactivity say theirs (the
 // plan's Differences). Kept in the page's state, as Focus is (ui.colors: util/ui.ts); the lists keep only what
@@ -146,7 +147,8 @@ function ColorFilter({ colors }: { colors: readonly ChatColor[] }) {
       {open && button.current ? (
         <ContextMenu label={FILTER_BY_COLOR} at={{ under: button.current }} onClose={() => setOpen(false)}
           groups={[
-            CHAT_COLORS.map((c) => ({ id: c, label: colorName(c), checked: colors.includes(c), run: () => setColorFilter(toggled(c)) })),
+            CHAT_COLORS.map((c) => ({ id: c, label: colorName(c), dot: { id: c, color: colorVar(c) }, checked: colors.includes(c),
+              run: () => setColorFilter(toggled(c)) })),
             [{ id: "clear", label: CLEAR_FILTERS, disabled: !on, run: () => setColorFilter([]) }],
           ]} />
       ) : null}

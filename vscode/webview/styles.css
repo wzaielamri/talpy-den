@@ -8042,6 +8042,12 @@ button.pane-side-from:hover {
   text-overflow: ellipsis;
 }
 
+/* A colour's dot before an entry's label (Filter by Color's: a chat's own dot, .chat-dot below), on its line's
+   baseline: its middle half way up the capitals and the small letters */
+.toolbar-menu .menu-item-dot {
+  margin-right: 6px;
+}
+
 .toolbar-menu-keybinding {
   flex: 2 1 auto;
   padding: 0 2em;

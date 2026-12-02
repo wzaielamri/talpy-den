@@ -1742,6 +1742,8 @@ describe("Talpy Chat's windows", skip, () => {
     assert.equal(await open.getAttribute("aria-label"), "Filter by Color");
     assert.deepEqual(await menuLabels(dash), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Clear Filters"]);
     assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.getAttribute("aria-checked"))), Array(8).fill("false"));
+    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.querySelector<HTMLElement>(".toolbar-menu-label > .chat-dot")?.dataset.chatColor)),
+      ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"], "each colour's dot before its name");
     assert.equal(await open.locator("[role=separator]").count(), 1, "a line before Clear Filters");
     assert.ok(await open.getByRole("menuitem", { name: "Clear Filters" }).isDisabled(), "greyed with none picked");
     const [b, m] = [(await button.boundingBox())!, (await open.boundingBox())!];

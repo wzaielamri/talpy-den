@@ -1,4 +1,5 @@
-// ContextMenu (webview/components/ContextMenu.tsx) on its own, with every kind of row it draws, for the app's
+// ContextMenu (webview/components/ContextMenu.tsx) on its own, with every kind of row it draws (Pinned with a colour's
+// dot, as Filter by Color's), for the app's
 // test/contextMenu.test.ts (and to look at: dev/menuHarness.html, bundle first with node esbuild.mjs --harness). The page
 // keeps what it saw in window.seen: the rows that ran (`ran`), how often the menu asked to close (`closed`), and the
 // keys that reached the page's own listener (`keys`). window.openMenu(at) opens it; "before" is the button whose
@@ -33,7 +34,7 @@ function Harness() {
           groups={[
             [
               ...(dropped ? [] : [{ id: "plain", label: "Rename", key: "F2", run: ran("plain") }]),
-              { id: "on", label: "Pinned", checked: true, run: ran("on") },
+              { id: "on", label: "Pinned", checked: true, dot: { id: "red", color: "#f14c4c" }, run: ran("on") },
               { id: "off", label: "Notify me", checked: false, keepOpen: true, run: ran("off") },
               { id: "dead", label: "Disabled one", disabled: true, run: ran("dead") },
               ...extra,

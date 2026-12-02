@@ -13,7 +13,8 @@
 // Code's context view puts it (util/menuPlace.ts): at the pointer (2 px under it, flipped before it where it does not
 // fit), at a row (below it, else above it), or under a button (touching it, its end at the button's; above it where it
 // doesn't fit below); never taller than the window less 35 px, what doesn't fit scrolls, and never past its edges.
-// Rows: an entry (a check where `checked`, its key after it, `keepOpen` runs it without closing the menu) or a palette
+// Rows: an entry (a check where `checked`, a colour's dot before its label where `dot` (Filter by Color's), its key
+// after it, `keepOpen` runs it without closing the menu) or a palette
 // row of colour swatches (VS Code's `circle-filled` each, in its colour, its label the tooltip and the name, the
 // checked one marked; one with no colour an empty ring), the row named by its label. The classes `toolbar-menu`, `toolbar-menu-label`,
 // `toolbar-menu-keybinding` and `[role=separator]` stay beside VS Code's (`monaco-menu`, `action-item`, `keybinding`)
@@ -26,7 +27,9 @@ import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
 import { menuRoom, placeAtElement, placeAtPoint, placeUnder } from "../util/menuPlace";
 import { holdKeys } from "../util/popupKeys";
 
-export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string; run(): void }
+// (dot: a colour's dot before its label, a chat's own (.chat-dot): its id for the edge Black and White get, its colour)
+export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string;
+                             dot?: { id: string; color: string }; run(): void }
 export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
 // at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
 // lists open theirs at the focused row
@@ -194,7 +197,14 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
             role={row.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={row.checked} disabled={row.disabled} title={row.title}
             onClick={() => choose(row.run, row.keepOpen)}>
             <span class="menu-item-check" aria-hidden="true">{row.checked ? <Icon name={I.done} /> : null}</span>
-            <span class="action-label toolbar-menu-label">{row.label}</span>
+            <span class="action-label toolbar-menu-label">
+              {row.dot ? (
+                <span class="chat-dot menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
+                  <Icon name={CODICONS["circle-filled"]} />
+                </span>
+              ) : null}
+              {row.label}
+            </span>
             {row.key ? <span class="keybinding toolbar-menu-keybinding">{row.key}</span> : null}
           </button>
         )),

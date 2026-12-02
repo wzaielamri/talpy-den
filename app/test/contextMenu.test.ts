@@ -329,6 +329,25 @@ test("a row's label holds its letters, descenders too", skip, async () => {
   await gone();
 });
 
+// Release 4: an entry may show a colour's dot before its name (the dashboard's Filter by Color): the dot a chat's row
+// shows (.chat-dot, 8 px, VS Code's circle-filled in its colour, its edge for Black and White), hidden from a reader
+test("an entry's colour dot: before its name, in its colour, the size of a chat's", skip, async () => {
+  await open({ x: 120, y: 120 });
+  const pinned = menu().getByRole("menuitemcheckbox", { name: "Pinned" });
+  const dot = pinned.locator(".chat-dot");
+  assert.equal(await dot.getAttribute("data-chat-color"), "red");
+  assert.equal(await dot.getAttribute("aria-hidden"), "true");
+  assert.equal(await dot.evaluate((d) => getComputedStyle(d.querySelector("circle")!).fill), "rgb(241, 76, 76)");
+  const [d, row] = [(await dot.boundingBox())!, (await pinned.boundingBox())!];
+  const nameAt = await pinned.locator(".toolbar-menu-label").evaluate((l) => l.getBoundingClientRect().left + parseFloat(getComputedStyle(l).paddingLeft));
+  assert.equal(Math.round(d.width), 8, "8 px across");
+  assert.ok(Math.abs(d.x - nameAt) <= 0.5, "where the name would start, the name after it");
+  assert.ok(Math.abs(d.y + d.height / 2 - (row.y + row.height / 2)) <= 1.5, "centred in its row");
+  assert.equal(await menu().locator(".chat-dot").count(), 1, "only the entry given one");
+  await page.keyboard.press("Escape");
+  await gone();
+});
+
 // 4b Minor 6: rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu
 // keeps it (↑ ↓ and Escape still its own)
 test("rows added place it again inside the window; the focused row gone, the menu keeps the keyboard", skip, async () => {
