@@ -254,9 +254,10 @@ const JUMP_HIGH = 1.6;         // that many of his body's height
 const GRAVITY = 8 * JUMP_HIGH / Math.pow(JUMP_MS / 1000, 2);
 const STRETCH = 0.6, SQUASH = 0.7;   // as he takes off, as he lands (Talpy eases them back)
 const DUST_MS = 70;            // a landing's puff: a picture that long (FRAMES.dust of them)
-// his steps' length (ms, both feet) by how fast the ground goes: 500 at the start, 250 at twice it;
-// a few, so his pictures are kept (the nearest to 500 / the speed-up)
-const WALKS = [500, 420, 350, 290, 250];
+// his strides (both feet) a second by how fast the ground goes: STRIDES at the start, more as it
+// speeds up but gently (as its square root: his strides get longer too), STRIDES_MAX at most;
+// his feet go by the ground (talpy.walkPhase), a stride each 1000 / that ms of it
+const STRIDES = 2, STRIDES_MAX = 3;
 // cookies: about one gap in four has one, on the ground in its middle (a gap of at least two
 // bodies' widths and the cookie), else now and then one over a ground thing, where his body's
 // middle is at his jump's top (a jump that clears it takes it)
@@ -288,7 +289,7 @@ const SHRINK = 0.15;           // a thing's hit box is that much inside its draw
 const BODY_W = 0.55, BODY_H = 0.85, DUG_H = 0.3;   // his hit box, by his body's size
 const RUN_POSES = {
     run: () => COOKIE.chase.run(),
-    jump: () => COOKIE.chase.leap(),
+    jump: () => Object.assign(COOKIE.chase.leap(), { walk: 'leap' }),   // (his feet held, one ahead, one behind)
     dig: () => ({ depth: 'peek', hole: 1, eyes: 'squint', mouth: 'smile', plume: 'flick', tail: 'wag' }),
     bump: () => ({ depth: 'out', hole: 0, body: 'shake', eyes: 'squint', mouth: 'o', plume: 'wild', tail: 'droop',
                    fx: [['sparkle', 26, 14, { dy: -6 }], ['sparkle', 38, 12, { dy: -6, delay: 0.15 }]] })
@@ -320,6 +321,7 @@ export class Run extends Scored {
         this.tuftGap = 0;
         this.cloudGap = 0;
         this.last = '';            // the kind that came last (not the same again)
+        this.talpy.walkLed = true;   // (his feet go by the ground: tickGame)
         this.speeds();
         this.add('cloud').x = rnd(0.35, 0.75) * this.s.width;   // (a sky with a cloud from the start)
         this.setPose('run');
@@ -403,7 +405,11 @@ export class Run extends Scored {
         if (this.digging && now - this.digAt > DIG_MS)
             this.digging = false;
         this.setPose(this.jumpAt >= 0 ? 'jump' : this.digging ? 'dig' : 'run');
-        this.talpy.walkMs = this.walkMs();
+        // his feet go by the ground: the stride it takes him at this speed, in the game's own steps
+        // (whole ticks, as the ground's), so they keep pace with it at any frame rate
+        const t = this.talpy;
+        t.walkMs = this.walkMs();
+        t.walkPhase = (t.walkPhase + dt * 1000 / t.walkMs) % 1;
         // the ground goes by
         const step = this.speed * dt;
         this.dist += M_PER_S * this.speedUp * dt;
@@ -459,15 +465,9 @@ export class Run extends Scored {
         d.born = now;
     }
 
-    // his steps' length now: the nearest of WALKS to 500 at the start's speed
+    // his stride's length now (ms, both feet)
     walkMs() {
-        const want = 500 / this.speedUp;
-        let best = WALKS[0];
-        for (let i = 1; i < WALKS.length; i++) {
-            if (Math.abs(WALKS[i] - want) < Math.abs(best - want))
-                best = WALKS[i];
-        }
-        return best;
+        return 1000 / Math.min(STRIDES_MAX, STRIDES * Math.sqrt(this.speedUp));
     }
 
     // his hit box: [left, top, right, bottom], stage px
@@ -552,5 +552,6 @@ export class Run extends Scored {
     ended() {
         this.digging = false;
         this.talpy.walkMs = 500;
+        this.talpy.walkLed = false;
     }
 }

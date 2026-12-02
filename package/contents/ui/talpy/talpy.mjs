@@ -270,6 +270,29 @@ const SETTLE_MS = 280;
 const TWEENED = ['depth', 'armL', 'armR', 'armLy', 'armRy', 'plume', 'lx', 'ly', 'sip'];
 const ONE_SHOT = { body: { stretch: 1300, inhale: 450, trip: 1500, bow: 1200, tug: TUG_MS }, arms: { throw: 550 }, plume: { flick: 400, twirl: 800 } };
 
+// ---------------------------------------------------------------- his stride
+
+// On his feet (walk 1), at p of a stride (0 to 1, both feet: Talpy.walkPhase):
+// each foot is in the air half of it, the left one in the first half, the
+// right one in the second, so they take turns and never move together; in
+// the air a foot comes up STEP_UP and forward, on the ground it goes back as
+// the ground goes under it, STEP_REACH either side of where it stands. His
+// body is highest as his feet change over and lowest with a foot under him
+// (STEP_BOB), and a foot on the ground stays on it. In the air (walk 'leap':
+// the Run's jump) his feet hold one pose, one ahead and one behind. Returns
+// how high his body is (box units, up) and his feet for art.feet: [turn,
+// turn, lift, lift, shift, shift], the left foot's first.
+const STEP_UP = 2.4, STEP_REACH = 2.5, STEP_BOB = 1.3;
+const LEAP_FEET = [-14, 14, -1.2, -0.6, -2.2, 2.2];
+export function walkPose(p) {
+    p = ((p % 1) + 1) % 1;
+    const bob = STEP_BOB * (0.5 + 0.5 * Math.cos(4 * Math.PI * p));
+    const foot = q => q < 0.5 ? [bob - STEP_UP * Math.sin(2 * Math.PI * q), STEP_REACH * (2 * sine(2 * q) - 1)]
+        : [bob, STEP_REACH * (3 - 4 * q)];
+    const l = foot(p), r = foot((p + 0.5) % 1);
+    return { bob: bob, feet: [0, 0, l[0], r[0], l[1], r[1]] };
+}
+
 // ---------------------------------------------------------------- the hole
 
 // The hole as it opens or closes (hole 0 to 1.1, a little over at the end of
@@ -1141,8 +1164,10 @@ export class Talpy {
         this.chasing = false;     // after a cookie (chase): on its feet, the host moves it
         this.chased = '';         // how (chaseAs)
         this.frameMs = 40;        // see tick()
-        this.walkMs = 500;        // a step's length, both feet (a game's: as quick as the ground goes)
-        this.walkT = -1;          // (a film's picture: its time in the step, placeMoves)
+        this.walkMs = 500;        // a stride's length, both feet (a game's: as quick as the ground goes)
+        this.walkPhase = 0;       // where his feet are in it (0 to 1, walkPose): his clock moves it on,
+        this.walkLed = false;     // or a game, by its ground (true)
+        this.walkAt = -1;         // (a film's picture: its own place in the stride, placeMoves)
         this.stepAt = 0;          // when the pose shown began
         this.big = false;         // a big move is under way (see stills), since bigAt
         this.bigAt = 0;
@@ -1598,6 +1623,8 @@ export class Talpy {
             this.st.mouth = 'wavy';
         }
         const v = this.v, st = this.st;
+        if (st.walk === '1' && !this.walkLed)
+            this.walkPhase = (this.walkPhase + dt / this.walkMs) % 1;
         const before = {};
         for (const key in EASED)
             before[key] = v[key] || 0;
@@ -1784,8 +1811,7 @@ export class Talpy {
             s.v.plume = plumeAngle(st.plume, at(PLUME_BEATS[st.plume]), 1);
         // (a move that happens once shows as done)
         s.since.body = s.now - (BODY_BEATS[st.body] !== undefined ? at(BODY_BEATS[st.body]) : 1e7);
-        s.walkMs = this.walkMs;
-        s.walkT = st.walk === '1' ? at(this.walkMs / 2) : -1;
+        s.walkAt = st.walk === '1' ? (at(this.walkMs / 2) / this.walkMs) % 1 : -1;
     }
 
     // ------------------------------------------------------------ films (see films.mjs)
@@ -1822,7 +1848,15 @@ export class Talpy {
             return null;
         const st = this.st, moves = this.moves();
         let frames = 1, frame = 0, round = 0, every = Infinity;
-        if (moves.length) {
+        if (st.walk === '1') {
+            // (on his feet, his stride is the round, one way: as many pictures
+            // as a round has at most, the one where his feet are now, so they
+            // go by his stride, not by the ticks, and serve every pace)
+            round = this.walkMs;
+            frames = Math.max(4, maxFrames || 12);
+            frame = Math.floor(this.walkPhase * frames) % frames;
+            every = round / frames;
+        } else if (moves.length) {
             let quick = moves[0];
             for (const m of moves) {
                 if (m[1] < quick[1])
@@ -1996,9 +2030,10 @@ export class Talpy {
         // the whole creature: hops, sways, tumbles
         ctx.save();
         ctx.translate(move.wx || 0, move.wy || 0);
-        const W = this.walkMs, wt = this.walkT >= 0 ? this.walkT : now;   // (a picture's own time in its step: posed)
-        if (st.walk === '1')
-            ctx.translate(0, -1.3 * alt(wt, W / 2));
+        // (on his feet: where in his stride, a picture's own place in it when posed)
+        const walk = st.walk === '1' ? walkPose(this.walkAt >= 0 ? this.walkAt : this.walkPhase) : null;
+        if (walk)
+            ctx.translate(0, -walk.bob);
         if (move.wr)
             art.about(ctx, move.ox || 32, move.oy || 57, move.wr);
         if (st.depth === 'out')
@@ -2006,8 +2041,10 @@ export class Talpy {
         let feet = null;
         if (st.held === '1')
             feet = [lerp(-18, 18, alt(now, 450)), lerp(-18, 18, alt(now + 225, 450)), 0, 0];
-        else if (st.walk === '1')
-            feet = [0, 0, kf((wt % W) / W, [[0, 0], [0.25, -2.4], [0.5, 0], [1, 0]]), kf(((wt + W / 2) % W) / W, [[0, 0], [0.25, -2.4], [0.5, 0], [1, 0]])];
+        else if (walk)
+            feet = walk.feet;
+        else if (st.walk === 'leap')
+            feet = LEAP_FEET;
         // feet stand on the ground: over its hole they'd hang in it (unless it jumps clear)
         if (st.tunnel === '1' || v.hole <= 0.02 || (move.wy || 0) < -3)
             art.feet(ctx, pal, feet);

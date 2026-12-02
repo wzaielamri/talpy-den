@@ -181,13 +181,14 @@ export function body(ctx, pal) {
     ctx.fill();
 }
 
+// angles: [turn, turn, lift, lift, shift, shift], the left foot's first (degrees, box units down and right)
 export function feet(ctx, pal, angles) {
     for (let i = 0; i < 2; i++) {
         const x = i ? 40 : 24;
         ctx.save();
         about(ctx, x, 53.3, angles ? angles[i] : 0);
-        if (angles && angles[2 + i])
-            ctx.translate(0, angles[2 + i]);
+        if (angles && (angles[2 + i] || angles[4 + i]))
+            ctx.translate(angles[4 + i] || 0, angles[2 + i] || 0);
         ellipse(ctx, x, 55.6, 4.4, 2.3, pal.shade);
         line(ctx, `M${x - 1.4} 55.9v1.4M${x + 1.4} 55.9v1.4`, pal.skin, 0.8, 0.85);
         ctx.restore();

@@ -223,9 +223,9 @@ function play(o) {
         }
         if (g.state === 'run') {
             const w = t.walkMs;
-            if ([500, 420, 350, 290, 250].indexOf(w) < 0 || w > lastWalk) walkOk = false;
+            if (w > lastWalk + 1e-9) walkOk = false;
             lastWalk = w;
-            if (!walks.length || walks[walks.length - 1][1] !== w) walks.push([Math.round(g.speedUp * 100) / 100, w]);
+            if (!walks.length || Math.abs(walks[walks.length - 1][1] - w) >= 10) walks.push([Math.round(g.speedUp * 100) / 100, Math.round(w)]);
             if (g.lift === 0 && !g.digging && !t.moves().some(m => m[0] === 'walk' && m[1] === w / 2)) walkMoves = false;
         }
         const slots = new Set();
@@ -417,11 +417,88 @@ class RunTests(unittest.TestCase):
     def test_his_steps_keep_pace_with_the_ground(self):
         for r in self.r["far"]:
             with self.subTest(seed=r):
-                self.assertTrue(r["walkOk"])             # (from the set, never slower as he speeds up)
-                self.assertEqual(r["walks"][0][1], 500)
-                self.assertEqual(r["walks"][-1][1], 250)       # (the quickest steps, from about 1.85 × the start)
+                self.assertTrue(r["walkOk"])             # (never slower as he speeds up)
+                self.assertAlmostEqual(r["walks"][0][1], 500, delta=10)   # (two strides a second at the start)
+                for speed_up, ms in r["walks"]:          # (more as the ground speeds up, gently: as its square root)
+                    self.assertAlmostEqual(ms, 500 / speed_up ** 0.5, delta=2)
                 self.assertGreaterEqual(r["walks"][-1][0], 1.8)
-                self.assertTrue(r["walkMoves"])          # (his pictures step at that pace: the walk is a move)
+                self.assertGreaterEqual(r["walks"][-1][1], 1000 / 3)   # (three a second at most)
+                self.assertTrue(r["walkMoves"])          # (the walk is a move: his pictures go by it)
+
+    def test_his_feet_take_turns_and_go_by_the_ground_at_any_frame_rate(self):
+        # A film of the Run (the hero's, as VS Code and the widget make it), at 60 and 144 frames a
+        # second: the stride's pictures go one way round (never back), two strides a second at the
+        # start whatever the frame rate, and in each picture at most one foot is off the ground,
+        # the left in the stride's first half, the right in its second; in the air (a jump) his
+        # feet hold one pose
+        out = run_node("""
+import { pickGame } from %s;
+import { walkPose } from %s;
+function film(hz) {
+    let seed = 7;   // (mulberry32: the same run each time)
+    Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+                          t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const t = new Talpy({});
+    let now = 1000, px = 100;
+    t.tick(now);
+    const g = pickGame(t, { stage: () => ({ width: 600, height: 200, ground: 160, unit: 1.5, bodyWidth: 60, bodyHeight: 50,
+                                            minX: 30, maxX: 570 }),
+                            px: () => px, moveTo: x => { px = x; }, say() {}, hush() {}, changed() {}, face() {}, best: () => 0,
+                            saveBest() {}, grow() {}, runOk: () => true }, 'run');
+    g.start(now);
+    const tick = 1000 / hz, every = tick * Math.max(1, Math.round(16.67 / tick));
+    const f = new Films(t, { frameMs: every, maxFrames: 32, sheets: 36, tweenMs: 0, restMs: 200, smooth: true, clockMs: tick });
+    const phases = [];
+    let live = 0, back = 0, turns = 0, both = 0, wrong = 0;
+    for (let ms = 0; ms < 4000; ms += tick) {
+        now = 1000 + ms;
+        t.tick(now);
+        g.tick(now);
+        g.things.length = 0;   // (nothing on his way: he runs on)
+        f.tick(now);
+        if (ms < 3000) continue;   // (past the start, out and settled; then a second of running)
+        const d = f.front.d;
+        if (f.front.key === '' || !d) { live++; continue; }
+        const p = d.phase;   // (the picture's place in the stride, as it's drawn: posed)
+        if (Math.abs(t.posed(d).walkAt - p) > 1e-9) wrong++;
+        if (phases.length) {
+            const step = (p - phases[phases.length - 1] + 1) %% 1;
+            if (step > 0.5) back++;
+            if (p < phases[phases.length - 1]) turns++;
+        }
+        phases.push(p);
+        const w = walkPose(p), up = w.feet.slice(2, 4).map(dy => dy < w.bob - 0.01);
+        if (up[0] && up[1]) both++;
+        if ((up[0] && p >= 0.5) || (up[1] && p < 0.5)) wrong++;
+    }
+    return { pictures: phases.length, live, back, turns, both, wrong, first: phases[0], last: phases[phases.length - 1] };
+}
+// in the air: his feet's pose while he jumps (drawn live), the same all along
+const t = new Talpy({});
+t.tick(1000);
+const g = pickGame(t, { stage: () => ({ width: 600, height: 200, ground: 160, unit: 1.5, bodyWidth: 60, bodyHeight: 50, minX: 30,
+                                        maxX: 570 }), px: () => 100, moveTo() {}, say() {}, hush() {}, changed() {}, face() {},
+                        best: () => 0, saveBest() {}, grow() {}, runOk: () => true }, 'run');
+g.start(1000);
+for (let now = 1016; now < 3600; now += 16) { t.tick(now); g.tick(now); }
+g.press('jump');
+const air = new Set();
+for (let now = 3600; now < 3600 + 500; now += 16) { t.tick(now); g.tick(now); if (g.lift > 0) air.add(t.st.walk); }
+console.log(JSON.stringify({ at60: film(60), at144: film(144), air: Array.from(air), stance: walkPose(0.6).feet[2],
+                             bob: walkPose(0.6).bob }));
+""" % (json.dumps(str(TALPY / "games.mjs")), json.dumps(str(TALPY / "talpy.mjs"))))
+        for hz in ("at60", "at144"):
+            with self.subTest(hz=hz):
+                r = out[hz]
+                self.assertEqual(r["live"], 0)              # (all from the film's pictures)
+                self.assertEqual(r["back"], 0)              # (one way round: never a step back)
+                self.assertEqual(r["turns"], 2)             # (two strides in a second at the start)
+                self.assertEqual(r["both"], 0)              # (never both feet up)
+                self.assertEqual(r["wrong"], 0)             # (the left foot up in the first half, the right in the second)
+                self.assertGreaterEqual(r["pictures"], 59)  # (a new picture every frame or so)
+        self.assertEqual(out["air"], ["leap"])           # (his feet held in the air, not running)
+        self.assertGreater(out["bob"], 0.5)
+        self.assertEqual(out["stance"], out["bob"])     # (a foot on the ground stays on it as his body bobs)
 
     def test_a_double_click_is_one_jump(self):
         self.assertEqual(self.r["early"]["liftAfterLanding"], 0)   # (a second press long before landing: dropped)
