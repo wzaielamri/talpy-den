@@ -9,6 +9,7 @@ import { useView } from "./context";
 import { GroupSection } from "./GroupSection";
 import { IconButton } from "./IconButton";
 import { Tag } from "./Tag";
+import { Spinner } from "./Spinner";
 
 // An SSH host or a container you picked: its accounts, chats and recent
 // chats. Its last good answer is kept when a check fails: shown dimmed, under
@@ -46,7 +47,7 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
           <Tag text="this window" title={`The ${container ? "container" : "host"} ${words(shell).thisWindow} is connected to`} />
         ) : null}
         <span class="spacer" />
-        {h.loading ? <span class="spinner" role="status" aria-label={`Checking ${name}…`} /> : null}
+        {h.loading ? <Spinner label={`Checking ${name}…`} /> : null}
         {updated ? <span class="host-updated small muted">{updated}</span> : null}
         {hidden > 0 ? (
           <IconButton

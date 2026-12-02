@@ -37,11 +37,12 @@ function bundle(): string {
   return bundled;
 }
 
-// A page on a screen of hz (60 unless said). A frame asked for comes at the
-// screen's next refresh; asked for after a while without frames, Chromium
-// hands over the one of its last refresh at once (handsLast), as it did here.
-// hidden: the page starts hidden. What a follower throws is reported (reported).
-function page(handsLast = true, { hz = 60, hidden = false } = {}) {
+// A page on a screen of hz (60 unless said), its refreshes phase ms after the
+// page's clock's whole frames. A frame asked for comes at the screen's next
+// refresh; asked for after a while without frames, Chromium hands over the one
+// of its last refresh at once (handsLast), as it did here. hidden: the page
+// starts hidden. What a follower throws is reported (reported).
+function page(handsLast = true, { hz = 60, hidden = false, phase = 0 } = {}) {
   const VSYNC = 1000 / hz;
   let now = 1000;
   let lastFrameAt = -Infinity; // (when the page last had a frame)
@@ -61,7 +62,7 @@ function page(handsLast = true, { hz = 60, hidden = false } = {}) {
     clearTimeout: (id: number) => void (timers = timers.filter((t) => t.id !== id)),
     requestAnimationFrame: (fn: (t: number) => void) => {
       const id = ++ids;
-      const next = Math.floor(now / VSYNC + 1e-9) * VSYNC + VSYNC;
+      const next = Math.floor((now - phase) / VSYNC + 1e-9) * VSYNC + VSYNC + phase;
       const idle = now - lastFrameAt > 1.5 * VSYNC;
       frames.push({ fn, id, at: handsLast && idle ? next - VSYNC : next });
       return id;
@@ -123,6 +124,20 @@ function mover(beat: Any, count = 1, quick = () => false) {
   return { at, stop: () => beat.cancelBeat(wish) };
 }
 
+// Something small that moves in the page's steps as long as it lives (a glyph, a dot, a spinner): the times it moved
+function stepper(beat: Any, every?: number) {
+  const at: number[] = [];
+  let wish = 0;
+  const step = (): void => {
+    wish = beat.nextStep((t: number) => {
+      at.push(t);
+      step();
+    }, every);
+  };
+  step();
+  return { at, stop: () => beat.cancelBeat(wish) };
+}
+
 // The intervals under 200 ms of setInterval calls in source
 function quickTimers(source: string): number[] {
   return [...source.matchAll(/setInterval\(([\s\S]{0,400}?),\s*(\d+)\s*\)/g)].map((m) => Number(m[2])).filter((ms) => ms < 200);
@@ -149,31 +164,81 @@ test("the beat comes every other frame of a 60 Hz screen, 30 a second, the same 
   }
 });
 
-test("a glyph on every third beat moves ten times a second, on beats of the pets'", () => {
+test("the small things move in steps, four a second, on beats of the pets'", () => {
   const p = page();
   const pets = mover(p.beat);
-  const glyph = mover(p.beat, 3);
+  const glyph = stepper(p.beat);
   p.run(2000);
-  const last = glyph.at.slice(-10);
-  assert.deepEqual(new Set(gaps(last)), new Set([100]));
+  const last = glyph.at.slice(-6);
+  for (const g of gaps(last)) assert.ok(Math.abs(g - 250) <= 17, `${g} ms apart (on the pets' beat nearest each step)`);
   for (const t of last) assert.ok(pets.at.includes(t), "the glyph drew a frame of its own");
   // alone it's woken once a picture, not at every beat
   pets.stop();
   const wakes = p.seen.wakes;
   const frames = p.seen.frames;
   const from = glyph.at.length;
-  p.run(1000);
+  p.run(2000);
   const pictures = glyph.at.length - from;
-  assert.ok(Math.abs(pictures - 10) <= 1, `${pictures} pictures a second`);
+  assert.ok(Math.abs(pictures - 8) <= 1, `${pictures} pictures in 2 s`);
   assert.ok(p.seen.wakes - wakes <= pictures + 1, `${p.seen.wakes - wakes} wake-ups for ${pictures} pictures`);
   assert.ok(p.seen.frames - frames <= pictures + 1, `${p.seen.frames - frames} frames for ${pictures} pictures`);
-  assert.deepEqual(new Set(gaps(glyph.at.slice(-8))), new Set([100]));
+  assert.deepEqual(new Set(gaps(glyph.at.slice(-6))), new Set([250]));
   glyph.stop();
+});
+
+test("small things that began at different times move on the same frames: four a second for all of them", () => {
+  // (each counted its pictures from the beat it began on: a glyph and a dot that began on different beats, as a
+  // tool call's dot does while the glyph runs, drew a frame each, twenty a second where ten were meant)
+  for (const handsLast of [true, false]) {
+    const p = page(handsLast);
+    const glyph = stepper(p.beat);
+    p.run(137);
+    const dot = stepper(p.beat);
+    p.run(91);
+    const spinner = stepper(p.beat);
+    const bar = stepper(p.beat, 125); // (a busy bar: half steps)
+    p.run(1000);
+    const frames = p.seen.frames;
+    const from = glyph.at.length;
+    p.run(2000);
+    const pictures = glyph.at.length - from;
+    assert.ok(Math.abs(pictures - 8) <= 1, `${pictures} pictures in 2 s`);
+    for (const t of glyph.at.slice(-6)) {
+      assert.ok(dot.at.includes(t), `the dot drew a frame of its own (handsLast ${handsLast})`);
+      assert.ok(spinner.at.includes(t), "the spinner drew a frame of its own");
+      assert.ok(bar.at.includes(t), "the bar's steps aren't on the glyph's");
+    }
+    for (const g of gaps(bar.at.slice(-8))) assert.ok(Math.abs(g - 125) <= 17, `the bar: ${g} ms apart`);
+    // (the bar's sixteen pictures, the rest on its frames; at most a frame handed over before each, let go)
+    assert.ok(p.seen.frames - frames <= 2 * 16 + 1, `${p.seen.frames - frames} frames in 2 s`);
+    for (const m of [glyph, dot, spinner, bar]) m.stop();
+    assert.deepEqual(p.pending(), { timers: 0, frames: 0 });
+  }
+});
+
+test("a step alone gets its frame at once, wherever the screen's refreshes fall on the page's clock", () => {
+  // (woken just after its time, the screen's last refresh could be more than half a frame before it: no beat then,
+  // and a frame for nothing before the next one)
+  for (let phase = 0; phase < 16.6; phase += 1.3) {
+    const p = page(true, { phase });
+    const glyph = stepper(p.beat);
+    p.run(500);
+    const wakes = p.seen.wakes;
+    const frames = p.seen.frames;
+    const from = glyph.at.length;
+    p.run(2000);
+    const pictures = glyph.at.length - from;
+    assert.ok(Math.abs(pictures - 8) <= 1, `phase ${phase}: ${pictures} pictures in 2 s`);
+    assert.equal(p.seen.frames - frames, pictures, `phase ${phase}: ${p.seen.frames - frames} frames for ${pictures} pictures`);
+    assert.ok(p.seen.wakes - wakes <= pictures + 1, `phase ${phase}: ${p.seen.wakes - wakes} wake-ups for ${pictures} pictures`);
+    for (const g of gaps(glyph.at.slice(-6))) assert.ok(Math.abs(g - 250) <= 17, `phase ${phase}: ${g} ms apart`);
+    glyph.stop();
+  }
 });
 
 test("a change that can wait (the turn's clock) comes with the glyph's next picture, no frame of its own", () => {
   const p = page();
-  const glyph = mover(p.beat, 3);
+  const glyph = stepper(p.beat);
   p.run(1000);
   const came: number[] = [];
   for (let i = 0; i < 5; i++) {
@@ -207,7 +272,7 @@ test("a follower that throws doesn't stop the others", () => {
   };
   bad();
   const good = mover(p.beat);
-  const glyph = mover(p.beat, 3);
+  const glyph = stepper(p.beat);
   p.run(1000);
   assert.equal(p.reported.length, 1, "the error isn't reported");
   assert.equal(String(p.reported[0]), "Error: drawn wrong");
@@ -215,7 +280,7 @@ test("a follower that throws doesn't stop the others", () => {
   const m = glyph.at.length;
   p.run(1000);
   assert.ok(good.at.length - n >= 29, `${good.at.length - n} beats a second after it threw`);
-  assert.ok(glyph.at.length - m >= 9, `${glyph.at.length - m} glyph pictures a second after it threw`);
+  assert.ok(glyph.at.length - m >= 3, `${glyph.at.length - m} glyph pictures a second after it threw`);
   good.stop();
   glyph.stop();
 });
@@ -319,10 +384,10 @@ test("Talpy Chat's dot blinks as the CSS animation did: to a quarter and back in
 test("nothing on the pages animates forever on the compositor's clock", () => {
   // An animation that never ends draws the whole page at every frame of the
   // screen (14% of a core here for a fading dot): what keeps moving moves on
-  // the beat. The spinner shows only while something loads.
+  // the beat, the small things (a spinner too) in its steps.
   const css = ["webview/styles.css", "webview/pets/pets.css"].map((f) => readFileSync(path.join(repo, f), "utf8")).join("\n");
-  const forever = [...css.matchAll(/animation:[^;]*infinite[^;]*;/g)].map((m) => m[0]);
-  assert.deepEqual(forever, ["animation: td-spin 0.8s linear infinite;"]);
+  const forever = [...css.matchAll(/animation[^;{}]*infinite[^;]*;/g)].map((m) => m[0]);
+  assert.deepEqual(forever, []);
   // (every page's file, in every folder of webview/: Talpy Chat's view is in chat/, and what's added later is read too)
   const files: string[] = [];
   const walk = (dir: string) => {

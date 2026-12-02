@@ -355,7 +355,9 @@ export function progressTransform(ms: number): string {
   return `translateX(${x.toFixed(1)}%) scaleX(${scale.toFixed(3)})`;
 }
 
-// A spinning codicon's turn (VS Code's ~spin: a turn each 1.5 s), in degrees, where it is ms in
-export function spinTurn(ms: number): number {
-  return Math.floor((((ms % 1500) + 1500) % 1500) / 100) * 24;
+// A spinner's turn at a step of the page's clock (pets/beat.ts stepOf), in degrees: an eighth of a turn a step, a turn
+// in two seconds at four steps a second (VS Code's ~spin and the spinner's CSS animation turned smoothly, at every
+// frame of the screen)
+export function spinTurn(step: number): number {
+  return (((step % 8) + 8) % 8) * 45;
 }

@@ -103,6 +103,18 @@
 
 ### Better
 
+- **A working chat draws four frames a second, not ten to twenty.** Talpy's
+  glyph on the working line drew 10 pictures a second, a running tool
+  call's ● 10 more once it began on another beat than the glyph's, and the
+  context tag's little bar slid for 0.6 s at the screen's rate each time it
+  moved on. Now the small things that move (the glyph, the ●, the spinners)
+  move in steps, four a second, all on the same frames whenever each began;
+  the turn's clock comes with them; the context bar moves at once; and a
+  chat said again unchanged isn't drawn again. The spinners turn an eighth
+  of a turn a step instead of on a CSS animation at the screen's rate.
+  Measured with the demo page (% of one core, software compositing): a
+  working chat's tab 10 → 4 frames a second and 2.3 → 1.2, its Steps tab
+  with new steps coming in 16 → 4.6 frames a second and 7.8 → 4.6.
 - **Talpy Chat's header is one bar, in the chat's colour.** The chat's name,
   state and machine, then its buttons and its ⋯, in one row; a chat you gave
   a colour has it as the bar's ground. A right-click on the bar opens the

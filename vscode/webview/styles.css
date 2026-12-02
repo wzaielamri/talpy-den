@@ -613,6 +613,12 @@ button:focus-visible {
   flex: none;
 }
 
+/* (it moves on with the chat's steps, a percent at a time: at once, not by a transition drawn at every frame of the
+   screen for 0.6 s each time) */
+.pane-ctx > .meter > span {
+  transition: none;
+}
+
 button.pane-ctx {
   background: none;
   font-family: inherit;
@@ -2295,13 +2301,7 @@ button.wf-phase-line:hover {
   border: 2px solid var(--td-track);
   border-top-color: var(--td-working);
   border-radius: 50%;
-  animation: td-spin 0.8s linear infinite;
-}
-
-@keyframes td-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  /* (turned in the page's steps: components/Spinner.tsx) */
 }
 
 /* ---------------------------------------------------------------------------

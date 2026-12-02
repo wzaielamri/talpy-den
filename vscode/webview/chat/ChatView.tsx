@@ -808,6 +808,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const fields = useMemo(() => new FieldHold(), []); // (while nobody sees the view, its focused field has no caret to blink)
   const APP_BINDINGS = useMemo(appBindings, []);
   const [chat, setChat] = useState<PaneChat | null>(null);
+  // (the chat as its host last said it: its host says it again at each of its looks, mostly the same, and the view is
+  // drawn again only when something in it changed)
+  const chatSaid = useRef("");
   const [items, setItems] = useState<PaneItem[]>([]);
   const [more, setMore] = useState(false);
   const [capped, setCapped] = useState(false); // (Show earlier went as far as a tab goes)
@@ -1335,7 +1338,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   useEffect(() => {
     const onMessage = (m: PaneHostMessage) => {
       if (!m || typeof m !== "object") return;
-      if (m.type === "chat") setChat(m.chat);
+      if (m.type === "chat") {
+        const said = JSON.stringify(m.chat);
+        if (said !== chatSaid.current) {
+          chatSaid.current = said;
+          setChat(m.chat);
+        }
+      }
       else if (m.type === "textSize") setScale(m.scale);
       else if (m.type === "font") setFont(m.family);
       else if (m.type === "visible") {

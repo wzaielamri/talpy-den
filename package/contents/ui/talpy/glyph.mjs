@@ -25,7 +25,10 @@ export function glyphMoves(state) {
     return state === 'waiting' || state === 'working' || state === 'thinking';
 }
 
-export function drawGlyph(ctx, state, color, now) {
+// step: how far apart its pictures come when they come in steps (the
+// webview's, four a second): the thinking blink, shorter than a step, lasts
+// one then, so the step it falls in shows it
+export function drawGlyph(ctx, state, color, now, step) {
     now = now || 0;
     let dig = 0, lamp = 0, lookX = 0, lookY = 0, shift = 0, blink = false;
     if (state === 'none') {
@@ -44,7 +47,7 @@ export function drawGlyph(ctx, state, color, now) {
         lookX = 0.6;
         lookY = -0.5;
         lamp = kf((now % 2600) / 2600, [[0, -6], [0.5, 8], [1, -6]]);
-        blink = now % 3900 < 140;
+        blink = now % 3900 < Math.max(140, step || 0);
     }
     ctx.save();
     ctx.fillStyle = color;

@@ -1958,7 +1958,8 @@ describe("Talpy Chat's windows", skip, () => {
       seen.shown = shown.dashboard;
       seen.chatShown = shown.chat;
       assert.ok(seen.shown > 20, `shown: ${seen.shown} paints in 2 s`);
-      assert.ok(seen.chatShown > 10, `the working chat's window: ${seen.chatShown} paints in 2 s`);
+      // (its Talpy four times a second, its caret twice: a few frames, not none)
+      assert.ok(seen.chatShown > 3, `the working chat's window: ${seen.chatShown} paints in 2 s`);
       assert.deepEqual(await box(), { focused: true, readOnly: false }, "its reply box has the focus, its caret blinking");
 
       // hidden
@@ -2000,7 +2001,7 @@ describe("Talpy Chat's windows", skip, () => {
       seen.unlocked = unlocked.dashboard;
       seen.chatUnlocked = unlocked.chat;
       assert.ok(seen.unlocked > 20, `unlocked: ${seen.unlocked} paints`);
-      assert.ok(seen.chatUnlocked > 10, `the working chat's window, unlocked: ${seen.chatUnlocked} paints`);
+      assert.ok(seen.chatUnlocked > 3, `the working chat's window, unlocked: ${seen.chatUnlocked} paints`);
       assert.deepEqual(await box(), { focused: true, readOnly: false }, "the reply box as it was");
     } finally {
       chatsWorld!.lock(false);

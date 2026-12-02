@@ -20,21 +20,21 @@
 // Ctrl+Home and Ctrl+End (with Alt too) to the first and the last, Alt+↑ ↓ and Ctrl+Alt+↑ ↓ from group to group (Shown's
 // moveGroup); Space ticks a row in a list of many (once ↓ took the keyboard there), Enter takes, Escape dismisses, Tab
 // goes round the box; keys pressed in a box never reach the page's own. In VS Code a page never gets one, and this draws
-// nothing. Nothing animates in or out; a busy bar and a spinner move in steps on the page's beat (pets/beat.ts),
-// only while they're shown.
+// nothing. Nothing animates in or out; a busy bar and a spinner move in steps of the page's clock (pets/beat.ts
+// nextStep), only while they're shown.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import { cancelBeat, nextBeat } from "../pets/beat";
-import { CODICONS, fuzzyMatch, inputMessage, modalButtons, progressTransform, shownText, spinTurn, visibleRows, wheelScrolls, WORDS } from "../util/dialogs";
+import { cancelBeat, nextStep, STEP_MS } from "../pets/beat";
+import { CODICONS, fuzzyMatch, inputMessage, modalButtons, progressTransform, shownText, visibleRows, wheelScrolls, WORDS } from "../util/dialogs";
 import { ariaAlert, ariaRegions } from "../util/aria";
 import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from "../util/dialogState";
 import { I, Icon, type IconName } from "../util/icons";
 import { quickInputOpened, quickInputShown } from "../util/quickInput";
 import { useReducedMotion } from "./BlinkDot";
 import { NewChatDialog } from "./NewChatDialog";
-import { GLYPH_BEATS } from "./TalpyIcon";
+import { Spinner } from "./Spinner";
 
 const LEVEL_ICON: Record<Of<"message">["level"], IconName> = { info: CODICONS.info, warning: CODICONS.warning, error: CODICONS.error };
 // (the codicons VS Code's own boxes draw: a checkbox's tick, a toast's chevron to unfold or fold it)
@@ -566,8 +566,8 @@ function StatusText({ text }: { text: string }) {
 
 // ---------------------------------------------------------------- what moves
 
-// VS Code's infinite progress bar: its bit moved on the page's beat, every GLYPH_BEATS beats, while it's busy (still
-// with less motion asked for)
+// VS Code's infinite progress bar: its bit moved in the page's steps, eight a second (half steps: on the same frames as
+// the rest, and between), while it's busy (still with less motion asked for)
 function BusyBar({ busy }: { busy: boolean }) {
   const bit = useRef<HTMLDivElement>(null);
   const still = useReducedMotion();
@@ -578,11 +578,11 @@ function BusyBar({ busy }: { busy: boolean }) {
     let wish = 0;
     let stopped = false;
     const step = (): void => {
-      wish = nextBeat((now) => {
+      wish = nextStep((now) => {
         if (stopped) return;
         el.style.transform = progressTransform(now - since);
         step();
-      }, false, GLYPH_BEATS);
+      }, STEP_MS / 2);
     };
     el.style.transform = progressTransform(0);
     step();
@@ -599,33 +599,11 @@ function BusyBar({ busy }: { busy: boolean }) {
   );
 }
 
-// A task's spinner in the status line (VS Code's sync~spin), turned in steps on the page's beat
+// A task's spinner in the status line (VS Code's sync~spin), turned in the page's steps
 function Spin() {
-  const box = useRef<HTMLSpanElement>(null);
-  const still = useReducedMotion();
-  useEffect(() => {
-    const el = box.current;
-    if (!el || still) return undefined;
-    const since = performance.now();
-    let wish = 0;
-    let stopped = false;
-    const step = (): void => {
-      wish = nextBeat((now) => {
-        if (stopped) return;
-        el.style.transform = `rotate(${spinTurn(now - since)}deg)`;
-        step();
-      }, false, GLYPH_BEATS);
-    };
-    step();
-    return () => {
-      stopped = true;
-      cancelBeat(wish);
-      el.style.transform = "";
-    };
-  }, [still]);
   return (
-    <span class="dialog-spin" ref={box} aria-hidden="true">
+    <Spinner class="dialog-spin">
       <Icon name={I.refresh} />
-    </span>
+    </Spinner>
   );
 }

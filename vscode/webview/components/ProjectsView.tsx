@@ -35,6 +35,7 @@ import { Reading } from "./Reading";
 import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
 import { pageScrollBy } from "../util/pageScroll";
 import { dotClass } from "./SessionRow";
+import { Spinner } from "./Spinner";
 
 export function ProjectsView() {
   const answer = useStore(projectsAnswer);
@@ -120,7 +121,7 @@ function HostProjectsSection({ read, now }: { read: HostProjects; now: number })
         <Icon name={container ? I.container : I.host} class="host-icon" />
         <h2 class="host-name" title={name}>{container ? container.name : read.host}</h2>
         <span class="spacer" />
-        {read.busy ? <span class="spinner" role="status" aria-label={`Reading the projects on ${name}…`} /> : null}
+        {read.busy ? <Spinner label={`Reading the projects on ${name}…`} /> : null}
         {hidden > 0 ? (
           <IconButton
             icon={I.showHidden}

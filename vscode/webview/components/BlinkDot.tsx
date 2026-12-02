@@ -1,8 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
-import { cancelBeat, nextBeat } from "../pets/beat";
+import { cancelBeat, nextStep } from "../pets/beat";
 import { reducedMotion } from "../pets/motion";
 import { ViewSeen } from "../util/unseen";
-import { GLYPH_BEATS } from "./TalpyIcon";
 
 // How a blinking dot fades: to a quarter and back in 1.2 s, easing in and out
 // (the CSS animation it was: pane-blink, ease-in-out; the widget's Beat.fade)
@@ -24,9 +23,9 @@ export function useReducedMotion(): boolean {
 }
 
 // The ● before a tool call still going (or waiting for your answer): blinking,
-// on the page's beat in step with the working Talpy (pets/beat.ts, every third
-// beat: one frame for both), not on the compositor's clock, which drew the
-// whole page 60 times a second for it. Still with less motion asked for (also
+// in the page's steps with the working Talpy (pets/beat.ts nextStep, four a
+// second: one frame for both, whenever each began), not on the compositor's
+// clock, which drew the whole page 60 times a second for it. Still with less motion asked for (also
 // when that's asked for while it blinks), as the CSS animation's media query
 // had it, and while nobody sees its view (ViewSeen).
 export function BlinkDot({ on }: { on: boolean }) {
@@ -40,11 +39,11 @@ export function BlinkDot({ on }: { on: boolean }) {
     let wish = 0;
     let stopped = false;
     const step = (): void => {
-      wish = nextBeat((now) => {
+      wish = nextStep((now) => {
         if (stopped) return;
         dot.style.opacity = blinkOpacity(now - since).toFixed(3);
         step();
-      }, false, GLYPH_BEATS);
+      });
     };
     step();
     return () => {

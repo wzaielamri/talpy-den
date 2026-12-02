@@ -9,6 +9,7 @@ import { useStore } from "../util/store";
 import { permsAnswer, useReadAgain, weekRevokeAnswer, weekRuleAnswer } from "../util/stores";
 import { MoreButton } from "./MoreButton";
 import { Reading } from "./Reading";
+import { Spinner } from "./Spinner";
 
 const REFRESH_MS = 10 * 60000; // while the tab is in sight
 
@@ -136,7 +137,7 @@ function Prompts({ prompts: p, host, rules: suggest, reload, change: busyKey, se
                 </span>
               ) : null}
             </span>
-            {busyKey === `${host}|${r.id}` ? <span class="spinner" role="status" aria-label="Writing it…" />
+            {busyKey === `${host}|${r.id}` ? <Spinner label="Writing it…" />
               : r.state === "allowed" ? <span class="small muted">Allowed now</span>
               : r.state === "added" ? (
                 <button type="button" class="btn secondary small" disabled={busy} onClick={() => change(r, false)}
@@ -198,7 +199,7 @@ function Granted({ granted, host, reload, change: busyKey, setChange, said }: {
                 </span>
               ) : null}
             </span>
-            {busyKey === `${host}|${g.id}` ? <span class="spinner" role="status" aria-label="Writing it…" />
+            {busyKey === `${host}|${g.id}` ? <Spinner label="Writing it…" />
               : g.shared ? (
                 g.managed ? <span class="small muted" title={"Set by your administrator\nIt's in /etc/claude-code: it can't be changed here."}>Administrator's</span>
                 : <span class="small muted" title={"Shared through git\nThis folder's .claude/settings.json is shared with whoever uses its repository: change it there."}>In git</span>

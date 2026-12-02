@@ -47,6 +47,8 @@ function sendState(): void {
   if (reopenIn === "talpyChat" || reopenIn === "claudeCode" || reopenIn === "terminal") state.settings.reopenIn = reopenIn;
   // ?rules=0: the Recap tab's rule suggestions left out (the recapRules setting)
   if (params.get("rules") === "0") state.settings.recapRules = false;
+  // ?loading=1: each SSH host being checked (its spinner)
+  if (params.get("loading") === "1") state.hosts = state.hosts.map((h) => ({ ...h, loading: true }));
   // ?loggedOut=1: the last account isn't logged in (Log in…)
   const groups = state.status?.groups ?? [];
   if (params.get("loggedOut") === "1" && groups.length)

@@ -1,30 +1,38 @@
 // One clock for what keeps moving on a page (the widget's hub/Beat.qml): the
 // pets' stages, the big Talpy's light and stars (stage.ts), Talpy's glyph
-// (TalpyIcon) and Talpy Chat's blinking dot. It beats BEAT_MS apart, on the
-// screen's frame nearest each beat (every other frame of a 60 Hz screen), only
-// while something waits for a beat, and not while nobody sees the page
-// (hidden, or its host says so: beatShown). Each frame the page draws costs
-// about the same whatever changed in it (measured in Electron 45, compositing
-// on the GPU through ANGLE and Mesa: a 16 px canvas drawn 60 times a second
-// used about 27% of a core, 30 times 13%, a CSS animation of one dot's opacity
-// 14%), so whatever moves on a page moves on the same beats, one frame for all
-// of it. A wish can be quick (a pet in your hand, a game): then it comes true
-// the next frame.
+// (TalpyIcon), Talpy Chat's blinking dot and the spinners. It beats BEAT_MS
+// apart, on the screen's frame nearest each beat (every other frame of a 60 Hz
+// screen), only while something waits for a beat, and not while nobody sees
+// the page (hidden, or its host says so: beatShown). Each frame the page draws
+// costs about the same whatever changed in it (measured in Electron 45,
+// compositing on the GPU through ANGLE and Mesa: a 16 px canvas drawn 60 times
+// a second used about 27% of a core, 30 times 13%, a CSS animation of one dot's
+// opacity 14%; a working Talpy Chat window, its glyph ten times a second, 15 to
+// 20% in the renderer and as much in the GPU process), so whatever moves on a
+// page moves on the same beats, one frame for all of it, and the small things
+// (the glyph, the dot, a spinner) move in steps: on one grid of the page's
+// clock, STEP_MS apart (nextStep), so that whenever each began they all move on
+// the same frame, four frames a second where only they move. A wish can be
+// quick (a pet in your hand, a game): then it comes true the next frame.
 
 export const BEAT_MS = 1000 / 30;
 export const FRAME_MS = 1000 / 60;
+// The small things' steps: four a second (TalpyIcon, BlinkDot, Spinner; a
+// busy bar takes half of one)
+export const STEP_MS = 250;
 
 // When the timer wakes the page to ask for the beat's frame. Chromium hands a
 // page that starts asking for frames after a while without any the frame of
 // the screen's last refresh, at once; one that drew a frame or two ago, the
-// next refresh's. So a beat that comes after a while (a glyph's, every third)
-// wakes the page just after it's due and gets its frame at once; the next of
-// beats that follow each other wakes it half a frame early and gets the next
-// one (a frame handed over before it is let go: a frame for nothing, as cheap
-// as frames get). Woken just after it, the frame of the beats that followed
-// each other came a frame late; woken early, a glyph's came after a frame for
-// nothing, each time.
-const LATE = 4;
+// next refresh's. So a beat that comes after a while (a step's) wakes the page
+// half a frame after it's due and gets its frame at once: the screen's last
+// refresh, which is then the one nearest it (a step's time is on the clock's
+// grid, not on the screen's refreshes: woken sooner, the last refresh could be
+// more than half a frame before it, and the beat came a frame later, after a
+// frame for nothing); the next of beats that follow each other wakes it half a
+// frame early and gets the next one (a frame handed over before it is let go: a
+// frame for nothing, as cheap as frames get). Woken just after it, the frame of
+// the beats that followed each other came a frame late.
 const AWHILE = 3 * FRAME_MS;
 
 type Wish = { fn: (now: number) => void; due: number; quick: boolean };
@@ -85,7 +93,25 @@ export function nextBeat(fn: (now: number) => void, quick = false, count = 1): n
   return id;
 }
 
-// fn(now) on the next beat that comes anyway (a glyph's, the pets'), else on
+// fn(now) on the next step of the page's clock (every: STEP_MS, or a part or a
+// multiple of it), on the beat nearest it: what moves in steps (the glyph, a
+// blinking dot, a spinner) moves on the same frames whenever each began. A step
+// up to half a frame away counts as now (a follower that wishes again from its
+// own step gets the next one, not the same)
+export function nextStep(fn: (now: number) => void, every = STEP_MS): number {
+  const id = ++lastId;
+  wishes.set(id, { fn, quick: false, due: (Math.floor((performance.now() + slack()) / every) + 1) * every });
+  schedule();
+  return id;
+}
+
+// Which step of every ms it is at now (the page's clock): a picture that moves in
+// steps, from the step it's drawn for
+export function stepOf(now: number, every = STEP_MS): number {
+  return Math.round(now / every);
+}
+
+// fn(now) on the next beat that comes anyway (a step's, the pets'), else on
 // one of its own: for a change that can wait a moment (a clock's next second),
 // so it takes no frame of its own
 export function withNextBeat(fn: (now: number) => void): number {
@@ -136,7 +162,7 @@ function schedule(): void {
   if (frame || ticking || !wishes.size || !hostShown || !pageShown) return;
   const quick = [...wishes.values()].some((w) => w.quick);
   const due = nextDue();
-  const at = quick ? -Infinity : due - last >= AWHILE - 1 ? due + LATE : due - screenFrame() / 2;
+  const at = quick ? -Infinity : due - last >= AWHILE - 1 ? due + slack() + 0.5 : due - screenFrame() / 2;
   const wait = at - performance.now();
   if (wait <= 0) {
     if (timer !== undefined) clearTimeout(timer);

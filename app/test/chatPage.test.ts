@@ -1,7 +1,8 @@
 // Talpy Chat's conversation on a page of its own (vscode/dev/chat.html: the chat page's view, VS Code's and the app's,
 // with the made-up chat chatHarness.tsx sends as chatPanes.ts would), in real Electron on Chromium's headless platform,
 // in a window never shown: what needs Chromium's own layout and scrolling, which no stub has. Show earlier keeps what
-// you read where it is on the screen.
+// you read where it is on the screen. What a working chat draws: its window's frames, counted as the offscreen
+// window's paints (each a frame the page drew).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -34,6 +35,8 @@ before(async () => {
     'const { app, BrowserWindow } = require("electron");',
     "app.whenReady().then(() => {",
     '  const w = new BrowserWindow({ show: false, width: 720, height: 800, useContentSize: true, webPreferences: { sandbox: true, offscreen: true } });',
+    "  globalThis.paints = 0;",
+    '  w.webContents.on("paint", () => void globalThis.paints++);',
     '  w.loadURL("about:blank");',
     "});",
   ].join("\n"));
@@ -306,5 +309,57 @@ describe("a chat's workflows", () => {
     assert.ok(over.every((n) => n <= 0), `${over}`);
     const edges = await rights();
     assert.equal(new Set(edges).size, 1, `one figures column: ${edges}`);
+  });
+});
+
+describe("what a chat's page draws", () => {
+  // (the frames the page drew in ms, after a moment for what it began with: the first conversation, its first reads)
+  const paintsIn = async (ms: number): Promise<number> => {
+    await awhile(1500);
+    await app.evaluate(() => void ((globalThis as unknown as { paints: number }).paints = 0));
+    await awhile(ms);
+    return app.evaluate(() => (globalThis as unknown as { paints: number }).paints);
+  };
+  const say = (m: unknown) => page.evaluate((x) => window.postMessage(x, "*"), m);
+
+  // Its Talpy on the working line, a running tool call's blinking dot and the turn's clock move in the page's steps,
+  // four a second, on the same frames whenever each began (they drew ten a second each, and twenty once a dot began on
+  // another beat than Talpy's: 15 to 20% of a core in the renderer and as much in the GPU process, for a chat that
+  // works for hours, in a window behind others). Bounds a CI machine holds: at most six a second, at least one.
+  test("a working chat draws a few frames a second, its Talpy, its dot and its clock on the same ones", skip, async (t) => {
+    const seen: Record<string, number> = {};
+    await show("theme=dark");
+    seen.working = await paintsIn(3000);
+    // (the Steps tab a while later: its running tool call's dot begins on a beat of its own)
+    await awhile(1100);
+    await say({ type: "result", kind: "tab:steps", ok: true, message: "" });
+    await page.locator(".pane-tool.going .pane-dot").first().waitFor({ timeout: 10000 });
+    seen.steps = await paintsIn(3000);
+    // (with a workflow, its subagents and tasks, folded and unfolded: their lines hold still)
+    await show("theme=light&wf=open");
+    seen.workflow = await paintsIn(3000);
+    t.diagnostic(`frames in 3 s: ${JSON.stringify(seen)}`);
+    for (const [name, n] of Object.entries(seen)) {
+      assert.ok(n <= 18, `${name}: ${n} frames in 3 s`);
+      assert.ok(n >= 3, `${name}: ${n} frames in 3 s, so nothing moves`);
+    }
+  });
+
+  test("a chat that waits for you, one whose turn is over and one nobody sees draw nothing", skip, async (t) => {
+    const seen: Record<string, number> = {};
+    await show("theme=dark&ask=keys");
+    seen.waiting = await paintsIn(2000);
+    await show("theme=dark&chips=yesno");
+    seen.idle = await paintsIn(2000);
+    // (at work, its host saying nobody sees it: a window hidden or minimized, its tab behind another)
+    await show("theme=dark&tab=steps");
+    await page.locator(".pane-tool.going .pane-dot").first().waitFor({ timeout: 10000 });
+    await say({ type: "visible", visible: false });
+    seen.hidden = await paintsIn(2000);
+    t.diagnostic(`frames in 2 s: ${JSON.stringify(seen)}`);
+    assert.deepEqual(seen, { waiting: 0, idle: 0, hidden: 0 });
+    // (seen again, it moves again)
+    await say({ type: "visible", visible: true });
+    assert.ok((await paintsIn(2000)) >= 2, "seen again, it moves");
   });
 });
