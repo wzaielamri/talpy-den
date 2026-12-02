@@ -292,8 +292,10 @@ test("theme.css has the colours of VS Code's connected editor title, light and d
   // VS Code's own: the strip's colour (registered with the group header's as its default) is its modern UI's connected
   // tab strip; its editor title's toolbar highlights a checked action in actionBar.toggledBackground
   const workbench = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.js"), "utf8");
-  const header = /(\w+)=\w+\("editorGroupHeader\.tabsBackground",/.exec(workbench)?.[1];
-  assert.ok(header && new RegExp(`\\w+=\\w+\\("editorGroupHeader\\.connectedTabsBackground",${header},`).test(workbench), "connectedTabsBackground's default");
+  // (a minified name may have a $ in it, as VS Code 1.148's do)
+  const header = /([\w$]+)=[\w$]+\("editorGroupHeader\.tabsBackground",/.exec(workbench)?.[1];
+  assert.ok(header && new RegExp(`[\\w$]+=[\\w$]+\\("editorGroupHeader\\.connectedTabsBackground",${header.replace(/\$/g, "\\$")},`).test(workbench),
+            "connectedTabsBackground's default");
   assert.match(workbench, /"workbench\.experimental\.modernUI":\{type:"boolean",default:!0/, "the modern UI on by default");
   assert.match(workbench, /"workbench\.experimental\.modernUIEditorTabStyle":\{type:"string",enum:\["connected","pill"\],[^}]*default:"connected"/, "connected tabs by default");
   const css = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.css"), "utf8");
@@ -321,7 +323,7 @@ test("theme.css has VS Code's editorGroup.dropBackground, light and dark", { ski
   }
   // VS Code's own: the overlay's indicator, its background that colour
   const workbench = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.js"), "utf8");
-  const id = /(\w+)=\w+\("editorGroup\.dropBackground",/.exec(workbench)?.[1];
+  const id = /([\w$]+)=[\w$]+\("editorGroup\.dropBackground",/.exec(workbench)?.[1];
   assert.ok(id, "editorGroup.dropBackground registered");
   assert.ok(workbench.includes(`.style.backgroundColor=this.getColor(${id})`), "the drop overlay painted in it");
   const css = fs.readFileSync(path.join(VSCODE_APP!, "out", "vs", "workbench", "workbench.desktop.main.css"), "utf8");

@@ -2361,11 +2361,13 @@ describe("end to end", skip, () => {
     assert.equal(await said.innerText(), "claude --bg failed (exit code 97)");
     assert.equal(await box.inputValue(), "hello", "back in its box, as a message that didn't go");
     // the stand-in, asked to go on with the chat in the background with it; no network tool ran (git only listed the
-    // chat's folder's files, for the box's @ offers: commands.py)
+    // chat's folder's files, for the box's @ offers: commands.py; and its Review tab, compared ahead at rest, asked which
+    // repository its folder is in: pane.py --review)
     const asked = fs.readFileSync(e2e!.ranLog, "utf8").split("\n").filter((l) => l.startsWith("claude "));
     assert.equal(asked.length, 1, asked.join("\n"));
     assert.match(asked[0], new RegExp(`^claude --bg --resume ${SHORT} .*hello$`));
-    assert.deepEqual(fs.readFileSync(e2e!.networkLog, "utf8").split("\n").filter((l) => l && !/^git -C \S+ ls-files -co --exclude-standard -z$/.test(l)), []);
+    const local = [/^git -C \S+ ls-files -co --exclude-standard -z$/, /^git --literal-pathspecs -C \S+ rev-parse --show-toplevel$/];
+    assert.deepEqual(fs.readFileSync(e2e!.networkLog, "utf8").split("\n").filter((l) => l && !local.some((r) => r.test(l))), []);
   });
 
   step("7. the settings page: Notify when done off, and settings.json has it", async () => {
