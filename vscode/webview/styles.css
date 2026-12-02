@@ -7445,13 +7445,16 @@ button.pane-side-from:hover {
    and its Clear Settings Search Input, the sections' headings, each row's
    title with its section in bold, its description and its control, the
    modified bar at its left, the gear (More Actions...) left of it, shown on
-   its hover or focus. VS Code's page never shows it. */
+   its hover or focus; the sections' list at its left, VS Code's table of
+   contents. VS Code's page never shows it. */
 
 .settings-page:focus {
   outline: none;
 }
 
+/* (the header's height, which the sections' list stays under) */
 .settings-page {
+  --settings-header-h: 51px;
   min-height: 100vh;
   padding-bottom: 24px;
   background: var(--vscode-editor-background, var(--td-bg));
@@ -7464,6 +7467,8 @@ button.pane-side-from:hover {
   display: flex;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
+  height: var(--settings-header-h);
   padding: 12px 14px 10px 38px;
   border-bottom: 1px solid var(--vscode-settings-headerBorder, transparent);
   background: var(--vscode-editor-background, var(--td-bg));
@@ -7571,9 +7576,115 @@ button.pane-side-from:hover {
   padding: 20px 14px 0 38px;
 }
 
+/* The page's two columns: the sections' list (VS Code's table of contents) at its left, staying in view under the
+   header as the page scrolls, and the settings. Narrower than 700 px (VS Code's settings editor's narrow width, where
+   VS Code hides it) the list is a strip of tabs under the header, wrapping, staying there too (below) */
+.settings-body {
+  display: flex;
+  align-items: flex-start;
+}
+
+.settings-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-toc {
+  position: sticky;
+  top: var(--settings-header-h);
+  flex: none;
+  box-sizing: border-box;
+  width: 200px;
+  max-height: calc(100vh - var(--settings-header-h));
+  padding: 10px 0;
+  overflow-y: auto;
+}
+
+
+/* An entry as VS Code's: a line of 22 px, its label at .9; the section at the top bold in the headers' colour, as the
+   one the pointer is on; while it searches, its count after it */
+.settings-toc-entry {
+  height: 22px;
+  padding: 0 8px 0 38px;
+  overflow: hidden;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.settings-toc-label {
+  opacity: 0.9;
+}
+
+.settings-toc-count {
+  opacity: 0.8;
+}
+
+.settings-toc-entry:hover .settings-toc-label,
+.settings-toc-entry.selected .settings-toc-label {
+  color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
+  opacity: 1;
+}
+
+.settings-toc-entry.selected .settings-toc-label {
+  font-weight: 600;
+}
+
+.settings-toc-entry:focus {
+  outline: none;
+}
+
+.settings-toc-entry:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: -1px;
+}
+
+/* (narrow, under 700 px: SettingsPage.tsx useNarrow; the strip of tabs, its entries as the dashboard's tabs, .tab-btn:
+   the one at the top underlined) */
+.settings-page.narrow .settings-body {
+  display: block;
+}
+
+.settings-page.narrow .settings-toc {
+  z-index: 2;
+  width: auto;
+  max-height: none;
+  padding: 2px 14px 0 32px;
+  overflow: visible;
+  border-bottom: 1px solid var(--vscode-settings-headerBorder, transparent);
+  background: var(--vscode-editor-background, var(--td-bg));
+}
+
+.settings-page.narrow .settings-toc-list {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 2px;
+}
+
+.settings-page.narrow .settings-toc-entry {
+  flex: none;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 6px;
+  border-bottom: 2px solid transparent;
+  line-height: 24px;
+}
+
+.settings-page.narrow .settings-toc-entry.selected {
+  border-bottom-color: var(--td-working);
+}
+
+/* (not bold: a wider entry would move the others between its lines as the page scrolls) */
+.settings-page.narrow .settings-toc-entry.selected .settings-toc-label {
+  font-weight: inherit;
+}
+
+/* A section's heading: VS Code's group title, over a line across the settings, so a section reads as one */
 .settings-group-title {
-  margin: 0;
-  padding: 32px 14px 4px 38px;
+  margin: 0 14px 6px 38px;
+  padding: 32px 0 6px;
+  border-bottom: 1px solid var(--vscode-settings-headerBorder, transparent);
   color: var(--vscode-settings-headerForeground, var(--vscode-foreground));
   font-size: 22px;
   font-weight: 600;

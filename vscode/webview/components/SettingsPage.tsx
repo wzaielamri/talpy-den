@@ -10,8 +10,17 @@
 //   (Escape), and Escape wherever the keyboard is in it, its search box too, with words in it): Escape anywhere on the
 //   page (a click on its text leaves the keyboard on the page itself, as VS Code's rows take it), the close button, and
 //   the app's Back link; a menu open on it (a row's gear's) takes its Escape first;
-// - the sections in the schema's order, each a heading; each row its title with its section in bold ("General: Show
-//   tokens"), its description, its control (a checkbox with the description beside it, a choice, a number field with
+// - a list of the sections at its left (VS Code's table of contents, as its Settings editor has it; Plasma's page per
+//   category): a click on one shows it, its heading at the top under the search box; the section at the top is the one
+//   highlighted as the page scrolls (VS Code's: the section of the first row in view; one clicked stays highlighted
+//   while the page is where the click put it, the last ones too, which can't scroll to the top); while it searches,
+//   only the sections it found something in, each with its count. The keyboard: Tab reaches it (one stop, the
+//   highlighted section), ↑ ↓ (← →) Home End go through it, showing each, Enter shows one and goes to its first
+//   setting. Narrower than 700 px (VS Code's settings editor's narrow width, where VS Code hides its list; the app's
+//   dashboard window is 440 px at first) the list is a strip of tabs under the search box instead, staying there too
+//   (SettingsToc);
+// - the sections in the schema's order (the app's Appearance first: settingsPage.ts FIRST_SECTIONS), each a heading;
+//   each row its title with its section in bold ("General: Show tokens"), its description, its control (a checkbox with the description beside it, a choice, a number field with
 //   its bounds, a text field, a list's text one item a line); the bar at its left while the file sets it; its gear
 //   (More Actions... (Shift+F9), as VS Code's settings toolbar titles it), shown on the row's hover or focus, its menu
 //   VS Code's context menu (ContextMenu.tsx: its look and keys) with Reset Setting, Shift+F9 on the row with the
@@ -35,7 +44,7 @@ import {
 } from "../util/settingsPage";
 import type { AppTheme } from "../../../core/src/shared/theme";
 import { createStore, useStore } from "../util/store";
-import { pageScrollBy, pageScrollTo } from "../util/pageScroll";
+import { onPageScroll, pageScrollBy, pageScrollTo, pageScrollTop } from "../util/pageScroll";
 
 export type ToldSettings = Extract<AppHostMessage, { type: "appSettings" }>;
 
@@ -56,6 +65,21 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
 // (the setting whose row says which theme the app's colours are: schema.ts colorTheme)
 const THEME_SETTING = "colorTheme";
 
+// (VS Code's name for its Settings editor's table of contents)
+const TOC_LABEL = "Settings Table of Contents";
+
+// A section's element on the page, by its title
+const sectionEl = (title: string) => document.querySelector<HTMLElement>(`.settings-group[data-section="${CSS.escape(title)}"]`);
+// Whether the sections' list is the narrow page's strip under the header (as wide as the page), not the column at its left
+const isStrip = (toc: HTMLElement) => !!toc.parentElement && toc.offsetWidth >= toc.parentElement.clientWidth - 1;
+// The bottom of what stays at the page's top as it scrolls (the header, the search box; under it on a narrow page, the
+// sections' strip): what's under it is in view
+const stuckBottom = () => {
+  const header = document.querySelector(".settings-header")?.getBoundingClientRect().bottom ?? 0;
+  const toc = document.querySelector<HTMLElement>(".settings-toc");
+  return toc && isStrip(toc) ? Math.max(header, toc.getBoundingClientRect().bottom) : header;
+};
+
 export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => void; onBack: () => void }) {
   const told = useStore(settingsTold);
   const shown = useStore(settingsShown);
@@ -67,6 +91,8 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   const [menu, setMenu] = useState<string | null>(null); // (the row whose gear's menu is open)
   const search = useRef<HTMLInputElement>(null);
   const [reveal, setReveal] = useState<{ key: string; at: number } | null>(null); // (a row to bring into view, each time a link asks)
+  const page = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(page);
 
   // The host told what is: a value set here shows till it's told back or refused (a post about something else may come
   // first); a problem stays while it's about what is, and the host's refusals come with it
@@ -112,8 +138,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
     if (!row) return;
     setReveal(null);
     // (at the top, under the search box: as VS Code reveals a setting it was asked for)
-    const under = document.querySelector(".settings-header")?.getBoundingClientRect().bottom ?? 0;
-    pageScrollBy(row.getBoundingClientRect().top - under);
+    pageScrollBy(row.getBoundingClientRect().top - stuckBottom());
   }, [reveal, told]);
 
   const sections = useMemo(() => {
@@ -154,7 +179,7 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
   return (
     // (Escape, wherever the keyboard is on it: closed, as VS Code's Settings modal; what holds its own Escape, a row's
     // gear's menu, stops it first)
-    <div class="settings-page" tabIndex={-1} onKeyDown={(e) => {
+    <div ref={page} class={"settings-page" + (narrow ? " narrow" : "")} tabIndex={-1} onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       onBack();
@@ -181,24 +206,140 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
         </button>
       </div>
       {broken !== null ? <div class="msg error settings-broken" role="alert">{brokenText(broken)}</div> : null}
-      <div class="settings-list">
-        {shownSections.map((section) => (
-          <section key={section.title} class="settings-group">
-            <h2 class="settings-group-title">{section.title}</h2>
-            {section.rows.map((row) => (
-              <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
-                note={row.spec.key === THEME_SETTING && theme ? themeLine(theme) : undefined}
-                focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
-                onFocus={() => setFocused(row.spec.key)}
-                onMenu={(open) => setMenu(open ? row.spec.key : null)}
-                onSet={(value) => set(row.spec.key, value)}
-                onProblem={(why) => problem(row.spec.key, why)} />
-            ))}
-          </section>
-        ))}
-        {told && found === 0 ? <div class="settings-none">{foundText(0)}</div> : null}
+      <div class="settings-body">
+        {shownSections.length ? (
+          <SettingsToc sections={shownSections.map((s) => ({ title: s.title, count: s.rows.length }))} searching={!!query.trim()}
+            active={shown !== null} />
+        ) : null}
+        <div class="settings-list">
+          {shownSections.map((section) => (
+            <section key={section.title} class="settings-group" data-section={section.title}>
+              <h2 class="settings-group-title">{section.title}</h2>
+              {section.rows.map((row) => (
+                <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
+                  note={row.spec.key === THEME_SETTING && theme ? themeLine(theme) : undefined}
+                  focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
+                  onFocus={() => setFocused(row.spec.key)}
+                  onMenu={(open) => setMenu(open ? row.spec.key : null)}
+                  onSet={(value) => set(row.spec.key, value)}
+                  onProblem={(why) => problem(row.spec.key, why)} />
+              ))}
+            </section>
+          ))}
+          {told && found === 0 ? <div class="settings-none">{foundText(0)}</div> : null}
+        </div>
       </div>
     </div>
+  );
+}
+
+// Whether the page is narrower than VS Code's settings editor's narrow width (700 px), where the sections' list is a
+// strip of tabs: told by its size's changes alone (a ResizeObserver; the window's, or the dashboard's column beside the
+// chat area), never polled. Not a CSS container query: a container is the containing block of what's fixed in it, the
+// rows' menus too, which are placed by the window's coordinates
+const NARROW_PX = 700;
+function useNarrow(el: { current: HTMLElement | null }): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const page = el.current;
+    if (!page) return undefined;
+    const sized = new ResizeObserver(() => setNarrow(page.clientWidth > 0 && page.clientWidth < NARROW_PX));
+    sized.observe(page);
+    return () => sized.disconnect();
+  }, []);
+  return narrow;
+}
+
+// The sections' list at the page's left, VS Code's Settings editor's table of contents (its look: each section a line,
+// the one at the top bold in the headers' colour; while it searches, each with its count); on a narrow page, a strip of
+// tabs under the header, wrapping, the one at the top marked as the dashboard's tabs mark theirs (styles.css). The
+// section at the top is the one of the first row in view under the header (VS Code's), or the one clicked while the
+// page is where the click put it; followed only while the page shows, a frame at most per scroll, never on a timer,
+// and only the list draws again. One stop for Tab, the highlighted section (or the last one the keyboard was on);
+// ↑ ↓ (← →) Home End move through it and show each, as VS Code's shows the one its focus moves to; Enter or Space shows
+// one and puts the keyboard on its first setting
+function SettingsToc(p: { sections: { title: string; count: number }[]; searching: boolean; active: boolean }) {
+  const [current, setCurrent] = useState<string | null>(null);
+  const [keyAt, setKeyAt] = useState<string | null>(null); // (the entry the keyboard was on)
+  const pinned = useRef<{ title: string; top: number } | null>(null);
+  const nav = useRef<HTMLElement>(null);
+  const titles = p.sections.map((s) => s.title);
+  const stop = keyAt !== null && titles.includes(keyAt) ? keyAt : current !== null && titles.includes(current) ? current : titles[0];
+
+  useEffect(() => {
+    const el = nav.current;
+    if (!p.active || !el) return undefined;
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const pin = pinned.current;
+      if (pin && Math.abs(pageScrollTop() - pin.top) <= 1 && sectionEl(pin.title)) return setCurrent(pin.title);
+      pinned.current = null;
+      const line = stuckBottom() + 1;
+      const first = [...document.querySelectorAll<HTMLElement>(".settings-group")].find((g) => g.getBoundingClientRect().bottom > line);
+      setCurrent(first?.dataset.section ?? null);
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(sync);
+    };
+    const off = onPageScroll(later);
+    // (the page made narrow or wide: the strip's height moves the line)
+    const sized = new ResizeObserver(later);
+    sized.observe(el);
+    sync();
+    return () => {
+      off();
+      sized.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [p.active, titles.join("\n")]);
+
+  // A section shown: its heading at the top under the header (as far as the page scrolls), highlighted; with focus,
+  // the keyboard on its first setting's control
+  const show = (title: string, focus: boolean) => {
+    const el = sectionEl(title);
+    if (!el) return;
+    pageScrollBy(el.getBoundingClientRect().top - stuckBottom());
+    pinned.current = { title, top: pageScrollTop() };
+    setCurrent(title);
+    if (focus) el.querySelector<HTMLElement>(".setting-item :is(input, select, textarea)")?.focus({ preventScroll: true });
+  };
+  const go = (title: string) => {
+    setKeyAt(title);
+    nav.current?.querySelector<HTMLElement>(`.settings-toc-entry[data-section="${CSS.escape(title)}"]`)?.focus();
+    show(title, false);
+  };
+  const keys = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const at = Math.max(0, titles.indexOf(stop));
+    const to = e.key === "ArrowDown" || e.key === "ArrowRight" ? Math.min(titles.length - 1, at + 1)
+      : e.key === "ArrowUp" || e.key === "ArrowLeft" ? Math.max(0, at - 1)
+      : e.key === "Home" ? 0 : e.key === "End" ? titles.length - 1 : -1;
+    if (to >= 0) {
+      e.preventDefault();
+      go(titles[to]);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      show(stop, true);
+    }
+  };
+  return (
+    <nav ref={nav} class="settings-toc" aria-label={TOC_LABEL}>
+      <div class="settings-toc-list" role="listbox" aria-label={TOC_LABEL} onKeyDown={keys}>
+        {p.sections.map((s) => (
+          <div key={s.title} class={"settings-toc-entry" + (s.title === current ? " selected" : "")} role="option" data-section={s.title}
+            aria-selected={s.title === current} tabIndex={s.title === stop ? 0 : -1}
+            onFocus={() => setKeyAt(s.title)}
+            onClick={() => {
+              setKeyAt(s.title);
+              show(s.title, false);
+            }}>
+            <span class="settings-toc-label">{s.title}</span>
+            {p.searching ? <span class="settings-toc-count"> ({s.count})</span> : null}
+          </div>
+        ))}
+      </div>
+    </nav>
   );
 }
 

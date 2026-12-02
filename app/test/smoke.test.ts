@@ -376,6 +376,78 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
 });
 
+// The settings page's sections (release 4: "where is the setting tabs"): VS Code's table of contents at the page's left
+// when it's wide, a strip of tabs under the search box at the dashboard's 440 px; a click shows a section, its heading
+// at the top under what stays there; the one at the top is marked as the page scrolls; ↑ ↓ go through them, Enter goes
+// to a section's first setting
+test("the settings page lists its sections: a click shows one, the keys go through them, wide or narrow", skip, async () => {
+  const size = (width: number, height: number) =>
+    app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
+  const marked = () => page.locator(".settings-toc-entry.selected").innerText();
+  // (a section's heading: right under what stays at the page's top, the header and, narrow, the strip)
+  const atTop = (title: string) => page.evaluate((t) => {
+    const header = document.querySelector(".settings-header")!.getBoundingClientRect().bottom;
+    const toc = document.querySelector<HTMLElement>(".settings-toc")!;
+    const stuck = toc.offsetWidth >= toc.parentElement!.clientWidth - 1 ? Math.max(header, toc.getBoundingClientRect().bottom) : header;
+    return Math.abs(document.querySelector(`.settings-group[data-section="${t}"]`)!.getBoundingClientRect().top - stuck) <= 1;
+  }, title);
+  try {
+    await size(440, 780);
+    await gear();
+    await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
+    const entries = page.locator(".settings-toc-entry");
+    assert.deepEqual(await entries.allInnerTexts(), ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
+    assert.equal(await marked(), "Appearance");
+    // narrow: a strip under the search box, as wide as the page
+    assert.ok(await page.evaluate(() => {
+      const toc = document.querySelector<HTMLElement>(".settings-toc")!;
+      return toc.offsetWidth >= toc.parentElement!.clientWidth - 1;
+    }), "a strip");
+    await page.locator('.settings-toc-entry[data-section="Hosts"]').click();
+    assert.ok(await until(() => atTop("Hosts"), 5000), "Hosts at the top");
+    assert.equal(await marked(), "Hosts");
+    // (the page scrolled: a row's gear still opens its menu under the gear, placed by the window's coordinates)
+    const hostRow = page.locator('.setting-item[data-key="remotePollSeconds"]');
+    await hostRow.hover();
+    await hostRow.getByRole("button", { name: "More Actions..." }).click();
+    await page.getByRole("menu").waitFor({ timeout: 5000 });
+    const [gearBox, menuBox] = [await hostRow.locator(".setting-gear").boundingBox(), await page.getByRole("menu").boundingBox()];
+    assert.ok(gearBox && menuBox && Math.abs(menuBox.y - (gearBox.y + gearBox.height)) < 12, `the menu under its gear: ${JSON.stringify([gearBox, menuBox])}`);
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await page.getByRole("menu").count()) === 0, 5000));
+    await page.locator('.settings-toc-entry[data-section="Hosts"]').click();
+    // the keys: ↓ to the next one, shown; Enter to its first setting
+    await page.keyboard.press("ArrowDown");
+    assert.ok(await until(async () => (await marked()) === "Advanced" && (await atTop("Advanced")), 5000), "↓: Advanced");
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.section), "Advanced", "the keyboard on it");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest<HTMLElement>(".setting-item")?.dataset.key), "pollInterval");
+    // scrolled to the top again: Appearance marked
+    await page.evaluate(() => window.scrollTo(0, 0));
+    assert.ok(await until(async () => (await marked()) === "Appearance", 5000));
+    // wide: VS Code's table of contents at the left, beside the settings
+    await size(1000, 780);
+    assert.ok(await until(() => page.evaluate(() => {
+      const toc = document.querySelector<HTMLElement>(".settings-toc")!;
+      const list = document.querySelector<HTMLElement>(".settings-list")!;
+      return toc.offsetWidth === 200 && list.getBoundingClientRect().left >= toc.getBoundingClientRect().right;
+    }), 5000), "a column at the left");
+    await page.locator('.settings-toc-entry[data-section="App"]').click();
+    // (the last section can't scroll to the top: the click's stays marked while the page is where the click put it)
+    assert.equal(await marked(), "App");
+    await page.waitForTimeout(300);
+    assert.equal(await marked(), "App");
+    // a search: only the sections it found something in, with their counts
+    await page.locator(".settings-search-input").fill("sound");
+    assert.ok(await until(async () => JSON.stringify(await entries.allInnerTexts()) === JSON.stringify(["Notifications (5)"]), 5000),
+      JSON.stringify(await entries.allInnerTexts()));
+    await page.getByRole("button", { name: "Clear Settings Search Input" }).click();
+    await back().click();
+  } finally {
+    await size(440, 780);
+  }
+});
+
 test("a broken settings file: the page says so and changes nothing", skip, async () => {
   fs.mkdirSync(path.dirname(settingsJson()), { recursive: true });
   fs.writeFileSync(settingsJson(), "{");

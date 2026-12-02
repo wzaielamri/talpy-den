@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Talpy Den · settings</title>
+    <!-- Bundle first: node esbuild.mjs --harness (writes dev/out/settingsHarness.js and settingsHarness.css). The page is
+         the app's dashboard window's (its shell "app") showing its settings page (settingsHarness.tsx sends it what the
+         app's host would). ?theme=<a theme.css palette's key>: dark-plus (the default), light-plus, dark, light,
+         dark-2026, light-2026, hc-black, hc-light; ?mode=dark|light (the Color theme setting); ?q= (a search);
+         ?scroll=N. What it would post to the app's host goes into window.hostPosts. -->
+    <script>
+      (function () {
+        const params = new URLSearchParams(location.search);
+        const theme = params.get("theme") || "dark-plus";
+        document.documentElement.dataset.theme = theme;
+        window.TALPY_DEN = { shell: "app", editorTab: false };
+        window.hostPosts = [];
+        window.acquireVsCodeApi = () => ({ postMessage: (m) => window.hostPosts.push(m), getState: () => undefined, setState: () => undefined });
+      })();
+    </script>
+    <link rel="stylesheet" href="../webview/theme.css" />
+    <link rel="stylesheet" href="out/settingsHarness.css" />
+  </head>
+  <body>
+    <script>
+      (function () {
+        const theme = document.documentElement.dataset.theme;
+        document.body.className = theme === "hc-black" ? "vscode-high-contrast" : theme === "hc-light" ? "vscode-high-contrast vscode-high-contrast-light"
+          : /light/.test(theme) ? "vscode-light" : "vscode-dark";
+      })();
+    </script>
+    <div id="root"></div>
+    <script src="out/settingsHarness.js"></script>
+  </body>
+</html>
