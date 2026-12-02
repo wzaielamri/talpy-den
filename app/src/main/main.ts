@@ -28,7 +28,8 @@
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
 // desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
 // open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icon is the panel's colours' (the
-// core's PanelWatch: the Plasma style's on KDE, tray.ts).
+// core's PanelWatch: the Plasma style's on KDE, tray.ts), or with the Tray icon setting's Colored, its state's colour (the
+// Plasma style's), as the Plasma widget's; Talpy glances there while a chat works, not while the screen is locked.
 // The app's windows draw their own title bar, in the app's theme, unless the Title bar setting says the desktop's
 // (titleBar.ts, release 4): read before any window, and each change taken by the windows made after it (the
 // dashboard's, the next time it opens: AppPages.restyled).
@@ -76,7 +77,7 @@ import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
-import { AppTray, quitApp, startOrExit } from "./tray";
+import { AppTray, quitApp, startOrExit, trayIconOf } from "./tray";
 import { OFFSCREEN, onWayland, setAppTheme, useTheme } from "./windows";
 
 // ---------------------------------------------------------------- 1. before anything
@@ -216,8 +217,13 @@ if (!app.requestSingleInstanceLock()) {
       lastClosing: () => lastWindowCloses(env),
       iconDir: path.join(__dirname, "tray"),
       panel,
+      style: () => trayIconOf(settingsFile.get<unknown>("trayIcon", "plain")),
+      lock,
       env,
       log: say("warn"),
+    });
+    const trayRestyled = settingsFile.onDidChange((keys) => {
+      if (keys.includes("trayIcon")) tray.restyle();
     });
     shellPort.followView(tray);
     session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
@@ -243,7 +249,7 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
+    const made: Disposable[] = [firstShown, startAtLogin, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       trayWatch, ...(places ? [places] : []), panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

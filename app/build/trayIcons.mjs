@@ -16,6 +16,9 @@
 // a circle for one digit), for the 22 px icon and the 44 px one, in the Plasma widget's badge's font (Noto Sans, bold;
 // Plasma's own), on whole pixels; the tray colours the badge itself, in the panel's red or green:
 //   build/tray/badge-<1..9|9plus>.png and badge-<1..9|9plus>-2x.png
+// And Talpy at work, and his glance, from the widget's own drawing (GLANCE, below):
+//   build/tray/working-<theme>.png (ahead), working-glance-1-<theme>.png (left), working-glance-2-<theme>.png (right),
+//   each with its -2x.png
 // Electron's nativeImage can't read SVG on Linux, hence PNGs. The states are the core's (OVERALLS). Every pose is drawn
 // at one size and place, the four poses' ink together filling the icon but for a margin of a pixel (two at 44 px), so
 // Talpy doesn't jump or change size as the state changes, and the ground he sits on ends on a whole row of pixels at each
@@ -51,6 +54,14 @@ const DOT_COLOURS = { light: "light", dark: "dark" }; // (theme.css's html[data-
 // digit with as much room above as below: 8 px in 12 at 22 px, 15 in 23 at 44
 const BADGE = { 22: { height: 12, font: 9.8, pad: 2 }, 44: { height: 23, font: 22, pad: 4 } };
 const BADGE_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "9+"];
+// Talpy at work, and his glance while a chat works (AppTray's: a pose about every 1.5 s): the Plasma widget's panel icon
+// at work (package/contents/ui/talpy/glyph.mjs drawGlyph "working", whose eyes go ahead, left and right in a 4.5 s loop,
+// its lamp bobbing), held at the middle of each of those three stills: ahead (at 0 ms, the moment the font's glyph was
+// traced at: working-<theme>.png, also the pose held still), to the left, to the right (working-glance-1 and -2). Drawn
+// by the widget's own code where the font's working glyph is, the same size, on the font's ground: the traced glyph
+// lost the eyes' pupils, which are what moves
+const GLYPH_CODE = ["paths.mjs", "glyph.mjs"].map((f) => path.join(APP, "..", "package", "contents", "ui", "talpy", f));
+const GLANCE = [{ name: "working", now: 0 }, { name: "working-glance-1", now: 1665 }, { name: "working-glance-2", now: 2925 }];
 
 // The overall states, as the core lists them (core/src/shared/types.ts OVERALLS)
 function overalls() {
@@ -157,7 +168,7 @@ function glyphs() {
 }
 
 // In the page: each glyph drawn, as PNG data URLs by name
-async function draw({ font, glyphs, sizes, colours }) {
+async function draw({ font, glyphs, sizes, colours, glance }) {
   const bytes = Uint8Array.from(atob(font), (c) => c.charCodeAt(0));
   const face = new FontFace("talpy-den-glyphs", bytes.buffer);
   await face.load();
@@ -174,8 +185,37 @@ async function draw({ font, glyphs, sizes, colours }) {
     top = Math.min(top, -m.actualBoundingBoxAscent);
     bottom = Math.max(bottom, m.actualBoundingBoxDescent);
   }
+  // The widget's glyph (drawGlyph, its 24 unit box) where the font's working glyph is: the font was traced from it at
+  // 0 ms (tools/talpy_font.py), so the ink of one, scaled and moved, is the other's. At REF from the text's origin: the
+  // font's ink as measureText has it, the glyph's as drawn (at a unit of REF / 24 px)
+  const box = (canvas) => {
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (data[(y * canvas.width + x) * 4 + 3] < 128) continue;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+      }
+    }
+    return { x0, x1, y0, y1 };
+  };
+  let fit = null;
+  if (glance.length) {
+    const m = measure.measureText(glyphs.working);
+    const font = { x0: -m.actualBoundingBoxLeft, x1: m.actualBoundingBoxRight, y0: -m.actualBoundingBoxAscent, y1: m.actualBoundingBoxDescent };
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = REF;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(REF / 24, REF / 24);
+    drawGlyph(ctx, "working", "#000", 0);
+    const ink = box(canvas);
+    const scale = ((font.x1 - font.x0) / (ink.x1 - ink.x0) + (font.y1 - font.y0) / (ink.y1 - ink.y0)) / 2;
+    fit = { unit: (REF / 24) * scale, x: font.x0 - ink.x0 * scale, y: font.y0 - ink.y0 * scale,
+            widths: [font.x1 - font.x0, (ink.x1 - ink.x0) * scale], heights: [font.y1 - font.y0, (ink.y1 - ink.y0) * scale] };
+  }
   const out = {};
   const notes = [];
+  if (fit) notes.push(`the glance: the glyph's ink ${fit.widths.map((w) => w.toFixed(1)).join(" / ")} wide and ${fit.heights.map((h) => h.toFixed(1)).join(" / ")} tall at ${REF} px (the font's / the widget's)`);
   for (const { px, suffix } of sizes) {
     const margin = px / 22;
     const scale = (px - 2 * margin) / Math.max(right - left, bottom - top);
@@ -226,6 +266,37 @@ async function draw({ font, glyphs, sizes, colours }) {
     for (const [overall, ch] of Object.entries(glyphs)) {
       for (const [theme, colour] of Object.entries(colours)) out[`${overall}-${theme}${suffix}.png`] = snapped(drawn(ch, colour, size)).toDataURL("image/png");
     }
+    // (the glance's poses: drawGlyph where drawn() puts the working glyph, moved up or down by part of a pixel so it
+    // sits on the font's ground, which is hinted to whole rows (the widget's paths aren't), and that ground's rows taken
+    // as the font has them: the same ground in every pose)
+    if (fit) {
+      const k = size / REF;
+      const origin = { x: Math.round(px / 2 - ((left + right) / 2) * k), y: Math.round(px / 2 - ((top + bottom) / 2) * k) };
+      const rows = (canvas) => canvas.getContext("2d").getImageData(0, 0, px, px).data;
+      const font = rows(snapped(drawn(glyphs.working, "#000", size)));
+      const width = (data, r) => { let n = 0; for (let c = 0; c < px; c++) if (data[(r * px + c) * 4 + 3]) n++; return n; };
+      const end = lowest(font).row + 1;
+      let groundTop = end - 1;
+      while (groundTop > 0 && width(font, groundTop - 1) >= width(font, end - 1) - 1) groundTop--;
+      const y = origin.y + fit.y * k;
+      const shift = groundTop - (y + 19 * fit.unit * k); // (drawGlyph's ground: a 1.8 wide line at 19.9, its top at 19)
+      notes.push(`${px} px: the glance moved ${shift.toFixed(2)} px onto the font's ground, rows ${groundTop} to ${end - 1}`);
+      for (const { name, now } of glance) {
+        for (const [theme, colour] of Object.entries(colours)) {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = px;
+          const ctx = canvas.getContext("2d");
+          ctx.save();
+          ctx.translate(origin.x + fit.x * k, y + shift);
+          ctx.scale(fit.unit * k, fit.unit * k);
+          drawGlyph(ctx, "working", colour, now);
+          ctx.restore();
+          const ground = snapped(drawn(glyphs.working, colour, size)).getContext("2d").getImageData(0, groundTop, px, px - groundTop);
+          ctx.putImageData(ground, 0, groundTop);
+          out[`${name}-${theme}${suffix}.png`] = canvas.toDataURL("image/png");
+        }
+      }
+    }
   }
   return { icons: out, notes };
 }
@@ -240,7 +311,9 @@ async function inElectron() {
   });
   try {
     await win.loadURL("about:blank");
-    const given = { font: fs.readFileSync(FONT).toString("base64"), glyphs: glyphs(), sizes: SIZES, colours: COLOURS };
+    // (the widget's glyph code, plain ES2017, as one script: its imports and exports dropped)
+    await win.webContents.executeJavaScript(GLYPH_CODE.map((f) => fs.readFileSync(f, "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "")).join("\n"));
+    const given = { font: fs.readFileSync(FONT).toString("base64"), glyphs: glyphs(), sizes: SIZES, colours: COLOURS, glance: GLANCE };
     const { icons, notes } = await win.webContents.executeJavaScript(`(${draw.toString()})(${JSON.stringify(given)})`);
     const drawn = { ...icons, ...(await win.webContents.executeJavaScript(`(${drawDots.toString()})(${JSON.stringify({ dots: dots(), sizes: DOT_SIZES })})`)),
                     ...(await win.webContents.executeJavaScript(`(${drawBadges.toString()})(${JSON.stringify({ sizes: SIZES, labels: BADGE_LABELS, badge: BADGE })})`)) };

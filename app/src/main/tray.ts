@@ -2,22 +2,33 @@
 // (core/src/ports.ts: the window outside its pages), and what the shell reads the window's view from (shell.ts
 // ViewSource; the command menu's `when`, Task 12). A panel's icon shows no text, so it follows the item as closely as
 // it can:
-// - the icon: Talpy, held still in the pose for view.status.overall, the glyph VS Code's item shows
-//   (build/tray/<overall>-<light|dark>.png, and -2x.png at twice the scale, drawn by build/trayIcons.mjs from
-//   vscode/media/talpy-glyphs.woff), in the panel's own text colour, as the Plasma widget's panel icon is: the panel's
+// - the icon: Talpy in the pose for view.status.overall, the glyph VS Code's item shows (build/tray/<pose>-<light|dark>.png,
+//   and -2x.png at twice the scale, drawn by build/trayIcons.mjs from vscode/media/talpy-glyphs.woff; at work, the
+//   Plasma widget's own glyph), the -dark glyph on a dark panel, the -light one on a light one. Its colour, by the
+//   setting trayIcon (Appearance): Plain (the default), the panel's own text colour, as the icons beside it: the panel's
 //   colours are the core's to read (core/src/platform/linux/panelColors.ts: on KDE the Plasma style's, which can be dark
-//   over light apps, release 4; GNOME's top bar dark), the -dark glyph on a dark panel, the -light one on a light one,
-//   either one painted in the panel's exact text colour where that's known and isn't Breeze's or Breeze Dark's, which
-//   they're drawn in (tinted); where the panel isn't known, by the apps' theme (nativeTheme), as before. Set again only
-//   when it changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
+//   over light apps, release 4; GNOME's top bar dark), the glyph painted in the panel's exact text colour where that's
+//   known and isn't Breeze's or Breeze Dark's, which they're drawn in (tinted); where the panel isn't known, by the apps'
+//   theme (nativeTheme), as before. Colored, the state's colour, as the widget's panel icon (main.qml stateColor): at work
+//   the style's focus colour (blue), a chat that needs you its neutral one (orange), your turn its positive one (green),
+//   none running its inactive text (grey); a colour the panel doesn't give, Breeze's (stateColor). Set again only when it
+//   changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
+// - while a chat works (the overall state working), Talpy glances around as the widget's does, slowly: its three poses
+//   (ahead, left, right: GLANCE, the widget's working glyph held still at three moments of its loop), one every 1.5 s
+//   (GLANCE_MS), each step one picture set. Its timer runs only while it glances: the icon in a tray the desktop shows,
+//   the state working, the screen not locked (the app's LockWatch: nobody sees it then), and not while the icon blinks
+//   (the blink's rhythm wins, on the pose it's at, and the glance goes on after it); stopped, Talpy keeps the pose he's
+//   at, and the next state's pose takes over;
 // - on it, as on the widget's panel icon (trayBadge.ts): a badge with the count of the chats that need you (red), else of
 //   those that finished since you last looked (green), the view's badge (the Activity Bar's in VS Code); and it blinks
 //   (every 450 ms, Talpy whole or a fifth) while a chat that began to need you hasn't been seen (view.blink.unseen: the
 //   core's, cleared as you look at the dashboard), and three times when one finishes unseen (view.blink.finishes, the
 //   core's count of them, grows; not the badge's count, which also changes as a chat goes back to work or a host's
 //   check fails), unless the setting trayBlink is off. Its timer runs only while it blinks, with the icon in a tray;
-//   each step sets one picture, made once (kept for the panel's colours it was made in), and the last one leaves
-//   Talpy whole;
+//   each step sets one picture, and the last one leaves Talpy whole;
+// - every picture (a pose in a colour, with its badge, dimmed) is made once, at both scales, and kept while the panel's
+//   colours, the apps' theme and the setting stay (made anew after a change of one of them): a step of the glance or
+//   the blink only sets a picture it has;
 // - the tooltip: VS Code's hover as plain text, a line for each of its paragraphs: "Talpy Den" ("Talpy Den (demo
 //   data)"), the item's lines (the chats' summary; each account's usage, by name; a host not reachable), then the
 //   account Claude runs on (with two accounts or more). No bold title, no rule and no link (Change the default
@@ -51,7 +62,8 @@ import * as path from "node:path";
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage, nativeTheme, Tray } from "electron";
 import type { DashboardClose, LastWindowClose } from "../../../core/src/app/trayHost";
 import { type Disposable, Emitter } from "../../../core/src/events";
-import type { PanelState } from "../../../core/src/platform/linux/panelColors";
+import type { LockState } from "../../../core/src/platform/linux/lock";
+import type { PanelColors, PanelState } from "../../../core/src/platform/linux/panelColors";
 import { type TrayState, trayMenuIcons } from "../../../core/src/platform/linux/trayWatch";
 import type { StatusBarView, TrayChat, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
@@ -70,6 +82,8 @@ export interface AppTrayOptions {
   lastClosing: () => Promise<LastWindowClose>; // what no window left does now (trayHost.ts lastWindowCloses)
   iconDir: string; // the icons' folder (dist/tray)
   panel?: PanelState; // the panel's colours (core/src/platform/linux/panelColors.ts PanelWatch); none known: the apps' (nativeTheme)
+  style?: () => TrayIconStyle; // the setting trayIcon, as it is now (restyle(): it changed); none: plain
+  lock?: LockState; // whether the screen is locked (the app's LockWatch): Talpy doesn't glance then; none: never
   env?: Readonly<NodeJS.ProcessEnv>; // the app's environment (XDG_CURRENT_DESKTOP: whether the panel draws menu icons); default: the process's
   log?: (m: string) => void;
 }
@@ -80,8 +94,37 @@ export function trayTip(status: StatusBarView): string {
   return ["Talpy Den" + (status.demo ? " (demo data)" : ""), ...status.lines, ...(status.account ? [status.account.tip] : [])].join("\n");
 }
 
+const PICTURES_MAX = 64; // (pictures kept: a look's poses, badges and dimmed ones are far fewer)
+
 // The colour the glyphs are drawn in for each (build/trayIcons.mjs COLOURS: Breeze's panel text, Breeze Dark's)
 const DRAWN: Readonly<Record<"light" | "dark", string>> = { light: "#232629", dark: "#fcfcfc" };
+
+// The setting trayIcon: Plain, the panel's text colour; Colored, the state's
+export type TrayIconStyle = "plain" | "colored";
+export function trayIconOf(value: unknown): TrayIconStyle {
+  return value === "colored" ? "colored" : "plain";
+}
+
+// The glance while a chat works: its poses, in turn (build/trayIcons.mjs GLANCE: ahead, left, right), one each GLANCE_MS
+export const GLANCE = ["working", "working-glance-1", "working-glance-2"] as const;
+export const GLANCE_MS = 1500;
+
+// Breeze's state colours, where the panel's aren't known (Breeze's and Breeze Dark's [Colors:Window]: DecorationFocus,
+// ForegroundNeutral, ForegroundPositive; ForegroundInactive, which differs)
+export const BREEZE_STATE = { focus: "#3daee9", neutral: "#f67400", positive: "#27ae60", disabled: { light: "#707d8a", dark: "#a1a9b1" } } as const;
+
+// The Colored icon's colour for a state, as the widget's stateColor: at work the focus colour (blue), a chat that needs
+// you the neutral one (orange), your turn the positive one (green), none running the inactive text (grey); the panel's
+// where it gives them (#rrggbb), else Breeze's (dark: the panel's a dark one)
+export function stateColor(overall: Overall, panel: PanelColors | undefined, dark: boolean): string {
+  const given = (c: string | undefined) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : undefined);
+  switch (overall) {
+    case "working": return given(panel?.focus) ?? BREEZE_STATE.focus;
+    case "waiting": return given(panel?.neutral) ?? BREEZE_STATE.neutral;
+    case "idle": return given(panel?.positive) ?? BREEZE_STATE.positive;
+    default: return given(panel?.disabled) ?? BREEZE_STATE.disabled[dark ? "dark" : "light"];
+  }
+}
 
 // A glyph's pixels in another colour, its shape (its alpha) as it is: Electron's bitmap (nativeImage's toBitmap, BGRA,
 // each colour premultiplied by its alpha, as Chromium keeps it), and rgb the colour
@@ -117,8 +160,10 @@ export class AppTray implements WindowPort, Disposable {
   private tip = ""; // (the tooltip, as set)
   private menuItems = ""; // (what the menu's items were made from)
   private missing = false; // (an icon file not there: said once)
-  private pictures = new Map<string, NativeImage>(); // (the icons made with a badge or dimmed, by what they show)
-  private picturesLook = ""; // (the panel's look they were made for: made anew for another)
+  private pictures = new Map<string, NativeImage>(); // (every picture made, by what it shows: made anew for another look)
+  private glanceStep = 0; // (the glance's pose now: GLANCE's)
+  private glanceTimer: NodeJS.Timeout | undefined;
+  private style: TrayIconStyle; // (the setting trayIcon, read as the tray's made and as it changes: restyle)
   private pulses = 0; // (the blink's steps left for a chat that finished: the widget's pulses)
   private finishesBefore = 0; // (the turns finished unseen, as last shown: view.blink.finishes)
   private dim = false; // (the blink's step: Talpy at a fifth)
@@ -128,6 +173,7 @@ export class AppTray implements WindowPort, Disposable {
   private readonly listening: { dispose(): void }[] = [];
   readonly onDidChangeView = this.changed.event;
   private readonly themed = () => {
+    this.pictures.clear();
     this.setIcon();
     this.setMenu();
   };
@@ -135,6 +181,7 @@ export class AppTray implements WindowPort, Disposable {
   private readonly allClosed = () => void this.lastClosed();
 
   constructor(private readonly o: AppTrayOptions) {
+    this.style = o.style?.() ?? "plain";
     this.listening.push(o.pages.onDidAskClose(() => void this.closed()));
     app.on("window-all-closed", this.allClosed);
     if (app.commandLine.getSwitchValue("ozone-platform") === "headless") return;
@@ -142,7 +189,8 @@ export class AppTray implements WindowPort, Disposable {
       this.make();
       this.blink();
     }));
-    if (o.panel) this.listening.push(o.panel.onDidChange(() => this.setIcon()));
+    if (o.panel) this.listening.push(o.panel.onDidChange(() => this.restyle()));
+    if (o.lock) this.listening.push(o.lock.onDidChange(() => this.glance()));
     this.make();
   }
 
@@ -159,10 +207,19 @@ export class AppTray implements WindowPort, Disposable {
     if (finishes > this.finishesBefore) this.pulses = PULSES + (this.dim ? 1 : 0);
     else if (!view.badge.finished && !view.blink?.unseen) this.pulses = 0;
     this.finishesBefore = finishes;
+    if (view.status.overall !== "working") this.glanceStep = 0; // (the next glance starts ahead)
     this.shown = view;
     this.paint();
     this.blink();
     this.changed.fire(undefined);
+  }
+
+  // The icon's look changed (the setting trayIcon, the panel's colours): its pictures made anew as they're shown
+  restyle(): void {
+    if (this.disposed) return;
+    this.style = this.o.style?.() ?? "plain";
+    this.pictures.clear();
+    this.setIcon();
   }
 
   setUpUsageBars(): void {
@@ -174,6 +231,9 @@ export class AppTray implements WindowPort, Disposable {
     this.disposed = true;
     clearInterval(this.blinkTimer);
     this.blinkTimer = undefined;
+    clearInterval(this.glanceTimer);
+    this.glanceTimer = undefined;
+    this.pictures.clear();
     for (const d of this.listening) d.dispose();
     app.off("window-all-closed", this.allClosed);
     nativeTheme.off("updated", this.themed);
@@ -184,12 +244,18 @@ export class AppTray implements WindowPort, Disposable {
   // The icon, made once the desktop has a tray (kept when it goes: Chromium registers it with the next one)
   private make(): void {
     if (this.disposed || this.tray || !this.o.watcher.shown) return;
-    this.tray = new Tray(this.image("none"));
-    this.icon = this.iconKey("none");
+    this.tray = new Tray(this.picture(this.noneKey(), "none", this.look("none"), undefined, false));
+    this.icon = this.noneKey();
     this.tray.on("click", () => this.clicked());
     nativeTheme.on("updated", this.themed);
     this.paint();
     this.blink();
+  }
+
+  // (the picture of Talpy asleep, as the icon starts)
+  private noneKey(): string {
+    const look = this.look("none");
+    return `none-${look.theme}${look.tint ? ` ${look.tint}` : ""}`;
   }
 
   // The blink's timer, as the view says: running while the icon blinks (a chat that began to need you not seen yet, or
@@ -200,6 +266,7 @@ export class AppTray implements WindowPort, Disposable {
     const on = !this.disposed && !!this.tray && this.o.watcher.shown && !!view?.blink?.on && (view.blink.unseen > 0 || this.pulses > 0);
     if (on) {
       this.blinkTimer ??= setInterval(() => this.beat(), BLINK_MS);
+      this.glance();
       return;
     }
     this.pulses = 0;
@@ -209,6 +276,22 @@ export class AppTray implements WindowPort, Disposable {
       this.dim = false;
       this.setIcon();
     }
+    this.glance();
+  }
+
+  // The glance's timer, as it should be now: running while Talpy glances (a chat at work, the icon in a tray the desktop
+  // shows, the screen not locked, no blink: its rhythm wins), else stopped, the pose kept
+  private glance(): void {
+    const on = !this.disposed && !!this.tray && this.o.watcher.shown && this.shown?.status.overall === "working" && !this.o.lock?.locked && !this.blinkTimer;
+    if (!on) {
+      clearInterval(this.glanceTimer);
+      this.glanceTimer = undefined;
+      return;
+    }
+    this.glanceTimer ??= setInterval(() => {
+      this.glanceStep = (this.glanceStep + 1) % GLANCE.length;
+      this.setIcon();
+    }, GLANCE_MS);
   }
 
   // A step of the blink: Talpy dimmed or whole (one picture set), a step of the pulses gone. Nothing left to blink for
@@ -248,79 +331,48 @@ export class AppTray implements WindowPort, Disposable {
     else void pages.show();
   }
 
-  // How the icon is drawn: the glyph for a dark panel or a light one, and the panel's text colour to paint it in where
-  // that's known and isn't the one it's drawn in
-  private look(): { theme: "light" | "dark"; tint?: string } {
+  // How the icon is drawn for a state: the glyph for a dark panel or a light one, and the colour to paint it in, if any:
+  // Colored, the state's; Plain, the panel's text colour where that's known and isn't the one it's drawn in
+  private look(overall: Overall): { theme: "light" | "dark"; tint?: string } {
     const panel = this.o.panel?.colors;
-    if (!panel) return { theme: nativeTheme.shouldUseDarkColors ? "dark" : "light" };
-    const theme = panel.dark ? "dark" : "light";
-    const text = panel.text?.toLowerCase();
+    const theme = panel ? (panel.dark ? "dark" : "light") : nativeTheme.shouldUseDarkColors ? "dark" : "light";
+    if (this.style === "colored") return { theme, tint: stateColor(overall, panel, theme === "dark") };
+    const text = panel?.text?.toLowerCase();
     return text && /^#[0-9a-f]{6}$/.test(text) && text !== DRAWN[theme] ? { theme, tint: text } : { theme };
   }
 
-  private iconFile(overall: Overall, theme: "light" | "dark"): string {
-    return path.join(this.o.iconDir, `${overall}-${theme}.png`);
-  }
-
-  // (what the icon set is: its file, and its colour where it's painted)
-  private iconKey(overall: Overall): string {
-    const look = this.look();
-    return `${this.iconFile(overall, look.theme)}${look.tint ? ` ${look.tint}` : ""}`;
-  }
-
-  // The icon, with its 44 px one (<name>-2x.png) as the image at twice the scale (nativeImage would take a
-  // <name>@2x.png by itself, a name the public check reads as an email address), each painted in the panel's colour
-  // where it's to be (tintBitmap)
-  private image(overall: Overall): NativeImage {
-    const look = this.look();
-    const file = this.iconFile(overall, look.theme);
-    const plain = nativeImage.createFromPath(file);
-    const double = nativeImage.createFromPath(file.replace(/\.png$/, "-2x.png"));
-    const rgb = look.tint ? ([1, 3, 5].map((i) => parseInt(look.tint!.slice(i, i + 2), 16)) as [number, number, number]) : undefined;
-    const paint = (from: NativeImage): NativeImage => {
-      if (!rgb || from.isEmpty()) return from;
-      const { width, height } = from.getSize();
-      return nativeImage.createFromBitmap(tintBitmap(from.toBitmap(), rgb), { width, height, scaleFactor: 1 });
-    };
-    const image = paint(plain);
-    if (!plain.isEmpty() && !double.isEmpty()) image.addRepresentation({ scaleFactor: 2, dataURL: paint(double).toDataURL() });
-    if ((plain.isEmpty() || double.isEmpty()) && !this.missing) {
-      this.missing = true;
-      this.o.log?.(`The tray's icon ${path.basename(file)} isn't there, or its -2x one (${this.o.iconDir})`);
-    }
-    return image;
-  }
-
+  // The icon as it is now: the state's pose (at work, the glance's), its look, its badge, dimmed or whole. Set only when
+  // it changed, from the pictures made once
   private setIcon(): void {
     if (this.disposed || !this.tray) return;
     const overall = this.shown?.status.overall ?? "none";
+    const pose = overall === "working" ? GLANCE[this.glanceStep] : overall;
+    const look = this.look(overall);
     const badge = this.shown ? trayBadge(this.shown.badge) : undefined;
     const fill = badge ? badgeFill(badge.urgent, this.o.panel?.colors) : "";
-    const key = `${this.iconKey(overall)}${badge ? ` badge-${badge.label} ${fill}` : ""}${this.dim ? " dimmed" : ""}`;
+    const key = `${pose}-${look.theme}${look.tint ? ` ${look.tint}` : ""}${badge ? ` badge-${badge.label} ${fill}` : ""}${this.dim ? " dimmed" : ""}`;
     if (key === this.icon) return;
     this.icon = key;
-    this.tray.setImage(badge || this.dim ? this.picture(key, overall, badge && { label: badge.label, fill }, this.dim) : this.image(overall));
+    this.tray.setImage(this.picture(key, pose, look, badge && { label: badge.label, fill }, this.dim));
   }
 
-  // The icon with its badge, or dimmed (the blink's step), or both: Talpy's pose as image() has it (painted in the
-  // panel's colour where it's to be), at a fifth when dimmed, the badge on it (not dimmed: the widget dims its icon, not
-  // the badge); at both scales. Made once for what it shows (key), kept while the panel's look stays
-  private picture(key: string, overall: Overall, badge: { label: string; fill: string } | undefined, dim: boolean): NativeImage {
-    const look = this.look();
-    const lookKey = `${look.theme} ${look.tint ?? ""}`;
-    if (lookKey !== this.picturesLook) {
-      this.pictures.clear();
-      this.picturesLook = lookKey;
-    }
+  // A picture: the pose's glyph (<pose>-<theme>.png; its 44 px one, <pose>-<theme>-2x.png, as the image at twice the scale:
+  // nativeImage would take a <name>@2x.png by itself, a name the public check reads as an email address), painted in the
+  // look's colour where it has one (tintBitmap), at a fifth when dimmed, the badge on it (not dimmed: the widget dims its
+  // icon, not the badge). Made once for what it shows (key), kept till the look changes. One with nothing on it is the
+  // file's own image
+  private picture(key: string, pose: string, look: { theme: "light" | "dark"; tint?: string }, badge: { label: string; fill: string } | undefined,
+                  dim: boolean): NativeImage {
     const kept = this.pictures.get(key);
     if (kept) return kept;
-    const file = this.iconFile(overall, look.theme);
+    const file = path.join(this.o.iconDir, `${pose}-${look.theme}.png`);
     const tint = look.tint ? rgbOf(look.tint) : undefined;
     const at = (scale: 1 | 2): NativeImage | undefined => {
-      const pose = nativeImage.createFromPath(scale === 1 ? file : file.replace(/\.png$/, "-2x.png"));
-      if (pose.isEmpty()) return undefined;
-      const { width, height } = pose.getSize();
-      let bitmap = pose.toBitmap();
+      const from = nativeImage.createFromPath(scale === 1 ? file : file.replace(/\.png$/, "-2x.png"));
+      if (from.isEmpty()) return undefined;
+      if (!tint && !dim && !badge) return from;
+      const { width, height } = from.getSize();
+      let bitmap = from.toBitmap();
       if (tint) bitmap = tintBitmap(bitmap, tint);
       if (dim) bitmap = dimmed(bitmap);
       if (badge) {
@@ -328,18 +380,25 @@ export class AppTray implements WindowPort, Disposable {
         if (!label.isEmpty()) {
           const size = label.getSize();
           bitmap = withBadge(bitmap, width, label.toBitmap(), size.width, size.height, rgbOf(badge.fill), scale);
-        } else if (!this.missing) {
-          this.missing = true;
-          this.o.log?.(`The tray's badge ${badgeFile(badge.label, scale === 2)} isn't there (${this.o.iconDir})`);
-        }
+        } else this.say(`The tray's badge ${badgeFile(badge.label, scale === 2)} isn't there (${this.o.iconDir})`);
       }
       return nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 1 });
     };
     const [one, two] = [at(1), at(2)];
-    if (!one || !two) return this.image(overall); // (an icon file not there: as image() has it, and says)
-    one.addRepresentation({ scaleFactor: 2, dataURL: two.toDataURL() });
-    this.pictures.set(key, one);
-    return one;
+    if (!one || !two) this.say(`The tray's icon ${path.basename(file)} isn't there, or its -2x one (${this.o.iconDir})`);
+    const image = one ?? nativeImage.createFromPath(file);
+    if (one && two) image.addRepresentation({ scaleFactor: 2, dataURL: two.toDataURL() });
+    // (a look's pictures are few: the poses, the badge's labels, dimmed or not; a bound all the same)
+    if (this.pictures.size >= PICTURES_MAX) this.pictures.clear();
+    this.pictures.set(key, image);
+    return image;
+  }
+
+  // (a file not there: said once)
+  private say(m: string): void {
+    if (this.missing) return;
+    this.missing = true;
+    this.o.log?.(m);
   }
 
   private setMenu(): void {
@@ -357,7 +416,7 @@ export class AppTray implements WindowPort, Disposable {
     return nativeTheme.shouldUseDarkColors;
   }
 
-  // A chat's dot as the menu item's icon (its 2x the image at twice the scale, as image() has the icon's)
+  // A chat's dot as the menu item's icon (its 2x the image at twice the scale, as picture() has the icon's)
   private dot(color: ChatColor): NativeImage {
     const file = path.join(this.o.iconDir, `dot-${color}-${this.dark() ? "dark" : "light"}.png`);
     const image = nativeImage.createFromPath(file);

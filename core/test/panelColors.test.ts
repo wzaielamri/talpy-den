@@ -58,6 +58,19 @@ test("KDE: the style's negative and positive text colours, the badge's red and g
   assert.deepEqual(await panelColors(world({ "config/kdeglobals": scheme }).env), { dark: false, text: "#232629", negative: "#ff0000" });
 });
 
+// The Colored tray icon: Talpy in his state's colour, as the widget's stateColor (Kirigami.Theme's focusColor at work,
+// neutralTextColor when a chat needs you, positiveTextColor on your turn, disabledTextColor when nothing runs): the
+// style's DecorationFocus, ForegroundNeutral, ForegroundPositive and ForegroundInactive, else the colour scheme's
+test("KDE: the style's state colours, the Colored tray icon's", async () => {
+  // (Breeze Dark's style as Plasma 6 ships it: no DecorationFocus, which the tray takes from Breeze)
+  const style = "[Colors:Window]\nBackgroundNormal=32,35,38\nForegroundInactive=161,169,177\nForegroundNegative=218,68,83\nForegroundNeutral=246,116,0\n"
+    + "ForegroundNormal=252,252,252\nForegroundPositive=39,174,96\n";
+  const w = world({ "config/plasmarc": "[Theme]\nname=breeze-dark\n", "sys/data/plasma/desktoptheme/breeze-dark/colors": style });
+  assert.deepEqual(await panelColors(w.env), { dark: true, text: "#fcfcfc", negative: "#da4453", positive: "#27ae60", neutral: "#f67400", disabled: "#a1a9b1" });
+  const scheme = "[Colors:Window]\nBackgroundNormal=239,240,241\nDecorationFocus=61,174,233\nForegroundNormal=35,38,41\nForegroundInactive=#707d8a\n";
+  assert.deepEqual(await panelColors(world({ "config/kdeglobals": scheme }).env), { dark: false, text: "#232629", focus: "#3daee9", disabled: "#707d8a" });
+});
+
 test("KDE: a style with no colors file (Breeze's own, \"default\") is drawn in the colour scheme's", async () => {
   // none named: "default"; kdeglobals' window colours
   assert.deepEqual(await panelColors(world({ "config/kdeglobals": LIGHT_SCHEME }).env), { dark: false, text: "#232629" });

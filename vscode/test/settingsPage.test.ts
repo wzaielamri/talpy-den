@@ -24,7 +24,7 @@ test("sections follow the schema's order, with the shell's settings only", () =>
   const shown = SETTINGS.filter((s) => !s.clients || s.clients.includes("app"));
   assert.deepEqual(keys, [...shown.filter((s) => s.section === "Appearance"), ...shown.filter((s) => s.section !== "Appearance")].map((s) => s.key),
     "the schema's order, Appearance first");
-  assert.deepEqual(app[0].rows.map((r) => r.spec.key), ["colorTheme", "titleBar"]);
+  assert.deepEqual(app[0].rows.map((r) => r.spec.key), ["colorTheme", "titleBar", "trayIcon"]);
   for (const key of ["openIn", "chatPlace", "includeCurrentRemote"]) assert.ok(!keys.includes(key), `${key}: VS Code's only`);
   for (const key of ["markdownApp", "startAtLogin", "colorTheme"]) assert.ok(keys.includes(key), `${key}: the app's`);
   // VS Code's: none of the app's own, so no App section

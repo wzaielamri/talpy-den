@@ -21,7 +21,7 @@ import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
 import type { PanelColors } from "../../core/src/platform/linux/panelColors";
-import { AppTray, menuName, quitApp, startOrExit, tintBitmap } from "../src/main/tray";
+import { AppTray, BREEZE_STATE, GLANCE, GLANCE_MS, menuName, quitApp, startOrExit, stateColor, tintBitmap, trayIconOf, type TrayIconStyle } from "../src/main/tray";
 import { badgeFill, badgeFile, BREEZE_BADGE, dimmed, trayBadge, withBadge } from "../src/main/trayBadge";
 import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, Tray } from "./electron-stub";
@@ -106,8 +106,23 @@ function panelState(colors?: PanelColors) {
   return panel;
 }
 
+// The screen's lock, as the app's LockWatch follows it
+function lockState(locked = false) {
+  const changes = new Emitter<boolean>();
+  const lock = {
+    locked,
+    onDidChange: changes.event,
+    set(now: boolean) {
+      lock.locked = now;
+      changes.fire(now);
+    },
+  };
+  return lock;
+}
+
 function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
-                   lastClosing?: () => Promise<LastWindowClose>; panel?: ReturnType<typeof panelState> } = {}) {
+                   lastClosing?: () => Promise<LastWindowClose>; panel?: ReturnType<typeof panelState>; lock?: ReturnType<typeof lockState>;
+                   style?: () => TrayIconStyle } = {}) {
   const ran: SessionCall[] = [];
   const labels: string[] = [];
   const asked = { quit: 0, settings: 0, usageBars: 0, closing: 0, lastClosing: 0 };
@@ -116,7 +131,7 @@ function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void;
   const before = Tray.made.length;
   const made = new AppTray({
     pages, run: (call, label) => void (ran.push(call), labels.push(label)), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
-    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher, env: o.env ?? {}, panel: o.panel,
+    openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher, env: o.env ?? {}, panel: o.panel, lock: o.lock, style: o.style,
     closing: async () => {
       asked.closing++;
       return o.closes ?? "hide";
@@ -438,14 +453,15 @@ function alphaRows(file: string): number[][] {
 
 // Each pose has its four icons (light and dark, 22 px and the 44 px "-2x" one for a screen at twice the scale: not
 // nativeImage's "@2x", which the public check reads as an email address), in build/tray and in the built app
-// (dist/tray, where main.ts reads them), and nothing else is there
-test("every Overall state has its icons", () => {
+// (dist/tray, where main.ts reads them), and nothing else is there: each Overall state's, and the glance's at work
+test("every Overall state has its icons, and the glance its poses", () => {
   const size = (file: string) => {
     const png = fs.readFileSync(file);
     assert.equal(png.subarray(1, 4).toString("latin1"), "PNG", file);
     return [png.readUInt32BE(16), png.readUInt32BE(20)];
   };
-  const names = (OVERALLS as readonly Overall[]).flatMap((o) => ["light", "dark"].flatMap((t) => [`${o}-${t}.png`, `${o}-${t}-2x.png`])).sort();
+  const poses: string[] = [...OVERALLS, ...GLANCE.filter((p) => p !== "working")];
+  const names = poses.flatMap((o) => ["light", "dark"].flatMap((t) => [`${o}-${t}.png`, `${o}-${t}-2x.png`])).sort();
   for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
     assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => !f.startsWith("dot-") && !f.startsWith("badge-")).sort() : [], names, dir); // (the chats' dots, the badges: their own tests)
     for (const name of names) {
@@ -912,6 +928,168 @@ test("no blink with the setting off, without a tray to show it in, or once the t
     const disposed = t.icon.images;
     mock.timers.tick(5000);
     assert.equal(t.icon.images, disposed, "disposed: no timer");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// Colored (the setting trayIcon), Talpy in his state's colour, as the widget's stateColor: at work the Plasma style's
+// focus colour, a chat that needs you its neutral one, your turn its positive one, none running its inactive text;
+// Breeze's where the style gives none (Breeze Dark's style has no DecorationFocus), GNOME's and elsewhere. Plain (the
+// default, and any other value): the panel's text colour, as before. The badge stays as it is
+test("the icon's colour: Plain, the panel's text colour; Colored, the state's, the Plasma style's or Breeze's", () => {
+  assert.deepEqual([trayIconOf("colored"), trayIconOf("plain"), trayIconOf(undefined), trayIconOf("coloured")], ["colored", "plain", "plain", "plain"]);
+  const style = { dark: true, text: "#fcfcfc", focus: "#1d99f3", neutral: "#ff8800", positive: "#00aa00", negative: "#ff0000", disabled: "#888888" };
+  assert.deepEqual((OVERALLS as readonly Overall[]).map((o) => stateColor(o, style, true)), ["#ff8800", "#1d99f3", "#00aa00", "#888888"], "waiting, working, idle, none");
+  assert.deepEqual((OVERALLS as readonly Overall[]).map((o) => stateColor(o, { dark: true }, true)),
+    [BREEZE_STATE.neutral, BREEZE_STATE.focus, BREEZE_STATE.positive, BREEZE_STATE.disabled.dark], "GNOME's top bar: Breeze's");
+  assert.equal(stateColor("none", undefined, false), BREEZE_STATE.disabled.light, "not known, a light panel: Breeze's");
+  assert.equal(stateColor("working", { dark: false, focus: "blue" }, false), BREEZE_STATE.focus, "not a colour it takes");
+  let setting: TrayIconStyle = "plain";
+  const panel = panelState({ dark: true, text: "#fcfcfc", positive: "#00aa00" });
+  const t = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" }, panel, style: () => setting });
+  const icon = () => path.basename(t.icon.image.path);
+  t.tray.show(view(withStates("idle")));
+  assert.equal(icon(), "idle-dark.png", "Plain: Breeze Dark's text, as drawn");
+  setting = "colored";
+  t.tray.restyle();
+  assert.equal(icon(), "idle-dark.png #00aa00", "Colored: your turn, the style's green");
+  assert.deepEqual(t.icon.image.representations.map((r) => path.basename(r.from)), ["idle-dark-2x.png #00aa00"], "its 2x too");
+  t.tray.show(view(withStates("waiting")));
+  assert.equal(icon(), `waiting-dark.png ${BREEZE_STATE.neutral}`, "a chat needs you: the style gives no orange, Breeze's");
+  t.tray.show(view(withStates()));
+  assert.equal(icon(), `none-dark.png ${BREEZE_STATE.disabled.dark}`);
+  setting = "plain";
+  t.tray.restyle();
+  assert.equal(icon(), "none-dark.png", "Plain again");
+  t.tray.dispose();
+});
+
+// The glance (the widget's working Talpy, slowly): while the overall state is working, a pose every 1.5 s (never faster
+// than one a second), ahead, left, right, one picture set a step; its timer only while it glances: not while the state
+// is another, the screen is locked or the desktop has no tray; back at work it starts ahead
+test("Talpy glances while a chat works, a pose every 1.5 s, and holds still otherwise or while the screen is locked", () => {
+  assert.ok(GLANCE_MS >= 1000 && GLANCE_MS <= 2000, `about 1.5 s, never faster than 1 a second: ${GLANCE_MS}`);
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const lock = lockState();
+    const t = tray({ lock });
+    const pose = () => path.basename(t.icon.image.path).replace(/-light\.png$/, "");
+    t.tray.show(view(withStates("working")));
+    const images = t.icon.images;
+    assert.equal(pose(), "working", "ahead");
+    mock.timers.tick(GLANCE_MS - 1);
+    assert.equal(t.icon.images, images, "not before 1.5 s");
+    const steps = (n: number) => [...Array(n).keys()].map(() => {
+      const was = t.icon.images;
+      mock.timers.tick(GLANCE_MS);
+      return `${pose()} ${t.icon.images - was}`;
+    });
+    mock.timers.tick(1);
+    assert.equal(pose(), "working-glance-1", "to the left");
+    assert.deepEqual(steps(4), ["working-glance-2 1", "working 1", "working-glance-1 1", "working-glance-2 1"], "right, ahead, … one picture a step");
+    // your turn: the idle pose, and no timer
+    t.tray.show(view(withStates("idle")));
+    assert.equal(pose(), "idle");
+    const idle = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.equal(t.icon.images, idle, "not at work: nothing");
+    // at work again: ahead first
+    t.tray.show(view(withStates("working")));
+    assert.equal(pose(), "working");
+    assert.deepEqual(steps(1), ["working-glance-1 1"]);
+    // the screen locked: the pose he's at, nothing set; unlocked, on from there
+    lock.set(true);
+    const locked = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.deepEqual([t.icon.images, pose()], [locked, "working-glance-1"], "locked: no timer");
+    lock.set(false);
+    assert.deepEqual(steps(1), ["working-glance-2 1"]);
+    // a chat that needs you: its pose (waiting), no glance
+    t.tray.show(view(withStates("waiting", "working")));
+    assert.equal(pose(), "waiting");
+    const waiting = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.equal(t.icon.images, waiting, "overall waiting: no glance");
+    // no tray the desktop shows: none; disposed: none
+    t.tray.show(view(withStates("working")));
+    t.watcher.set(false);
+    const gone = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.equal(t.icon.images, gone, "no tray: no timer");
+    t.watcher.set(true);
+    assert.match(steps(1)[0], / 1$/, "back: on again");
+    t.tray.dispose();
+    const disposed = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.equal(t.icon.images, disposed, "disposed: no timer");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// Each picture is made once (a pose, in its colour, with its badge, dimmed or not, at both scales) and kept: after the
+// glance's first loop no file is read and nothing is composed again; a change of the look (the setting, the panel's
+// colours) makes them anew, once
+test("the glance's pictures are made once: nothing read or composed after its first loop", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const reads = mock.method(nativeImage, "createFromPath");
+  const composed = mock.method(nativeImage, "createFromBitmap");
+  try {
+    let setting: TrayIconStyle = "colored";
+    const t = tray({ style: () => setting });
+    t.tray.show(view(withStates("working"), { badge: { waiting: 0, finished: 2 } }));
+    mock.timers.tick(GLANCE_MS * GLANCE.length);
+    // (each pose at 22 px and 44 px: its glyph and the badge's label read, then painted with the badge on it)
+    assert.deepEqual([reads.mock.callCount(), composed.mock.callCount()] , [GLANCE.length * 4 + 2, GLANCE.length * 2 + 2], "the first loop: each pose made once (and Talpy asleep, as the icon starts)");
+    const [read, made, images] = [reads.mock.callCount(), composed.mock.callCount(), t.icon.images];
+    mock.timers.tick(GLANCE_MS * GLANCE.length * 20);
+    assert.deepEqual([reads.mock.callCount() - read, composed.mock.callCount() - made, t.icon.images - images], [0, 0, GLANCE.length * 20], "twenty loops more: nothing made, a picture set a step");
+    // Plain, Breeze's panel: the files' own images, read once each
+    setting = "plain";
+    t.tray.restyle();
+    t.tray.show(view(withStates("working")));
+    mock.timers.tick(GLANCE_MS * GLANCE.length);
+    const [read2, made2] = [reads.mock.callCount(), composed.mock.callCount()];
+    mock.timers.tick(GLANCE_MS * GLANCE.length * 20);
+    assert.deepEqual([reads.mock.callCount() - read2, composed.mock.callCount() - made2], [0, 0]);
+    t.tray.dispose();
+  } finally {
+    reads.mock.restore();
+    composed.mock.restore();
+    mock.timers.reset();
+  }
+});
+
+// The blink and the glance together: a chat finishes unseen while another works; its three blinks keep their rhythm
+// (450 ms, dimmed and whole) on the pose Talpy is at, the glance waits, and goes on 1.5 s after the last blink
+test("while the icon blinks, the glance waits, and goes on after", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const t = tray();
+    const shown = () => `${path.basename(t.icon.image.path).replace(/-light\.png.*$/, "")}${t.icon.image.path.includes(" #") ? " dim" : ""}`;
+    // (its badge left out here: the stub names a picture with a badge after the badge's label)
+    const working = (finishes: number) => view(withStates("working", "idle"), { blink: { unseen: 0, finishes, on: true } });
+    t.tray.show(working(0));
+    mock.timers.tick(GLANCE_MS);
+    assert.equal(shown().split(" ")[0], "working-glance-1");
+    // a chat finished: six steps of 450 ms on the left pose, one picture each, no glance meanwhile
+    t.tray.show(working(1));
+    const steps = [...Array(7).keys()].map(() => {
+      const was = t.icon.images;
+      mock.timers.tick(450);
+      return `${shown()} ${t.icon.images - was}`;
+    });
+    const left = "working-glance-1";
+    assert.deepEqual(steps, [`${left} dim 1`, `${left} 1`, `${left} dim 1`, `${left} 1`, `${left} dim 1`, `${left} 1`, `${left} 0`],
+      "the blink's six steps on the pose he's at, then whole");
+    // then the glance again: 1.5 s on, the next pose
+    const after = t.icon.images;
+    mock.timers.tick(GLANCE_MS - 450 - 1);
+    assert.equal(t.icon.images, after);
+    mock.timers.tick(451);
+    assert.deepEqual([shown().split(" ")[0], t.icon.images - after], ["working-glance-2", 1]);
+    t.tray.dispose();
   } finally {
     mock.timers.reset();
   }

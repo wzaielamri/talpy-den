@@ -5,7 +5,10 @@
 // - KDE (XDG_CURRENT_DESKTOP names it): the Plasma style is plasmarc's [Theme] name ("default", Breeze, when none is
 //   set), read as KConfig cascades it: $XDG_CONFIG_HOME's file first, then $XDG_CONFIG_DIRS' (/etc/xdg). Its colours are
 //   its colors file's [Colors:Window] (ForegroundNormal, the text; BackgroundNormal; ForegroundNegative and
-//   ForegroundPositive, the tray icon's badge's red and green, as the widget's Kirigami.Theme has them), the style found first in
+//   ForegroundPositive, the tray icon's badge's red and green, as the widget's Kirigami.Theme has them; with the tray
+//   icon's Colored setting, its state's colour as the widget's stateColor: DecorationFocus at work (Kirigami's
+//   focusColor), ForegroundNeutral when a chat needs you, ForegroundPositive on your turn, ForegroundInactive when
+//   nothing runs (Plasma's disabledTextColor); a key the file doesn't give: Breeze's, as KDE's own defaults are), the style found first in
 //   $XDG_DATA_HOME, then $XDG_DATA_DIRS (/usr/local/share, /usr/share), under plasma/desktoptheme/<name>/. A style with
 //   no colors file (Breeze's own, "default") is drawn in the colour scheme's: kdeglobals' [Colors:Window] (cascaded as
 //   plasmarc), else the scheme its [General] ColorScheme names (color-schemes/<name>.colors in the data folders), else
@@ -22,8 +25,10 @@ import { Emitter, type Disposable, type Event } from "../../events";
 import { configDirs, dataDirs } from "./xdg";
 
 // dark: the panel is dark (a light icon); text: its text colour (#rrggbb), when it's known; negative, positive: its
-// colours for what's wrong or needs you (red) and for what went well (green), the tray icon's badge's, when they're known
-export interface PanelColors { dark: boolean; text?: string; negative?: string; positive?: string }
+// colours for what's wrong or needs you (red) and for what went well (green), the tray icon's badge's, when they're known;
+// focus, neutral, disabled: its accent (blue), its colour for what needs a look (orange) and for what's off (grey), the
+// Colored tray icon's for a chat at work, one that needs you and none running, when they're known
+export interface PanelColors { dark: boolean; text?: string; negative?: string; positive?: string; focus?: string; neutral?: string; disabled?: string }
 
 type Env = Readonly<NodeJS.ProcessEnv>;
 type Rgb = [number, number, number];
@@ -67,16 +72,22 @@ const luminance = ([r, g, b]: Rgb) => {
 };
 const hexOf = (rgb: Rgb) => "#" + rgb.map((c) => c.toString(16).padStart(2, "0")).join("");
 
+// (the state colours a [Colors:Window] group may give, by PanelColors' name)
+const STATE_KEYS = { negative: "ForegroundNegative", positive: "ForegroundPositive", focus: "DecorationFocus", neutral: "ForegroundNeutral", disabled: "ForegroundInactive" } as const;
+
 // The colours a [Colors:Window] group gives: its text, and whether it's light text on a dark ground (by the background
-// where it's given, else by the text); its negative and positive text colours where it gives them
+// where it's given, else by the text); its state colours where it gives them
 function windowColors(group: Map<string, string> | undefined): PanelColors | undefined {
   const text = parseColor(group?.get("ForegroundNormal"));
   const ground = parseColor(group?.get("BackgroundNormal"));
   if (!text && !ground) return undefined;
   const dark = ground ? (text ? luminance(ground) < luminance(text) : luminance(ground) < 0.5) : luminance(text!) > 0.5;
-  const negative = parseColor(group?.get("ForegroundNegative"));
-  const positive = parseColor(group?.get("ForegroundPositive"));
-  return { dark, ...(text ? { text: hexOf(text) } : {}), ...(negative ? { negative: hexOf(negative) } : {}), ...(positive ? { positive: hexOf(positive) } : {}) };
+  const colors: PanelColors = { dark, ...(text ? { text: hexOf(text) } : {}) };
+  for (const [name, key] of Object.entries(STATE_KEYS)) {
+    const rgb = parseColor(group?.get(key));
+    if (rgb) colors[name as keyof typeof STATE_KEYS] = hexOf(rgb);
+  }
+  return colors;
 }
 
 async function readText(file: string): Promise<string | undefined> {
@@ -107,7 +118,7 @@ async function firstData(env: Env, rel: string): Promise<string | undefined> {
 
 // The colour scheme's window colours: kdeglobals' (as it's cascaded), else the scheme it names, else Breeze Light's
 async function schemeColors(env: Env): Promise<PanelColors> {
-  const keys = ["ForegroundNormal", "BackgroundNormal", "ForegroundNegative", "ForegroundPositive"];
+  const keys = ["ForegroundNormal", "BackgroundNormal", ...Object.values(STATE_KEYS)];
   const own = new Map<string, string>();
   for (const key of keys) {
     const value = await cascaded(env, "kdeglobals", "Colors:Window", key);
@@ -120,7 +131,7 @@ async function schemeColors(env: Env): Promise<PanelColors> {
     const named = windowColors(parseKConfig((await firstData(env, path.join("color-schemes", `${scheme}.colors`))) ?? "").get("Colors:Window"));
     if (named) return named;
   }
-  return { dark: false, text: hexOf(BREEZE_LIGHT.text) }; // (its red and green: the tray's own, Breeze's)
+  return { dark: false, text: hexOf(BREEZE_LIGHT.text) }; // (its state colours: the tray's own, Breeze's)
 }
 
 const desktopNames = (env: Env) => (env.XDG_CURRENT_DESKTOP ?? "").toLowerCase().split(":");
