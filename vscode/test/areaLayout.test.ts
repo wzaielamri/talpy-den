@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import type { ViewState } from "../../core/src/shared/types";
 import { gotNewestLive, gotNewestState, newestState } from "../webview/area/areaStore";
-import { AREA_EDGE, areaSizeIn, dashMax, dashWidthIn, drawnWidth, switchLanded, viewLayout } from "../webview/area/layout";
+import { AREA_BAR, AREA_EDGE, areaSizeIn, dashMax, dashWidthIn, drawnWidth, switchLanded, viewLayout } from "../webview/area/layout";
 
 const area = (view: AreaState["view"], dashWidth = 440): AreaState => ({ ...EMPTY_AREA, view, dashWidth });
 
@@ -70,9 +70,9 @@ test("the area's newest state is every state's and live message's, a live one be
 // A tile added while the area isn't drawn (the dashboard alone: it becomes both) is placed for the area it'll have:
 // the "both" view's window, less the dashboard's width there, the gutter between them and the area card's edge
 test("the area's size beside the dashboard, in a window of both's size", () => {
-  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, EMPTY_AREA), { width: 755, height: 860 });
-  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, { ...EMPTY_AREA, dashWidth: 700 }), { width: 495, height: 860 });
-  assert.deepEqual(areaSizeIn({ width: 600, height: 400 }, { ...EMPTY_AREA, dashWidth: 500 }), { width: 280, height: 400 }, "the area a tile wide at least");
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, EMPTY_AREA), { width: 755, height: 860 - AREA_BAR });
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, { ...EMPTY_AREA, dashWidth: 700 }), { width: 495, height: 860 - AREA_BAR });
+  assert.deepEqual(areaSizeIn({ width: 600, height: 400 }, { ...EMPTY_AREA, dashWidth: 500 }), { width: 280, height: 400 - AREA_BAR }, "the area a tile wide at least");
 });
 
 // Task 20: the dashboard beside the area gives way to the area's tiles at their least (a row of three: 840 px), as
@@ -85,7 +85,7 @@ test("the dashboard's sash stops at the area's tiles at their least, not at one 
   assert.equal(dashMax(three, 900), 170, "never under VS Code's side bar's 170");
   assert.equal(dashWidthIn(three, 1200), 355, "the dashboard's 440 given way");
   assert.equal(dashWidthIn({ ...three, dashWidth: 300 }, 1200), 300);
-  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, three), { width: 840, height: 860 });
+  assert.deepEqual(areaSizeIn({ width: 1200, height: 860 }, three), { width: 840, height: 860 - AREA_BAR });
 });
 
 // Two quick switches whose resizes land out of order (the first one's while the second waits for its own): a resize

@@ -22,6 +22,10 @@ import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
 import { ContextMenu } from "./ContextMenu";
+import { areaView } from "../area/areaStore";
+import { ViewSwitch } from "../area/ViewSwitch";
+
+const SWITCH = "talpyDen.app.switchView";
 
 // VS Code's words: the … button's tooltip (its toolbar's), and its gear menu's way to the command palette
 const MORE_ACTIONS = "More Actions...";
@@ -32,6 +36,7 @@ const TOOLBAR_LABEL = "Talpy Den actions";
 
 export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
   const told = useStore(commandsTold);
+  const view = useStore(areaView);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   // (VS Code's view title is an ActionBar: one Tab stop, ← → round, Home End, a press taking no focus; the final
@@ -45,9 +50,12 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
     setOpen(false);
     if (more.current?.isConnected) more.current.focus();
   };
+  // (Switch Dashboard and Chat Area: the view switch's three buttons, at the toolbar's end, the window's top right while
+  // the dashboard is alone; with the chat area shown they're the area's bar's: area/ViewSwitch.tsx)
   return (
+    <>
     <div class="header-actions app-toolbar" role="toolbar" aria-label={TOOLBAR_LABEL} ref={bar.ref} {...bar.props}>
-      {told.toolbar.map((c) => {
+      {told.toolbar.filter((c) => c.id !== SWITCH).map((c) => {
         const title = titleAndKey(c.title, appKeyOf(c.id, false));
         return (
           <button key={c.id} type="button" class="icon-btn" title={title} aria-label={title} onClick={() => run(c.id)}>
@@ -65,5 +73,7 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
             [{ id: "", label: COMMAND_PALETTE, key: PALETTE_KEY, run: openCommandMenu }]]} />
       ) : null}
     </div>
+    {view === "dashboard" && told.toolbar.some((c) => c.id === SWITCH) ? <ViewSwitch /> : null}
+    </>
   );
 }

@@ -9016,9 +9016,13 @@ html.area-area #area {
   left: 0;
 }
 
+/* (under the area's bar: area/layout.ts AREA_BAR) */
 .area-body {
   position: absolute;
-  inset: 0;
+  top: 32px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   overflow: hidden;
 }
 
@@ -9200,14 +9204,79 @@ body.vscode-high-contrast-light .area-frame-edge[data-bar-color="white"] {
   box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
 }
 
-/* The area alone's Switch Dashboard and Chat Area, in its top right corner,
-   where VS Code's title bar has its layout controls; the toolbar's button */
-.area-actions {
+/* The chat area's bar (area/ChatArea.tsx AreaBar), across the top of the area
+   beside the dashboard and alone, as high as the dashboard's title (32 px:
+   area/layout.ts AREA_BAR), on the shell's ground as VS Code's title bar is
+   over its editor part: the area's name in the dashboard title's style, how
+   many chats it holds, and the view switch at its end, the window's top right,
+   where VS Code's title bar has its layout controls. The tiles are under it */
+.area-bar {
   position: absolute;
-  top: 6px;
-  right: 8px;
-  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
   display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  background: var(--vscode-modernUI-shellBackground, var(--td-bg));
+  color: var(--vscode-sideBarTitle-foreground, var(--td-fg));
+}
+
+html.area-unfocused .area-bar {
+  background: var(--vscode-modernUI-inactiveShellBackground, var(--vscode-modernUI-shellBackground, var(--td-bg)));
+}
+
+html.area-both .area-bar {
+  left: 4px;
+}
+
+.area-bar-label {
+  flex: none;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 32px;
+  white-space: nowrap;
+}
+
+.area-bar-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The view switch (area/ViewSwitch.tsx): three of VS Code's action items,
+   the view shown framed thin (a toggle that's on: never filled); after the
+   dashboard's toolbar, a little apart from it */
+.view-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.view-title .view-switch {
+  margin-left: 8px;
+}
+
+.area-bar .icon-btn {
+  color: var(--vscode-icon-foreground, inherit);
+}
+
+.view-switch .icon-btn[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.view-switch .icon-btn[aria-pressed="true"]:hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--td-hover));
 }
 
 /* An empty area's line, where VS Code's empty editor area has its

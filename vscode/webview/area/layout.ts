@@ -81,9 +81,13 @@ export function drawnWidth(area: AreaState, view: AreaView, windowWidth: number,
   return view === "dashboard" ? windowWidth : view === "both" ? column : Math.round(Math.max(DASH_MIN, Math.min(area.dashWidth, SIZE_MAX)));
 }
 
+// The chat area's bar (its name, how many chats it holds, the view switch: ChatArea.tsx AreaBar), across its top, as
+// high as the dashboard's title (styles.css .view-title): the tiles are under it
+export const AREA_BAR = 32;
+
 // The area's size beside the dashboard in a window of the "both" view's size (the app keeps it: the page's config):
-// what the area's tiles have when it's drawn there (the window less the dashboard, the gutter and the card's edge), for
-// a tile added while it isn't (the dashboard alone becomes both)
+// what the area's tiles have when it's drawn there (the window less the dashboard, the gutter and the card's edge, and
+// the area's bar), for a tile added while it isn't (the dashboard alone becomes both)
 export function areaSizeIn(both: { width: number; height: number }, area: AreaState): { width: number; height: number } {
-  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width) - AREA_EDGE), height: Math.max(0, Math.round(both.height)) };
+  return { width: Math.max(0, Math.round(both.width) - dashWidthIn(area, both.width) - AREA_EDGE), height: Math.max(0, Math.round(both.height) - AREA_BAR) };
 }

@@ -10,11 +10,15 @@
 //   live views too (newestLive: what a card's row says its chat does now).
 
 import type { AppPageMessage } from "../../../core/src/shared/app";
-import { type AreaState, EMPTY_AREA, withView } from "../../../core/src/shared/area";
+import { type AreaState, type AreaView, EMPTY_AREA, withView } from "../../../core/src/shared/area";
 import type { LiveView, ViewState } from "../../../core/src/shared/types";
 import { createStore, type Store } from "../util/store";
 
 export const areaLayout: Store<AreaState> = createStore<AreaState>(EMPTY_AREA);
+// The view alone (the view switch's: area/ViewSwitch.tsx), set only as it changes: a layout drawn each frame (a sash
+// dragged) draws no switch
+export const areaView: Store<AreaView> = createStore<AreaView>(EMPTY_AREA.view);
+areaLayout.subscribe(() => areaView.set(areaLayout.get().view));
 export const newestState: Store<ViewState | null> = createStore<ViewState | null>(null);
 export const newestLive: Store<Record<string, LiveView>> = createStore<Record<string, LiveView>>({});
 

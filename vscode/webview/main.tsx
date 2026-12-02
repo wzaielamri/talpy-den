@@ -5,8 +5,8 @@
 // Code never sends appArea, so its page stays the dashboard alone and never makes the area): <html> says which
 // (area-dashboard, area-both, area-area: styles.css), the dashboard as wide as --dash-w beside the area, its sash's.
 // The page starts with the area as the app keeps it (its config's area), its view shown before its first frame; the
-// app's appArea after that. Ctrl+B (keys.mjs "area"), the toolbar's Switch Dashboard and Chat Area and, alone, the
-// area's go through them in turn; while a switch waits for the window's size the dashboard keeps its width
+// app's appArea after that. Ctrl+B (keys.mjs "area") goes through them in turn, and the view switch (area/ViewSwitch.tsx: the
+// toolbar's, the area's bar's, the right-click menu) shows one; while a switch waits for the window's size the dashboard keeps its width
 // (area/layout.ts), till the window's resize lands or the app says none will (viewSwitchFixed: a maximized window). In the area alone nobody sees the dashboard: it's held as a panel holds it. The dashboard's two
 // narrow rules follow its own width in both clients (html.dash-max-640, html.dash-max-480: set before the first draw,
 // then by a ResizeObserver on #root).
@@ -26,6 +26,7 @@ import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
+import { ViewMenu } from "./area/ViewSwitch";
 import { bothSizeIs, chatActAnswered, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
 import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, viewLayout } from "./area/layout";
 import { App } from "./components/App";
@@ -196,7 +197,7 @@ function makeArea(): void {
   const dialogs = document.getElementById("dialogs"); // (under the dialogs and the command menu)
   if (dialogs) dialogs.before(el);
   else document.body.appendChild(el);
-  render(<ChatArea onDashWidth={dashDragged} onSwitch={switchView} />, el);
+  render(<ChatArea onDashWidth={dashDragged} />, el);
 }
 
 // The dashboard's sash dragged: its width as the drag has it (drawn at once), null as it ends (the area's kept width
@@ -378,6 +379,11 @@ function start(): void {
     commands.id = "commands";
     document.body.appendChild(commands);
     render(<CommandMenu post={postApp} inChat={false} tileChat={() => focusedTile() !== null} />, commands);
+    // (the views' right-click menu, on the chat area's ground and bar and the dashboard's empty space: area/ViewSwitch.tsx)
+    const viewMenu = document.createElement("div");
+    viewMenu.id = "view-menu";
+    document.body.appendChild(viewMenu);
+    render(<ViewMenu />, viewMenu);
     // (Ctrl+B anywhere in the window, as VS Code's Toggle Primary Side Bar Visibility, once a press; the window's
     // size: a switch's landed, else the dashboard's width beside the area kept inside the window)
     window.addEventListener("keydown", (e) => {

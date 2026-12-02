@@ -66,7 +66,8 @@ const sizeIs = (width: number, height: number) => until(async () => {
   const now = await windowSize();
   return now.width === width && now.height === height;
 }, 10000);
-const switchButton = () => page.locator(".app-toolbar").getByRole("button", { name: "Switch Dashboard and Chat Area (Ctrl+B)", exact: true });
+// (the view switch shown: the dashboard's toolbar's while it's alone, else the chat area's bar's: area/ViewSwitch.tsx)
+const viewButton = (name: "Dashboard" | "Dashboard and chats" | "Chats") => page.locator(".view-switch:visible").getByRole("button", { name, exact: true });
 const kept = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>;
 const EMPTY_LINE = "Drag a chat here, or choose Add to the chat area in its ⋯ menu.";
 // The area's inside, where its tiles are (its body's, inside the card's 1 px edge beside the dashboard), in a page
@@ -115,7 +116,7 @@ test("this file drives the real Electron", () => {
   assert.match(bundle, /require\("playwright-core"\)/, "Playwright as the npm module");
 });
 
-test("Ctrl+B and the button go through dashboard, both and the chat area, and the view is kept after a restart", skip, async () => {
+test("Ctrl+B and the view switch go through dashboard, both and the chat area, and the view is kept after a restart", skip, async () => {
   assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
   assert.ok(await sizeIs(440, 780), JSON.stringify(await windowSize()));
   assert.equal(await page.locator("#area").count(), 0, "no chat area drawn while it isn't shown");
@@ -130,11 +131,21 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   // the button: both, the dashboard at its first width beside the empty area, the window widened by a chat window's
   // width (Q13: 1200 × 860 the first time); meanwhile the dashboard keeps its width, never squeezed beside the area
   // into the window it had alone: the window growing shows the area
+  const pressed = () => page.locator(".view-switch:visible > button[aria-pressed=true]").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+  assert.deepEqual(await pressed(), ["Dashboard"], "the view shown, pressed");
   const toBoth = await framesOf(async () => {
-    await switchButton().click();
+    await viewButton("Dashboard and chats").click();
     assert.ok(await until(async () => (await view()) === "both", 10000), await view());
     assert.ok(await sizeIs(1200, 860), JSON.stringify(await windowSize()));
   });
+  // (release 4) the view switch, beside the dashboard: the area's bar's, at the window's top right; the toolbar's none
+  assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the dashboard's toolbar has none beside the area");
+  const atTopRight = async (name: "Dashboard" | "Dashboard and chats" | "Chats", width: number) => {
+    const box = (await page.locator("#area .area-bar .view-switch").boundingBox())!;
+    assert.ok(box.x + box.width > width - 12 && box.y < 32, `at the window's top right: ${JSON.stringify(box)}`);
+    assert.deepEqual(await pressed(), [name]);
+  };
+  await atTopRight("Dashboard and chats", 1200);
   assert.ok(toBoth.some((f) => f.window === 440) && toBoth.some((f) => f.window === 1200), JSON.stringify(toBoth));
   assert.deepEqual(toBoth.filter((f) => !dashboard440(f)), [], "the dashboard's width, frame by frame");
   const area = page.locator("#area");
@@ -156,14 +167,12 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
     getComputedStyle(b).borderTopLeftRadius]), [0, "0px", "0px"], "alone: no gutter and no card (VS Code's cards float beside a part)");
   assert.equal(await page.locator(".area-sash").count(), 0, "no sash");
   assert.ok(await sizeIs(1200, 860), "the area alone, the first time: both's size");
-  // alone, the area has the Switch button (the dashboard's toolbar is hidden with it): VS Code's layout-sidebar-left-off
-  // in its top right corner, the toolbar's title and key; it goes on to the dashboard alone, at its own size, the area
-  // hidden; meanwhile the dashboard is never drawn over the window that held the area
-  assert.equal(await switchButton().isVisible(), false, "the toolbar's, hidden with the dashboard");
-  const own = area.getByRole("button", { name: "Switch Dashboard and Chat Area (Ctrl+B)", exact: true });
-  const ownBox = (await own.boundingBox())!;
-  assert.ok(ownBox.x + ownBox.width > 1200 - 20 && ownBox.y < 20, `in the top right corner: ${JSON.stringify(ownBox)}`);
-  assert.equal(await own.getAttribute("title"), "Switch Dashboard and Chat Area (Ctrl+B)");
+  // alone, the area's bar has the view switch, where it was beside the dashboard (the window's top right), its tooltips
+  // with Ctrl+B; Dashboard goes to the dashboard alone, at its own size, the area hidden; meanwhile the dashboard is
+  // never drawn over the window that held the area
+  await atTopRight("Chats", 1200);
+  const own = viewButton("Dashboard");
+  assert.equal(await own.getAttribute("title"), "Dashboard\nCtrl+B: the next view");
   const toDashboard = await framesOf(async () => {
     await own.click();
     assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
@@ -184,7 +193,7 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   assert.ok(await sizeIs(1200, 860), "the area's own, as it was left");
   await page.keyboard.press("Control+B");
   assert.ok(await sizeIs(440, 780));
-  await switchButton().click();
+  await viewButton("Dashboard and chats").click();
   assert.ok(await until(async () => (await view()) === "both", 10000));
   assert.ok(await sizeIs(1300, 900));
   // kept: a restart shows both, at both's size
@@ -199,6 +208,44 @@ test("Ctrl+B and the button go through dashboard, both and the chat area, and th
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
   assert.ok(await sizeIs(1300, 900), `${JSON.stringify(await windowSize())}${sized ? "" : " (given it: Chromium's headless platform)"}`);
   await page.locator("#area .area-empty").waitFor({ timeout: 10000 });
+});
+
+// (release 4, the owner: the switch "near the chat options … no one will think about that") A right-click on the chat
+// area's ground, its bar, or the dashboard's empty space gives the three views as one choice, the one shown checked; a
+// row's right-click is still its chat's menu
+test("a right-click on the area's ground, its bar or the dashboard's empty space offers the three views", skip, async () => {
+  assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+  const menuRows = () => page.locator(".toolbar-menu [role=menuitemcheckbox]").evaluateAll((all) => all.map((b) => [b.textContent, b.getAttribute("aria-checked")]));
+  const rightClick = async (selector: string) => {
+    const box = (await page.locator(selector).first().boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4, { button: "right" });
+    await page.locator(".toolbar-menu").waitFor({ timeout: 5000 });
+  };
+  const pick = async (name: string) => {
+    await page.locator(".toolbar-menu").getByRole("menuitemcheckbox", { name, exact: true }).click();
+    assert.equal(await page.locator(".toolbar-menu").count(), 0, "closed");
+  };
+  try {
+    await rightClick("#area .area-empty");
+    assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and chats", "true"], ["Chats", "false"]]);
+    await pick("Chats");
+    assert.ok(await until(async () => (await view()) === "area", 10000), await view());
+    await rightClick("#area .area-bar-count");
+    assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and chats", "false"], ["Chats", "true"]]);
+    await pick("Dashboard");
+    assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
+    await rightClick(".view-title-label");
+    assert.deepEqual((await menuRows()).find((r) => r[1] === "true"), ["Dashboard", "true"]);
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await page.locator(".toolbar-menu").count()) === 0, 5000));
+    // not on a button (nor a row, a link, a field: theirs or nothing)
+    await page.locator("button.recent-toggle").first().click({ button: "right" });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".toolbar-menu").count(), 0, "a button's right-click: no views' menu");
+  } finally {
+    if ((await view()) !== "both") await viewButton("Dashboard and chats").click();
+    assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+  }
 });
 
 // VS Code 1.147's modern UI floats its parts as cards on a 4 px gutter (its workbench's floating-panels): beside the
@@ -1470,51 +1517,45 @@ describe("the frame and the card", () => {
     }
   });
 
-  // (Task 22's ruling) In the chat area alone its Switch Dashboard and Chat Area covers no tile's control: with tiles it's
-  // the first action of the top-right tile's frame (where VS Code's grid has that group's title action bar, under its
-  // title bar's layout controls; the app's window has no title bar of its own), its words, key and tooltip as the
-  // toolbar's
-  test("in the chat area alone, Switch Dashboard and Chat Area covers no tile's control: one tile, and a split", { ...skip, timeout: 120000 }, async () => {
-    const SWITCH = "Switch Dashboard and Chat Area (Ctrl+B)";
-    // (what lies under it: a control of a tile's, other than itself; at its centre, itself)
-    const under = () => dash.evaluate((name) => {
-      const sw = [...document.querySelectorAll<HTMLElement>("#area button")].filter((b) => b.getAttribute("aria-label") === name);
-      if (sw.length !== 1) return [`${sw.length} buttons`];
-      const r = sw[0].getBoundingClientRect();
+  // (release 4, the owner: in the chat area alone the switch was a tile's first button, found only by chance) In the chat
+  // area alone the view switch is the area's bar's, across its top, at the window's top right: in no tile's frame, over
+  // no tile's control, one tile or a split; its Dashboard goes to the dashboard alone. Beside the dashboard, the same
+  // place; the dashboard's toolbar has none then
+  test("in the chat area alone, the view switch is the area's bar's: in no tile's frame, over no tile's control", { ...skip, timeout: 120000 }, async () => {
+    // (what lies under it: a tile's control, or anything of a tile's at its centre)
+    const under = () => dash.evaluate(() => {
+      const sw = document.querySelector<HTMLElement>("#area .area-bar .view-switch");
+      if (!sw) return ["no switch"];
+      const r = sw.getBoundingClientRect();
       const meets = (o: DOMRect) => o.width > 0 && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top;
-      const found = [...document.querySelectorAll<HTMLElement>("#area .area-tile :is(button, textarea, input, [role=tab], [tabindex])")]
-        .filter((el) => el !== sw[0] && !el.contains(sw[0]) && meets(el.getBoundingClientRect()))
-        .map((el) => el.getAttribute("aria-label") || el.className);
+      const found = [...document.querySelectorAll<HTMLElement>("#area .area-tile")].filter((el) => meets(el.getBoundingClientRect()))
+        .map((el) => el.getAttribute("data-tile") ?? "");
       const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return at && sw[0].contains(at) ? found : [...found, `at its centre: ${at?.className}`];
-    }, SWITCH);
-    const actions = (id: string) => frame(id).locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+      return at && sw.contains(at) ? found : [...found, `at its centre: ${at?.className}`];
+    });
+    const inFrames = () => dash.locator("#area .area-frame .view-switch, #area .area-frame button[aria-label^='Switch Dashboard']").count();
     await ready({ [SHORT]: "full", [LONG]: "full" });
     // one tile: the other closed
     await frame(LONG).getByRole("button", { name: "Close", exact: true }).click();
     assert.ok(await until(async () => (await tile(LONG).count()) === 0, 10000));
     await view("area");
     try {
-      assert.ok(await until(async () => (await actions(SHORT))[0] === SWITCH, 5000), JSON.stringify(await actions(SHORT)));
       assert.deepEqual(await under(), [], "one tile: nothing under it");
-      assert.equal(await frame(SHORT).getByRole("button", { name: SWITCH, exact: true }).getAttribute("title"), SWITCH, "its tooltip, with its key");
-      // a split: two side by side, the right one's frame has it
+      assert.equal(await inFrames(), 0, "in no tile's frame");
+      // a split: two side by side
       await view("both");
       await ready({ [SHORT]: "full", [LONG]: "full" });
       await view("area");
-      const [s, l] = [(await tile(SHORT).boundingBox())!, (await tile(LONG).boundingBox())!];
-      const right = s.x > l.x ? SHORT : LONG;
-      const left = right === SHORT ? LONG : SHORT;
-      assert.ok(await until(async () => (await actions(right))[0] === SWITCH, 5000), JSON.stringify(await actions(right)));
-      assert.equal((await actions(left)).includes(SWITCH), false, "the left one's frame: not there");
       assert.deepEqual(await under(), [], "a split: nothing under it");
-      // it still goes on to the next view, the dashboard alone, as Ctrl+B
-      await frame(right).getByRole("button", { name: SWITCH, exact: true }).click();
+      assert.equal(await inFrames(), 0);
+      assert.equal((await dash.locator("#area .area-bar-count").innerText()).trim(), "2 chats");
+      await dash.locator("#area .area-bar .view-switch").getByRole("button", { name: "Dashboard", exact: true }).click();
       assert.ok(await until(async () => (await shownView()) === "dashboard", 10000), await shownView());
     } finally {
       await view("both");
     }
-    assert.equal(await dash.locator("#area").getByRole("button", { name: SWITCH, exact: true }).count(), 0, "beside the dashboard: the toolbar's alone");
+    assert.equal(await dash.locator(".view-title .view-switch").count(), 0, "beside the dashboard: the area's bar's alone");
+    assert.deepEqual(await under(), [], "beside the dashboard too");
   });
 
   const twoFrames = () => dash.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -1981,8 +2022,11 @@ describe("the frame and the card, on a page of their own", () => {
     const stops = () => frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), (b as HTMLElement).tabIndex]));
     assert.deepEqual(await stops(), [["Smaller text", 0], ["Larger text", -1], ["Open its window", -1], ["Show as a Card", -1], ["Maximize Tile", -1],
                                      ["Open in its own window", -1], ["More Actions...", -1], ["Close", -1]], "one Tab stop: the first");
+    // (the area's bar first: its view switch, one Tab stop; release 4)
     await hp.keyboard.press("Tab");
-    assert.equal(await on(), "Smaller text", "the first Tab stop of the page");
+    assert.equal(await on(), "Dashboard", "the first Tab stop of the page: the view switch");
+    await hp.keyboard.press("Tab");
+    assert.equal(await on(), "Smaller text", "the next: the frame's");
     // focused from the keys: VS Code's focusBorder, 1 px, inside it
     const ring = await frameEl().getByRole("button", { name: "Smaller text", exact: true }).evaluate((b) => {
       const c = getComputedStyle(b);
@@ -2095,7 +2139,7 @@ describe("the frame and the card, on a page of their own", () => {
   });
 
   test("a card at a tile's least size scrolls under its frame, its reply box still there to type in", hskip, async () => {
-    await fresh(280, 160);
+    await fresh(280, 160 + 32); // (the area's bar over it: area/layout.ts AREA_BAR)
     await hp.evaluate(() => {
       const t = (window as unknown as Win).tiles;
       t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });
@@ -2424,7 +2468,7 @@ describe("the frame and the card, on a page of their own", () => {
   // 5 Minor 1: a card's last lines give way as its tile gets lower (cut from the top), its row, its reply box and its
   // buttons staying in it
   test("a card's last lines give way, its buttons staying in it", hskip, async () => {
-    await fresh(500, 250);
+    await fresh(500, 250 + 32); // (the area's bar over it: area/layout.ts AREA_BAR)
     await hp.evaluate(() => {
       const t = (window as unknown as Win).tiles;
       t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });

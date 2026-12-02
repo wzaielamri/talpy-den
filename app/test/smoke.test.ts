@@ -471,10 +471,11 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   await back().click();
 });
 
-// The app's toolbar, in the dashboard's header (AppToolbar.tsx): Switch Dashboard and Chat Area first (Task 19b), then
-// VS Code's view title buttons, its icons, its commands' titles as tooltips (with the app's key for one, as VS Code's
-// "Title (Key)"), in its order; then More Actions..., VS Code's … menu of the view, its groups shown by their when; its
-// keys VS Code's: ↑ ↓ round its items, Enter runs one, the keyboard then back on the …
+// The app's toolbar, in the dashboard's header (AppToolbar.tsx): VS Code's view title buttons, its icons, its commands'
+// titles as tooltips (with the app's key for one, as VS Code's "Title (Key)"), in its order; then More Actions..., VS
+// Code's … menu of the view, its groups shown by their when; its keys VS Code's: ↑ ↓ round its items, Enter runs one, the
+// keyboard then back on the …; after it, the view switch (release 4: the dashboard, the dashboard and chats, the chats,
+// the one shown pressed), Switch Dashboard and Chat Area's place (Task 19b)
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
 const moreButton = () => page.locator(".app-toolbar").getByRole("button", { name: "More Actions...", exact: true }); // (a row's ⋯ has its name too)
 const keyboardOn = () => page.evaluate(() => {
@@ -485,9 +486,13 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   const buttons = page.locator(".app-toolbar > button");
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
-    ["Switch Dashboard and Chat Area (Ctrl+B)", "Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
-    ["Switch Dashboard and Chat Area (Ctrl+B)", "Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+    ["Find a Chat…", "Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+  const views = page.locator(".view-title .view-switch > button");
+  assert.deepEqual(await views.evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), b.getAttribute("title"), b.getAttribute("aria-pressed")])), [
+    ["Dashboard", "Dashboard\nCtrl+B: the next view", "true"], ["Dashboard and chats", "Dashboard and chats\nCtrl+B: the next view", "false"],
+    ["Chats", "Chats\nCtrl+B: the next view", "false"]]);
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
@@ -1195,13 +1200,18 @@ test("the toolbar is VS Code's action bar to the keys", skip, async () => {
   const stops = () => bar.locator(":scope > button").evaluateAll((all) => all.map((b) => (b as HTMLElement).tabIndex));
   assert.deepEqual((await stops()).filter((t) => t === 0).length, 1, "one Tab stop (the button last focused)");
   await bar.locator(":scope > button").first().focus();
-  assert.deepEqual(await stops(), [0, -1, -1, -1, -1, -1], "the first's, focused");
-  for (const [key, to] of [["ArrowRight", "Find a Chat…"], ["ArrowLeft", "Switch Dashboard and Chat Area (Ctrl+B)"], ["ArrowLeft", "More Actions..."],
-    ["Home", "Switch Dashboard and Chat Area (Ctrl+B)"], ["End", "More Actions..."]] as const) {
+  assert.deepEqual(await stops(), [0, -1, -1, -1, -1], "the first's, focused");
+  for (const [key, to] of [["ArrowRight", "Show Claude on SSH Hosts and Containers…"], ["ArrowLeft", "Find a Chat…"], ["ArrowLeft", "More Actions..."],
+    ["Home", "Find a Chat…"], ["End", "More Actions..."]] as const) {
     await page.keyboard.press(key);
     assert.equal(await keyboardOn(), to, key);
   }
-  assert.deepEqual(await stops(), [-1, -1, -1, -1, -1, 0], "the Tab stop moved with it");
+  assert.deepEqual(await stops(), [-1, -1, -1, -1, 0], "the Tab stop moved with it");
+  // the view switch after it: an action bar of its own (one Tab stop, ← → round)
+  await page.keyboard.press("Tab");
+  assert.equal(await keyboardOn(), "Dashboard", "the view switch, next");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await keyboardOn(), "Dashboard and chats");
   await page.locator(".empty-title").click();
   await bar.getByRole("button", { name: "Refresh", exact: true }).click();
   assert.notEqual(await keyboardOn(), "Refresh", "a press takes no focus");

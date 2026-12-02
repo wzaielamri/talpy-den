@@ -48,10 +48,6 @@ import { type AreaSize, type AreaState, type AreaTile, DASH_MIN, EMPTY_AREA, typ
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { ChatView } from "../chat/ChatView";
 import { GoneNote } from "../components/GoneNote";
-import { commandsTold } from "../util/appCommands";
-import { appKeyOf, titleAndKey } from "../util/commandMenu";
-import { CODICONS } from "../util/dialogs";
-import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
 import { areaLayout, changeArea, drawArea } from "./areaStore";
 import { CardRow } from "./CardRow";
@@ -59,8 +55,7 @@ import { dropShown } from "./drag";
 import { Frame, tileName } from "./Frame";
 import { dashMax, dashWidthIn } from "./layout";
 import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, tileRenderId, toggleExpand, toggleMaximize } from "./tiles";
-
-const SWITCH = "talpyDen.app.switchView";
+import { ViewSwitch } from "./ViewSwitch";
 
 // What an empty area says (the spec's "drag a chat into the area"; Add to the chat area is Task 19c's menu item)
 export const EMPTY_LINE = "Drag a chat here, or choose Add to the chat area in its ⋯ menu.";
@@ -243,37 +238,34 @@ function useWindowWidth(): number {
   return width;
 }
 
-// The area alone's Switch Dashboard and Chat Area (once the app has told its commands, as the toolbar's): in its top
-// right corner, or (inFrame) the first action of the top-right tile's frame
-function SwitchButton({ onSwitch, inFrame = false }: { onSwitch(): void; inFrame?: boolean }) {
-  const told = useStore(commandsTold);
-  const command = told?.toolbar.find((c) => c.id === SWITCH);
-  if (!command) return null;
-  const title = titleAndKey(command.title, appKeyOf(SWITCH, false));
-  const button = (
-    <button type="button" class="icon-btn area-switch" title={title} aria-label={title} onClick={onSwitch}>
-      <Icon name={CODICONS["layout-sidebar-left-off"]} />
-    </button>
+// The chat area's bar, across its top (beside the dashboard and alone; AREA_BAR high, as the dashboard's title): its
+// name, how many chats it holds, and the view switch at its end, the window's top right (area/ViewSwitch.tsx), where
+// it covers no tile's control. Drawn again only as the count changes (a layout drawn each frame draws none of it)
+function AreaBar({ count }: { count: number }) {
+  return (
+    <div class="area-bar">
+      <h2 class="area-bar-label">Chat area</h2>
+      <span class="area-bar-count">{count === 0 ? "empty" : count === 1 ? "1 chat" : `${count} chats`}</span>
+      <ViewSwitch />
+    </div>
   );
-  return inFrame ? button : <div class="area-actions">{button}</div>;
 }
-
-// The tile whose frame has the area alone's Switch button: the top-right one (of the top row, the one furthest right)
-function topRight(places: ReadonlyMap<string, Rect>): string | null {
-  let best: [string, Rect] | null = null;
-  for (const [key, r] of places) {
-    if (!best || r.y < best[1].y || (r.y === best[1].y && r.x + r.width > best[1].x + best[1].width)) best = [key, r];
+class AreaBarMemo extends Component<{ count: number }> {
+  shouldComponentUpdate(next: { count: number }): boolean {
+    return next.count !== this.props.count;
   }
-  return best?.[0] ?? null;
+
+  render(p: { count: number }) {
+    return <AreaBar count={p.count} />;
+  }
 }
 
 // A tile: its frame (area/Frame.tsx) and its chat's view once it's open, at its place in the area (none: not shown,
 // under another maximized). Its frame's chat is its own (tileChat): another tile's changing draws none of it. Its view
 // is the same one, full or a card (its form: what's in its box stays), drawn anew only when it opens again. Smaller
-// than a tile can be, it scrolls. switched: the area alone's Switch button is its frame's first action
-interface TileProps { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean; active: boolean;
-                      switched: (() => void) | null }
-function Tile({ tile, at, open, maximized, alone, active, switched }: TileProps) {
+// than a tile can be, it scrolls
+interface TileProps { tile: AreaTile; at: Rect | undefined; open: OpenTile | undefined; maximized: boolean; alone: boolean; active: boolean }
+function Tile({ tile, at, open, maximized, alone, active }: TileProps) {
   const chat = useStore(tileChat(tile.key));
   const gone = useStore(goneTiles).has(tile.key);
   const channel = open ? tileChannel(tile.key) : null;
@@ -295,7 +287,7 @@ function Tile({ tile, at, open, maximized, alone, active, switched }: TileProps)
       data-tile={tile.key} hidden={!at} aria-label={name}
       style={at ? { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` } : undefined}>
       <div class="area-tile-in">
-        <Frame tile={tile} chat={chat} maximized={maximized} alone={alone} lead={switched ? <SwitchButton onSwitch={switched} inFrame /> : undefined}
+        <Frame tile={tile} chat={chat} maximized={maximized} alone={alone}
           onCard={(card) => {
             setTileCard(tile.key, card);
             setTimeout(() => focusTile(tile.key, false), 0); // (the keyboard into it, as its other buttons take it)
@@ -315,7 +307,7 @@ class TileMemo extends Component<TileProps> {
   shouldComponentUpdate(next: TileProps): boolean {
     const p = this.props;
     return !(p.tile === next.tile && samePlace(p.at, next.at) && p.open === next.open && p.maximized === next.maximized && p.alone === next.alone
-             && p.active === next.active && p.switched === next.switched);
+             && p.active === next.active);
   }
 
   render(p: TileProps) {
@@ -371,10 +363,10 @@ function inDrawnOrder(tiles: AreaTile[]): AreaTile[] {
   return drawnOrder.map((k) => byId.get(k)!);
 }
 
-// The area: the dashboard's sash beside it ("both"), alone the Switch button, its tiles, and while it has none, its
+// The area: the dashboard's sash beside it ("both"), its bar with the view switch, its tiles, and while it has none, its
 // line. onDashWidth: the dashboard's width as the sash is dragged (main.tsx draws it; the area keeps it once the drag
-// ends), null as the drag ends; onSwitch: the next view (main.tsx's, as Ctrl+B)
-export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number | null): void; onSwitch(): void }) {
+// ends), null as the drag ends
+export function ChatArea({ onDashWidth }: { onDashWidth(width: number | null): void }) {
   const area = useStore(areaLayout);
   const open = useStore(openTiles);
   const notice = useStore(areaNotice);
@@ -409,11 +401,9 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number 
   if (area.view === "both") movable.add(DASH_SASH);
   const endsOf = (b: SashAt) => ({ start: b.ends.start !== null && movable.has(b.ends.start) ? b.ends.start : null,
                                    end: b.ends.end !== null && movable.has(b.ends.end) ? b.ends.end : null });
-  // (the area alone: its Switch button in the top-right tile's frame, else in its corner)
-  const switchIn = area.view === "area" && size.width > 0 ? topRight(places) : null;
   return (
     <>
-      {area.view === "area" && !switchIn ? <SwitchButton onSwitch={onSwitch} /> : null}
+      <AreaBarMemo count={all.length} />
       {area.view === "both" ? (
         <Sash id={DASH_SASH} class="area-sash" at={width} min={DASH_MIN} max={dashMax(area, windowWidth)}
           move={onDashWidth}
@@ -430,7 +420,7 @@ export function ChatArea({ onDashWidth, onSwitch }: { onDashWidth(width: number 
           </div>
         ) : inDrawnOrder(all).map((t) => (
           <TileMemo key={tileRenderId(t.key)} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2}
-            active={area.active === t.key} switched={switchIn === t.key ? onSwitch : null} />
+            active={area.active === t.key} />
         ))}
         {bars.map((sash) => <TileSash key={sash.id} sash={sash} size={size} ends={endsOf(sash)} />)}
         <DropOverlay />

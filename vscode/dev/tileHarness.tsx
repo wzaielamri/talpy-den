@@ -123,7 +123,7 @@ const api = {
     const area: AreaState = { v: 1, view: "area", dashWidth: 440, root, maximized: null, active: null };
     areaTold(area);
     gotNewestState(o.listed === false ? { ...state, status: { ...state.status!, groups: [] }, hosts: state.hosts.map((h) => ({ ...h, result: h.result ? { ...h.result, groups: [] } : null })) } : state);
-    render(<ChatArea onDashWidth={() => undefined} onSwitch={() => undefined} />, document.getElementById("area")!);
+    render(<ChatArea onDashWidth={() => undefined} />, document.getElementById("area")!);
     followTiles();
   },
   // A tile's chat opened (its view drawn), and what its pane says first (going: a tool call still going)
