@@ -147,9 +147,9 @@ test("the badge counts the chats that need you and those that finished unseen", 
 test("the tray's blink: the chats that began to need you unseen, and whether it's on", () => {
   const { fake, settings } = windowSettings();
   const state = withStates(demoState(NOW), ["waiting", "waiting"]);
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set(), []).blink, { unseen: 2, on: true });
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 2, finishes: 3 }, null, settings, new Set(), []).blink, { unseen: 2, finishes: 3, on: true });
   fake.values.set("trayBlink", false);
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set(), []).blink, { unseen: 2, on: false });
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set(), []).blink, { unseen: 2, finishes: 0, on: false });
 });
 
 // Send Feedback's button on a plan's file: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders (and the

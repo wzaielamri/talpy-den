@@ -69,12 +69,13 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
   return [...focus.needs.map((i) => chat(i, "waiting")), ...focus.working.map((i) => chat(i, "working"))].slice(0, max);
 }
 
-// The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount), and those that
-// began to need you since then (Dashboard.unseenWaitingCount); account:
+// The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount), those that
+// began to need you since then (Dashboard.unseenWaitingCount), and how many turns finished unseen so far
+// (Dashboard.unseenFinishes; none given: 0); account:
 // the one VS Code's Claude runs on, as the account switch shows it (none: one account); projectPlans: the files
 // of the plans in projects' own plans folders the view lists; folders: those the window has open; currentHost:
 // the SSH host or container it's on
-export function windowView(state: ViewState, unseen: { finished: number; waiting: number }, account: AccountShown | null, settings: Settings,
+export function windowView(state: ViewState, unseen: { finished: number; waiting: number; finishes?: number }, account: AccountShown | null, settings: Settings,
                            projectPlans: ReadonlySet<string>, folders: readonly WindowFolder[], currentHost?: string): WindowView {
   const waiting = countStates(allGroups(state.status, state.hosts)).waiting;
   // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
@@ -93,7 +94,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   return {
     status: statusBarView(state, account, settings.showUsageInStatusBar()),
     badge: { waiting, finished: unseen.finished },
-    blink: { unseen: unseen.waiting, on: settings.trayBlink() },
+    blink: { unseen: unseen.waiting, finishes: unseen.finishes ?? 0, on: settings.trayBlink() },
     context,
     planFiles: [...projectPlans],
     currentHost,

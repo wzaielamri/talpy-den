@@ -38,7 +38,7 @@ const VIEW: WindowView = {
     label: "Talpy Den: 1 chat needs you",
   },
   badge: { waiting: 1, finished: 0 },
-  blink: { unseen: 1, on: true },
+  blink: { unseen: 1, finishes: 0, on: true },
   context: { "talpyDen.needsYou": true, "talpyDen.planFolders": ["/home/u/.claude/plans"] },
   planFiles: ["/home/u/.claude/plans/fix-the-parser.md"],
   currentHost: "lab",

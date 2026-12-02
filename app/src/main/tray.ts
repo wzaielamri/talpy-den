@@ -13,9 +13,11 @@
 // - on it, as on the widget's panel icon (trayBadge.ts): a badge with the count of the chats that need you (red), else of
 //   those that finished since you last looked (green), the view's badge (the Activity Bar's in VS Code); and it blinks
 //   (every 450 ms, Talpy whole or a fifth) while a chat that began to need you hasn't been seen (view.blink.unseen: the
-//   core's, cleared as you look at the dashboard), and three times when one finishes unseen (view.badge.finished grows),
-//   unless the setting trayBlink is off. Its timer runs only while it blinks, with the icon in a tray; each step sets
-//   a picture made once (kept for the panel's colours it was made in);
+//   core's, cleared as you look at the dashboard), and three times when one finishes unseen (view.blink.finishes, the
+//   core's count of them, grows; not the badge's count, which also changes as a chat goes back to work or a host's
+//   check fails), unless the setting trayBlink is off. Its timer runs only while it blinks, with the icon in a tray;
+//   each step sets one picture, made once (kept for the panel's colours it was made in), and the last one leaves
+//   Talpy whole;
 // - the tooltip: VS Code's hover as plain text, a line for each of its paragraphs: "Talpy Den" ("Talpy Den (demo
 //   data)"), the item's lines (the chats' summary; each account's usage, by name; a host not reachable), then the
 //   account Claude runs on (with two accounts or more). No bold title, no rule and no link (Change the default
@@ -118,7 +120,7 @@ export class AppTray implements WindowPort, Disposable {
   private pictures = new Map<string, NativeImage>(); // (the icons made with a badge or dimmed, by what they show)
   private picturesLook = ""; // (the panel's look they were made for: made anew for another)
   private pulses = 0; // (the blink's steps left for a chat that finished: the widget's pulses)
-  private finishedBefore = 0; // (the badge's chats finished unseen, as last shown)
+  private finishesBefore = 0; // (the turns finished unseen, as last shown: view.blink.finishes)
   private dim = false; // (the blink's step: Talpy at a fifth)
   private blinkTimer: NodeJS.Timeout | undefined;
   private disposed = false;
@@ -151,11 +153,12 @@ export class AppTray implements WindowPort, Disposable {
 
   show(view: WindowView): void {
     if (this.disposed) return;
-    // (a chat finished unseen: three blinks; fewer unseen, you looked (or it's at work again): what's left of them stops)
-    const finished = view.badge.finished;
-    if (finished > this.finishedBefore) this.pulses = PULSES;
-    else if (finished < this.finishedBefore) this.pulses = 0;
-    this.finishedBefore = finished;
+    // (a chat finished unseen: three blinks, from Talpy whole (a step more from a dimmed one, so the third shows); none
+    // left unseen, you looked: what's left of them stops)
+    const finishes = view.blink?.finishes ?? 0;
+    if (finishes > this.finishesBefore) this.pulses = PULSES + (this.dim ? 1 : 0);
+    else if (!view.badge.finished && !view.blink?.unseen) this.pulses = 0;
+    this.finishesBefore = finishes;
     this.shown = view;
     this.paint();
     this.blink();
@@ -208,10 +211,11 @@ export class AppTray implements WindowPort, Disposable {
     }
   }
 
-  // A step of the blink: Talpy dimmed or whole (one picture set), a step of the pulses gone
+  // A step of the blink: Talpy dimmed or whole (one picture set), a step of the pulses gone. Nothing left to blink for
+  // (no chat that needs you unseen, no pulse left): whole, and it stops, never dimmed and whole again in one step
   private beat(): void {
-    this.dim = !this.dim;
     if (this.pulses > 0) this.pulses--;
+    this.dim = (this.shown?.blink?.unseen ?? 0) > 0 || this.pulses > 0 ? !this.dim : false;
     this.setIcon();
     this.blink();
   }

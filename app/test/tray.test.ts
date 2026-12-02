@@ -43,7 +43,7 @@ function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown 
   return {
     status: statusBarView(state, o.account ?? null, true),
     badge: o.badge ?? { waiting: 0, finished: 0 },
-    blink: o.blink ?? { unseen: 0, on: true },
+    blink: o.blink ?? { unseen: 0, finishes: 0, on: true },
     context: { "talpyDen.needsYou": !!o.needsYou },
     planFiles: [],
     emptyChat: { folders: [] },
@@ -791,7 +791,7 @@ test("the icon blinks while a chat that needs you hasn't been seen, a picture ea
   nativeImage.realPixels = true;
   try {
     const t = tray();
-    const waits = (unseen: number) => view(withStates("waiting"), { badge: { waiting: 1, finished: 0 }, blink: { unseen, on: true } });
+    const waits = (unseen: number) => view(withStates("waiting"), { badge: { waiting: 1, finished: 0 }, blink: { unseen, finishes: 0, on: true } });
     t.tray.show(waits(1));
     const [whole, images] = [t.icon.image, t.icon.images];
     mock.timers.tick(449);
@@ -825,28 +825,46 @@ test("the icon blinks while a chat that needs you hasn't been seen, a picture ea
   }
 });
 
-// A chat that finished unseen (the badge's finished grows): three blinks, six steps, then whole; one more: three again;
-// fewer (you looked): they stop
+// A chat that finished unseen (the core's count of the turns that did, view.blink.finishes, grows): three blinks, six
+// steps, then whole; one more: three again, also when it comes on a dimmed step (its third shows); the badge's count
+// going down and up (a host's check failed, then it answered) pulses nothing, and neither does one finishing while
+// another goes back to work grow it; each step one picture at most; none left unseen (you looked): they stop
 test("a chat that finished unseen pulses the icon three times; looking stops it", () => {
   mock.timers.enable({ apis: ["setInterval"] });
   try {
     const t = tray();
-    const finished = (n: number) => view(withStates("idle"), { badge: { waiting: 0, finished: n } });
-    t.tray.show(finished(0));
-    t.tray.show(finished(1));
+    const finished = (n: number, finishes: number) => view(withStates("idle"), { badge: { waiting: 0, finished: n }, blink: { unseen: 0, finishes, on: true } });
+    t.tray.show(finished(0, 0));
+    t.tray.show(finished(1, 1));
     const [whole, images] = [t.icon.image, t.icon.images];
-    mock.timers.tick(450 * 10);
-    assert.deepEqual([t.icon.images, t.icon.image], [images + 6, whole], "six steps, whole at the end");
-    t.tray.show(finished(1));
+    // (the pictures each step shows, and how many were set in it)
+    const steps = (n: number) => [...Array(n).keys()].map(() => {
+      const was = t.icon.images;
+      mock.timers.tick(450);
+      return [t.icon.image === whole ? "whole" : "dim", t.icon.images - was].join(" ");
+    });
+    assert.deepEqual(steps(8), ["dim 1", "whole 1", "dim 1", "whole 1", "dim 1", "whole 1", "whole 0", "whole 0"], "six steps, whole at the end");
+    t.tray.show(finished(1, 1));
     mock.timers.tick(450 * 3);
     assert.equal(t.icon.images, images + 6, "the same count: nothing");
-    t.tray.show(finished(2));
-    mock.timers.tick(450 * 10);
-    assert.equal(t.icon.images, images + 6 + 1 + 6, "another: three blinks again");
-    t.tray.show(finished(3));
+    // its host's check failed (the badge's count down), then it answered (up again): nothing finished, nothing
+    t.tray.show(finished(0, 1));
+    t.tray.show(finished(1, 1));
+    const back = t.icon.images;
+    mock.timers.tick(450 * 3);
+    assert.deepEqual([t.icon.images, t.icon.image], [back, whole], "no pulse");
+    // one finishes as another goes back to work (the badge's count stays): three blinks
+    t.tray.show(finished(1, 2));
+    assert.deepEqual(steps(7), ["dim 1", "whole 1", "dim 1", "whole 1", "dim 1", "whole 1", "whole 0"], "another: three blinks again");
+    // one more on a dimmed step: three blinks still, whole at the end, one picture a step
+    t.tray.show(finished(1, 3));
+    assert.deepEqual(steps(1), ["dim 1"]);
+    t.tray.show(finished(1, 4));
+    assert.deepEqual(steps(8), ["whole 1", "dim 1", "whole 1", "dim 1", "whole 1", "dim 1", "whole 1", "whole 0"], "its third blink shows");
+    t.tray.show(finished(1, 5));
     mock.timers.tick(450);
     const dim = t.icon.image;
-    t.tray.show(finished(0));
+    t.tray.show(finished(0, 5));
     assert.notEqual(t.icon.image, dim);
     assert.equal(path.basename(t.icon.image.path), "idle-light.png", "seen: whole, no badge");
     const after = t.icon.images;
@@ -864,7 +882,7 @@ test("no blink with the setting off, without a tray to show it in, or once the t
   mock.timers.enable({ apis: ["setInterval"] });
   try {
     const t = tray();
-    const icon = (unseen: number, on: boolean, finished = 0) => view(withStates("waiting"), { badge: { waiting: 1, finished }, blink: { unseen, on } });
+    const icon = (unseen: number, on: boolean, finished = 0) => view(withStates("waiting"), { badge: { waiting: 1, finished }, blink: { unseen, finishes: finished, on } });
     t.tray.show(icon(1, false));
     const [whole, images] = [t.icon.image, t.icon.images];
     mock.timers.tick(5000);

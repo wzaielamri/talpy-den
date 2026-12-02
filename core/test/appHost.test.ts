@@ -549,7 +549,7 @@ test("the pages are told the commands as the window's context and the settings s
     assert.ok(!first.menu.flat().some((i) => i.id === "talpyDen.nextChat"), "nothing needs you");
     // a chat needs you, a chat is hidden: in the … menu and the palette
     const view = { status: { overall: "waiting" as const, count: 1, tail: "", warning: true, usageHigh: false, demo: false, lines: [], label: "" },
-      badge: { waiting: 1, finished: 0 }, blink: { unseen: 0, on: true }, context: { "talpyDen.needsYou": true, "talpyDen.hidden.chats": true }, planFiles: [], emptyChat: { folders: [] }, chats: [] };
+      badge: { waiting: 1, finished: 0 }, blink: { unseen: 0, finishes: 0, on: true }, context: { "talpyDen.needsYou": true, "talpyDen.hidden.chats": true }, planFiles: [], emptyChat: { folders: [] }, chats: [] };
     shell.setView(view);
     shell.setView(view);
     assert.equal(told().length, 1, "told once: the second view showed the same");

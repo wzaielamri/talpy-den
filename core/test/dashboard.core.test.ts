@@ -227,8 +227,17 @@ test("what finished unseen is cleared once the window has the focus with the vie
     const done: Session = { ...status.groups[0].sessions[0], key: "fin", chatId: "fin", sessionId: "fin", state: "idle", stopped: null };
     status.groups[0].sessions.push(done);
     priv.status = status;
-    priv.noteUnseen({ finished: [{ id: petKeyOf(done), session: done, took: 600_000, at: NOW, stop: "" }] });
-    assert.equal(dash.unseenCount(), 1);
+    const finished = (s: Session, at: number) => ({ id: petKeyOf(s), session: s, took: 600_000, at, stop: "" as const });
+    priv.noteUnseen({ finished: [finished(done, NOW)] });
+    assert.deepEqual([dash.unseenCount(), dash.unseenFinishes()], [1, 1], "counted, and one more finish: the tray's icon pulses");
+    // another finishes as the first goes back to work: the count stays, a finish more all the same
+    const next: Session = { ...done, key: "fin2", chatId: "fin2", sessionId: "fin2" };
+    status.groups[0].sessions.push(next);
+    done.state = "working";
+    priv.noteUnseen({ finished: [finished(next, NOW + 1)] });
+    assert.deepEqual([dash.unseenCount(), dash.unseenFinishes()], [1, 2]);
+    priv.noteUnseen({ finished: [{ ...finished(next, NOW + 2), took: 1000 }] });
+    assert.equal(dash.unseenFinishes(), 2, "too short to tell: no finish more");
     fake.setFocused(true);
     assert.equal(dash.unseenCount(), 1, "the view closed: not seen");
     fake.setFocused(false);
@@ -236,6 +245,8 @@ test("what finished unseen is cleared once the window has the focus with the vie
     assert.equal(dash.unseenCount(), 1, "the view open in a window without the focus: not seen");
     fake.setFocused(true);
     assert.equal(dash.unseenCount(), 0, "seen");
+    priv.noteUnseen({ finished: [finished(next, NOW + 3)] });
+    assert.deepEqual([dash.unseenCount(), dash.unseenFinishes()], [0, 2], "it finished as you looked");
   } finally {
     dash.dispose();
   }
@@ -586,6 +597,44 @@ test("a host's chat with Notify me off is silent in the host's poll", async () =
     assert.deepEqual(told.flatMap((c) => c.notices).map((n) => [n.session.name, n.kind, n.host]), [["loud", "done", "lab"]]);
     assert.deepEqual(told.map((c) => c.sound), ["", "done"]);
     assert.deepEqual(told[1].finished.map((f) => [f.session.name, f.quiet ?? false]), [["quiet", true], ["loud", false]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// The tray icon's blink for an SSH host's chat that began to need you unseen: a check of its host that fails (the view
+// leaves the host's chats out meanwhile) doesn't let it go, it still needs you; the host answering again with it still
+// waiting keeps it; answered there, or gone from the host's list, it's let go
+test("a host's chat that began to need you unseen counts through a failed check of its host", async () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab"]); // (a host picked: the view lists it)
+  const answers: { ok: boolean; result?: Status; error?: string }[] = [];
+  const backend = { hostStatus: async () => answers.shift() } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  priv.status = statusOf(NOW, []);
+  priv.hosts.set("lab", lab(null));
+  const at = (n: number, ...rows: Session[]) => ({ ok: true, result: statusOf(NOW + n * MIN, rows) });
+  try {
+    answers.push(at(0, rowOf("ask", "working", NOW)), at(1, rowOf("ask", "waiting", NOW + MIN)));
+    await dash.pollHost("lab");
+    await dash.pollHost("lab");
+    assert.equal(dash.unseenWaitingCount(), 1, "it began to need you, unseen");
+    answers.push({ ok: false, error: "lab couldn't be reached" });
+    await dash.pollHost("lab");
+    assert.equal(dash.state().hosts[0].error, "lab couldn't be reached");
+    assert.equal(dash.unseenWaitingCount(), 1, "its host's check failed: kept");
+    answers.push(at(2, rowOf("ask", "waiting", NOW + MIN)));
+    await dash.pollHost("lab");
+    assert.equal(dash.unseenWaitingCount(), 1, "back, still waiting: kept");
+    answers.push(at(3, rowOf("ask", "working", NOW + 3 * MIN)));
+    await dash.pollHost("lab");
+    assert.equal(dash.unseenWaitingCount(), 0, "answered: let go");
+    answers.push(at(4, rowOf("ask", "waiting", NOW + 4 * MIN)), at(5));
+    await dash.pollHost("lab");
+    assert.equal(dash.unseenWaitingCount(), 1);
+    await dash.pollHost("lab");
+    assert.equal(dash.unseenWaitingCount(), 0, "gone from the host's list: let go");
   } finally {
     dash.dispose();
   }

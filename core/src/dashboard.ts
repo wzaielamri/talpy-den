@@ -107,6 +107,8 @@ export class Dashboard implements Disposable {
   private unseen = new Map<string, number>();
   // Chats that began to need you while you weren't looking (trackKey), as long as they do: the tray's icon blinks
   private unseenWaiting = new Set<string>();
+  // How many turns finished while you weren't looking, ever (each one put in unseen): the tray's icon pulses as it grows
+  private finishes = 0;
   // Chats that finished a turn you haven't looked at yet (the focus view's
   // Finished lines, as in the widget): trackKey -> when, until you open that
   // chat (its tab, or the chat itself). Unlike unseen, showing the view leaves them.
@@ -1034,7 +1036,11 @@ export class Dashboard implements Disposable {
     }
     const looking = this.visible && this.host.focus.focused;
     if (!looking)
-      for (const f of changes.finished) if (!f.stop && f.took >= min) this.unseen.set(f.id, f.at);
+      for (const f of changes.finished) {
+        if (f.stop || f.took < min) continue;
+        this.unseen.set(f.id, f.at);
+        this.finishes++;
+      }
     if (!looking) for (const id of changes.waited ?? []) this.unseenWaiting.add(id);
     if (changes.finished.length || (!looking && changes.waited?.length)) this.onUnseenEmitter.fire();
   }
@@ -1047,9 +1053,8 @@ export class Dashboard implements Disposable {
   }
 
   // How many chats finished since you last looked (and still sit finished):
-  // the badge's count when none needs you
-  unseenCount(): number {
-    const st = this.state();
+  // the badge's count when none needs you (st: the state, as the window's view has it already)
+  unseenCount(st: Pick<ViewState, "status" | "hosts"> = this.state()): number {
     const states = new Map<string, string>();
     for (const g of allGroups(st.status, st.hosts)) for (const s of g.sessions) states.set(trackKey(s, g.host), s.state);
     let n = 0;
@@ -1061,14 +1066,23 @@ export class Dashboard implements Disposable {
   }
 
   // How many chats began to need you since you last looked, and still do: the tray's icon blinks for them (the Plasma
-  // widget's unseenWaiting). One that doesn't need you now (answered, put aside, gone) is let go
-  unseenWaitingCount(): number {
+  // widget's unseenWaiting). One that doesn't need you now (answered, put aside) is let go, and so is one its machine
+  // no longer lists; one on a host whose check failed isn't listed either, and still needs you: kept (st: the state, as
+  // the window's view has it already)
+  unseenWaitingCount(st: Pick<ViewState, "status" | "hosts"> = this.state()): number {
     if (!this.unseenWaiting.size) return 0;
-    const st = this.state();
-    const waiting = new Set<string>();
-    for (const g of allGroups(st.status, st.hosts)) for (const s of g.sessions) if (needsYou(s)) waiting.add(trackKey(s, g.host));
-    for (const id of [...this.unseenWaiting]) if (!waiting.has(id)) this.unseenWaiting.delete(id);
+    const needs = new Map<string, boolean>();
+    for (const g of allGroups(st.status, st.hosts)) for (const s of g.sessions) needs.set(trackKey(s, g.host), needsYou(s));
+    for (const id of [...this.unseenWaiting]) {
+      const now = needs.get(id);
+      if (now === false || (now === undefined && sourceChecked(id, st.status, st.hosts))) this.unseenWaiting.delete(id);
+    }
     return this.unseenWaiting.size;
+  }
+
+  // How many turns finished unseen so far (it only grows): the tray's icon pulses when it does
+  unseenFinishes(): number {
+    return this.finishes;
   }
 
   // You opened a chat: it's looked at
@@ -1081,10 +1095,9 @@ export class Dashboard implements Disposable {
   private finishedNow(status: Status | null, hosts: HostState[]): string[] {
     const states = new Map<string, string>();
     for (const g of allGroups(status, hosts)) for (const s of g.sessions) states.set(trackKey(s, g.host), s.state);
-    const checked = (id: string) => (id.startsWith("ssh:") ? hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && h.result && !h.error) : !!status);
     for (const id of [...this.finishedUnopened.keys()]) {
       const state = states.get(id);
-      if (state === "working" || state === "waiting" || (state === undefined && checked(id))) this.finishedUnopened.delete(id);
+      if (state === "working" || state === "waiting" || (state === undefined && sourceChecked(id, status, hosts))) this.finishedUnopened.delete(id);
     }
     return [...this.finishedUnopened.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
   }
@@ -1546,6 +1559,14 @@ export class Dashboard implements Disposable {
   emit(): void {
     if (!this.disposed) this.onStateEmitter.fire(this.state());
   }
+}
+
+// Whether the machine a chat (its trackKey) is on answered its last check, as allGroups lists it, so that a chat of it
+// that isn't listed is gone: this computer's, once its status came; an SSH host's or a container's ("ssh:<name>|…"),
+// once it answered without an error (allGroups leaves out one that failed, or that shows its last answer from before,
+// and its chats aren't gone then)
+function sourceChecked(id: string, status: Status | null, hosts: readonly HostState[]): boolean {
+  return id.startsWith("ssh:") ? hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && !!h.result && !h.error && !h.cached) : !!status;
 }
 
 // Each account and chat of the state names its agent: Claude Code's, the only one so far (the backend names

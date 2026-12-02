@@ -170,7 +170,8 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   let accountShown: AccountShown | null = null;
   let windowShown = "";
   const showWindow = (state: ViewState = dash.state()) => {
-    const next = windowView(state, { finished: dash.unseenCount(), waiting: dash.unseenWaitingCount() }, accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
+    const unseen = { finished: dash.unseenCount(state), waiting: dash.unseenWaitingCount(state), finishes: dash.unseenFinishes() };
+    const next = windowView(state, unseen, accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
     const json = JSON.stringify(next);
     if (json === windowShown) return;
     windowShown = json;
