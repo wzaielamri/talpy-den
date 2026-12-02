@@ -30,7 +30,7 @@ import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, Te
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, stateText } from "./shared/model";
+import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
@@ -910,6 +910,7 @@ class Pane implements Disposable, ReadPlace {
       name: session?.name ?? recent?.name ?? this.chat.name,
       cwd: session?.cwd ?? recent?.cwd ?? this.chat.cwd ?? "",
       state: session?.state ?? "done",
+      ...(session?.held ? { shown: shownState(session) } : {}),
       reason: session?.reason ?? "",
       stateText: session ? stateText(session, state.now) : starting ? "starting" : this.fresh ? "new" : "not running",
       stateShort: session ? stateText({ ...session, since: null }, state.now) : "",

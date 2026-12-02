@@ -74,6 +74,31 @@ test("opening a chat posts its first state to its surface", async () => {
   }
 });
 
+test("a waiting chat you put aside shows as its row does (shown), its state kept for what it asks", async () => {
+  const { surfaces, panes, state } = setup();
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state === "waiting")!;
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    const first = surface.posts[0];
+    assert.ok(first.type === "chat" && first.chat.state === "waiting" && first.chat.shown === undefined, "not put aside: nothing more");
+    row.held = { kind: "snooze", at: NOW, until: NOW + 3_600_000, said: "", ask: null };
+    surface.say({ type: "ready" });
+    await tick();
+    const after = surface.of("chat").at(-1);
+    assert.ok(after?.type === "chat");
+    if (after?.type === "chat") {
+      assert.equal(after.chat.state, "waiting", "its state stays, so it can be answered");
+      assert.equal(after.chat.shown, "idle", "shown as its row shows it");
+      assert.match(after.chat.stateText, /^Snoozed /);
+    }
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("pickFiles on an SSH host's chat offers pictures only and posts the picked paths", async () => {
   const { fake, surfaces, panes } = setup();
   fake.answer.choose = () => ["/home/me/shot.png", "/home/me/diagram.webp"];

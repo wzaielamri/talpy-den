@@ -2056,7 +2056,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // A new chat's first message is on its way, or it isn't listed yet: "Starting…" (at once, here)
   const starting = !!chat?.starting || (!!chat?.fresh && outgoing.some((p) => p.state !== "held"));
   // (its dot and state: a new chat's muted, Starting… in the working colour)
-  const headState = starting && chat?.state !== "waiting" ? "working" : chat?.fresh ? "new" : chat?.state ?? "done";
+  // (a chat you put aside, Mark as done or Snooze: as its row shows it, chat.shown)
+  const headState = starting && chat?.state !== "waiting" ? "working" : chat?.fresh ? "new" : chat?.shown ?? chat?.state ?? "done";
   // Suggested replies: once its turn is over and the box is empty (chipsWanted), not with yours on their way
   const pendingHere = outgoing.length > 0 || answersOut.length > 0 || !!chat?.queued || items.some((it) => it.queued);
   const chipsOn = !!chat && chipsWanted({ on: suggest && conversation, fresh: !!chat.fresh || starting, ended: turn.ended, over: turn.over,

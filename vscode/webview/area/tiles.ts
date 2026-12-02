@@ -90,7 +90,7 @@ export function tileChat(key: string): Store<PaneChat | null> {
   }
   return store;
 }
-const framed = (c: PaneChat) => JSON.stringify([c.name, c.chatId, c.host, c.state, c.reason ?? "", c.stateText, c.stateShort, c.ago ?? "", c.watchTrouble ?? "", !!c.permission, c.menu]);
+const framed = (c: PaneChat) => JSON.stringify([c.name, c.chatId, c.host, c.state, c.shown ?? "", c.reason ?? "", c.stateText, c.stateShort, c.ago ?? "", c.watchTrouble ?? "", !!c.permission, c.menu]);
 function frameChat(key: string, chat: PaneChat): void {
   const store = tileChat(key);
   const was = store.get();

@@ -283,7 +283,7 @@ function Tile({ tile, at, open, maximized, alone, active }: TileProps) {
   const name = tileName(tile, chat);
   const post = (act: ChatAct, id?: number) => channel?.post({ type: "chatAct", act, ...(id !== undefined ? { id } : {}) });
   return (
-    <div class={"area-tile" + (at && at.x > 0 ? " after-left" : "") + (at && at.y > 0 ? " after-top" : "") + (active ? " active" : "") + (chat?.state === "waiting" ? " waiting" : "")}
+    <div class={"area-tile" + (at && at.x > 0 ? " after-left" : "") + (at && at.y > 0 ? " after-top" : "") + (active ? " active" : "") + ((chat?.shown ?? chat?.state) === "waiting" ? " waiting" : "")}
       data-tile={tile.key} hidden={!at} aria-label={name}
       style={at ? { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` } : undefined}>
       <div class="area-tile-in">

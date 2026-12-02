@@ -269,6 +269,9 @@ export interface PaneChat {
   name: string;
   cwd: string;
   state: SessionState;
+  // the state its bar and its tile show: a chat you put aside (Mark as done, Snooze) as done or idle, as its row
+  // (shared/model.ts shownState); its state stays what it is, so what it asks can still be answered
+  shown?: SessionState;
   reason?: string; // its row's reason (stateClass: a failed chat in the failed colour, as its row; a tile's frame, Task 21)
   stateText: string;
   ago?: string; // one no Claude runs (a recent or starred chat): when it was last active, as its dashboard line words it ("1h 0m ago"; a tile's frame)

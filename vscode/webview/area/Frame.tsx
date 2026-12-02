@@ -64,7 +64,7 @@ export function Frame(p: {
   const name = tileName(tile, chat);
   const onFrame = (e: Event) => !(e.target as Element | null)?.closest?.("button");
   const color = chat?.menu?.color ?? null;
-  const tone = chat ? stateClass(chat.state, chat.reason ?? "") : "";
+  const tone = chat ? stateClass(chat.shown ?? chat.state, chat.reason ?? "") : "";
   const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
   const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";
