@@ -58,7 +58,8 @@ let fronts = 0; // (the order chat windows came in front in: ChatWindow.inFrontA
 
 const NEVER: Event<never> = () => ({ dispose: () => undefined });
 
-const windowTitle = (name: string) => `${name} — Talpy Chat`;
+export const CHAT_TITLE_END = " — Talpy Chat"; // (how a chat window's title ends: the KWin script knows them by it, main.ts)
+const windowTitle = (name: string) => `${name}${CHAT_TITLE_END}`;
 
 interface ChatWindowOptions {
   chatKey: string; // (its chat's "<host>|<chat id>")

@@ -50,6 +50,7 @@ import { titleBarStyle } from "./titleBar";
 import { fitScreen, keptBounds, onPage, onWayland, type WindowBounds } from "./windows";
 
 export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
+export const DASHBOARD_TITLE = "Talpy Den"; // (its window's: the KWin script that puts it back knows it by it, main.ts)
 const STATE_KEY = "ui.dashboard";
 const TILE_KINDS = new Set<unknown>(["tile", "tileView", "tileClose", "tileKey"]); // (what the page says of its tiles: TilePageMessage)
 const BOUNDS_KEY = "ui.dashboardBounds";
@@ -311,7 +312,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     // (where it was, at its view's size)
     const bounds = { ...keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true), ...viewSize(this.view, this.sizes, this.dashWidth) };
     const open = new PageWindow<DashboardPage>({
-      page: "dashboard", title: "Talpy Den", bounds,
+      page: "dashboard", title: DASHBOARD_TITLE, bounds,
       // (bothSize: the window's in the "both" view, for a tile added while the area isn't drawn: Task 19c)
       config: () => {
         const area = this.area();

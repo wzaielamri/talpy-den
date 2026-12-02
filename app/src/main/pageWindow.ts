@@ -18,7 +18,9 @@
 // - show() on Wayland maps anew (hides, then shows) a window that's mapped but not focused while no window of the app's
 //   has the focus (a tray's click, a notification's, another app in front): focus() alone doesn't bring one up then (no
 //   activation token: KWin's focus-stealing prevention flashes its task bar entry), and KWin focuses a window as it
-//   maps, placing it anew. While one of the app's windows has the focus (Add to the chat area from a chat's window, a
+//   maps, placing it anew (back where it was, on Plasma: the KWin script of core's windowPlaces.ts puts a window the
+//   app hid and shows again where KWin had it, the dashboard brought back from the tray too). While one of the app's
+//   windows has the focus (Add to the chat area from a chat's window, a
 //   chat opened from the dashboard), focus() alone: Chromium asks the compositor by xdg-activation, with the token of
 //   that focused window's last input, which KWin grants; and the window stays where it is (release 4, the owner: "keep
 //   the main app in its place"). Should it not be granted, the window stays where it is, unfocused, never moved

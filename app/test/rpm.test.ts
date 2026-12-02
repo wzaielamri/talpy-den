@@ -18,7 +18,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import { engineStubs } from "../../core/test/support/engines";
-import { autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
+import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
@@ -161,6 +161,13 @@ test("the desktop entry's Comment is VS Code's description", () => {
   const description = /^ {2}description: (".*")$/m.exec(linux)?.[1];
   assert.ok(description, "electron-builder.yml has linux.description, in double quotes");
   assert.equal(JSON.parse(description), JSON.parse(read(path.join(ROOT, "vscode", "package.json"))).description);
+});
+
+// The app id the app's KWin script knows its windows by (core's windowPlaces.ts, given firstStart.ts's APP_ID): the one
+// Electron gives its windows, its desktop file's name (package.json's desktopName, which syncDesktopName takes)
+test("the app's id is its windows' app id, its desktop file's name", () => {
+  assert.equal(JSON.parse(read(path.join(APP, "package.json"))).desktopName, `${APP_ID}.desktop`);
+  assert.match(builderConfig().text, new RegExp(`^appId: ${APP_ID.replace(/\./g, "\\.")}$`, "m"));
 });
 
 const analyze = run("systemd-analyze", ["--version"]);

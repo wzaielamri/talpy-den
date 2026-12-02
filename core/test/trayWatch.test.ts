@@ -120,6 +120,29 @@ test("the watcher followed: asked once, then its owner's changes", linuxOnly, as
   assert.equal(watch.shown, true, "disposed: no longer followed");
 });
 
+// The other names' owners it hears change (KWin's: the app's KWin script follows it, windowPlaces.ts), from the same
+// monitor; never a connection's own name (":1.42"), nor the watcher's
+test("the other well-known names' new owners are told", linuxOnly, async () => {
+  const g = fakeGdbus("(false,)");
+  const owners: { name: string; owner: string }[] = [];
+  const watch = new TrayWatch(() => undefined, g.env);
+  watch.onDidChangeOwner((change) => void owners.push(change));
+  try {
+    assert.ok(await until(() => fs.existsSync(g.asked) && fs.readFileSync(g.asked, "utf8").includes("monitor "), 10000));
+    fs.appendFileSync(g.signals, ownerChanged(":1.42", "", ":1.42"));
+    fs.appendFileSync(g.signals, ownerChanged(WATCHER, "", ":1.43"));
+    fs.appendFileSync(g.signals, ownerChanged("org.kde.KWin", ":1.5", ""));
+    fs.appendFileSync(g.signals, ownerChanged("org.kde.KWin", "", ":1.77"));
+    assert.ok(await until(() => owners.length === 2, 10000));
+    await sleep(200);
+    assert.deepEqual(owners, [{ name: "org.kde.KWin", owner: "" }, { name: "org.kde.KWin", owner: ":1.77" }]);
+    assert.equal(watch.shown, true);
+    assert.equal(fs.readFileSync(g.asked, "utf8").split("\n").filter((l) => l.startsWith("monitor")).length, 1, "one monitor");
+  } finally {
+    watch.dispose();
+  }
+});
+
 test("a watcher there at start: shown", linuxOnly, async () => {
   const g = fakeGdbus("(true,)");
   const told: boolean[] = [];

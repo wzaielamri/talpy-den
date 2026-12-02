@@ -9,11 +9,14 @@
 //   icon it made with the next watcher by itself when the one there goes (checked on a private bus: a watcher
 //   replaced, the icon registered with the new one), so a tray that goes and comes back needs nothing more.
 //   The monitor starts first, then the bus is asked: a change heard before the answer makes the answer old news. No
-//   gdbus, or the monitor ended: said once; the state stays as it was.
+//   gdbus, or the monitor ended: said once; the state stays as it was. The other names' owners it hears change are
+//   told too (onDidChangeOwner: one monitor of the bus for the app; its KWin script follows KWin with it,
+//   windowPlaces.ts).
 
 import { runProcess } from "../../agents/claudeCode/backend";
 import { type Disposable, Emitter, type Event } from "../../events";
 import { followMonitor } from "./gdbusMonitor";
+import type { OwnerChange } from "./windowPlaces";
 
 export const WATCHER = "org.kde.StatusNotifierWatcher";
 const BUS = ["--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus"];
@@ -40,14 +43,20 @@ export class TrayWatch implements TrayState, Disposable {
   private said = false;
   private disposed = false;
   private readonly changes = new Emitter<boolean>();
+  private readonly owners = new Emitter<OwnerChange>();
   private readonly monitor: { stop(): void };
   readonly onDidChange: Event<boolean> = this.changes.event;
+  readonly onDidChangeOwner: Event<OwnerChange> = this.owners.event; // (another well-known name's owner changed)
 
   constructor(private readonly log: (m: string) => void, env: NodeJS.ProcessEnv = process.env, gdbus = "gdbus") {
     this.monitor = followMonitor(gdbus, BUS, {
       line: (text) => {
         const changed = OWNER_CHANGED.exec(text);
-        if (!changed || changed[1] !== WATCHER) return;
+        if (!changed || this.disposed) return;
+        if (changed[1] !== WATCHER) {
+          if (!changed[1].startsWith(":")) this.owners.fire({ name: changed[1], owner: changed[2] }); // (never a connection's own)
+          return;
+        }
         this.told = true;
         this.set(changed[2] !== "");
       },
@@ -68,6 +77,7 @@ export class TrayWatch implements TrayState, Disposable {
     this.disposed = true;
     this.monitor.stop();
     this.changes.dispose();
+    this.owners.dispose();
   }
 
   private set(shown: boolean): void {

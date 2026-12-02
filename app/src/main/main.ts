@@ -32,6 +32,9 @@
 // The app's windows draw their own title bar, in the app's theme, unless the Title bar setting says the desktop's
 // (titleBar.ts, release 4): read before any window, and each change taken by the windows made after it (the
 // dashboard's, the next time it opens: AppPages.restyled).
+// On Plasma's Wayland a KWin script puts the app's windows back where they were as they show again (the core's
+// windowPlaces.ts, release 4): the dashboard brought back from the tray, and a window show() maps anew; loaded as the
+// app starts (none on X11 or GNOME), again when KWin comes back (the tray's watch of the bus says), unloaded as it quits.
 // The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
 // size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
 // dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
@@ -47,7 +50,7 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
+import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
@@ -61,10 +64,11 @@ import { DesktopNotifications } from "../../../core/src/platform/linux/notificat
 import { PanelWatch } from "../../../core/src/platform/linux/panelColors";
 import { DesktopTerminals } from "../../../core/src/platform/linux/terminals";
 import { TrayWatch } from "../../../core/src/platform/linux/trayWatch";
+import { startPlaces } from "../../../core/src/platform/linux/windowPlaces";
 import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
-import { AppChats } from "./chats";
-import { AppPages, SecondStarts } from "./dashboard";
+import { AppChats, CHAT_TITLE_END } from "./chats";
+import { AppPages, DASHBOARD_TITLE, SecondStarts } from "./dashboard";
 import { AppTiles } from "./tiles";
 import { Log, type LogLevel } from "./log";
 import { registerScheme, servePages } from "./pages";
@@ -73,7 +77,7 @@ import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
 import { AppTray, quitApp, startOrExit } from "./tray";
-import { OFFSCREEN, setAppTheme, useTheme } from "./windows";
+import { OFFSCREEN, onWayland, setAppTheme, useTheme } from "./windows";
 
 // ---------------------------------------------------------------- 1. before anything
 
@@ -145,6 +149,11 @@ if (!app.requestSingleInstanceLock()) {
     importOnce({ settings: settingsFile, state: stateFile, env, log: say("info") });
     const lock = new LockWatch(say("info"));
     const trayWatch = new TrayWatch(say("info"), env); // (whether the desktop has a tray for the app's icon)
+    // (on Plasma's Wayland: the app's windows put back where they were by KWin, as they show again)
+    const places = startPlaces(onWayland(), {
+      want: { pid: process.pid, id: APP_ID, dashboard: DASHBOARD_TITLE, chat: CHAT_TITLE_END }, env, log: say("info"),
+      owners: trayWatch.onDidChangeOwner,
+    });
     const panel = new PanelWatch(env, say("info")); // (the panel's colours, the icon's)
     const notifications = new DesktopNotifications(env, say("info"));
     let route: AppHost | undefined; // (the host, once it's made: what the pages say that's the app's)
@@ -235,7 +244,7 @@ if (!app.requestSingleInstanceLock()) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
     const made: Disposable[] = [firstShown, startAtLogin, session, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
-      trayWatch, panel, settingsFile];
+      trayWatch, ...(places ? [places] : []), panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {
         try {
