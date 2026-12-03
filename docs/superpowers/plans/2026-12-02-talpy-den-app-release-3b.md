@@ -63,20 +63,29 @@ Kept current after every task (the owner's rule: "always save and update the pla
 
 | Wave | Task | Status | Commits | Review | Notes |
 |---|---|---|---|---|---|
-| 1 | 24 The settings page's live rows | open | | | |
-| 1 | 25 The app's own name on the session bus | open | | | |
-| 1 | 27 A working chat draws only what changed | open | | | |
-| 1 | 28 The status check's cost, measured and cut | open | | | |
-| 1 | 29 The app's tests in one run | open | | | |
-| 2 | 26 The tray menu at the widget's parity | open | | | |
-| 2 | 30 Phone notifications | open | | | |
-| 2 | 31 Talpy Chat in the desktop's fonts | open | | | |
-| 2 | 32 The Accounts page | open | | | |
-| 2 | 33 Windows nobody sees draw nothing | open | | | |
-| 3 | 34 The global shortcut | open | | | |
-| 3 | 35 Plasma's touches on desktop notifications | open | | | |
-| 3 | 36 Chat windows come back where they were | open | | | |
-| 4 | 37 The budgets again, the docs, the owner's side-by-side check | open | | | |
+| 1 | 24 The settings page's live rows | done | eb0ccff0, c087e087; fix 92d270de | 1 important, 5 minor | A row's choices are asked for only as it comes into view (the fix), so opening Settings starts nothing. |
+| 1 | 25 The app's own name on the session bus | done | 2a02369f; fix 3552a0c5 | 2 minor + 1 of the controller's | No dependency; a message over 1 MiB is skipped and the connection stays up (the fix). |
+| 1 | 27 A working chat draws only what changed | done | 146e16c8, 740c0645; fix 04a05e0a | 2 minor | A step's render: 28.3 → 2.4 ms at 120 items, 103 → 4.9 ms at 500. |
+| 1 | 28 The status check's cost, measured and cut | done | 747ee61a, d2936a5f; fix dcd140c0 | 4 minor | A check where nothing changed: 47 → 17 ms of CPU with 1,200 transcripts (16.2 ms after the fix). |
+| 1 | 29 The app's tests in one run | done | 7d65160c; fix 94c70530 | 1 important, 1 minor | `--test-concurrency=1`; expired notifications keep their order (the fix). |
+| 2 | 26 The tray menu at the widget's parity | done | eaecd68a, b9ed2f68; fix 3b928d1a | 3 minor | A click on the default account's radio does nothing (the fix). |
+| 2 | 30 Phone notifications | done | 280f37a9, cdf3a554; fix 2a623c7b | 4 minor + the controller's R5 | R5: the phone no longer waits for the app to lead the notifications. |
+| 2 | 31 Talpy Chat in the desktop's fonts | done | cc7d4943, bd448f41; fix bd78f38c | 5 minor | A terminal that names no font gives the desktop's fixed-width one (the fix). |
+| 2 | 32 The Accounts page | done | d80c34bb, a84d9c35; fix d3d71a73 | 3 minor | A search keeps the section as it was (the fix). |
+| 2 | 33 Windows nobody sees draw nothing | done | 13421e0b, 9e0730c8; fix ebd9421c | 1 important, 5 minor | Nested KWin: 18–19 frames in 3 s seen, 0 unseen; the renderer 1–1.3 % → 0; KWin +0.4–0.7 points in a drag. |
+| 3 | 34 The global shortcut | done | 819fcd94, b14fd9e1; fix f151932d | rulings C1, C2; 3 minor | C1: a start in the tray binds once the dashboard first shows. |
+| 3 | 35 Plasma's touches on desktop notifications | done | 71b6be06, 87053cf6; fix 49792ff9 | rulings C1, C2; 1 important, 2 minor | C1: Snooze and Mark as done close the waiting notification; C2: `install.sh --core` copies the poses. |
+| 3 | 36 Chat windows come back where they were | done | 13ca5d43, 1af81639; fix 620dbd21 | 3 important, 2 minor | A window shown anew keeps its place; one with the desktop's title bar no longer grows each time. |
+| 4 | 37 The budgets again, the docs, the owner's side-by-side check | Step 1 done | 30f77400 (changelogs), 118ad16c (docs), and this plan's notes | | Steps 2–4 open: the owner's measurements and side-by-side check, then the rpm. |
+
+**Progress notes.** The history is linear on `worktree-app-r3b` (each task's commits taken onto it as they came green, then the review's fixes on top).
+
+- **Wave 1** (24, 25, 27, 28, 29), taken in task order: `eb0ccff0` + `c087e087` (24), `2a02369f` (25), `146e16c8` + `740c0645` (27), `747ee61a` + `d2936a5f` (28), `7d65160c` (29). One review of the wave (findings: 2 important, 14 minor, 1 of the controller's); fixes `04a05e0a` (27), `3552a0c5` (25), `94c70530` (29), `dcd140c0` (28), `92d270de` (24).
+- **Wave 2** (26, 30, 31, 32, 33), taken as each came green: `cc7d4943` + `bd448f41` (31), `280f37a9` + `cdf3a554` (30), `eaecd68a` + `b9ed2f68` (26), `d80c34bb` + `a84d9c35` (32), `13421e0b` + `9e0730c8` (33). Findings: 1 important, 20 minor, and the controller's R5 for the phone; fixes `3b928d1a` (26), `d3d71a73` (32), `2a623c7b` (30), `bd78f38c` (31), `ebd9421c` (33).
+- **Wave 3** (34, 35, 36), taken as each came green: `819fcd94` + `b14fd9e1` (34), `13ca5d43` + `1af81639` (36), `71b6be06` + `87053cf6` (35). The controller ruled on the builders' questions (34-C1, C2; 35-C1, C2; replace while showing kept as built), then the review's findings (4 important, 7 minor); fixes `f151932d` (34), `49792ff9` (35), `620dbd21` (36).
+- **Security review** of the branch at `49792ff9`: 9 findings (5 important, 4 minor; most older than 3b, in the shared Python and core, so the widget and VS Code have them fixed too). Fixed on `620dbd21`, each with a test that failed before: `08358b83` (SEC-5), `f41d65b9` (SEC-2), `28cd74f2` (SEC-1), `f4c48dad` (SEC-3), `ee892e38` (SEC-4), `8df15a0b` (SEC-6), `0e0dd4ad` (SEC-7), `cd5eb641` (SEC-8), `281940fd` (SEC-9). The four checks then, isolated: core 905, VS Code 544, the app 337 (332 pass, 5 skipped by design), Python 1932 OK (10 skipped).
+- **The owner's report** after it: `12991b7c`, *Compact now* while only what a chat left running works, and what the menus type for you never answers a permission prompt.
+- **Task 37 Step 1:** the docs and changelogs read as one (`30f77400`, `118ad16c`), and this plan's notes (Differences confirmed, Step 3's list, the open questions below).
 
 **The order, and what runs side by side.** Tasks within a wave touch disjoint files and don't wait on each other. A wave starts once the one before it is merged and green.
 
@@ -376,7 +385,7 @@ tools/
   - The page asks `load` when the row's section shows. Nothing is asked again unless the page asks.
 - Consumes: `Backend.action`, `Backend.pane`, `isKde` (`core/src/platform/linux/desktop.ts`). `Backend.action` keeps only the keys it lists and drops `devices` today, so it gains `devices` (each `{ id, name, reachable }`, checked); `core/src/agents/claudeCode/backend.ts` is Task 24's to change, and `backend.test.ts` gets the case.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `schema.test.ts`:
     - `the 3b rows: app only, in their sections, with the widget's defaults` (each table row's key, section, type and default; `PLASMA_DEFAULTS` agrees for the five Plasma keys);
     - `a system row is never read from the settings file nor written to it` (`SettingsFile.update("keyboardAnswers", true)` is refused, and the file is unchanged).
@@ -392,15 +401,15 @@ tools/
     - `an action's button posts run and shows what the core said under the row`;
     - `a system row has no Reset Setting and no modified bar`.
   - `appHost.test.ts`: `a kdeOnly row isn't listed off KDE, and a system row's value isn't sent` (`appSettings` with `XDG_CURRENT_DESKTOP=KDE` and `GNOME`; the page only shows the rows it's told, so this is the host's test).
-- [ ] **Step 2: Run them:** `iso bash -c 'cd core && npm test'` and the same in `vscode/`. Expected: they fail.
-- [ ] **Step 3: Implement the schema rows, the getters, `plasmaKeys`, `SettingRows`, the routing and the page.**
+- [x] **Step 2: Run them:** `iso bash -c 'cd core && npm test'` and the same in `vscode/`. Expected: they fail.
+- [x] **Step 3: Implement the schema rows, the getters, `plasmaKeys`, `SettingRows`, the routing and the page.**
   - The page draws:
     - a choices row as VS Code's drop-down, its saved value selected;
     - an action as a secondary button under the row's control, with `said` in the row's description colour;
     - a system boolean as the same checkbox, its value the core's.
   - The page keeps no logic: what a choice means, what a button does and what a system row is are the core's.
-- [ ] **Step 4: Render:** an offscreen Electron screenshot of the settings page's Notifications, Chats and Hosts sections, light and dark, 440 px and 1000 px wide, with the made-up phone list. Look at it next to the widget's `configNotifications.qml` order and words.
-- [ ] **Step 5:** the four checks. Then commit: "The app's settings page has the phone, the global shortcut and keyboard answers rows; the core fills in the phone list, Send a Test, keyboard answers' state and the hosts picker's button…"
+- [x] **Step 4: Render:** an offscreen Electron screenshot of the settings page's Notifications, Chats and Hosts sections, light and dark, 440 px and 1000 px wide, with the made-up phone list. Look at it next to the widget's `configNotifications.qml` order and words.
+- [x] **Step 5:** the four checks. Then commit: "The app's settings page has the phone, the global shortcut and keyboard answers rows; the core fills in the phone list, Send a Test, keyboard answers' state and the hosts picker's button…"
 
 **What only the owner's desktop shows:** Send a Test reaching the phone; the phone list with the owner's own phones; keyboard answers turning Meta+Alt+Y and N on in System Settings → Shortcuts (the same component the widget's switch turns on: one switch for both).
 
@@ -461,7 +470,7 @@ tools/
   - Reads and writes are on the socket's own events, with no timer but a call's timeout.
   - The log says that it started, that the name was taken or the bus refused, or that the connection closed. It never logs a body.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `dbus.test.ts`, pure:
     - `marshal and unmarshal agree, and match gdbus's bytes` (a Hello, a RequestName, a method return with `u`, a call with `s` whose string holds non-ASCII; the fixtures are captured from a real `gdbus` on a private bus, written into the test);
     - `a message cut anywhere asks for more bytes`;
@@ -476,9 +485,9 @@ tools/
     - `a malformed message ends the connection, said once` (a Unix socket of the test's own as DBUS_SESSION_BUS_ADDRESS, through `start`'s `connect`: it answers the handshake, then writes bytes that aren't a message, since dbus-daemon never passes one on; onDidLose fires once, no throw);
     - `a real gdbus client is refused` (`gdbus call --address <private> --dest … --method …Windows1.Tell '"{}"'`: gdbus isn't KWin's owner, so AccessDenied; the guard holds against a client the core didn't write);
     - `no bus: start says so once and gives null`, under `iso`'s dead bus.
-- [ ] **Step 2:** run them: `iso bash -c 'cd core && npm test'`. Expected: they fail.
-- [ ] **Step 3: Implement `dbus.ts`** (D-Bus 1.0, little-endian, header fields 1–8, the body types `s o g u i` only), then `appBus.ts`. A message with another type in its body gets an `InvalidArgs` error, not a throw.
-- [ ] **Step 4:** the four checks. Measure a Tell's cost (`process.cpuUsage()` over 10,000 Tells on the private bus) and put it in the report; it's expected to be well under a millisecond each. Commit: "The core can own a name on the session bus, with no dependency: the app's, Windows, answering KWin's caller only…"
+- [x] **Step 2:** run them: `iso bash -c 'cd core && npm test'`. Expected: they fail.
+- [x] **Step 3: Implement `dbus.ts`** (D-Bus 1.0, little-endian, header fields 1–8, the body types `s o g u i` only), then `appBus.ts`. A message with another type in its body gets an `InvalidArgs` error, not a throw.
+- [x] **Step 4:** the four checks. Measure a Tell's cost (`process.cpuUsage()` over 10,000 Tells on the private bus) and put it in the report; it's expected to be well under a millisecond each. Commit: "The core can own a name on the session bus, with no dependency: the app's, Windows, answering KWin's caller only…"
 
 **What only the owner's desktop shows:** nothing yet. Task 37 checks the name with `busctl --user status org.wzaielamri.talpyden.app.Windows` while the app runs.
 
@@ -524,16 +533,16 @@ tools/
   ```
   The items' words are the widget's and VS Code's command titles: "Show Hidden Chats Again (3)" as the widget's `showHiddenText` (the core's words: `actions.ts` `HIDDEN_NOUNS`); Playful Talpy as a check item; the radios under a "Default Account" heading as the widget's. `setPlayful` and `openUsagePage` do what the app's commands `talpyDen.playfulOn`/`Off` and `talpyDen.openUsagePage` do (`core/src/app/commands.ts`, `USAGE_PAGE`); they're SessionCalls because the tray reaches only the session's `run`, and wiring the app's actions into the tray would touch `main.ts` (Task 33's in this wave).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `windowView.core.test.ts`: `the tray's menu: hidden counts, games with pets and playful, accounts only when more than one can be the default` (the demo state and a two-account state).
   - `session.core.test.ts`: `makeDefault switches to that account as the widget does` (the backend's `accounts.py --default <profile>` call), `setPlayful sets playfulTalpy`, `openUsagePage opens claude.ai's usage page`.
   - `tray.test.ts`:
     - `the menu has the widget's items in its order, each running its call; the games, Playful Talpy and the usage page under More`;
     - `the default account is the checked radio, a click on another switches`;
     - `with no pets: More holds only the usage page`.
-- [ ] **Step 2:** run them. Expected: they fail.
-- [ ] **Step 3: Implement.** `setMenu`'s "made" key gains the menu view, so an unchanged menu isn't rebuilt. The games run `{ call: "play", game }`, which shows the dashboard first.
-- [ ] **Step 4:** the four checks. Commit: "The app's tray menu has the widget's right-click menu: Refresh, Show Hidden… Again, the games, Playful Talpy and the usage page under More, and the default account's radios…"
+- [x] **Step 2:** run them. Expected: they fail.
+- [x] **Step 3: Implement.** `setMenu`'s "made" key gains the menu view, so an unchanged menu isn't rebuilt. The games run `{ call: "play", game }`, which shows the dashboard first.
+- [x] **Step 4:** the four checks. Commit: "The app's tray menu has the widget's right-click menu: Refresh, Show Hidden… Again, the games, Playful Talpy and the usage page under More, and the default account's radios…"
 
 **What only the owner's desktop shows:** the radios as Plasma's tray draws Electron's `type: "radio"` items through dbusmenu (a filled circle on the default); More as Plasma's tray draws a submenu; the menu's length with chats listed. If the radios don't read, the fallback is the widget's own radio pictures (`package/contents/icons/radio-on.svg`, `radio-off.svg`) as item icons.
 
@@ -569,18 +578,18 @@ tools/
   - `RowActs` is made once per view (`useMemo` on the view's scope). A callback made in each render would defeat the memo; the test below catches that.
 - Consumes: `PaneItem` (`core/src/shared/pane.ts`).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `sameItems.test.ts`:
     - `an item with the same content keeps its object, a changed one doesn't`;
     - `a key that's new, gone or moved: the result is next's order`.
   - `chatPage.test.ts`, under the Electron isolation (its harness's Electron `PATH` begins with `process.env.PATH`, so `iso`'s stand-ins come first there too; today it is `/usr/local/bin:/usr/bin:/bin`):
     - `a new step in a 100-item chat diffs only its own row` (the harness counts, by key, the row elements under `ItemRow` that Preact diffs: a component that bails out is still reported, its children aren't. A MutationObserver can't tell, since Preact already leaves an unchanged row's elements alone and the cost is the diff. At the pane's 120 items, the row that leaves the top is diffed too);
     - `find, fold and a selection still work` (a fold toggled on item 3 diffs item 3 alone; find's marks, drawn with the Highlight API, and a selection across items 3–5 are still there after a new step).
-- [ ] **Step 2:** run them. Expected: the rows-diffed test fails (every row is diffed again).
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Measure:** the "a new step 2/s" and "stream" scenarios (120 items, and 500) of the week of use's perf script (`measure.mjs`, outside the repository: the controller hands it over, its `REPO` set to the task's worktree). Give the main thread's task ms per step before and after in the report: about 12 ms before; aim for under 3 ms with 120. The timing goes in the report, not into a test.
-- [ ] **Step 5: Render:** before and after screenshots of the chat harness's conversation are identical (a pixel diff of 0).
-- [ ] **Step 6:** the four checks. Commit: "A working chat draws only the rows that changed: a new step draws its own row and the working line, not the whole conversation (… ms → … ms a step with 120 messages)"
+- [x] **Step 2:** run them. Expected: the rows-diffed test fails (every row is diffed again).
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Measure:** the "a new step 2/s" and "stream" scenarios (120 items, and 500) of the week of use's perf script (`measure.mjs`, outside the repository: the controller hands it over, its `REPO` set to the task's worktree). Give the main thread's task ms per step before and after in the report: about 12 ms before; aim for under 3 ms with 120. The timing goes in the report, not into a test.
+- [x] **Step 5: Render:** before and after screenshots of the chat harness's conversation are identical (a pixel diff of 0).
+- [x] **Step 6:** the four checks. Commit: "A working chat draws only the rows that changed: a new step draws its own row and the working line, not the whole conversation (… ms → … ms a step with 120 messages)"
 
 **What only the owner's desktop shows:** the renderer's CPU with a long working chat (Task 37).
 
@@ -608,15 +617,15 @@ tools/
   - `python3 -I tools/bench/fake_chats.py HOME --many N`: N made-up transcripts (seeded, sizes 20–400 KB) over `~/.claude`, `~/.claude-work` and `~/.claude-home`, in 40 project folders, older than the bench chats.
   - `python3 -I tools/bench/status_cost.py HOME [--checks N] [--profile]`: N checks in one Python, as the worker runs them. It prints each check's CPU ms, the median after the first five, and with `--profile`, cProfile's top 25 by cumulative time.
   - In `talpy_den.py`: any cache between checks is kept as the worker's other caches are (module level, keyed by the environment it was worked out in and by each file's or folder's stat), as `worker.py`'s docstring lists them. Add the new one to that list.
-- [ ] **Step 1: Measure.** Under `iso`, in one run (each `iso` has its own temp home, gone after it; `$HOME` inside the single quotes is that home, never the owner's): `iso bash -c 'python3 -I tools/bench/fake_chats.py "$HOME/den" --many 1200 && python3 -I tools/bench/status_cost.py "$HOME/den" --checks 40 --profile'`. Record the median and the top functions in the report. If `all_transcripts` (a glob and a stat of every transcript at each check) leads, the expected fix is `os.scandir` with a per-folder list kept by the folder's `st_mtime_ns`, listing a folder again only when its `st_mtime_ns` changed (a transcript added or removed; an append changes only the file, so each file is still statted). The fix follows the profile, not this guess.
-- [ ] **Step 2: Write the tests** (`test_status_cost.py`; the first three guard the cut and pass before it; the cost test fails before it, under `TALPY_DEN_REALTIME=1`):
+- [x] **Step 1: Measure.** Under `iso`, in one run (each `iso` has its own temp home, gone after it; `$HOME` inside the single quotes is that home, never the owner's): `iso bash -c 'python3 -I tools/bench/fake_chats.py "$HOME/den" --many 1200 && python3 -I tools/bench/status_cost.py "$HOME/den" --checks 40 --profile'`. Record the median and the top functions in the report. If `all_transcripts` (a glob and a stat of every transcript at each check) leads, the expected fix is `os.scandir` with a per-folder list kept by the folder's `st_mtime_ns`, listing a folder again only when its `st_mtime_ns` changed (a transcript added or removed; an append changes only the file, so each file is still statted). The fix follows the profile, not this guess.
+- [x] **Step 2: Write the tests** (`test_status_cost.py`; the first three guard the cut and pass before it; the cost test fails before it, under `TALPY_DEN_REALTIME=1`):
   - `a check with nothing changed answers what a fresh Python answers` (the same JSON, for a `--many 60` home, twice in one process, then a fresh `talpy_den.py`; the 1,200-transcript home only for the cost test, run on request);
   - `a transcript appended between two checks is seen by the second` (one that isn't its folder's newest, its folder's mtime unchanged);
   - `a new transcript file and a removed one are seen by the next check`;
   - `a check where nothing changed costs at most 20 ms of CPU with 1,200 transcripts` (median of 20 after 5, `time.process_time`; skipped unless `TALPY_DEN_REALTIME=1`, as the scroll tests).
-- [ ] **Step 3: Implement the cut.** Python 3.7.
-- [ ] **Step 4: Measure again**, as Step 1. The report gives before and after.
-- [ ] **Step 5:** the four checks, and `iso env TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_status_cost.py` (inside `iso`, whose `env -i` drops a variable set before it; `-m unittest tests.…` can't import the tests' `claude_guard`). Commit: "A status check where nothing changed costs … ms, not …, with 1,200 transcripts: …"
+- [x] **Step 3: Implement the cut.** Python 3.7.
+- [x] **Step 4: Measure again**, as Step 1. The report gives before and after.
+- [x] **Step 5:** the four checks, and `iso env TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_status_cost.py` (inside `iso`, whose `env -i` drops a variable set before it; `-m unittest tests.…` can't import the tests' `claude_guard`). Commit: "A status check where nothing changed costs … ms, not …, with 1,200 transcripts: …"
 
 **What only the owner's desktop shows:**
 - The worker's CPU on the owner's own files (Task 37).
@@ -637,9 +646,9 @@ tools/
 **Files:**
 - Modify: `app/package.json` (`test`'s last command becomes `node --test --test-concurrency=1 "out/test/**/*.test.js"`; the two builds before it stay), and the core's test that fails under load (found by running the core's suite while the app's runs).
 
-- [ ] **Step 1:** find the core's timing test. Run `iso bash -c 'cd core && npm test'` five times while `iso bash -c 'cd app && npm test'` runs; the one that fails is it (likely `notifications.test.ts`'s "expired, with the server heard…", a timing test with sleeps that the week of use saw fail under load).
-- [ ] **Step 2:** change the two. The core's test measures its own baseline first and bounds against it, or checks an order rather than a time, never a longer fixed sleep. If it's in a test file Task 24 also changes (its Test list), say so in the report: the controller merges 24 first, then 29 on top.
-- [ ] **Step 3:** the app's suite three times in a row, and the core's five times under load: green. Then the four checks. Commit: "The app's tests run one file at a time, so their paint counts don't starve each other; the core's … test bounds against its own baseline"
+- [x] **Step 1:** find the core's timing test. Run `iso bash -c 'cd core && npm test'` five times while `iso bash -c 'cd app && npm test'` runs; the one that fails is it (likely `notifications.test.ts`'s "expired, with the server heard…", a timing test with sleeps that the week of use saw fail under load).
+- [x] **Step 2:** change the two. The core's test measures its own baseline first and bounds against it, or checks an order rather than a time, never a longer fixed sleep. If it's in a test file Task 24 also changes (its Test list), say so in the report: the controller merges 24 first, then 29 on top.
+- [x] **Step 3:** the app's suite three times in a row, and the core's five times under load: green. Then the four checks. Commit: "The app's tests run one file at a time, so their paint counts don't starve each other; the core's … test bounds against its own baseline"
 
 **Clients:** tests only.
 
@@ -684,7 +693,7 @@ tools/
   - `Dashboard.react` computes `phoneTexts`. Only when there are some does it ask `notifier.isLeader()`, and it sends only from a session whose client is `"app"`. VS Code's settings have no phone keys, so they're off there anyway.
   - The words are the widget's (`main.qml` `alertWaiting` and `turnEnded`), with `duration` from `shared/model.ts`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `phone.test.ts`:
     - `the texts are the widget's` (waiting with and without a detail, on a host; finished, failed, stopped, limit, login);
     - `nothing while not away, or with the setting off`;
@@ -698,9 +707,9 @@ tools/
     - `only the leader pings` (the notifier's `isLeader` false: none);
     - `the demo pings nothing`.
     (The last three are guards: green before the change too, as nothing pings before it; the demo never reaches `react` at all.)
-- [ ] **Step 2:** run them. Expected: they fail, but the three guards.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** the four checks. Commit: "Phone notifications in the app, as the widget sends them: …"
+- [x] **Step 2:** run them. Expected: they fail, but the three guards.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** the four checks. Commit: "Phone notifications in the app, as the widget sends them: …"
 
 **What only the owner's desktop shows:** a waiting chat reaching the phone after the screen has been locked for five minutes, and a finished one with `phoneFinished`. While both run, the widget pings too (question Q4).
 
@@ -748,14 +757,14 @@ tools/
   - The existing `watchOther(OTHER_SETTINGS)` in `serveHost` carries a change to the core.
   - `ChatPanes` posts `font` to open chats, as it does today.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `fonts.test.ts`: `the terminal's from pane.py, the interface's from kdeglobals or gsettings, each with its generic` (a made-up `konsolerc` and profile, a `kdeglobals`, and a stub `gsettings`); `a family with a quote is escaped`; `refresh runs one pane.py at a time and fires only on a change`.
   - `settings.test.ts`: `chatFont "ui" is the desktop's in the app and "" in VS Code` (FakeHost with and without the other key).
   - `remoteHost.test.ts`: `a found font reaches the core and the open chats` (the core's ChatPanes posts `font` after the app's SettingsFile fires).
-- [ ] **Step 2:** run them. Expected: they fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Render:** a chat in the app's chat page with each Chat font choice, in a made-up home whose Konsole profile names "DejaVu Sans Mono". Screenshots side by side; the conversation is in that font with "Terminal font".
-- [ ] **Step 5:** the four checks. Commit: "Talpy Chat in the app speaks in the desktop's fonts, as the widget's: …"
+- [x] **Step 2:** run them. Expected: they fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Render:** a chat in the app's chat page with each Chat font choice, in a made-up home whose Konsole profile names "DejaVu Sans Mono". Screenshots side by side; the conversation is in that font with "Terminal font".
+- [x] **Step 5:** the four checks. Commit: "Talpy Chat in the app speaks in the desktop's fonts, as the widget's: …"
 
 **What only the owner's desktop shows:** the chat in the owner's Konsole font; a change of it in Konsole reaching an open chat once its window is focused again.
 
@@ -815,7 +824,7 @@ All of it is the core's `Accounts` operations, made public. Log out and Remove a
   ```
   The words and enabled rules are the widget's `configAccounts.qml`, in the app's words (`accountDetail(a, "app")` and the page's `util/words.ts` for the `app` shell: no "VS Code's Claude"). Each tooltip is the widget's.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `accounts.core.test.ts`:
     - `listOn gives the accounts of this computer or a host`;
     - `act runs accounts.py's flag for each act; logout and remove ask first and do nothing on Cancel`;
@@ -827,10 +836,10 @@ All of it is the core's `Accounts` operations, made public. Log out and Remove a
     - `Log out… is off while chats run on it, with the widget's tip`;
     - `Hide is off on the default and on the last one shown`;
     - `the name's problem as you type` (`accountNameProblem`).
-- [ ] **Step 2:** run them. Expected: they fail.
-- [ ] **Step 3: Implement.** The page draws in VS Code's settings look (the settings page's row styles, its buttons and checkboxes); nothing styled for the app alone.
-- [ ] **Step 4: Render:** the Accounts section with the demo's two accounts and a host, light and dark, 440 px and 1000 px.
-- [ ] **Step 5:** the four checks. Commit: "The app's settings page has the Accounts page, as the widget's: …"
+- [x] **Step 2:** run them. Expected: they fail.
+- [x] **Step 3: Implement.** The page draws in VS Code's settings look (the settings page's row styles, its buttons and checkboxes); nothing styled for the app alone.
+- [x] **Step 4: Render:** the Accounts section with the demo's two accounts and a host, light and dark, 440 px and 1000 px.
+- [x] **Step 5:** the four checks. Commit: "The app's settings page has the Accounts page, as the widget's: …"
 
 **What only the owner's desktop shows:** Log in… opening the desktop terminal with Claude's login; Make Default switching plain claude; an SSH host's accounts.
 
@@ -893,14 +902,14 @@ Seen again, the window draws the newest at once.
     Only the app's windows are tested, and only a change is told.
   - **KWin 6.8.3's API names**, found in `libkwin.so.6` for this plan: `callDBus`, `stackingOrder`, `stackingOrderChanged`, `showingDesktopChanged`, `hiddenByShowDesktop`. Step 1 confirms them at run time.
 
-- [ ] **Step 1: Write `tools/kwin/nested.sh` and the spike.** The script, in order:
+- [x] **Step 1: Write `tools/kwin/nested.sh` and the spike.** The script, in order:
   - takes `iso`'s environment (`env -i`, stand-ins, `--core=1:1`);
   - starts a private bus with `dbus-run-session --config-file` (no service folders; the environment set on that command);
   - inside it, runs `kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --output-count 2 --socket wayland-td3b`, with `KDE_DEBUG=1` and `QT_FORCE_STDERR_LOGGING=1`;
   - runs the app from the checkout on that socket (`WAYLAND_DISPLAY=wayland-td3b`, `--ozone-platform=wayland`, `XDG_CURRENT_DESKTOP=KDE`: `env -i` dropped it, and `isKde` reads it) with `TALPY_DEN_CORE=off`, a made-up home and a failing `claude`.
 
   A probe script loaded first prints which API names exist, and whether `callDBus`'s last-argument callback gets the reply; a test connection on the private bus checks that the script's call comes from `org.kde.KWin`'s owner. Write all three in the report. If the callback isn't there, or the sender isn't KWin's owner, stop and say so: Task 36's design and Task 25's guard need them.
-- [ ] **Step 2: Write the failing tests.**
+- [x] **Step 2: Write the failing tests.**
   - `windowPlaces.test.ts`:
     - `the script's covers agrees with cover.mjs on random windows` (1,000 seeded cases);
     - `seenOf: minimized, another desktop, Show Desktop, covered by two windows together: unseen`;
@@ -916,15 +925,15 @@ Seen again, the window draws the newest at once.
     - `a window hidden while unseen and shown again is seen till KWin says otherwise`;
     - `windows up before the script loaded are mapped as it starts`.
   - `windows.test.ts`, on the Electron stub (AppKWin on a fake `AppBus`): `a window KWin says nobody sees is told it's hidden and isn't read for, and is told it's seen again once KWin says so` (the dashboard's page told `visible: false`, a chat's surface not visible). That a page told hidden draws nothing is `chatPage.test.ts`'s; the real paints are Step 5's, in the nested KWin.
-- [ ] **Step 3:** run them. Expected: they fail.
-- [ ] **Step 4: Implement.** The script stays a loop over windows per signal, with no timer and no polling.
-- [ ] **Step 5: In the nested KWin** (Step 1's harness), with a working chat window open: minimize it from KWin (`workspace.activeWindow.minimized = true` from a test script), cover it with a second window, switch desktops, Show Desktop. Each time:
+- [x] **Step 3:** run them. Expected: they fail.
+- [x] **Step 4: Implement.** The script stays a loop over windows per signal, with no timer and no polling.
+- [x] **Step 5: In the nested KWin** (Step 1's harness), with a working chat window open: minimize it from KWin (`workspace.activeWindow.minimized = true` from a test script), cover it with a second window, switch desktops, Show Desktop. Each time:
   - the page is told unseen within a frame;
   - its paints drop to 0;
   - it comes back.
 
   Write the log lines in the report. Also measure KWin's own CPU during a 10 s scripted drag of another window over the app's windows, with the script and without it: the report gives both.
-- [ ] **Step 6:** the four checks. Commit: "The app's windows draw nothing while KDE minimizes them, another desktop shows, or windows cover them all: KWin's script tells the app through its bus name…"
+- [x] **Step 6:** the four checks. Commit: "The app's windows draw nothing while KDE minimizes them, another desktop shows, or windows cover them all: KWin's script tells the app through its bus name…"
 
 **What only the owner's desktop shows:**
 - A working chat window behind another window: 0 repaints (Task 37's table).
@@ -970,7 +979,7 @@ A key that can't be taken is said once in the log.
   - `acceleratorProblem` also checks the settings value: `schema.ts`'s `problemWith` (which AppHost's `setting` and `SettingsFile`'s reading use) calls it for `shortcutKey`. `core/src/app/shortcut.ts` has no import, as `schema.ts` has none: the pages read `schema.ts`, and their type-check has no Node.
   - The settings page's row says, in its description, that on Plasma's Wayland the key is kept in System Settings.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `shortcut.test.ts` (core):
     - `the act: to the chat in its window, in Talpy Chat, or the dashboard`;
     - `accelerators: Ctrl+Alt+Shift+C and Super+F12 are fine; "Ctrl+", "Foo+X" and "Ctrl+Alt+Shift+C+D" aren't; "" is none`.
@@ -979,9 +988,9 @@ A key that can't be taken is said once in the log.
     - `a key taken by another app is said once`;
     - `"" registers nothing; quit unregisters all`;
     - `a press runs nextChat with needsYou from the setting`.
-- [ ] **Step 2:** run them. Expected: they fail.
-- [ ] **Step 3: Implement.** The press goes through the tray's session runner (the same `run(call, label)`), so a failure is said as the tray's are.
-- [ ] **Step 4:** the four checks. Commit: "The app's global shortcut goes to the chat that needs you, as the widget's: …"
+- [x] **Step 2:** run them. Expected: they fail.
+- [x] **Step 3: Implement.** The press goes through the tray's session runner (the same `run(call, label)`), so a failure is said as the tray's are.
+- [x] **Step 4:** the four checks. Commit: "The app's global shortcut goes to the chat that needs you, as the widget's: …"
 
 **What only the owner's desktop shows:**
 - On Plasma 6 Wayland: the installed app's shortcut is in System Settings → Shortcuts → Talpy Den with Ctrl+Alt+Shift+C (or none where that's taken), and pressing it goes to the waiting chat, then the next.
@@ -1058,7 +1067,7 @@ In-window toasts stay as VS Code's.
     - `NotificationReplied (uint32 N, 'text')` parsed with GVariant's escapes.
   - **Across the connection:** `RemoteHost.notice` and `withdraw` exist only when the hello's client is `"app"`, so VS Code's connected window keeps `message`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `notifications.test.ts`, with the stub `gdbus` of release 3, which also answers `GetCapabilities` (with `inline-reply` and without) and logs `CloseNotification`:
     - `a chat's next notification replaces its last: the last answers null`;
     - `close(key) closes it, and it answers null`;
@@ -1073,9 +1082,9 @@ In-window toasts stay as VS Code's.
   - `appHost.test.ts`: `a focused page gets the toast; no focused window, the desktop with key, icon and reply`.
   - `remoteHost.test.ts`: `notice and withdraw cross the connection for the app's window only`.
   - `rpm.test.ts`: `the build puts the poses beside the core's code` (`dist/core/pets/notify-oncall.svg`, beside its existing `dist/core/talpy-den-core.js` check, so it runs in every `npm test`); the rpm-gated list gains `/opt/talpy-den/resources/core/pets/notify-oncall.svg`.
-- [ ] **Step 2:** run them. Expected: they fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4:** the four checks. Commit: "The app's desktop notifications are the widget's: Talpy in a pose, KDE's reply field, one per chat, and a waiting one closed once answered…"
+- [x] **Step 2:** run them. Expected: they fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4:** the four checks. Commit: "The app's desktop notifications are the widget's: Talpy in a pose, KDE's reply field, one per chat, and a waiting one closed once answered…"
 
 **What only the owner's desktop shows:**
 - the pose in Plasma's notification;
@@ -1142,7 +1151,7 @@ How:
   - A place whose screen is gone, or no longer holds it, is left to KWin, as today's script does.
   - The script's own memory places a window at once, as today (the dashboard, and a chat shown again at once); only a window it doesn't place waits for the app's answer, and it is moved as the answer comes (`callDBus`'s reply callback: a plain KWin script has no timer, nor may it). An error (the app gone) calls no callback: KWin's own place stays. Step 4 says whether the answer's move lands before the window's first frame.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `beside.test.ts`: `beside the dashboard on the side with more room, as tall as it, kept on its screen` (the widget's cases: room on the right, on the left, too narrow for the wanted width, a bottom panel).
   - `placesKept.test.ts`:
     - `kept per chat, at most 50, the oldest dropped`;
@@ -1158,16 +1167,16 @@ How:
     - `the dashboard comes back where it was after a restart`;
     - `a chat window open as the app quits comes back where it was after a restart`.
   - `chats.test.ts`: `on X11 a chat's window opens at its kept bounds, or beside the dashboard`.
-- [ ] **Step 2:** run them. Expected: they fail.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: In the nested KWin** (Task 33's harness), on two screens:
+- [x] **Step 2:** run them. Expected: they fail.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: In the nested KWin** (Task 33's harness), on two screens:
   - open chat A, move it to screen 2, close it, reopen it: same place;
   - quit the app and start it again, reopen A: same place;
   - two chats with one name, each moved, each reopened: each at its own place;
   - a chat never opened, with the dashboard shown: beside it.
 
   Log the geometry at the window's first frame (the move lands before it's drawn).
-- [ ] **Step 5:** the four checks. Commit: "A chat's window comes back where that chat's window was, after the app restarts too, and a new one opens beside the dashboard, as the widget's beside its popup…"
+- [x] **Step 5:** the four checks. Commit: "A chat's window comes back where that chat's window was, after the app restarts too, and a new one opens beside the dashboard, as the widget's beside its popup…"
 
 **What only the owner's desktop shows:**
 - Places on the owner's screens with panels and scaling.
@@ -1190,7 +1199,7 @@ How:
 **Files:**
 - Modify: this plan (its numbers), `docs/features.md`, `docs/how-it-works.md`, `docs/usage.md`, `docs/development.md` (`iso` with `env -i`, `tools/kwin/nested.sh`, the private bus in tests), `docs/privacy.md` (the app's bus name: who may call it, what it hears, nothing kept or sent), `CHANGELOG.md` (`### Highlights` first), `vscode/CHANGELOG.md` (the chat's rows, Task 27).
 
-- [ ] **Step 1: Docs.** The waves' lines (the controller wrote them at each merge) read as one. Highlights are for the owner's eye. `tools/check_public.py` stays clean.
+- [x] **Step 1: Docs.** The waves' lines (the controller wrote them at each merge) read as one. Highlights are for the owner's eye. `tools/check_public.py` stays clean.
 - [ ] **Step 2: The measurements**, with the owner's go-ahead.
   - **Method:** 3a Task 15 Step 3's setup and helpers: `fake_chats.py` with `--many 1200`, `threads`, `pss`, KWin's `repaints`.
     - It runs on the owner's session and display, in a made-up home, with a core of its own.
@@ -1208,16 +1217,60 @@ How:
     | the tray glancing while a chat works (week of use) | the app's main process CPU | under 0.5 % |
     | everything on: the dashboard with pets, three chat windows (one working), two tiles, the tray | threads and PSS | the spec's budgets |
   - Each number goes in this plan's notes.
-- [ ] **Step 3: The owner's side-by-side check.** With the old widget and the installed rpm running side by side, the owner ticks each:
-  - [ ] Settings → Notifications: Phone while away on; Send a Test reaches the phone. Lock the screen 5 minutes, make a chat wait: the phone gets it, from the app and from the widget (Q4).
-  - [ ] The global shortcut: in System Settings → Shortcuts → Talpy Den. It goes to the waiting chat, then the next; with none, the dashboard.
-  - [ ] Keyboard answers: switched on in the app's settings; Meta+Alt+Y allows the oldest prompt; the widget's switch shows it on too.
-  - [ ] A desktop notification shows Talpy in his pose; the reply field sends; a chat's next one replaces its last; a waiting one goes once answered.
-  - [ ] Talpy Chat in the Konsole font (Chat font: Terminal font); Interface font in Plasma's.
-  - [ ] A chat's window reopened: where it was, after a restart too; a new one beside the dashboard.
-  - [ ] Settings → Accounts: the cards as the widget's page; Make Default, Log in….
-  - [ ] The tray menu: the widget's items, the games, Playful Talpy and the usage page under More; the default account's radio.
-  - [ ] A working chat window behind another one, and minimized from the task bar: Talpy holds still, and the renderer's CPU drops (System Monitor).
+- [ ] **Step 3: The owner's side-by-side check.** With the old widget and the installed rpm running side by side, the owner ticks each (grouped by area; the items after each area's first came from the tasks' and the security fixes' "owner's desktop only" lists):
+  - **Phone:**
+    - [ ] Settings → Notifications: Phone while away on; Send a Test reaches the phone. Lock the screen 5 minutes, make a chat wait: the phone gets it, from the app and from the widget (Q4).
+    - [ ] The phone list shows your own phones, and opening Settings doesn't start KDE Connect (it's asked only as the row comes into view).
+    - [ ] Phone finished on: a turn that ends while the screen is locked reaches the phone.
+  - **The global shortcut:**
+    - [ ] The global shortcut: in System Settings → Shortcuts → Talpy Den. It goes to the waiting chat, then the next; with none, the dashboard.
+    - [ ] The first start asks once (Plasma's *Global Shortcuts Requested*): allow it. No question after a restart, nor at login from the autostart entry.
+    - [ ] *Shortcut goes to chat* off: the key shows the dashboard, and hides it when it's in front.
+    - [ ] On Wayland, what the key brings up comes to the front with the focus.
+    - [ ] The widget's own key still works beside it.
+    - [ ] The same in KDE's X11 session.
+    - [ ] The app run from a checkout (`npm start`) gets no shortcut (a known limit: no installed desktop file for the portal).
+  - **Keyboard answers:**
+    - [ ] Keyboard answers: switched on in the app's settings; Meta+Alt+Y allows the oldest prompt; the widget's switch shows it on too.
+    - [ ] Meta+Alt+N denies it; neither takes a prompt that came up less than 2 s before, nor one whose chat no longer waits.
+  - **Desktop notifications:**
+    - [ ] A desktop notification shows Talpy in his pose; the reply field sends; a chat's next one replaces its last; a waiting one goes once answered.
+    - [ ] After a chat's notification expired, its next one pops up again.
+    - [ ] Snooze or Mark as done on a waiting chat closes its notification.
+    - [ ] On GNOME: no reply field; its Reply brings up the dashboard's box.
+  - **Fonts:**
+    - [ ] Talpy Chat in the Konsole font (Chat font: Terminal font); Interface font in Plasma's.
+    - [ ] A font changed in Konsole's profile reaches an open chat as you come back to one of the app's windows.
+  - **Windows' places:**
+    - [ ] A chat's window reopened: where it was, after a restart too; a new one beside the dashboard.
+    - [ ] With panels and display scaling (fractional too), a window comes back at its place and size.
+    - [ ] Two chats of one name each come back at their own place.
+    - [ ] A window whose place comes late: does its first frame show at KWin's place before it moves, or does KWin's open animation hide it? (Open questions.)
+    - [ ] Known limits, to see once: a maximized window restored goes to the screen's corner; the dashboard at start is placed only if KWin's script loaded before it showed.
+  - **Windows nobody sees:**
+    - [ ] A working chat window behind another one, and minimized from the task bar: Talpy holds still, and the renderer's CPU drops (System Monitor).
+    - [ ] The same with Show Desktop, and on another desktop; a tray click after Show Desktop brings up a window that draws.
+    - [ ] While the app runs, `busctl --user status org.wzaielamri.talpyden.app.Windows` names the app.
+    - [ ] Known limit, to see once: an unseen window's thumbnail (Overview, Alt+Tab, the task bar) is stale till it's seen.
+  - **Accounts:**
+    - [ ] Settings → Accounts: the cards as the widget's page; Make Default, Log in….
+    - [ ] Log in… opens a terminal, and the list updates when you come back.
+    - [ ] Make Default asks first; Log out and Remove do what they say.
+    - [ ] An SSH host's accounts, through On.
+    - [ ] A button that can't act says why on hover.
+  - **The tray menu:**
+    - [ ] The tray menu: the widget's items, the games, Playful Talpy and the usage page under More; the default account's radio.
+    - [ ] Plasma draws the radios and the Default Account heading (through its menu protocol; if not, the widget's radio pictures as icons).
+    - [ ] More opens as a submenu, and the menu's length is all right.
+    - [ ] A radio click asks on the dashboard; Cancel leaves the old default checked.
+    - [ ] On GNOME, with the AppIndicator extension.
+  - **Speed:**
+    - [ ] The renderer's CPU with a long working chat (System Monitor), and a chat-area card's spacing after its last reply.
+    - [ ] With your go-ahead: `python3 -I tools/bench/status_cost.py ~ --checks 20`, the worker's cost on your own chats.
+  - **Security fixes, on a real desktop:**
+    - [ ] SEC-1: in a real tmux chat with the hook on, a prompt is answered from the panel (the hook's call and the transcript's match; if they didn't, the answer would be refused and notified twice, which is safe).
+    - [ ] SEC-3: a reply typed into a chat's terminal while a real Claude dialog comes up is held, never Enter on the dialog.
+    - [ ] SEC-4: plasmashell restarted while the app has a notification open: its buttons answer nothing afterwards.
 - [ ] **Step 4:** the four checks, the rpm built (`npm run rpm` in the throwaway container) and `TALPY_DEN_RPM=… npm test`. Commit: "Release 3b: the budgets measured again with everything on, the docs…"
 
 **Clients:**
@@ -1228,15 +1281,39 @@ How:
 
 ## Differences (listed as made)
 
-Each task adds its lines here as it makes them, with the reason the platform forces. These are the ones foreseen; each task confirms or rewords its own.
+Each task added its lines here as it made them, with the reason the platform forces. Confirmed against what was built (Task 37).
 
-- Task 24: the phone, the shortcut and keyboard answers are settings of the app's page only. VS Code has no such settings (VS Code has its own keys and no phone), and these are what the widget has.
-- Task 26: the tray's menu has the widget's right-click items. VS Code's status bar item has no menu. The games, Playful Talpy and the usage page are under More, where the widget lists them flat (the owner's answer to Q5: a shorter menu).
-- Task 31: "Terminal font" is the desktop terminal's font, and "Interface font" is the desktop's. In VS Code, they're its integrated terminal's and its own: the app has no terminal and no font setting of its own.
-- Task 32: the Accounts page is a section of the settings page, as the widget's settings page. VS Code keeps Claude Accounts… as a quick pick, which the app's command menu also has.
-- Task 34: the global shortcut is the app's, everywhere on the desktop. VS Code's keys act in its own windows. This replaces Task 12's line "the app has no global keys yet (Plasma's, 3b)".
-- Task 35: a chat's desktop notification is replaced by its next one and closed once answered, with Talpy's pose and KDE's reply field. VS Code's toasts can't be replaced or closed by an extension, and the in-window toasts stay VS Code's.
-- Task 36: chat windows are placed as the widget's: kept per chat, else beside the dashboard. VS Code's chats are editor tabs.
+- Task 24: the phone, the shortcut and keyboard answers are settings of the app's page only. VS Code has no such settings (VS Code has its own keys and no phone), and these are what the widget has. The widget's three-way choice for its key (the popup, the chat's window, Talpy Chat) is two switches in the app: *Shortcut goes to chat* and *Shortcut opens Talpy Chat*.
+- Task 26: the tray's menu has the widget's right-click items. VS Code's status bar item has no menu. The games, Playful Talpy and the usage page are under More, where the widget lists them flat (the owner's answer to Q5: a shorter menu). A Default Account radio asks on the dashboard first, where the widget's switches at once (open question). The menu lists every account that may be the default, where the widget's has four slots, and Show Hidden … Again counts the SSH hosts' hidden ones too, as VS Code's ⋯ menu does.
+- Task 30: phone notifications are the app's and the widget's; VS Code sends none (it has no phone settings). Both send while both run (Q4). The app sends whether or not its session leads the desktop notifications (the controller's R5: with a VS Code window in front as the screen locked, nothing went).
+- Task 31: "Terminal font" is the desktop terminal's font, and "Interface font" is the desktop's. In VS Code, they're its integrated terminal's and its own: the app has no terminal and no font setting of its own. A terminal that names no font (Konsole's built-in profile, kitty and others at their defaults) gives the desktop's fixed-width font, as that terminal shows.
+- Task 32: the Accounts page is a section of the settings page, as the widget's settings page. VS Code keeps Claude Accounts… as a quick pick, which the app's command menu also has. A button that can't act is shown off with a tooltip saying why, where the widget hides it (open question).
+- Task 33: windows nobody sees draw nothing on KDE only (Wayland and X11), as KWin's script tells the app. On GNOME and other desktops a window draws as Chromium's own events say (minimized or hidden). VS Code's panels are VS Code's.
+- Task 34: the global shortcut is the app's, everywhere on the desktop. VS Code's keys act in its own windows. This replaces Task 12's line "the app has no global keys yet (Plasma's, 3b)". On Plasma's Wayland it goes through the desktop's portal: Plasma asks once, and a key changed in the app's settings is a new entry beside the old one in System Settings (open question).
+- Task 35: a chat's desktop notification is replaced by its next one and closed once answered, with Talpy's pose and KDE's reply field. VS Code's toasts can't be replaced or closed by an extension, and the in-window toasts stay VS Code's. A notification is replaced only while it still shows; one that expired is closed and shown anew, so it pops up again. The reply field answers through the app's own connection to the session bus, since Plasma sends a reply only to the program that showed the notification. GNOME's notifications have no reply field: their Reply brings up the dashboard's box.
+- Task 36: chat windows are placed as the widget's: kept per chat, else beside the dashboard. VS Code's chats are editor tabs. Beside the dashboard is 8 px from it, where the widget's chat window is 4 px from its popup (open question). On Plasma's Wayland KWin's script places the windows as the app asks; on X11 the app places them itself; on GNOME's Wayland the desktop places them.
+
+## Open questions for the owner
+
+Still open after release 3b's build, each with the ruling taken meanwhile. The answered ones (the questions file's Q1–Q5, and those the controller settled in the findings: the shortcut's first bind at login, the poses with `install.sh --core`, Snooze closing a notification, replace while showing, the message after an account's add, the places' fallback match) aren't here.
+
+- **Tray, the account radio (Task 26):** should a click on a Default Account radio switch at once, as the widget's? Meanwhile: it asks on the dashboard first, and Cancel keeps the old default.
+- **Tray, its heading (Task 26):** keep "Default Account" as a greyed heading over the radios? Meanwhile: kept, the widget's words.
+- **Accounts, greyed-out buttons (Task 32):** hide the buttons that can't act, as the widget does? Meanwhile: shown off, with a tooltip saying why.
+- **Accounts, the command menu (Task 32):** should Claude Accounts… open the settings page's Accounts section? Meanwhile: it stays a quick pick, as VS Code's.
+- **Places, the gap (Task 36):** a chat window beside the dashboard 8 px from it, or 4 px as the widget's beside its popup? Meanwhile: 8 px.
+- **Places, a late answer (Task 36):** a window whose place the app gives after KWin mapped it may show its first frame at KWin's place, then move. Meanwhile: kept; to be seen on your desktop (Step 3).
+- **Places, another desktop (Task 36):** open a new chat beside the dashboard also when the dashboard is on another desktop? Meanwhile: no, KWin places it.
+- **Fonts, Editor font (Task 31):** should *Editor font* in the app be the desktop's fixed-width font? Meanwhile: unchanged, a plain fixed-width font (the app has no editor of its own).
+- **Fonts, naming the font (Task 31):** should the settings page say which font it found? Meanwhile: not shown.
+- **Fonts, GNOME's terminals (Task 31):** GNOME Terminal's and Ptyxis's profile fonts aren't read. Meanwhile: the desktop's fixed-width font for them.
+- **Shortcut, its name in Plasma (Task 34):** Plasma lists it as "talpy-den shortcut: Ctrl+Alt+Shift+C" (the app's package name), and with a Super key the description loses the key's name (the key itself works). Meanwhile: left as is.
+- **Shortcut, a changed key (Task 34):** a key changed in the app's settings leaves the old entry in System Settings beside the new one. Meanwhile: the key is taken only as you leave the field, and the setting's description sends you to System Settings → Shortcuts to change it there.
+- **Status check, the 2 s window (Task 28):** a file written less than 2 s before a check is read again at the next one; on a network folder that caches file details a new chat could show a little later. Meanwhile: kept.
+- **Status check in the widget (Task 28):** Plasma and GNOME start a fresh Python per check, so they gain only the savings within a check (119 → 100 ms under load). Meanwhile: as planned; the widget stays as it is until release 4.
+- **Windows nobody sees, thumbnails (Task 33):** an unseen window's thumbnail (Overview, Alt+Tab, the task bar) is stale till it's seen. Meanwhile: accepted as a known limit.
+- **Windows nobody sees, see-through windows (Task 33):** a window see-through by its own pixels (a translucent terminal) counts as covering what's under it; KWin's opacity setting is heeded. Meanwhile: accepted.
+- **SEC-9 in Plasma:** the widget still puts your messages, notes and answers on its shell command lines (Plasma's command engine has no input), which any user of the computer can read while they run. Worth another way there? Meanwhile: left; the app and VS Code send them on the helper's input, and release 4 removes the widget.
 
 ## Self-review
 
