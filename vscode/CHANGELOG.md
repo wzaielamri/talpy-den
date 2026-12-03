@@ -270,10 +270,17 @@
   take it, one for when the turn ends is tried again a minute later, and
   from the third refusal on every ten minutes (*Tries again at 14:31*, the
   service's reason on hover); a plain Send isn't sent, with the service's
-  reason. A chat's replies go in their order (one that failed
-  waits for you and doesn't hold the others), and one for an SSH host's chat
-  whose turn ran after all is tried again after the host's next check, not
-  at each refresh.
+  reason. A chat's replies go in their order (one that failed waits for you
+  and doesn't hold the others), and one for an SSH host's chat whose turn
+  ran after all is tried again after the host's next check, not at each
+  refresh.
+- **Compact now while only what a chat left running works.** A chat whose own
+  turn was over, with only its subagents, monitors or commands still at work,
+  offered *Compact when this turn ends*, though Claude takes `/compact` at its
+  prompt at once then. It now offers **Compact now** there. And Compact,
+  Continue in a New Chat and Recap, clicked while a background chat asked for
+  a permission, denied it with `/compact` as the note; they now wait till it's
+  answered and the turn is over.
 
 - **Keep going stays on until you switch it off.** A chat that kept going
   was let go as soon as a turn of it ended by itself, so a chat that ends its
@@ -294,10 +301,9 @@
   go-ons wait for it. A host's chat stopped by its stop command is noted once
   the command ran there. A go-on after the usage cap stays through a Stop;
   a refused reply for when the turn ends waits for you after a Stop instead
-  of trying again by itself.
-  A host
-  that isn't shown, with only idle kept chats, is checked every 5 minutes.
-  The one-off Go on at … says it goes on once.
+  of trying again by itself. A host that isn't shown, with only idle kept
+  chats, is checked every 5 minutes. The one-off Go on at … says it goes on
+  once.
 
 - **Keep going goes on when the limit is really gone.** A chat that keeps
   going and that Claude's weekly limit stopped waited three days for the
@@ -312,26 +318,6 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
-- **Your messages no longer show in the process list.** A message, a side
-  question, a new chat's task, a note after Deny, a question's answers and
-  a commit's message went to Talpy Den's helper on its command line, which
-  every user of the computer can read while it runs; they now go on its
-  input, as they already did to SSH hosts.
-- **Always allow says what it allows, also for a chat in tmux.** Answered
-  with its dialog's keys, Always allow pressed Claude's *Yes, and don't ask
-  again for …*, whose words only Claude's dialog showed. With keys it's now
-  offered only for an edit, as **Allow all edits**; a command's you choose
-  in the chat.
-- **A permission request planted in `~/.cache` is no longer read.** The
-  folder an older permission hook wrote to is read only on SSH hosts and in
-  containers: here, whatever may write your cache could make a waiting chat
-  show its request and refuse your answer to the real one.
-- **A reply typed into a chat's terminal never answers a dialog that came
-  up meanwhile.** Talpy Chat types your message into the terminal (or tmux
-  pane) that runs the chat, then presses Enter a moment later; a permission
-  dialog that came up in that moment took the Enter as its *Yes*. The chat's
-  state is now read again right before the Enter: if it asks something, the
-  message waits in its prompt (*It asks something first*).
 - **An answer never reaches another prompt of the same line.** A prompt
   that came through the permission hook and one read from the transcript
   were told apart only by their one line (*Edit: config.py*), so Allow or
@@ -344,17 +330,30 @@
   another chat's that came a moment before. It now never answers a prompt
   that came in the last two seconds (*A prompt just came: look at it
   first*), nor one whose chat no longer waits for it.
+- **Always allow says what it allows, also for a chat in tmux.** Answered
+  with its dialog's keys, Always allow pressed Claude's *Yes, and don't ask
+  again for …*, whose words only Claude's dialog showed. With keys it's now
+  offered only for an edit, as **Allow all edits**; a command's you choose
+  in the chat.
+- **A reply typed into a chat's terminal never answers a dialog that came
+  up meanwhile.** Talpy Chat types your message into the terminal (or tmux
+  pane) that runs the chat, then presses Enter a moment later; a permission
+  dialog that came up in that moment took the Enter as its *Yes*. The chat's
+  state is now read again right before the Enter: if it asks something, the
+  message waits in its prompt (*It asks something first*).
 - **A reply chip never runs a command.** A chip made from Claude's question
   or from its guess at your reply sends its text with one click, and a text
   that begins with `!` runs in Claude's shell mode with no permission
   prompt (`/`: a command). Such a choice now makes no chip.
-- **Compact now while only what a chat left running works.** A chat whose own
-  turn was over, with only its subagents, monitors or commands still at work,
-  offered *Compact when this turn ends*, though Claude takes `/compact` at its
-  prompt at once then. It now offers **Compact now** there. And Compact,
-  Continue in a New Chat and Recap, clicked while a background chat asked for
-  a permission, denied it with `/compact` as the note; they now wait till it's
-  answered and the turn is over.
+- **A permission request planted in `~/.cache` is no longer read.** The
+  folder an older permission hook wrote to is read only on SSH hosts and in
+  containers: here, whatever may write your cache could make a waiting chat
+  show its request and refuse your answer to the real one.
+- **Your messages no longer show in the process list.** A message, a side
+  question, a new chat's task, a note after Deny, a question's answers and
+  a commit's message went to Talpy Den's helper on its command line, which
+  every user of the computer can read while it runs; they now go on its
+  input, as they already did to SSH hosts.
 
 ## 1.23.0
 
