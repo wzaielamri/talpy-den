@@ -31,6 +31,10 @@ export interface SettingSpec {
   actions?: readonly SettingAction[];
   system?: true;
   kdeOnly?: true;
+  // A text written only as its field is left (the keyboard leaves it, or the page is put away), never a second after
+  // the last key: the global shortcut's key, each new one of which is a bind (on Plasma's Wayland a portal's request,
+  // its window, and an entry kept in System Settings), so a key half typed ("Super+F") would be bound
+  writeOnLeave?: true;
 }
 
 // A button under a setting's control, its work the core's: Send a Test (a message to the phone picked), Pick SSH Hosts
@@ -103,7 +107,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "phoneDevice", section: "Notifications", type: "string", default: "", title: "Phone device", description: "The phone they go to: every paired phone that's reachable, or the one picked here. Needs KDE Connect (kdeconnect-cli), paired with your phone. Send a Test sends it a message now.", clients: ["app"], choicesFrom: "phones", actions: [{ id: "phoneTest", label: "Send a Test" }] },
   { key: "shortcutGoesToChat", section: "Notifications", type: "boolean", default: true, title: "Shortcut goes to chat", description: "The global shortcut (\"Shortcut key\") brings up the chat that has waited longest for you, then one that finished while you weren't looking; press it again for the next one. With none, it opens the dashboard. Off, it opens the dashboard, or hides it when it's in front, as a click on the tray icon.", clients: ["app"] },
   { key: "shortcutTalpyChat", section: "Notifications", type: "boolean", default: false, title: "Shortcut opens Talpy Chat", description: "With \"Shortcut goes to chat\": the chat comes up in Talpy Chat, not in its own window (its terminal).", clients: ["app"] },
-  { key: "shortcutKey", section: "Notifications", type: "string", default: "Ctrl+Alt+Shift+C", title: "Shortcut key", description: "The global shortcut's key, from anywhere on the desktop, written as Ctrl+Alt+Shift+C is (empty: none). On Plasma with Wayland, Plasma asks you once to allow it (Global Shortcuts Requested), then keeps it: change it in System Settings → Shortcuts → Talpy Den (a key changed here is asked for anew, beside the first).", clients: ["app"] },
+  { key: "shortcutKey", section: "Notifications", type: "string", default: "Ctrl+Alt+Shift+C", title: "Shortcut key", description: "The global shortcut's key, from anywhere on the desktop, written as Ctrl+Alt+Shift+C is (empty: none). On Plasma with Wayland, Plasma asks you once to allow it (Global Shortcuts Requested), then keeps it: change it in System Settings → Shortcuts → Talpy Den (a key changed here is asked for anew, beside the first).", clients: ["app"], writeOnLeave: true },
   { key: "keyboardAnswers", section: "Chats", type: "boolean", default: false, title: "Keyboard answers", description: "Meta+Alt+Y allows the oldest prompt, Meta+Alt+N denies it: two global shortcuts answer the chat that has waited longest for a permission, from anywhere, with Allow once (a plan: Approve) or Deny (a plan: Keep planning), and a note on screen says what was answered. They take \"Answer Permission Prompts from Talpy Den\"; Claude's questions are answered in Talpy Chat. Pick other keys in System Settings → Shortcuts → Talpy Den. One switch for Talpy Den here and on Plasma, and it applies at once.", clients: ["app"], system: true, kdeOnly: true },
 ];
 
@@ -137,6 +141,8 @@ function numberBreak(spec: SettingSpec, value: unknown): NumberBreak {
 // validation, "Value must be a number." … "Value must be less than or equal to 20."), the settings page's check (the
 // final review's 4b Minor 10: the page asks the core, which decides); else problemWith's
 export function settingProblem(spec: SettingSpec, value: unknown): string | null {
+  // (the global shortcut's key: the page's own words under its field, not the log's, which name the setting's id)
+  if (spec.key === "shortcutKey" && typeof value === "string") return acceleratorProblem(value);
   if (spec.type !== "integer" && spec.type !== "number") return problemWith(spec, value);
   const b = numberBreak(spec, value);
   if (!b) return null;

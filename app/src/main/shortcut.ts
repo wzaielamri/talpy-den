@@ -1,6 +1,8 @@
 // The app's global shortcut (release 3b), as the Plasma widget's keyboard shortcut: the setting Shortcut key
 // (Notifications; Ctrl+Alt+Shift+C unless set, VS Code's key for Go to the Chat That Needs You; "" none) registered
-// with Electron's globalShortcut once the app is ready, and again as the setting changes, unregistered as it quits.
+// with Electron's globalShortcut once the dashboard has first shown (at once for a start that shows it; for one in the
+// tray, the autostart entry's at login, once you bring it up: Plasma's question isn't asked at login), and again as the
+// setting changes, unregistered as it quits.
 // On X11 that grabs the key from the X server (one another app holds: register says false). On Wayland Electron asks
 // the desktop's GlobalShortcuts portal, which takes the key only as the one it would like (seen with KDE's own portal,
 // 6.8, on a nested KWin): Plasma asks once (Global Shortcuts Requested) and keeps the shortcut under the app's id, as
@@ -30,30 +32,43 @@ export interface AppShortcutOptions {
   onDidChange: Event<void>; // the setting changed (its key read again: a bind only when it's another)
   press: () => void;
   log: (m: string) => void;
+  // (the first bind waits for this, once: the dashboard first shown. On Plasma's Wayland the first bind asks, Global
+  // Shortcuts Requested, which a start in the tray would bring up unasked at login; none: at once)
+  after?: Event<void>;
 }
 
 export class AppShortcut implements Disposable {
   private bound: string | undefined; // (the key registered: "" none; undefined before the first)
   private readonly said = new Set<string>(); // (the keys that couldn't be taken, said once each)
   private readonly listening: Disposable;
+  private waiting: Disposable | undefined; // (till the first bind may come: o.after)
   private disposed = false;
 
   constructor(private readonly o: AppShortcutOptions) {
-    this.bind();
     this.listening = o.onDidChange(() => this.bind());
+    if (!o.after) {
+      this.bind();
+      return;
+    }
+    this.waiting = o.after(() => {
+      this.waiting?.dispose();
+      this.waiting = undefined;
+      this.bind();
+    });
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.listening.dispose();
+    this.waiting?.dispose();
     if (this.bound) this.o.gs.unregisterAll();
   }
 
   // The setting's key registered, the one before unregistered first; the same key again binds nothing anew (on
-  // Wayland each bind is a portal's request)
+  // Wayland each bind is a portal's request). Nothing before the first bind may come (o.after)
   private bind(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.waiting) return;
     const key = this.o.key();
     if (key === this.bound) return;
     if (this.bound) this.o.gs.unregisterAll();

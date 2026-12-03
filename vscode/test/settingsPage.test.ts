@@ -11,7 +11,7 @@ import type { AppTheme } from "../../core/src/shared/theme";
 import {
   actionAsk, brokenText, CHOICES_WAIT, DRAFT_MS, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, loadAsk, matches, MORE_ACTIONS_TITLE,
   problemAbout, queriedKey, rowActions, rowChoices, rowKind, rowTitle, rowValue, rowWaits, settingMenu, settingSections, type SettingRow, switchAsk, themeLine,
-  toldRow,
+  toldRow, TYPED_MS, typedWriteMs,
 } from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
@@ -191,6 +191,22 @@ test("a number's bounds: the core's one check, in VS Code's words for the page",
   assert.deepEqual(fieldValue(recent, "21"), { problem: "Value must be less than or equal to 20." });
   assert.deepEqual(fieldValue(recent, "2.5"), { problem: "Value must be an integer." });
   assert.deepEqual(fieldValue(recent, " 12 "), { value: 12 });
+});
+
+// The global shortcut's key (the app's): each new key is a bind, on Plasma's Wayland a portal's request (its window,
+// and an entry kept in System Settings), so a key half typed ("Super+F") must never be written a second after the last
+// key as the other fields are: only as the field is left; and what's wrong with one is said in the page's words, not
+// the log's (which name the setting's id)
+test("the shortcut's key is written only as its field is left, its problem in the page's words", () => {
+  const key = spec("shortcutKey");
+  assert.equal(typedWriteMs(key), null, "as it's left");
+  assert.equal(typedWriteMs(spec("soundDone")), TYPED_MS, "another text: a second after the last key");
+  assert.equal(typedWriteMs(spec("recentChats")), TYPED_MS);
+  assert.deepEqual(SETTINGS.filter((s) => s.writeOnLeave).map((s) => s.key), ["shortcutKey"]);
+  assert.match(fieldValue(key, "Ctrl+").problem ?? "", /^"Ctrl\+" has an empty part/);
+  assert.match(fieldValue(key, "C").problem ?? "", /^"C" would take C from every app/);
+  assert.deepEqual(fieldValue(key, "Super+F"), { value: "Super+F" });
+  assert.match(problemWith(key, "Ctrl+") ?? "", /^shortcutKey isn't a shortcut: /, "the log's and the import's words keep the id");
 });
 
 // 4b's deferred item (Task 11): a value set on the page shows till the host tells it back or refuses it, DRAFT_MS at

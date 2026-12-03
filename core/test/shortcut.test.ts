@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { problemWith, specOf } from "../src/app/schema";
+import { problemWith, settingProblem, specOf } from "../src/app/schema";
 import { acceleratorProblem, shortcutAct } from "../src/app/shortcut";
 import { settingsOf } from "../src/settings";
 import { FakeHost } from "./fakeHost";
@@ -46,6 +46,9 @@ test("the settings file takes no shortcut key Electron's grammar refuses", () =>
   assert.equal(problemWith(spec, "Ctrl+Alt+Shift+C"), null);
   assert.equal(problemWith(spec, ""), null, "none");
   assert.match(problemWith(spec, "Ctrl+") ?? "", /^shortcutKey isn't a shortcut: "Ctrl\+" has an empty part/);
+  // (the settings page's words under its field: the key's problem alone, without the setting's id)
+  assert.match(settingProblem(spec, "Ctrl+") ?? "", /^"Ctrl\+" has an empty part/);
+  assert.equal(settingProblem(spec, "Ctrl+Alt+Shift+C"), null);
   assert.match(problemWith(spec, 3) ?? "", /must be text/);
   assert.equal(problemWith(specOf("soundDone")!, "Ctrl+"), null, "only the shortcut's key is read as one");
   // (the getter: unset, Ctrl+Alt+Shift+C, VS Code's key for Go to the Chat That Needs You, Q2; set empty, none)

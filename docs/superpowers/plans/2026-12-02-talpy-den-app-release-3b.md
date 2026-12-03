@@ -157,7 +157,8 @@ Read in the code at `18daaee0` and in the widget (`package/contents`).
 - **Wayland:** it goes through the `org.freedesktop.portal.GlobalShortcuts` portal.
   - The features `GlobalShortcutsPortal` and `GlobalShortcutsPortalPreferredTrigger` are on by default; both names are in the 45.4.1 binary.
   - The accelerator given is only the preferred trigger.
-  - **Plasma 6** binds it without asking and lists it in System Settings → Shortcuts, where you change it. After the first bind, Plasma keeps the key: the app can't change it.
+  - **Plasma 6** (KDE's portal 6.8.3, seen in a nested KWin with Task 34) asks first: a *Global Shortcuts Requested* window at the first bind, and till it's allowed the key is only the shortcut's default (none taken). Allowed, it's listed in System Settings → Shortcuts → Talpy Den (*talpy-den shortcut: Ctrl+Alt+Shift+C*, after `productName`), where you change it; the next starts ask nothing (Electron finds it listed and binds nothing anew).
+  - A key changed in the app's settings is a new shortcut for Plasma: asked for anew, with an entry of its own, and the old entry stays in System Settings beside it. So the app binds only when the key really changes, never while it's typed (Task 34's review: the settings page writes *Shortcut key* as its field is left), and a start in the tray (the autostart entry's, at login) binds nothing till the dashboard first shows, so the question doesn't come at login.
   - **GNOME 48+** asks once for consent.
 - **The portal needs the app's identity:** a valid reverse-DNS `desktopName` matching an installed desktop file. The rpm's `org.wzaielamri.talpyden.app` is one.
   - The app run from a checkout (`npm start`) has no installed desktop file there. xdg-desktop-portal 1.21 and later refuses it, so no shortcut, and no error comes back. A key already taken fails silently too.

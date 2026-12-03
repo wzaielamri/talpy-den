@@ -25,8 +25,9 @@
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
 // The global shortcut (shortcut.ts, release 3b: Shortcut key, Ctrl+Alt+Shift+C unless set) is taken once the session
-// has started, again as the setting changes, and let go first as the app quits; pressed, it goes to the chat that needs
-// you through the tray's runner, or shows or hides the dashboard as a tray click (Shortcut goes to chat off).
+// has started and the dashboard has first shown (a start in the tray: once you bring it up, so Plasma's question isn't
+// asked at login), again as the setting changes, and let go first as the app quits; pressed, it goes to the chat that
+// needs you through the tray's runner, or shows or hides the dashboard as a tray click (Shortcut goes to chat off).
 // The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
 // desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
@@ -238,8 +239,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
-    // (the global shortcut: Shortcut key's, taken now and again as it changes; a press goes to the chat that needs you
-    // through the tray's runner, or shows or hides the dashboard as a tray click, as the settings say)
+    // (the global shortcut: Shortcut key's, taken as the dashboard first shows and again as it changes; a press goes to
+    // the chat that needs you through the tray's runner, or shows or hides the dashboard as a tray click, as the
+    // settings say)
     const shortcut = new AppShortcut({
       gs: globalShortcut,
       key: () => settings.shortcutKey(),
@@ -248,6 +250,7 @@ if (!app.requestSingleInstanceLock()) {
       }),
       press: shortcutPress({ settings, run: fromTray, pages: dashboard }),
       log: say("warn"),
+      after: dashboard.onDidShow,
     });
     // (the pages' commands: the session's call, or the app's action, each failing as it fails, for the host to say)
     const actions = appActions({

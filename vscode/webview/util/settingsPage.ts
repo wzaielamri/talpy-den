@@ -32,6 +32,12 @@ const PREFIX = "talpyDen."; // (a setting's id, as VS Code's settings name it)
 // "slow" update, SETTING_UPDATE_SLOW_DEBOUNCE); a checkbox or a choice is written as it's set
 export const TYPED_MS = 1000;
 
+// How long after the last key a field of spec's is written: TYPED_MS, or null for one written only as it's left (the
+// global shortcut's key: schema.ts writeOnLeave)
+export function typedWriteMs(spec: SettingSpec): number | null {
+  return spec.writeOnLeave ? null : TYPED_MS;
+}
+
 // How long a value set on the page shows while the host hasn't told it back (its write on its way)
 export const DRAFT_MS = 3000;
 

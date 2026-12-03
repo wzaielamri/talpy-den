@@ -49,7 +49,7 @@ import { shell } from "../util/shell";
 import {
   actionAsk, brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, type LiveRow, loadAsk, matches,
   MODIFIED, MORE_ACTIONS, MORE_ACTIONS_TITLE, type Problem, problemAbout, queriedKey, rowActions, type RowAsk, rowChoices, rowDescription, rowKind, rowTitle,
-  rowValue, rowWaits, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, switchAsk, themeLine, toldRow, TYPED_MS,
+  rowValue, rowWaits, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, switchAsk, themeLine, toldRow, typedWriteMs,
 } from "../util/settingsPage";
 import type { AppTheme } from "../../../core/src/shared/theme";
 import type { HostMessage, WebviewMessage } from "../../../core/src/shared/types";
@@ -491,7 +491,9 @@ function SettingItem(p: ItemProps) {
 }
 
 // A number field (with its bounds), a text field or a list's text (one item a line): what's typed is checked as it's
-// typed (VS Code's words under it), and written a second after the last key, or as the field is left
+// typed (VS Code's words under it), and written a second after the last key, or as the field is left; one written only
+// as it's left (the global shortcut's key: typedWriteMs), as the keyboard leaves it, as the page is put away, or as
+// it goes
 function SettingField(p: { row: SettingRow; kind: "number" | "text" | "list"; disabled: boolean; labelledBy: string; describedBy: string;
                            onSet(value: unknown): void; onProblem(why: string | undefined): void }) {
   const { row, kind } = p;
@@ -518,6 +520,12 @@ function SettingField(p: { row: SettingRow; kind: "number" | "text" | "list"; di
   };
   // (gone, a value typed is written all the same)
   useEffect(() => () => write(), []);
+  // (one written only as it's left: also as the page is put away, Back or Escape with the keyboard still in it)
+  useEffect(() => spec.writeOnLeave ? settingsShown.subscribe(() => {
+    if (settingsShown.get()) return;
+    write();
+    editing.current = false;
+  }) : undefined, []);
 
   const typed = (next: string) => {
     editing.current = true;
@@ -526,7 +534,8 @@ function SettingField(p: { row: SettingRow; kind: "number" | "text" | "list"; di
     p.onProblem(parsed.problem);
     clearTimeout(timer.current);
     pending.current = parsed.problem === undefined ? { value: parsed.value } : undefined;
-    if (pending.current) timer.current = setTimeout(write, TYPED_MS);
+    const after = typedWriteMs(spec);
+    if (pending.current && after !== null) timer.current = setTimeout(write, after);
   };
   const left = () => {
     write();

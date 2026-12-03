@@ -93,6 +93,37 @@ test("\"\" registers nothing; quit unregisters all", () => {
   assert.equal(t.calls.filter((c) => c === "unregisterAll").length, 2, "set to none, then quit; quit once");
 });
 
+// A start in the tray (--hidden, the autostart entry's at login) binds nothing till the dashboard first shows: on
+// Plasma's Wayland the first bind asks (Global Shortcuts Requested), which shouldn't come up at login. A start that
+// shows the dashboard binds as it shows it
+test("a --hidden start binds nothing until the dashboard shows", async () => {
+  const f = fakeShortcuts();
+  const changed = new Emitter<void>();
+  const setting = { key: "Ctrl+Alt+Shift+C" };
+  const pages = new AppPages({ get: <T>(_key: string, fallback: T): T => fallback, update: async () => undefined } as never, () => undefined);
+  const s = new AppShortcut({ gs: f.gs, key: () => setting.key, onDidChange: changed.event, press: () => undefined, log: () => undefined,
+                              after: pages.onDidShow });
+  assert.deepEqual(f.calls, [], "in the tray: nothing bound");
+  setting.key = "Super+F12";
+  changed.fire();
+  assert.deepEqual(f.calls, [], "a key set meanwhile: nothing bound yet");
+  await pages.show();
+  assert.deepEqual(f.calls, ["register Super+F12"], "the dashboard shown: the key set now");
+  pages.hide();
+  await pages.show();
+  assert.equal(f.calls.length, 1, "shown again: nothing anew");
+  s.dispose();
+  // quit before it ever showed: nothing to let go, and a show after binds nothing
+  const g = fakeShortcuts();
+  const later = new AppPages({ get: <T>(_key: string, fallback: T): T => fallback, update: async () => undefined } as never, () => undefined);
+  new AppShortcut({ gs: g.gs, key: () => "Ctrl+Alt+Shift+C", onDidChange: changed.event, press: () => undefined, log: () => undefined,
+                    after: later.onDidShow }).dispose();
+  await later.show();
+  assert.deepEqual(g.calls, []);
+  pages.dispose();
+  later.dispose();
+});
+
 test("a press runs nextChat with needsYou from the setting", () => {
   const settings = { goesToChat: true, talpyChat: false };
   const ran: { call: SessionCall; label: string }[] = [];
