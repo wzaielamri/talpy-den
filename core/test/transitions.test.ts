@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
 import type { Group, SessionState } from "../src/shared/types";
-import { askText, askTitle, TransitionTracker } from "../src/transitions";
+import { askText, askTitle, mergeChanges, TransitionTracker } from "../src/transitions";
 
 const NOW = 1_800_000_000_000;
 const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 };
@@ -66,6 +66,39 @@ test("a chat that began to need you is listed each time it does, not one put asi
   const held = oneChat("waiting", NOW + 6000);
   held[0].sessions[0].held = { kind: "snooze", at: NOW, until: NOW + 3600000, said: "", ask: null };
   assert.equal(t.track("", held, NOW + 6000, undefined, OPTS).waited, undefined, "put aside");
+});
+
+// The chats that begin to need you, for the phone (phone.ts): where the pet says so, so within the minute's quiet once,
+// not one put aside, nor one with Notify me off (whose pet still says so)
+test("alerts: a chat that begins to wait, once within the minute's quiet; one put aside or quiet isn't listed", () => {
+  const t = new TransitionTracker();
+  const quiet = { ...OPTS, quiet: (chat: string) => chat === "quiet" };
+  const at = (n: number, state: SessionState, extra: object = {}) =>
+    rows(NOW + n * 1000, [["a", state, extra], ["quiet", state]]);
+  const alerts = (n: number, state: SessionState, extra: object = {}) =>
+    t.track("", at(n, state, extra), NOW + n * 1000, undefined, quiet).alerts?.map((a) => [a.session.name, a.id, a.host]);
+  const id = petKeyOf(rows(NOW, [["a", "waiting"]])[0].sessions[0]);
+  assert.equal(alerts(0, "waiting"), undefined, "the first poll only learns");
+  alerts(1, "working");
+  assert.deepEqual(alerts(2, "waiting"), [["a", id, undefined]], "the quiet one's pet says so, its alert isn't listed");
+  assert.equal(alerts(3, "waiting"), undefined, "still waiting");
+  alerts(4, "working");
+  assert.equal(alerts(5, "waiting"), undefined, "within the minute's quiet");
+  alerts(6, "working");
+  assert.deepEqual(alerts(70, "waiting"), [["a", id, undefined]], "a minute later");
+  alerts(71, "working");
+  assert.equal(alerts(140, "waiting", { held: { kind: "snooze", at: NOW, until: NOW + 3600000, said: "", ask: null } }), undefined,
+               "put aside");
+  const host = new TransitionTracker();
+  host.track("ssh:lab", at(0, "working"), NOW, "lab", OPTS);
+  assert.deepEqual(host.track("ssh:lab", at(1, "waiting"), NOW + 1000, "lab", OPTS).alerts?.map((a) => [a.session.name, a.host]),
+                   [["a", "lab"], ["quiet", "lab"]], "a host's, with its host (Notify me on for both)");
+  const one = { notices: [], petEvents: [], sound: "" as const, finished: [] };
+  const two = host.track("ssh:lab", at(2, "working"), NOW + 2000, "lab", OPTS);
+  assert.equal(mergeChanges(one, two).alerts, undefined);
+  assert.deepEqual(mergeChanges({ ...one, alerts: [{ id: "x", session: rows(NOW, [["x", "waiting"]])[0].sessions[0] }] },
+                                { ...one, alerts: [{ id: "y", session: rows(NOW, [["y", "waiting"]])[0].sessions[0] }] })
+                     .alerts?.map((a) => a.id), ["x", "y"], "carried as waited is");
 });
 
 test("the next permission prompt within a minute is told, the same one isn't told again", () => {

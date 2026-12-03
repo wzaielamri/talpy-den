@@ -22,6 +22,7 @@ import { cacheDir, type Settings, settingsOf } from "./settings";
 import { HostWatch, watchName, type WatchAnswer } from "./agents/claudeCode/hostWatch";
 import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
+import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
@@ -40,6 +41,7 @@ const LIVE_WORKING_MS = 6000; // watched, a chat works, live mode (or the window
 const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless closed
 const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
 const MESSAGE_MS = { error: 10000, info: 12000 };
+const PHONE_MS = 60000; // a text to the phone (jump.py --phone: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
 
 // How often demo mode's story moves on: DEMO_STEP_MS, or a whole number of ms (1000 or more) the window's
 // environment gives as TALPY_DEN_DEMO_STEP_MS (the tests hold the story still with it, in the window and in its
@@ -115,6 +117,7 @@ export class Dashboard implements Disposable {
   private finishedUnopened = new Map<string, number>();
   lookingAt: (id: string) => boolean = () => false; // (a chat's tab shows it: ChatPanes)
   private away: AwayWatch;
+  private phone: Phone; // (while you're away: phone.ts, the app's session that notifies only)
   private digest: DigestCard | null = null;
   private readonly onStateEmitter = new Emitter<ViewState>();
   private readonly onUnseenEmitter = new Emitter<void>();
@@ -169,6 +172,8 @@ export class Dashboard implements Disposable {
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
     this.away = new AwayWatch(host, (now, lastUse) => this.cameBack(now, lastUse));
+    this.phone = new Phone((text, device) => this.backend.action("jump.py", ["--phone", text, ...(device ? ["--device", device] : [])], PHONE_MS),
+                           (message) => this.host.log.warn(message));
     this.live = new LiveWatch(
       ({ urgent, views }) => {
         if (views.length) this.noteLive(views);
@@ -181,6 +186,7 @@ export class Dashboard implements Disposable {
     );
     this.disposables.push(
       this.away,
+      this.phone,
       this.live,
       this.onLiveEmitter,
       // looking at the view: what finished is seen. (Each change of the window's state, its focus or its
@@ -1019,10 +1025,28 @@ export class Dashboard implements Disposable {
       const now = Date.now();
       this.away.tracker.note(changes, resets, now);
       this.noteUnseen(changes);
-      if (!this.demo) this.notifier.handle(changes, { holdDone: this.holdingBack(now) });
+      if (!this.demo) {
+        this.notifier.handle(changes, { holdDone: this.holdingBack(now) });
+        this.toPhone(changes, now);
+      }
     } catch (e) {
       this.host.log.error(`A reaction to the new status failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  // While you're away, the chats that began to need you (and finished) go to your phone (phone.ts): from the app's
+  // session, the one that notifies (VS Code's has no phone settings, and the Plasma widget sends its own). A poll where
+  // no chat began to need you or ended a turn reads nothing
+  private toPhone(changes: Changes, now: number): void {
+    if (this.host.environment.client !== "app" || (!changes.alerts?.length && !changes.finished.length)) return;
+    if (!this.settings.phoneWhileAway()) return;
+    const texts = phoneTexts(changes, {
+      on: true,
+      finished: this.settings.phoneFinished(),
+      away: this.away.holding(now, this.settings.awayMinutes() * 60000),
+      minMs: this.settings.notifyDoneMinSeconds() * 1000,
+    });
+    if (texts.length && this.notifier.isLeader()) this.phone.tell(texts, this.settings.phoneDevice());
   }
 
   // You're away: what finished (and a queued task that started) waits for the digest

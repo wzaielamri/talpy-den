@@ -721,3 +721,100 @@ test("a host's quiet chat's go-on starts without a notification", async () => {
     dash.dispose();
   }
 });
+
+// Your phone (phone.ts), told as the poll's changes come (react): while you're away (in the app, the screen locked for
+// Away minutes), by the app's session that notifies, never in the demo; through jump.py --phone (noted here: no Python,
+// no kdeconnect-cli). Its words and its rules: phone.test.ts
+const phoneWorld = (opts: { client?: "app" | "vscode"; leader?: boolean } = {}) => {
+  const fake = new FakeHost({ client: opts.client ?? "app" });
+  fake.values.set("phoneWhileAway", true);
+  fake.values.set("phoneFinished", true);
+  fake.values.set("phoneDevice", "abc");
+  const pings: string[][] = [];
+  const statuses: Status[] = [];
+  const backend = {
+    status: async () => ({ status: statuses.shift() }),
+    action: async (script: string, args: string[]) => {
+      if (script === "jump.py" && args[0] === "--phone") pings.push(args.slice(1));
+      return { ok: true, message: "Sent to Pixel" };
+    },
+  } as unknown as Backend;
+  const notifier = { handle() {}, isLeader: () => opts.leader ?? true } as unknown as Notifier;
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  const away = () => (dash as unknown as { away: { tracker: { leave(now: number): void } } }).away.tracker.leave(Date.now() - 10 * MIN);
+  const poll = async (n: number, state: Session["state"]) => {
+    statuses.push(statusOf(NOW + n * 1000, [{ ...rowOf("fix-parser", state, NOW + n * 1000), detail: "", cwdShort: "~/src/parser" }]));
+    await dash.refresh();
+    await settle();
+  };
+  return { dash, pings, poll, away };
+};
+
+test("one ping per chat that begins to wait; within the minute's quiet, none again", async () => {
+  const { dash, pings, poll, away } = phoneWorld();
+  try {
+    await poll(0, "working");
+    await poll(1, "waiting");
+    assert.deepEqual(pings, [], "the screen isn't locked (long enough)");
+    await poll(2, "working");
+    away();
+    await poll(70, "waiting");
+    await poll(71, "working");
+    await poll(72, "waiting");
+    await poll(73, "working");
+    await poll(140, "waiting");
+    const ping = ["Claude: fix-parser needs you · ~/src/parser", "--device", "abc"];
+    assert.deepEqual(pings, [ping, ping], "at 70 s and 140 s: not at 72 s, within the minute");
+  } finally {
+    dash.dispose();
+  }
+});
+
+// (the guards below: nothing pinged the phone before it came either)
+test("VS Code's session never pings the phone", async () => {
+  const { dash, pings, poll, away } = phoneWorld({ client: "vscode" });
+  try {
+    away();
+    await poll(0, "working");
+    await poll(100, "waiting");
+    await poll(200, "idle");
+    assert.deepEqual(pings, []);
+  } finally {
+    dash.dispose();
+  }
+});
+
+test("only the leader pings", async () => {
+  const { dash, pings, poll, away } = phoneWorld({ leader: false });
+  try {
+    away();
+    await poll(0, "working");
+    await poll(100, "waiting");
+    await poll(200, "idle");
+    assert.deepEqual(pings, []);
+  } finally {
+    dash.dispose();
+  }
+});
+
+test("the demo pings nothing", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const { dash, pings, away } = phoneWorld();
+  const ended: string[] = [];
+  const heard = dash.onPetEvent((e) => void (e.kind === "done" && ended.push(e.text)));
+  try {
+    away();
+    dash.toggleDemo();
+    for (let i = 0; i < 40; i++) {
+      mock.timers.tick(demoStepMs(process.env));
+      await dash.refresh();
+    }
+    await settle();
+    assert.ok(ended.length > 0, "its chats finished turns (Phone finished is on)");
+    assert.deepEqual(pings, []);
+  } finally {
+    heard.dispose();
+    dash.dispose();
+    mock.timers.reset();
+  }
+});

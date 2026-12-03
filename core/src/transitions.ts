@@ -44,6 +44,9 @@ export interface Changes {
   sound: SoundKind; // the most urgent of this poll's notifications
   finished: Finished[];
   waited?: string[]; // the chats that began to need you this poll ("<source>|<key>", as Finished's id; not one put aside)
+  // The chats that began to need you this poll past the minute's quiet (where the waiting pet event is made), not put
+  // aside, not quiet (Notify me off): what goes to your phone (phone.ts)
+  alerts?: { id: string; session: Session; host?: string }[];
 }
 
 export interface NotifyOptions {
@@ -91,7 +94,7 @@ export function askTitle(s: Session): string {
 }
 const WAITING_QUIET_MS = 60000;
 
-// b's notices, pet events and finished chats after a's; the more urgent sound
+// b's notices, pet events, finished chats and the chats that began to need you after a's; the more urgent sound
 export function mergeChanges(a: Changes, b: Changes): Changes {
   return {
     notices: [...a.notices, ...b.notices],
@@ -99,6 +102,7 @@ export function mergeChanges(a: Changes, b: Changes): Changes {
     sound: SOUND_RANK[b.sound] > SOUND_RANK[a.sound] ? b.sound : a.sound,
     finished: [...a.finished, ...b.finished],
     ...(a.waited || b.waited ? { waited: [...(a.waited ?? []), ...(b.waited ?? [])] } : {}),
+    ...(a.alerts || b.alerts ? { alerts: [...(a.alerts ?? []), ...(b.alerts ?? [])] } : {}),
   };
 }
 
@@ -176,6 +180,7 @@ export class TransitionTracker {
           }
           this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission) });
           changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: pk });
+          if (!quiet) (changes.alerts ??= []).push({ id: sid, session: s, host });
           if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!);
           if (opts.notifyWaiting && !quiet) {
             changes.notices.push({
