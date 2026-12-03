@@ -21,7 +21,7 @@ import { chatRefOf } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
 import type { AskShown, ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
-import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
+import { FakeEditor, FakeSurfaces, FakeTerminal, FakeTerminals } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
 
@@ -1159,6 +1159,45 @@ test("Rename with the commands unread says they couldn't be read, and sends noth
     assert.equal(surfaces.opened.length, 0);
   } finally {
     dispose();
+  }
+});
+
+// (the security review, SEC-3) A message typed into one of the window's terminals that runs the chat (VS Code's): the
+// chat's state was the last check's, then the paste, 300 ms, and "\r". Claude's permission dialog that came up in
+// between took the "\r" as its Yes. Its session file is read again right before each: nothing typed into a chat
+// that asks now, and no "\r" once it asks, the message left in its prompt
+test("a message typed into a chat's terminal never presses Enter on a dialog that came up meanwhile", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-enter-"));
+  const sessions = path.join(home, ".claude", "sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  const status = (s: string) => fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, status: s }));
+  const pasted = "\x1b[200~also update the changelog\x1b[201~";   // (as a paste: asPaste)
+  const run = async (meanwhile: string | null, before = "busy") => {
+    status(before);
+    const { panes, state, fake } = tileSetup();
+    fake.environment.variables.HOME = home;
+    const terminals = (panes as unknown as { terminals: FakeTerminals }).terminals;
+    terminals.found = new FakeTerminal();
+    const row = state.status!.groups.filter((g) => !g.host).flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+    Object.assign(row, { state: "working", pid: process.pid, kind: "interactive", entrypoint: "cli", tmux: undefined, profileDir: ".claude" });
+    try {
+      const sent = panes.send(chatRefOf(row), "also update the changelog", "auto", false);
+      if (meanwhile) setTimeout(() => status(meanwhile), 100);   // (its dialog comes up while the paste is taken in)
+      return { r: await sent, typed: terminals.found.sent.map((s) => s.text) };
+    } finally {
+      panes.dispose();
+    }
+  };
+  try {
+    assert.deepEqual(await run(null), { r: { ok: true, message: "Sent (typed into its terminal)", went: true },
+                                        typed: [pasted, "\r"] });
+    const r = await run("waiting");
+    assert.deepEqual([r.r.ok, r.typed], [false, [pasted]], "no Enter: the message waits in its prompt");
+    assert.match(r.r.message, /^It asks something first/);
+    assert.deepEqual(await run(null, "waiting"), { r: { ok: false, message: "It's asking you something: answer that first" }, typed: [] },
+                     "asking already (the last check didn't know yet): nothing typed into its dialog");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 

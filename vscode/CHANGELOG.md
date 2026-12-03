@@ -312,6 +312,12 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **A reply typed into a chat's terminal never answers a dialog that came
+  up meanwhile.** Talpy Chat types your message into the terminal (or tmux
+  pane) that runs the chat, then presses Enter a moment later; a permission
+  dialog that came up in that moment took the Enter as its *Yes*. The chat's
+  state is now read again right before the Enter: if it asks something, the
+  message waits in its prompt (*It asks something first*).
 - **An answer never reaches another prompt of the same line.** A prompt
   that came through the permission hook and one read from the transcript
   were told apart only by their one line (*Edit: config.py*), so Allow or

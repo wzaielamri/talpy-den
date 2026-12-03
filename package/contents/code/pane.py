@@ -1486,12 +1486,53 @@ def as_typed(text):
     return TYPED_OUT.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
+ASKING = "It's asking you something: answer that first"
+ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered"
+DIALOG_QUESTION = re.compile(r"\b(?:Do you want to|Would you like to)\b")
+DIALOG_CURSOR = re.compile(r"^\s*❯\s*\d\.\s")
+
+
+def dialog_on_screen(screen):
+    """Whether a chat's screen shows one of Claude's dialogs now: under its
+    last question ("Do you want to proceed?"), choices with Claude's cursor
+    on one (❯ 1. Yes), and at the foot of the screen a choice or the
+    dialog's own line (Esc to cancel), where Claude's prompt is otherwise.
+    (Claude's text that asks the same, with a list, has its prompt under it.)"""
+    lines = [line for line in screen.splitlines() if line.strip()]
+    asked = max((i for i, line in enumerate(lines) if DIALOG_QUESTION.search(line)), default=None)
+    below = lines[asked + 1:] if asked is not None else []
+    return bool(below) and any(DIALOG_CURSOR.match(line) for line in below) \
+        and bool(DIALOG_OPTION.match(below[-1]) or "Esc to" in below[-1])
+
+
+def asks_now(entry, base, target):
+    """Does a chat in tmux ask something now, so that what's typed would
+    land in its dialog and an Enter answer it: its session file as it is
+    now says "waiting" (its Claude's folder: process_config_dir), or its
+    screen shows a dialog (dialog_on_screen: Claude writes its status a
+    moment after it draws one). Read right before typing and before the
+    Enter: a few ms, so that's all the time a dialog has to come up unseen."""
+    pid = entry.get("pid")
+    folder = td.process_config_dir(pid) if isinstance(pid, int) and pid > 1 else None
+    now = td.read_json(folder / "sessions" / f"{pid}.json") if folder is not None else None
+    if isinstance(now, dict) and now.get("status") == "waiting":
+        return True
+    ok, screen = tmux_run(base, ["capture-pane", "-p", "-t", target])
+    return not ok or dialog_on_screen(screen)
+
+
 def tmux_type(entry, text, enter=True):
     """Paste text into a chat's tmux pane and send it (Enter; not with enter
-    False: it waits in Claude's prompt for yours): (ok, message)."""
+    False: it waits in Claude's prompt for yours): (ok, message). Not into a
+    chat that asks something (asks_now: a "1" would pick its Yes); nor an
+    Enter once it asks something after the paste (its dialog came up
+    meanwhile: the Enter would pick its Yes): the text waits in Claude's
+    prompt for once it's answered (ASKS_FIRST)."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
+    if asks_now(entry, base, target):
+        return False, ASKING
     # a buffer of its own: a reply typed meanwhile (each runs in its own
     # process) would else paste this text into its chat, or take it away
     _pastes[0] += 1
@@ -1501,6 +1542,8 @@ def tmux_type(entry, text, enter=True):
                        (["send-keys", "-t", target, "Enter"], None))[:3 if enter else 2]:
         if args[0] == "send-keys":
             time.sleep(0.3)  # (Claude takes the paste in first)
+            if asks_now(entry, base, target):
+                return False, ASKS_FIRST
         ok, out = tmux_run(base, args, data)
         if not ok:
             if args[0] == "paste-buffer":

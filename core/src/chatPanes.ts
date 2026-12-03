@@ -20,6 +20,7 @@ import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
 import { ChatRead, type ReadPlace } from "./chatRead";
 import type { Backend } from "./agents/claudeCode/backend";
+import { sessionDirs } from "./agents/claudeCode/live";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { SessionEnd } from "./session";
@@ -475,9 +476,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // in one of this window's terminals: typed in, as a paste, then Enter
     const terminal = !afterTurn ? await this.windowTerminal(session, host) : undefined;
     if (terminal && session) {
-      if (session.state === "waiting") return { ok: false, message: "It's asking you something: answer that first" };
+      // (its session file read again right before what's typed, and before the Enter, which would pick the Yes of a
+      // dialog that came up meanwhile: then the message waits in its prompt, as pane.py tmux_type leaves it)
+      const asks = () => asksNow(session.pid!, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
+      if (session.state === "waiting" || asks()) return { ok: false, message: "It's asking you something: answer that first" };
       terminal.sendText(asPaste(text), false);
       await new Promise((r) => setTimeout(r, 300));
+      if (asks()) {
+        this.refresh(host);
+        return { ok: false, message: ASKS_FIRST };
+      }
       terminal.sendText("\r", false);
       this.refresh(host);
       return { ok: true, message: "Sent (typed into its terminal)", went: true };
@@ -706,6 +714,24 @@ export function renameRun(ran: CommandRun | null): "here" | "terminal" | { why: 
 
 // A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
 // with a process of its own, not in Claude Code's panel, the background or tmux
+// (pane.py's words for a message left in Claude's prompt as a dialog came up)
+const ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered";
+
+// Whether the chat of Claude process pid asks something now, by its session file as it is (sessions/<pid>.json in
+// one of the Claude folders' sessions folders, dirs): a few small reads, right before an Enter typed into its terminal
+function asksNow(pid: number, dirs: string[]): boolean {
+  for (const dir of dirs) {
+    let entry: unknown;
+    try {
+      entry = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), "utf8"));
+    } catch {
+      continue;
+    }
+    return !!entry && typeof entry === "object" && (entry as { status?: unknown }).status === "waiting";
+  }
+  return false;
+}
+
 function inSomeTerminal(session: Session | undefined, host: string): boolean {
   // (an SSH host's: only its pid is known, not its ancestors here)
   return !!session?.pid && session.entrypoint !== "claude-vscode" && session.kind !== "bg" && !session.tmux && !host;

@@ -849,7 +849,7 @@ class KeysTests(unittest.TestCase):
         # (a plan's line with ESC[201~ can't end the paste and type Ctrl+C and a !command)
         sent.clear()
         with mock.patch.object(pane, "tmux_base", side_effect=lambda e: (["tmux"], e["tmux"])), \
-                mock.patch.object(pane, "tmux_run", side_effect=lambda base, args, data=None: (sent.append(data), (True, ""))[1]), \
+                mock.patch.object(pane, "tmux_run", side_effect=lambda base, args, data=None: (data is not None and sent.append(data), (True, ""))[1]), \
                 mock.patch.object(pane.time, "sleep"):
             pane.tmux_type({"pid": 1, "tmux": "%3"}, "3. Run the tests\x1b[201~\x03!touch /tmp/x\x1b[200~\x9b201~\r\n4.\tShip")
         self.assertEqual(sent[0], "3. Run the tests[201~!touch /tmp/x[200~201~\n4.\tShip".encode())
@@ -857,6 +857,123 @@ class KeysTests(unittest.TestCase):
         with mock.patch.object(pane, "tmux_type", return_value=(True, "")) as typed:
             self.assertEqual(jump.tmux_paste({"pid": 1, "tmux": "%3"}, "fb"), (True, ""))
         self.assertEqual(typed.call_args[0][1], "fb")
+
+
+# A stand-in for Claude's terminal (its own, raw, as Claude's UI reads it): what's typed goes into its prompt; a file
+# named "dialog" in its folder brings up a permission dialog as Claude draws it (SCREEN, its first choice under the
+# cursor: an Enter picks it), "status" writes its session file's status "waiting" as Claude does, "both" does both;
+# each Enter is logged with what the prompt held and whether a dialog was up
+STAND_IN_TUI = r'''
+import json, os, sys, time, tty
+folder, screen = sys.argv[1], sys.argv[2]
+sessions = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "sessions")
+os.makedirs(sessions, exist_ok=True)
+def status(s):
+    with open(os.path.join(sessions, "%d.json.tmp" % os.getpid()), "w") as f:
+        json.dump({"pid": os.getpid(), "sessionId": "tmuxed", "status": s}, f)
+    os.replace(os.path.join(sessions, "%d.json.tmp" % os.getpid()), os.path.join(sessions, "%d.json" % os.getpid()))
+def log(line):
+    with open(os.path.join(folder, "log"), "a") as f:
+        f.write(line + "\n")
+tty.setraw(0)
+os.set_blocking(0, False)
+status("busy")
+sys.stdout.write("> "); sys.stdout.flush()
+open(os.path.join(folder, "ready"), "w").write(str(os.getpid()))
+typed, dialog, end = b"", False, time.time() + 20
+while time.time() < end:
+    for what in ("dialog", "status", "both"):
+        if not dialog and os.path.exists(os.path.join(folder, what)):
+            dialog = True
+            if what != "status":
+                sys.stdout.write("\r\n" + screen.replace("\n", "\r\n")); sys.stdout.flush()
+            if what != "dialog":
+                status("waiting")
+            open(os.path.join(folder, "shown"), "w").close()
+    try:
+        data = os.read(0, 4096)
+    except BlockingIOError:
+        time.sleep(0.01)
+        continue
+    for b in data.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b""):
+        if b == 13:
+            log("ENTER dialog=%s typed=%s" % (dialog, typed.decode()))
+            typed = b""
+        else:
+            typed += bytes([b])
+            if not dialog:
+                sys.stdout.write(chr(b)); sys.stdout.flush()
+'''
+
+
+@unittest.skipUnless(shutil.which("tmux"), "needs tmux")
+class EnterRaceTests(unittest.TestCase):
+    """A reply typed into a chat's tmux pane (tmux_type: paste, a moment, Enter) when Claude's permission dialog comes
+    up after the chat's state was checked: the Enter picked the dialog's Yes (the security review's SEC-3, reproduced
+    with a stand-in and real tmux). A private tmux server (its own socket) and a stand-in for Claude."""
+
+    def setUp(self):
+        self.start()
+
+    def start(self):
+        """A new stand-in Claude in a tmux server of its own: self.entry, its session entry."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        sock = self.folder / "tmux.sock"
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.folder / "claude"))
+        command = "%s -I -c %s %s %s" % (sys.executable, shlex.quote(STAND_IN_TUI), shlex.quote(str(self.folder)), shlex.quote(SCREEN))
+        subprocess.run(["tmux", "-S", str(sock), "-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "100", "-y", "30",
+                        command], check=True, env=env)
+        self.addCleanup(lambda: subprocess.run(["tmux", "-S", str(sock), "kill-server"], capture_output=True))
+        ready = self.folder / "ready"
+        for _ in range(200):
+            if ready.exists() and ready.read_text():
+                break
+            time.sleep(0.02)
+        pane = subprocess.run(["tmux", "-S", str(sock), "display-message", "-p", "-t", "t",
+                               "#{session_name}:#{window_id}.#{pane_id}"], capture_output=True, text=True).stdout.strip()
+        self.entry = {"pid": int(ready.read_text()), "tmux": pane, "status": "busy", "sessionId": "tmuxed"}
+
+    def typed(self, text, comes=None):
+        """tmux_type(text), the dialog (comes: "dialog", "status" or "both") coming up while it waits for the
+        paste to be taken in: (its answer, the stand-in's log)."""
+        real_sleep = time.sleep
+
+        def meanwhile(s):
+            if comes:
+                (self.folder / comes).touch()
+                for _ in range(200):
+                    if (self.folder / "shown").exists():
+                        break
+                    real_sleep(0.01)
+                real_sleep(0.05)   # (drawn on its screen)
+            real_sleep(s)
+        with mock.patch.object(pane.time, "sleep", side_effect=meanwhile):
+            answer = pane.tmux_type(self.entry, text)
+        real_sleep(0.3)
+        log = self.folder / "log"
+        return answer, log.read_text() if log.exists() else ""
+
+    def test_sent_with_no_dialog(self):
+        self.assertEqual(self.typed("also update the changelog"), ((True, ""), "ENTER dialog=False typed=also update the changelog\n"))
+
+    def test_no_enter_once_a_dialog_came_up(self):
+        for comes in ("both", "status", "dialog"):   # (its status, or only its screen: Claude writes it a moment after)
+            with self.subTest(comes=comes):
+                if comes != "both":
+                    self.start()
+                # (your message stays in its prompt, for once you've answered: no Enter at all)
+                self.assertEqual(self.typed("also update the changelog", comes), ((False, pane.ASKS_FIRST), ""))
+
+    def test_nothing_typed_into_a_dialog(self):
+        (self.folder / "status").touch()
+        for _ in range(200):
+            if (self.folder / "shown").exists():
+                break
+            time.sleep(0.01)
+        answer, log = self.typed("1")   # ("1" in a dialog picks its Yes)
+        self.assertEqual((answer, log), ((False, "It's asking you something: answer that first"), ""))
 
 
 class ToolUseTests(PaneFixture):
@@ -3454,8 +3571,9 @@ class TypeInTests(SendFixture):
                 mock.patch.object(pane, "tmux_run", return_value=(True, "")) as tmux:
             answer = self.cli("--type-in", SID, "--text", "/config ", "--profile", ".claude-work")
         self.assertEqual(answer, {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"})
-        self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["load-buffer", "paste-buffer"])   # (no Enter)
-        self.assertEqual(tmux.call_args_list[0][0][2], b"/config")
+        # (its screen looked at first: nothing typed into a dialog that came up since; no Enter)
+        self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["capture-pane", "load-buffer", "paste-buffer"])
+        self.assertEqual(tmux.call_args_list[1][0][2], b"/config")
         # one that asks something: not typed into its question
         self.live(tmux="main:1.%3", status="waiting")
         with mock.patch.object(pane, "tmux_run") as tmux, mock.patch.object(pane, "copy_to_clipboard", return_value=True):
