@@ -293,3 +293,30 @@ test("the desktop's fonts: found at the start, answered by the settings file, fo
   other.setFocused(true);
   assert.equal(runs(), 2);
 });
+
+// Only the font Chat font picks is looked for: with Editor font, nothing (no pane.py, at the start or on the focus);
+// picked Interface font, the desktop's alone (no pane.py); Terminal font, the terminal's, looked for at once
+test("the desktop's fonts: only the one Chat font picks, looked for at once when it's picked", async (t) => {
+  const dir = fs.mkdtempSync(path.join(environment.root, "fonts-"));
+  const ran = path.join(dir, "ran");
+  const python = path.join(dir, "python");
+  fs.writeFileSync(python, `#!/bin/sh\necho "$*" >> '${ran}'\necho '{"ok": true, "family": "DejaVu Sans Mono", "terminal": "konsole"}'\n`, { mode: 0o755 });
+  const runs = () => (fs.existsSync(ran) ? fs.readFileSync(ran, "utf8").split("\n").filter(Boolean).length : 0);
+  const file = new SettingsFile(path.join(dir, "talpy-den", "settings.json"), "app", () => undefined);
+  t.after(() => file.dispose());
+  await file.update("pythonPath", python);
+  await file.update("chatFont", "editor");
+  const fake = new FakeHost({ client: "app" });
+  (fake as { settings: HostSettings }).settings = file;
+  const fonts = followDesktopFonts({ env: { ...process.env, XDG_CURRENT_DESKTOP: "" }, host: fake, codeDir: CODE, log: () => undefined }, 0);
+  t.after(() => fonts.dispose());
+  fake.setFocused(true);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(runs(), 0, "Editor font: nothing looked for");
+  await file.update("chatFont", "ui");
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(runs(), 0, "Interface font: no pane.py");
+  await file.update("chatFont", "terminal");
+  assert.ok(await until(() => runs() === 1, 10000), "Terminal font: at once");
+  assert.ok(await until(() => file.other<string>("terminal.integrated", "fontFamily", "") === '"DejaVu Sans Mono", monospace', 10000));
+});

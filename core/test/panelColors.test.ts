@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { panelColors, PanelWatch, parseColor, parseKConfig, type PanelColors } from "../src/platform/linux/panelColors";
+import { kconfigValue, panelColors, PanelWatch, parseColor, parseKConfig, type PanelColors } from "../src/platform/linux/panelColors";
 import { until } from "./support/modes";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-panel-"));
@@ -94,6 +94,9 @@ test("KDE: the settings cascade as KConfig's do, $XDG_CONFIG_HOME's over $XDG_CO
   assert.deepEqual(await panelColors(w.env), { dark: true, text: "#fcfcfc" }, "the system's");
   w.write("config/plasmarc", "[PlasmaToolTips]\nDelay=700\n\n[Theme]\nname=breeze-light\n");
   assert.deepEqual(await panelColors(w.env), { dark: false, text: "#232629" }, "the user's");
+  // (kiosk: a key the system's file locks with [$i] is its, whatever the user's says)
+  w.write("sys/config/plasmarc", "[Theme]\nname[$i]=breeze-dark\n");
+  assert.deepEqual(await panelColors(w.env), { dark: true, text: "#fcfcfc" }, "the system's, locked");
 });
 
 test("GNOME's top bar is dark; elsewhere the panel isn't known", async () => {
@@ -111,6 +114,26 @@ test("KConfig's text: groups, keys with their [$e], colours as r,g,b or #rrggbb"
   assert.deepEqual(parseColor("252,252,252,128"), [252, 252, 252]);
   assert.deepEqual(parseColor("#20A0ff"), [32, 160, 255]);
   for (const bad of ["", "1,2", "1,2,300", "a,b,c", "#123"]) assert.equal(parseColor(bad), undefined, bad);
+});
+
+// KDE's kiosk: [$i] after a key, a group's name, or above a file's groups makes it immutable: a more important file
+// (the user's, over the system's) can't change it. kconfigValue's files: the most important first
+test("KConfig's [$i]: a key, a group or a file locked; a later file's value over an earlier one's otherwise", () => {
+  const f = parseKConfig("[General][$i]\nfont=Inter,10\n[Colors:Window]\nForegroundNormal[$i]=1,2,3\nName[de][$i]=x\nBackgroundNormal[$e]=4,5,6\n");
+  assert.deepEqual([f.get("General")?.get("font"), f.get("General")?.whole, f.locked], ["Inter,10", true, false]);
+  const w = f.get("Colors:Window")!;
+  assert.deepEqual([w.whole, [...w.locked].sort(), w.get("BackgroundNormal")], [false, ["ForegroundNormal", "Name"], "4,5,6"]);
+  assert.equal(parseKConfig("# kiosk\n[$i]\n[General]\nfont=A\n").locked, true);
+  assert.equal(parseKConfig("[General]\n[$i]\n").locked, false, "(below a group: no file's mark)");
+  const user = parseKConfig("[General]\nfont=Mine\nfixed=Mine Mono\n");
+  const value = (system: string, key = "font") => kconfigValue([user, parseKConfig(system)], "General", key);
+  assert.equal(value("[General]\nfont=Inter\n"), "Mine", "the user's");
+  assert.equal(value("[General]\nfont[$i]=Inter\n"), "Inter", "the key locked");
+  assert.equal(value("[General]\nfont[$i]=Inter\n", "fixed"), "Mine Mono", "another key: the user's");
+  assert.equal(value("[General][$i]\nfont=Inter\n", "fixed"), undefined, "the group locked, with no fixed: none");
+  assert.equal(value("[$i]\n[Other]\nx=1\n"), undefined, "the file locked: nothing after it read");
+  assert.equal(value(""), "Mine");
+  assert.equal(kconfigValue([], "General", "font"), undefined);
 });
 
 test("PanelWatch: read at once, then each change of plasmarc or kdeglobals, told once", async () => {

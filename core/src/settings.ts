@@ -140,12 +140,19 @@ export class Settings {
   newChatEffort(): string { return (this.values.get<string>("newChatEffort", "xhigh") ?? "").trim(); }
   newChatMode(): string { return (this.values.get<string>("newChatMode", "") ?? "").trim(); }
 
+  // Which font the conversation is in (talpyDen.chatFont): the terminal's (also for a value it doesn't take), the
+  // editor's or the interface's
+  chatFontSource(): "terminal" | "editor" | "ui" {
+    const which = this.values.get<string>("chatFont", "terminal");
+    return which === "editor" || which === "ui" ? which : "terminal";
+  }
+
   // The conversation's font (talpyDen.chatFont), as a CSS font-family: the terminal's, as Claude's terminal
   // shows a chat (terminal.integrated.fontFamily, which falls back to the editor's), the editor's, or the interface's
   // (talpyDen.app.uiFontFamily: the desktop's in the app; VS Code has none, "": the host's own); Talpy Chat's and the
   // doc tab's. In the app, the terminal's and the interface's are the desktop's (platform/linux/fonts.ts)
   chatFont(): string {
-    const which = this.values.get<string>("chatFont", "terminal");
+    const which = this.chatFontSource();
     if (which === "ui") {
       const ui = this.values.other<unknown>("talpyDen.app", "uiFontFamily", "");
       return typeof ui === "string" ? ui : "";

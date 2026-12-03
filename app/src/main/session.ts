@@ -94,20 +94,30 @@ export const FONTS_AGAIN_MS = 60000;
 // The desktop's fonts, Talpy Chat's Terminal font and Interface font (core/src/platform/linux/fonts.ts), answered by the
 // app's settings file as the terminal's and the interface's (the session's chats are told through it, in this process
 // or the core's): found now, then again as a window of the app gains the focus, at most once a minute, so a font
-// changed in Konsole reaches the open chats. Nothing for a host whose settings aren't the settings file (a test's).
+// changed in Konsole reaches the open chats; only the one Chat font picks (none for Editor font: nothing read), and at
+// once when Chat font picks another. Nothing for a host whose settings aren't the settings file (a test's).
 // againMs: the gap (a test's shorter)
 export function followDesktopFonts(o: Pick<AppSessionOptions, "env" | "host" | "codeDir" | "log">, againMs = FONTS_AGAIN_MS): Disposable {
   const { env, host, codeDir, log } = o;
   if (!(host.settings instanceof SettingsFile)) return { dispose() { /* (none) */ } };
-  const fonts = new DesktopFonts({ env, python: () => settingsOf(host).python(), codeDir, log });
+  const settings = settingsOf(host);
+  const wants = () => {
+    const which = settings.chatFontSource();
+    return { terminal: which === "terminal", ui: which === "ui" };
+  };
+  const fonts = new DesktopFonts({ env, python: () => settings.python(), codeDir, log, wants });
   const taken = host.settings.useDesktopFonts(fonts);
   const focused = host.focus.onDidChange((on) => {
     if (on) fonts.refreshIfOlder(againMs);
+  });
+  const picked = host.settings.onDidChange((keys) => {
+    if (keys.includes("chatFont") && settings.chatFontSource() !== "editor") void fonts.refresh(true);
   });
   void fonts.refresh();
   return {
     dispose(): void {
       focused.dispose();
+      picked.dispose();
       taken.dispose();
       fonts.dispose();
     },

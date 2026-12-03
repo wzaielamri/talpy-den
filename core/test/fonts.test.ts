@@ -1,6 +1,6 @@
 // The desktop's fonts, for Talpy Chat in the app (core/src/platform/linux/fonts.ts): the terminal's from pane.py (its
-// Konsole profile, or the desktop's fixed-width font for Konsole's built-in one), the interface's from kdeglobals on KDE
-// or gsettings on GNOME, each a CSS font-family with its generic. Each test has a made-up home and system folders of its
+// Konsole profile, or the desktop's fixed-width font for a terminal that names none), the interface's from kdeglobals on
+// KDE (as KConfig cascades it, kiosk's locks too) or gsettings on GNOME, each a CSS font-family with its generic. Each test has a made-up home and system folders of its
 // own, and a stand-in gsettings: nothing here reads the machine's own desktop settings.
 
 import assert from "node:assert/strict";
@@ -60,18 +60,28 @@ test("the terminal's from pane.py, the interface's from kdeglobals or gsettings,
   await kde.fonts.refresh();
   assert.deepEqual([kde.fonts.terminal(), kde.fonts.ui()], ['"DejaVu Sans Mono", monospace', '"Noto Sans", sans-serif']);
   // Konsole's built-in profile (none named): the desktop's fixed-width font, as Konsole shows it; kdeglobals cascaded
-  // (the system's, then KDE's own when none says)
-  const builtIn = world("KDE", { "sys/config/kdeglobals": "[General]\nfixed=Source Code Pro,10\nfont[$i]=Inter,10\n" });
+  // key by key (the user's [General] names neither: the system's, as Plasma 6's kdedefaults on $XDG_CONFIG_DIRS; then
+  // KDE's own when none says)
+  const builtIn = world("KDE", { "config/kdeglobals": "[General]\nColorScheme=BreezeDark\n",
+                                 "sys/config/kdeglobals": "[General]\nfixed=Source Code Pro,10\nfont[$i]=Inter,10\n" });
   await builtIn.fonts.refresh();
   assert.deepEqual([builtIn.fonts.terminal(), builtIn.fonts.ui()], ['"Source Code Pro", monospace', '"Inter", sans-serif']);
+  // kiosk's [$i]: a key the system's file locks is its, whatever the user's says; a group it locks, all of it
+  builtIn.write("config/kdeglobals", "[General]\nfont=Mine Sans,10\nfixed=Mine Mono,10\n");
+  await builtIn.fonts.refresh();
+  assert.deepEqual([builtIn.fonts.terminal(), builtIn.fonts.ui()], ['"Mine Mono", monospace', '"Inter", sans-serif'], "the font locked");
+  builtIn.write("sys/config/kdeglobals", "[General][$i]\nfont=Locked Sans,10\n");
+  await builtIn.fonts.refresh();
+  assert.deepEqual([builtIn.fonts.terminal(), builtIn.fonts.ui()], ['"Hack", monospace', '"Locked Sans", sans-serif'], "the group locked");
   const none = world("KDE");
   await none.fonts.refresh();
   assert.deepEqual([none.fonts.terminal(), none.fonts.ui()], ['"Hack", monospace', '"Noto Sans", sans-serif'], "KDE's own");
   assert.deepEqual([...kde.gsettings(), ...builtIn.gsettings(), ...none.gsettings()], [], "no gsettings on KDE");
-  // a terminal other than Konsole that names no font: its own (monospace), not the desktop's
+  // a terminal other than Konsole that names no font (kitty at its defaults): the desktop's fixed-width font, as the
+  // widget's Talpy Chat shows it
   const kitty = world("KDE", { "config/kdeglobals": "[General]\nTerminalApplication=kitty\nfixed=Hack,10\n", "config/kitty/kitty.conf": "font_size 11\n" });
   await kitty.fonts.refresh();
-  assert.equal(kitty.fonts.terminal(), "");
+  assert.equal(kitty.fonts.terminal(), '"Hack", monospace');
   // GNOME: org.gnome.desktop.interface's fonts, as Pango names them; the terminal's (none named): the monospace one
   const gnome = world("ubuntu:GNOME", {}, { "font-name": "'Cantarell Bold 11'", "monospace-font-name": "'Adwaita Mono 10'" });
   await gnome.fonts.refresh();
@@ -88,6 +98,25 @@ test("the terminal's from pane.py, the interface's from kdeglobals or gsettings,
   assert.deepEqual([other.fonts.terminal(), other.fonts.ui()], ['"Iosevka Term", monospace', ""]);
   assert.deepEqual(other.gsettings(), []);
   assert.deepEqual([kde, builtIn, none, kitty, gnome, other].flatMap((w) => w.lines), [], "nothing to say");
+});
+
+// GNOME's gsettings failing for one key (its daemon gone, say): that key's font kept, the other found, said once
+test("a gsettings read that fails keeps that font, said once", async () => {
+  const w = world("GNOME", {}, { "font-name": "'Cantarell 11'", "monospace-font-name": "'Adwaita Mono 10'" });
+  await w.fonts.refresh();
+  assert.deepEqual([w.fonts.terminal(), w.fonts.ui()], ['"Adwaita Mono", monospace', '"Cantarell", sans-serif']);
+  const gsettings = (answers: Record<string, string>) => w.write("bin/gsettings",
+    ["#!/bin/sh", 'case "$*" in', ...Object.entries(answers).map(([key, value]) => `  *" ${key}") printf '%s\\n' ${JSON.stringify(value)} ;;`),
+     "  *) exit 1 ;;", "esac", ""].join("\n"));
+  gsettings({ "monospace-font-name": "'Fira Mono 10'" });
+  await w.fonts.refresh();
+  await w.fonts.refresh();
+  assert.deepEqual([w.fonts.terminal(), w.fonts.ui()], ['"Fira Mono", monospace', '"Cantarell", sans-serif'], "the interface's kept");
+  assert.deepEqual(w.lines, ["The desktop's fonts: gsettings get org.gnome.desktop.interface font-name failed (exit 1); the one found before is kept"]);
+  gsettings({ "font-name": "'Inter 11'" });
+  await w.fonts.refresh();
+  assert.deepEqual([w.fonts.terminal(), w.fonts.ui()], ['"Fira Mono", monospace', '"Inter", sans-serif'], "the terminal's kept");
+  assert.equal(w.lines.length, 2);
 });
 
 test("a family with a quote is escaped", () => {
@@ -143,4 +172,19 @@ test("refresh runs one pane.py at a time and fires only on a change", async () =
   fonts.refreshIfOlder(0);
   await fonts.refresh();
   assert.equal(runs().length, 5);
+  // only what Chat font picks is looked for: the interface's alone, no pane.py; the editor's, nothing at all
+  fs.writeFileSync(answer, JSON.stringify({ ok: true, family: "JetBrains Mono", terminal: "konsole" }));
+  let wanted = { terminal: false, ui: true };
+  const picks = new DesktopFonts({ env: w.env, python: () => python, codeDir: CODE, log: () => undefined, wants: () => wanted });
+  made.push(picks);
+  await picks.refresh();
+  wanted = { terminal: false, ui: false };
+  await picks.refresh();
+  assert.deepEqual([runs().length, picks.terminal()], [5, ""], "no pane.py");
+  // Chat font changed while one runs: one more after it, for what's wanted now
+  wanted = { terminal: false, ui: true };
+  const under = picks.refresh();
+  wanted = { terminal: true, ui: false };
+  await Promise.all([under, picks.refresh(true), picks.refresh(true)]);
+  assert.deepEqual([runs().length, picks.terminal()], [6, '"JetBrains Mono", monospace']);
 });

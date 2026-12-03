@@ -3,7 +3,8 @@
 // apps have. They can differ: Breeze Dark's panel over Breeze Light's apps (the owner's desktop, release 4), where an
 // icon in the apps' colours (Electron's nativeTheme) was dark on a dark panel.
 // - KDE (XDG_CURRENT_DESKTOP names it): the Plasma style is plasmarc's [Theme] name ("default", Breeze, when none is
-//   set), read as KConfig cascades it: $XDG_CONFIG_HOME's file first, then $XDG_CONFIG_DIRS' (/etc/xdg). Its colours are
+//   set), read as KConfig cascades it: $XDG_CONFIG_HOME's file first, then $XDG_CONFIG_DIRS' (/etc/xdg), unless one of
+//   these locks it (kiosk's [$i]: kconfigValue). Its colours are
 //   its colors file's [Colors:Window] (ForegroundNormal, the text; BackgroundNormal; ForegroundNegative and
 //   ForegroundPositive, the tray icon's badge's red and green, as the widget's Kirigami.Theme has them; with the tray
 //   icon's Colored setting, its state's colour as the widget's stateColor: DecorationFocus at work (Kirigami's
@@ -36,24 +37,65 @@ type Rgb = [number, number, number];
 const BREEZE_LIGHT = { text: [35, 38, 41] as Rgb, background: [239, 240, 241] as Rgb }; // (its [Colors:Window])
 const DEBOUNCE_MS = 200;
 
-// A KConfig file's groups: { "Colors:Window": { ForegroundNormal: "252,252,252" } } (a key's [$e] and the like dropped)
-export function parseKConfig(text: string): Map<string, Map<string, string>> {
-  const groups = new Map<string, Map<string, string>>();
-  let group: Map<string, string> | undefined;
+// A KConfig group's keys; locked: those marked immutable ([$i], KDE's kiosk), whole: the group itself is ([Name][$i]):
+// a more important file can't change them
+export class KConfigGroup extends Map<string, string> {
+  readonly locked = new Set<string>();
+  whole = false;
+}
+
+// A KConfig file's groups; locked: the whole file is immutable ([$i] above its groups): no more important file is read
+export class KConfigFile extends Map<string, KConfigGroup> {
+  locked = false;
+}
+
+// (an option a key or a group has: [$i], [$e], [$ie]; a key's locale, [de], is dropped as the options are)
+const LOCKS = /\[\$[a-z]*i[a-z]*\]/;
+
+// A KConfig file's groups: { "Colors:Window": { ForegroundNormal: "252,252,252" } } (a key's [$e] and the like dropped,
+// a [$i] noted: KConfigGroup)
+export function parseKConfig(text: string): KConfigFile {
+  const groups = new KConfigFile();
+  let group: KConfigGroup | undefined;
+  let first = true; // (no group yet: a [$i] there is the file's)
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     if (line.startsWith("[")) {
-      const name = /^\[([^\]]*)\]$/.exec(line)?.[1]; // (a nested group, [a][b], is none of the ones read here)
-      group = name === undefined ? undefined : groups.get(name) ?? groups.set(name, new Map()).get(name);
+      if (first && /^(\[\$[a-z]+\])+$/.test(line)) {
+        if (LOCKS.test(line)) groups.locked = true;
+        continue;
+      }
+      first = false;
+      // (a nested group, [a][b], is none of the ones read here)
+      const m = /^\[([^\]]*)\]((?:\[\$[a-z]+\])*)$/.exec(line);
+      group = m === null ? undefined : groups.get(m[1]) ?? groups.set(m[1], new KConfigGroup()).get(m[1]);
+      if (group && LOCKS.test(m![2])) group.whole = true;
       continue;
     }
     const at = line.indexOf("=");
     if (!group || at < 1) continue;
-    const key = line.slice(0, at).trim().replace(/\[[^\]]*\]$/, "");
-    if (!group.has(key)) group.set(key, line.slice(at + 1).trim());
+    const name = line.slice(0, at).trim();
+    const key = name.replace(/(\[[^\]]*\])+$/, "");
+    if (group.has(key)) continue;
+    group.set(key, line.slice(at + 1).trim());
+    if (LOCKS.test(name.slice(key.length))) group.locked.add(key);
   }
   return groups;
+}
+
+// A key of a group as KConfig cascades it over a file's copies (files: the most important first, as configDirs lists
+// their folders: configFiles): each copy read in turn from the least important, a later one's value over an earlier
+// one's, till one locks it ([$i] on the key, its group or its file: KDE's kiosk), whose value then holds
+export function kconfigValue(files: readonly KConfigFile[], group: string, key: string): string | undefined {
+  let value: string | undefined;
+  for (let i = files.length - 1; i >= 0; i--) {
+    const g = files[i].get(group);
+    const v = g?.get(key);
+    if (v !== undefined) value = v;
+    if (files[i].locked || (g && (g.whole || g.locked.has(key)))) break;
+  }
+  return value;
 }
 
 // A KConfig colour: "r,g,b" (",a" after it) or "#rrggbb"
@@ -98,13 +140,9 @@ async function readText(file: string): Promise<string | undefined> {
   }
 }
 
-// A key of a group as KConfig cascades a config file: the first of the config folders' files that has it
-async function cascaded(env: Env, name: string, group: string, key: string): Promise<string | undefined> {
-  for (const dir of configDirs(env)) {
-    const value = parseKConfig((await readText(path.join(dir, name))) ?? "").get(group)?.get(key);
-    if (value !== undefined) return value;
-  }
-  return undefined;
+// A config file's copies, parsed, in the config folders' order (the most important first; one not there: no groups)
+export async function configFiles(env: Env, name: string): Promise<KConfigFile[]> {
+  return (await Promise.all(configDirs(env).map((dir) => readText(path.join(dir, name))))).map((text) => parseKConfig(text ?? ""));
 }
 
 // The first of the data folders' files at rel that's there
@@ -119,14 +157,15 @@ async function firstData(env: Env, rel: string): Promise<string | undefined> {
 // The colour scheme's window colours: kdeglobals' (as it's cascaded), else the scheme it names, else Breeze Light's
 async function schemeColors(env: Env): Promise<PanelColors> {
   const keys = ["ForegroundNormal", "BackgroundNormal", ...Object.values(STATE_KEYS)];
+  const globals = await configFiles(env, "kdeglobals");
   const own = new Map<string, string>();
   for (const key of keys) {
-    const value = await cascaded(env, "kdeglobals", "Colors:Window", key);
+    const value = kconfigValue(globals, "Colors:Window", key);
     if (value !== undefined) own.set(key, value);
   }
   const fromGlobals = windowColors(own);
   if (fromGlobals) return fromGlobals;
-  const scheme = await cascaded(env, "kdeglobals", "General", "ColorScheme");
+  const scheme = kconfigValue(globals, "General", "ColorScheme");
   if (scheme && !/[/\\]/.test(scheme)) {
     const named = windowColors(parseKConfig((await firstData(env, path.join("color-schemes", `${scheme}.colors`))) ?? "").get("Colors:Window"));
     if (named) return named;
@@ -140,7 +179,7 @@ const desktopNames = (env: Env) => (env.XDG_CURRENT_DESKTOP ?? "").toLowerCase()
 export async function panelColors(env: Env): Promise<PanelColors | undefined> {
   const desktops = desktopNames(env);
   if (desktops.includes("kde")) {
-    const name = (await cascaded(env, "plasmarc", "Theme", "name")) || "default";
+    const name = kconfigValue(await configFiles(env, "plasmarc"), "Theme", "name") || "default";
     const style = /[/\\]/.test(name) || name.startsWith(".") ? undefined
       : await firstData(env, path.join("plasma", "desktoptheme", name, "colors"));
     return (style !== undefined ? windowColors(parseKConfig(style).get("Colors:Window")) : undefined) ?? schemeColors(env);

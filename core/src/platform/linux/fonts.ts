@@ -2,26 +2,27 @@
 // as the Plasma widget's "terminal" and "desktop"), each a CSS font-family with its generic after it ("Hack", monospace),
 // "" while it isn't known:
 // - the terminal's: pane.py --terminal-font (Konsole's default profile, Yakuake's, or the terminal System Settings names,
-//   from its own settings). Konsole's built-in profile names none: it shows the desktop's fixed-width font, which is
-//   the one given then (also GNOME's terminals' own): kdeglobals' [General] fixed on KDE, org.gnome.desktop.interface
-//   monospace-font-name on GNOME. Another terminal that names none shows fontconfig's monospace: none given (the page's);
+//   from its own settings). A terminal that names none (Konsole's built-in profile, kitty or foot at their defaults, one
+//   pane.py doesn't know) gets the desktop's fixed-width font, as the Plasma widget's Talpy Chat shows it then (also
+//   GNOME's terminals' own): kdeglobals' [General] fixed on KDE, org.gnome.desktop.interface monospace-font-name on
+//   GNOME; elsewhere none (the page's);
 // - the interface's: kdeglobals' [General] font on KDE, GNOME's org.gnome.desktop.interface font-name; elsewhere none
 //   (the page's own).
 // kdeglobals is read as KConfig cascades it ($XDG_CONFIG_HOME's first, then $XDG_CONFIG_DIRS', where Plasma's session
-// puts its look-and-feel defaults), and a font no file names is KDE's own (Noto Sans, Hack), as KDE's apps show then.
+// puts its look-and-feel defaults, unless one of these locks a key, its group or itself with kiosk's [$i]:
+// panelColors.ts kconfigValue), and a font no file names is KDE's own (Noto Sans, Hack), as KDE's apps show then.
 // refresh reads them again, one at a time (an ask meanwhile shares the one under way), with nothing on the main thread
-// but the asks (pane.py and gsettings run as processes, kdeglobals is read asynchronously). Nothing polls: the app asks
-// again as one of its windows gains the focus, at most once a minute (refreshIfOlder), so a font changed in Konsole
-// reaches the open chats. onDidChange tells the keys whose value changed, as SettingsFile.other answers them; a failed
-// pane.py keeps what it found before, said once.
+// but the asks (pane.py and gsettings run as processes, kdeglobals is read asynchronously), and only those wanted
+// (wants: Chat font's choice; none for the editor's). Nothing polls: the app asks again as one of its windows gains the
+// focus, at most once a minute (refreshIfOlder), so a font changed in Konsole reaches the open chats. onDidChange tells
+// the keys whose value changed, as SettingsFile.other answers them; a failed pane.py, or gsettings, keeps what it found
+// before, said once.
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { runProcess } from "../../agents/claudeCode/backend";
 import { Emitter, type Disposable, type Event } from "../../events";
 import { isGnome, isKde } from "./desktop";
-import { parseKConfig } from "./panelColors";
-import { configDirs } from "./xdg";
+import { configFiles, kconfigValue } from "./panelColors";
 
 // The keys SettingsFile.other answers with them: the terminal's as VS Code's own terminal font, the interface's as one
 // only the app has
@@ -75,38 +76,28 @@ function qtFamily(value: string | undefined): string | undefined {
   return family || undefined;
 }
 
-async function readText(file: string): Promise<string> {
-  try {
-    return await fs.promises.readFile(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-// The desktop's interface and fixed-width families ("": not known here)
-interface Families { ui: string; fixed: string }
+// The desktop's interface and fixed-width families ("": not known here; undefined: its read failed, so the one found
+// before stays), and why a read failed (trouble)
+interface Families { ui: string | undefined; fixed: string | undefined; trouble?: string }
 
 // KDE's: kdeglobals' [General] font and fixed, as KConfig cascades them, else KDE's own
 async function kdeFamilies(env: Env): Promise<Families> {
-  let ui: string | undefined;
-  let fixed: string | undefined;
-  for (const dir of configDirs(env)) {
-    if (ui !== undefined && fixed !== undefined) break;
-    const general = parseKConfig(await readText(path.join(dir, "kdeglobals"))).get("General");
-    ui ??= qtFamily(general?.get("font"));
-    fixed ??= qtFamily(general?.get("fixed"));
-  }
-  return { ui: ui ?? KDE_FONT, fixed: fixed ?? KDE_FIXED };
+  const globals = await configFiles(env, "kdeglobals");
+  return { ui: qtFamily(kconfigValue(globals, "General", "font")) ?? KDE_FONT, fixed: qtFamily(kconfigValue(globals, "General", "fixed")) ?? KDE_FIXED };
 }
 
-// GNOME's: org.gnome.desktop.interface's font-name and monospace-font-name
+// GNOME's: org.gnome.desktop.interface's font-name and monospace-font-name; one gsettings couldn't read, undefined
 async function gnomeFamilies(env: Env): Promise<Families> {
+  let trouble: string | undefined;
   const get = async (key: string) => {
     const r = await runProcess("gsettings", ["get", "org.gnome.desktop.interface", key], { timeoutMs: GSETTINGS_MS, env });
-    return r.code === 0 ? pangoFamily(gvariantString(r.stdout)) : "";
+    if (r.code === 0) return pangoFamily(gvariantString(r.stdout));
+    trouble ??= `gsettings get org.gnome.desktop.interface ${key} ${r.spawnError ? `didn't start (${r.spawnError.code ?? r.spawnError.message})`
+      : r.timedOut ? "took too long" : `failed (exit ${r.code})`}`;
+    return undefined;
   };
   const [ui, fixed] = await Promise.all([get("font-name"), get("monospace-font-name")]);
-  return { ui, fixed };
+  return { ui, fixed, ...(trouble ? { trouble } : {}) };
 }
 
 // pane.py's answer: the terminal's family ("": it names none) and which terminal it is; or why there's none
@@ -117,13 +108,18 @@ export interface DesktopFontsOptions {
   python: () => string; // the Python to run pane.py with (settings.ts python(), at each ask)
   codeDir: string; // the Python backend's folder (pane.py's)
   log: (m: string) => void;
+  // which are looked for, at each ask (Chat font's choice: the terminal's, or the interface's, or neither for the
+  // editor's); one not looked for keeps what was found before. None given: both
+  wants?: () => { terminal: boolean; ui: boolean };
 }
 
 export class DesktopFonts implements Disposable {
   private found = { terminal: "", ui: "" };
   private running: Promise<void> | undefined;
+  private again: Promise<void> | undefined; // (one more, after the one under way: refresh(true))
   private started = -Infinity; // (when the last ask began: Date.now())
-  private said = ""; // (the last trouble said: each said once)
+  private said = ""; // (the last trouble of pane.py said: each said once)
+  private saidDesktop = ""; // (and of gsettings)
   private disposed = false;
   private readonly changed = new Emitter<DesktopFontKey[]>();
   readonly onDidChange: Event<DesktopFontKey[]> = (listener) => this.changed.event(listener);
@@ -138,9 +134,11 @@ export class DesktopFonts implements Disposable {
     return this.found.ui;
   }
 
-  // Both found again (the one under way, if one is)
-  refresh(): Promise<void> {
+  // Both found again (the one under way, if one is; fresh: what's wanted changed, so one under way is followed by one
+  // more, which looks for what's wanted now)
+  refresh(fresh = false): Promise<void> {
     if (this.disposed) return Promise.resolve();
+    if (this.running && fresh) return (this.again ??= this.running.then(() => ((this.again = undefined), this.refresh())));
     if (this.running) return this.running;
     this.started = Date.now();
     const run = this.find().finally(() => {
@@ -162,21 +160,27 @@ export class DesktopFonts implements Disposable {
 
   private async find(): Promise<void> {
     const env = this.o.env;
+    const wants = this.o.wants?.() ?? { terminal: true, ui: true };
+    if (!wants.terminal && !wants.ui) return; // (the editor's font: nothing read)
     const [terminal, desktop] = await Promise.all([
-      this.terminalOf(),
+      wants.terminal ? this.terminalOf() : Promise.resolve(undefined),
       isKde(env) ? kdeFamilies(env) : isGnome(env) ? gnomeFamilies(env) : Promise.resolve<Families>({ ui: "", fixed: "" }),
     ]);
     if (this.disposed) return;
-    if ("trouble" in terminal) {
+    if (terminal && "trouble" in terminal) {
       if (terminal.trouble !== this.said) this.o.log(`The terminal's font: pane.py --terminal-font ${terminal.trouble}; the one found before is kept`);
       this.said = terminal.trouble;
-    } else {
+    } else if (terminal) {
       this.said = "";
     }
+    if (desktop.trouble && desktop.trouble !== this.saidDesktop) this.o.log(`The desktop's fonts: ${desktop.trouble}; the one found before is kept`);
+    this.saidDesktop = desktop.trouble ?? "";
+    // (a terminal that names none: the desktop's fixed-width font, kept as it was where that read failed)
+    const fixed = (family: string) =>
+      family ? cssFamily(family, "monospace") : desktop.fixed === undefined ? this.found.terminal : cssFamily(desktop.fixed, "monospace");
     const next = {
-      terminal: "trouble" in terminal ? this.found.terminal
-        : cssFamily(terminal.family || (terminal.terminal === "konsole" ? desktop.fixed : ""), "monospace"),
-      ui: cssFamily(desktop.ui, "sans-serif"),
+      terminal: !terminal || "trouble" in terminal ? this.found.terminal : fixed(terminal.family),
+      ui: !wants.ui || desktop.ui === undefined ? this.found.ui : cssFamily(desktop.ui, "sans-serif"),
     };
     const keys: DesktopFontKey[] = [];
     if (next.terminal !== this.found.terminal) keys.push(TERMINAL_FONT);
