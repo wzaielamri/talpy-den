@@ -11,9 +11,10 @@
 // an agent's run is its steps, its own words between them.
 //
 // At its foot, while it runs, a box: Claude Code takes no message for a subagent from outside, so your words go to the
-// main chat, which is asked to pass them on with SendMessage (agentRelayText); while the main chat works or asks you
-// something they wait for its turn's end, as Compact does, never the answer to what it asks. Once it ended, no box: a
-// message would start it again as a new run.
+// main chat, which is asked to pass them on with SendMessage (agentRelayText): at once while it works, and while it asks
+// you something for its turn's end, never the answer to what it asks nor in the place of a reply you queued. What you
+// typed stays while the panel is closed (each agent's). Once it ended (or its chat did), no box: a message would start it
+// again as a new run.
 
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
