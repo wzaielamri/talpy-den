@@ -15,7 +15,7 @@
   "scripts": {
     "check": "tsc -p .",
     "build": "node esbuild.mjs",
-    "test": "node esbuild.mjs && node esbuild.mjs --tests && node --test \"out/test/**/*.test.js\"",
+    "test": "node esbuild.mjs && node esbuild.mjs --tests && node --test --test-concurrency=1 \"out/test/**/*.test.js\"",
     "start": "node esbuild.mjs && electron .",
     "rpm": "node esbuild.mjs --production && electron-builder --linux rpm"
   },

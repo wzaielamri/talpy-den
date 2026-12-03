@@ -1812,7 +1812,7 @@ describe("tiles nobody sees", () => {
   const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat", working)
   type Rect = { x: number; y: number; width: number; height: number };
   type Main = { talpyDenTest: { pages: { window: { webContents: { on(e: string, fn: (...a: unknown[]) => void): void; send(c: string, ...a: unknown[]): void } }; hide(): void; show(): Promise<void> } };
-                dirty: Rect[]; told: { key: string; state: string }[] };
+                dirty: Rect[]; told: { key: string; state: string }[]; seenTold: boolean[] };
   let uw: World | undefined;
   let app4: ElectronApplication;
   let dash: Page;
@@ -1828,12 +1828,14 @@ describe("tiles nobody sees", () => {
       const g = globalThis as unknown as Main;
       g.dirty = [];
       g.told = [];
+      g.seenTold = [];
       const contents = g.talpyDenTest.pages.window.webContents;
       contents.on("paint", (_e: unknown, d: unknown) => void g.dirty.push({ ...(d as Rect) }));
       const send = contents.send.bind(contents);
       contents.send = (channel: string, ...args: unknown[]) => {
         const m = args[0] as { type?: string; key?: string; m?: { type?: string; chat?: { state?: string } } } | undefined;
         if (channel === "talpy:message" && m?.type === "tile" && m.m?.type === "chat") g.told.push({ key: m.key!, state: m.m.chat!.state! });
+        if (channel === "talpy:message" && m?.type === "visible") g.seenTold.push(!!(m as { visible?: boolean }).visible);
         send(channel, ...args);
       };
     });
@@ -1878,6 +1880,23 @@ describe("tiles nobody sees", () => {
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   };
   const meets = (d: Rect, r: Rect) => d.x < r.x + r.width && d.x + d.width > r.x && d.y < r.y + r.height && d.y + d.height > r.y;
+  const seenTold = () => app4.evaluate(() => (globalThis as unknown as Main).seenTold.length);
+  // (the page told it isn't seen, after the since-th time it was told, and done drawing as it took that: no paint for
+  // 500 ms, within 10 s. Its last frames as it stops (Talpy's step in the header, the whole page once) can land 350 ms
+  // after it was told while other suites load the machine: counted as the chat's, they failed the hidden case in most
+  // runs. A page that goes on drawing never gets quiet)
+  const unseen = async (since: number, what: string) => {
+    assert.ok(await until(() => app4.evaluate((_e, n) => (globalThis as unknown as Main).seenTold.slice(n).includes(false), since), 10000),
+      `${what}: the page told it isn't seen`);
+    const end = Date.now() + 10000;
+    let quiet = false;
+    while (!quiet && Date.now() < end) {
+      await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
+      await new Promise((done) => setTimeout(done, 500));
+      quiet = (await app4.evaluate(() => (globalThis as unknown as Main).dirty.length)) === 0;
+    }
+    assert.ok(quiet, `${what}: the window draws nothing once the page took it`);
+  };
   // (the long chat's state changed (working, or its turn over: idle), and the paints from then till 2 s after its tile
   // was told of it, those meeting where (every one: null); and the tile's own element's changes meanwhile)
   const whileItChanges = async (to: "work" | "end", where: Rect | null) => {
@@ -1936,8 +1955,10 @@ describe("tiles nobody sees", () => {
     await view("both");
     await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     // the window hidden: every paint
+    const shownOnes = await seenTold();
     await app4.evaluate(() => (globalThis as unknown as Main).talpyDenTest.pages.hide());
     try {
+      await unseen(shownOnes, "hidden");
       const hidden = await whileItChanges("end", null);
       seen.hidden = hidden.paints.length;
       assert.equal(hidden.paints.length, 0, `hidden: ${JSON.stringify(hidden)}`);
@@ -1946,9 +1967,10 @@ describe("tiles nobody sees", () => {
     }
     await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     // the screen locked: every paint, the window shown
+    const unlocked = await seenTold();
     uw!.lock(true);
     try {
-      await new Promise((done) => setTimeout(done, 1000));
+      await unseen(unlocked, "locked");
       const locked = await whileItChanges("work", null);
       seen.locked = locked.paints.length;
       assert.deepEqual([locked.paints.length, locked.changes], [0, 0], `locked: ${JSON.stringify(locked)}`);

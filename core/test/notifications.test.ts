@@ -21,7 +21,9 @@ interface Stub { bin: string; signals: string; calls(): string[][]; env: NodeJS.
 
 // A gdbus that notes each run's arguments (one line each, \x1f between them); its calls answer ids 7, 8, 9…, unless
 // the test wrote a failure; its monitor notes its pid, says what gdbus monitor says first, then follows signals (and
-// ends with its parent). env: the test environment with this bin first on PATH
+// ends with its parent). env: the test environment with this bin first on PATH. One run at a time notes its arguments
+// and takes its id (flock), so the calls' ids follow their order, as a server never gives two calls one id: two Notify
+// calls on their way at once, under load, once read the same id, and every id the test named after them was off by one
 function stubGdbus(): Stub {
   const bin = fs.mkdtempSync(path.join(testEnvironment().root, "gdbus-"));
   const signals = path.join(bin, "signals");
@@ -30,12 +32,14 @@ function stubGdbus(): Stub {
   fs.writeFileSync(argv, "");
   fs.writeFileSync(path.join(bin, "gdbus"), [
     "#!/bin/sh",
+    `exec 9>> '${bin}/lock'; flock 9`,
     `{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> '${argv}'`,
     'case "$1" in',
     `  call) if [ -f '${bin}/fail' ]; then echo 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable' >&2; exit 1; fi`,
+    `        n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; exec 9>&-`,
     `        if [ -f '${bin}/slow' ]; then sleep 0.5; fi`,
-    `        n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; echo "(uint32 $n,)" ;;`,
-    `  monitor) echo $$ > '${bin}/monitor-pid'`,
+    `        echo "(uint32 $n,)" ;;`,
+    `  monitor) exec 9>&-; echo $$ > '${bin}/monitor-pid'`,
     "           echo 'Monitoring signals on object /org/freedesktop/Notifications owned by org.freedesktop.Notifications'",
     "           echo 'The name org.freedesktop.Notifications is owned by :1.42'",
     `           exec tail --pid="$PPID" -n +1 -f '${signals}' ;;`,
@@ -57,6 +61,17 @@ const alive = (pid: number): boolean => {
   }
 };
 const monitorPid = (stub: Stub): number => Number(fs.readFileSync(path.join(stub.bin, "monitor-pid"), "utf8"));
+// What a notification answered, waited for (at most 10 s, never a hang: "none" if it didn't come; no timer left
+// behind). A short window is only for one that must stay open: while other suites load the machine, an answer can
+// take longer than any window
+async function awaited(p: Promise<unknown>): Promise<unknown> {
+  let answer: { is: unknown } | undefined;
+  void p.then((is) => void (answer = { is }));
+  return (await until(() => answer !== undefined, 10000)) ? answer!.is : "none";
+}
+// What the notifications hold: those open (Notify answered), and whether the server's been heard. A test waits for
+// these, not for a time, before it moves the mocked clock
+const inside = (notes: DesktopNotifications) => notes as unknown as { open: Map<number, unknown>; serverHeard: boolean };
 
 test("a notification's action comes back as its index", linuxOnly, async () => {
   const stub = stubGdbus();
@@ -207,7 +222,7 @@ test("a server that sends nothing back: null after 10 minutes, said once, and th
     const answer = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     const monitor = monitorPid(stub);
-    await sleep(100);
+    assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered: its 10 minutes begin");
     mock.timers.tick(9 * 60000);
     assert.equal(await Promise.race([answer, sleep(200).then(() => "pending")]), "pending");
     mock.timers.tick(60000);
@@ -314,7 +329,7 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
     const first = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     fs.appendFileSync(stub.signals, closed(7, 1)); // (expired: in the desktop's history)
-    await sleep(200);
+    assert.ok(await until(() => inside(notes).serverHeard, 10000), "the expiry heard");
     mock.timers.tick(60 * 60000);
     assert.equal(await settled(first), pending, "an hour on: still answerable");
     fs.appendFileSync(stub.signals, invoked(7, "0"));
@@ -326,11 +341,10 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
       assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
       fs.appendFileSync(stub.signals, closed(7 + n, 1));
     }
-    const within = (p: Promise<unknown>) => Promise.race([p, sleep(5000).then(() => pending)]); // (never a hang)
-    assert.equal(await within(shown[0]), null, "the oldest of 51 expired");
+    assert.equal(await awaited(shown[0]), null, "the oldest of 51 expired");
     assert.equal(await settled(shown[1]), pending);
     fs.appendFileSync(stub.signals, invoked(9, "1"));
-    assert.equal(await within(shown[1]), 1);
+    assert.equal(await awaited(shown[1]), 1);
   } finally {
     mock.timers.reset();
     notes.dispose();
@@ -347,13 +361,12 @@ test("an id given again: the older one answers null, the newer one keeps its own
   const settled = (p: Promise<unknown>) => Promise.race([p, sleep(200).then(() => pending)]);
   try {
     const older = notes.show(notice({ expireMs: 0 }));
-    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
-    await sleep(100);
+    assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered: the older's 10 minutes begin");
     mock.timers.tick(5 * 60000);
     fs.writeFileSync(path.join(stub.bin, "id"), "6"); // (the server starts its ids again: 7 next)
     const newer = notes.show(notice({ expireMs: 0 }));
     assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
-    assert.equal(await settled(older), null, "the older answers null");
+    assert.equal(await awaited(older), null, "the older answers null");
     mock.timers.tick(5 * 60000 + 1000); // (the older's 10 minutes over)
     assert.equal(await settled(newer), pending, "the older's timer doesn't answer the newer");
     fs.appendFileSync(stub.signals, invoked(7, "1"));
@@ -391,21 +404,19 @@ test("the monitor runs under setpriv --pdeathsig, in the helpers' environment", 
 test("an expiry heard before Notify's answer counts for the notification it names", linuxOnly, async () => {
   const stub = stubGdbus();
   const notes = new DesktopNotifications(stub.env, () => undefined);
-  const pending = Symbol("pending");
-  const settled = (p: Promise<unknown>) => Promise.race([p, sleep(300).then(() => pending)]);
   try {
     fs.writeFileSync(path.join(stub.bin, "slow"), "");
     const first = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     fs.appendFileSync(stub.signals, closed(7, 1)); // (while Notify is on its way: its id not known yet)
-    await sleep(800);
+    assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered");
     fs.rmSync(path.join(stub.bin, "slow"));
     for (let n = 1; n <= 50; n++) {
       void notes.show(notice());
       assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
       fs.appendFileSync(stub.signals, closed(7 + n, 1));
     }
-    assert.equal(await settled(first), null, "the oldest of 51 expired");
+    assert.equal(await awaited(first), null, "the oldest of 51 expired");
   } finally {
     notes.dispose();
   }
