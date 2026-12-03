@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Menus answer from the moment they open.** A chat's ⋯ menu and the
+  right-click menus built like it started listening for Escape and a click
+  elsewhere, and took the keyboard, a frame after they were drawn, so a quick
+  Escape could slip past and leave the menu open. Now they do it from the
+  moment they're on the page.
+- **An agent's panel shows its type and model whole.** At the side panel's
+  narrowest or in a wider font, *general-purpose · Sonnet 5.5* lost its model
+  to an ellipsis; now each part goes to the next line when there's no room
+  for it, cut only if one alone doesn't fit.
+- **Filter by Color's dots sit in the middle of their rows,** in any font
+  (they sat on the text's baseline, 1 to 2 px high).
+
 ## 1.24.0
 
 ### New

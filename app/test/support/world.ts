@@ -95,9 +95,10 @@ export function display(): { kind: "xvfb" | "headless" } | { skip: string } {
   return { kind: has("Xvfb") ? "xvfb" : "headless" };
 }
 
-// A private Xvfb: its display (":<n>", as -displayfd says once it's ready), listening on no TCP port
+// A private Xvfb: its display (":<n>", as -displayfd says once it's ready), listening on no TCP port; its screen as big
+// as the biggest window a test asks for (budgets.test.ts's 2440 × 1000: Chromium keeps a window to its screen)
 async function startXvfb(): Promise<{ display: string; process: ChildProcess }> {
-  const xvfb = spawn("Xvfb", ["-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "1280x1024x24"], { stdio: ["ignore", "ignore", "pipe", "pipe"] });
+  const xvfb = spawn("Xvfb", ["-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "2560x1600x24"], { stdio: ["ignore", "ignore", "pipe", "pipe"] });
   const number = await new Promise<string>((resolve, reject) => {
     let said = "";
     const timer = setTimeout(() => reject(new Error("Xvfb didn't say its display in 10 s")), 10000);

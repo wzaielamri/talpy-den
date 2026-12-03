@@ -5965,9 +5965,9 @@ button.pane-side-from:hover {
   overflow-wrap: anywhere;
 }
 
-/* (how it does, then what it is: on one line where there's room, else what it is on a line of its own, cut only if it
-   doesn't fit there either; the · between them sits in the type's own room left of it, which the line cuts off when
-   the type starts a line) */
+/* (how it does, then what it is, its type and its model: on one line where there's room, else each part that has no
+   room on a line of its own, cut only if it doesn't fit there either; the · before a part sits in its own room left of
+   it, which the line cuts off when the part starts a line) */
 .pane-agent-kind {
   --pane-agent-dot: 1.1em;
   display: flex;
@@ -5979,13 +5979,13 @@ button.pane-side-from:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.pane-agent-when + .pane-agent-type {
+.pane-agent-type {
   position: relative;
   margin-left: calc(-1 * var(--pane-agent-dot));
   padding-left: var(--pane-agent-dot);
 }
 
-.pane-agent-when + .pane-agent-type::before {
+.pane-agent-type::before {
   content: "·";
   position: absolute;
   left: 0;
@@ -5993,9 +5993,16 @@ button.pane-side-from:hover {
   text-align: center;
 }
 
+/* (each rule on the parts' own class, never a bare * or :last-child: a rule that ends in one is tried on every element
+   of the page, and each new row of a long chat would restyle the whole conversation: chatPage's "a new step restyles its
+   own rows") */
+.pane-agent-when,
+.pane-agent-type:not(:last-child) {
+  margin-right: var(--pane-agent-dot);
+}
+
 .pane-agent-when {
   flex: none;
-  margin-right: var(--pane-agent-dot);
   white-space: nowrap;
 }
 
@@ -9451,10 +9458,22 @@ button.pane-side-from:hover {
   color: var(--vscode-list-hoverForeground);
 }
 
-/* A colour's dot before an entry's label (Filter by Color's: a chat's own dot, .chat-dot below), on its line's
-   baseline: its middle half way up the capitals and the small letters */
+/* A colour's dot before an entry's label (Filter by Color's: a chat's own dot, .chat-dot below): the label a row of the
+   dot and the name, the dot in the middle of its row in any font (on the text's baseline it sat 1 to 2 px high, as
+   much as the font's line is tall), the name cut as a label is */
+.toolbar-menu-label.with-dot {
+  display: flex;
+  align-items: center;
+}
+
 .toolbar-menu .menu-item-dot {
   margin-right: 6px;
+}
+
+.toolbar-menu .menu-item-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .toolbar-menu-keybinding {

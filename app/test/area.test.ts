@@ -2764,6 +2764,7 @@ describe("the frame and the card, on a page of their own", () => {
     await list.click({ button: "right", position: { x: 20, y: 10 } });
     const menu = hp.locator(".pane-edit-menu");
     await menu.waitFor({ timeout: 5000 });
+    await hp.waitForTimeout(300); // (it listens once it's drawn: an effect, up to 100 ms on a window that draws nothing)
     await tileEl().evaluate((t) => {
       t.scrollTop = 30;
       t.dispatchEvent(new Event("scroll"));

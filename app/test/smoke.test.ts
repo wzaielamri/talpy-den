@@ -262,6 +262,11 @@ const pageScrollTo = (top: number) => page.evaluate((t) => {
   const el = document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!;
   el.scrollTop = t === null ? el.scrollHeight : t;
 }, Number.isFinite(top) ? top : null);
+// (the dashboard's window at this size, its page told so)
+const dashTo = async (width: number, height: number) => {
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
+  await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], { timeout: 10000 });
+};
 // (what the dashboard's page shows: its settings page, or the dashboard)
 const pageShows = () => page.evaluate(() => ({
   settings: document.getElementById("settings")?.hidden === false,
@@ -428,10 +433,14 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
     const r = e.getBoundingClientRect();
     return r.top >= document.querySelector(".settings-header")!.getBoundingClientRect().bottom - 1 && r.top < innerHeight;
   });
+  // (a window short enough for the page to scroll: the two rows fit in the dashboard's 780 px, and the headless
+  // platform's window only scrolled as it's at its least)
+  await dashTo(440, 300);
   await pageScrollTo(Infinity);
   assert.equal(await inView(), false, "scrolled away from it");
   await page.evaluate(() => window.postMessage({ type: "appShow", what: "settings", key: "talpyDen.oldChats" }, "*"));
   assert.ok(await until(inView, 5000), "in view again");
+  await dashTo(440, 780);
   // its Clear Settings Search Input clears it (Escape closes the page, as VS Code 1.147's Settings modal: the test below)
   await search.fill("tokens");
   await page.getByRole("button", { name: "Clear Settings Search Input" }).click();
@@ -1019,10 +1028,6 @@ const rectOf = (l: Locator) => l.evaluate((e) => {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
 });
 const cssOf = (l: Locator, ...props: string[]) => l.evaluate((e, ps) => Object.fromEntries(ps.map((p) => [p, getComputedStyle(e).getPropertyValue(p)])), props);
-const dashTo = async (width: number, height: number) => {
-  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
-  await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], { timeout: 10000 });
-};
 test("the quick input is VS Code 1.147's: its box, its field, its rows; Ctrl+↓ ↑ move a row, Alt+↓ ↑ (and Ctrl+Alt) from group to group", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   await dashTo(1200, 800);

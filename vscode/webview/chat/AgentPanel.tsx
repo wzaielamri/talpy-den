@@ -154,10 +154,11 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
         <span class={`pane-agent-state ag-${head.status}`} aria-hidden="true"><span class="agent-dot" /></span>
         <div class="grow pane-agent-what">
           <strong class="pane-agent-title" title={head.title}>{head.title}</strong>
-          {/* (how it does first, so a narrow panel cuts what it is, never that) */}
+          {/* (how it does first, so a narrow panel cuts what it is, never that; what it is in its parts, its type and its
+              model, each going to the next line where the line has no room for it) */}
           <span class="pane-agent-kind">
             <span class={"pane-agent-when" + (head.status === "failed" ? " failed" : "")}>{head.state}</span>
-            {head.kind ? <span class="pane-agent-type" title={head.kind}>{head.kind}</span> : null}
+            {head.kind ? head.kind.split(" · ").map((part) => <span key={part} class="pane-agent-type" title={head.kind}>{part}</span>) : null}
           </span>
         </div>
         <IconButton icon={I.openRun} label={AGENT_MARKDOWN} title={AGENT_MARKDOWN_TIP} onClick={() => post({ type: "openAgentRun", agentId })} />

@@ -25,7 +25,7 @@
 // `toolbar-menu-keybinding` and `[role=separator]` stay beside VS Code's (`monaco-menu`, `action-item`, `keybinding`)
 // for the app's smoke tests.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CODICONS } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
 import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
@@ -137,8 +137,10 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   };
 
   // Open: the keyboard in the menu, on none of its items (where it was kept, to go back to); its keys its own; the
-  // pointer's item has the keyboard; a press elsewhere closes it
-  useEffect(() => {
+  // pointer's item has the keyboard; a press elsewhere closes it. All of it as the menu is put in the page, before it's
+  // drawn (a layout effect: an effect would run a frame later, up to 100 ms on a window that draws nothing, and an
+  // Escape or a press meanwhile would go past it)
+  useLayoutEffect(() => {
     const menu = box.current;
     if (!menu) return undefined;
     const active = document.activeElement;
@@ -293,13 +295,15 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
         aria-controls={opens && sub === row.id ? `${idBase}-${row.id}` : undefined}
         onClick={() => (opens ? openSub(row.id) : choose(row.run, row.keepOpen))}>
         <span class="menu-item-check" aria-hidden="true">{row.checked ? <Icon name={I.done} /> : null}</span>
-        <span class="action-label toolbar-menu-label">
+        <span class={`action-label toolbar-menu-label${row.dot ? " with-dot" : ""}`}>
           {row.dot ? (
-            <span class="chat-dot menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
-              <Icon name={CODICONS["circle-filled"]} />
-            </span>
-          ) : null}
-          {row.label}
+            <>
+              <span class="chat-dot menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
+                <Icon name={CODICONS["circle-filled"]} />
+              </span>
+              <span class="menu-item-text">{row.label}</span>
+            </>
+          ) : row.label}
         </span>
         {row.key ? <span class="keybinding toolbar-menu-keybinding">{row.key}</span> : null}
         {opens ? <span class="menu-submenu-indicator" aria-hidden="true"><Icon name={CODICONS["chevron-right"]} /></span> : null}

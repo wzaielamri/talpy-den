@@ -1179,7 +1179,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const close = () => { setChipMenu(null); setEditMenu(null); setCtxMenu(null); };   // (Esc: escTarget's "menu")
     // (a press anywhere on the page, the window's focus gone; a scroll in the view: a tile's menu stays while
     // another tile's chat comes in below. A tile's, in its tile: a tile under its least size scrolls, its view moving
-    // under the menu, placed in the window: the final review's 5 Minor 6)
+    // under the menu, placed in the window: the final review's 5 Minor 6. Listening once it's drawn, an effect: as a
+    // layout effect, listening as the menu is put in the page, the right-click that opens it closed it at once)
     const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
     window.addEventListener("mousedown", close);
     window.addEventListener("blur", close);

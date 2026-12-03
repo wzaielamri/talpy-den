@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+
+- **Menus answer from the moment they open:** an Escape or a click elsewhere right after a chat's ⋯ menu or a right-click menu opens closes it, where a quick one could slip past and leave it open (the app and VS Code).
+- **An agent's panel shows its type and model whole:** in a narrow side panel or a wider font, the model goes to the next line instead of being cut.
+
+### Every change
+
+- **Menus answer from the moment they open.** A chat's ⋯ menu and the right-click menus built like it (a row's, the dashboard's, Talpy Chat's bar's, the views' menu) started listening for Escape and a click elsewhere, and took the keyboard, a frame after they were drawn, on a busy computer up to a tenth of a second, so a quick Escape could slip past and leave the menu open. Now they do it from the moment they're on the page (the app and VS Code).
+- **An agent's panel: its type and model go to the next line, not cut.** At the side panel's narrowest (280 px, now that you can drag it narrower) or in a wider font, *general-purpose · Sonnet 5.5* lost its model to an ellipsis. Now its type and its model each go to the next line when the line has no room for them, as its state does, and are cut only if one alone doesn't fit its line; its tooltip has both (the app and VS Code).
+- **Filter by Color's dots sit in the middle of their rows.** A colour's dot before its name sat on the text's baseline, 1 to 2 px above the row's middle depending on the font; now it's centred in its row in any font (the app and VS Code).
+
 ## 1.24.0 (2026-12-03)
 
 ### Highlights

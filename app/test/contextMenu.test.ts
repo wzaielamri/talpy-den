@@ -342,7 +342,8 @@ test("an entry's colour dot: before its name, in its colour, the size of a chat'
   const nameAt = await pinned.locator(".toolbar-menu-label").evaluate((l) => l.getBoundingClientRect().left + parseFloat(getComputedStyle(l).paddingLeft));
   assert.equal(Math.round(d.width), 8, "8 px across");
   assert.ok(Math.abs(d.x - nameAt) <= 0.5, "where the name would start, the name after it");
-  assert.ok(Math.abs(d.y + d.height / 2 - (row.y + row.height / 2)) <= 1.5, "centred in its row");
+  const mid = d.y + d.height / 2;
+  assert.ok(Math.abs(mid - (row.y + row.height / 2)) <= 0.5, `centred in its row, in any font: ${mid} in ${row.y}..${row.y + row.height}`);
   assert.equal(await menu().locator(".chat-dot").count(), 1, "only the entry given one");
   await page.keyboard.press("Escape");
   await gone();
