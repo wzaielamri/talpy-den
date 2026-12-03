@@ -9,6 +9,13 @@ compared with the ones before it. Nothing here is real data.
                                           ten tiles), "Bench tile chat 1" on, ids
                                           b0000000-0000-4000-8000-0000000001NN, older
                                           than the three (N at most 99)
+    python3 fake_chats.py HOME --many N   and N more of every size over three accounts (the
+                                          status check's cost at the owner's scale,
+                                          status_cost.py): ~/.claude, ~/.claude-work and
+                                          ~/.claude-home, in 40 project folders, 20 to
+                                          400 KB each, ids c0000000-0000-4000-8000-00000000NNNN,
+                                          older than the others (N at most 5000; --extra
+                                          and --many go together, in either order)
     python3 fake_chats.py --turn PATH N   one more turn, at once (a check)
     python3 fake_chats.py --live HOME ID PID STATE
                                           one of its chats running (the app's tests):
@@ -41,6 +48,14 @@ SHORT, LONG, TURN = list(CHATS)
 FOLDS = "b0000000-0000-4000-8000-000000000004"   # (only for bench.py's find: long replies and messages, make_folds)
 EXTRA_ID = "b0000000-0000-4000-8000-0000000001%02d"   # (--extra's: the k-th, 1 to 99)
 EXTRA_MAX = 99
+MANY_ID = "c0000000-0000-4000-8000-%012d"   # (--many's: the k-th, 1 to MANY_MAX)
+MANY_MAX = 5000
+MANY_FOLDERS = 40
+MANY_PROFILES = {   # (--many's three accounts: folder -> (account id, plan, display name); ~/.claude's is make's)
+    ".claude": None,
+    ".claude-work": ("00000000-0000-4000-8000-00000000b002", "claude_team", "Bench Work"),
+    ".claude-home": ("00000000-0000-4000-8000-00000000b003", "claude_pro", "Bench Home"),
+}
 FOLDER = "repos/bench-app"
 BOOKMARKED = 100   # (the long chat's bookmarks)
 MODEL = "claude-opus-5-5"
@@ -186,9 +201,9 @@ def extra_chats(n):
     return {EXTRA_ID % k: "Bench tile chat %d" % k for k in range(1, n + 1)}
 
 
-def make(home, extra=0):
+def make(home, extra=0, many=0):
     """The three chats, and extra short ones (two turns each), each an hour older than the one before it, after the
-    three: the lists the tests read still start with those."""
+    three: the lists the tests read still start with those. Then many more (make_many), older than any of those."""
     home = Path(home)
     (home / FOLDER).mkdir(parents=True, exist_ok=True)
     profile = home / ".claude"
@@ -216,7 +231,67 @@ def make(home, extra=0):
         path.write_text(dump(lines))
         t = now - 3600 * (len(CHATS) + k)
         os.utime(path, (t, t))
+    if many:
+        make_many(home, many, now - 3600 * (len(CHATS) + EXTRA_MAX + 1))
     return home
+
+
+def make_many(home, n, before):
+    """n transcripts of made-up work over three accounts (MANY_PROFILES: two more beside ~/.claude's), in 40 project
+    folders, each 20 to 400 KB, the newest ending before the time before and each one after it older (0.5 to 2.5 hours
+    apart: the 1,200 of the owner's scale span about 100 days). The k-th is the same for any n (a seed of its own), so
+    a home of 60 holds the first 60 of one of 1,200. Each account's .claude.json has its login and, as Claude keeps
+    them, an entry for each of the 40 folders (trusted, with its last chat's numbers: about 1 KB each)."""
+    home = Path(home)
+    folders = ["repos/bench-project-%02d" % k for k in range(1, MANY_FOLDERS + 1)]
+    for f in folders:
+        (home / f).mkdir(parents=True, exist_ok=True)
+    for k, (name, account) in enumerate(MANY_PROFILES.items()):
+        (home / name / "sessions").mkdir(parents=True, exist_ok=True)
+        path = home / name / ".claude.json"
+        data = json.loads(path.read_text()) if not account else {"oauthAccount": {
+            "accountUuid": account[0], "organizationType": account[1], "displayName": account[2]}}
+        data.update(numStartups=180 + k, hasCompletedOnboarding=True, projects={
+            str(home / f): project_entry(random.Random("%s %s" % (name, f)), MANY_ID % (j + 1)) for j, f in enumerate(folders)})
+        path.write_text(json.dumps(data, indent=2))
+    end = before
+    for k in range(1, n + 1):
+        rnd = random.Random(7000 + k)
+        end -= rnd.uniform(1800, 9000)
+        profile = rnd.choice(list(MANY_PROFILES))
+        cwd = str(home / rnd.choice(folders))
+        size = rnd.randint(20 * 1024, 400 * 1024)
+        sid = MANY_ID % k
+        w = Writer(sid, cwd, seed=rnd.random(), start=end - 3 * 3600)   # (a turn takes 100 s at most: 400 KB ends in time)
+        text = [dump([{"type": "ai-title", "aiTitle": "Bench chat %d: %s" % (k, w.words(3)), "sessionId": sid}])]
+        written = len(text[0])
+        while written < size:
+            text.append(dump(w.turn()))
+            written += len(text[-1])
+        path = home / profile / "projects" / cwd.replace("/", "-") / ("%s.jsonl" % sid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(text))
+        t = min(w.t, end)
+        os.utime(str(path), (t, t))
+    return home
+
+
+def project_entry(rnd, sid):
+    """A folder's entry in an account's .claude.json, as Claude keeps it: trusted, with its last chat's numbers."""
+    tokens = {"inputTokens": rnd.randint(1000, 90000), "outputTokens": rnd.randint(5000, 400000),
+              "cacheReadInputTokens": rnd.randint(10 ** 6, 9 * 10 ** 7), "cacheCreationInputTokens": rnd.randint(10 ** 5, 10 ** 6),
+              "webSearchRequests": 0, "costUSD": round(rnd.uniform(0.5, 80), 6)}
+    return {"allowedTools": [], "mcpContextUris": [], "mcpServers": {}, "enabledMcpjsonServers": [],
+            "disabledMcpjsonServers": [], "hasTrustDialogAccepted": True, "projectOnboardingSeenCount": rnd.randint(1, 4),
+            "hasClaudeMdExternalIncludesApproved": False, "hasClaudeMdExternalIncludesWarningShown": False,
+            "exampleFiles": rnd.sample(FILES, 5), "exampleFilesGeneratedAt": 1760000000000 + rnd.randint(0, 10 ** 10),
+            "lastCost": tokens["costUSD"], "lastAPIDuration": rnd.randint(10 ** 4, 10 ** 7),
+            "lastToolDuration": rnd.randint(10 ** 3, 10 ** 6), "lastDuration": rnd.randint(10 ** 5, 10 ** 8),
+            "lastLinesAdded": rnd.randint(0, 900), "lastLinesRemoved": rnd.randint(0, 400),
+            "lastTotalInputTokens": tokens["inputTokens"], "lastTotalOutputTokens": tokens["outputTokens"],
+            "lastTotalCacheCreationInputTokens": tokens["cacheCreationInputTokens"],
+            "lastTotalCacheReadInputTokens": tokens["cacheReadInputTokens"], "lastTotalWebSearchRequests": 0,
+            "lastModelUsage": {MODEL: tokens}, "lastSessionId": sid}
 
 
 def make_folds(home):
@@ -288,9 +363,12 @@ if __name__ == "__main__":
     elif len(sys.argv) == 4 and sys.argv[1] == "--turn":
         with open(sys.argv[2], "a") as f:
             f.writelines(turn_lines(Path(sys.argv[2]).parents[3], int(sys.argv[3])))
-    elif len(sys.argv) == 2:
-        make(sys.argv[1])
-    elif len(sys.argv) == 4 and sys.argv[2] == "--extra" and sys.argv[3].isdigit() and int(sys.argv[3]) <= EXTRA_MAX:
-        make(sys.argv[1], int(sys.argv[3]))
+    elif len(sys.argv) in (2, 4, 6) and not sys.argv[1].startswith("-"):
+        counts, limits = {}, {"--extra": EXTRA_MAX, "--many": MANY_MAX}
+        for flag, value in zip(sys.argv[2::2], sys.argv[3::2]):
+            if flag not in limits or flag in counts or not value.isdigit() or int(value) > limits[flag]:
+                sys.exit(__doc__)
+            counts[flag] = int(value)
+        make(sys.argv[1], counts.get("--extra", 0), counts.get("--many", 0))
     else:
         sys.exit(__doc__)

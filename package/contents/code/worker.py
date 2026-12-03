@@ -38,7 +38,25 @@ talpy_den.py's module-level caches stay between requests; each is safe:
   once per worker, not per check; what writes into the state folder makes it
   first (private_dir), so one removed meanwhile comes back;
 - _attaching (the terminals attached to background sessions): a scan of this
-  machine's /proc, kept for a second; the same for any HOME or environment.
+  machine's /proc, kept for a second; the same for any HOME or environment;
+- _LISTED (listed_folder's listings: the accounts' projects folders and
+  their folders, all_transcripts', and chats' subagents folders): kept by
+  the folder's path and checked against its stat (device, inode, mtime_ns)
+  at every look, so a folder a file was added to, removed from or renamed in
+  is listed again; each transcript is still stat'ed at every check (a turn
+  appended changes the file, not its folder). One changed in the last two
+  seconds (RACY_NS) isn't kept, and a folder gone from its parent's listing
+  is forgotten when that's listed again;
+- _KEPT_JSON (kept_json: Claude's .claude.json files, which a check read
+  dozens of times, for Profile and trusted_folders; the cache's links.json
+  for LinkCache; the token caches for load_token_cache): kept by the file's
+  path and checked against its stat (device, inode, size, mtime_ns) at every
+  read, under the same two seconds' rule. Each reader gets the same object
+  and only reads it (LinkCache copies what it changes; the token scan and
+  trust_folder, which write their files, read copies of their own);
+- _ONE_CHECK (once_a_check: discover_profiles, a chat's config_dir_value,
+  folder_trusted): kept only from a status check's start to its end (main's
+  start_check and end_check), so it's None between requests.
 
 Python 3.7, as the SSH hosts' scripts.
 """

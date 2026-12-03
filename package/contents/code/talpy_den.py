@@ -113,6 +113,67 @@ def read_json(path, limit=None):
         return None
 
 
+# A file or folder changed less than this before it was read isn't kept by the caches a worker keeps between checks
+# (_KEPT_JSON, _LISTED): another change within the same tick of the file system's clock would leave its stat as it
+# was.
+RACY_NS = 2_000_000_000
+
+# The JSON files a check reads that are big, or read many times, kept between the checks a worker runs (worker.py):
+# Claude's account files (.claude.json: its login, what it knows of each folder; Profile, trusted_folders) and the
+# cache's links.json (LinkCache) and token caches (load_token_cache). A file's path -> (its stat: device, inode,
+# size, mtime_ns; its JSON), read again once the file changed. What it holds is shared by every reader: none changes
+# it (each makes a copy of what it changes; the token scan and trust_folder read their own).
+_KEPT_JSON = {}
+
+
+def kept_json(path):
+    """read_json(path), parsed once per change of the file (_KEPT_JSON). The same object each time: only to
+    be read."""
+    key = str(path)
+    try:
+        st = os.stat(key)
+    except OSError:
+        _KEPT_JSON.pop(key, None)
+        return None
+    stamp = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    kept = _KEPT_JSON.get(key)
+    if kept is not None and kept[0] == stamp:
+        return kept[1]
+    data = read_json(path)
+    if time.time() * 1e9 - st.st_mtime_ns >= RACY_NS:
+        _KEPT_JSON[key] = (stamp, data)
+    else:
+        _KEPT_JSON.pop(key, None)
+    return data
+
+
+# What a status check (main's) works out more than once and can't change within it (discover_profiles,
+# config_dir_value, folder_trusted), kept from its start to its end (start_check, end_check); None outside one, where
+# each call works it out again (an action can change what it reads: trust_folder, a new profile).
+_ONE_CHECK = None
+
+
+def start_check():
+    """A status check begins: what once_a_check works out is kept till end_check."""
+    global _ONE_CHECK
+    _ONE_CHECK = {}
+
+
+def end_check():
+    global _ONE_CHECK
+    _ONE_CHECK = None
+
+
+def once_a_check(key, work):
+    """work()'s answer, or the one it gave for key earlier in this status check (_ONE_CHECK)."""
+    memo = _ONE_CHECK
+    if memo is None:
+        return work()
+    if key not in memo:
+        memo[key] = work()
+    return memo[key]
+
+
 def read_text(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -344,10 +405,11 @@ class Profile:
             name = "main" if is_default else strip_prefix(path.name, ".claude-").lstrip(".") or path.name
         self.label = name
         # Claude Code keeps account info in $CLAUDE_CONFIG_DIR/.claude.json, or
-        # ~/.claude.json when running with the default config dir.
-        data = read_json(path / ".claude.json")
+        # ~/.claude.json when running with the default config dir (read once
+        # per change of the file: kept_json; nothing here changes it)
+        data = kept_json(path / ".claude.json")
         if is_default and not (isinstance(data, dict) and data.get("oauthAccount")):
-            data = read_json(home / ".claude.json")
+            data = kept_json(home / ".claude.json")
         data = data if isinstance(data, dict) else {}
         account = data.get("oauthAccount") if isinstance(data.get("oauthAccount"), dict) else {}
         self.account_id = account.get("accountUuid")
@@ -399,6 +461,13 @@ def is_profile_dir(path):
 
 
 def discover_profiles(home, extra_dirs=()):
+    """The profiles in home and extra_dirs, once a status check (once_a_check: its parts each ask), in a list of
+    its own each time."""
+    key = ("profiles", str(home), tuple(str(e) for e in extra_dirs))
+    return list(once_a_check(key, lambda: find_profiles(home, extra_dirs)))
+
+
+def find_profiles(home, extra_dirs=()):
     candidates = [home / ".claude", *sorted(home.glob(".claude-*"))]
     found = []
     for d in candidates:
@@ -3146,11 +3215,16 @@ def merge_edits(rec, other):
 
 
 def subagent_transcripts(path):
-    """A chat's subagent transcripts: projects/<proj>/<id>/subagents/agent-*.jsonl."""
-    try:
-        return sorted((path.parent / path.stem / "subagents").glob("agent-*.jsonl"))
-    except OSError:
-        return []
+    """A chat's subagent transcripts: projects/<proj>/<id>/subagents/agent-*.jsonl, sorted (as
+    Path.glob finds them; the folder listed again only once it changed: listed_folder). (Its folder's
+    path made as a str: a check asks it twice for each chat it lists, mostly of a folder that isn't there.)"""
+    return sorted(listed_folder(os.path.join(os.path.dirname(str(path)), path.stem, "subagents"), subagent_file))
+
+
+def subagent_file(folder, entry):
+    """A folder's entry (os.DirEntry) named agent-*.jsonl: its Path; else None."""
+    name = entry.name
+    return folder / name if name.startswith("agent-") and name.endswith(".jsonl") else None
 
 
 def chat_edits(path):
@@ -4454,7 +4528,7 @@ class LinkCache:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = kept_json(path)  # (old is only read: what changes is copied into data first)
         ok = isinstance(data, dict) and data.get("version") == self.VERSION
         self.old = data if ok else {}
         self.data = {"version": self.VERSION, "transcripts": {}, "firstUuid": {}, "holds": {}, "chats": {}, "moved": {}}
@@ -5281,8 +5355,8 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
     by_key = {p.key: p for p in ctx.profiles}
     group_of = {key: g for g in groups for key in g["profileKeys"]}
     # (each one's id once: past the first page, every bit of work per chat counts)
-    candidates = [(t, p, f, st, sid) for t, p, f, st in all_transcripts(ctx)
-                  for sid in (f.stem,) if p.key in group_of and sid not in listed]
+    candidates = [(t, p, f, st, sid) for t, p, f, st, sid, _folder in transcript_rows(ctx)
+                  if p.key in group_of and sid not in listed]
     for g in groups:
         g["recent"], g["starred"], g["recentCount"] = [], [], 0
     wanted = set(starred)  # (starred chats not found yet)
@@ -6544,6 +6618,7 @@ def in_background(task):
         return
     if pid:
         return
+    end_check()  # (it outlives the check)
     try:
         os.setsid()
         devnull = os.open(os.devnull, os.O_RDWR)
@@ -6848,27 +6923,100 @@ class PlanWrites:
 
 def all_transcripts(ctx):
     """[(mtime, profile, path, stat)] of every chat transcript, newest first
-    (once per check)."""
+    (once per check): projects/*/*.jsonl in each profile's folder, as
+    Path.glob finds them and in its order. Its folders are listed through
+    listed_folder: one no chat was added to or removed from since the last
+    check isn't listed again. Each transcript is stat'ed every time (a turn
+    appended changes the file, not its folder). With each one's id and
+    folder: transcript_rows."""
     found = getattr(ctx, "transcripts", None)
     if found is not None:
         return found
-    found = []
+    rows = []
     for p in ctx.profiles:
-        try:
-            files = [f for f in p.path.glob("projects/*/*.jsonl") if not side_copy(f.name)]
-        except OSError:
-            continue
-        for f in files:
-            if not valid_id(f.stem) or "." in f.stem:
-                continue
-            try:
-                st = f.stat()
-            except OSError:
-                continue
-            found.append((st.st_mtime, p, f, st))
-    found.sort(key=lambda c: -c[0])
-    ctx.transcripts = found
+        for folder in listed_folder(p.path / "projects", project_folder):
+            for path, f, sid, at in listed_folder(folder, transcript_file):
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                rows.append((st.st_mtime, p, f, st, sid, at))
+    rows.sort(key=lambda c: -c[0])
+    ctx.transcript_rows = rows
+    ctx.transcripts = found = [r[:4] for r in rows]
     return found
+
+
+def transcript_rows(ctx):
+    """all_transcripts with each one's id and its folder (a str): [(mtime,
+    profile, path, stat, id, folder)], for the loops over every one of them
+    (made with the list, so no Path is asked again)."""
+    rows = getattr(ctx, "transcript_rows", None)
+    if rows is None:  # (a list all_transcripts didn't make)
+        rows = ctx.transcript_rows = [(t, p, f, st, f.stem, at[:at.rfind("/")])
+                                      for t, p, f, st in all_transcripts(ctx) for at in (str(f),)]
+    return rows
+
+
+def project_folder(folder, entry):
+    """A folder's entry (os.DirEntry) that's a folder, or a link to one: its Path; else None."""
+    try:
+        return folder / entry.name if entry.is_dir() else None
+    except OSError:
+        return None
+
+
+def transcript_file(folder, entry):
+    """A folder's entry (os.DirEntry) that's a chat's transcript by its name (<id>.jsonl, not a side
+    question's part: side_copy): (its path, its Path, its id, the folder's path); else None."""
+    name = entry.name
+    if not name.endswith(".jsonl") or side_copy(name):
+        return None
+    stem = name[:-len(".jsonl")]  # (Path.stem; a name that's only ".jsonl": none, so no id)
+    if not valid_id(stem) or "." in stem:
+        return None
+    return entry.path, folder / name, stem, str(folder)
+
+
+# The folders a check listed, kept between the checks a worker runs (worker.py): a folder's path -> (its stat
+# when listed: device, inode, mtime_ns; the pick it was listed with; what that picked; every entry's path). Listed
+# again once its mtime changes (a file added, removed or renamed in it; a turn appended changes only the file); one
+# changed less than RACY_NS before isn't kept.
+_LISTED = {}
+
+
+def listed_folder(folder, pick):
+    """What pick(folder, entry) gives for each entry os.scandir lists in folder (a Path, or a str made
+    one when it's listed), in its order, but None; [] when it can't be listed. Kept by the folder's stat
+    (_LISTED): the same answer each time it hasn't changed."""
+    key = str(folder)
+    kept = _LISTED.get(key)
+    try:
+        st = os.stat(key)
+        stamp = (st.st_dev, st.st_ino, st.st_mtime_ns)
+    except OSError:
+        st = stamp = None
+    if kept is not None and kept[0] == stamp and kept[1] is pick:
+        return kept[2]
+    picked, paths, listed = [], set(), st is not None
+    if listed:
+        folder = Path(key) if isinstance(folder, str) else folder
+        try:
+            with os.scandir(key) as entries:
+                for entry in entries:
+                    paths.add(entry.path)
+                    item = pick(folder, entry)
+                    if item is not None:
+                        picked.append(item)
+        except OSError:
+            picked, paths, listed = [], set(), False
+    if kept is not None:  # (the listings of its entries that are gone, forgotten)
+        for path in kept[3] - paths:
+            _LISTED.pop(path, None)
+        _LISTED.pop(key, None)
+    if listed and time.time() * 1e9 - st.st_mtime_ns >= RACY_NS:
+        _LISTED[key] = (stamp, pick, picked, paths)
+    return picked
 
 
 def account_plans(group, ctx, limit=PLANS_LISTED, starred=frozenset(), hidden=frozenset(), left_out=None):
@@ -7380,9 +7528,7 @@ def start_folders(ctx):
     if found is not None:
         return found
     dirs, newest = plan_dirs_of(ctx), {}
-    for t, p, f, _st in all_transcripts(ctx):  # (newest first)
-        path = str(f)
-        folder = path[:path.rfind("/")]
+    for t, p, f, _st, _sid, folder in transcript_rows(ctx):  # (newest first)
         key = (p.key, folder)
         if key not in newest:
             newest[key] = (t, p, f, folder[folder.rfind("/") + 1:])
@@ -8235,7 +8381,18 @@ def config_dir_value(profile, home=None, job=None, for_job=False):
     still goes through it; a new or resumed chat is this profile's, so it
     gets a name that still leads here (else it would open on the account the
     link points to now).
+
+    A chat's (no job) is worked out once a status check (once_a_check: one
+    for each command a row has).
     """
+    if job is None:
+        key = ("config dir", str(profile.path), str(home or Path.home()), for_job)
+        return once_a_check(key, lambda: profile_config_dir(profile, home, None, for_job))
+    return profile_config_dir(profile, home, job, for_job)
+
+
+def profile_config_dir(profile, home=None, job=None, for_job=False):
+    """config_dir_value, worked out now."""
     default = (home or Path.home()) / ".claude"
     if profile.is_default and not profile.path.is_symlink():
         return None
@@ -8251,21 +8408,24 @@ def config_dir_value(profile, home=None, job=None, for_job=False):
 
 def trusted_folders(profile, home=None):
     """The folders Claude's "do you trust this folder?" question was answered
-    yes for (in this profile's account file)."""
-    projects = (account_file(profile, home)[1] or {}).get("projects")
+    yes for (in this profile's account file, read once per change of it:
+    kept_json)."""
+    projects = (account_file(profile, home, kept=True)[1] or {}).get("projects")
     if not isinstance(projects, dict):
         return set()
     return {k for k, v in projects.items() if isinstance(v, dict) and v.get("hasTrustDialogAccepted") is True}
 
 
-def account_file(profile, home=None):
+def account_file(profile, home=None, kept=False):
     """(the file Claude keeps this profile's account in, with what it knows
     of each folder: its trust; its content, or None): the profile's own
-    .claude.json, or the home folder's for ~/.claude itself with none."""
+    .claude.json, or the home folder's for ~/.claude itself with none.
+    kept: its content as kept_json keeps it, only to be read; else read
+    now, a copy of its own (trust_folder changes it)."""
     home = home or Path.home()
 
     def read(path):  # (None for one that isn't what Claude writes)
-        data = read_json(path)
+        data = kept_json(path) if kept else read_json(path)
         return data if isinstance(data, dict) else None
     path = profile.path / ".claude.json"
     data = read(path)
@@ -8344,10 +8504,16 @@ def trust_folder(profile, folder, home=None):
 
 
 def git_root(folder):
-    for q in (folder, *folder.parents):
-        if (q / ".git").exists():
-            return q
-    return None
+    """The nearest of folder (a Path) and the folders above it that has a .git, or None. (With os.path:
+    a check asks it for every chat it lists a command for, and pathlib's steps cost more than the stats.)"""
+    at = str(folder)
+    while True:
+        if os.path.exists(os.path.join(at, ".git")):
+            return Path(at)
+        up = os.path.dirname(at)
+        if up == at:
+            return None
+        at = up
 
 
 def main_repository(root):
@@ -8386,7 +8552,11 @@ def folder_trusted(profile, folder, home=None, trusted=None):
     repository and its worktrees: a chat that went on in one of its own, in
     .claude/worktrees, is trusted there)? Claude never saves it for the home
     folder, so it asks there every time. trusted: trusted_folders(profile),
-    if read already."""
+    if read already; else it's worked out once a status check
+    (once_a_check: each chat's row asks for its folder)."""
+    if trusted is None and isinstance(folder, str):
+        key = ("trusted", str(profile.path), folder, str(home or Path.home()))
+        return once_a_check(key, lambda: folder_trusted(profile, folder, home, trusted_folders(profile, home)))
     trusted = trusted_folders(profile, home) if trusted is None else trusted
     if not trusted or not isinstance(folder, str) or not folder.startswith("/"):
         return False
@@ -8396,12 +8566,14 @@ def folder_trusted(profile, folder, home=None, trusted=None):
     root = git_root(path)
     if root is not None and root != (home or Path.home()) and str(main_repository(root)) in trusted:
         return True
-    for q in (path, *path.parents):
-        if str(q) in trusted:
+    top, at = str(root) if root is not None else None, str(path)
+    while True:  # (path and the folders above it, up to its repository's)
+        if at in trusted:
             return True
-        if q == root:
+        up = os.path.dirname(at)
+        if at == top or up == at:
             return False
-    return False
+        at = up
 
 
 # Claude refuses attach, stop, logs, rm and --bg ("'attach' is disabled by
@@ -11597,14 +11769,17 @@ def day_totals(messages):
 
 
 def load_token_cache(cache_root, profile, now, lock_held):
+    """A profile's token cache, as kept_json keeps it (only to be read); scanned again when that's due and
+    this check holds the lock, in a copy read for it (the scan changes what it's given)."""
     path = token_cache_path(cache_root, profile)
-    cache = read_json(path)
-    if not isinstance(cache, dict) or cache.get("version") != CACHE_VERSION:
-        cache = empty_token_cache()
+
+    def valid(cache):
+        return cache if isinstance(cache, dict) and cache.get("version") == CACHE_VERSION else empty_token_cache()
+    cache = valid(kept_json(path))
     since = now - (number(cache.get("scannedAt")) or 0)
     # a scan "from the future" (the clock was set back since) is due too
     if lock_held and (since >= TOKEN_SCAN_INTERVAL or since < -TOKEN_SCAN_INTERVAL):
-        cache = scan_transcripts(profile, cache, now)
+        cache = scan_transcripts(profile, valid(read_json(path)), now)
         try:
             write_json_atomic(path, cache)
         except OSError:
@@ -14496,6 +14671,7 @@ def main(argv=None):
         except OSError as exc:
             result = {"ok": False, "message": str(exc)}
     else:
+        start_check()
         try:
             result = collect(home, cache_root, config_dirs, with_tokens=with_tokens, keep_done_hours=done_hours,
                              recent=recent, plans=plans, memories=memories,
@@ -14571,6 +14747,8 @@ def main(argv=None):
                 result["errors"].append(f"hooks: {exc}")
         except Exception as exc:  # the widget must always get parseable output
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}", "generatedAt": int(time.time() * 1000)}
+        finally:
+            end_check()
     # ASCII only: a lone surrogate (half an emoji cut off in a title) can't be
     # written as UTF-8, and a host's locale may not be UTF-8 at all
     try:
