@@ -1153,21 +1153,22 @@ def answer_file(path, answer):
     return True
 
 
-def answer_request(cache_root, request_id, decision, note="", answers=None):
+def answer_request(cache_root, request_id, decision, note="", answers=None, old=False):
     """Answer a relayed request: (ok, message). A question takes "answer"
     (answers: {question: [labels or text]}) or "deny". One that's gone:
     (False, NOT_ASKING); one its chat asked again after: (False, ASKS_ELSE);
-    one another window answered first: (False, ANSWERED_ELSEWHERE)."""
+    one another window answered first: (False, ANSWERED_ELSEWHERE). old: an
+    SSH host's run (td.request_dirs: an older hook's folder too)."""
     if decision not in DECISIONS + PLAN_DECISIONS:
         return False, f"Not an answer: {decision}"
     if not re.fullmatch(r"[0-9]+-[0-9a-f]{8}", request_id or ""):
         return False, f"Not a request: {request_id}"
-    folder = next((d for d in td.request_dirs(cache_root) if os.path.isfile(d / (request_id + ".json"))),
+    folder = next((d for d in td.request_dirs(cache_root, old) if os.path.isfile(d / (request_id + ".json"))),
                   td.requests_dir(cache_root))  # (where its hook waits for the answer)
     req = td.read_json(folder / (request_id + ".json"))
     if not isinstance(req, dict) or not td.pid_alive(req.get("hookPid")):
         return False, NOT_ASKING
-    now = td.permission_requests(cache_root).get(req.get("sessionId"))
+    now = td.permission_requests(cache_root, old=old).get(req.get("sessionId"))
     if now is not None and now.get("id") != request_id:
         return False, ASKS_ELSE   # (it asked again since: that one was answered in the chat)
     inp, given = None, None
@@ -3223,7 +3224,7 @@ def main(argv=None):
         elif action == "--type-in":
             result = type_in(home, config_dirs, profile, target, text, session, copy=not (remote or no_copy))
         elif action == "--answer":
-            ok, said = answer_request(cache_root, target, decision, note, answers)
+            ok, said = answer_request(cache_root, target, decision, note, answers, old=remote)
             # (changed: the request you answered is gone; the chat may ask something else now)
             result = {"ok": ok, "message": said,
                       **({"changed": True} if not ok and said in (NOT_ASKING, ASKS_ELSE, ANSWERED_ELSEWHERE) else {})}

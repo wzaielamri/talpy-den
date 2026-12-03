@@ -312,6 +312,10 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **A permission request planted in `~/.cache` is no longer read.** The
+  folder an older permission hook wrote to is read only on SSH hosts and in
+  containers: here, whatever may write your cache could make a waiting chat
+  show its request and refuse your answer to the real one.
 - **A reply typed into a chat's terminal never answers a dialog that came
   up meanwhile.** Talpy Chat types your message into the terminal (or tmux
   pane) that runs the chat, then presses Enter a moment later; a permission

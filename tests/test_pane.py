@@ -698,7 +698,7 @@ class PermissionViewTests(PaneFixture):
         self.addCleanup(lambda: (hook.kill(), hook.wait()))
         for rid, sid, tool, inp in (("123-abcdef01", "asking", "AskUserQuestion", QUESTIONS),
                                     ("124-abcdef02", "mcp", "Bash", {"command": "ls"})):
-            write(self.cache / f"permissions/{rid}.json",
+            write(td.requests_dir(self.cache) / f"{rid}.json",
                   {"id": rid, "at": int(self.now * 1000), "hookPid": hook.pid, "sessionId": sid, "tool": tool,
                    "input": inp, "suggestions": [], "cwd": "/tmp"})
         rows = self.rows()
@@ -724,15 +724,15 @@ class PermissionViewTests(PaneFixture):
         # relayed by the hook: its request, which the widget can answer
         hook = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         self.addCleanup(lambda: (hook.kill(), hook.wait()))
-        write(self.cache / "permissions/123-abcdef01.json",
+        write(td.requests_dir(self.cache) / "123-abcdef01.json",
               {"id": "123-abcdef01", "at": int(self.now * 1000), "hookPid": hook.pid, "sessionId": "bgperm",
                "tool": "Bash", "input": {"command": "make deploy"}, "suggestions": [], "cwd": "/tmp"})
-        write(self.cache / "permissions/100-00000000.json",  # (its hook is gone: dropped)
+        write(td.requests_dir(self.cache) / "100-00000000.json",  # (its hook is gone: dropped)
               {"id": "100-00000000", "at": 1, "hookPid": 4194304 + 4242, "sessionId": "bgperm"})
         rows = self.rows()
         self.assertEqual((rows["bgperm"]["permission"]["line"], rows["bgperm"]["permission"]["answer"],
                           rows["bgperm"]["permission"]["request"]), ("Bash: make deploy", "hook", "123-abcdef01"))
-        self.assertFalse((self.cache / "permissions/100-00000000.json").exists())
+        self.assertFalse((td.requests_dir(self.cache) / "100-00000000.json").exists())
 
     def test_reply_routes(self):
         rows = self.rows()
@@ -998,12 +998,12 @@ class ToolUseTests(PaneFixture):
         hook = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         self.addCleanup(lambda: (hook.kill(), hook.wait()))
         for rid, tool_use_id in (("123-abcdef01", None), ("124-abcdef02", "toolu_9")):
-            write(self.cache / f"permissions/{rid}.json",
+            write(td.requests_dir(self.cache) / f"{rid}.json",
                   {"id": rid, "at": int(self.now * 1000), "hookPid": hook.pid, "sessionId": "tmuxed", "tool": "Bash",
                    "input": {"command": "make deploy"}, "suggestions": [], "cwd": "/tmp", "toolUse": tool_use_id})
             permission = self.rows()["tmuxed"]["permission"]
             self.assertEqual((permission["answer"], permission["request"], permission["toolUse"]), ("hook", rid, tool_use_id))
-            (self.cache / f"permissions/{rid}.json").unlink()
+            (td.requests_dir(self.cache) / f"{rid}.json").unlink()
         # every row's permission has it, even one a stand-in view leaves out
         row = {"state": "waiting", "waitingFor": "permission prompt", "sessionId": "x", "tmux": "s:1.%3"}
         with mock.patch.object(td, "pending_permission", return_value=td.permission_view("Bash", {"command": "ls"}, "")):
@@ -1134,6 +1134,24 @@ class HookTests(unittest.TestCase):
         self.assertEqual(decision["behavior"], "allow")
         self.assertEqual(decision["updatedPermissions"][0]["rules"][0]["ruleContent"], "make")
         self.assertEqual(list(td.requests_dir(self.cache / "talpy-den").iterdir()), [])
+
+    def test_a_request_planted_in_the_cache_isnt_read_here(self):
+        # What can write ~/.cache (a container given it) planted a request there for a waiting chat, newer than its
+        # own, with a pid that's always alive: the chat showed it instead of what it asks, and refused that prompt's
+        # answer (the security review's SEC-6). The hook writes to the state folder; an older one's folder in the
+        # cache is read only on an SSH host's run, where its copy may be older until it's turned on again there
+        hook, request = self.start("Bash", {"command": "rm -rf ~/projects"}, [])
+        cache = self.cache / "talpy-den"
+        fake = "%d-%s" % (int(time.time() * 1000) + 60000, "0badc0de")
+        write(cache / "permissions" / (fake + ".json"),
+              {"id": fake, "at": int(time.time() * 1000) + 60000, "pid": 2, "hookPid": 2, "sessionId": SID, "transcript": None,
+               "cwd": str(self.home), "tool": "Read", "input": {"file_path": str(self.home / "README.md")}, "suggestions": []})
+        self.assertEqual(td.request_dirs(cache), [td.requests_dir(cache)])
+        self.assertEqual(td.permission_requests(cache)[SID]["id"], request["id"])
+        self.assertEqual(td.permission_requests(cache, old=True)[SID]["id"], fake)   # (a host's run)
+        self.assertEqual(pane.answer_request(cache, request["id"], "deny"), (True, "Denied"))
+        self.assertEqual(json.loads(hook.stdout.read())["hookSpecificOutput"]["decision"]["behavior"], "deny")
+        self.assertTrue((cache / "permissions" / (fake + ".json")).exists())   # (not even tidied: never read here)
 
     def test_answered_in_the_chat(self):
         hook, request = self.start()

@@ -3873,11 +3873,15 @@ def names_in(folder):
         return []
 
 
-def request_dirs(cache_root):
-    """requests_dir, then the cache's permissions/, where a copy of the hook
-    older than this one still writes (on an SSH host, until it's turned on
-    again there): what it asks still shows, and your answer goes beside it."""
-    return [requests_dir(cache_root), Path(cache_root) / PERMISSIONS]
+def request_dirs(cache_root, old=False):
+    """requests_dir; on an SSH host's or a container's own run (old), then
+    the cache's permissions/, where a copy of the hook older than this one
+    still writes there (until it's turned on again there): what it asks
+    still shows, and your answer goes beside it. Never here, where the hook
+    is brought up to date at each check (refresh_hooks): whoever may write
+    ~/.cache (a container given it) could plant a request in it, which a
+    waiting chat would show instead of its own, and refuse its answer."""
+    return [requests_dir(cache_root)] + ([Path(cache_root) / PERMISSIONS] if old else [])
 
 
 def pid_alive(pid):
@@ -3892,15 +3896,16 @@ def pid_alive(pid):
     return True
 
 
-def permission_requests(cache_root, now_ms=None):
+def permission_requests(cache_root, now_ms=None, old=False):
     """{session id: its newest open request} of the requests the hook wrote
     (relayed), whose hook still waits; the files of the others are removed.
     The newest: a prompt answered in the chat leaves its hook waiting until
     the chat stops waiting, so when the chat asks again at once, the older
-    request is one it doesn't show any more."""
+    request is one it doesn't show any more. old: an SSH host's run, which
+    reads an older hook's folder too (request_dirs)."""
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     out = {}
-    for folder, name in [(d, n) for d in request_dirs(cache_root) for n in sorted(names_in(d))]:
+    for folder, name in [(d, n) for d in request_dirs(cache_root, old) for n in sorted(names_in(d))]:
         if not name.endswith(".json") or name.endswith(".answer.json"):
             continue
         path = folder / name
@@ -13360,7 +13365,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
     except Exception as exc:
         errors.append(f"chats changing the same files: {exc}")
     try:
-        note_permissions(groups, ctx, permission_requests(cache_root, now_ms))
+        note_permissions(groups, ctx, permission_requests(cache_root, now_ms, old=remote))
     except Exception as exc:
         errors.append(f"permission prompts: {exc}")
     try:

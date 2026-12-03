@@ -98,10 +98,11 @@ def state_root(home):
     return os.path.join(base, "talpy-den")
 
 
-def request_dirs(home):
+def request_dirs(home, old=False):
     """The permission hook's requests folders: the state folder's (made, 0700,
     so it can be watched before the first request; not one others may write
-    in, which isn't watched), then the cache's, where an older hook writes."""
+    in, which isn't watched), then on an SSH host (old) the cache's, where an
+    older hook writes (talpy_den.request_dirs: never here)."""
     state = os.path.join(state_root(home), PERMISSIONS)
     out = []
     try:
@@ -111,9 +112,9 @@ def request_dirs(home):
             out.append(state)
     except OSError:
         pass
-    old = os.path.join(cache_root(home), PERMISSIONS)
-    if os.path.isdir(old):
-        out.append(old)
+    folder = os.path.join(cache_root(home), PERMISSIONS)
+    if old and os.path.isdir(folder):
+        out.append(folder)
     return out
 
 
@@ -556,7 +557,7 @@ def wait(home, extra=(), name="default", timeout=TIMEOUT_S, clock=time.time, req
     except OSError:
         pass
     sessions = session_dirs(home, extra)
-    asks = request_dirs(home) if requests else None
+    asks = request_dirs(home, old=remote) if requests else None
     opening = open_dir() if opens and not remote else None
     offers = offered_path(home, name)
     profiles = profile_dirs(home, extra) if chats else []
