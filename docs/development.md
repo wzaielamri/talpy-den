@@ -100,7 +100,8 @@ core/                     what runs Talpy Den, with no `vscode` import (TypeScri
 │                         the dashboard's pages, the window's status bar, badge and context keys), session.ts (a window's session:
 │                         startSession builds the rest for one window, every command a SessionCall), settings.ts, and the modules
 │                         by area (dashboard, dashboardPages, windowView, actions, accounts, notify, chatPanes, relay, dictation,
-│                         settingRows: the app's settings page's rows the core fills in, …);
+│                         settingRows: the app's settings page's rows the core fills in, phone: what goes to your phone
+│                         while you're away, and when, …);
 │                         src/agents/claudeCode/ (Claude Code's files, the backend and its Python worker, SSH), src/platform/linux/
 │                         (desktop, the core's socket folder, the session bus's wire, the desktop's fonts), src/shared/ (the model and types shared with the view); the core as a
 │                         process: src/service/ (main.ts under systemd's socket, core.ts a session per window), src/protocol/ (the
