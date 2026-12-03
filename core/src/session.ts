@@ -135,7 +135,8 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);
   held.push(account);
   const answerOldest = async (decision: "allow" | "deny"): Promise<void> => {
-    const r = await backend.pane(["--oldest", decision], 20000);
+    // (the extra Claude folders too: a chat's session there says whether it still waits, pane.py oldest_request)
+    const r = await backend.pane(["--oldest", decision, ...settings.configDirArgs()], 20000);
     const message = String(r.message ?? "");
     if (r.ok) host.statusMessage(`$(check) ${message}`, 5000);
     else void host.message("info", noLinks(`Talpy Den: ${message || "Couldn't answer"}`));

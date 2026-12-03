@@ -1277,13 +1277,51 @@ SHORTCUT_ACTIONS = (  # (action, its name, default keys, the same as Qt's key co
 KGLOBALACCEL = ("--dest", "org.kde.kglobalaccel", "--object-path", "/kglobalaccel")
 
 
-def oldest_request(cache_root):
-    """The oldest relayed request a key can answer (not a question: those
-    take answers), and whether a question waits too."""
-    requests = list(td.permission_requests(cache_root).values())
+PROMPT_SETTLE_MS = 2000   # a prompt there for less than this isn't one a key answers: you may not have seen it yet
+
+
+def chat_waits(profiles, req):
+    """Does the chat of a relayed request wait for you now: the session file
+    of its Claude (sessions/<pid>.json in its transcript's Claude folder,
+    else a profile's) says "waiting", as the hook reads it. Answered in the
+    chat, its hook leaves only a moment later."""
+    pid = req.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    transcript = req.get("transcript")
+    # (<Claude folder>/projects/<project>/<chat>.jsonl: also a folder no profile names, an extra one of VS Code's)
+    own = [Path(transcript).parent.parent.parent] if isinstance(transcript, str) and transcript.endswith(".jsonl") else []
+    for folders in (lambda: own, lambda: [p.path for p in profiles()]):
+        for folder in folders():
+            entry = td.read_json(folder / "sessions" / f"{pid}.json")
+            if isinstance(entry, dict):
+                return entry.get("status") == "waiting"
+    return False
+
+
+def oldest_request(cache_root, home=None, extra_dirs=(), now_ms=None):
+    """The oldest relayed request a key can answer, and why there's none:
+    (request, ""), else (None, "question": a question waits, which takes
+    answers; "young": one came less than PROMPT_SETTLE_MS ago; or ""). Not
+    one whose chat doesn't wait for it any more (chat_waits: answered in its
+    chat, its hook still there), nor one that just came: the prompt you
+    looked at may have been answered a moment before, and a key never
+    answers one you haven't seen."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    requests = list(td.permission_requests(cache_root, now_ms).values())
     usable = [r for r in requests if r.get("tool") != td.ASK_TOOL]
-    oldest = min(usable, key=lambda r: r.get("at") or 0) if usable else None
-    return oldest, len(usable) < len(requests)
+    question = len(usable) < len(requests)
+    found = []
+
+    def profiles():   # (read once, when a request's own Claude folder doesn't have its session)
+        if not found:
+            found.append(td.discover_profiles(Path.home() if home is None else Path(home), extra_dirs))
+        return found[0]
+    usable = [r for r in usable if chat_waits(profiles, r)]
+    settled = [r for r in usable if now_ms - (r.get("at") or 0) >= PROMPT_SETTLE_MS]
+    if settled:
+        return min(settled, key=lambda r: r.get("at") or 0), ""
+    return None, "young" if usable else "question" if question else ""
 
 
 def chat_name(req):
@@ -1295,14 +1333,17 @@ def chat_name(req):
     return name or "A chat"
 
 
-def answer_oldest(cache_root, decision):
+def answer_oldest(cache_root, decision, home=None, extra_dirs=(), now_ms=None):
     """Allow (a plan: approve) or deny (a plan: keep planning) the oldest
-    prompt: (ok, what to say)."""
+    prompt a key can answer (oldest_request): (ok, what to say). Every
+    front end's keys come here (Plasma's and the app's Meta+Alt+Y / N, VS
+    Code's Ctrl+Alt+Shift+Y / N)."""
     if decision not in ("allow", "deny"):
         return False, f"Not an answer: {decision}"
-    req, question = oldest_request(cache_root)
+    req, why = oldest_request(cache_root, home, extra_dirs, now_ms)
     if req is None:
-        return False, "A question waits: answer it in the panel" if question else "No chat waits for a permission"
+        return False, {"young": "A prompt just came: look at it first",
+                       "question": "A question waits: answer it in the panel"}.get(why, "No chat waits for a permission")
     plan = req.get("tool") == td.PLAN_TOOL
     ok, said = answer_request(cache_root, req["id"], ("approve" if decision == "allow" else "keep") if plan else decision)
     if not ok:
@@ -3156,7 +3197,7 @@ def main(argv=None):
         elif action == "--terminal-font":
             result = terminal_font(home)
         elif action == "--oldest":
-            ok, said = answer_oldest(cache_root, target)
+            ok, said = answer_oldest(cache_root, target, home, config_dirs)
             if osd:
                 show_note(said, ok)
             result = {"ok": ok, "message": said}

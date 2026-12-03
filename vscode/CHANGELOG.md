@@ -312,6 +312,12 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **Ctrl+Alt+Shift+Y no longer allows a prompt you haven't seen.** Allow
+  the Oldest Prompt answered the prompt that had waited longest, so when the
+  one you looked at had just been answered in its terminal, it allowed
+  another chat's that came a moment before. It now never answers a prompt
+  that came in the last two seconds (*A prompt just came: look at it
+  first*), nor one whose chat no longer waits for it.
 - **A reply chip never runs a command.** A chip made from Claude's question
   or from its guess at your reply sends its text with one click, and a text
   that begins with `!` runs in Claude's shell mode with no permission
