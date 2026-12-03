@@ -934,7 +934,16 @@ class Pane implements Disposable, ReadPlace {
       },
     });
     this.agentRead = read;
+    this.agentListed(findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId).session);   // (one that ended: read once)
     read.viewChanged(this.surface.visible);
+  }
+
+  // Its agent panel's subagent as the dashboard lists it now (opened, and at each state): not at work, or its chat's
+  // session gone, read a last time and no more; at work again, read on; one its listed chat doesn't list (a workflow's
+  // past the newest 40), as it was
+  private agentListed(session: Session | undefined): void {
+    const agent = this.agentRead && session ? agentOf(session, this.agentRead.agentId) : null;
+    if (!session || agent) this.agentRead?.listed(agent?.status === "running");
   }
 
   // The agent panel's box: your words for a subagent of this chat that runs now, which the main chat is asked to pass on
@@ -978,10 +987,7 @@ class Pane implements Disposable, ReadPlace {
     if (session) this.chat = chatRefOf(session, this.host || undefined);
     else if (recent) this.chat = recentRef(recent, this.host || undefined);
     if (movedTo) this.follow(movedTo);
-    // (its agent panel's subagent as the dashboard lists it: not at work, or its chat's session gone, read a last time
-    // and no more; at work again, read on; one its listed chat doesn't list, a workflow's past the newest 40, as it was)
-    const agent = this.agentRead && session ? agentOf(session, this.agentRead.agentId) : null;
-    if (!session || agent) this.agentRead?.listed(agent?.status === "running");
+    this.agentListed(session);
     this.terminalHere = session ? await this.owner.routeHere(session, this.host) : false;
     if (this.disposed) return; // (closed meanwhile)
     const item = session ?? (recent ? { ...recent, chatId: recent.sessionId, state: "done" as const } : undefined);

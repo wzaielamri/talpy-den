@@ -1941,6 +1941,10 @@ test("an SSH host's agent panel reads when its watcher says the chat changed, pa
   };
   const changed = new Emitter<{ host: string; changed: string[]; requests: boolean; wrote: string[] }>();
   const state = demoState(NOW);
+  // (its chat listed on the host lab, its agent a2 at work there)
+  const local = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.agents?.tree.some((a) => a.id === "a2"))!;
+  state.hosts.push({ name: "lab", loading: false, ok: true, error: "", updatedAt: NOW, current: true,
+                     result: { ...state.status!, groups: [{ ...state.status!.groups[0], sessions: [{ ...local, chatId: "h-1", sessionId: "h-1" }] }] } });
   const dash = { opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, pollHostSoon() {}, onState: () => ({ dispose() {} }),
                  onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false, setActionError() {}, setActionInfo() {},
                  onHostChanged: changed.event, hostWatched: () => true, setPaneHosts() {} };
@@ -2065,6 +2069,11 @@ test("the agent panel's read ends once the dashboard lists its agent ended or it
     assert.deepEqual(calls.slice(3).map((c) => c.includes("--wait")), [true, false], "its chat gone: a last read");
     await new Promise((r) => setTimeout(r, 60));
     assert.equal(calls.length, 5);
+    // opened again meanwhile: read once, no wait
+    panel.receive({ type: "agentClose" });
+    panel.receive({ type: "agentOpen", agentId: "a2" });
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(calls.slice(5).map((c) => c.includes("--wait")), [false], "opened on a chat that's gone: one read");
   } finally {
     panel.dispose();
     p.dispose();
