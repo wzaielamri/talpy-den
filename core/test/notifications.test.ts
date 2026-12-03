@@ -20,7 +20,8 @@ const closed = (id: number, reason: number) => `${SIGNALS}.NotificationClosed (u
 interface Stub { bin: string; signals: string; calls(): string[][]; env: NodeJS.ProcessEnv }
 
 // A gdbus that notes each run's arguments (one line each, \x1f between them); its calls answer ids 7, 8, 9…, unless
-// the test wrote a failure; its monitor notes its pid, says what gdbus monitor says first, then follows signals (and
+// the test wrote a failure (half a second late while the test wrote slow, and id n's only once it removed hold-n); its
+// monitor notes its pid, says what gdbus monitor says first, then follows signals (and
 // ends with its parent). env: the test environment with this bin first on PATH. One run at a time notes its arguments
 // and takes its id (flock), so the calls' ids follow their order, as a server never gives two calls one id: two Notify
 // calls on their way at once, under load, once read the same id, and every id the test named after them was off by one
@@ -38,6 +39,7 @@ function stubGdbus(): Stub {
     `  call) if [ -f '${bin}/fail' ]; then echo 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable' >&2; exit 1; fi`,
     `        n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; exec 9>&-`,
     `        if [ -f '${bin}/slow' ]; then sleep 0.5; fi`,
+    `        while [ -f '${bin}/hold-'$n ]; do sleep 0.02; done`, // (the answer of id n held while the test holds it)
     `        echo "(uint32 $n,)" ;;`,
     `  monitor) exec 9>&-; echo $$ > '${bin}/monitor-pid'`,
     "           echo 'Monitoring signals on object /org/freedesktop/Notifications owned by org.freedesktop.Notifications'",
@@ -71,7 +73,10 @@ async function awaited(p: Promise<unknown>): Promise<unknown> {
 }
 // What the notifications hold: those open (Notify answered), and whether the server's been heard. A test waits for
 // these, not for a time, before it moves the mocked clock
-const inside = (notes: DesktopNotifications) => notes as unknown as { open: Map<number, unknown>; serverHeard: boolean };
+const inside = (notes: DesktopNotifications) => notes as unknown as { open: Map<number, { expired: number }>; serverHeard: boolean };
+// An open notification's place among the expired ones (0: not open, or not expired): set once Notify answered and its
+// expiry was heard, in either order
+const expiredOf = (notes: DesktopNotifications, id: number): number => inside(notes).open.get(id)?.expired ?? 0;
 
 test("a notification's action comes back as its index", linuxOnly, async () => {
   const stub = stubGdbus();
@@ -329,7 +334,9 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
     const first = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     fs.appendFileSync(stub.signals, closed(7, 1)); // (expired: in the desktop's history)
-    assert.ok(await until(() => inside(notes).serverHeard, 10000), "the expiry heard");
+    // (Notify answered too: the server can be heard while it's on its way, and the hour below would fire its call's
+    // timer, mocked as well)
+    assert.ok(await until(() => expiredOf(notes, 7) > 0, 10000), "Notify answered, its expiry heard");
     mock.timers.tick(60 * 60000);
     assert.equal(await settled(first), pending, "an hour on: still answerable");
     fs.appendFileSync(stub.signals, invoked(7, "0"));
@@ -340,6 +347,7 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
       shown.push(notes.show(notice()));
       assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
       fs.appendFileSync(stub.signals, closed(7 + n, 1));
+      assert.ok(await until(() => expiredOf(notes, 7 + n) > 0, 10000), `the ${n}th: Notify answered, its expiry heard`);
     }
     assert.equal(await awaited(shown[0]), null, "the oldest of 51 expired");
     assert.equal(await settled(shown[1]), pending);
@@ -417,6 +425,39 @@ test("an expiry heard before Notify's answer counts for the notification it name
       fs.appendFileSync(stub.signals, closed(7 + n, 1));
     }
     assert.equal(await awaited(first), null, "the oldest of 51 expired");
+  } finally {
+    notes.dispose();
+  }
+});
+
+// Notify's answers come back in any order: an expiry heard before its notification's answer takes its place among the
+// expired ones as it's heard, not as the answer comes, so the oldest is the one that expired first
+test("expired ones keep the order their expiries came in, Notify's answers in another order", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const hold = path.join(stub.bin, "hold-7");
+    fs.writeFileSync(hold, "");
+    const first = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    fs.appendFileSync(stub.signals, closed(7, 1)); // (while its Notify is held: its id not known yet)
+    assert.ok(await until(() => inside(notes).serverHeard, 10000), "the first expiry heard");
+    const second = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    fs.appendFileSync(stub.signals, closed(8, 1));
+    assert.ok(await until(() => expiredOf(notes, 8) > 0, 10000), "the second answered and expired, the first still on its way");
+    fs.rmSync(hold);
+    assert.ok(await until(() => expiredOf(notes, 7) > 0, 10000), "the first answered");
+    for (let n = 2; n <= 50; n++) {
+      void notes.show(notice());
+      assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
+      fs.appendFileSync(stub.signals, closed(7 + n, 1));
+      assert.ok(await until(() => expiredOf(notes, 7 + n) > 0, 10000), `the ${n + 1}th expired`);
+    }
+    assert.equal(await awaited(first), null, "the first to expire is the oldest of 51");
+    assert.equal(expiredOf(notes, 8) > 0, true, "the second still answerable");
+    fs.appendFileSync(stub.signals, invoked(8, "1"));
+    assert.equal(await awaited(second), 1);
   } finally {
     notes.dispose();
   }

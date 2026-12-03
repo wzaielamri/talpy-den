@@ -17,7 +17,7 @@
 //   so a click in the first instant isn't missed; a signal heard before Notify's answer gave the id is kept for it.
 //   Closed by you or by a program: null. Expired (reason 1, or 4): not dismissed, as VS Code's toast goes into its
 //   notification centre: it stays open, its actions answer from the desktop's history, the last EXPIRED_KEPT of them
-//   (an older one answers null). An id the server gives again while one of it is open (its ids started over): the
+//   in the order their expiries came, one heard before Notify's answer too (an older one answers null). An id the server gives again while one of it is open (its ids started over): the
 //   older answers null.
 //   The servers this targets (Plasma, GNOME) send those signals to every listener; one that sends them only to the
 //   program that called Notify (gdbus call, gone by then) never answers: till the server has been heard (any signal
@@ -102,7 +102,7 @@ export class DesktopNotifications implements Notices {
   private monitor: Monitor | undefined;
   private readonly open = new Map<number, Open>(); // (each notification shown, by id)
   private readonly early = new Map<number, string | null>(); // (an answer heard for an id not known yet, while a Notify is on its way)
-  private readonly earlyExpired = new Set<number>(); // (and an expiry heard so)
+  private readonly earlyExpired = new Map<number, number>(); // (and an expiry heard so: its place among the expired, taken as it's heard)
   private calling = 0; // (Notify calls on their way)
   private linger: NodeJS.Timeout | undefined;
   private readonly aborts = new Set<AbortController>();
@@ -151,8 +151,9 @@ export class DesktopNotifications implements Notices {
       else {
         this.open.set(shown, entry);
         entry.quiet = this.quietTimer(shown, entry);
-        if (this.earlyExpired.has(shown)) {
-          entry.expired = ++this.expiries;
+        const place = this.earlyExpired.get(shown);
+        if (place !== undefined) { // (its place as the expiry came, not as Notify's answer did: answers come in any order)
+          entry.expired = place;
           this.keepExpired();
         }
       }
@@ -290,8 +291,8 @@ export class DesktopNotifications implements Notices {
       this.keepExpired();
     } else if (open) open.answer(key);
     else if (this.calling && !this.early.has(id) && this.early.size + this.earlyExpired.size < EARLY_MAX) {
-      if (expired) this.earlyExpired.add(id);
-      else this.early.set(id, key);
+      if (!expired) this.early.set(id, key);
+      else if (!this.earlyExpired.has(id)) this.earlyExpired.set(id, ++this.expiries);
     }
   }
 
