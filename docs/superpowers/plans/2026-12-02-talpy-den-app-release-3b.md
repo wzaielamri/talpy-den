@@ -1271,6 +1271,16 @@ How:
     - [ ] SEC-1: in a real tmux chat with the hook on, a prompt is answered from the panel (the hook's call and the transcript's match; if they didn't, the answer would be refused and notified twice, which is safe).
     - [ ] SEC-3: a reply typed into a chat's terminal while a real Claude dialog comes up is held, never Enter on the dialog.
     - [ ] SEC-4: plasmashell restarted while the app has a notification open: its buttons answer nothing afterwards.
+  - **Agent panel (a subagent's own chat, Open its chat):**
+    - [ ] Open its chat from Talpy Chat's Agents, from a workflow's agent, from a dashboard row and from an app card (a card turns full with the panel); new steps come in live.
+    - [ ] In VS Code: Open its chat in a Talpy Chat tab, and from an agent under a chat's row in the side bar.
+    - [ ] Close the panel, hide the window, or turn its tile into a card: no `pane.py --agent` keeps running.
+    - [ ] Send from the box while a background agent runs: the main chat uses SendMessage, and "From the main chat" shows in the panel.
+    - [ ] While the main chat asks for a permission, the box's words wait for its turn's end, never the answer; with a reply of yours already queued, they're refused with a note.
+    - [ ] A finished agent: no box, the line about a new run. One whose chat ended mid-run says Stopped, with no box.
+    - [ ] An SSH host's or a container's chat: about every 10 s, and no sooner than 5 s after the last look when its watcher says the chat changed.
+    - [ ] Open as Markdown opens the run.
+    - [ ] Plasma is unchanged.
 - [ ] **Step 4:** the four checks, the rpm built (`npm run rpm` in the throwaway container) and `TALPY_DEN_RPM=… npm test`. Commit: "Release 3b: the budgets measured again with everything on, the docs…"
 
 **Clients:**
