@@ -33,11 +33,11 @@ test("the port ssh <host> uses: asked without blocking, once per host and author
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-ssh-port-"));
   try {
     const ran = path.join(dir, "ran");
-    fs.writeFileSync(path.join(dir, "ssh"), `#!/bin/sh\necho "$*" >> '${ran}'\nsleep 0.3\nprintf 'user me\\nport 2222\\n'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "ssh"), `#!/bin/sh\necho "$*" >> '${ran}'\nsleep 1\nprintf 'user me\\nport 2222\\n'\n`, { mode: 0o755 });
     const env = { ...process.env, PATH: [dir, process.env.PATH ?? ""].join(path.delimiter) };
     const t0 = Date.now();
     const asked = sshPort("gpu-box", "ssh-remote+gpu-box-a", env);
-    assert.ok(Date.now() - t0 < 100, "it doesn't wait for ssh");
+    assert.ok(Date.now() - t0 < 500, "it doesn't wait for ssh");   // (its ssh answers after 1 s; a busy machine spawns slowly)
     const again = sshPort("gpu-box", "ssh-remote+gpu-box-a", env);
     assert.deepEqual([await asked, await again], [2222, 2222]);
     assert.equal(fs.readFileSync(ran, "utf8"), "-G gpu-box\n", "one ssh for both");
