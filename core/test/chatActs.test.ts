@@ -186,8 +186,9 @@ function panesOf(offers: Record<string, unknown> | null) {
   const fake = new FakeHost();
   const panes: string[][] = [];
   const backend = {
-    pane: async (args: string[]) => {
-      panes.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"));
+    // (your words after the arguments, as pane.py takes them in from its stdin: Backend.pane's texts)
+    pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
+      panes.push([...args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"), ...Object.entries(texts ?? {}).flat()]);
       if (args[0] === "--complete") return offers ? { ok: true, ...offers } : { ok: false, message: "it couldn't be read" };
       return { ok: true, how: "background", message: "Sent: it goes once its turn is over" };
     },

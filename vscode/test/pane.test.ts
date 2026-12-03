@@ -42,6 +42,9 @@ function waitingState(answer: "hook" | "keys" | ""): ViewState {
 
 // (without the --config-dir of the folders this test runs with)
 const own = (args: string[]) => (args.includes("--config-dir") ? args.slice(0, args.indexOf("--config-dir")) : args);
+// (what pane.py takes in: its arguments (own's), then your words, which it reads from its stdin, never its command line:
+// Backend.pane's texts, the security review's SEC-9)
+const took = (args: string[], texts?: Record<string, string>) => [...own(args), ...Object.entries(texts ?? {}).flat()];
 
 // A cache a test gives itself (XDG_CACHE_HOME, which the tests after it keep), removed once the file's tests are
 // done
@@ -67,7 +70,7 @@ function chatPanes(backend: unknown, dash: unknown, actions: unknown = {}, termi
 
 function panes(state: ViewState, answers: Record<string, unknown> = {}) {
   const calls: string[][] = [];
-  const backend = { pane: async (args: string[]) => (calls.push(own(args)), { ok: true, message: "Allowed", ...answers }) };
+  const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => (calls.push(took(args, texts)), { ok: true, message: "Allowed", ...answers }) };
   const dash = { opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {} };
   const opened: unknown[] = [];
   const actions = { open: async (c: unknown) => void opened.push(c), unqueue: async () => undefined };
@@ -81,7 +84,7 @@ test("an answer goes to the hook's request the state names, else to the chat's k
   const row = state.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
   const { p, calls } = panes(state);
   assert.deepEqual(await p.answer(chatRefOf(row), "deny", shownAsk(row.permission), " use make "), { ok: true, message: "Allowed" });
-  assert.deepEqual(calls[0], ["--answer", "1792957203525-37d298fb", "--decision", "deny", "--note", "use make"]);
+  assert.deepEqual(calls[0], ["--answer", "1792957203525-37d298fb", "--decision", "deny", "--note", "use make"]);   // (the note: on its stdin)
 
   const keys = waitingState("keys");
   const row2 = keys.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
@@ -127,17 +130,13 @@ test("nothing is answered for a chat that doesn't ask, or that only its own dial
 // One command-line argument holds 128 KiB at most: a long reply (60,000
 // characters of Japanese is 180 KB) goes in a file of its own, private to
 // you, which is gone after; one over 100,000 characters isn't sent
-test("a long reply goes to pane.py in a file of its own, removed after", async () => {
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-  process.env.XDG_CACHE_HOME = ownCache("talpy-den-text-");
+test("a long reply goes to pane.py whole, on its stdin, never in its command line", async () => {
   const state = demoState(NOW);
   const row = state.status!.groups.flatMap((g) => g.sessions)[0];
-  const seen: [string, number, string][] = [];
+  const seen: [boolean, string | undefined][] = [];
   const backend = {
-    pane: async (args: string[]) => {
-      const file = args[args.indexOf("--text-file") + 1];
-      seen.push([args.includes("--text") ? "text" : "file", fs.statSync(file).mode & 0o777, fs.readFileSync(file, "utf8")]);
+    pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
+      seen.push([args.some((a) => a.includes("語")), texts?.["--text"]]);
       return { ok: true, message: "Sent" };
     },
   };
@@ -145,8 +144,7 @@ test("a long reply goes to pane.py in a file of its own, removed after", async (
   const p = chatPanes(backend, dash);
   const long = "語".repeat(60000);
   assert.equal((await p.send(chatRefOf(row), long, "auto", false)).ok, true);
-  assert.deepEqual(seen, [["file", 0o600, long]]);
-  assert.deepEqual(fs.readdirSync(path.join(process.env.XDG_CACHE_HOME, "talpy-den")).filter((f) => f.startsWith("text-")), [], "gone after");
+  assert.deepEqual(seen, [[false, long]]);
   assert.deepEqual(await p.send(chatRefOf(row), "a".repeat(100001), "auto", false), { ok: false, message: "That message is too long" });
 });
 
@@ -155,7 +153,8 @@ test("a reply goes to pane.py --send; copy goes to the clipboard and opens the c
   const row = state.status!.groups.flatMap((g) => g.sessions)[0];
   const { p, calls, opened } = panes(state);
   assert.equal((await p.send(chatRefOf(row), "  and the docs  ", "auto", false)).ok, true);
-  assert.deepEqual(calls[0].slice(0, 6), ["--send", row.chatId, "--text", "and the docs", "--how", "auto"]);
+  assert.deepEqual(calls[0].slice(0, 4), ["--send", row.chatId, "--how", "auto"]);
+  assert.deepEqual(calls[0].slice(-2), ["--text", "and the docs"]);
   assert.ok(calls[0].includes("--session"));
   await p.send(chatRefOf(row), "later on", "background", true);
   assert.deepEqual(calls[1].slice(calls[1].indexOf("--after-turn"), calls[1].indexOf("--after-turn") + 3), ["--after-turn", "--name", row.name]);
@@ -169,7 +168,7 @@ test("a reply goes to pane.py --send; copy goes to the clipboard and opens the c
   // Enter: a terminal that takes no text gets the copy (Claude there doesn't quit), asked of pane.py as auto
   const entered = await ask.p.send(chatRefOf(row), " and the tests ", "enter", false);
   assert.deepEqual(entered, { ok: true, message: "Its terminal takes no text from outside, so your message is in the clipboard: paste it there" });
-  assert.deepEqual(ask.calls[1].slice(0, 6), ["--send", row.chatId, "--text", "and the tests", "--how", "auto"]);
+  assert.deepEqual([...ask.calls[1].slice(0, 4), ...ask.calls[1].slice(-2)], ["--send", row.chatId, "--how", "auto", "--text", "and the tests"]);
   assert.equal(clipboardWrites.at(-1), "and the tests");
   assert.equal(ask.opened.length, 1);
   const typed = panes(state, { how: "typed", message: "Sent" });
@@ -278,7 +277,7 @@ test("a command for Claude's own panel goes to its terminal, never sent: typed i
   const row = state.status!.groups.flatMap((g) => g.sessions)[0];
   const { p, calls, opened } = panes(state, { how: "copy", copied: false, text: "/config", message: "Paste it into its terminal" });
   assert.deepEqual(await p.typeIn(chatRefOf(row), "/config"), { ok: true, message: "It's in the clipboard. Paste it into its terminal" });
-  assert.deepEqual(calls[0].slice(0, 5), ["--type-in", row.chatId, "--text", "/config", "--no-copy"]);
+  assert.deepEqual([...calls[0].slice(0, 3), ...calls[0].slice(-2)], ["--type-in", row.chatId, "--no-copy", "--text", "/config"]);
   assert.equal(clipboardWrites.at(-1), "/config");   // (VS Code's clipboard)
   assert.equal(opened.length, 1);
   const typed = panes(state, { how: "typed", message: "It's typed into its terminal: press Enter there" });
@@ -694,8 +693,8 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
   const calls: string[][] = [];
   let release: () => void = () => undefined;
   const started = new Promise<void>((r) => (release = r));
-  const backend = { pane: async (args: string[]) => {
-    calls.push(own(args));
+  const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
+    calls.push(took(args, texts));
     if (args[0] === "--start") {
       await started;
       return { ok: true, how: "background", chat: NEW, id: NEW.slice(0, 8), profileDir: ".claude-work", message: "Started" };
@@ -725,14 +724,15 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
     await tick();
     assert.equal(calls.filter((c) => c[0] === "--start").length, 1, "started once");
     const start = calls.find((c) => c[0] === "--start")!;
-    assert.deepEqual(start.slice(0, 10), ["--start", ".claude-work", "--cwd", "/home/me/repos/app", "--text", "Fix the tests", "--model", "opus", "--effort", "ultracode"]);
+    assert.deepEqual(start.slice(0, 8), ["--start", ".claude-work", "--cwd", "/home/me/repos/app", "--model", "opus", "--effort", "ultracode"]);
+    assert.deepEqual(start.slice(-2), ["--text", "Fix the tests"]);
     assert.equal(chats().at(-1)!.starting, true, "Starting…");
     release();
     await tick(50);
     const results = panel.sent.filter((m) => (m as { type: string; kind?: string }).type === "result").map((m) => m as { kind: string; ok: boolean; went?: boolean; id?: number });
     assert.deepEqual(results.map((r) => [r.kind, r.ok, r.went, r.id]), [["send", true, true, 1], ["send", true, true, 2]]);
     const send = calls.find((c) => c[0] === "--send")!;
-    assert.deepEqual(send.slice(0, 4), ["--send", NEW, "--text", "and the docs"], "the second one to the chat it started");
+    assert.deepEqual([...send.slice(0, 2), ...send.slice(-2)], ["--send", NEW, "--text", "and the docs"], "the second one to the chat it started");
     assert.equal(chats().at(-1)!.chatId, NEW);
     assert.equal(chats().at(-1)!.fresh, null);
   } finally {
@@ -1021,9 +1021,9 @@ test("messages to a chat go one at a time, in the order sent: one sent while the
   const release = (answer: unknown) => waiting.splice(0).forEach((r) => r(answer));
   let fail = false;
   const backend = {
-    pane: (args: string[]) => {
+    pane: (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
       if (args[0] === "--conversation") return Promise.resolve({ ok: true, unchanged: true });
-      calls.push(args);
+      calls.push(took(args, texts));
       return fail ? Promise.reject(new Error("the helper fell over")) : new Promise((r) => waiting.push(r));
     },
   };
@@ -1071,8 +1071,8 @@ test("messages to a chat go one at a time, in the order sent: one sent while the
 test("a held message goes when its moment is up, also when its tab closed first; one taken back doesn't", async () => {
   const row = demoState(NOW).status!.groups.flatMap((g) => g.sessions)[0];
   const sent: string[] = [];
-  const backend = { pane: async (args: string[]) => args[0] === "--send"
-    ? (sent.push(args[args.indexOf("--text") + 1]), { ok: true, how: "background", message: "Sent" }) : { ok: true, unchanged: true } };
+  const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => args[0] === "--send"
+    ? (sent.push(texts!["--text"]!), { ok: true, how: "background", message: "Sent" }) : { ok: true, unchanged: true } };
   const dash = { opened() {}, state: () => demoState(NOW), refresh: async () => undefined, pollHost: async () => undefined, setActionError() {},
                  onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false };
   const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false });
@@ -2020,9 +2020,9 @@ test("a bookmark is written by pane.py --bookmark, a host's chat's with --host (
   const calls: string[][] = [];
   const done: string[] = [];
   let v = 10;
-  const backend = { pane: async (args: string[]) => {
+  const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
     if (args[0] !== "--bookmark") return { ok: true, unchanged: true };
-    calls.push(own(args));
+    calls.push(took(args, texts));
     // (the first write is the slow one: the second still waits for it)
     await new Promise((r) => setTimeout(r, calls.length === 1 ? 40 : 1));
     done.push(args.includes("--off") ? "off" : "on");
@@ -2038,7 +2038,7 @@ test("a bookmark is written by pane.py --bookmark, a host's chat's with --host (
   panel.receive({ type: "bookmark", id: 2, key: "m1", on: false, kind: "claude", at: 5, text: "" });
   await new Promise((r) => setTimeout(r, 80));
   assert.deepEqual(calls, [
-    ["--bookmark", "mark-1", "--key", "m1", "--kind", "claude", "--at", "5", "--text", "Done and dusted", "--profile", ".claude-work", "--host", "lab"],
+    ["--bookmark", "mark-1", "--key", "m1", "--kind", "claude", "--at", "5", "--profile", ".claude-work", "--host", "lab", "--text", "Done and dusted"],
     ["--bookmark", "mark-1", "--key", "m1", "--off", "--profile", ".claude-work", "--host", "lab"],
   ]);
   assert.deepEqual(done, ["on", "off"], "the second waited for the first");
@@ -2058,7 +2058,7 @@ test("a bookmark is written by pane.py --bookmark, a host's chat's with --host (
   p.open({ chatId: "mark-2", sessionId: "mark-2", profileDir: ".claude", name: "y" } as never);
   recorded.panels.at(-1)!.receive({ type: "bookmark", id: 1, key: "u1", on: true, kind: "you", at: 7, text: "Fix it" });
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(calls.at(-1), ["--bookmark", "mark-2", "--key", "u1", "--kind", "you", "--at", "7", "--text", "Fix it", "--profile", ".claude"]);
+  assert.deepEqual(calls.at(-1), ["--bookmark", "mark-2", "--key", "u1", "--kind", "you", "--at", "7", "--profile", ".claude", "--text", "Fix it"]);
   p.dispose();
 });
 
@@ -2502,16 +2502,11 @@ test("Ask from here: one asked finds its own (asked from the same message); the 
 });
 
 test("Ask from here: --part read where the chat is (a host's with --host), a question with --from; what isn't a message's key isn't run", async () => {
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-  process.env.XDG_CACHE_HOME = ownCache("talpy-den-from-");
   const calls: string[][] = [];
-  const texts: string[] = [];
   const answer = { id: "0123456789ab", q: "Why?", at: NOW, pick: "haiku", model: "claude-haiku-4-5", a: "A", done: NOW + 5, since: "msg_2", from: PART };
-  const backend = { pane: async (args: string[]) => {
+  const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
     if (args[0] !== "--side-question") return { ok: true, unchanged: true };
-    calls.push(own(args));
-    if (args.includes("--text-file")) texts.push(fs.readFileSync(args[args.indexOf("--text-file") + 1], "utf8"));
+    calls.push(took(args, texts));
     if (args.includes("--part")) {
       const key = args[args.indexOf("--part") + 1];
       return key === "old" ? { ok: true, part: null } : key === "gone" ? { ok: false, missing: true, message: "Not there" } : { ok: true, part: { ...PART, junk: 1 } };
@@ -2534,41 +2529,33 @@ test("Ask from here: --part read where the chat is (a host's with --host), a que
   assert.deepEqual(calls, [["--side-question", "from-1", "--part", "msg_2", "--profile", ".claude"],
                            ["--side-question", "from-1", "--part", "old", "--profile", ".claude"],
                            ["--side-question", "from-1", "--part", "gone", "--profile", ".claude"],
-                           ["--side-question", "from-1", "--text", "Why?", "--model", "haiku", "--from", "msg_2", "--profile", ".claude"]]);
+                           ["--side-question", "from-1", "--model", "haiku", "--from", "msg_2", "--profile", ".claude", "--text", "Why?"]]);
   const got = sides().sort((x, y) => Number(x.id) - Number(y.id));
   assert.deepEqual(got.slice(0, 3), [{ type: "side", kind: "part", id: 1, chatId: "from-1", ok: true, message: "", part: PART },
                                      { type: "side", kind: "part", id: 2, chatId: "from-1", ok: true, message: "", part: null },
                                      { type: "side", kind: "part", id: 3, chatId: "from-1", ok: false, message: "Not there", part: null, missing: true }]);
   assert.deepEqual(got[3], { type: "side", kind: "ask", id: 4, chatId: "from-1", ok: true, message: "", side: answer, sides: [answer], sidesV: 3 });
   assert.deepEqual(got.slice(4).map((m) => [m.kind, m.id, m.ok, m.message]), [["ask", 6, false, "Which message?"], ["ask", 7, false, "Which message?"]]);
-  // an SSH host's chat: read and asked there (--host), the question in a file of its own, gone after
+  // an SSH host's chat: read and asked there (--host), the question on pane.py's stdin (remote.py's to the host)
   p.open({ chatId: "from-2", sessionId: "from-2", profileDir: ".claude-work", name: "y", host: "lab" } as never);
   const host = recorded.panels.at(-1)!;
   host.receive({ type: "sidePart", id: 1, key: "u-1" });
   host.receive({ type: "sideAsk", id: 2, text: "On the host?", pick: "", from: "u-1" });
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(calls[4], ["--side-question", "from-2", "--part", "u-1", "--profile", ".claude-work", "--host", "lab"]);
-  const asked = calls[5];
-  assert.deepEqual([...asked.slice(0, 3), ...asked.slice(4)], ["--side-question", "from-2", "--text-file", "--from", "u-1", "--profile", ".claude-work", "--host", "lab"]);
-  assert.equal(texts.at(-1), "On the host?");
-  assert.deepEqual(fs.readdirSync(path.join(process.env.XDG_CACHE_HOME, "talpy-den")).filter((f) => f.startsWith("text-")), [], "gone after");
+  assert.deepEqual(calls[5], ["--side-question", "from-2", "--from", "u-1", "--profile", ".claude-work", "--host", "lab", "--text", "On the host?"]);
   p.dispose();
 });
 
-test("a side question goes to pane.py --side-question (a host's with --host, in a file of its own), several at once; its answer only as what it can be", async () => {
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-  process.env.XDG_CACHE_HOME = ownCache("talpy-den-side-");
+test("a side question goes to pane.py --side-question (a host's with --host, on its stdin), several at once; its answer only as what it can be", async () => {
   const calls: string[][] = [];
-  const texts: string[] = [];
   const item = (q: string) => ({ id: "0123456789ab", q, at: NOW, pick: "", model: "claude-opus-5-5", a: `About ${q}`, done: NOW + 5 });
   let v = 20;
-  const backend = { pane: async (args: string[]) => {
+  const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {
     if (args[0] !== "--side-question") return { ok: true, unchanged: true };
-    calls.push(own(args));
-    if (args.includes("--text-file")) texts.push(fs.readFileSync(args[args.indexOf("--text-file") + 1], "utf8"));
+    calls.push(took(args, texts));
     if (args.includes("--remove")) return { ok: true, message: "", sides: [], sidesV: ++v };
-    const q = args.includes("--text") ? args[args.indexOf("--text") + 1] : texts.at(-1)!;
+    const q = texts!["--text"]!;
     await new Promise((r) => setTimeout(r, q === "slow" ? 60 : 1));   // (the first is slow: the second doesn't wait for it)
     return { ok: true, message: "", side: { ...item(q), junk: 1 }, sides: [item(q), { bad: 1 }], sidesV: ++v, extra: "x" };
   } };
@@ -2580,8 +2567,8 @@ test("a side question goes to pane.py --side-question (a host's with --host, in 
   panel.receive({ type: "sideAsk", id: 1, text: "slow", pick: "" });
   panel.receive({ type: "sideAsk", id: 2, text: "  Why 52?  ", pick: "haiku" });
   await new Promise((r) => setTimeout(r, 120));
-  assert.deepEqual(calls, [["--side-question", "side-1", "--text", "slow", "--profile", ".claude"],
-                           ["--side-question", "side-1", "--text", "Why 52?", "--model", "haiku", "--profile", ".claude"]]);
+  assert.deepEqual(calls, [["--side-question", "side-1", "--profile", ".claude", "--text", "slow"],
+                           ["--side-question", "side-1", "--model", "haiku", "--profile", ".claude", "--text", "Why 52?"]]);
   assert.deepEqual(answers().map((m) => m.id), [2, 1], "the second didn't wait for the first");
   assert.deepEqual(answers()[0], { type: "side", kind: "ask", id: 2, chatId: "side-1", ok: true, message: "", side: item("Why 52?"), sides: [item("Why 52?")], sidesV: 21 });
   // removed: one, or all; what isn't a side question's id, a pick that isn't one, nothing to ask: not run, said why
@@ -2595,14 +2582,11 @@ test("a side question goes to pane.py --side-question (a host's with --host, in 
   assert.deepEqual(calls.slice(2), [["--side-question", "side-1", "--remove", "0123456789ab"], ["--side-question", "side-1", "--remove", "all"]]);
   assert.deepEqual(answers().slice(2).map((m) => [m.kind, m.id, m.ok, m.message]).sort((x, y) => Number(x[1]) - Number(y[1])),
                    [["remove", 3, true, ""], ["remove", 4, true, ""], ["ask", 6, false, "Not a model side questions can use"], ["ask", 7, false, "Write your question first"]]);
-  // an SSH host's chat: asked there (--host; kept here), the question in a file of its own (out of the process list), gone after
+  // an SSH host's chat: asked there (--host; kept here), the question on pane.py's stdin (out of the process list)
   p.open({ chatId: "side-2", sessionId: "side-2", profileDir: ".claude-work", name: "y", host: "lab" } as never);
   recorded.panels.at(-1)!.receive({ type: "sideAsk", id: 1, text: "On the host?", pick: "sonnet" });
   await new Promise((r) => setTimeout(r, 30));
-  const last = calls.at(-1)!;
-  assert.deepEqual([...last.slice(0, 3), ...last.slice(4)], ["--side-question", "side-2", "--text-file", "--model", "sonnet", "--profile", ".claude-work", "--host", "lab"]);
-  assert.equal(texts.at(-1), "On the host?");
-  assert.deepEqual(fs.readdirSync(path.join(process.env.XDG_CACHE_HOME, "talpy-den")).filter((f) => f.startsWith("text-")), [], "gone after");
+  assert.deepEqual(calls.at(-1), ["--side-question", "side-2", "--model", "sonnet", "--profile", ".claude-work", "--host", "lab", "--text", "On the host?"]);
   p.dispose();
 });
 

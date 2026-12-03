@@ -10,7 +10,6 @@
 // host puts it (PaneSurfaces: VS Code's editor tab or side bar view,
 // vscode/src/chatPane.ts), which only passes messages both ways.
 
-import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -39,7 +38,6 @@ import { asPaste, localAncestors } from "./terminal";
 
 export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --keys --expect says the same)
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
-const TEXT_IN_ARGS = 32_000; // bytes of a message that go to pane.py as an argument
 type DictationState = Extract<PaneHostMessage, { type: "dictation" }>["state"];
 type HeldHow = "auto" | "background" | "enter"; // (how a held reply goes: the page holds no copy)
 // A side question waits for its answer (pane.py: up to 240 s, an SSH host's a minute more to get there)
@@ -337,9 +335,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const tabs = asked.length ? asked : this.panesOf(`${host}|${session.chatId || session.sessionId}`);
     const id = ++this.answers;
     for (const tab of tabs) tab.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
-    const r = await this.backend.pane([...args, "--decision", decision, ...(note.trim() ? ["--note", note.trim()] : []),
-                                        ...(given ? ["--answers", JSON.stringify(given)] : []),
-                                        ...(host ? ["--host", host] : this.settings.configDirArgs())], 60000)
+    // (your note and answers on its stdin, never in its command line: Backend.pane's texts)
+    const r = await this.backend.pane([...args, "--decision", decision, ...(host ? ["--host", host] : this.settings.configDirArgs())], 60000, undefined,
+                                      { ...(note.trim() ? { "--note": note.trim() } : {}), ...(given ? { "--answers": JSON.stringify(given) } : {}) })
       .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
     for (const tab of tabs) tab.answering({ type: "answered", id, ok: !!r.ok });
     const answer = { ok: !!r.ok, message: String(r.message ?? ""), ...(r.changed === true ? { changed: true } : {}) };
@@ -516,24 +514,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const host = chat.host ?? "";
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
-    // (a long message goes in a file of its own, private to you, that pane.py
-    // removes once read: one command-line argument holds 128 KiB at most; a
-    // host's too, so it isn't in the process list while the host answers)
-    const file = host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.host.environment.variables), `text-${crypto.randomUUID()}.txt`) : "";
     // (enter goes as auto: the copy is the host's clipboard, also in a remote window)
-    const args = ["--send", chatId, ...(file ? ["--text-file", file] : ["--text", text]), "--how", how === "enter" ? "auto" : how, ...(sid ? ["--session", sid] : []),
+    const args = ["--send", chatId, "--how", how === "enter" ? "auto" : how, ...(sid ? ["--session", sid] : []),
                   ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(afterTurn ? ["--after-turn", "--name", chat.name || ""] : []),
                   ...(suggests(this.host) ? ["--suggest"] : []),   // (a chat it wakes predicts your reply: pane.py PREDICT_ENV)
                   ...(host ? ["--host", host] : this.settings.configDirArgs())];
-    try {
-      if (file) {
-        fs.mkdirSync(cacheDir(this.host.environment.variables), { recursive: true, mode: 0o700 });
-        fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
-      }
-      return await this.backend.pane(args, 180000);
-    } finally {
-      if (file) fs.rmSync(file, { force: true });
-    }
+    // (your message on its stdin, any length, never in the process list: Backend.pane's texts; a host's, remote.py's)
+    return this.backend.pane(args, 180000, undefined, { "--text": text });
   }
 
   // A command that needs Claude's own panel or dialog (shared/pane.ts commandRun "terminal"),
@@ -552,8 +539,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       return { ok: true, message: "It's typed into its terminal: press Enter there" };
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
-    const r = await this.backend.pane(["--type-in", chatId, "--text", text, "--no-copy", ...(sid ? ["--session", sid] : []),
-      ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000);
+    const r = await this.backend.pane(["--type-in", chatId, "--no-copy", ...(sid ? ["--session", sid] : []),
+      ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000,
+      undefined, { "--text": text });
     if (!r.ok) return { ok: false, message: String(r.message ?? "That didn't work") };
     if (r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
       if (host) await this.host.openExternal(r.link);
@@ -1061,24 +1049,17 @@ class Pane implements Disposable, ReadPlace {
     if (!f) return this.owner.send(this.chat, text, "auto", false);
     this.starting = (async () => {
       const go = async (): Promise<Record<string, any>> => {
-        const file = Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.env), `text-${crypto.randomUUID()}.txt`) : "";
         try {
-          if (file) {
-            fs.mkdirSync(cacheDir(this.env), { recursive: true, mode: 0o700 });
-            fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
-          }
           // (on an SSH host or in a container: started there, with Talpy Den's permission hook copied there;
-          // this computer's extra Claude folders stay here)
+          // this computer's extra Claude folders stay here. Your task on its stdin: Backend.pane's texts)
           return await this.owner.ext.backend.pane([
-            "--start", f.profile, "--cwd", f.cwd, ...(file ? ["--text-file", file] : ["--text", text]),
+            "--start", f.profile, "--cwd", f.cwd,
             ...(f.options ? chatOptionArgsOf(f.options) : this.settings.chatOptionArgs()),
             ...(f.plan ? ["--plan", f.plan.slug, "--plan-profile", f.plan.profileDir] : []), ...(suggests(this.owner.ext.host) ? ["--suggest"] : []),
             ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
-          ], 180000);
+          ], 180000, undefined, { "--text": text });
         } catch (e) {
           return { ok: false, message: e instanceof Error ? e.message : String(e) };
-        } finally {
-          if (file) fs.rmSync(file, { force: true });
         }
       };
       let r = await go();
@@ -1293,9 +1274,10 @@ class Pane implements Disposable, ReadPlace {
                : !canBookmark({ kind: "you", key: m.key, at: null })) break;
         const chatId = this.chatId;
         const args = ["--bookmark", chatId, "--key", m.key,
-                      ...(on ? ["--kind", m.kind, "--at", String(Number.isFinite(m.at) ? Math.max(0, Math.floor(m.at)) : 0), "--text", oneLine(m.text)] : ["--off"]),
+                      ...(on ? ["--kind", m.kind, "--at", String(Number.isFinite(m.at) ? Math.max(0, Math.floor(m.at)) : 0)] : ["--off"]),
                       ...profile, ...where];
-        const run = this.bookmarkChain.then(() => backend.pane(args, this.host ? 30000 : 15000))
+        // (the message's words on its stdin: Backend.pane's texts)
+        const run = this.bookmarkChain.then(() => backend.pane(args, this.host ? 30000 : 15000, undefined, on ? { "--text": oneLine(m.text) } : undefined))
           .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, any>);
         this.bookmarkChain = run;
         const r = await run;
@@ -1320,20 +1302,14 @@ class Pane implements Disposable, ReadPlace {
           this.post(sideAnswerOf("ask", m.id, chatId, { ok: false, message: "Which message?" }));
           break;
         }
-        // (a long one in a file of its own, as a message is; a host's too, out of the process list)
-        const file = this.host || Buffer.byteLength(text) > TEXT_IN_ARGS ? path.join(cacheDir(this.env), `text-${crypto.randomUUID()}.txt`) : "";
+        // (on its stdin, any length, as a message is: out of the process list, Backend.pane's texts)
         let r: Record<string, unknown>;
         try {
-          if (file) {
-            fs.mkdirSync(cacheDir(this.env), { recursive: true, mode: 0o700 });
-            fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
-          }
-          r = await backend.pane(["--side-question", chatId, ...(file ? ["--text-file", file] : ["--text", text]), ...(pick ? ["--model", pick] : []),
-                                  ...(m.from !== undefined ? ["--from", m.from] : []), ...profile, ...where], this.host ? HOST_SIDE_TIMEOUT_MS : SIDE_TIMEOUT_MS);
+          r = await backend.pane(["--side-question", chatId, ...(pick ? ["--model", pick] : []),
+                                  ...(m.from !== undefined ? ["--from", m.from] : []), ...profile, ...where], this.host ? HOST_SIDE_TIMEOUT_MS : SIDE_TIMEOUT_MS,
+                                 undefined, { "--text": text });
         } catch (e) {
           r = { ok: false, message: e instanceof Error ? e.message : String(e) };
-        } finally {
-          if (file) fs.rmSync(file, { force: true });
         }
         this.post(sideAnswerOf("ask", m.id, chatId, r));
         break;
@@ -1415,7 +1391,7 @@ class Pane implements Disposable, ReadPlace {
       }
       case "commit": {
         if (typeof m.message !== "string" || !m.message.trim()) break;
-        const r = await backend.pane(["--commit", this.chatId, "--message", m.message, ...profile, ...where], 180000);
+        const r = await backend.pane(["--commit", this.chatId, ...profile, ...where], 180000, undefined, { "--message": m.message });
         this.result("commit", { ok: !!r.ok, message: String(r.message ?? "") });
         await this.loadReview(true);
         break;

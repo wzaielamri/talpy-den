@@ -56,10 +56,12 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>) {
     `    status["errors"] = ["x" * ${MAX_FRAME + 1}]`,
     'sys.stdout.write("\\n@@talpy-den@@" + json.dumps(status) + "\\n")',
   ].join("\n") + "\n");
+  // (its command line, then your words from its stdin: the security review's SEC-9, never in the command line)
   fs.writeFileSync(path.join(code, "pane.py"), [
     "import json, os, sys, time",
+    "texts = json.loads(sys.stdin.read()) if '--stdin-texts' in sys.argv else {}",
     `with open(${at("pane.log")}, "a") as f:`,
-    "    f.write(json.dumps(sys.argv[1:]) + '\\n')",
+    "    f.write(json.dumps([sys.argv[1:], texts]) + '\\n')",
     'if "--send" in sys.argv:',
     `    if os.path.exists(${at("hang")}):`,
     "        time.sleep(20)",
@@ -85,7 +87,7 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>) {
     }
   });
   const sends = () => (fs.existsSync(path.join(dir, "pane.log")) ? fs.readFileSync(path.join(dir, "pane.log"), "utf8").split("\n").filter(Boolean) : [])
-    .map((l) => JSON.parse(l) as string[]).filter((argv) => argv.includes("--send"));
+    .map((l) => JSON.parse(l) as [string[], Record<string, string>]).filter(([argv]) => argv.includes("--send"));
   return { dir, core, server, socket, journal, row, sends, flag: (name: string) => fs.writeFileSync(path.join(dir, name), "") };
 }
 
@@ -155,8 +157,9 @@ test("a held reply, then an event the core can't send closes the connection: the
   assert.match(w.closing() ?? "", /^[\w.]+ not sent: a frame over the limit/, "and said why");
   assert.ok(await until(() => c.sends().length === 1, 10000), "the reply reached the backend");
   assert.ok(Date.now() - t0 < HOLD_MS, "at once, not when its moment was up");
-  const argv = c.sends()[0];
-  assert.equal(argv[argv.indexOf("--text") + 1], SECRET);
+  const [argv, texts] = c.sends()[0];
+  assert.equal(texts["--text"], SECRET, "on its stdin");
+  assert.ok(!argv.join("\n").includes(SECRET), "never in its command line, which every user can read");
   assert.equal(argv[argv.indexOf("--how") + 1], "auto");
   noSecret(c.journal);
 });

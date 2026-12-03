@@ -162,6 +162,19 @@ test("an action's answer keeps how plan feedback reaches the chat", async () => 
   assert.equal((await backend.action("jump.py", ["something else"])).how, undefined);
 });
 
+// (the security review, SEC-9) Your words (a message, a note, a question's answers, a commit's message) go to pane.py
+// on its stdin, never in its command line, which every user of the computer can read (/proc/<pid>/cmdline)
+test("pane.py gets your words on its stdin, never in its command line", async () => {
+  const code = tempDir("talpy-den-code-");
+  fs.writeFileSync(path.join(code, "pane.py"), 'import json, sys\nprint(json.dumps({"ok": True, "argv": sys.argv[1:], "stdin": sys.stdin.read()}))\n');
+  const backend = new Backend(code, () => "python3");
+  const r = await backend.pane(["--answer", "1-a", "--decision", "deny"], 10000, undefined, { "--note": "use make", "--answers": "{}" });
+  assert.deepEqual(r.argv, ["--answer", "1-a", "--decision", "deny", "--stdin-texts"]);
+  assert.deepEqual(JSON.parse(r.stdin), { "--note": "use make", "--answers": "{}" });
+  const plain = await backend.pane(["--conversation", "c"], 10000);
+  assert.deepEqual([plain.argv, plain.stdin], [["--conversation", "c"], ""]);
+});
+
 test("an action's answer keeps a folder's trust, what to ask first, and a go-on that waits", async () => {
   // (--pick-folder: a new chat in Talpy Chat in a folder Claude doesn't trust yet asks before it opens there,
   // instead of always going to a terminal; --remote-vscode's question; --start-queued's waits/ended/notify)

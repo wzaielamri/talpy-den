@@ -1158,6 +1158,35 @@ class HookTests(unittest.TestCase):
         self.assertEqual(decision["updatedPermissions"][0]["rules"][0]["ruleContent"], "make")
         self.assertEqual(list(td.requests_dir(self.cache / "talpy-den").iterdir()), [])
 
+    def test_your_words_come_on_stdin_never_in_the_command_line(self):
+        # Every user of the computer can read a process's command line (/proc/<pid>/cmdline): a message, a note or a
+        # question's answers there, for as long as pane.py ran (the security review's SEC-9). The core sends them on
+        # stdin (--stdin-texts), as remote.py sends them to a host
+        hook, request = self.start()
+        out = subprocess.run([sys.executable, "-I", str(CODE / "pane.py"), "--answer", request["id"], "--decision", "deny",
+                              "--stdin-texts"], input=json.dumps({"--note": "use the test registry"}).encode(),
+                             stdout=subprocess.PIPE, env=self.env())
+        self.assertEqual(json.loads(out.stdout), {"ok": True, "message": "Denied"})
+        decision = json.loads(hook.stdout.read())["hookSpecificOutput"]["decision"]
+        self.assertEqual(decision["message"], "The user denied this and said: use the test registry")
+        # what isn't a text of its own, or isn't one at all, isn't taken
+        for given in (b"not json", json.dumps({"--decision": "allow"}).encode(), json.dumps({"--note": 5}).encode()):
+            out = subprocess.run([sys.executable, "-I", str(CODE / "pane.py"), "--answer", request["id"], "--decision", "deny",
+                                  "--stdin-texts"], input=given, stdout=subprocess.PIPE, env=self.env())
+            self.assertEqual(json.loads(out.stdout), {"ok": False, "message": "Couldn't read your message"}, given)
+        # (to a host: as --note, which remote.py sends there on its stdin too)
+        with mock.patch("remote.host_answer", return_value={"ok": True, "message": "Denied"}) as asked, \
+                mock.patch.object(pane.sys, "stdin", io.StringIO(json.dumps({"--note": "n", "--answers": "{}"}))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            pane.main(["--answer", request["id"], "--decision", "deny", "--host", "gpu", "--stdin-texts"])
+        self.assertEqual(asked.call_args[0][1], ["--answer", request["id"], "--decision", "deny", "--note", "n", "--answers", "{}"])
+        # (your words, whatever they say, are never taken for a flag: a note "--host" names no host)
+        with mock.patch("remote.host_answer", return_value={"ok": True, "message": "Denied"}) as asked, \
+                mock.patch.object(pane.sys, "stdin", io.StringIO(json.dumps({"--note": "--host", "--text": "--remote"}))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            pane.main(["--answer", request["id"], "--decision", "deny", "--host", "gpu", "--stdin-texts"])
+        self.assertEqual((asked.call_args[0][0], asked.call_args[0][1][-4:]), ("gpu", ["--note", "--host", "--text", "--remote"]))
+
     def test_a_request_planted_in_the_cache_isnt_read_here(self):
         # What can write ~/.cache (a container given it) planted a request there for a waiting chat, newer than its
         # own, with a pid that's always alive: the chat showed it instead of what it asks, and refused that prompt's

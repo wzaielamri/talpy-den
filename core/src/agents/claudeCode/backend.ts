@@ -87,6 +87,9 @@ export interface Answer {
 // A phone KDE Connect paired (jump.py --phone-devices): its id, its name, and whether it's reachable now
 export interface PhoneDevice { id: string; name: string; reachable: boolean }
 
+// Your own words for pane.py, by the flag that takes each (pane.py STDIN_TEXTS): on its stdin (Backend.pane)
+export type PaneTexts = Partial<Record<"--text" | "--note" | "--answers" | "--message", string>>;
+
 // The phones of a helper's answer: each one that is one, with only what a phone has
 function phoneDevices(list: unknown[]): PhoneDevice[] {
   const out: PhoneDevice[] = [];
@@ -441,9 +444,14 @@ export class Backend {
 
   // The chat tab's helper (pane.py): a chat's conversation, a reply to it,
   // an answer to its permission prompt, its review; its whole answer (signal:
-  // aborted, the helper ends: a tab's wait for news when the tab goes)
-  async pane(args: string[], timeoutMs = 90000, signal?: AbortSignal): Promise<Record<string, any>> {
-    return (await this.json(["pane.py", ...args], timeoutMs, undefined, signal)) ?? { ok: false, message: "the helper gave no answer" };
+  // aborted, the helper ends: a tab's wait for news when the tab goes).
+  // texts: your own words (a message, a note, a question's answers, a
+  // commit's message), on its stdin (--stdin-texts), never in its command
+  // line, which every user of the computer can read
+  async pane(args: string[], timeoutMs = 90000, signal?: AbortSignal, texts?: PaneTexts): Promise<Record<string, any>> {
+    const given = texts && Object.keys(texts).length ? JSON.stringify(texts) : undefined;
+    return (await this.json(["pane.py", ...args, ...(given ? ["--stdin-texts"] : [])], timeoutMs, given, signal))
+      ?? { ok: false, message: "the helper gave no answer" };
   }
 
   // A picture pasted in a chat's tab (base64 of type mime), saved where the

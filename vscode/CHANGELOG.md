@@ -312,6 +312,11 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **Your messages no longer show in the process list.** A message, a side
+  question, a new chat's task, a note after Deny, a question's answers and
+  a commit's message went to Talpy Den's helper on its command line, which
+  every user of the computer can read while it runs; they now go on its
+  input, as they already did to SSH hosts.
 - **Always allow says what it allows, also for a chat in tmux.** Answered
   with its dialog's keys, Always allow pressed Claude's *Yes, and don't ask
   again for …*, whose words only Claude's dialog showed. With keys it's now
