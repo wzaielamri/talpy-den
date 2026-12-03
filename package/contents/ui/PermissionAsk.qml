@@ -123,7 +123,7 @@ ColumnLayout {
             answered("answer", "", questionForm.answers())
             return true
         }
-        if (key === "always" && !(permission.answer === "keys" || permission.always !== ""))
+        if (key === "always" && !permission.always)
             return false
         answered(key === "always" ? "always" : "allow", "", null)
         return true
@@ -381,7 +381,8 @@ ColumnLayout {
             PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
         PlasmaComponents3.Button {
-            visible: ask.permission && (ask.permission.answer === "keys" || ask.permission.always !== "")
+            // (where it says what it lets through: with keys, an edit's alone, talpy_den.KEYS_ALWAYS)
+            visible: !!ask.permission && !!ask.permission.always
             enabled: !ask.busy && !ask.settling
             icon.name: Icons.plasma.always
             icon.color: Icons.color("always", Kirigami.Theme)
@@ -394,9 +395,7 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 anchors.fill: parent
                 mainText: ask.keyed ? i18n("%1 (Alt+A)", ask.alwaysText) : ask.alwaysText
-                subText: !ask.permission ? ""
-                         : ask.permission.answer === "keys" ? i18n("Like \"Yes, and don't ask again\" in its dialog (for an edit, \"Yes, allow all edits during this session\").")
-                         : i18n("From now on, without asking: %1.", ask.permission.always)
+                subText: !ask.permission ? "" : i18n("From now on, without asking: %1.", ask.permission.always)
             }
         }
         PlasmaComponents3.Button {

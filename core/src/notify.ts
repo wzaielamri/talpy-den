@@ -413,10 +413,11 @@ export class Notifier implements Disposable {
       // (Always allow says what it does when that changes the chat's mode: Allow all edits)
       const alwaysButton = (asks && p!.alwaysLabel) || "Always allow";
       const buttons = cut ? ["Open", "Allow once", "Deny"]
-        : asks ? ["Allow once", ...(p!.answer === "keys" || p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
+        : asks ? ["Allow once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
         : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
       // (what Always allow lets through from now on, next to the button)
-      const always = asks && !cut && p!.answer === "hook" && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
+      // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
+      const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
       void show(noLinks(text + always), ...buttons).then(async (choice) => {
         const panes = this.panes;
         if (choice === "Open") {

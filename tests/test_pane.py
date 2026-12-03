@@ -812,7 +812,12 @@ class KeysTests(unittest.TestCase):
 
     def test_keys(self):
         self.assertEqual(self.keys("allow")[2], ["1"])
-        self.assertEqual(self.keys("always")[2], ["2"])
+        # Always allow with keys only for an edit, whose second choice says what it lets through (all edits, in this
+        # chat); a command's "Yes, and don't ask again for: python3 *" names what Claude picked, which no button said
+        # (the security review's SEC-8)
+        ok, message, keys, _ = self.keys("always")
+        self.assertEqual((ok, keys), (False, []))
+        self.assertIn("in the chat", message)
         ok, message, keys, typed = self.keys("deny", "use make instead")
         self.assertEqual((ok, keys, typed[0][1]), (True, ["4"], "use make instead"))
         ok, message, keys, _ = self.keys("allow", screen="❯ \n")
@@ -1034,6 +1039,24 @@ class ToolUseTests(PaneFixture):
                             td.permission_view("Read", {"file_path": "/a/config.py"}, "")["key"])
         for tool, inp in ((td.PLAN_TOOL, {"plan": "# Do it"}), (td.ASK_TOOL, QUESTIONS), ("Bash", "not an object")):
             self.assertRegex(td.permission_view(tool, inp, "")["key"], r"^[0-9a-f]{32}$")
+
+    def test_always_with_keys_only_for_an_edit(self):
+        # (SEC-8) A command's Always allow in its dialog ("Yes, and don't ask again for: …") lets through what Claude
+        # names there, which no row, pane or notification said: with keys, Always is offered for an edit alone, as
+        # what it does ("Allow all edits": all edits, in this chat, Claude's accept edits mode)
+        permission = self.rows()["tmuxed"]["permission"]
+        self.assertEqual((permission["answer"], permission["always"], permission["alwaysLabel"]), ("keys", "", ""))
+        write(self.path, lines(prompt("fix it", self.now - 5),
+                               tool_use("toolu_2", "Edit", {"file_path": "/tmp/proj/a.py", "old_string": "a", "new_string": "b"},
+                                        self.now - 4)))
+        permission = self.rows()["tmuxed"]["permission"]
+        self.assertEqual((permission["answer"], permission["always"], permission["alwaysLabel"]),
+                         ("keys", "all edits (accept edits mode) in this chat", "Allow all edits"))
+        # (a front end shows the button where "always" says what it lets through: main.qml, PermissionAsk.qml, the
+        # notifications and VS Code's ask box; never for keys alone)
+        ui = CODE.parent / "ui"
+        for name in ("main.qml", "PermissionAsk.qml"):
+            self.assertNotIn('answer === "keys" || ', (ui / name).read_text(), name)
 
     def test_no_keys_for_a_call_that_may_not_be_the_one_asked_about(self):
         # two calls open (which one the prompt is about isn't written down), or

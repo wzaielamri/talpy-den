@@ -84,7 +84,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
     } else if (plan) onAnswer(pressed.key === "always" ? "approve-edits" : "approve", "");
     else if (questions.length) return;
     else if (pressed.key === "allow") onAnswer("allow", "");
-    else if (ask.answer === "keys" || ask.always) onAnswer("always", "");
+    else if (ask.always) onAnswer("always", "");
   }, [pressed?.at]);
   const deny = () => {
     if (off) return;
@@ -139,13 +139,13 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
       {canAnswer && !denying && !questions.length && !plan ? (
         <div class="ask-buttons">
           <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("allow", "")} title={keyed ? tip("Allow once", "allow") : undefined}><Icon name={I.allow} tone={T.allow} />Allow once</button>
-          {ask.answer === "keys" || ask.always ? (
+          {/* (where it says what it lets through: with keys, an edit's alone, talpy_den.KEYS_ALWAYS) */}
+          {ask.always ? (
             <button
               type="button"
               class="btn secondary"
               disabled={off}
-              title={tip(ask.answer === "keys" ? "Like “Yes, and don't ask again” in its dialog (for an edit, “Yes, allow all edits during this session”)."
-                : `From now on, without asking: ${ask.always}.`, "always")}
+              title={tip(`From now on, without asking: ${ask.always}.`, "always")}
               onClick={() => onAnswer("always", "")}
             >
               {/* (what it does, when that changes the chat's mode: Allow all edits, talpy_den.always_label) */}

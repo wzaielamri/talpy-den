@@ -312,6 +312,11 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **Always allow says what it allows, also for a chat in tmux.** Answered
+  with its dialog's keys, Always allow pressed Claude's *Yes, and don't ask
+  again for …*, whose words only Claude's dialog showed. With keys it's now
+  offered only for an edit, as **Allow all edits**; a command's you choose
+  in the chat.
 - **A permission request planted in `~/.cache` is no longer read.** The
   folder an older permission hook wrote to is read only on SSH hosts and in
   containers: here, whatever may write your cache could make a waiting chat

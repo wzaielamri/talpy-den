@@ -3960,10 +3960,18 @@ def note_permissions(groups, ctx, requests):
                 # (not a plan: its dialog differs by account; nor a call that may not be the one asked
                 # about: the keys would answer whatever Claude shows)
                 keys = s.get("tmux") and not question and view["tool"] != PLAN_TOOL and sure
+                if keys:
+                    # (Always allow with keys: an edit's second choice alone, "Yes, allow all edits during this
+                    # session", which the button says; a command's names what Claude picked there, unseen here)
+                    view["always"] = KEYS_ALWAYS if view["tool"] in EDIT_TOOLS else ""
+                    view["alwaysLabel"] = view["alwaysLabel"] if view["always"] else ""
                 s["permission"] = dict(view, request=None, answer="keys" if keys else "", toolUse=view.get("toolUse"))
 
 
 QUESTION_WAIT = "input needed"  # (also an MCP server's question: only AskUserQuestion's count)
+# What Always allow lets through when it's an edit's keys: Claude's "Yes, allow all edits during this session" (pane.py
+# answer_with_keys presses it alone), as always_allow says a setMode for the session
+KEYS_ALWAYS = "%s %s" % (ALWAYS_MODES["acceptEdits"], ALWAYS_WHERE["session"])
 SUBAGENT_TOOLS = ("Agent", "Task")  # (a subagent's call: "Task" in older Claude Code)
 PERMISSION_WAITS = ("permission prompt", QUESTION_WAIT)
 

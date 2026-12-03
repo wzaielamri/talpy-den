@@ -1375,8 +1375,8 @@ PlasmoidItem {
             property var session: null
             property var row: null         // the chat as it asked: the buttons answer that only (root.answerPermission)
             property string asked          // what it asked (root.askId): a check that finds it asks something else makes it anew
-            readonly property bool withAlways: !!row && !!row.permission
-                                               && (row.permission.answer === "keys" || row.permission.always !== "")
+            // (Always allow where it says what it lets through: with keys, an edit's alone, talpy_den.KEYS_ALWAYS)
+            readonly property bool withAlways: !!row && !!row.permission && !!row.permission.always
             // (a command it can't show whole: Open, to read it all, Allow once and Deny; root.askHead)
             readonly property bool cut: !!row && !!row.permission && root.askHead(row.permission).cut
             readonly property var questions: row && row.permission && row.permission.questions ? row.permission.questions : []

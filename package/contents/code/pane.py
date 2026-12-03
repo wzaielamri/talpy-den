@@ -1591,8 +1591,12 @@ def answer_with_keys(entry, decision, note="", still=None):
         return False, "Its screen shows no permission question now"
     if decision == "allow":
         key = next((n for n, t in sorted(options.items()) if t.startswith("Yes")), None)
-    elif decision == "always":  # (a command's "and don't ask again for …", an edit's "allow all edits during this session")
-        key = next((n for n, t in sorted(options.items()) if t.startswith(("Yes, and don", "Yes, allow "))), None)
+    elif decision == "always":
+        # (an edit's "allow all edits during this session", which the button says, talpy_den.KEYS_ALWAYS; never a
+        # command's "and don't ask again for …", which lets through what Claude names there, unseen in Talpy Den)
+        key = next((n for n, t in sorted(options.items()) if t.startswith("Yes, allow all edits")), None)
+        if key is None:
+            return False, "What its Always allow lets through is said in its dialog: choose it in the chat"
     else:
         key = next((n for n, t in sorted(options.items()) if t == "No" or t.startswith("No,") or t.startswith("No ")), None)
     if key is None:
