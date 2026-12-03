@@ -1,11 +1,10 @@
 // Each key of the Plasma widget's main.xml, and where the app keeps it: a setting of the settings file (renamed or
-// converted where VS Code's differs), a value of the app's state, a 3b feature's, or not the app's. The import
-// (a later task) reads the widget's values through this; a test checks it covers every key of main.xml.
+// converted where VS Code's differs), a value of the app's state, or not the app's. The import (importSettings.ts)
+// reads the widget's values through this; a test checks it covers every key of main.xml.
 
 export type PlasmaKey =
   | { setting: string; convert?: "percentToScale" | "commas" | "paneFont" | "openChatsIn" }   // into the settings file
   | { state: string }                     // into the app's state, under VS Code's key
-  | { later: "3b"; why: string }          // a 3b feature's
   | { not: string };                      // not the app's, and why
 
 export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
@@ -39,11 +38,11 @@ export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
   showTokens: { setting: "showTokens" },
   awayDigest: { setting: "awayDigest" },
   awayMinutes: { setting: "awayMinutes" },
-  phoneWhileAway: { later: "3b", why: "the phone's notifications are a 3b feature" },
-  phoneFinished: { later: "3b", why: "the phone's notifications are a 3b feature" },
-  phoneDevice: { later: "3b", why: "the phone's notifications are a 3b feature" },
-  shortcutGoesToChat: { later: "3b", why: "the global shortcut is a 3b feature" },
-  shortcutTalpyChat: { later: "3b", why: "the global shortcut is a 3b feature" },
+  phoneWhileAway: { setting: "phoneWhileAway" },
+  phoneFinished: { setting: "phoneFinished" },
+  phoneDevice: { setting: "phoneDevice" },
+  shortcutGoesToChat: { setting: "shortcutGoesToChat" },
+  shortcutTalpyChat: { setting: "shortcutTalpyChat" },
   clickOpensPane: { setting: "clickOpensPane" },
   diffSideBySide: { setting: "diffSideBySide" },
   paneTextPercent: { setting: "chatTextScale", convert: "percentToScale" },
@@ -51,7 +50,7 @@ export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
   suggestReplies: { setting: "suggestReplies" },
   sideQuestionModel: { state: "talpyDen.sideQuestions.pick" },
   sideQuestionsOpen: { state: "talpyDen.sideQuestions.open" },
-  paneTerminalFont: { later: "3b", why: "the terminal font's own setting is a 3b feature" },
+  paneTerminalFont: { not: "the terminal's font as the widget last found it, which the app finds itself (pane.py --terminal-font)" },
   openChatsIn: { setting: "reopenIn", convert: "openChatsIn" },
   newChatInVscode: { not: "folded into openChatsIn by the widget" },
   newChatModel: { setting: "newChatModel" },

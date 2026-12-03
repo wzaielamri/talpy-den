@@ -3,10 +3,13 @@
 // sets. As VS Code's Settings editor shows a setting: its title with its section ("General: Show tokens"), its
 // description, its control; a bar at its left while the file sets it (even to its default), and its gear's Reset
 // Setting; VS Code's search ("Search settings", each word in a title, a description or an id; "2 Settings Found") and
-// its validation words ("Value must be less than or equal to 20."). Pure: no page.
+// its validation words ("Value must be less than or equal to 20."). The rows the core fills in (release 3b: the phones'
+// choices, the buttons under a row, a system row's value: core/src/settingRows.ts) are drawn from what it tells
+// (settingRow), and the page keeps no logic of theirs. Pure: no page.
 
-import { defaultFor, descriptionFor, type SettingSpec, settingProblem } from "../../../core/src/app/schema";
+import { defaultFor, descriptionFor, type SettingAction, type SettingSpec, settingProblem } from "../../../core/src/app/schema";
 import type { AppHostMessage } from "../../../core/src/shared/app";
+import type { HostMessage, SettingChoice, WebviewMessage } from "../../../core/src/shared/types";
 import type { AppTheme } from "../../../core/src/shared/theme";
 import type { Shell } from "./shell";
 
@@ -63,7 +66,7 @@ export const FIRST_SECTIONS: readonly string[] = ["Appearance"];
 
 // The settings in sections, in the order the schema lists them (each section where its first setting is; those of
 // FIRST_SECTIONS first), only those the shell shows; each row's value the host's (the default where it sent none), and
-// whether the file sets it
+// whether the file sets it (a system row's never: its value is the core's, rowValue)
 export function settingSections(settings: readonly SettingSpec[], values: Record<string, unknown>, set: readonly string[], shell: Shell):
     { title: string; rows: SettingRow[] }[] {
   const sections: { title: string; rows: SettingRow[] }[] = [];
@@ -72,7 +75,7 @@ export function settingSections(settings: readonly SettingSpec[], values: Record
     let section = sections.find((s) => s.title === spec.section);
     if (!section) sections.push((section = { title: spec.section, rows: [] }));
     const told = Object.prototype.hasOwnProperty.call(values, spec.key) ? values[spec.key] : undefined;
-    section.rows.push({ spec, value: told === undefined ? defaultFor(spec, shell) : told, set: set.includes(spec.key) });
+    section.rows.push({ spec, value: told === undefined ? defaultFor(spec, shell) : told, set: !spec.system && set.includes(spec.key) });
   }
   const first = (title: string) => (FIRST_SECTIONS.includes(title) ? FIRST_SECTIONS.indexOf(title) : FIRST_SECTIONS.length);
   return sections.map((s, i) => ({ s, i })).sort((a, b) => first(a.s.title) - first(b.s.title) || a.i - b.i).map(({ s }) => s);
@@ -132,9 +135,63 @@ export function queriedKey(query: string): string | undefined {
   return named.startsWith(PREFIX) && named.length > PREFIX.length && !/\s/.test(named) ? named.slice(PREFIX.length) : undefined;
 }
 
-// The row's gear's menu (VS Code's settings editor's: Reset Setting, on while the file sets it)
+// The row's gear's menu (VS Code's settings editor's: Reset Setting, on while the file sets it); a system row's none
+// (nothing of the file's to reset: the page draws no gear)
 export function settingMenu(row: SettingRow): { id: "reset"; label: string; enabled: boolean }[] {
-  return [{ id: "reset", label: "Reset Setting", enabled: row.set }];
+  return row.spec.system ? [] : [{ id: "reset", label: "Reset Setting", enabled: row.set }];
+}
+
+// ---------------------------------------------------------------- rows the core fills in (core/src/settingRows.ts)
+
+// A row as the core last told it (settingRow): its choices, a system row's value, what its last ask came to (said),
+// whether one runs (busy); and what the page asks of it
+export type LiveRow = Omit<Extract<HostMessage, { type: "settingRow" }>, "type" | "key">;
+export type RowAsk = Extract<WebviewMessage, { type: "settingRow" }>;
+
+// A row's control: a checkbox, VS Code's drop-down (its enum's choices, or those the core gives), a list's text (one
+// item a line), a text field, a number field
+export type RowKind = "bool" | "enum" | "choices" | "list" | "text" | "number";
+export function rowKind(spec: SettingSpec): RowKind {
+  if (spec.type === "boolean") return "bool";
+  if (spec.enum) return "enum";
+  if (spec.choicesFrom) return "choices";
+  return spec.type === "array" ? "list" : spec.type === "string" ? "text" : "number";
+}
+
+// What the page asks the core for as it shows the row (its choices, a system row's value), or null: nothing
+export function loadAsk(spec: SettingSpec): RowAsk | null {
+  return spec.choicesFrom || spec.system ? { type: "settingRow", key: spec.key, act: "load" } : null;
+}
+
+// The drop-down's choices: the core's once told (with the saved value, if they lack it, as it is); till then the saved
+// value alone, kept while they come
+export function rowChoices(row: SettingRow, live: LiveRow | undefined): SettingChoice[] {
+  const saved = String(row.value ?? "");
+  const choices = live?.choices ?? [];
+  return choices.some((c) => c.value === saved) ? choices : [...choices, { value: saved, label: saved }];
+}
+
+// The row's value: a system row's the core's (undefined till told), any other the file's
+export function rowValue(row: SettingRow, live: LiveRow | undefined): unknown {
+  return row.spec.system ? live?.value : row.value;
+}
+
+// Whether the row's control waits for the core: one whose choices or value it asks for, till told and while an ask runs
+export function rowWaits(row: SettingRow, live: LiveRow | undefined): boolean {
+  return loadAsk(row.spec) !== null && (!live || live.busy === true || (row.spec.system === true && live.value === undefined));
+}
+
+// The row's buttons, under its control: each off while an ask of the row runs
+export function rowActions(row: SettingRow, live: LiveRow | undefined): { id: SettingAction["id"]; label: string; disabled: boolean }[] {
+  return (row.spec.actions ?? []).map((a) => ({ id: a.id, label: a.label, disabled: live?.busy === true }));
+}
+
+// What a button posts, and a system row's switch
+export function actionAsk(row: SettingRow, id: SettingAction["id"]): RowAsk {
+  return { type: "settingRow", key: row.spec.key, act: "run", id };
+}
+export function switchAsk(row: SettingRow, value: boolean): RowAsk {
+  return { type: "settingRow", key: row.spec.key, act: "set", value };
 }
 
 // The banner over a settings file that can't be read (why: SettingsFile.broken)

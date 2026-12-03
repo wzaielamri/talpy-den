@@ -147,7 +147,6 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
   const done = new Set<string>(Array.isArray(was) ? was.filter((k): k is string => typeof k === "string") : []);
   const handled: string[] = [];
   const result: Imported = { plasma: 0, vscode: 0, keys: [] };
-  const later: string[] = [];
 
   // What each target key (a setting or a state key) is offered: Plasma's value, converted, and VS Code's
   interface Offer { plasma?: { value: unknown; changed: boolean }; vscode?: unknown; hasVscode: boolean; refused: boolean }
@@ -159,7 +158,6 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
   };
   for (const [plasmaKey, entry] of Object.entries(PLASMA_KEYS)) {
     const raw = plasmaValues?.[plasmaKey];
-    if ("later" in entry) { if (raw !== undefined) later.push(plasmaKey); continue; }
     if ("not" in entry || raw === undefined) continue;
     if ("state" in entry) {
       if (stateValueOk(plasmaKey, raw)) offer(entry.state).plasma = { value: raw, changed: !same(raw, PLASMA_DEFAULTS[plasmaKey]) };
@@ -177,13 +175,13 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
   }
   for (const [key, value] of vscodeValues) {
     const spec = specOf(key);
-    if (!spec || (spec.clients && !spec.clients.includes("app"))) continue;
+    // (a system row's value is the desktop's: never the file's to take)
+    if (!spec || spec.system || (spec.clients && !spec.clients.includes("app"))) continue;
     const r = offer(key);
     if (problemWith(spec, value) !== null) { log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`); r.refused = r.refused || r.plasma === undefined; continue; }
     r.hasVscode = true;
     r.vscode = value;
   }
-  if (later.length) log(`import: the widget's ${later.join(", ")} come with the phone settings (3b), not now`);
 
   const wrote = (key: string, isState: boolean, value: unknown, update: Promise<void>): boolean => {
     // (the writes' bodies run at once: a failure shows as the value not being there; only the key is said, a failure's

@@ -9,8 +9,8 @@ import { problemWith, SETTINGS, settingProblem, specOf, type SettingSpec } from 
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
 import {
-  brokenText, DRAFT_MS, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MORE_ACTIONS_TITLE, problemAbout, queriedKey,
-  rowTitle, settingMenu, settingSections, type SettingRow, themeLine,
+  actionAsk, brokenText, DRAFT_MS, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, loadAsk, matches, MORE_ACTIONS_TITLE, problemAbout,
+  queriedKey, rowActions, rowChoices, rowKind, rowTitle, rowValue, rowWaits, settingMenu, settingSections, type SettingRow, switchAsk, themeLine,
 } from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
@@ -22,8 +22,13 @@ test("sections follow the schema's order, with the shell's settings only", () =>
   assert.deepEqual(app.map((s) => s.title), ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
   const keys = app.flatMap((s) => s.rows.map((r) => r.spec.key));
   const shown = SETTINGS.filter((s) => !s.clients || s.clients.includes("app"));
-  assert.deepEqual(keys, [...shown.filter((s) => s.section === "Appearance"), ...shown.filter((s) => s.section !== "Appearance")].map((s) => s.key),
-    "the schema's order, Appearance first");
+  // (each section where its first setting is, with its settings in the schema's order: an app's own row of a section of
+  // VS Code's, keyboard answers in Chats, is listed with that section)
+  const titles = [...new Set(["Appearance", ...shown.map((s) => s.section)])];
+  assert.deepEqual(keys, titles.flatMap((t) => shown.filter((s) => s.section === t)).map((s) => s.key), "the schema's order, Appearance first");
+  assert.equal(app.find((s) => s.title === "Chats")!.rows.at(-1)!.spec.key, "keyboardAnswers");
+  assert.deepEqual(app.find((s) => s.title === "Notifications")!.rows.slice(-6).map((r) => r.spec.key),
+    ["phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey"], "after the away digest, as the widget's page");
   assert.deepEqual(app[0].rows.map((r) => r.spec.key), ["colorTheme", "titleBar", "trayIcon"]);
   for (const key of ["openIn", "chatPlace", "includeCurrentRemote"]) assert.ok(!keys.includes(key), `${key}: VS Code's only`);
   for (const key of ["markdownApp", "startAtLogin", "colorTheme"]) assert.ok(keys.includes(key), `${key}: the app's`);
@@ -201,4 +206,57 @@ test("a draft is dropped when it's due even if no post comes", () => {
 // primary 1091)
 test("the gear's title names Shift+F9, as VS Code's", () => {
   assert.equal(MORE_ACTIONS_TITLE, "More Actions... (Shift+F9)");
+});
+
+// Release 3b: rows the core fills in (core/src/settingRows.ts). Phone device's drop-down: the page asks the core for its
+// choices as it shows the row, and draws the saved value alone till they come (the drop-down waiting), then the core's
+test("a row with choices from the core shows them once told, the saved value kept while they come", () => {
+  const phone = settingSections(SETTINGS, { phoneDevice: "aaa" }, ["phoneDevice"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "phoneDevice")!;
+  assert.deepEqual([rowKind(phone.spec), phone.value, phone.set], ["choices", "aaa", true]);
+  assert.deepEqual(loadAsk(phone.spec), { type: "settingRow", key: "phoneDevice", act: "load" }, "asked as it shows");
+  assert.deepEqual(rowChoices(phone, undefined), [{ value: "aaa", label: "aaa" }], "the saved one alone, till told");
+  assert.equal(rowWaits(phone, undefined), true);
+  const told = { busy: false, said: "", choices: [{ value: "", label: "Every paired phone that's reachable" }, { value: "aaa", label: "Pixel 8" }] };
+  assert.deepEqual(rowChoices(phone, told), told.choices, "the core's, the saved one among them");
+  assert.equal(rowWaits(phone, told), false);
+  assert.equal(rowWaits(phone, { ...told, busy: true }), true, "while it asks again");
+  // the saved one not among them (set elsewhere meanwhile): kept, as it is
+  assert.deepEqual(rowChoices({ ...phone, value: "zzz" }, told), [...told.choices, { value: "zzz", label: "zzz" }]);
+  // a row of its own enum, or a plain one: nothing asked, never waiting
+  for (const key of ["sshUsage", "showTokens", "soundDone"]) {
+    assert.equal(loadAsk(spec(key)), null, key);
+    assert.equal(rowWaits(row(key), undefined), false, key);
+  }
+  assert.deepEqual(["sshUsage", "showTokens", "soundDone", "sshHosts", "recentChats"].map((k) => rowKind(spec(k))), ["enum", "bool", "text", "list", "number"]);
+});
+
+test("an action's button posts run and shows what the core said under the row", () => {
+  const phone = row("phoneDevice");
+  assert.deepEqual(rowActions(phone, undefined), [{ id: "phoneTest", label: "Send a Test", disabled: false }]);
+  assert.deepEqual(actionAsk(phone, "phoneTest"), { type: "settingRow", key: "phoneDevice", act: "run", id: "phoneTest" });
+  assert.deepEqual(rowActions(phone, { busy: true, said: "Sending…" }), [{ id: "phoneTest", label: "Send a Test", disabled: true }], "off while it runs");
+  assert.deepEqual(rowActions(phone, { busy: false, said: "Sent to Pixel 8" }).map((a) => a.disabled), [false]);
+  const hosts = row("sshHosts");
+  assert.deepEqual(rowActions(hosts, undefined), [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…", disabled: false }]);
+  assert.deepEqual(actionAsk(hosts, "pickHosts"), { type: "settingRow", key: "sshHosts", act: "run", id: "pickHosts" });
+  assert.equal(loadAsk(hosts.spec), null, "its list is the file's: nothing asked");
+  assert.deepEqual(rowActions(row("showTokens"), undefined), []);
+});
+
+test("a system row has no Reset Setting and no modified bar", () => {
+  // (keyboard answers: written into the file by hand, the host would send neither its value nor that it's set; even so)
+  const keys = settingSections(SETTINGS, { keyboardAnswers: true }, ["keyboardAnswers"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "keyboardAnswers")!;
+  assert.equal(keys.set, false, "no modified bar");
+  assert.deepEqual(settingMenu(keys), [], "no Reset Setting (no gear)");
+  assert.equal(rowKind(keys.spec), "bool", "the same checkbox");
+  assert.deepEqual(loadAsk(keys.spec), { type: "settingRow", key: "keyboardAnswers", act: "load" });
+  assert.equal(rowValue(keys, undefined), undefined, "its value is the core's: none till told");
+  assert.equal(rowWaits(keys, undefined), true);
+  assert.equal(rowValue(keys, { value: true, busy: false }), true);
+  assert.equal(rowWaits(keys, { value: true, busy: false }), false);
+  assert.equal(rowWaits(keys, { value: true, busy: true }), true);
+  assert.deepEqual(switchAsk(keys, false), { type: "settingRow", key: "keyboardAnswers", act: "set", value: false });
+  // a row of the file's keeps its bar and its Reset, its value the file's
+  const tokens = settingSections(SETTINGS, { showTokens: false }, ["showTokens"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "showTokens")!;
+  assert.deepEqual([tokens.set, settingMenu(tokens).length, rowValue(tokens, { value: true })], [true, 1, false]);
 });

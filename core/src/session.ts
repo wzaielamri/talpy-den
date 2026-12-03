@@ -1,7 +1,8 @@
 // A window's session: everything the core runs for one window, started in one call (startSession) and stopped
 // in one (dispose), on the window's host (HostServices) and the ports it gives (SessionPorts). It builds what
 // the VS Code extension's activate built in release 1, in the same order: the backend, the notifier, the
-// dashboard, the account switch, the actions and the accounts, the dashboard's pages, the Monday recap, what the
+// dashboard, the account switch, the actions and the accounts, the app's settings page's rows the core fills in
+// (settingRows.ts), the dashboard's pages, the Monday recap, what the
 // window shows outside its pages, Talpy Chat's panes and the watch for other programs' requests to open a chat.
 // Every command the window has comes in as a SessionCall (run); what stays the host's own (its menus' setting
 // writes, its log, its links) never reaches here.
@@ -23,6 +24,7 @@ import { findJobRef, OpenWatch } from "./openRequests";
 import type { LockState } from "./platform/linux/lock";
 import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort } from "./ports";
 import { answerPermissionsHere, liveModeHere } from "./relay";
+import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
 import { chatRefOf, duration, findChatRef, findPaneRow, type HiddenKind, recentRef } from "./shared/model";
 import type { ChatRef, GameName, ViewState } from "./shared/types";
@@ -136,8 +138,10 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const actions = new Actions(host, terminals, editor, backend, dash, account);
   opener = actions;
   const accounts = new Accounts(host, backend, dash, terminals, account);
-  // (what Open Settings shows; the game bests in the host's state)
-  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock);
+  // (the app's settings page's rows the core fills in: told to every page; its picker of hosts is the session's)
+  const rows = new SettingRows(host, backend, (m) => pages.broadcast(m), (call) => session.run(call));
+  // (what Open Settings shows; the game bests in the host's state; what the app's settings page asks)
+  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock, { rows, accounts });
   held.push(pages);
   // The Monday recap: once a week, the last 7 days in a few words; Open the Recap shows the view on its Recap
   // tab (week.py marks the week: the widget and other windows don't show it again)
@@ -255,7 +259,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   };
 
   let disposed = false;
-  return {
+  const session: StartedSession = {
     async run(call: SessionCall): Promise<void> {
       if (disposed) return;
       switch (call.call) {
@@ -335,4 +339,5 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
       return sent;
     },
   };
+  return session;
 }

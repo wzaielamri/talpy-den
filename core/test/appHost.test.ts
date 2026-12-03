@@ -16,6 +16,7 @@ import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
+import { isKde } from "../src/platform/linux/desktop";
 import { type AppPageMessage, isAppPageMessage } from "../src/shared/app";
 import { type AreaState, type AreaView, EMPTY_AREA } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
@@ -391,7 +392,7 @@ test("an app page's setting reaches the settings file; an invalid one is refused
 // still loading waits for it), and every page again after each change, the file's (another program's edit; the file
 // broken, or fixed) or a page's
 test("appSettings: to each page as it opens, and to every page after each change, the file's or a page's", async () => {
-  const { shell, settingsFile, dispose } = setup();
+  const { shell, settingsFile, variables, dispose } = setup();
   try {
     const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
     const pageTold = (page: FakePage) => page.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
@@ -400,7 +401,8 @@ test("appSettings: to each page as it opens, and to every page after each change
     assert.deepEqual([pageTold(shell.dashboard).length, pageTold(shell.chat).length], [1, 1], "each page, as it opens");
     const first = pageTold(shell.dashboard)[0];
     assert.deepEqual([first.values.recentChats, first.set, first.broken, first.problems], [5, [], null, {}]);
-    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => !s.clients || s.clients.includes("app")).map((s) => s.key));
+    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => (!s.clients || s.clients.includes("app")) && (!s.kdeOnly || isKde(variables)))
+      .map((s) => s.key));
     // another program's edit
     fs.writeFileSync(settingsFile, JSON.stringify({ recentChats: 9 }));
     assert.ok(await until(() => told().some((m) => m.values.recentChats === 9), 5000), "the edit, told");
@@ -422,6 +424,38 @@ test("appSettings: to each page as it opens, and to every page after each change
     assert.ok(await until(() => told().at(-1)?.broken === null, 5000), "the file fixed, told");
   } finally {
     dispose();
+  }
+});
+
+// Keyboard answers (release 3b) are Plasma's global shortcuts: the row is listed on KDE only (the page shows only the
+// rows it's told). Its value is the desktop's: never sent with the file's (the page asks the session: settingRows.ts),
+// never set, even written into the file by hand, and a page's value for it, or its reset, is refused
+test("a kdeOnly row isn't listed off KDE, and a system row's value isn't sent", async () => {
+  for (const desktop of ["KDE", "GNOME", "ubuntu:GNOME", ""]) {
+    const { shell, settingsFile, variables, dispose } = setup();
+    try {
+      variables.XDG_CURRENT_DESKTOP = desktop;
+      fs.writeFileSync(settingsFile, JSON.stringify({ keyboardAnswers: true, phoneWhileAway: true }));
+      shell.open(shell.dashboard);
+      const told = shell.dashboard.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []))[0];
+      const keys = told.settings.map((s) => s.key);
+      assert.equal(keys.includes("keyboardAnswers"), desktop === "KDE", `${desktop || "none"}: keyboard answers listed on KDE only`);
+      for (const key of ["phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey"])
+        assert.ok(keys.includes(key), `${key}: on every desktop`);
+      assert.equal("keyboardAnswers" in told.values, false, "no value of the file's sent");
+      assert.deepEqual(told.set, ["phoneWhileAway"], "a system row is never set");
+      assert.equal(told.values.phoneWhileAway, true);
+      if (desktop !== "KDE") continue;
+      const before = shell.recorded.posts.filter((m) => m.type === "appSettings").length;
+      shell.dashboard.say({ type: "appSetting", key: "keyboardAnswers", value: false });
+      shell.dashboard.say({ type: "appSetting", key: "keyboardAnswers", value: undefined });
+      await turns();
+      const refusal = shell.recorded.posts.filter((m) => m.type === "appSettings").slice(before);
+      assert.deepEqual(refusal.map((m) => m.type === "appSettings" && m.problems), [{ keyboardAnswers: "keyboardAnswers isn't kept in the settings file: it's the desktop's" }]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), { keyboardAnswers: true, phoneWhileAway: true }, "the file as it was");
+    } finally {
+      dispose();
+    }
   }
 });
 
@@ -816,6 +850,7 @@ test("a dialog answer from a page never reaches the session", () => {
     star: true, chatAct: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
     hideHost: true, showHost: true, keepOff: true, pickHosts: true, setupUsageBars: true, openUsagePage: true, week: true, limits: true,
     openWeekChat: true, weekRule: true, weekRevoke: true, perms: true, projects: true, recentMore: true, newChatIn: true, copy: true, gameBest: true,
+    settingRow: true,
   };
   const pane: Record<Exclude<PaneMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,

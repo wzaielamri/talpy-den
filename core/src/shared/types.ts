@@ -2,6 +2,7 @@
 // additions), and the messages between the extension and its webview.
 
 import type { AgentId } from "../agents";
+import type { SettingAction } from "../app/schema";
 import type { ChatAct } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 
@@ -1355,7 +1356,15 @@ export type WebviewMessage =
   | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: a new chat there, on the account of its newest chat (short: its folder from ~, week.py's; host: an SSH host's project)
   | { type: "copy"; text: string } // a tip's command, to the clipboard
   | { type: "gameBest"; game: ScoredGame; best: number } // a scored game went further than its best (metres)
+  // (the app's settings page, a row the core fills in: load as the page shows it, its choices or its value; run, one of
+  // its buttons; set, a system row's switch. VS Code's page never posts it: core/src/settingRows.ts)
+  | { type: "settingRow"; key: string; act: "load" }
+  | { type: "settingRow"; key: string; act: "run"; id: SettingAction["id"] }
+  | { type: "settingRow"; key: string; act: "set"; value: boolean }
   | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the dashboard's)
+
+// A choice the core gives a setting's drop-down (a phone KDE Connect paired: its id, and its name as it shows)
+export interface SettingChoice { value: string; label: string }
 
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best
 export type ScoredGame = "run" | "dig";
@@ -1381,4 +1390,7 @@ export type HostMessage =
   | { type: "projects"; data: ProjectsData | null; error: string; hosts?: HostProjects[] } // (hosts: the SSH hosts shown whose projects were read, or are being read)
   | { type: "recentMore"; groupId: string; host?: string; recent: RecentChat[]; asked: number } // (none: the check failed)
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
+  // (a row of the app's settings page the core fills in, all of it as it is now: its choices, a system row's value, what
+  // its last ask came to, whether one runs: core/src/settingRows.ts)
+  | { type: "settingRow"; key: string; choices?: SettingChoice[]; value?: boolean; said?: string; busy?: boolean }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

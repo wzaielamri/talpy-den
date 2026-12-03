@@ -76,8 +76,11 @@ export class SettingsFile implements HostSettings, Disposable {
   }
 
   // The file is read again first (another program's edit is announced, and a broken file refuses), and again just
-  // before the rename (updateObjectFile), so another program's keys set meanwhile are kept. A link is written through
+  // before the rename (updateObjectFile), so another program's keys set meanwhile are kept. A link is written through.
+  // A system row's key is refused (problemWith's words): its value is the desktop's, never the file's
   async update(key: string, value: unknown, _scope?: SettingScope): Promise<void> {
+    const spec = specOf(key);
+    if (spec?.system) throw new Error(problemWith(spec, value) ?? `${key} isn't kept in the settings file`);
     this.refresh();
     if (this.problem !== null) throw new Error(this.problem);
     const before = this.snapshot();
@@ -96,8 +99,10 @@ export class SettingsFile implements HostSettings, Disposable {
     this.saidChanged();
   }
 
+  // (a system row's key, one written by hand: not the file's, so never said to be set)
   inspect(key: string): { global?: unknown } | undefined {
     this.refresh();
+    if (specOf(key)?.system) return undefined;
     return Object.prototype.hasOwnProperty.call(this.values, key) && this.problem === null ? { global: this.values[key] } : undefined;
   }
 
@@ -113,11 +118,13 @@ export class SettingsFile implements HostSettings, Disposable {
     this.fileChanged.dispose();
   }
 
-  // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set
+  // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set; a
+  // system row's never the file's (its default: the core asks the desktop for what it is)
   private effective(key: string): unknown {
     const set = this.problem === null && Object.prototype.hasOwnProperty.call(this.values, key) ? this.values[key] : undefined;
     const spec = specOf(key);
     if (!spec) return set;
+    if (spec.system) return defaultFor(spec, this.client);
     return set !== undefined && problemWith(spec, set) === null ? set : defaultFor(spec, this.client);
   }
 

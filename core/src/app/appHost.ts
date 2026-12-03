@@ -18,7 +18,9 @@
 //   VS Code's Settings editor. Its rows (appSettings) go to each page as it opens, and to every page after each change
 //   of what the file says (a page's, another program's, a key set or unset with no value changed, the file broken or
 //   fixed: one post a turn, whatever came in it) and as the page is shown. A page's value is written as VS Code's Settings editor writes one: refused with why where the setting
-//   doesn't take it, and the setting reset where it's the default (===: a list never is).
+//   doesn't take it, and the setting reset where it's the default (===: a list never is). A row of KDE Plasma's alone
+//   (kdeOnly) is shown there only; a system row's value is the desktop's, which the page asks the session for
+//   (settingRows.ts), so none is sent here and a page's is refused.
 // - The app's commands: what the pages are told of them, the command menu's history and a command run are
 //   appCommands.ts's (AppCommands); runCommand is the app's (commands.ts runAppCommand).
 // - Show Log shows the app's log in the dashboard (its log panel): appLog.ts (AppLogView).
@@ -37,6 +39,7 @@ import { Emitter, type Disposable, type Event } from "../events";
 import type {
   ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, SaveOptions, WindowFolder,
 } from "../host";
+import { isKde } from "../platform/linux/desktop";
 import type { LockState } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
 import type { AppHostMessage, AppPageMessage } from "../shared/app";
@@ -71,8 +74,9 @@ const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button,
 const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
 const APP_NAME = "Talpy Den";
 
-// The settings the app's settings page shows
-const shownInApp = (spec: SettingSpec): boolean => !spec.clients || spec.clients.includes("app");
+// The settings the app's settings page shows: the app's, and those of KDE Plasma's alone only there (env: the app's)
+const shownInApp = (spec: SettingSpec, env: Readonly<NodeJS.ProcessEnv>): boolean =>
+  (!spec.clients || spec.clients.includes("app")) && (!spec.kdeOnly || isKde(env));
 
 // A notification's summary and body from a toast's text: its title (MessageOptions.title, which the text starts with)
 // and the rest after ` — `; with none, the app's name and all of the text (never cut where it holds a ` — `: a chat's
@@ -421,7 +425,9 @@ export class AppHost implements HostServices, Disposable {
   // nothing the file says, and the page drew it as you set it)
   private async setting(key: string, value: unknown): Promise<void> {
     const spec = specOf(key);
-    let problem = !spec || !shownInApp(spec) ? `${key} isn't a setting of the app` : value === undefined ? null : problemWith(spec, value);
+    // (a system row's key, reset too: refused, its value is the desktop's, which the core asks for: settingRows.ts)
+    let problem = !spec || !shownInApp(spec, this.environment.variables) ? `${key} isn't a setting of the app`
+      : value === undefined && !spec.system ? null : problemWith(spec, value);
     if (problem === null) {
       try {
         await this.settings.update(key, spec && value === defaultFor(spec, "app") ? undefined : value);
@@ -447,12 +453,14 @@ export class AppHost implements HostServices, Disposable {
     this.settingsTold = told;
   }
 
-  // The settings page's rows as they are now, with problems: why a value a page set was refused, by key
+  // The settings page's rows as they are now, with problems: why a value a page set was refused, by key. A system row's
+  // value isn't the file's: none is sent (the page asks the core for it, settingRows.ts), nor is it ever set
   private appSettings(problems: Record<string, string>): AppHostMessage {
     const broken = this.settings.broken; // (first: the file read again, if it changed)
-    const settings = SETTINGS.filter(shownInApp);
-    const values = Object.fromEntries(settings.map((spec) => [spec.key, this.settings.get<unknown>(spec.key, undefined)]));
-    const set = settings.filter((spec) => this.settings.inspect(spec.key) !== undefined).map((spec) => spec.key);
+    const settings = SETTINGS.filter((spec) => shownInApp(spec, this.environment.variables));
+    const filed = settings.filter((spec) => !spec.system);
+    const values = Object.fromEntries(filed.map((spec) => [spec.key, this.settings.get<unknown>(spec.key, undefined)]));
+    const set = filed.filter((spec) => this.settings.inspect(spec.key) !== undefined).map((spec) => spec.key);
     return { type: "appSettings", settings: [...settings], values, set, broken, problems };
   }
 }

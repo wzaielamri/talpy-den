@@ -179,6 +179,23 @@ test("an action's answer keeps a folder's trust, what to ask first, and a go-on 
   assert.deepEqual(await answer({ ask: "other", trusted: "yes", path: 3 }), { ok: true, message: "" }, "only what each field can be");
 });
 
+// jump.py --phone-devices: the phones KDE Connect paired come through (the settings page's phone list), each with only
+// what a phone has; one that isn't a phone is left out
+test("an action's answer keeps the phones KDE Connect paired", async () => {
+  const code = tempDir("talpy-den-code-");
+  fs.writeFileSync(path.join(code, "jump.py"), "import json, sys\nprint(sys.argv[1])\n");
+  const backend = new Backend(code, () => "python3");
+  const answer = (out: object) => backend.action("jump.py", [JSON.stringify(out)]);
+  assert.deepEqual(await answer({ ok: true, message: "2 paired devices", devices: [
+    { id: "aaa", name: "Pixel 8", reachable: true, battery: 80 },
+    { id: "bbb", name: "Old tablet", reachable: false },
+    { id: "", name: "no id", reachable: true }, { id: "ccc", name: 3, reachable: true }, "ddd", null,
+  ] }), { ok: true, message: "2 paired devices", devices: [{ id: "aaa", name: "Pixel 8", reachable: true }, { id: "bbb", name: "Old tablet", reachable: false }] });
+  assert.deepEqual(await answer({ ok: false, message: "KDE Connect isn't installed (kdeconnect-cli)", devices: [] }),
+                   { ok: false, message: "KDE Connect isn't installed (kdeconnect-cli)", devices: [] });
+  assert.equal((await answer({ ok: true, message: "", devices: "aaa" })).devices, undefined);
+});
+
 test("a missing Python is explained", async () => {
   const backend = new Backend(CODE, () => "python3-that-does-not-exist");
   assert.match(await backend.checkPython(), /Install Python 3\.7 or newer/);

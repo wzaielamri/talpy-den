@@ -81,6 +81,21 @@ export interface Answer {
   // the background (refused: why; it's tried again later, at its startAt)
   turnRuns?: boolean;
   refused?: string;
+  devices?: PhoneDevice[]; // --phone-devices: the phones KDE Connect paired
+}
+
+// A phone KDE Connect paired (jump.py --phone-devices): its id, its name, and whether it's reachable now
+export interface PhoneDevice { id: string; name: string; reachable: boolean }
+
+// The phones of a helper's answer: each one that is one, with only what a phone has
+function phoneDevices(list: unknown[]): PhoneDevice[] {
+  const out: PhoneDevice[] = [];
+  for (const d of list) {
+    const p = d && typeof d === "object" ? (d as Record<string, unknown>) : null;
+    if (p && typeof p.id === "string" && p.id && typeof p.name === "string" && typeof p.reachable === "boolean")
+      out.push({ id: p.id, name: p.name, reachable: p.reachable });
+  }
+  return out;
 }
 
 // The environment for helpers: the window's (base), without VS Code's own
@@ -413,6 +428,7 @@ export class Backend {
       ...(typeof r.notify === "boolean" ? { notify: r.notify } : {}),
       ...(r.turnRuns === true ? { turnRuns: true } : {}),
       ...(typeof r.refused === "string" ? { refused: r.refused } : {}),
+      ...(Array.isArray(r.devices) ? { devices: phoneDevices(r.devices) } : {}),
     };
   }
 

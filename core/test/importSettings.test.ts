@@ -220,14 +220,30 @@ test("Plasma's defaults that are the app's own write nothing", () => {
   } finally { w.done(); }
 });
 
-test("the later (3b) keys are named in the log, and the not-the-app's are skipped", () => {
+// The widget's phone and shortcut settings (main.xml's phoneWhileAway, phoneFinished, phoneDevice, shortcutGoesToChat,
+// shortcutTalpyChat) waited for release 3b: a start before it took the rest and marked those it took, so the next start
+// takes these, once; the terminal's font and the not-the-app's never
+test("the widget's phone and shortcut settings are taken once the schema has them", async () => {
   const w = world();
   try {
-    w.plasma({ phoneDevice: "x", shortcutTalpyChat: true, focusView: true, newChatInVscode: true });
+    w.plasma({ phoneWhileAway: true, phoneDevice: "abc", shortcutTalpyChat: true, paneTerminalFont: "Hack", focusView: true, newChatInVscode: true });
+    // (as an earlier start left it: other keys taken, none of these)
+    const { settings, state } = w.open();
+    await state.update("app.imported", ["recentChats", "chatPets"]);
+    settings.dispose();
     const r = w.run();
-    assert.deepEqual(r.keys, []);
-    assert.deepEqual(w.lines, ["import: the widget's phoneDevice, shortcutTalpyChat come with the phone settings (3b), not now"]);
-    assert.equal(fs.existsSync(settingsPath(w.env)), false);
+    assert.deepEqual([...r.keys].sort(), ["phoneDevice", "phoneWhileAway", "shortcutTalpyChat"]);
+    assert.deepEqual(w.read(settingsPath(w.env)), { phoneWhileAway: true, phoneDevice: "abc", shortcutTalpyChat: true });
+    const marked = w.read(statePath(w.env))["app.imported"] as string[];
+    for (const key of ["phoneWhileAway", "phoneDevice", "shortcutTalpyChat", "recentChats"]) assert.ok(marked.includes(key), `${key} marked`);
+    assert.equal(marked.includes("paneTerminalFont") || marked.includes("focusView"), false, "never the app's: not marked either");
+    assert.deepEqual(w.lines, ["import: 3 from the Plasma widget, 0 from VS Code"], "nothing about 3b any more");
+    // a second start takes nothing, even with the widget changed since
+    w.plasma({ phoneWhileAway: false, phoneDevice: "xyz", shortcutTalpyChat: true, phoneFinished: true });
+    const again = w.run();
+    assert.deepEqual(again.keys, ["phoneFinished"], "only a key not taken before");
+    assert.equal(w.read(settingsPath(w.env)).phoneDevice, "abc", "taken once");
+    assert.equal("paneTerminalFont" in w.read(settingsPath(w.env)), false);
   } finally { w.done(); }
 });
 

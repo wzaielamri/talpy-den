@@ -31,6 +31,9 @@ export function xdgDir(env: Readonly<NodeJS.ProcessEnv>, name: XdgName, fallback
 // (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is)
 export const CHAT_FONT_KEYS = ["terminal.integrated.fontFamily", "editor.fontFamily"] as const;
 
+// The app's global shortcut's key unless set (schema.ts shortcutKey's default)
+const SHORTCUT_KEY = "Ctrl+Alt+Shift+C";
+
 // The model, effort and permission mode a new chat starts with (claude's values; "": Claude's own default)
 export interface ChatStartOptions { model: string; effort: string; mode: string }
 
@@ -113,6 +116,22 @@ export class Settings {
   showTokens(): boolean { return this.values.get<boolean>("showTokens", true); }
   awayDigest(): boolean { return this.values.get<boolean>("awayDigest", true); }
   awayMinutes(): number { return this.num("awayMinutes", 5, 1, 240); }
+  // The app's own (the Plasma widget's too): while you're away, chats that need you go to your phone through KDE
+  // Connect, and (phoneFinished) those that finish a turn; to the phone of this id ("": every paired one that's reachable)
+  phoneWhileAway(): boolean { return this.values.get<boolean>("phoneWhileAway", false) === true; }
+  phoneFinished(): boolean { return this.values.get<boolean>("phoneFinished", false) === true; }
+  phoneDevice(): string {
+    const v = this.values.get<string>("phoneDevice", "");
+    return typeof v === "string" ? v.trim() : "";
+  }
+  // The app's global shortcut: it goes to the chat that needs you (else, or off, it shows the dashboard), in Talpy Chat
+  // or in the chat's own window; its key (Electron's accelerator words)
+  shortcutGoesToChat(): boolean { return this.values.get<boolean>("shortcutGoesToChat", true) !== false; }
+  shortcutTalpyChat(): boolean { return this.values.get<boolean>("shortcutTalpyChat", false) === true; }
+  shortcutKey(): string {
+    const v = this.values.get<string>("shortcutKey", SHORTCUT_KEY);
+    return typeof v === "string" && v.trim() ? v.trim() : SHORTCUT_KEY;
+  }
   python(): string { return expandHome(this.values.get<string>("pythonPath", "python3")?.trim() || "python3"); }
   usageCap(): number { return this.num("usageCap", 0, 0, 100); }
   usageRefreshMinutes(): number { return this.num("usageRefreshMinutes", 5, 0, 60); }

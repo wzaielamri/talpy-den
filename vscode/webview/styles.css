@@ -8634,6 +8634,39 @@ button.pane-side-from:hover {
   user-select: text;
 }
 
+/* A row the core fills in (release 3b: core/src/settingRows.ts): its buttons under its control, secondary, as tall as
+   the inputs and with their corners; what the core said under them, in the description's colour (beside a checkbox,
+   under its description) */
+.setting-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.setting-item-action {
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 3px 12px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  font: inherit;
+}
+
+.setting-item-action:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 2px;
+}
+
+.setting-item-said {
+  margin-top: 6px;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  user-select: text;
+}
+
+.setting-item-bool .setting-item-said {
+  margin-left: 27px;
+}
+
 .settings-broken {
   margin: 4px 14px 8px 38px;
 }

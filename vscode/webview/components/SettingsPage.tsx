@@ -28,7 +28,11 @@
 //   named) in the focused row's colours;
 // - a change is written at once (a checkbox, a choice: as you set it; a field's text a second after the last key, or as
 //   you leave it), refused under the row with why where it isn't one the setting takes, the file left as it was;
-// - a settings file that can't be read: a banner says why, and every control is disabled (nothing is written to it).
+// - a settings file that can't be read: a banner says why, and every control is disabled (nothing is written to it);
+// - the rows the core fills in (release 3b, core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
+//   answers, Pick SSH Hosts and Containers…): asked for once each time the page is shown (settingRow load, to the
+//   window's session, not the app's host), drawn from what the session tells (settingRow), each ask of theirs the
+//   session's to decide.
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -38,11 +42,12 @@ import { ContextMenu } from "./ContextMenu";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
-  brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, matches, MODIFIED, MORE_ACTIONS,
-  MORE_ACTIONS_TITLE, type Problem, problemAbout, queriedKey, rowDescription, rowTitle, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow,
-  themeLine, TYPED_MS,
+  actionAsk, brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, type LiveRow, loadAsk, matches,
+  MODIFIED, MORE_ACTIONS, MORE_ACTIONS_TITLE, type Problem, problemAbout, queriedKey, rowActions, type RowAsk, rowChoices, rowDescription, rowKind, rowTitle,
+  rowValue, rowWaits, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, switchAsk, themeLine, TYPED_MS,
 } from "../util/settingsPage";
 import type { AppTheme } from "../../../core/src/shared/theme";
+import type { HostMessage, WebviewMessage } from "../../../core/src/shared/types";
 import { createStore, useStore } from "../util/store";
 import { onPageScroll, pageScrollBy, pageScrollTo, pageScrollTop } from "../util/pageScroll";
 
@@ -54,6 +59,11 @@ export const settingsTold = createStore<ToldSettings | null>(null);
 export const settingsShown = createStore<{ key?: string; at: number } | null>(null);
 // (the theme the app's colours follow, as the app's host last told it: appTheme)
 export const themeTold = createStore<AppTheme | null>(null);
+// (the rows the core fills in, each as the session last told it: settingRow, by key)
+export const rowsTold = createStore<Record<string, LiveRow>>({});
+export function gotSettingRow(m: Extract<HostMessage, { type: "settingRow" }>): void {
+  rowsTold.set({ ...rowsTold.get(), [m.key]: { choices: m.choices, value: m.value, said: m.said, busy: m.busy } });
+}
 
 // (VS Code's codicons: its checkbox's tick, its settings' gear)
 const TICK = CODICONS.check;
@@ -80,10 +90,13 @@ const stuckBottom = () => {
   return toc && isStrip(toc) ? Math.max(header, toc.getBoundingClientRect().bottom) : header;
 };
 
-export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => void; onBack: () => void }) {
+// post: to the app's host (a setting's value); postCore: to the window's session (a row the core fills in: settingRow)
+export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMessage) => void; postCore: (m: WebviewMessage) => void; onBack: () => void }) {
   const told = useStore(settingsTold);
   const shown = useStore(settingsShown);
   const theme = useStore(themeTold);
+  const live = useStore(rowsTold);
+  const asked = useRef<{ at: number; keys: Set<string> } | null>(null); // (the rows asked for since the page was shown)
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState<string | null>(null); // (the row the keyboard is in, or a link named)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({}); // (values set here the host hasn't told back yet)
@@ -130,6 +143,19 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
     setMenu(null);
     search.current?.focus({ preventScroll: true });
   }, [shown]);
+
+  // The rows the core fills in, asked for as the page shows them (their choices, a system row's value): once each time
+  // the page is shown, and for a row told later (the settings may come after the page), never again till it's shown again
+  useEffect(() => {
+    if (!shown || !told) return;
+    if (asked.current?.at !== shown.at) asked.current = { at: shown.at, keys: new Set() };
+    for (const spec of told.settings) {
+      const ask = loadAsk(spec);
+      if (!ask || asked.current.keys.has(spec.key)) continue;
+      asked.current.keys.add(spec.key);
+      postCore(ask);
+    }
+  }, [shown, told]);
 
   // (once its row is drawn: the settings may come after the link)
   useLayoutEffect(() => {
@@ -217,11 +243,13 @@ export function SettingsPage({ post, onBack }: { post: (m: AppPageMessage) => vo
               <h2 class="settings-group-title">{section.title}</h2>
               {section.rows.map((row) => (
                 <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
+                  live={live[row.spec.key]}
                   note={row.spec.key === THEME_SETTING && theme ? themeLine(theme) : undefined}
                   focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
                   onFocus={() => setFocused(row.spec.key)}
                   onMenu={(open) => setMenu(open ? row.spec.key : null)}
                   onSet={(value) => set(row.spec.key, value)}
+                  onAsk={postCore}
                   onProblem={(why) => problem(row.spec.key, why)} />
               ))}
             </section>
@@ -346,23 +374,34 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
 interface ItemProps {
   row: SettingRow;
   disabled: boolean; // (the file can't be read)
+  live?: LiveRow; // (a row the core fills in, as it last told it)
   note?: string; // (a line under its control: the Color theme's, which theme that gives)
   focused: boolean;
   menuOpen: boolean;
   onFocus(): void;
   onMenu(open: boolean): void;
   onSet(value: unknown): void; // undefined: Reset Setting
+  onAsk(ask: RowAsk): void; // (a row the core fills in: one of its buttons, a system row's switch)
   onProblem(why: string | undefined): void;
 }
 
-// One setting, as VS Code's Settings editor draws it
+// One setting, as VS Code's Settings editor draws it. A row the core fills in (release 3b): a drop-down of the core's
+// choices, the saved value alone (and the drop-down off) till they come; its buttons under its control (secondary, off
+// while one runs), what the core said under them in the description's colour; a system row's checkbox, its value the
+// core's (off till told), no bar and no gear (it isn't the file's)
 function SettingItem(p: ItemProps) {
-  const { row } = p;
+  const { row, live } = p;
   const spec = row.spec;
   const { category, label } = rowTitle(row);
   const description = rowDescription(row, shell);
-  const kind = spec.type === "boolean" ? "bool" : spec.enum ? "enum" : spec.type === "array" ? "list" : spec.type === "string" ? "text" : "number";
+  const kind = rowKind(spec);
   const id = `setting-${spec.key}`;
+  const value = rowValue(row, live);
+  const waits = rowWaits(row, live);
+  // (a system row's isn't the file's: a file that can't be read doesn't stop it)
+  const off = spec.system ? waits : p.disabled || waits;
+  const actions = rowActions(row, live);
+  const menu = settingMenu(row);
   return (
     <div class={"setting-item setting-item-" + kind + (row.set ? " is-configured" : "") + (p.focused ? " focused" : "")} data-key={spec.key}
       onFocusIn={p.onFocus} onMouseDown={p.onFocus}
@@ -380,9 +419,10 @@ function SettingItem(p: ItemProps) {
       {kind === "bool" ? (
         <label class="setting-item-value-description">
           <span class="setting-checkbox">
-            <input type="checkbox" class="setting-value-checkbox" checked={row.value === true} disabled={p.disabled} aria-labelledby={`${id}-title`}
-              aria-describedby={`${id}-description`} onChange={(e) => p.onSet(e.currentTarget.checked)} />
-            {row.value === true ? <Icon name={TICK} /> : null}
+            <input type="checkbox" class="setting-value-checkbox" checked={value === true} disabled={off} aria-labelledby={`${id}-title`}
+              aria-describedby={`${id}-description`}
+              onChange={(e) => (spec.system ? p.onAsk(switchAsk(row, e.currentTarget.checked)) : p.onSet(e.currentTarget.checked))} />
+            {value === true ? <Icon name={TICK} /> : null}
           </span>
           <span class="setting-item-description" id={`${id}-description`}>{description}</span>
         </label>
@@ -390,12 +430,12 @@ function SettingItem(p: ItemProps) {
         <>
           <div class="setting-item-description" id={`${id}-description`}>{description}</div>
           <div class="setting-item-value">
-            {kind === "enum" ? (
-              <select class="setting-select" value={String(row.value)} disabled={p.disabled} aria-labelledby={`${id}-title`}
+            {kind === "enum" || kind === "choices" ? (
+              <select class="setting-select" value={String(row.value)} disabled={off} aria-labelledby={`${id}-title`}
                 aria-describedby={`${id}-description`} onChange={(e) => p.onSet(e.currentTarget.value)}>
-                {(spec.enum ?? []).map((value, i) => (
-                  <option key={value} value={value}>{spec.enumLabels?.[i] ?? value}</option>
-                ))}
+                {kind === "choices"
+                  ? rowChoices(row, live).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)
+                  : (spec.enum ?? []).map((v, i) => <option key={v} value={v}>{spec.enumLabels?.[i] ?? v}</option>)}
               </select>
             ) : (
               <SettingField row={row} kind={kind} disabled={p.disabled} labelledBy={`${id}-title`} describedBy={`${id}-description`}
@@ -405,9 +445,19 @@ function SettingItem(p: ItemProps) {
         </>
       )}
       {row.problem ? <div class="setting-item-validation-message" role="alert">{row.problem}</div> : null}
+      {actions.length ? (
+        <div class="setting-item-actions">
+          {actions.map((a) => (
+            <button key={a.id} type="button" class="btn secondary setting-item-action" disabled={a.disabled}
+              onClick={() => p.onAsk(actionAsk(row, a.id))}>{a.label}</button>
+          ))}
+        </div>
+      ) : null}
+      {live?.said ? <div class="setting-item-said" aria-live="polite">{live.said}</div> : null}
       {p.note ? <div class="setting-item-note settings-theme" aria-live="polite">{p.note}</div> : null}
-      {/* (last, as VS Code's toolbar: the keyboard goes to the control, then the gear; it's drawn at the row's left) */}
-      <SettingGear row={row} disabled={p.disabled} open={p.menuOpen} onMenu={p.onMenu} onReset={() => p.onSet(undefined)} />
+      {/* (last, as VS Code's toolbar: the keyboard goes to the control, then the gear; it's drawn at the row's left; a
+          system row has none: nothing of the file's to reset) */}
+      {menu.length ? <SettingGear row={row} disabled={p.disabled} open={p.menuOpen} onMenu={p.onMenu} onReset={() => p.onSet(undefined)} /> : null}
     </div>
   );
 }

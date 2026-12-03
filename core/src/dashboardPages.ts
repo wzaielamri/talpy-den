@@ -3,6 +3,7 @@
 // core through messages (shared/types.ts), never to the network, and what it says is checked against the core's
 // own state (the chat, its commands, the host) before anything runs.
 
+import type { Accounts } from "./accounts";
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
@@ -13,6 +14,7 @@ import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import type { LockState } from "./platform/linux/lock";
 import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
+import { rowAsk, type SettingRows } from "./settingRows";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
@@ -37,6 +39,10 @@ export const DIG_BEST_KEY = "talpyDen.digBest";
 // a scored game's best, by its name (the Run's key as it always was)
 const BEST_KEYS: Record<ScoredGame, string> = { run: RUN_BEST_KEY, dig: DIG_BEST_KEY };
 
+// What the app's settings page asks of the window's session, besides the settings themselves (the app's host's): its
+// rows the core fills in (settingRows.ts), and the accounts
+export interface PageExtras { rows?: SettingRows; accounts?: Accounts }
+
 export class DashboardPages implements Disposable {
   private chatPanes?: ChatPanes;
 
@@ -60,7 +66,7 @@ export class DashboardPages implements Disposable {
 
   // host: the window (its settings, its state, its clipboard); surfaces: where it shows the pages; settingsQuery:
   // what the page's Settings button shows (VS Code: "@ext:<extension id>"); lock: whether the screen is locked
-  // (the core service's; none: never)
+  // (the core service's; none: never); extras: what the app's settings page asks of the session (none: nothing)
   constructor(
     private host: HostServices,
     surfaces: ViewSurfaces,
@@ -69,6 +75,7 @@ export class DashboardPages implements Disposable {
     private window: WindowPort,
     private settingsQuery: string,
     private lock?: LockState,
+    private extras: PageExtras = {},
   ) {
     this.settings = settingsOf(host);
     this.memento = { get: (key) => host.state.get<unknown>(key, undefined), update: (key, value) => host.state.update(key, value) };
@@ -169,7 +176,8 @@ export class DashboardPages implements Disposable {
     return nextBest(this.memento?.get(BEST_KEYS[game]), 0);
   }
 
-  private broadcast(message: HostMessage): void {
+  // Every page told (the session's settingRows too)
+  broadcast(message: HostMessage): void {
     for (const page of this.pages) page.post(message);
   }
 
@@ -684,6 +692,12 @@ export class DashboardPages implements Disposable {
       case "openUsagePage":
         void this.host.openExternal(USAGE_PAGE);
         break;
+      case "settingRow": {
+        // (the app's settings page's rows the core fills in: its session's alone; one from VS Code's page is ignored)
+        const ask = this.host.environment.client === "app" ? rowAsk(m) : null;
+        if (ask && this.extras.rows) void this.extras.rows.hear(ask);
+        break;
+      }
     }
   }
 }

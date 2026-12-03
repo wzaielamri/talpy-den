@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
-import { PLASMA_KEYS } from "../src/app/plasmaKeys";
+import { PLASMA_DEFAULTS, PLASMA_KEYS } from "../src/app/plasmaKeys";
 import { defaultFor, descriptionFor, problemWith, SETTINGS, specOf, type SettingClient } from "../src/app/schema";
+import { SettingsFile } from "../src/app/settingsFile";
 import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
 import type { ClientKind } from "../src/protocol/hello";
 import { SIDE_OPEN_KEY, SIDE_PICK_KEY } from "../src/chatPanes";
@@ -41,7 +44,8 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
     assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
     assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
   });
-  assert.deepEqual(SETTINGS.slice(48).map((s) => s.key), ["markdownApp", "startAtLogin", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon"]);
+  assert.deepEqual(SETTINGS.slice(48).map((s) => s.key), ["markdownApp", "startAtLogin", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
+    "phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey", "keyboardAnswers"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
   assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "includeCurrentRemote"]);
   assert.equal(specOf("markdownApp")?.clients?.[0], "app");
@@ -68,22 +72,21 @@ test("every Plasma setting is mapped, and a mapped key names a schema setting or
     } else if ("state" in m) {
       assert.ok(states.has(m.state), `${e.name} -> ${m.state} is a state key`);
       used.add(m.state);
-    } else if ("later" in m) {
-      assert.equal(m.later, "3b");
-      assert.ok(m.why.length > 0);
     } else {
       assert.ok(m.not.length > 0);
     }
   }
-  assert.equal(used.size, 46, "each target once");
-  assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 33 + 1 /* markdownApp */);
+  assert.equal(used.size, 46 + 5 /* the phone's and the shortcut's (3b) */, "each target once");
+  assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 33 + 1 /* markdownApp */ + 5);
   assert.equal(PLASMA_KEYS.paneTextPercent && "convert" in PLASMA_KEYS.paneTextPercent && PLASMA_KEYS.paneTextPercent.convert, "percentToScale");
-  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "later" in m).length, 6);
-  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 2);
+  assert.equal(Object.values(PLASMA_KEYS).filter((m) => !("setting" in m) && !("state" in m) && !("not" in m)).length, 0, "no key is left for later");
+  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 3);
+  assert.equal("not" in PLASMA_KEYS.paneTerminalFont, true, "the terminal's font is the desktop terminal's own, never a setting");
 });
 
 test("each default is valid for its own setting", () => {
   for (const spec of SETTINGS) {
+    if (spec.system) continue; // (a system row's value is the system's: no value of the file's is one it takes, its default neither)
     for (const client of ["vscode", "app"] as SettingClient[]) {
       assert.equal(problemWith(spec, defaultFor(spec, client)), null, `${spec.key} for ${client}`);
     }
@@ -110,6 +113,61 @@ test("problemWith refuses a wrong type, an enum value not listed, and a number o
   assert.equal(problemWith(spec("recentChats"), NaN), "recentChats must be a number");
 });
 
+// Release 3b's rows: the phone, the global shortcut and keyboard answers, the app's only, in the sections the widget's
+// pages have them in, with the widget's defaults (main.xml's, for the five it has)
+test("the 3b rows: app only, in their sections, with the widget's defaults", () => {
+  const rows: [string, string, string, unknown][] = [
+    ["phoneWhileAway", "Notifications", "boolean", false],
+    ["phoneFinished", "Notifications", "boolean", false],
+    ["phoneDevice", "Notifications", "string", ""],
+    ["shortcutGoesToChat", "Notifications", "boolean", true],
+    ["shortcutTalpyChat", "Notifications", "boolean", false],
+    ["shortcutKey", "Notifications", "string", "Ctrl+Alt+Shift+C"],
+    ["keyboardAnswers", "Chats", "boolean", false],
+  ];
+  for (const [key, section, type, def] of rows) {
+    const spec = specOf(key);
+    assert.ok(spec, key);
+    assert.deepEqual([spec.section, spec.type, spec.default, spec.clients], [section, type, def, ["app"]], key);
+    assert.ok(spec.title && spec.description, `${key} has words`);
+    if (key in PLASMA_DEFAULTS) assert.equal(PLASMA_DEFAULTS[key], def, `${key}: main.xml's default`);
+  }
+  assert.equal(rows.filter(([key]) => key in PLASMA_DEFAULTS).length, 5);
+  // the rows the core fills in: the phones and Send a Test; keyboard answers, the system's and KDE's alone; the hosts' picker
+  assert.equal(specOf("phoneDevice")!.choicesFrom, "phones");
+  assert.deepEqual(specOf("phoneDevice")!.actions, [{ id: "phoneTest", label: "Send a Test" }]);
+  assert.deepEqual(specOf("sshHosts")!.actions, [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…" }]);
+  assert.deepEqual([specOf("keyboardAnswers")!.system, specOf("keyboardAnswers")!.kdeOnly], [true, true]);
+  assert.match(specOf("keyboardAnswers")!.description, /^Meta\+Alt\+Y allows the oldest prompt, Meta\+Alt\+N denies it/);
+  assert.match(specOf("shortcutKey")!.description, /System Settings → Shortcuts → Talpy Den/);
+  assert.deepEqual(SETTINGS.filter((s) => s.system || s.kdeOnly || s.choicesFrom).map((s) => s.key), ["phoneDevice", "keyboardAnswers"]);
+  assert.deepEqual(SETTINGS.filter((s) => s.actions).map((s) => s.key), ["sshHosts", "phoneDevice"]);
+});
+
+// A system row (keyboard answers: whether pane.py's shortcuts are registered with Plasma) has no value in the settings
+// file: problemWith refuses any, the file's update refuses it in problemWith's words and leaves the file as it was, and
+// one written there by hand is never read
+test("a system row is never read from the settings file nor written to it", async () => {
+  const spec = specOf("keyboardAnswers")!;
+  assert.equal(problemWith(spec, true), "keyboardAnswers isn't kept in the settings file: it's the desktop's");
+  assert.equal(problemWith(spec, false), problemWith(spec, true));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-schema-"));
+  const file = path.join(dir, "settings.json");
+  fs.writeFileSync(file, JSON.stringify({ recentChats: 7, keyboardAnswers: true }));
+  const settings = new SettingsFile(file, "app", () => undefined);
+  try {
+    await assert.rejects(settings.update("keyboardAnswers", true), { message: problemWith(spec, true)! });
+    await assert.rejects(settings.update("keyboardAnswers", undefined), { message: problemWith(spec, true)! });
+    assert.equal(fs.readFileSync(file, "utf8"), JSON.stringify({ recentChats: 7, keyboardAnswers: true }), "the file unchanged");
+    assert.equal(settings.get("keyboardAnswers", "fallback"), false, "the file's own value isn't read: the default");
+    assert.equal(settings.inspect("keyboardAnswers"), undefined, "nor said to be set");
+    assert.equal(settings.get("recentChats", 5), 7);
+  } finally {
+    settings.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("no setting the app shows has VS Code in the text the app shows", () => {
   let shown = 0;
   for (const spec of SETTINGS) {
@@ -118,7 +176,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 48 - 3 + 7);
+  assert.equal(shown, 48 - 3 + 14);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
   assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 1);

@@ -21,7 +21,18 @@ export interface SettingSpec {
   minimum?: number;
   maximum?: number;
   clients?: readonly SettingClient[];   // where it shows; none: both
+  // The app's page, rows the core fills in (core/src/settingRows.ts): its choices, the core's as the page shows it (the
+  // phones KDE Connect paired); buttons under its control, whose work is the core's; a value that is the system's, which
+  // the core asks for, never the settings file's (neither read from it nor written to it); shown on KDE Plasma only
+  choicesFrom?: "phones";
+  actions?: readonly SettingAction[];
+  system?: true;
+  kdeOnly?: true;
 }
+
+// A button under a setting's control, its work the core's: Send a Test (a message to the phone picked), Pick SSH Hosts
+// and Containers… (the hosts' picker)
+export interface SettingAction { id: "phoneTest" | "pickHosts"; label: string }
 
 export const SETTINGS: readonly SettingSpec[] = [
   { key: "recentChats", section: "General", type: "integer", default: 5, title: "Recent chats", description: "How many recent chats each account lists at a time: Show N more under them lists the next ones (0: none). ★ Starred chats and plans, and an opened project's chats, plans and memories, show as many at a time (5 with 0).", minimum: 0, maximum: 20 },
@@ -62,7 +73,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "recapCurrency", section: "Recap", type: "string", default: "USD", title: "Recap currency", description: "The currency of the Recap tab's amounts. Claude's API prices are in US dollars; for another currency the Recap tab downloads the European Central Bank's reference rates of the day from ecb.europa.eu, at most every 6 hours and only while the tab is open (offline it uses the last rates it has). Nothing about your chats is sent.", enum: ["USD", "EUR", "GBP", "CHF", "JPY", "CNY", "INR", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "ISK", "TRY", "BRL", "MXN", "ZAR", "KRW", "SGD", "HKD", "ILS", "IDR", "MYR", "PHP", "THB"], enumLabels: ["US dollars (USD)", "Euros (EUR)", "Pounds sterling (GBP)", "Swiss francs (CHF)", "Japanese yen (JPY)", "Chinese yuan (CNY)", "Indian rupees (INR)", "Canadian dollars (CAD)", "Australian dollars (AUD)", "New Zealand dollars (NZD)", "Swedish kronor (SEK)", "Norwegian kroner (NOK)", "Danish kroner (DKK)", "Polish złoty (PLN)", "Czech koruny (CZK)", "Hungarian forints (HUF)", "Romanian lei (RON)", "Icelandic krónur (ISK)", "Turkish lira (TRY)", "Brazilian reais (BRL)", "Mexican pesos (MXN)", "South African rand (ZAR)", "South Korean won (KRW)", "Singapore dollars (SGD)", "Hong Kong dollars (HKD)", "Israeli shekels (ILS)", "Indonesian rupiah (IDR)", "Malaysian ringgit (MYR)", "Philippine pesos (PHP)", "Thai baht (THB)"] },
   { key: "recapHistory", section: "Recap", type: "boolean", default: true, title: "Recap history", description: "Claude Code deletes chats after 30 days (its cleanupPeriodDays setting). The Recap tab's Overall keeps their numbers past that, in ~/.cache/talpy-den: times, tokens, costs, folders and chat names; and your plan's windows that ended, for 90 days. Off, it keeps only what Claude still has. One choice for Talpy Den here and on Plasma or GNOME. Talpy Den: Delete the Recap's Saved History… deletes it." },
   { key: "recapRules", section: "Recap", type: "boolean", default: true, title: "Recap rules", description: "The Permissions tab suggests rules that would have let the permission prompts you answered go without asking, each with an Allow button. Off, it only counts the prompts, and there's nothing to allow by mistake. Either way it lists the permissions you gave, to revoke them." },
-  { key: "sshHosts", section: "Hosts", type: "array", default: [], title: "SSH hosts", description: "SSH hosts (names from ~/.ssh/config) whose Claude Code chats are shown too. Use Talpy Den: Show Claude on SSH Hosts and Containers… to pick them (and containers: docker:NAME, podman:NAME, nerdctl:NAME, or ENGINE:NAME@HOST for one on an SSH host). Needs key-based login, or Log in… where the host wants a password (Talpy Den never sees it), and python3 3.7+ on the host; nothing is installed there." },
+  { key: "sshHosts", section: "Hosts", type: "array", default: [], title: "SSH hosts", description: "SSH hosts (names from ~/.ssh/config) whose Claude Code chats are shown too. Use Talpy Den: Show Claude on SSH Hosts and Containers… to pick them (and containers: docker:NAME, podman:NAME, nerdctl:NAME, or ENGINE:NAME@HOST for one on an SSH host). Needs key-based login, or Log in… where the host wants a password (Talpy Den never sees it), and python3 3.7+ on the host; nothing is installed there.", actions: [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…" }] },
   { key: "includeCurrentRemote", section: "Hosts", type: "boolean", default: true, title: "Include current remote", description: "In a Remote-SSH window, also show the chats of the host the window is connected to.", clients: ["vscode"] },
   { key: "remotePollSeconds", section: "Hosts", type: "integer", default: 30, title: "Remote poll seconds", description: "How often SSH hosts are checked, in seconds.", minimum: 10, maximum: 600 },
   { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
@@ -82,6 +93,15 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "titleBar", section: "Appearance", type: "string", default: "own", title: "Title bar", description: "The bar at the top of the app's windows. Talpy Den's own is in its colors, dark in Dark and light in Light, with the window's buttons in it; the desktop's is the one your desktop draws round every window. A window keeps the bar it was opened with: a change shows in each window once you close it and open it again.", enum: ["own", "desktop"], enumLabels: ["Talpy Den's own", "The desktop's"], clients: ["app"] },
   // (the tray's icon: app/src/main/tray.ts; Plain, the panel's text colour as the icons beside it; Colored, the widget's stateColor)
   { key: "trayIcon", section: "Appearance", type: "string", default: "plain", title: "Tray icon", description: "Talpy in the tray. Plain is in the panel's text color, as the icons beside it; Colored is in the color of what your chats do, as the Plasma widget's icon: blue while Claude works, orange when a chat needs you, green when it's your turn, gray when none runs. The badge and the blink are the same in both.", enum: ["plain", "colored"], enumLabels: ["Plain", "Colored"], clients: ["app"] },
+  // (release 3b: the Plasma widget's phone, global shortcut and keyboard answers, in its words; the phones' list, Send a
+  // Test and keyboard answers' state are the core's: settingRows.ts)
+  { key: "phoneWhileAway", section: "Notifications", type: "boolean", default: false, title: "Phone while away", description: "Send chats that need you to your phone while you're away: once the screen was locked for \"Away minutes\", through KDE Connect. The phone gets them while it's on the same network as this computer (pair it in System Settings → KDE Connect).", clients: ["app"] },
+  { key: "phoneFinished", section: "Notifications", type: "boolean", default: false, title: "Phone finished", description: "With \"Phone while away\": chats that finish a turn go to your phone too.", clients: ["app"] },
+  { key: "phoneDevice", section: "Notifications", type: "string", default: "", title: "Phone device", description: "The phone they go to: every paired phone that's reachable, or the one picked here. Needs KDE Connect (kdeconnect-cli), paired with your phone. Send a Test sends it a message now.", clients: ["app"], choicesFrom: "phones", actions: [{ id: "phoneTest", label: "Send a Test" }] },
+  { key: "shortcutGoesToChat", section: "Notifications", type: "boolean", default: true, title: "Shortcut goes to chat", description: "The global shortcut (\"Shortcut key\") brings up the chat that has waited longest for you, then one that finished while you weren't looking; press it again for the next one. With none, or with this off, it opens the dashboard.", clients: ["app"] },
+  { key: "shortcutTalpyChat", section: "Notifications", type: "boolean", default: false, title: "Shortcut opens Talpy Chat", description: "With \"Shortcut goes to chat\": the chat comes up in Talpy Chat, not in its own window (its terminal).", clients: ["app"] },
+  { key: "shortcutKey", section: "Notifications", type: "string", default: "Ctrl+Alt+Shift+C", title: "Shortcut key", description: "The global shortcut's key, from anywhere on the desktop, written as Ctrl+Alt+Shift+C is. On Plasma with Wayland, Plasma keeps the key once it has bound it: change it in System Settings → Shortcuts → Talpy Den.", clients: ["app"] },
+  { key: "keyboardAnswers", section: "Chats", type: "boolean", default: false, title: "Keyboard answers", description: "Meta+Alt+Y allows the oldest prompt, Meta+Alt+N denies it: two global shortcuts answer the chat that has waited longest for a permission, from anywhere, with Allow once (a plan: Approve) or Deny (a plan: Keep planning), and a note on screen says what was answered. They take \"Answer Permission Prompts from Talpy Den\"; Claude's questions are answered in Talpy Chat. Pick other keys in System Settings → Shortcuts → Talpy Den. One switch for Talpy Den here and on Plasma, and it applies at once.", clients: ["app"], system: true, kdeOnly: true },
 ];
 
 const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s] as const));
@@ -121,8 +141,10 @@ export function settingProblem(spec: SettingSpec, value: unknown): string | null
   return "under" in b ? `Value must be greater than or equal to ${b.under}.` : `Value must be less than or equal to ${b.over}.`;
 }
 
-// Why a value isn't one this setting takes, or null (the core's words: its refusals, its log)
+// Why a value isn't one this setting takes, or null (the core's words: its refusals, its log). A system row takes none:
+// its value is the desktop's, which the core asks for (settingRows.ts), so the settings file never holds one
 export function problemWith(spec: SettingSpec, value: unknown): string | null {
+  if (spec.system) return `${spec.key} isn't kept in the settings file: it's the desktop's`;
   switch (spec.type) {
     case "boolean":
       if (typeof value !== "boolean") return `${spec.key} must be true or false`;

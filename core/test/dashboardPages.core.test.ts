@@ -605,3 +605,31 @@ test("openPane with tile opens a kept chat no list shows by its bare id", () => 
     receive({ type: "openPane", chat: bad, tile: true });
   assert.deepEqual(opened, []);
 });
+
+// The app's settings page's rows the core fills in (settingRows.ts): a page's settingRow reaches them in the app's
+// session only, checked first (a setting's key, an ask it has); VS Code's page never posts one, and one from it is ignored
+test("a settingRow reaches the session's rows in the app only, checked first", () => {
+  const heard: unknown[] = [];
+  const rows = { hear: async (m: unknown) => void heard.push(m) };
+  const dash = { ...quiet(), state: () => demoState(NOW), setVisible() {} };
+  for (const client of ["app", "vscode"] as const) {
+    const surfaces = new FakePages();
+    new DashboardPages(new FakeHost({ client }), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS, undefined, { rows: rows as never });
+    const page = surfaces.open();
+    page.say({ type: "settingRow", key: "phoneDevice", act: "load" });
+    page.say({ type: "settingRow", key: "phoneDevice", act: "run", id: "phoneTest", extra: "dropped" });
+    page.say({ type: "settingRow", key: "keyboardAnswers", act: "set", value: true });
+    for (const odd of [{ type: "settingRow", key: "noSuchSetting", act: "load" }, { type: "settingRow", key: "phoneDevice", act: "run", id: "elsewhere" },
+      { type: "settingRow", key: "keyboardAnswers", act: "set", value: "yes" }, { type: "settingRow", key: "phoneDevice", act: "drop" }, { type: "settingRow" }])
+      page.say(odd);
+  }
+  assert.deepEqual(heard, [
+    { type: "settingRow", key: "phoneDevice", act: "load" },
+    { type: "settingRow", key: "phoneDevice", act: "run", id: "phoneTest" },
+    { type: "settingRow", key: "keyboardAnswers", act: "set", value: true },
+  ], "the app's three, as the core takes them; nothing from VS Code's page");
+  // (no rows: nothing, no throw)
+  const surfaces = new FakePages();
+  new DashboardPages(new FakeHost({ client: "app" }), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS);
+  surfaces.open().say({ type: "settingRow", key: "phoneDevice", act: "load" });
+});

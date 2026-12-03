@@ -37,7 +37,7 @@ import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
-import { SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
+import { gotSettingRow, SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { TitleBar } from "./components/TitleBar";
 import { followWindow } from "./components/WindowControls";
 import { isDark, post, postApp, postTile, postWindow } from "./env";
@@ -94,7 +94,8 @@ function showPanel(which: Panel, key?: string): void {
     panel.hidden = true;
     root.after(panel);
     panels[which] = panel;
-    render(which === "settings" ? <SettingsPage post={postApp} onBack={hidePanel} /> : <LogPanel onBack={hidePanel} />, panel);
+    // (the settings page: a value to the app's host; a row the core fills in to the window's session)
+    render(which === "settings" ? <SettingsPage post={postApp} postCore={post} onBack={hidePanel} /> : <LogPanel onBack={hidePanel} />, panel);
   }
   revealDashboard();
   if (shownPanel !== which) {
@@ -310,6 +311,9 @@ window.addEventListener("message", (event: MessageEvent) => {
     // view; its commands, for its toolbar and its command menu)
     case "appSettings":
       settingsTold.set(msg);
+      break;
+    case "settingRow": // (a row of the settings page the core fills in: the session's, release 3b)
+      gotSettingRow(msg);
       break;
     case "appLog":
       gotLog(msg);
