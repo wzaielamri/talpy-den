@@ -37,7 +37,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentsRunningFirst, agentStatusText, clockText, modeHint, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -506,69 +506,90 @@ function viewOf(list: HTMLElement, items: readonly PaneItem[]): { first: number;
   return { first: first === Infinity ? 0 : first, last: last < 0 ? items.length - 1 : last, order };
 }
 
-// Its tasks, when it has a task list: a progress bar and "3/7 · what it's on",
-// folded (without one, its subagents: "Agents 1/3 · what the running one
-// does"); unfolded, the tasks (✓ done, ▸ the one it's on, ○ to do) and its
-// subagents as under its row (AgentTree.tsx: what each does now, the running
-// ones first; click one for more), made only then. Its line unfolds or folds
-// the tasks only (open.tasks; without a task list, the subagents); the header's Agents tag
-// unfolds only its subagents (open.agents). With a task list, a heading parts the subagents from it.
+// The strip under the header, a line each, one under the other, each with a fold arrow and a thin bar: its tasks, when
+// it has a task list (TaskStrip), its workflows (WorkflowStrip), then its subagents (AgentStrip), each only when it has
+// them. A line unfolds or folds what it says, made only then: the tasks' line its tasks (open.tasks), the subagents'
+// line its subagents (open.agents, as the header's Agents tag does). Each is drawn again only when what it shows
+// changes, not at each of the chat's looks.
 export interface StripOpen {
   tasks: boolean;
   agents: boolean;
 }
 
-function TaskStrip({ tasks, agents, open, setOpen, host, post }: {
-  tasks: PaneChat["tasks"]; agents: PaneChat["agents"]; open: StripOpen; setOpen: (open: StripOpen) => void; host: string;
-  post: (m: PaneMessage) => void;
-}) {
-  const [details, setDetails] = useState<Record<string, boolean>>({}); // (a subagent unfolded: its task, steps and report)
-  const unfolded = (open.tasks && !!tasks) || (open.agents && !!agents);
-  const lineOpen = tasks ? open.tasks : open.agents; // (what the line opens: the tasks, else the subagents)
-  const next = tasks?.items.find((t) => t.status !== "completed")?.subject ?? "";
-  const done = tasks ? tasks.done : agents?.done ?? 0;
-  const total = tasks ? tasks.total : agents?.total ?? 0;
-  const now = !tasks && agents ? agentsNow(agents) : null;
-  const line = tasks ? `${tasks.done}/${tasks.total} · ${tasks.current || (tasks.done >= tasks.total ? "all done" : `next: ${next}`)}`
-    : agents && now ? `Agents ${agents.done}/${agents.total} · ${now.what}` : "";
-  return (
+// Its tasks: folded, a progress bar and "3/7 · what it's on"; unfolded, the tasks (✓ done, ▸ the one it's on, ○ to do)
+function TaskStrip({ tasks, open, onToggle }: { tasks: NonNullable<PaneChat["tasks"]>; open: boolean; onToggle: () => void }) {
+  const toggle = useRef(onToggle); // (the click as the chat view made it last: a line kept from an earlier look calls that)
+  toggle.current = onToggle;
+  const next = tasks.items.find((t) => t.status !== "completed")?.subject ?? "";
+  const line = `${tasks.done}/${tasks.total} · ${tasks.current || (tasks.done >= tasks.total ? "all done" : `next: ${next}`)}`;
+  return useMemo(() => (
     <div class="pane-tasks">
-      <button type="button" class="pane-tasks-line" aria-expanded={lineOpen}
-        onClick={() => setOpen(tasks ? { ...open, tasks: !open.tasks } : { ...open, agents: !open.agents })}
-        title={keyed(lineOpen ? "Fold it" : tasks ? "Its tasks" : "What each of its subagents is doing", "tasks")}>
-        <Icon name={I.folded} class={"chevron" + (lineOpen ? " open" : "")} />
+      <button type="button" class="pane-tasks-line" aria-expanded={open} onClick={() => toggle.current()}
+        title={keyed(open ? "Fold it" : "Its tasks", "tasks")}>
+        <Icon name={I.folded} class={"chevron" + (open ? " open" : "")} />
         <span class="pane-tasks-bar" aria-hidden="true">
-          <span style={{ width: `${Math.round((done / Math.max(1, total)) * 100)}%` }} />
+          <span style={{ width: `${Math.round((tasks.done / Math.max(1, tasks.total)) * 100)}%` }} />
         </span>
         <span class="pane-tasks-now">{line}</span>
-        {now?.doing ? <span class="pane-tasks-doing">▸ {now.doing}</span> : null}
       </button>
-      {unfolded ? (
+      {open ? (
         <div class="pane-tasks-list">
-          {open.tasks && tasks ? (
-            <ul class="pane-tasks-items">
-              {tasks.items.map((t, i) => (
-                <li key={i} class={"pane-task " + (t.status === "completed" ? "done" : t.status === "in_progress" ? "now" : "todo")}>
-                  {(t.status === "completed" ? "✓ " : t.status === "in_progress" ? "▸ " : "○ ") + t.subject}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {tasks && open.agents && agents ? <div class="pane-tasks-sub">Subagents</div> : null}
-          {open.agents && agents ? (
-            <AgentTree tree={agentsRunningFirst(agents.tree)} now={Date.now()} rowKey="pane" host={host || undefined} opened={details}
-              onToggle={(key) => setDetails((was) => ({ ...was, [key]: !was[key] }))}
-              onOpenRun={(agentId) => post({ type: "openAgentRun", agentId })} />
-          ) : null}
+          <ul class="pane-tasks-items">
+            {tasks.items.map((t, i) => (
+              <li key={i} class={"pane-task " + (t.status === "completed" ? "done" : t.status === "in_progress" ? "now" : "todo")}>
+                {(t.status === "completed" ? "✓ " : t.status === "in_progress" ? "▸ " : "○ ") + t.subject}
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
     </div>
-  );
+  ), [open, line, open ? JSON.stringify(tasks.items) : ""]);
 }
 
-// Its workflows (Claude Code's Workflow tool), under the line of its tasks or subagents: a line each for those running and
-// those that ended a short while ago (WorkflowTree.tsx: its name, a thin bar, its phase and count, how long it ran and
-// its tokens), the ones that ended before under one Earlier line. A click unfolds a run: its phases and their agents,
+// Its subagents, after its tasks and its workflows: folded, a bar of those done and "Agents 49/50 · what the running one
+// does" (its task, else how many run, else how they ended), the call it's on apart in the working colour; unfolded, its
+// subagents as under its row (AgentTree.tsx: what each does now, the running ones first; click one for more). Its line
+// says the tasks' key (Ctrl+T) only without a task list (withKey), where the key unfolds them.
+function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
+  agents: NonNullable<PaneChat["agents"]>; withKey: boolean; open: boolean; onToggle: () => void; host: string;
+  post: (m: PaneMessage) => void;
+}) {
+  const [details, setDetails] = useState<Record<string, boolean>>({}); // (a subagent unfolded: its task, steps and report)
+  const toggle = useRef(onToggle);
+  toggle.current = onToggle;
+  const now = Date.now();
+  const doing = agentsNow(agents);
+  const line = `Agents ${agents.done}/${agents.total} · ${doing.what}`;
+  const tip = open ? "Fold it" : "What each of its subagents is doing";
+  // (unfolded: its tree, what's unfolded in it and its times as it shows them: drawn again when one of them changes)
+  const tree = open ? [JSON.stringify(agents.tree), JSON.stringify(details), ...agents.tree.map((a) => agentStatusText(a, now) +
+    (a.status === "running" ? (a.running ?? []).map((r) => (r.since ? ranFor(now - r.since) : "")).join(",") : ""))].join("|") : "";
+  return useMemo(() => (
+    <div class="pane-tasks pane-agents">
+      <button type="button" class="pane-tasks-line" aria-expanded={open} onClick={() => toggle.current()}
+        title={withKey ? keyed(tip, "tasks") : tip}>
+        <Icon name={I.folded} class={"chevron" + (open ? " open" : "")} />
+        <span class="pane-tasks-bar" aria-hidden="true">
+          <span style={{ width: `${Math.round((agents.done / Math.max(1, agents.total)) * 100)}%` }} />
+        </span>
+        <span class="pane-tasks-now">{line}</span>
+        {doing.doing ? <span class="pane-tasks-doing">▸ {doing.doing}</span> : null}
+      </button>
+      {open ? (
+        <div class="pane-tasks-list">
+          <AgentTree tree={agentsRunningFirst(agents.tree)} now={now} rowKey="pane" host={host || undefined} opened={details}
+            onToggle={(key) => setDetails((was) => ({ ...was, [key]: !was[key] }))}
+            onOpenRun={(agentId) => post({ type: "openAgentRun", agentId })} />
+        </div>
+      ) : null}
+    </div>
+  ), [open, line, doing.doing, withKey, tree, host]);
+}
+
+// Its workflows (Claude Code's Workflow tool), under its tasks' line, over its subagents': a line each for those running
+// and those that ended a short while ago (WorkflowTree.tsx: its name, a thin bar, its phase and count, how long it ran
+// and its tokens), the ones that ended before under one Earlier line. A click unfolds a run: its phases and their agents,
 // made only then. Drawn again only when what it shows changes: a folded line's words (workflowLineKey: its time each
 // minute), an unfolded run's anything.
 function WorkflowStrip({ workflows, host, post }: {
@@ -661,10 +682,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [loadError, setLoadError] = useState("");
   const [loadMissing, setLoadMissing] = useState(false); // (no transcript: it hasn't started yet, or it's gone: a note, not an error)
   const [tab, setTab] = useState<Tab>(config.tab);
-  // the strip under the header (TaskStrip): what of it is unfolded, folded again for another chat
+  // the strip under the header (its tasks' and its subagents' lines): what of it is unfolded, folded again for another chat
   const [stripOf, setStripOf] = useState<StripOpen & { chatId: string }>({ chatId: "", tasks: false, agents: false });
   const strip: StripOpen = chat && stripOf.chatId === chat.chatId ? stripOf : { tasks: false, agents: false };
-  const setStrip = (open: StripOpen) => setStripOf({ chatId: chat?.chatId ?? "", ...open });
+  // (one of them unfolded or folded, from what it is by then: a click and a key in one frame each count)
+  const flipStrip = (part: keyof StripOpen) => {
+    const chatId = chat?.chatId ?? "";
+    setStripOf((was) => {
+      const now = was.chatId === chatId ? was : { chatId, tasks: false, agents: false };
+      return { ...now, [part]: !now[part] };
+    });
+  };
   const conversation = tab === "chat" || tab === "steps";
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // Folds (a long text, a step's details): open[key] says, by key ("<key>/out": a command's or a
@@ -2389,7 +2417,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       case "tasks": {
         const agents = chat?.agents && chat.agents.total > 0 ? chat.agents : null;
         if (!chat?.tasks && !agents) return;
-        setStrip(chat?.tasks ? { ...strip, tasks: !strip.tasks } : { ...strip, agents: !strip.agents });
+        flipStrip(chat?.tasks ? "tasks" : "agents"); // (the tasks, else the subagents)
         return;
       }
       case "copyLast": {
@@ -3117,7 +3145,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <Tag text={`Agents ${chat.agents.done}/${chat.agents.total}`} active={chat.agents.running > 0} pressed={strip.agents}
             title={`Subagents\n${chat.agents.done} done, ${chat.agents.running} running, ${chat.agents.stopped} stopped` +
               (chat.agents.failed ? `, ${chat.agents.failed} failed` : "") + `. Click to ${strip.agents ? "hide" : "show"} what each one is doing.`}
-            onClick={() => setStrip({ ...strip, agents: !strip.agents })} />
+            onClick={() => flipStrip("agents")} />
         ) : null}
         {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu}
           onOpen={(r) => {
@@ -3126,11 +3154,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           }} /> : null}
         <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
-      {chat?.tasks || (chat?.agents && chat.agents.total > 0) ? (
-        <TaskStrip key={chat.chatId} tasks={chat.tasks} agents={chat.agents && chat.agents.total > 0 ? chat.agents : null} open={strip}
-          setOpen={setStrip} host={chat.host} post={post} />
+      {chat?.tasks ? (
+        <TaskStrip key={chat.chatId} tasks={chat.tasks} open={strip.tasks} onToggle={() => flipStrip("tasks")} />
       ) : null}
       {chat?.workflows?.runs.length ? <WorkflowStrip key={chat.chatId} workflows={chat.workflows} host={chat.host} post={post} /> : null}
+      {chat?.agents && chat.agents.total > 0 ? (
+        <AgentStrip key={chat.chatId} agents={chat.agents} withKey={!chat.tasks} open={strip.agents}
+          onToggle={() => flipStrip("agents")} host={chat.host} post={post} />
+      ) : null}
       <div class="pane-tabs" role="tablist" ref={tabsRow}>
         {(["chat", "steps"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} class={tab === t ? "on" : ""} onClick={() => showTab(t)}

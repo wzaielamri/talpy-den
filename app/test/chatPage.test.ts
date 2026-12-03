@@ -54,11 +54,13 @@ after(async () => {
   if (root) fs.rmSync(root, { recursive: true, force: true });
 });
 
-// The page anew with these parameters (chat.html's and chatHarness.tsx's), at a size (a window never shown is 1 × 1
-// till it's given one); the conversation drawn
+// The page anew with these parameters (chat.html's and chatHarness.tsx's; without subagents or tasks unless the query
+// gives them), at a size (a window never shown is 1 × 1 till it's given one); the conversation drawn
 async function show(query: string, width = 720, height = 800): Promise<void> {
   await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height), { width, height });
-  await page.goto(`${pathToFileURL(path.join(root, "dev", "chat.html")).href}?width=${width - 20}&agents=0&tasks=0&${query}`);
+  const params = new URLSearchParams(`width=${width - 20}&agents=0&tasks=0`);
+  for (const [k, v] of new URLSearchParams(query)) params.set(k, v);
+  await page.goto(`${pathToFileURL(path.join(root, "dev", "chat.html")).href}?${params}`);
   await page.waitForFunction((s) => innerWidth === s.width && innerHeight === s.height, { width, height });
   await page.locator(".pane-list [data-key]").first().waitFor({ timeout: 20000 });
 }
@@ -310,6 +312,70 @@ describe("a chat's workflows", () => {
     assert.ok(over.every((n) => n <= 0), `${over}`);
     const edges = await rights();
     assert.equal(new Set(edges).size, 1, `one figures column: ${edges}`);
+  });
+});
+
+describe("the strip under a chat's header", () => {
+  // (its lines in the page's order)
+  const lines = () => page.evaluate(() => [...document.querySelectorAll(".pane-tasks, .pane-workflows")]
+    .map((e) => (e.classList.contains("pane-agents") ? "agents" : e.classList.contains("pane-workflows") ? "workflows" : "tasks")));
+  const agentsLine = ".pane-agents > .pane-tasks-line";
+
+  test("its tasks, its workflows, then its subagents, each a line of its own when it has them", skip, async () => {
+    for (const [query, want] of [["tasks=1&agents=1&wf=1", ["tasks", "workflows", "agents"]], ["tasks=1&agents=1", ["tasks", "agents"]],
+      ["agents=1&wf=1", ["workflows", "agents"]], ["tasks=1&wf=1", ["tasks", "workflows"]], ["agents=1", ["agents"]]] as const) {
+      await show(`theme=dark&${query}`);
+      assert.deepEqual(await lines(), want, query);
+    }
+  });
+
+  test("the subagents' line counts them beside a task list, one row high, and the header's Agents tag unfolds it", skip, async () => {
+    await show("theme=dark&tasks=1&agents=1&wf=1");
+    assert.equal(await page.locator(".pane-tasks:not(.pane-agents) .pane-tasks-now").innerText(), "2/4 · Running the parser tests");
+    assert.equal(await page.locator(".pane-agents .pane-tasks-now").innerText(), "Agents 2/4 · 2 running");
+    assert.equal(await page.locator(".pane-tasks-sub").count(), 0, "no heading");
+    assert.equal(await page.locator(".agents").count(), 0, "folded: no tree is made");
+    // (one row high, as the tasks' line; its fold arrow where a workflow's is)
+    const geometry = () => page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      return { heights: [box(".pane-tasks:not(.pane-agents) > .pane-tasks-line").height, box(".pane-agents > .pane-tasks-line").height],
+               arrows: [box(".pane-agents > .pane-tasks-line .chevron").left, box(".wf-line .chevron").left] };
+    });
+    const folded = await geometry();
+    assert.equal(folded.heights[0], folded.heights[1], `${folded.heights}`);
+    assert.equal(folded.arrows[0], folded.arrows[1], `${folded.arrows}`);
+    // the header's tag unfolds this line, and only it; again: folds it
+    const tag = page.locator(".pane-folder button.tag[aria-pressed]");
+    await tag.click();
+    await page.locator(".pane-agents .pane-tasks-list .agents").waitFor({ timeout: 3000 });
+    assert.equal(await page.locator(agentsLine).getAttribute("aria-expanded"), "true");
+    assert.equal(await tag.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".pane-agents .agent").first().getAttribute("class"), "agent ag-running", "the running ones first");
+    assert.equal(await page.locator(".pane-tasks-items").count(), 0, "the tasks stay folded");
+    // (its tree in as far as an unfolded workflow's)
+    await page.locator(".wf-line").first().click();
+    await page.locator(".wf-run .pane-tasks-list").waitFor({ timeout: 3000 });
+    const lefts = await page.evaluate(() => [".wf-run .pane-tasks-list", ".pane-agents .pane-tasks-list"]
+      .map((s) => document.querySelector(s)!.getBoundingClientRect().left));
+    assert.equal(lefts[0], lefts[1], `${lefts}`);
+    await tag.click();
+    assert.ok(await until(async () => (await page.locator(".pane-agents .agents").count()) === 0, 3000), "folded again");
+    assert.equal(await page.locator(agentsLine).getAttribute("aria-expanded"), "false");
+    // its own line does the same, and the tag says so
+    await page.locator(agentsLine).click();
+    await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
+    assert.equal(await tag.getAttribute("aria-pressed"), "true");
+  });
+
+  test("its lines start their words in one column, wide and narrow (where their bars give way together)", skip, async () => {
+    for (const width of [720, 400]) {
+      await show("theme=light&tasks=1&agents=1&wf=1", width);
+      const starts = await page.evaluate(() => [".pane-tasks:not(.pane-agents) .pane-tasks-now", ".wf-line .wf-dot", ".pane-agents .pane-tasks-now"]
+        .map((s) => Math.round(document.querySelector(s)!.getBoundingClientRect().left)));
+      assert.equal(new Set(starts).size, 1, `${width} px: ${starts}`);
+      const over = await page.evaluate(() => [...document.querySelectorAll(".pane-tasks-line, .wf-line")].map((e) => e.scrollWidth - e.clientWidth));
+      assert.ok(over.every((n) => n <= 0), `${width} px: ${over}`);
+    }
   });
 });
 

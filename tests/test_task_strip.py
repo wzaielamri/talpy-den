@@ -1,14 +1,21 @@
 """A chat's tasks and subagents in its chat window (Plasma's ChatPane.qml) and
-its tab (VS Code's chat/ChatView.tsx): a strip under the header, a progress bar and
-"3/7 · what it's on" (without a task list: "Agents 1/3 · what the running
-one does"), folded; unfolded, the tasks and the subagents as under the
-chat's row in the popup or the view (AgentTree.qml, AgentTree.tsx: what each
-does now, the running ones first, click one for its task, steps and report).
-The line unfolds only the tasks (without a task list, where the line is about
-the subagents, only them); the header's Agents tag unfolds only the subagents.
+its tab (VS Code's and the app's chat/ChatView.tsx): a strip under the header.
+
+Plasma: a progress bar and "3/7 · what it's on" (without a task list: "Agents
+1/3 · what the running one does"), folded; unfolded, the tasks and the
+subagents as under the chat's row in the popup (AgentTree.qml: what each does
+now, the running ones first, click one for its task, steps and report). The
+line unfolds only the tasks (without a task list, where the line is about the
+subagents, only them); the header's Agents tag unfolds only the subagents.
 With a task list, a muted "Subagents" heading sits over the subagents' tree
-whenever it is shown, so it doesn't look like part of the task line or list. Hidden without either; what's
-unfolded is made only then, so the window opens as quickly."""
+whenever it is shown, so it doesn't look like part of the task line or list.
+
+VS Code and the app: a line each, one under the other: its tasks', its
+workflows', then its subagents' own ("Agents 1/3 · …"), each only when it has
+them; a line unfolds what it says, the header's Agents tag the subagents' line.
+
+Hidden without any; what's unfolded is made only then, so the window opens as
+quickly."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import re
 import unittest
@@ -113,41 +120,57 @@ class VsCodeStripTests(unittest.TestCase):
         self.assertIn("tasks: session?.tasks && session.tasks.total > 0 ? session.tasks : null", pane_ts)
         self.assertIn('tasks: Session["tasks"];', (ROOT / "core/src/shared/pane.ts").read_text())
 
-    def test_it_shows_with_a_task_list_or_subagents_and_lists_only_when_unfolded(self):
-        self.assertIn("{chat?.tasks || (chat?.agents && chat.agents.total > 0) ? (", CHAT)
-        self.assertIn("<TaskStrip key={chat.chatId}", CHAT)   # (a new chat: its subagents' details folded again)
+    # (VS Code's and the app's: its tasks' line, its workflows' lines, then its subagents' own line, each only when it
+    # has them; what that draws, in real Chromium: app/test/chatPage.test.ts "the strip under a chat's header")
+    def test_its_tasks_its_workflows_then_its_subagents_each_a_line_of_its_own(self):
+        header = CHAT[CHAT.index("{chat?.tasks ? (\n        <TaskStrip"):CHAT.index('<div class="pane-tabs"')]
+        self.assertLess(header.index("<TaskStrip key={chat.chatId}"), header.index("<WorkflowStrip key={chat.chatId}"))
+        self.assertLess(header.index("<WorkflowStrip key={chat.chatId}"), header.index("<AgentStrip key={chat.chatId}"))
+        self.assertIn("{chat?.agents && chat.agents.total > 0 ? (", header)   # (a new chat: its details folded again)
         self.assertIn("stripOf.chatId === chat.chatId ? stripOf", CHAT)   # (and the strip itself)
         strip = self.strip()
-        self.assertRegex(strip, re.compile(r"\{unfolded \? \(\s*<div class=\"pane-tasks-list\">", re.S))
-        self.assertIn("{open.agents && agents ? (", strip)
-        self.assertIn("<AgentTree tree={agentsRunningFirst(agents.tree)}", strip)
-        self.assertIn("agentsNow(agents)", strip)
-        self.assertIn('<span class="pane-tasks-doing">▸ {now.doing}</span>', strip)
-        self.assertIn("I.folded", strip)
+        tasks = strip[:strip.index("// Its subagents, after its tasks")]
+        self.assertNotIn("AgentTree", tasks)
+        self.assertNotIn("pane-tasks-sub", CHAT)   # (no heading: the subagents have their own line)
+        self.assertNotIn(".pane-tasks-sub", (ROOT / "vscode/webview/styles.css").read_text())
 
-    def test_the_line_unfolds_only_the_tasks_or_without_a_task_list_the_subagents(self):
+    def test_the_subagents_line_its_tree_made_only_when_unfolded(self):
         strip = self.strip()
-        self.assertIn("const lineOpen = tasks ? open.tasks : open.agents;", strip)
-        self.assertIn("setOpen(tasks ? { ...open, tasks: !open.tasks } : { ...open, agents: !open.agents })", strip)
-        self.assertIn("aria-expanded={lineOpen}", strip)
-        self.assertIn('"chevron" + (lineOpen ? " open" : "")', strip)
-        self.assertIn('keyed(lineOpen ? "Fold it" : tasks ? "Its tasks" : "What each of its subagents is doing", "tasks")', strip)
-        self.assertNotIn("and subagents", strip)
-        # (the shortcut does what the line does)
+        agents = strip[strip.index("function AgentStrip("):strip.index("function WorkflowStrip(")]
+        self.assertIn('<div class="pane-tasks pane-agents">', agents)
+        self.assertIn("const doing = agentsNow(agents);", agents)
+        self.assertIn("const line = `Agents ${agents.done}/${agents.total} · ${doing.what}`;", agents)
+        self.assertIn('<span class="pane-tasks-doing">▸ {doing.doing}</span>', agents)
+        self.assertIn("I.folded", agents)
+        self.assertRegex(agents, re.compile(r"\{open \? \(\s*<div class=\"pane-tasks-list\">\s*<AgentTree tree=\{agentsRunningFirst\(agents\.tree\)\}", re.S))
+        # (drawn again only when what it shows changes: folded, its words)
+        self.assertIn("), [open, line, doing.doing, withKey, tree, host]);", agents)
+        self.assertIn('const tree = open ? [', agents)
+
+    def test_each_line_unfolds_what_it_says_and_the_key_the_tasks_else_the_subagents(self):
+        strip = self.strip()
+        tasks = strip[:strip.index("function AgentStrip(")]
+        agents = strip[strip.index("function AgentStrip("):strip.index("function WorkflowStrip(")]
+        self.assertIn('keyed(open ? "Fold it" : "Its tasks", "tasks")', tasks)
+        self.assertIn('const tip = open ? "Fold it" : "What each of its subagents is doing";', agents)
+        self.assertIn('title={withKey ? keyed(tip, "tasks") : tip}', agents)   # (the key's only where it unfolds them)
+        self.assertIn('withKey={!chat.tasks}', CHAT)
+        self.assertIn('onToggle={() => flipStrip("tasks")}', CHAT)
+        self.assertIn('onToggle={() => flipStrip("agents")} host={chat.host}', CHAT)
         key = CHAT[CHAT.index('case "tasks": {'):CHAT.index('case "copyLast"')]
-        self.assertIn("setStrip(chat?.tasks ? { ...strip, tasks: !strip.tasks } : { ...strip, agents: !strip.agents })", key)
-        self.assertNotIn("tasks: !!chat?.tasks, agents: !!agents", key)
-
-    def test_with_both_shown_a_muted_subagents_heading_parts_them(self):
-        strip = self.strip()
-        self.assertIn('{tasks && open.agents && agents ? <div class="pane-tasks-sub">Subagents</div> : null}', strip)
-        self.assertIn(".pane-tasks-sub {", (ROOT / "vscode/webview/styles.css").read_text())
+        self.assertIn('flipStrip(chat?.tasks ? "tasks" : "agents");', key)
+        # (from what it is by then: a click and a key in one frame each count)
+        self.assertIn("setStripOf((was) => {", CHAT[CHAT.index("const flipStrip = "):])
 
     def test_the_headers_agents_tag_unfolds_its_subagents(self):
         tag = CHAT[CHAT.index("<Tag text={`Agents ${chat.agents.done}/${chat.agents.total}`}"):]
         tag = tag[:tag.index("/>")]
-        self.assertIn("onClick={() => setStrip({ ...strip, agents: !strip.agents })}", tag)
+        self.assertIn('onClick={() => flipStrip("agents")}', tag)
         self.assertIn("pressed={strip.agents}", tag)
+
+    def test_a_dashboard_row_shows_its_workflows_then_its_subagents(self):
+        row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
+        self.assertLess(row.index("{showWorkflows && s.workflows ? ("), row.index("{showAgents && agents ? ("))
 
     def test_the_tab_and_the_row_draw_the_same_tree(self):
         tree = (ROOT / "vscode/webview/components/AgentTree.tsx").read_text()

@@ -1088,10 +1088,10 @@ button.pane-ctx[aria-expanded="true"] {
   pointer-events: auto;
 }
 
-/* A chat's tasks and subagents in its tab, under the header (chat.tsx
-   TaskStrip): folded, a progress bar and "3/7 · what it's on" (or its
-   subagents: "Agents 1/3 · …"); unfolded, the tasks and its subagents as
-   under its row (AgentTree.tsx), as in Plasma's chat window */
+/* A chat's tasks and subagents in its tab, under the header (ChatView.tsx
+   TaskStrip, AgentStrip), a line each, its workflows' lines between them:
+   folded, a progress bar and "3/7 · what it's on", "Agents 1/3 · …";
+   unfolded, the tasks, its subagents as under its row (AgentTree.tsx) */
 .pane-tasks {
   margin: 2px 0 0;
 }
@@ -1193,17 +1193,6 @@ button.pane-ctx[aria-expanded="true"] {
 
 .pane-task.now {
   font-weight: 600;
-}
-
-.pane-tasks-items + .agents {
-  margin-top: 4px;
-}
-
-/* (the "Subagents" heading, when the tasks are shown above them) */
-.pane-tasks-sub {
-  margin-top: 4px;
-  color: var(--td-muted);
-  font-size: 0.85em;
 }
 
 /* A chat's workflows (WorkflowTree.tsx), in its tab under the strip (ChatView.tsx WorkflowStrip) and under its
@@ -1338,10 +1327,12 @@ button.pane-ctx[aria-expanded="true"] {
   margin-right: 0;
 }
 
-/* narrow: the bar and the tokens give way first (the tokens stay in its tooltip) */
+/* narrow: the bar and the tokens give way first (the tokens stay in its tooltip); the tasks' and the subagents' bars
+   with it, so the strip's lines stay aligned (their counts stay in their words) */
 @container (max-width: 420px) {
   .wf-bar,
-  .wf-tokens {
+  .wf-tokens,
+  .pane-tasks-bar {
     display: none;
   }
 }

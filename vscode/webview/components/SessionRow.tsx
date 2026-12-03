@@ -363,11 +363,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
 
         {showPeek ? <PeekPanel session={s} host={host} chat={chat} /> : null}
 
-        {showAgents && agents ? (
-          <AgentTree tree={agents.tree} now={now} rowKey={rowKey} host={host} opened={ui.agentDetail} onToggle={toggleAgentDetail}
-            onOpenRun={(agentId) => post({ type: "openAgentRun", chat, agentId })} />
-        ) : null}
-
+        {/* (its workflows, then its subagents, as Talpy Chat's strip has them) */}
         {showWorkflows && s.workflows ? (
           <div class="row-workflows">
             {s.workflows.runs.filter((r) => r.state === "running").map((r) => {
@@ -383,6 +379,11 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               );
             })}
           </div>
+        ) : null}
+
+        {showAgents && agents ? (
+          <AgentTree tree={agents.tree} now={now} rowKey={rowKey} host={host} opened={ui.agentDetail} onToggle={toggleAgentDetail}
+            onOpenRun={(agentId) => post({ type: "openAgentRun", chat, agentId })} />
         ) : null}
 
         {remove ? <DeleteAsk itemKey={`chat|${rowKey}`} /> : null}

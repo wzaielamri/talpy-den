@@ -86,7 +86,7 @@ const chat: PaneChat = {
       { id: "a3", parent: null, depth: 0, type: "Explore", description: "Look for week tests", status: "done", activity: "", started: now - 380_000, updated: now - 300_000 },
     ],
   },
-  // ?tasks=0: no task list (the strip shows its subagents); ?tasks=open: the strip unfolded
+  // ?tasks=0: no task list (the strip shows its subagents' line alone, or after its workflows); ?tasks=open: its line unfolded
   tasks: params.get("tasks") === "0" ? null : {
     done: 2, total: 4, current: "Running the parser tests",
     items: [
@@ -105,7 +105,8 @@ const chat: PaneChat = {
     remoteCan: !ask, stop: "Interrupt or stop this chat…", working: !ask, hide: false, remove: false,
   },
 };
-// ?wf=1: a workflow at work (Claude Code's Workflow tool: its line under the strip); ?wf=all: with one that ended a
+// ?wf=1: a workflow at work (Claude Code's Workflow tool: its line between the tasks' and the subagents'; with the
+// harness's tasks and subagents, the strip's three kinds of line); ?wf=all: with one that ended a
 // minute ago, one that failed and one stopped, both long ago (under "2 earlier workflows"); ?wf=open: the one at work
 // unfolded (its phases and agents), its running agent too; ?wf=many: 50 agents in its phases (the newest 40 listed;
 // &phases=open: its done phase's agents shown too)
@@ -198,13 +199,14 @@ const review: ReviewAnswer = {
   repos: ["/home/alice/projects/webapp"],
 };
 
-// ?tasks=open: the strip unfolded (its line clicked); ?agents=open: only its
-// subagents (the header's Agents tag clicked), the first running one's details too
-const unfold = params.get("tasks") === "open" ? ".pane-tasks-line" : params.get("agents") === "open" ? ".pane-folder button.tag[aria-pressed]" : "";
-if (unfold)
+// ?tasks=open: the tasks unfolded (their line clicked); ?agents=open: its subagents unfolded (the header's Agents tag
+// clicked), the first running one's details too; both: both
+const unfold = [params.get("tasks") === "open" ? ".pane-tasks:not(.pane-agents) > .pane-tasks-line" : "",
+                params.get("agents") === "open" ? ".pane-folder button.tag[aria-pressed]" : ""].filter(Boolean);
+if (unfold.length)
   setTimeout(() => {
-    document.querySelector<HTMLButtonElement>(unfold)?.click();
-    if (params.get("agents") === "open") setTimeout(() => document.querySelector<HTMLButtonElement>(".ag-running .agent-head")?.click(), 100);
+    for (const it of unfold) document.querySelector<HTMLButtonElement>(it)?.click();
+    if (params.get("agents") === "open") setTimeout(() => document.querySelector<HTMLButtonElement>(".pane-agents .ag-running .agent-head")?.click(), 100);
   }, 700);
 
 // ?open=1: every tool call unfolded (clicked once the conversation shows; with ?bookmarks: their list)
