@@ -2,6 +2,7 @@
 // chat, its conversation, and its review when the page asks for it.
 
 import "../webview/chat";
+import { options } from "preact";
 import { demoWorkflows } from "../../core/src/shared/demo";
 import { heldText, shownState } from "../../core/src/shared/model";
 import type { ChatColor, ChatHold, WorkflowRun } from "../../core/src/shared/types";
@@ -580,6 +581,33 @@ if (params.get("below") === "1" || params.get("below") === "latest")
       { kind: "tool", key: "b2", name: "Bash", line: "Bash: npm test", status: "ok", summary: "120 passed", at: Date.now() },
       { kind: "claude", key: "b3", text: "And the whole suite too. Shall I commit?", at: Date.now() }] } }), 300);
   }, 700);
+
+// ?diffs=1: the conversation's rows Preact diffs, counted by key (a row's element with its item's data-key) in
+// window.harnessDiffs while that's a Map (the page's test puts one there): a component that bails out is still told
+// to options.diffed, the rows under it aren't. The page is one bundle with this, so it's the page's Preact
+if (params.get("diffs") === "1") {
+  const was = options.diffed;
+  options.diffed = (vnode) => {
+    const rows = (window as unknown as { harnessDiffs?: Map<string, number> }).harnessDiffs;
+    const key = rows && typeof vnode.type === "string" ? (vnode.props as { "data-key"?: unknown })["data-key"] : undefined;
+    if (rows && key !== undefined) rows.set(String(key), (rows.get(String(key)) ?? 0) + 1);
+    was?.(vnode);
+  };
+}
+// A "harness-step" event: Claude takes a step, and the conversation comes again as the core sends it (each message a
+// copy: every item a new object, the same content); its detail: kind "claude" (a reply, the default) or "tool" (a
+// tool call, which the Chat tab leaves out); cap: only the last so many (the core reads a chat's last 120)
+let stepN = 0;
+window.addEventListener("harness-step", (e: Event) => {
+  const d = ((e as CustomEvent).detail ?? {}) as { kind?: "claude" | "tool"; cap?: number };
+  stepN += 1;
+  const key = `S${stepN}`, at = Date.now();
+  items.push(d.kind === "tool"
+    ? { kind: "tool", key, name: "Bash", line: `Bash: npm test -- step ${stepN}`, status: "ok", input: "$ npm test", output: "ok", summary: "1 line", at }
+    : { kind: "claude", key, text: `Step ${stepN}: the parser reads each date's **week** again.`, at });
+  if (d.cap && items.length > d.cap) items.splice(0, items.length - d.cap);
+  send({ type: "conversation", answer: { ok: true, items: [...items], more: true, stamp: key, ...turnEnd, ...marksOf() } });
+});
 
 // ?stop=1 (or fail): Stop clicked at once ("Stopping…")
 if (params.get("stop")) setTimeout(() => document.querySelector<HTMLButtonElement>(".pane-stop")?.click(), 300);

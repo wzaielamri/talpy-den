@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, foldOf, type FindHit, type Fold, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, numberedPictures, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, THINKING_TIP, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
@@ -35,28 +35,27 @@ import { onWindowMenu, openBarMenu, WindowControls, windowItems } from "../compo
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
-import { Diff, Listing, ToolDetail } from "../components/CodeView";
+import { Diff, Listing } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
 import { agentsNow, agentsRunningFirst, clockText, modeHint, modeText, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
-import { MadeLine, madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
+import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
-import { BlinkDot } from "../components/BlinkDot";
 import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { ribbonCss } from "../util/ribbons";
 import { shell, titleBar } from "../util/shell";
 import { FieldHold, ViewSeen } from "../util/unseen";
-import { useLightTheme } from "../util/lightTheme";
 import { words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
-import { DARK, LIGHT, runs as ansiRuns } from "../../vendor/ansi.mjs";
-import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../../vendor/keys.mjs";
+import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
 import { type ChatChannel, clearFindMarks, setFindMarks, useViewScope, type ViewPlace } from "./scope";
+import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
+import { reuseItems } from "./sameItems";
 
 declare global {
   interface Window {
@@ -69,9 +68,6 @@ declare global {
 // What a view starts with (core/src/ports.ts ChatPage: the chat page's window.CLAUDE_CHAT, a tile's from its tileOpen)
 export type ChatConfig = Window["CLAUDE_CHAT"];
 
-// (the keys of the shell showing the page: VS Code's, on a Mac Cmd for Ctrl; the app's)
-const MAC = /Mac/.test(navigator.platform);
-const keyed = (title: string, id: string) => withKey(title, id, shell, MAC);
 // In the app (no VS Code to bind them), the keys VS Code's commands give a chat tab (keys.mjs's commands: package.json
 // binds them while the tab has the focus) are the view's: [binding, the id of what its {type: "key"} message runs]
 const appBindings = (): [string, string][] => shell === "app"
@@ -326,26 +322,6 @@ function KeysHelp({ onClose, place }: { onClose: () => void; place: ViewPlace })
   );
 }
 
-// A long text, folded (find.mjs foldOf: past about 40 lines its first 24 show): "Show more · 17 more
-// lines" under it, "Show less" once unfolded. Each item's fold is worked out once (its object is the
-// same till the chat is read again)
-const textFolds = new WeakMap<object, Fold | null>();
-const outFolds = new WeakMap<object, Fold | null>();
-function foldFor(it: PaneItem, text: string, how: "markdown" | "plain" | "ansi", out = false): Fold | null {
-  const memo = out ? outFolds : textFolds;
-  if (!memo.has(it)) memo.set(it, foldOf(text, how));
-  return memo.get(it) ?? null;
-}
-function FoldMore({ id, fold, whole, onToggle }: { id: string; fold: Fold; whole: boolean; onToggle: (e: MouseEvent) => void }) {
-  return (
-    <button type="button" class="pane-fold-more" data-fold={id} aria-expanded={whole} onClick={onToggle}
-      title={`${whole ? "Fold it again" : "Show all of it"} (${keyText("fold", shell, MAC)}: unfold or fold every long one)`}>
-      <Icon name={I.folded} class={whole ? "open" : ""} />
-      {whole ? "Show less" : `Show more · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
-    </button>
-  );
-}
-
 // What a chat runs in the background now, under its working line (shared/pane.ts BackgroundShell):
 // on the Chat tab a line for each (the first SHELL_LINES), its command's first line cut to fit, and
 // since when; on the Steps tab what Claude called it and its whole command, a long one folded (Show
@@ -527,53 +503,6 @@ function viewOf(list: HTMLElement, items: readonly PaneItem[]): { first: number;
   return { first: first === Infinity ? 0 : first, last: last < 0 ? items.length - 1 : last, order };
 }
 
-// A tool call: ● Bash  npm test in green, red, or (still going) blinking,
-// under it ⎿ what came of it, and an edit's change (its first lines; open,
-// all of it); click for what it ran and got (CodeView.tsx)
-// (long output folds as a long message does: outWhole, onOut)
-function ToolLine({ item, open, outWhole, onOut, onToggle, asking, going, gap, split, onSplit }: {
-  item: PaneItem; open: boolean; outWhole: boolean; onOut: (e: MouseEvent) => void; onToggle: () => void; asking: boolean; going: boolean; gap: string;
-  split: boolean; onSplit: (s: boolean) => void;
-}) {
-  const name = item.name ?? "";
-  const line = item.line ?? "";
-  const args = name && line.startsWith(name + ": ") ? line.slice(name.length + 2) : "";
-  const tone = item.status === "ok" ? "ok" : item.status === "error" ? "error" : asking ? "asking" : going ? "going" : "open";
-  const summary = item.summary || (asking ? "Waiting for your answer" : "");
-  const diff = item.diff ?? [];
-  const detail = open && !!(item.input || item.output) && (!diff.length || item.status === "error");
-  const fold = detail && item.output ? foldFor(item, item.output, "plain", true) : null;
-  const made = () => (
-    <>
-      <ToolDetail item={fold && !outWhole ? { ...item, output: fold.shown } : item} path={args} />
-      {fold ? <FoldMore id={`${item.key}/out`} fold={fold} whole={outWhole} onToggle={onOut} /> : null}
-    </>
-  );
-  return (
-    <div data-key={item.key} class={`pane-item pane-tool ${tone} ${gap}`}>
-      <button type="button" class="pane-tool-line" aria-expanded={open} title="Click for what it ran and what came back" onClick={onToggle}>
-        <span class="pane-gutter" aria-hidden="true">
-          <BlinkDot on={tone === "asking" || tone === "going"} />
-        </span>
-        <span class="pane-tool-body">
-          <span class="pane-tool-call">
-            <strong>{args ? name : line}</strong>
-            {args ? <span class="pane-tool-args">{args}</span> : null}
-          </span>
-          {summary ? <span class="pane-tool-summary">⎿&nbsp;&nbsp;{summary}</span> : null}
-        </span>
-      </button>
-      {diff.length ? (
-        <div class="pane-tool-diff">
-          <Diff lines={diff} path={args} max={open ? 0 : 6} split={split} onSplit={open ? onSplit : undefined} />
-        </div>
-      ) : null}
-      {detail ? made() : null}
-    </div>
-  );
-}
-
-// More room before your prompt (a new turn) than between the steps of a turn
 // Its tasks, when it has a task list: a progress bar and "3/7 · what it's on",
 // folded (without one, its subagents: "Agents 1/3 · what the running one
 // does"); unfolded, the tasks (✓ done, ▸ the one it's on, ○ to do) and its
@@ -679,72 +608,6 @@ function WorkflowStrip({ workflows, host, post }: {
   }, [key, host]);
 }
 
-function gapOf(kind: PaneItem["kind"], prev: PaneItem["kind"] | undefined, answer = false): string {
-  if (!prev) return "first";
-  if (kind === "you") return answer ? "" : "turn"; // (your answer: right under what it answers)
-  // (what a step made: right under it; the next step as close as after the step itself)
-  return (kind === "tool" && (prev === "tool" || prev === "made")) || kind === "made" ? "close" : "";
-}
-
-// What Claude asked, as Claude's (a question, or its plan), once you answered
-// it: the header and the question, its options folded (the ones you picked
-// marked ✓); a plan's title, the plan folded. Your answer comes under it, as
-// yours; a question you declined, or chose to chat about, says so here
-function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; open: boolean; onToggle: () => void; gap: string; copyCode: (code: string) => void }) {
-  const a = item.asked!;
-  const state = a.state === "declined" ? "Declined" : a.state === "chat" ? "Chat about this" : "";
-  return (
-    <div data-key={item.key} class={`pane-item pane-claude pane-asked ${gap}`}>
-      <span class="pane-gutter" aria-hidden="true">
-        <span class="pane-dot" />
-      </span>
-      <div class="pane-body">
-        {a.questions ? a.questions.map((q, i) => (
-          <div key={i} class="pane-asked-q">
-            <div class="pane-asked-text">
-              {q.header ? <span class="pane-asked-header">{q.header}</span> : null}
-              {q.question}
-            </div>
-            {open ? (
-              <ul class="pane-asked-options">
-                {q.options.map((o) => {
-                  const picked = q.picked.includes(o.label);
-                  return (
-                    <li key={o.label} class={picked ? "picked" : ""}>
-                      <span class="pane-asked-mark" aria-label={picked ? "Your answer" : undefined}>{picked ? <Icon name={I.picked} /> : "•"}</span>
-                      <span>
-                        <span class="pane-asked-label">{o.label}</span>
-                        {o.description ? <span class="pane-asked-desc">{o.description}</span> : null}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-          </div>
-        )) : (
-          <div class="pane-asked-text">
-            <span class="pane-asked-header">Plan</span>
-            {a.title || "A plan, ready to start"}
-          </div>
-        )}
-        {(a.questions ? a.questions.some((q) => q.options.length) : !!a.plan) ? (
-          <button type="button" class="pane-asked-toggle" aria-expanded={open} onClick={onToggle}>
-            <Icon name={I.folded} class={open ? "open" : ""} />
-            {a.questions ? (open ? "Hide the options" : "Show the options") : open ? "Hide the plan" : "Show the plan"}
-          </button>
-        ) : null}
-        {open && a.plan ? (
-          <div class="pane-asked-plan">
-            <Markdown text={a.plan} onCopy={copyCode} />
-          </div>
-        ) : null}
-        {state ? <div class="pane-asked-state">⎿&nbsp;&nbsp;{state}</div> : null}
-      </div>
-    </div>
-  );
-}
-
 // A new chat's ⚙ line: the model, effort and permission mode it starts with (the new-chat ones,
 // as New Chat… has them; a change is kept for the next new chat)
 function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>; post: (m: PaneMessage) => void }) {
@@ -764,29 +627,6 @@ function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>
             NEW_CHAT_EFFORTS, fresh.effort, (v) => send(fresh.model, v, fresh.mode))}
       {pick("Permission mode", "The chat starts in it (claude --permission-mode). The next new chat starts in the same. A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal: Claude says so then.",
             CHAT_MODES, fresh.mode, (v) => send(fresh.model, fresh.effort, v))}
-    </div>
-  );
-}
-
-// What a command you ran printed (pane.py commands.py), under it as Claude's terminal shows it:
-// ⎿ and its output in the code font, with its colours (ansi.mjs: Plasma's CommandOutput.qml the same)
-function CommandOutput({ of, output, error, more }: { of: string; output: string; error: boolean; more?: ComponentChildren }) {
-  const light = useLightTheme(); // (followed: output on screen takes the other palette as the theme changes, Task 23)
-  const parts = useMemo(() => ansiRuns(output, light ? LIGHT : DARK), [output, light]);
-  return (
-    <div data-of={of} class={`pane-command-out${error ? " bad" : ""}`}>
-      <span class="pane-gutter" aria-hidden="true">⎿</span>
-      <div class="pane-command-body">
-      <pre>{parts.map((r, i) => {
-        const fg = r.inverse ? (r.bg || "var(--td-bg, var(--vscode-editor-background))") : r.fg;
-        const bg = r.inverse ? (r.fg || "var(--td-fg)") : r.bg;
-        const style = { color: fg || undefined, background: bg || undefined, fontWeight: r.bold ? 600 : undefined,
-                        fontStyle: r.italic ? "italic" : undefined, textDecoration: r.underline ? "underline" : undefined,
-                        opacity: r.dim ? 0.6 : undefined };
-        return fg || bg || r.bold || r.italic || r.underline || r.dim ? <span key={i} style={style}>{r.text}</span> : r.text;
-      })}</pre>
-      {more}
-      </div>
     </div>
   );
 }
@@ -1478,7 +1318,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [] });
           setClaudeRecap(a.recap ?? null);
           if (a.options) setChatOptions(a.options);
-          setItems(a.items ?? []);
+          // (an item the same as shown stays the object shown: its row draws nothing, ItemRow)
+          setItems((was) => reuseItems(was, a.items ?? []));
           setMore(!!a.more);
           setCapped(!!a.capped);
           setLoaded(true);
@@ -2148,13 +1989,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     post({ type: "hideReply", text: c.send });
     reply.current?.focus();
   };
+  // (yours on their way, made as the conversation's items, the same objects while they're the same: their rows too
+  // draw nothing as a step comes)
+  const shownWas = useRef<PaneItem[]>([]);
   const shownItems = useMemo((): PaneItem[] => (outgoing.length || answersOut.length
-    ? [...items,
+    ? reuseItems(shownWas.current, [...items,
        ...answersOut.map((p) => ({ kind: "you" as const, key: `answer-${p.id}`, text: p.text, at: p.at, sending: p.state === "sending", answered: p.answered })),
        ...outgoing.map((p) => ({ kind: "you" as const, key: `pending-${p.id}`, text: p.text, at: p.at, sending: p.state === "sending",
                                  ...(p.state === "held" ? { until: p.until ?? 0 } : {}),
-                                 ...(/^[/!]\S/.test(p.text) ? { command: p.text.startsWith("!") ? { shell: true } : {} } : {}) }))]
+                                 ...(/^[/!]\S/.test(p.text) ? { command: p.text.startsWith("!") ? { shell: true } : {} } : {}) }))])
     : items), [items, outgoing, answersOut]);
+  shownWas.current = shownItems;
   const answeringFor = useMemo(() => new Set(answersOut.map((p) => p.for).filter(Boolean)), [answersOut]);
   const shownNow = useRef(shownItems);   // (the hovered message's, HoverBar)
   shownNow.current = shownItems;
@@ -2347,10 +2192,29 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (New since …: above the first item since you last looked, on this tab; "New since 14:32")
   const newSinceAt = newSinceKey(newSince, tab === "steps");
   const newSinceLine = newSince ? newSinceText(timeText(newSince.since, today)) : "";
+  // The conversation's rows (ItemRow): each drawn again only when its item or its part of the view changed, so a new
+  // step draws its own row, not every one. What they do is made once for the view, each calling this drawing's own
+  const rowDo = useRef<RowActs>(null!);
+  rowDo.current = {
+    fold: (key, now, e) => toggleFold(key, now)(e),
+    toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
+    toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !(was[key] ?? allOpen) })),
+    big: setBig,
+    release,
+    takeBack: (id, edit) => void takeBack(id, edit),
+    copyCode,
+    sideBySide,
+    post,
+  };
+  const rowActs = useMemo(() => rowActsOf(rowDo), [scope]);
   const steps = useMemo(() => {
     const out: ComponentChildren[] = [];
+    const page: RowPage = { open, allOpen, whole, asking, going, split, local: config.local, answering: answeringFor, now: held ? now : 0 };
+    const onSteps = tab === "steps";
     shownItems.forEach((it, i) => {
-      const item = shownStep(it, i);
+      const item = rowShown(it, onSteps, answeringFor)
+        ? <ItemRow key={it.key} item={it} view={rowView(it, shownItems[i - 1], i === shownItems.length - 1, page)} act={rowActs} />
+        : null;
       // (a sibling of its own, keyed, so the message's row stays as it is, and the list where you read)
       const line = it.key === fromLine ? (
         <div key="side-from" class="pane-day pane-from-line" role="separator" title={SIDE_FROM_TIP}><span>{SIDE_FROM_LINE}</span></div>
@@ -2375,7 +2239,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       out.push(item);
     });
     return out;
-  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine]);
+  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs]);
   // (Show earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
   // it; from there, with the list no longer at its top, Chromium's scroll anchoring keeps it there as the rows' heights
   // settle: a picture decoded, a diff laid out side by side. Before a bookmark's jump, which goes where it goes)
@@ -2850,99 +2714,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-
-  function shownStep(it: PaneItem, i: number) {
-    const gap = gapOf(it.kind, shownItems[i - 1]?.kind, !!it.answered);
-    // (queued: grey, as Claude's terminal shows it, with what becomes of it: held a moment,
-    // Edit / Send now / Cancel, then in Claude's queue till it takes it in at its next step)
-    const id = it.until ? Number(String(it.key).slice("pending-".length)) : 0;
-    // (a command you ran: in the code font, $ before a shell command as Claude's ! mode, what it printed under it)
-    const ran = !!it.command?.shell; // (not shell: the page's, imported)
-    // (a long one folded: its first lines, then Show more)
-    const said = it.kind === "you" ? (ran ? (it.text ?? "").replace(/^!\s*/, "") : numberedPictures(it.text ?? "")) : "";
-    const fold = it.kind === "you" ? foldFor(it, said, "plain") : it.kind === "claude" ? foldFor(it, it.text ?? "", "markdown") : null;
-    const all = !fold || whole(it.key, it.at);
-    const out = it.kind === "you" ? it.command?.output ?? "" : "";
-    const outFold = out ? foldFor(it, out, "ansi", true) : null;
-    const outAll = !outFold || whole(`${it.key}/out`, it.at);
-    return it.kind === "you" ? (
-      <Fragment key={it.key}>
-      <div data-key={it.key} class={`pane-item pane-you ${gap}${it.sending ? " sending" : ""}${it.until || it.queued ? " queued" : ""}${it.command ? " command" : ""}`}>
-        <span class="pane-gutter" aria-hidden="true">{ran ? "$" : "›"}</span>
-        <div class="pane-you-main">
-          <div class="pane-you-text">{all ? said : fold!.shown}</div>
-          {fold ? <FoldMore id={it.key} fold={fold} whole={all} onToggle={toggleFold(it.key, all)} /> : null}
-          {it.thumbs?.length ? (
-            <div class="pane-you-pics">
-              {it.thumbs.map((t) => (
-                <button key={t.path} type="button" class="pane-you-pic" title="Click to see it big" onClick={() => setBig(t)}>
-                  <img src={t.src} alt="" />
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {it.until || it.queued ? (
-            <div class="pane-you-queue">
-              <span class="grow">{it.until ? `Queued · goes to Claude in ${Math.max(1, Math.ceil((it.until - now) / 1000))} s`
-                                           : "Queued · Claude takes it in at its next step"}</span>
-              {it.until ? (
-                <>
-                  <button type="button" class="btn secondary small" title="Back in the box, to change it (↑ in an empty box too)"
-                          onClick={() => takeBack(id, true)}><Icon name={I.edit} />Edit</button>
-                  <button type="button" class="btn secondary small" title={keyed("To Claude now: it takes it in at its next step", "sendNow").replace("(", "(Enter or ").replace(")", ", in an empty box)")}
-                          onClick={() => release(id)}><Icon name={I.send} />Send now</button>
-                  <button type="button" class="btn secondary small" title="Don't send it"
-                          onClick={() => takeBack(id, false)}><Icon name={I.cancel} tone={T.cancel} />Cancel</button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        {it.sending ? <span class="pane-you-state">Sending…</span> : null}
-      </div>
-      {out ? <CommandOutput of={it.key} output={outAll ? out : outFold!.shown} error={!!it.command?.error}
-        more={outFold ? <FoldMore id={`${it.key}/out`} fold={outFold} whole={outAll} onToggle={toggleFold(`${it.key}/out`, outAll)} /> : null} /> : null}
-      </Fragment>
-    ) : it.kind === "claude" ? (
-      <div key={it.key} data-key={it.key} class={`pane-item pane-claude${it.thinking ? " pane-thinking" : ""} ${gap}`}>
-        {it.thinking ? (
-          <span class="pane-gutter pane-thought" title={THINKING_TIP}>∴</span>
-        ) : (
-          <span class="pane-gutter" aria-hidden="true">
-            <span class="pane-dot" />
-          </span>
-        )}
-        <div class="pane-body">
-          <Markdown text={all ? it.text ?? "" : fold!.shown} onCopy={copyCode} />
-          {fold ? <FoldMore id={it.key} fold={fold} whole={all} onToggle={toggleFold(it.key, all)} /> : null}
-        </div>
-      </div>
-    ) : it.kind === "made" && it.made ? (
-      <MadeLine key={it.key} item={it} gap={gap} open={!!open[it.key]} local={config.local} post={post}
-        onToggle={() => setOpen((was) => ({ ...was, [it.key]: !was[it.key] }))} />
-    ) : it.kind === "tool" && askedShows(it, answeringFor.has(it.key)) ? (
-      <AskedCard key={it.key} item={it} gap={gap} open={open[it.key] ?? allOpen} onToggle={() => setOpen((was) => ({ ...was, [it.key]: !(was[it.key] ?? allOpen) }))}
-        copyCode={copyCode} />
-    ) : it.kind === "tool" ? (tab !== "steps" && it.asked?.state !== "denied" ? null :
-      <ToolLine
-        key={it.key}
-        item={it}
-        gap={gap}
-        open={!!open[it.key]}
-        outWhole={!!open[`${it.key}/out`]}
-        onOut={toggleFold(`${it.key}/out`, !!open[`${it.key}/out`])}
-        asking={asking && i === shownItems.length - 1 && it.status === "open"}
-        going={going && it.status === "open"}
-        onToggle={() => setOpen((was) => ({ ...was, [it.key]: !was[it.key] }))}
-        split={split}
-        onSplit={sideBySide}
-      />
-    ) : (
-      <div key={it.key} data-key={it.key} class={`pane-item pane-note${it.error ? " bad" : ""} ${gap}`}>
-        <span>{it.text}</span>
-      </div>
-    );
-  }
 
   const textStyle = { "--pane-scale": String(scale), ...(font ? { "--pane-font": font } : {}) };
   // (the reply box and what goes with it, in either form: what it offers, its right-click menu, the box, its

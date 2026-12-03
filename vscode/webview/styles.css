@@ -5976,7 +5976,10 @@ button.pane-side-from:hover {
   line-height: 1.6;
 }
 
-.md > * + * {
+/* (a part after another: :not(:first-child), not "* + *", in :where() so it weighs as that did. Chromium checks a
+   sibling rule whose last part is any element at every element's siblings: each new step of a working chat, a row
+   added and the first one gone, restyled every element of the conversation, about 6000 for 500 messages, 60 ms) */
+.md > :where(:not(:first-child)) {
   margin-top: 0.7em;
 }
 
@@ -5992,7 +5995,7 @@ button.pane-side-from:hover {
   padding-left: 1.5em;
 }
 
-.md li + li,
+.md li:where(:not(:first-child)),
 .md li > ul,
 .md li > ol {
   margin-top: 0.2em;
@@ -6015,7 +6018,7 @@ button.pane-side-from:hover {
   line-height: 1.3;
 }
 
-.md > * + .md-heading {
+.md > .md-heading:where(:not(:first-child)) {
   margin-top: 1.1em;
 }
 
@@ -9726,7 +9729,7 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
   line-height: 1.5;
 }
 
-.card-reply-body .md > * + * {
+.card-reply-body .md > :where(:not(:first-child)) {
   margin-top: 0.5em;
 }
 

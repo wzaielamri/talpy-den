@@ -106,7 +106,7 @@ class PlasmaStripTests(unittest.TestCase):
 
 class VsCodeStripTests(unittest.TestCase):
     def strip(self):
-        return CHAT[CHAT.index("function TaskStrip("):CHAT.index("function gapOf(")]
+        return CHAT[CHAT.index("function TaskStrip("):CHAT.index("function NewChatOptions(")]
 
     def test_the_tab_gets_the_rows_tasks(self):
         pane_ts = (ROOT / "core/src/chatPanes.ts").read_text()   # (Talpy Chat's logic, in the core)

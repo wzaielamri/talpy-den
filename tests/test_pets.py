@@ -2414,9 +2414,9 @@ class NewChatTests(unittest.TestCase):
             self.assertNotIn(key, code)
         memo = chat[chat.index("  const steps = useMemo("):]
         memo = memo[:memo.index("\n  // ")]
-        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine]", memo)
-        rows = chat[chat.index("  function shownStep("):]
-        self.assertNotRegex(rows[:rows.index("\n  }\n")], r"(?i)bookmark|ribbon")
+        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs]", memo)
+        rows = (webview / "chat/ItemRow.tsx").read_text()   # (a row: drawn again only when its item or its view changed)
+        self.assertNotRegex(rows, r"(?i)bookmark|ribbon")
         self.assertIn("ribbonCss(", chat)
 
     def test_since_you_last_looked_says_the_same_in_plasma_and_vs_code(self):
@@ -3008,7 +3008,7 @@ class NewChatTests(unittest.TestCase):
         keys = (ROOT / "ui/PaneKeys.qml").read_text()
         for key in ("Qt.Key_F)", "Qt.Key_O)", "Qt.Key_F3", 'what === "find"', "pane.foldAll()"):
             self.assertIn(key, keys)
-        chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
+        chat = "".join((ROOT.parent.parent / "vscode/webview/chat" / f).read_text() for f in ("ChatView.tsx", "ItemRow.tsx"))   # (its rows' folds)
         bar = (ROOT / "ui/FindBar.qml").read_text()
         for words in ("Find in the chat", "Previous match (Shift+Enter, Shift+F3)", "Next match (Enter, F3)", "Close (Esc)"):
             self.assertIn(words, bar)

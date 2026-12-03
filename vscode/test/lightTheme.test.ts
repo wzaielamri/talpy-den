@@ -1,6 +1,6 @@
 // Whether the page's theme is a light one (webview/util/lightTheme.ts), followed as the body's classes change (VS
 // Code's theme, or the app's, switched live: Task 23), so a command's output already on screen in Talpy Chat takes the
-// other palette (chat/ChatView.tsx CommandOutput). On a stand-in body and MutationObserver: one observer for the page,
+// other palette (chat/ItemRow.tsx CommandOutput, a row of the conversation). On a stand-in body and MutationObserver: one observer for the page,
 // on the body's class alone; a change told once, and only when it goes from light to dark or back.
 
 import assert from "node:assert/strict";
@@ -44,7 +44,7 @@ test("the page's light or dark is followed as its body's classes change, told on
 
 // (Talpy Chat's command output takes it, not the body's class as it's drawn)
 test("a command's output in Talpy Chat draws with the followed light or dark", () => {
-  const view = fs.readFileSync(path.join(__dirname, "..", "..", "webview", "chat", "ChatView.tsx"), "utf8");
+  const view = fs.readFileSync(path.join(__dirname, "..", "..", "webview", "chat", "ItemRow.tsx"), "utf8");
   const output = /function CommandOutput\([^]*?\n\}\n/.exec(view)?.[0];
   assert.ok(output, "CommandOutput");
   assert.match(output, /const light = useLightTheme\(\);/);

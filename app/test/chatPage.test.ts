@@ -41,7 +41,8 @@ before(async () => {
     "});",
   ].join("\n"));
   const env = {
-    PATH: "/usr/local/bin:/usr/bin:/bin", HOME: root, XDG_CONFIG_HOME: path.join(root, "config"), XDG_RUNTIME_DIR: root, TMPDIR: root,
+    // (iso's stand-ins first, as a run puts them on its PATH)
+    PATH: [process.env.PATH, "/usr/local/bin:/usr/bin:/bin"].filter(Boolean).join(":"), HOME: root, XDG_CONFIG_HOME: path.join(root, "config"), XDG_RUNTIME_DIR: root, TMPDIR: root,
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, "no-bus")}`, LANG: "C.UTF-8",
   };
   app = await _electron.launch({ executablePath: ELECTRON, args: [root, "--ozone-platform=headless", "--disable-gpu"], env, cwd: root, timeout: 60000, chromiumSandbox: true });
@@ -361,5 +362,103 @@ describe("what a chat's page draws", () => {
     // (seen again, it moves again)
     await say({ type: "visible", visible: true });
     assert.ok((await paintsIn(2000)) >= 2, "seen again, it moves");
+  });
+});
+
+// A working chat's new step draws its own row (and the working line), not the conversation again: each row is drawn again
+// only when its item or what it shows of the page changed (vscode/webview/chat/ItemRow.tsx). Counted as the rows Preact
+// diffs, by key (the harness's ?diffs=1, through Preact's options.diffed: a row that bails out isn't diffed; the DOM can't
+// tell, since Preact leaves an unchanged row's elements alone either way, and the cost is the diff: about 12 ms a step
+// with 120 items, a whole working day of them)
+describe("a working chat's new step", () => {
+  // (the rows diffed since the last look, by key; each look starts the count again)
+  const diffed = () => page.evaluate(() => {
+    const w = window as unknown as { harnessDiffs?: Map<string, number> };
+    const keys = [...(w.harnessDiffs ?? new Map<string, number>()).keys()].sort();
+    w.harnessDiffs = new Map();
+    return keys;
+  });
+  // (Claude takes a step, the conversation comes again as the core sends it, a new object for every item; then drawn)
+  const step = async (key: string, detail: { cap?: number } = {}) => {
+    await page.evaluate((d) => dispatchEvent(new CustomEvent("harness-step", { detail: d })), detail);
+    assert.ok(await until(async () => (await page.locator(`.pane-list > [data-key="${key}"]`).count()) === 1, 5000), `${key} drawn`);
+    await awhile(150);   // (and what its effects draw after it)
+  };
+  const rowKeys = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".pane-list > [data-key]")].map((r) => r.dataset.key!));
+
+  test("a new step in a 100-item chat diffs only its own row", skip, async () => {
+    await show("theme=dark&long=89&diffs=1");   // (the harness's 11 items and 89 more)
+    await awhile(500);   // (its first reads settled)
+    await diffed();
+    await step("S1");
+    assert.deepEqual(await diffed(), ["S1"]);
+    await step("S2");
+    assert.deepEqual(await diffed(), ["S2"]);
+    // at the core's cap (a chat's last 120 read): the first one goes, and the one that comes to the top is drawn again
+    // too (the list's first now, with no room above it)
+    const [, second] = await rowKeys();
+    await step("S3", { cap: 102 });
+    assert.equal((await rowKeys())[0], second);
+    assert.deepEqual(await diffed(), [second, "S3"].sort());
+  });
+
+  // (and Chromium restyles only what changed: a sibling rule over any element, "* + *", had it restyle every element of the
+  // conversation each time a row came or went, about 1400 with 120 messages, 6000 with 500; Chromium's own count, traced)
+  test("a new step restyles its own rows, not the conversation", skip, async () => {
+    await show("theme=dark&long=110&diffs=1");   // (121 items: each step at the core's 120 drops the first)
+    await awhile(500);
+    const cdp = await page.context().newCDPSession(page);
+    const events: { name: string; ph: string; args?: { elementCount?: number } }[] = [];
+    cdp.on("Tracing.dataCollected", (e) => void events.push(...(e.value as unknown as typeof events)));
+    const done = new Promise((ended) => cdp.once("Tracing.tracingComplete", ended));
+    await cdp.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline"] } });
+    await step("S1", { cap: 120 });
+    await step("S2", { cap: 120 });
+    await cdp.send("Tracing.end");
+    await done;
+    await cdp.detach();
+    const restyled = events.filter((e) => e.name === "UpdateLayoutTree" && e.ph === "X").map((e) => e.args?.elementCount ?? 0);
+    assert.ok(restyled.length > 0 && Math.max(...restyled) < 100, `elements restyled, each time: ${restyled}`);
+  });
+
+  test("find, fold and a selection still work", skip, async () => {
+    // (long ones folded among them: a pasted log of yours, f1, the fifth row)
+    await show("theme=light&long=89&fold=1&diffs=1");
+    await awhile(500);
+    await diffed();
+    // a fold toggled on one message draws that message alone
+    const more = page.locator('.pane-list > [data-key="f1"] .pane-fold-more');
+    await more.click();
+    assert.ok(await until(async () => (await more.getAttribute("aria-expanded")) === "true", 3000), "unfolded");
+    await awhile(150);
+    assert.deepEqual(await diffed(), ["f1"]);
+    // find's marks (CSS's highlights) and a selection across the rows 3 to 5
+    await page.evaluate(() => window.postMessage({ type: "key", key: "find" }, "*"));
+    await page.locator(".pane-find-text").fill("week");
+    const marks = () => page.evaluate(() => {
+      const h = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get("talpy-find");
+      return h ? [...h].filter((r) => r.startContainer.isConnected && r.toString().toLowerCase() === "week").length : 0;
+    });
+    assert.ok(await until(async () => (await marks()) > 0, 3000), "the matches marked");
+    await more.scrollIntoViewIfNeeded();
+    await awhile(300);   // (marked again where the list is now)
+    const chosen = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll(".pane-list > [data-key]")];
+      const range = document.createRange();
+      range.setStart(rows[2], 0);
+      range.setEnd(rows[4], rows[4].childNodes.length);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      return getSelection()!.toString();
+    });
+    assert.ok(chosen.includes("Message 2") && chosen.includes("Here's the log"), chosen.slice(0, 80));
+    const marked = await marks();
+    await diffed();
+    await step("S1");
+    assert.deepEqual(await diffed(), ["S1"], "the new step drew its own row alone");
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), chosen, "the selection is still there");
+    assert.ok(await page.evaluate(() => getSelection()!.anchorNode!.isConnected && getSelection()!.focusNode!.isConnected));
+    assert.equal(await marks(), marked, "the marks too, in the rows drawn");
+    assert.equal(await more.getAttribute("aria-expanded"), "true", "and the fold as it was");
   });
 });
