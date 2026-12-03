@@ -25,7 +25,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { AgentPanel } from "./AgentPanel";
-import { agentOf, type AgentConversation } from "../../../core/src/shared/pane";
+import { agentOf, type AgentConversation, type AgentRelayNote } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
@@ -852,7 +852,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const agentIdNow = useRef(agentId);
   agentIdNow.current = agentId;
   const agentAnswer = useMemo(() => createStore<AgentConversation | null>(null), []);
-  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: number; note: { text: string; ok: boolean } | null }>({ sending: false, sent: 0, note: null });
+  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: number; note: AgentRelayNote | null }>({ sending: false, sent: 0, note: null });
   const agentShows = !!agentId && !!chat && !chat.fresh && !chat.starting && !card;
   const panelBeside = (sideShows || agentShows) && sideWide;
   useEffect(() => {   // (beside the chat or over it, as the view is now: only while it's open)
@@ -1446,8 +1446,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           return;
         }
         if (m.kind === "agentRelay") {   // (the agent panel's words: gone to the main chat, the box empty; else why not)
+          // (waits: for its turn's end, said while they're what waits: agentRelayNote)
           setAgentRelay((was) => ({ sending: false, sent: was.sent + (m.ok ? 1 : 0),
-                                    note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go" } : null }));
+                                    note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go", ...(m.ok && m.how === "later" ? { waits: true } : {}) } : null }));
           return;
         }
         if (m.kind === "remoteControl") {

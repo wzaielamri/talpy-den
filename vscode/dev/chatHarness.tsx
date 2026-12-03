@@ -829,6 +829,7 @@ window.addEventListener("harness-post", (e: Event) => {
   } else if (m.type === "agentRelay") {
     const fail = params.get("agentrelay") === "fail";
     setTimeout(() => send({ type: "result", kind: "agentRelay", ok: !fail,
-                            message: fail ? "Claude's background service didn't answer" : ask ? "Queued: it goes to the chat when this turn ends" : "Sent" }), 300);
+                            message: fail ? "Claude's background service didn't answer" : ask ? "It's sent when this turn ends" : "Sent",
+                            ...(!fail && ask ? { how: "later" } : {}) }), 300);
   }
 });

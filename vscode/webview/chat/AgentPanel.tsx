@@ -18,8 +18,8 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_CLOSE, AGENT_EARLIER, AGENT_FROM_MAIN, AGENT_MARKDOWN, AGENT_MARKDOWN_TIP, AGENT_PLACEHOLDER, AGENT_RELAY_NOTE, AGENT_RELAY_WAITS,
-         AGENT_REPORT, AGENT_REPORT_TIP, AGENT_TASK, AGENT_TASK_TIP, agentEndedText, agentFoot, agentHead, type AgentConversation, type PaneChat,
-         type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
+         AGENT_REPORT, AGENT_REPORT_TIP, AGENT_TASK, AGENT_TASK_TIP, agentEndedText, agentFoot, agentHead, agentRelayNote, type AgentConversation,
+         type AgentRelayNote, type PaneChat, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import type { Agent } from "../../../core/src/shared/types";
 import { IconButton } from "../components/IconButton";
 import { I } from "../util/icons";
@@ -41,7 +41,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   local: boolean; // the chat is on this computer
   sending: boolean; // your words on their way to the main chat
   sent: number; // (counts your words that went: the box empties)
-  note: { text: string; ok: boolean } | null; // what became of them
+  note: AgentRelayNote | null; // what became of them (one saying they wait: only while they're what waits, agentRelayNote)
   style: Record<string, string>;
   onRelay: (text: string) => void;
   onClose: () => void;
@@ -140,6 +140,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
     onRelay(said);
   };
   const doing = running ? (row?.activity || facts?.activity || "") : "";
+  const said = agentRelayNote(note, chat?.queued, agentId);
   return (
     <div ref={card} class={`pane-side pane-agent ${wide ? "beside" : "over"}`} style={style} role="complementary" aria-label={head.title} tabIndex={-1}>
       <div class="pane-side-head pane-agent-head">
@@ -168,7 +169,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
           : rows}
         {doing && answer?.ok ? <div class="pane-agent-doing" title={doing}>▸ {doing}</div> : null}
       </div>
-      {note ? <div class={note.ok ? "pane-info" : "pane-info bad"}>{note.text}</div> : null}
+      {said ? <div class={said.ok ? "pane-info" : "pane-info bad"}>{said.text}</div> : null}
       {foot === "ended" ? (
         <div class="pane-agent-ended">{agentEndedText(head.status)}</div>
       ) : (

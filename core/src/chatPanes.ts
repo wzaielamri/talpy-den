@@ -32,7 +32,7 @@ import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, down
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
-import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
+import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
@@ -936,20 +936,24 @@ class Pane implements Disposable, ReadPlace {
 
   // The agent panel's box: your words for a subagent of this chat that runs now, which the main chat is asked to pass on
   // (agentRelayText), sent as your message to it is (send: its route, one at a time), for when its turn ends while it
-  // asks you something (agentRelayWaits: never the answer to what it asks). One that ended isn't offered: a message
-  // would start it again
-  private async relay(agentId: string, words: string): Promise<SendResult> {
+  // asks you something (agentRelayWaits: never the answer to what it asks; how "later": they wait). One that ended isn't
+  // offered: a message would start it again. One message of yours waits per chat, a new one in the old one's place
+  // (pane.py send_later): words that would wait while a reply of yours waits aren't sent (AGENT_RELAY_QUEUED)
+  private async relay(agentId: string, words: string): Promise<SendResult & { how?: string }> {
     const text = words.trim();
     if (!text) return { ok: false, message: "Write your message first" };
-    const { session } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    const state = this.owner.ext.dash.state();
+    const { session } = findPaneRow(state, this.host, this.chatId);
     const listed = session ? agentOf(session, agentId) : null;
     const read = this.agentRead?.agentId === agentId ? this.agentRead.last?.agent : undefined;
     const status = listed?.status ?? read?.status;
     if (!session || status !== "running") return { ok: false, message: AGENT_NOT_RUNNING };
+    const waits = agentRelayWaits(session);
+    if (waits && queuedReply(state.status, this.chatId, this.host || undefined)) return { ok: false, message: AGENT_RELAY_QUEUED };
     const r = await this.owner.send(this.chat, agentRelayText(listed?.description || read?.description || listed?.type || read?.type || "",
-                                                              agentId, text), "enter", agentRelayWaits(session));
+                                                              agentId, text), "enter", waits);
     await this.read.sent(!!this.host && !!r.went);
-    return r;
+    return waits && r.ok ? { ...r, how: "later" } : r;
   }
 
   // An answer to what the chat asks, on its way or gone (ChatPanes.answer): shown at once
@@ -1485,8 +1489,8 @@ class Pane implements Disposable, ReadPlace {
         this.agentRead = null;
         break;
       case "agentRelay":
-        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && typeof m.text === "string")
-          this.result("agentRelay", await this.relay(m.agentId, m.text));
+        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && typeof m.text === "string")   // (answered by its id: the page's for that agent)
+          this.result("agentRelay", await this.relay(m.agentId, m.text), typeof m.id === "number" ? m.id : undefined);
         break;
       case "openWindow":
         // (a background chat's: a terminal on it, claude attach, also where its window is this tab)

@@ -435,7 +435,7 @@ export type PaneHostMessage =
   | { type: "review"; answer: ReviewAnswer | null; error: string }
   // ask: its terminal takes no text: choose; id: the message it's for (send); went: it went into the chat
   // itself (typed in, or on in the background: not VS Code's input or the clipboard)
-  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean; id?: number; went?: boolean; how?: string; warn?: boolean } // how: an "options" result's (now, next)
+  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean; id?: number; went?: boolean; how?: string; warn?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
   | { type: "textSize"; scale: number } // talpyDen.chatTextScale
   | { type: "font"; family: string } // talpyDen.chatFont, as a CSS font-family ("": VS Code's own)
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide
@@ -504,10 +504,11 @@ export type PaneMessage =
   | { type: "openPlan" } // the plan it made
   | { type: "openAgentRun"; agentId: string } // a subagent's whole run, in the Markdown preview (the agent panel's head)
   // the agent panel (Open its chat): open on that subagent, its conversation read while it shows; closed; your words
-  // for it, which the main chat is asked to pass on (agentRelayText; answered with result "agentRelay")
+  // for it, which the main chat is asked to pass on (agentRelayText; answered with result "agentRelay" and its id, how
+  // "later" when they wait for the turn's end)
   | { type: "agentOpen"; agentId: string }
   | { type: "agentClose" }
-  | { type: "agentRelay"; agentId: string; text: string }
+  | { type: "agentRelay"; agentId: string; text: string; id?: number }
   | { type: "moveToClaudeCode" } // Claude quits in its terminal, the chat reopens in a Claude Code panel (asks first)
   | { type: "chatAct"; act: ChatAct; id?: number } // an item of the chat's menu, the ⋯ in its header (shared/chatMenu.ts): for this chat (id: answered with chatActDone)
   | { type: "copy"; text: string } // a code block of a reply, to the clipboard
@@ -1692,13 +1693,32 @@ export const AGENT_RELAY_NOTE = "Claude Code can't write to an agent from outsid
 export const AGENT_RELAY_WAITS = "The main chat asks you something: your words wait till its turn ends, never as the answer to what it asks, " +
   "and may reach the agent only once it's done.";
 export const AGENT_NOT_RUNNING = "It isn't running any more: a message would start it again as a new run";
+// (while the main chat asks something your words wait for its turn's end, where one message of yours waits per chat, a
+// new one taking the old one's place: they never take the place of a reply you queued)
+export const AGENT_RELAY_QUEUED = "A message of yours already waits for this turn's end: send this once it went, or cancel that one";
 
 // What the main chat is asked (sent as your message to it, by its own way: agentRelay): your words word for word, for the
 // agent it names, never to act on itself, nor to start one that finished again
+const AGENT_RELAY_START = "Please pass this on to your subagent ";
 export function agentRelayText(description: string, agentId: string, words: string): string {
   const name = description.replace(/\s+/g, " ").replace(/"/g, "'").trim() || "agent";
-  return `Please pass this on to your subagent "${name}" (agent id ${agentId}) with SendMessage, word for word, and don't act on it ` +
+  return `${AGENT_RELAY_START}"${name}" (agent id ${agentId}) with SendMessage, word for word, and don't act on it ` +
     `yourself. If it has finished already, don't start it again: tell me so instead.\n\n${words.trim()}`;
+}
+// Whether a message waiting for the main chat's turn to end is your words for that agent (agentRelayText's)
+export function isAgentRelay(prompt: string, agentId: string): boolean {
+  return prompt.startsWith(AGENT_RELAY_START) && prompt.includes(`" (agent id ${agentId}) with SendMessage, word for word`);
+}
+// The panel's note on your words (what the main chat's send said of them, for a while): one saying they wait for its
+// turn's end (waits) holds only while the message waiting there is still them; a reply you queued since took their
+// place, and the queued line under the chat's box says what goes
+export interface AgentRelayNote {
+  text: string;
+  ok: boolean;
+  waits?: boolean;
+}
+export function agentRelayNote(note: AgentRelayNote | null, queued: { prompt: string } | null | undefined, agentId: string): AgentRelayNote | null {
+  return note?.waits && queued && !isAgentRelay(queued.prompt, agentId) ? null : note;
 }
 
 // Whether your words for an agent wait for the main chat's turn to end (pane.py --after-turn, as Compact's do): only
