@@ -269,7 +269,9 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { l
   const done = copied === on.key;
   const isMarked = marked(it.key);
   return (
-    <div class="pane-hoverbar" style={{ top: `${on.top}px`, right: `${on.right}px` }}>
+    // (its place a box of no height on the message's top, the bar on it: placed by layout, its text on whole pixels)
+    <div class="pane-hoverbar-at" style={{ top: `${on.top}px`, right: `${on.right}px` }}>
+    <div class="pane-hoverbar">
       {it.at ? <span class="pane-when">{timeText(it.at, Date.now())}</span> : null}
       {canBookmark(it) ? (
         <button type="button" class="icon-btn pane-mark-btn" aria-label={isMarked ? "Remove the bookmark" : "Bookmark"}
@@ -284,6 +286,7 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { l
         {/* (both words in one place: as wide with Copied as with Copy) */}
         <span class="pane-swap"><span class={done ? "off" : ""}>Copy</span><span class={done ? "" : "off"} aria-hidden={!done}>Copied</span></span>
       </button>
+    </div>
     </div>
   );
 }
@@ -1804,7 +1807,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!el) return null;
     const byKey = (key: string | undefined) => (key ? shownNow.current.find((it) => String(it.key) === key) ?? null : null);
     const pointed = el.querySelector<HTMLElement>(":scope > .pane-you[data-key]:hover, :scope > .pane-claude[data-key]:not(.pane-asked):not(.pane-thinking):hover");
-    const under = pointed ? byKey(pointed.dataset.key) : el.querySelector(":scope > .pane-hoverbar:hover") ? byKey(hoverKey.current) : null;
+    const under = pointed ? byKey(pointed.dataset.key) : el.querySelector(":scope > .pane-hoverbar-at:hover") ? byKey(hoverKey.current) : null;
     if (under && canBookmark(under)) return under;
     if (follow.current) {
       const last = lastReply(itemsNow.current);
