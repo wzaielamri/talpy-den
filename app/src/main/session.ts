@@ -11,17 +11,24 @@
 // no socket, and the once-a-run restart is kept for a refusal. install.sh's unit (under ~/.config) is left alone, as no
 // unit at all is. keepSession asks only where it can help (a private runtime folder, TALPY_DEN_CORE not off). No
 // Electron here.
+//
+// The desktop's fonts (Talpy Chat's Terminal font and Interface font) are found in the app's process and answered by its
+// settings file, which a core across the connection hears as a VS Code window's other settings (followDesktopFonts).
 
 import { runProcess } from "../../../core/src/agents/claudeCode/backend";
 import { WorkerPool } from "../../../core/src/agents/claudeCode/worker";
 import { APP_UNITS } from "../../../core/src/app/firstStart";
 import { SETTINGS } from "../../../core/src/app/schema";
+import { SettingsFile } from "../../../core/src/app/settingsFile";
 import { type KeptSession, keepSession, type Miss } from "../../../core/src/client/coreClient";
+import type { Disposable } from "../../../core/src/events";
 import type { HostServices } from "../../../core/src/host";
+import { DesktopFonts } from "../../../core/src/platform/linux/fonts";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ViewSurfaces } from "../../../core/src/ports";
 import { BUILD } from "../../../core/src/protocol/version";
 import { type SessionPorts, startSession } from "../../../core/src/session";
+import { settingsOf } from "../../../core/src/settings";
 
 const UNIT = "talpy-den-core.service";
 // A core of another build refused the app (core/src/protocol/hello.ts refusal: another build, or protocol)
@@ -59,6 +66,7 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
     log(`${UNIT} didn't restart (${restart.spawnError ? restart.spawnError.code ?? "no systemctl" : `systemctl exited ${restart.code}`})`);
     return false;
   };
+  const fonts = followDesktopFonts(o);
   const kept = keepSession({
     env, build: BUILD, client: "app", host, ports, settingKeys: SETTINGS.map((s) => s.key), settingsQuery: "", log,
     inProcess: () => startSession(host, ports, { codeDir, settingsQuery: "", workers, lock }),
@@ -74,7 +82,34 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
     retry: () => kept.retry(),
     dispose(): void {
       kept.dispose();
+      fonts.dispose();
       workers.dispose(); // (after the session, which runs its checks there)
+    },
+  };
+}
+
+// How often at most the desktop's fonts are found again as a window of the app gains the focus
+export const FONTS_AGAIN_MS = 60000;
+
+// The desktop's fonts, Talpy Chat's Terminal font and Interface font (core/src/platform/linux/fonts.ts), answered by the
+// app's settings file as the terminal's and the interface's (the session's chats are told through it, in this process
+// or the core's): found now, then again as a window of the app gains the focus, at most once a minute, so a font
+// changed in Konsole reaches the open chats. Nothing for a host whose settings aren't the settings file (a test's).
+// againMs: the gap (a test's shorter)
+export function followDesktopFonts(o: Pick<AppSessionOptions, "env" | "host" | "codeDir" | "log">, againMs = FONTS_AGAIN_MS): Disposable {
+  const { env, host, codeDir, log } = o;
+  if (!(host.settings instanceof SettingsFile)) return { dispose() { /* (none) */ } };
+  const fonts = new DesktopFonts({ env, python: () => settingsOf(host).python(), codeDir, log });
+  const taken = host.settings.useDesktopFonts(fonts);
+  const focused = host.focus.onDidChange((on) => {
+    if (on) fonts.refreshIfOlder(againMs);
+  });
+  void fonts.refresh();
+  return {
+    dispose(): void {
+      focused.dispose();
+      taken.dispose();
+      fonts.dispose();
     },
   };
 }

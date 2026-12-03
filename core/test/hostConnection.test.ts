@@ -2,22 +2,32 @@
 // contract (hostContract.ts) runs twice: on FakeHost itself, and on RemoteHost <-> serveHost(FakeHost) over
 // connectionPair. Then what only a connection has: a drop with dialogs open, a selection crossing new items on
 // the way, the kind of window the hello names, the state VS Code's windows share, the keys of other sections a
-// hello must carry, and the order at connect.
+// hello must carry, the order at connect, and the desktop's fonts the app's window finds reaching the core's chats.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, test } from "node:test";
-import type { Disposable } from "../src/events";
-import { OTHER_SETTINGS, type PickButton, type PickItem } from "../src/host";
+import type { Actions } from "../src/actions";
+import type { Backend } from "../src/agents/claudeCode/backend";
+import { SettingsFile } from "../src/app/settingsFile";
+import { ChatPanes } from "../src/chatPanes";
+import type { Dashboard } from "../src/dashboard";
+import { Emitter, type Disposable } from "../src/events";
+import { type HostSettings, OTHER_SETTINGS, type PickButton, type PickItem } from "../src/host";
+import type { DesktopFontKey } from "../src/platform/linux/fonts";
 import type { Connection } from "../src/protocol/connection";
 import { clientHello, coreHello, welcome, type WindowHello } from "../src/protocol/hello";
 import { tellCore } from "../src/remote/methods";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost, type ServedHost } from "../src/remote/serveHost";
 import { CHAT_FONT_KEYS } from "../src/settings";
+import { demoState } from "../src/shared/demo";
+import type { ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { CONTRACT_KEYS, hostContract } from "./hostContract";
+import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
 import { connectionPair } from "./support/pair";
 import { repoPath } from "./support/repo";
 
@@ -335,4 +345,53 @@ test("a setting changed between the snapshot and the welcome still arrives", asy
   await settle();
   assert.deepEqual([host.settings.get("reopenIn", ""), host.focus.focused], ["talpyChat", true]);
   assert.deepEqual(changed, [["reopenIn"], ["chatPets"]], "each change, in order");
+});
+
+// The app's window across the connection: the desktop's fonts its settings file answers (fonts.ts, found in the app's
+// process) reach the core's ChatPanes as other settings do (window.other), and an open chat is told its new font, the
+// terminal's and, with Chat font set to Interface font, the desktop's
+test("a found font reaches the core and the open chats", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-fonts-connected-"));
+  made.push({ dispose: () => fs.rmSync(dir, { recursive: true, force: true }) });
+  const file = new SettingsFile(path.join(dir, "talpy-den", "settings.json"), "app", () => undefined);
+  made.push(file);
+  const changed = new Emitter<DesktopFontKey[]>();
+  const fonts = { now: { terminal: "", ui: "" }, terminal: () => fonts.now.terminal, ui: () => fonts.now.ui, onDidChange: changed.event };
+  made.push(file.useDesktopFonts(fonts));
+  const fake = new FakeHost();
+  (fake as { settings: HostSettings }).settings = file; // (the app's window: AppHost's settings are its settings file)
+  const [win, core] = connectionPair();
+  made.push(win, core);
+  const settle = settler(win, core);
+  const served = serveHost(win, fake, ["chatFont"]);
+  const host = new RemoteHost(core, { ...served.snapshot(), ...PORTS_PART }, new SharedState(), "app");
+  made.push(served, host);
+  served.start();
+  const surfaces = new FakeSurfaces();
+  const state = demoState(Date.now());
+  // (the chat test's stand-ins: chatPanes.core.test.ts setup)
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+  } as unknown as Dashboard;
+  const backend = { pane: async () => ({ ok: true, unchanged: true }) } as unknown as Backend;
+  const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
+  const panes = new ChatPanes(host, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  made.push(panes);
+  panes.open({ key: "f-1", chatId: "f-1", sessionId: "f-1", profileDir: ".claude", name: "x" } as ChatRef);
+  const surface = surfaces.opened[0];
+  assert.equal(surface.page.font, "var(--vscode-editor-font-family, monospace)", "none found yet: the page's monospace");
+  fonts.now.terminal = '"DejaVu Sans Mono", monospace';
+  changed.fire(["terminal.integrated.fontFamily"]);
+  await settle();
+  assert.deepEqual(surface.of("font"), [{ type: "font", family: '"DejaVu Sans Mono", monospace' }]);
+  // Interface font: none found yet, the page's own; then the desktop's, once found
+  await host.settings.update("chatFont", "ui");
+  await settle();
+  fonts.now.ui = '"Noto Sans", sans-serif';
+  changed.fire(["talpyDen.app.uiFontFamily"]);
+  await settle();
+  assert.deepEqual(surface.of("font").map((m) => m.family), ['"DejaVu Sans Mono", monospace', "", '"Noto Sans", sans-serif']);
+  panes.open({ key: "f-2", chatId: "f-2", sessionId: "f-2", profileDir: ".claude", name: "y" } as ChatRef);
+  assert.equal(surfaces.opened[1].page.font, '"Noto Sans", sans-serif', "the next chat's page starts with it");
 });

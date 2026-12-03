@@ -77,13 +77,17 @@ export type SettingScope = "global" | "workspace" | "workspaceFolder";
 
 // The talpyDen.* settings, and a few of other sections (other, updateOther, watchOther), which a host answers
 // as VS Code would (its own setting, or the fallback):
-// - editor.fontFamily and terminal.integrated.fontFamily: read and watched, the conversation's font
-//   (settings.ts chatFont, CHAT_FONT_KEYS; chatPanes);
+// - editor.fontFamily, terminal.integrated.fontFamily and talpyDen.app.uiFontFamily: read and watched, the
+//   conversation's font (settings.ts chatFont, CHAT_FONT_KEYS; chatPanes). The app's settings file answers the
+//   terminal's and the interface's with the desktop's (SettingsFile.useDesktopFonts); VS Code has no
+//   talpyDen.app.uiFontFamily: its fallback;
 // - dev.containers.dockerPath: read, the docker that lists Dev Containers (dashboard);
 // - claudeCode.environmentVariables: read and written, the account Claude Code's panel runs on (accountSwitch).
 // Those of other sections, as full keys: all a window across the connection tells the core of (its hello and
 // window.other carry these; core/test/hostConnection.test.ts checks every key core/src reads is here)
-export const OTHER_SETTINGS = ["editor.fontFamily", "terminal.integrated.fontFamily", "dev.containers.dockerPath", "claudeCode.environmentVariables"] as const;
+export const OTHER_SETTINGS = [
+  "editor.fontFamily", "terminal.integrated.fontFamily", "talpyDen.app.uiFontFamily", "dev.containers.dockerPath", "claudeCode.environmentVariables",
+] as const;
 
 export interface HostSettings {
   get<T>(key: string, fallback: T): T;

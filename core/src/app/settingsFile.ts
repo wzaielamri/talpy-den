@@ -2,15 +2,22 @@
 // as VS Code names them. A value that isn't one its setting takes reads as the default; a file that isn't JSON is
 // left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the
 // folder. onDidChange tells the keys whose value changed; onDidChangeFile, each change of what the file says (a key
-// set or unset, a value, the file broken or fixed), also one that changes no value.
+// set or unset, a value, the file broken or fixed), also one that changes no value. Of other sections' keys it answers the
+// desktop's fonts once it's given them (useDesktopFonts: Talpy Chat's Terminal font and Interface font), others their
+// fallback.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { HostSettings, SettingScope } from "../host";
+import type { DesktopFontKey, DesktopFonts } from "../platform/linux/fonts";
 import { defaultFor, problemWith, SETTINGS, type SettingClient, specOf } from "./schema";
 import { xdgDir } from "../settings";
 import { readObjectFile, updateObjectFile } from "./stateFile";
+
+// What the settings file reads of the desktop's fonts (DesktopFonts)
+export type DesktopFontSource = Pick<DesktopFonts, "terminal" | "ui" | "onDidChange">;
+const FONT_KEYS: readonly DesktopFontKey[] = ["terminal.integrated.fontFamily", "talpyDen.app.uiFontFamily"];
 
 export function settingsPath(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(xdgDir(env, "XDG_CONFIG_HOME", ".config"), "talpy-den", "settings.json");
@@ -41,6 +48,8 @@ export class SettingsFile implements HostSettings, Disposable {
   private said = ""; // (what the file said, as last told: its values and why it can't be read)
   private watcher: fs.FSWatcher | undefined;
   private timer: NodeJS.Timeout | undefined;
+  private fonts: DesktopFontSource | undefined; // (the desktop's, once taken: useDesktopFonts)
+  private readonly othersChanged = new Emitter<string[]>();
 
   constructor(private readonly file: string, private readonly client: SettingClient, private readonly log: (m: string) => void) {
     this.load();
@@ -106,9 +115,42 @@ export class SettingsFile implements HostSettings, Disposable {
     return Object.prototype.hasOwnProperty.call(this.values, key) && this.problem === null ? { global: this.values[key] } : undefined;
   }
 
-  other<T>(_section: string, _key: string, fallback: T): T { return fallback; }
+  // The desktop's fonts (fonts.ts), from now on the two keys of other sections the app answers: the terminal's as VS
+  // Code's terminal.integrated.fontFamily, the interface's as talpyDen.app.uiFontFamily (settings.ts chatFont). Those
+  // known already are told as they're taken; let go (the Disposable), each that had a value is told again
+  useDesktopFonts(fonts: DesktopFontSource): Disposable {
+    this.fonts = fonts;
+    const heard = fonts.onDidChange((keys) => {
+      if (this.fonts === fonts) this.othersChanged.fire([...keys]);
+    });
+    const known = () => FONT_KEYS.filter((k) => this.fontOf(k) !== "");
+    const told = known();
+    if (told.length) this.othersChanged.fire(told);
+    return {
+      dispose: () => {
+        heard.dispose();
+        if (this.fonts !== fonts) return;
+        const had = known();
+        this.fonts = undefined;
+        if (had.length) this.othersChanged.fire(had);
+      },
+    };
+  }
+
+  // Another section's key: the desktop's font for the two the app answers (once found; useDesktopFonts), else fallback
+  other<T>(section: string, key: string, fallback: T): T {
+    const full = `${section}.${key}`;
+    const font = (FONT_KEYS as readonly string[]).includes(full) ? this.fontOf(full as DesktopFontKey) : "";
+    return (font || fallback) as T;
+  }
   async updateOther(_section: string, _key: string, _value: unknown): Promise<void> { /* (another program's setting: none here) */ }
-  watchOther(_keys: readonly string[]): Event<string[]> { return () => ({ dispose() { /* (never fires) */ } }); }
+  // (only the desktop's fonts change: the others are always their fallback)
+  watchOther(keys: readonly string[]): Event<string[]> {
+    return (listener) => this.othersChanged.event((changed) => {
+      const touched = keys.filter((k) => changed.includes(k));
+      if (touched.length) listener(touched);
+    });
+  }
 
   dispose(): void {
     if (this.timer) clearTimeout(this.timer);
@@ -116,6 +158,12 @@ export class SettingsFile implements HostSettings, Disposable {
     this.watcher?.close();
     this.watcher = undefined;
     this.fileChanged.dispose();
+    this.othersChanged.dispose();
+  }
+
+  private fontOf(key: DesktopFontKey): string {
+    if (!this.fonts) return "";
+    return key === "terminal.integrated.fontFamily" ? this.fonts.terminal() : this.fonts.ui();
   }
 
   // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set; a

@@ -35,6 +35,23 @@ test("chatFont: the terminal's font, else the editor's; editor: the editor's; ui
   assert.equal(settings.chatFont(), "");
 });
 
+// (the app's settings file answers talpyDen.app.uiFontFamily with the desktop's interface font, fonts.ts; VS Code has
+// no such setting: its fallback)
+test('chatFont "ui" is the desktop\'s in the app and "" in VS Code', () => {
+  const vscode = make();
+  vscode.fake.set("chatFont", "ui");
+  vscode.fake.setOther("editor.fontFamily", "Fira Code");
+  assert.equal(vscode.settings.chatFont(), "", "VS Code's own");
+  const app = make();
+  app.fake.set("chatFont", "ui");
+  app.fake.setOther("talpyDen.app.uiFontFamily", '"Noto Sans", sans-serif');
+  assert.equal(app.settings.chatFont(), '"Noto Sans", sans-serif');
+  app.fake.set("chatFont", "terminal");
+  assert.equal(app.settings.chatFont(), "var(--vscode-editor-font-family, monospace)", "(the terminal's: none found)");
+  app.fake.setOther("terminal.integrated.fontFamily", '"Hack", monospace');
+  assert.equal(app.settings.chatFont(), '"Hack", monospace');
+});
+
 test("configDirArgs reads the extra config dirs", () => {
   const { fake, settings } = make();
   delete fake.environment.variables.CLAUDE_CONFIG_DIR;

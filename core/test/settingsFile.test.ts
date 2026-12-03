@@ -4,6 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { SettingsFile, settingsPath } from "../src/app/settingsFile";
+import { Emitter } from "../src/events";
+import type { DesktopFontKey } from "../src/platform/linux/fonts";
 
 const made: SettingsFile[] = [];
 const roots: string[] = [];   // (each test's folder, removed once they've run: /tmp keeps none)
@@ -158,6 +160,35 @@ test("other() gives the fallback and updateOther changes nothing", async () => {
   let fired = 0;
   settings.watchOther(["editor.fontFamily"])(() => { fired++; });
   assert.equal(fired, 0);
+});
+
+// The app's: the desktop's fonts (fonts.ts), as VS Code answers its terminal's font: other() reads what's found, else
+// the fallback; watchOther tells a change of a key watched (the ones known as they're taken, too); let go, the fallbacks
+// again, told
+test("other() and watchOther() answer the desktop's fonts once they're taken", () => {
+  const { settings } = setup();
+  const changed = new Emitter<DesktopFontKey[]>();
+  const fonts = { now: { terminal: '"Hack", monospace', ui: "" }, terminal: () => fonts.now.terminal, ui: () => fonts.now.ui, onDidChange: changed.event };
+  const chat: string[][] = [];
+  const ui: string[][] = [];
+  settings.watchOther(["terminal.integrated.fontFamily", "editor.fontFamily", "talpyDen.app.uiFontFamily"])((keys) => void chat.push(keys));
+  settings.watchOther(["talpyDen.app.uiFontFamily"])((keys) => void ui.push(keys));
+  assert.equal(settings.other("terminal.integrated", "fontFamily", "f"), "f", "none taken: the fallback");
+  const taken = settings.useDesktopFonts(fonts);
+  assert.deepEqual([chat, ui], [[["terminal.integrated.fontFamily"]], []], "the one known, told as it's taken");
+  assert.equal(settings.other("terminal.integrated", "fontFamily", "f"), '"Hack", monospace');
+  assert.equal(settings.other("talpyDen.app", "uiFontFamily", ""), "", "not known: the fallback");
+  fonts.now.ui = '"Noto Sans", sans-serif';
+  changed.fire(["talpyDen.app.uiFontFamily"]);
+  assert.deepEqual([chat.length, ui], [2, [["talpyDen.app.uiFontFamily"]]]);
+  assert.deepEqual(chat[1], ["talpyDen.app.uiFontFamily"]);
+  assert.equal(settings.other("talpyDen.app", "uiFontFamily", ""), '"Noto Sans", sans-serif');
+  assert.equal(settings.other("editor", "fontFamily", "mono"), "mono", "(the editor's: none in the app)");
+  taken.dispose();
+  assert.deepEqual(chat[2], ["terminal.integrated.fontFamily", "talpyDen.app.uiFontFamily"], "let go: told");
+  assert.equal(settings.other("terminal.integrated", "fontFamily", "f"), "f");
+  changed.fire(["terminal.integrated.fontFamily"]);
+  assert.equal(chat.length, 3, "no longer heard");
 });
 
 test("an invalid value in the file reads as the default", () => {

@@ -28,8 +28,9 @@ export function xdgDir(env: Readonly<NodeJS.ProcessEnv>, name: XdgName, fallback
   return set && path.isAbsolute(set) ? set : path.join(homeOf(env), fallback);
 }
 
-// (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is)
-export const CHAT_FONT_KEYS = ["terminal.integrated.fontFamily", "editor.fontFamily"] as const;
+// (the other settings chatFont reads: a change to one is a new font, as a change to talpyDen.chatFont is;
+// talpyDen.app.uiFontFamily: the desktop's interface font, which only the app's settings file answers)
+export const CHAT_FONT_KEYS = ["terminal.integrated.fontFamily", "editor.fontFamily", "talpyDen.app.uiFontFamily"] as const;
 
 // The app's global shortcut's key unless set (schema.ts shortcutKey's default)
 const SHORTCUT_KEY = "Ctrl+Alt+Shift+C";
@@ -140,11 +141,15 @@ export class Settings {
   newChatMode(): string { return (this.values.get<string>("newChatMode", "") ?? "").trim(); }
 
   // The conversation's font (talpyDen.chatFont), as a CSS font-family: the terminal's, as Claude's terminal
-  // shows a chat (terminal.integrated.fontFamily, which falls back to the editor's), the editor's, or "" (the
-  // host's own); Talpy Chat's and the doc tab's
+  // shows a chat (terminal.integrated.fontFamily, which falls back to the editor's), the editor's, or the interface's
+  // (talpyDen.app.uiFontFamily: the desktop's in the app; VS Code has none, "": the host's own); Talpy Chat's and the
+  // doc tab's. In the app, the terminal's and the interface's are the desktop's (platform/linux/fonts.ts)
   chatFont(): string {
     const which = this.values.get<string>("chatFont", "terminal");
-    if (which === "ui") return "";
+    if (which === "ui") {
+      const ui = this.values.other<unknown>("talpyDen.app", "uiFontFamily", "");
+      return typeof ui === "string" ? ui : "";
+    }
     const editor = this.values.other<string>("editor", "fontFamily", "") || "var(--vscode-editor-font-family, monospace)";
     const terminal = which === "editor" ? "" : this.values.other<string>("terminal.integrated", "fontFamily", "") || "";
     return terminal || editor;

@@ -11,11 +11,14 @@
 //   activation's command at the next core (core-path, which the command reads as it starts) and ends the core running
 //   now (SIGTERM, by the pid activate.py said it started), waiting till it's gone, as systemd's try-restart waits.
 // - Nothing reaches the owner's systemd, session bus, runtime folder or ~/.claude*. Cores are ended by pid only.
+// Last, the desktop's fonts the session follows (followDesktopFonts), with a stand-in Python for pane.py.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test, type TestContext } from "node:test";
+import { SettingsFile } from "../../core/src/app/settingsFile";
+import type { HostSettings } from "../../core/src/host";
 import { BUILD } from "../../core/src/protocol/version";
 import type { LockState } from "../../core/src/platform/linux/lock";
 import type { HostMessage, RecentChat } from "../../core/src/shared/types";
@@ -23,7 +26,7 @@ import { FakeHost } from "../../core/test/fakeHost";
 import { coreEnv, coreTestEnvironment, newRuntime, skip, startCore } from "../../core/test/support/coreProcess";
 import { fakePorts } from "../../core/test/support/fakePorts";
 import { until } from "../../core/test/support/modes";
-import { startAppSession } from "../src/main/session";
+import { followDesktopFonts, startAppSession } from "../src/main/session";
 
 const environment = coreTestEnvironment();
 delete process.env.TALPY_DEN_CORE; // (each app's environment says what it wants)
@@ -253,4 +256,40 @@ test("the core killed mid-session: reconnects and the dashboard gets the state a
   assert.equal(w.log.filter((l) => l === CONNECTED).length, 2, w.log.join("\n"));
   assert.ok(w.log.some((l) => l.startsWith("Lost Talpy Den's core (") && l.endsWith("): connecting again")), w.log.join("\n"));
   assert.deepEqual(sys.asked(), [], "joined again at once: nothing to restart");
+});
+
+// The desktop's fonts (Talpy Chat's Terminal font and Interface font): found as the session starts, answered by the
+// app's settings file, and found again as a window of the app gains the focus (at most once a minute: againMs, 0 here);
+// none for a window whose settings aren't the settings file
+test("the desktop's fonts: found at the start, answered by the settings file, found again as a window gains the focus", async (t) => {
+  const dir = fs.mkdtempSync(path.join(environment.root, "fonts-"));
+  const ran = path.join(dir, "ran");
+  const python = path.join(dir, "python");
+  fs.writeFileSync(python, `#!/bin/sh\necho "$*" >> '${ran}'\necho '{"ok": true, "family": "DejaVu Sans Mono", "terminal": "konsole"}'\n`, { mode: 0o755 });
+  const runs = () => (fs.existsSync(ran) ? fs.readFileSync(ran, "utf8").split("\n").filter(Boolean).length : 0);
+  const file = new SettingsFile(path.join(dir, "talpy-den", "settings.json"), "app", () => undefined);
+  t.after(() => file.dispose());
+  await file.update("pythonPath", python);
+  const fake = new FakeHost({ client: "app" });
+  (fake as { settings: HostSettings }).settings = file;
+  const heard: string[][] = [];
+  file.watchOther(["terminal.integrated.fontFamily"])((keys) => void heard.push(keys));
+  const log: string[] = [];
+  const fonts = followDesktopFonts({ env: { ...process.env, XDG_CURRENT_DESKTOP: "" }, host: fake, codeDir: CODE, log: (m) => void log.push(m) }, 0);
+  t.after(() => fonts.dispose());
+  assert.ok(await until(() => heard.length === 1, 10000), log.join("\n"));
+  assert.equal(file.other("terminal.integrated", "fontFamily", ""), '"DejaVu Sans Mono", monospace');
+  assert.equal(runs(), 1);
+  fake.setFocused(true);
+  assert.ok(await until(() => runs() === 2, 10000), "found again as a window gains the focus");
+  fake.setFocused(false);
+  await new Promise((done) => setTimeout(done, 200));
+  assert.deepEqual([runs(), heard.length, log], [2, 1, []], "(the focus lost: nothing; the same font: nothing told)");
+  fonts.dispose();
+  assert.equal(file.other("terminal.integrated", "fontFamily", ""), "", "let go");
+  // a window whose settings aren't the settings file (a test's): nothing
+  const other = new FakeHost({ client: "app" });
+  followDesktopFonts({ env: process.env, host: other, codeDir: CODE, log: (m) => void log.push(m) }, 0).dispose();
+  other.setFocused(true);
+  assert.equal(runs(), 2);
 });
