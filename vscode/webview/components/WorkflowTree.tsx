@@ -1,4 +1,4 @@
-import { agentsRunningFirst, formatTokens, plural, workflowCount, workflowElapsed, workflowEndText, workflowRatio, workflowTitle } from "../../../core/src/shared/model";
+import { agentsShown, formatTokens, plural, workflowCount, workflowElapsed, workflowEndText, workflowRatio, workflowTitle } from "../../../core/src/shared/model";
 import type { WorkflowRun } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { AgentTree } from "./AgentTree";
@@ -48,8 +48,9 @@ export function workflowPhaseKey(rowKey: string, runId: string, title: string): 
 
 // A run unfolded: what its script says it does, then its phases in order, each with its mark, what the script says of
 // it and its count; a click on one shows its agents under it, or folds them (the phase it's on, one at work and one
-// that failed show theirs by themselves), the ones at work first, as a chat's own subagents show (AgentTree.tsx: what each one does now; click
-// one for its last steps and its whole run). Made only while it's unfolded.
+// that failed show theirs by themselves), the newest first, the ones at work before, as a chat's own subagents show
+// (agentsShown, all of them: the workflow lists its newest 40 already; AgentTree.tsx: what each one does now; click one
+// for its last steps and its whole run). Made only while it's unfolded.
 export function WorkflowTree({ run, now, rowKey, host, opened, onToggle, onOpenRun }: {
   run: WorkflowRun; now: number; rowKey: string; host?: string;
   opened: Readonly<Record<string, boolean>>; onToggle: (key: string) => void; onOpenRun: (agentId: string) => void;
@@ -59,7 +60,7 @@ export function WorkflowTree({ run, now, rowKey, host, opened, onToggle, onOpenR
       {run.description ? <div class="wf-desc" title={run.description}>{run.description}</div> : null}
       <ul class="wf-phases" aria-label="Phases">
         {run.phases.map((p, i) => {
-          const agents = agentsRunningFirst(run.agents.filter((a) => a.phase === p.title)); // (the ones at work first)
+          const agents = agentsShown(run.agents.filter((a) => a.phase === p.title), true).shown; // (the newest first, the ones at work before)
           const key = workflowPhaseKey(rowKey, run.id, p.title);
           const open = agents.length > 0 && (p.running > 0 || p.state === "failed" || p.title === run.phase) !== !!opened[key];
           const counts = `${p.title}${p.detail ? ": " + p.detail : ""}\n` + (p.total ? `${p.done} of ${plural(p.total, "%1 agent", "%1 agents")} done` +

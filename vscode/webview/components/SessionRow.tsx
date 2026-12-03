@@ -382,7 +382,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
         ) : null}
 
         {showAgents && agents ? (
-          <AgentTree tree={agents.tree} now={now} rowKey={rowKey} host={host} opened={ui.agentDetail} onToggle={toggleAgentDetail}
+          <AgentTree tree={agents.tree} earlier now={now} rowKey={rowKey} host={host} opened={ui.agentDetail} onToggle={toggleAgentDetail}
             onOpenRun={(agentId) => post({ type: "openAgentRun", chat, agentId })} />
         ) : null}
 

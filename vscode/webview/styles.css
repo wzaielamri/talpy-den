@@ -1815,6 +1815,41 @@ button.wf-phase-line:hover {
   gap: 5px;
 }
 
+/* "Show N earlier agents" after the running ones and the 10 newest that ended (AgentTree.tsx), muted as a chat's
+   "N earlier workflows" line, its fold arrow first */
+.agents-earlier {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--td-muted);
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agents-earlier .chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+  transition: transform 0.15s;
+}
+
+.agents-earlier .chevron.open {
+  transform: rotate(90deg);
+}
+
+.agents-earlier:hover,
+.agents-earlier:focus-visible {
+  text-decoration: underline;
+}
+
 .agent-branch {
   flex: none;
   opacity: 0.4;

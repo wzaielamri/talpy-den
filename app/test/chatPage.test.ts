@@ -367,6 +367,26 @@ describe("the strip under a chat's header", () => {
     assert.equal(await tag.getAttribute("aria-pressed"), "true");
   });
 
+  test("its subagents: the newest first, the running ones before; past the 10 newest that ended, Show N earlier agents", skip, async () => {
+    await show("theme=dark&agents=many");
+    await page.locator(agentsLine).click();
+    await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
+    const descs = () => page.locator(".pane-agents .agent-desc").allInnerTexts();
+    const first = await descs();
+    assert.deepEqual(first.slice(0, 5), ["Check the other date helpers", "Read the calendar module", "Look for week tests", "Find where weeks are computed",
+      "Check module-14"]);
+    assert.equal(first.length, 2 + 10, "the running ones and the 10 newest that ended: nothing more is made");
+    const more = page.locator(".pane-agents .agents-earlier");
+    assert.equal(await more.innerText(), "Show 6 earlier agents");
+    await more.click();
+    assert.ok(await until(async () => (await descs()).length === 12 + 7, 3000), "the 6 earlier ones, one with the one it started");
+    assert.deepEqual((await descs()).slice(12), ["Check module-6", "Read module-6's tests", "Check module-5", "Check module-4", "Check module-3",
+      "Check module-2", "Check module-1"]);
+    assert.equal(await more.innerText(), "Fold them up again");
+    await more.click();
+    assert.ok(await until(async () => (await descs()).length === 12, 3000), "folded up again");
+  });
+
   test("its lines start their words in one column, wide and narrow (where their bars give way together)", skip, async () => {
     for (const width of [720, 400]) {
       await show("theme=light&tasks=1&agents=1&wf=1", width);

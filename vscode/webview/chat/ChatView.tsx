@@ -37,7 +37,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentsRunningFirst, agentStatusText, clockText, modeHint, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, clockText, modeHint, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -549,8 +549,9 @@ function TaskStrip({ tasks, open, onToggle }: { tasks: NonNullable<PaneChat["tas
 
 // Its subagents, after its tasks and its workflows: folded, a bar of those done and "Agents 49/50 · what the running one
 // does" (its task, else how many run, else how they ended), the call it's on apart in the working colour; unfolded, its
-// subagents as under its row (AgentTree.tsx: what each does now, the running ones first; click one for more). Its line
-// says the tasks' key (Ctrl+T) only without a task list (withKey), where the key unfolds them.
+// subagents as under its row (AgentTree.tsx: what each does now, the newest first, the running ones before, the ones
+// that ended before the 10 newest under "Show N earlier agents"; click one for more). Its line says the tasks' key
+// (Ctrl+T) only without a task list (withKey), where the key unfolds them.
 function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
   agents: NonNullable<PaneChat["agents"]>; withKey: boolean; open: boolean; onToggle: () => void; host: string;
   post: (m: PaneMessage) => void;
@@ -578,7 +579,7 @@ function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
       </button>
       {open ? (
         <div class="pane-tasks-list">
-          <AgentTree tree={agentsRunningFirst(agents.tree)} now={now} rowKey="pane" host={host || undefined} opened={details}
+          <AgentTree tree={agents.tree} earlier now={now} rowKey="pane" host={host || undefined} opened={details}
             onToggle={(key) => setDetails((was) => ({ ...was, [key]: !was[key] }))}
             onOpenRun={(agentId) => post({ type: "openAgentRun", agentId })} />
         </div>

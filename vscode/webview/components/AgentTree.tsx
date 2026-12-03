@@ -1,4 +1,4 @@
-import { agentContextText, agentFirstStartText, agentDetailKey, agentRunTitle, agentStatusText, agentSummary, ranFor } from "../../../core/src/shared/model";
+import { agentContextText, agentFirstStartText, agentDetailKey, agentRunTitle, agentsEarlierKey, agentsShown, agentStatusText, agentSummary, plural, ranFor } from "../../../core/src/shared/model";
 import type { Agent } from "../../../core/src/shared/types";
 import { I, Icon } from "../util/icons";
 
@@ -56,16 +56,34 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 }
 
 // A chat's subagents as a tree: what each one is doing; click one for more.
-// Under a chat's row (SessionRow.tsx: its Agents tag) and in its chat tab's
-// strip (chat/ChatView.tsx: the header's Agents tag), which keep what's unfolded
-// (opened: by agentDetailKey) and open an agent's whole run (onOpenRun).
-export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun }: {
+// Under a chat's row (SessionRow.tsx: its Agents tag) and in Talpy Chat's
+// subagents' line (chat/ChatView.tsx AgentStrip), which keep what's unfolded
+// (opened: by agentDetailKey) and open an agent's whole run (onOpenRun). There
+// (earlier) it lists them as agentsShown does: the newest first, the running
+// ones before, each with the ones it started; past the running ones and the 10
+// newest that ended, a "Show N earlier agents" line, which shows the others
+// under it (kept in opened, by agentsEarlierKey), made only then. A workflow's
+// phase gives its agents in its own order (WorkflowTree.tsx).
+export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun, earlier = false }: {
   tree: Agent[]; now: number; rowKey: string; host?: string;
-  opened: Readonly<Record<string, boolean>>; onToggle: (key: string) => void; onOpenRun: (agentId: string) => void;
+  opened: Readonly<Record<string, boolean>>; onToggle: (key: string) => void; onOpenRun: (agentId: string) => void; earlier?: boolean;
 }) {
+  const allKey = agentsEarlierKey(rowKey);
+  const all = !!opened[allKey];
+  const { shown, hidden, at } = earlier ? agentsShown(tree, all) : { shown: tree, hidden: 0, at: tree.length };
+  const more = hidden ? (
+    <li key=":earlier">
+      <button type="button" class="agents-earlier" aria-expanded={all} onClick={() => onToggle(allKey)}
+        title={all ? "Fold them up again" : "The subagents of this chat that ended before these, each with the ones it started"}>
+        <Icon name={I.folded} class={"chevron" + (all ? " open" : "")} />
+        {all ? "Fold them up again" : `Show ${plural(hidden, "1 earlier agent", "%1 earlier agents")}`}
+      </button>
+    </li>
+  ) : null;
   return (
     <ul class="agents" aria-label="Subagents">
-      {tree.map((a) => {
+      {[...shown.slice(0, at), null, ...shown.slice(at)].map((a) => {
+        if (!a) return more; // (its "Show N earlier agents" line, the earlier ones under it)
         const title = a.description || a.type;
         const key = agentDetailKey(rowKey, a.id);
         const open = !!opened[key];

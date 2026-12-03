@@ -5,7 +5,7 @@ import "../webview/chat";
 import { options } from "preact";
 import { demoWorkflows } from "../../core/src/shared/demo";
 import { heldText, shownState } from "../../core/src/shared/model";
-import type { ChatColor, ChatHold, WorkflowRun } from "../../core/src/shared/types";
+import type { Agent, ChatColor, ChatHold, WorkflowRun } from "../../core/src/shared/types";
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
 
 const params = new URLSearchParams(location.search);
@@ -159,6 +159,15 @@ if (heldOf === "done" || heldOf === "snooze") {
 if (params.get("agents") === "one" && chat.agents) {
   const tree = chat.agents.tree.filter((a) => a.id !== "a4");
   chat.agents = { ...chat.agents, tree, running: 1, total: tree.length };
+}
+// ?agents=many: 14 more that ended before them, the oldest first as the status lists them (one with one it started):
+// the running ones and the 10 newest that ended listed, "Show 6 earlier agents" for the others
+if (params.get("agents") === "many" && chat.agents) {
+  const older: Agent[] = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, parent: null, depth: 0, type: "Explore", description: `Check module-${i + 1}`,
+    status: i === 3 ? "failed" : "done", activity: "", started: now - (40 - i) * 60_000, updated: now - (39 - i) * 60_000 }));
+  older.splice(6, 0, { ...older[5], id: "e5a", parent: "e5", depth: 1, description: "Read module-6's tests", started: now - 34 * 60_000 });
+  const tree = [...older, ...chat.agents.tree];
+  chat.agents = { ...chat.agents, tree, done: tree.length - 3, failed: 1, total: tree.length };
 }
 
 const items: PaneItem[] = [

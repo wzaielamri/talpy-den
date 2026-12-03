@@ -142,7 +142,7 @@ class VsCodeStripTests(unittest.TestCase):
         self.assertIn("const line = `Agents ${agents.done}/${agents.total} · ${doing.what}`;", agents)
         self.assertIn('<span class="pane-tasks-doing">▸ {doing.doing}</span>', agents)
         self.assertIn("I.folded", agents)
-        self.assertRegex(agents, re.compile(r"\{open \? \(\s*<div class=\"pane-tasks-list\">\s*<AgentTree tree=\{agentsRunningFirst\(agents\.tree\)\}", re.S))
+        self.assertRegex(agents, re.compile(r"\{open \? \(\s*<div class=\"pane-tasks-list\">\s*<AgentTree tree=\{agents\.tree\} earlier", re.S))
         # (drawn again only when what it shows changes: folded, its words)
         self.assertIn("), [open, line, doing.doing, withKey, tree, host]);", agents)
         self.assertIn('const tree = open ? [', agents)
@@ -171,6 +171,18 @@ class VsCodeStripTests(unittest.TestCase):
     def test_a_dashboard_row_shows_its_workflows_then_its_subagents(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
         self.assertLess(row.index("{showWorkflows && s.workflows ? ("), row.index("{showAgents && agents ? ("))
+
+    # (the row's tree and Talpy Chat's list them by one rule, agentsShown: the newest first, the running ones before,
+    # "Show N earlier agents" past the 10 newest that ended, kept with what's unfolded; vscode/test/agentRun.test.ts)
+    def test_the_row_and_the_strip_list_them_by_one_rule(self):
+        row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
+        tree = (ROOT / "vscode/webview/components/AgentTree.tsx").read_text()
+        self.assertIn("<AgentTree tree={agents.tree} earlier now={now} rowKey={rowKey}", row)
+        self.assertIn("<AgentTree tree={agents.tree} earlier now={now} rowKey=\"pane\"", CHAT)
+        self.assertIn("earlier ? agentsShown(tree, all) : { shown: tree, hidden: 0, at: tree.length }", tree)
+        self.assertIn("const all = !!opened[allKey];", tree)
+        self.assertIn("onClick={() => onToggle(allKey)}", tree)
+        self.assertNotIn("agentsRunningFirst", CHAT + row + tree)
 
     def test_the_tab_and_the_row_draw_the_same_tree(self):
         tree = (ROOT / "vscode/webview/components/AgentTree.tsx").read_text()

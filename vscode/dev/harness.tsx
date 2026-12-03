@@ -120,10 +120,18 @@ function sendState(): void {
   }
   // (?open=1: Recent chats unfolded; with ?stars=1 the starred lists too)
   if (params.get("open") === "1" && first && !uiState.get().recent[first.id]) toggleRecent(first.id);
-  // ?agents=1: the subagents of this computer's chat that has some, its running agent unfolded (Running now)
-  const withAgents = params.get("agents") === "1" ? first?.sessions.find((s) => s.agents?.tree.length) : undefined;
+  // ?agents=1: the subagents of this computer's chat that has some, its running agent unfolded (Running now); ?agents=many:
+  // 14 more that ended before them (the 10 newest that ended listed, "Show 6 earlier agents" for the others)
+  const withAgents = params.get("agents") === "1" || params.get("agents") === "many" ? first?.sessions.find((s) => s.agents?.tree.length) : undefined;
   if (withAgents) {
     const key = rowKeyOf(withAgents);
+    if (params.get("agents") === "many") {
+      const at = Date.now();
+      const older = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, parent: null, depth: 0, type: "Explore", description: `Check module-${i + 1}`,
+        status: "done", activity: "", started: at - (40 - i) * 60_000, updated: at - (39 - i) * 60_000 }));
+      const agents = withAgents.agents!;
+      withAgents.agents = { ...agents, tree: [...older, ...agents.tree], done: agents.done + 14, total: agents.total + 14 };
+    }
     if (!uiState.get().agents[key]) toggleAgents(key);
     const busy = withAgents.agents!.tree.find((a) => a.running?.length);
     if (busy && !uiState.get().agentDetail[agentDetailKey(key, busy.id)]) toggleAgentDetail(agentDetailKey(key, busy.id));

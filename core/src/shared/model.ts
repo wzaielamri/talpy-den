@@ -1867,6 +1867,11 @@ export function agentDetailKey(rowKey: string, agentId: string): string {
   return `${rowKey}|${agentId}`;
 }
 
+// Its subagents that ended earlier shown (agentsShown's all), kept with them (no agent's id has a ":")
+export function agentsEarlierKey(rowKey: string): string {
+  return `${rowKey}|:earlier`;
+}
+
 // "12 tool calls · 45.2k tokens processed" (every request's: not its
 // context, which its row says), leaving out what isn't known
 export function agentSummary(a: Pick<Agent, "toolCalls" | "tokens">): string {
@@ -1906,16 +1911,27 @@ export function ranFor(ms: number): string {
   return `for ${ms < 60_000 ? "<1m" : duration(ms)}`;
 }
 
-// A chat's subagents in its chat tab's strip: the running ones first, each of
-// the chat's own with the ones it started (the status's tree stays a tree)
-export function agentsRunningFirst(tree: Agent[]): Agent[] {
+// How many of a chat's subagents that ended a list shows before its "Show N earlier agents" line (agentsShown)
+export const AGENTS_ENDED_SHOWN = 10;
+
+// A chat's subagents as a list shows them (under its row, in Talpy Chat's strip; a workflow's phase, all of them): the
+// newest first, the running ones before the ones that ended, by when its top agent started (else its last update; the
+// status's tree is oldest first), each of the chat's own with the ones it started under it, in their order (the tree
+// stays a tree). Every running one is shown, and the 10 newest that ended; the ones that ended before them (hidden: how
+// many of the chat's own, with theirs) only with all, after the others (from at on).
+export function agentsShown(tree: Agent[], all: boolean): { shown: Agent[]; hidden: number; at: number } {
   const started: Agent[][] = [];
   for (const a of tree) {
     if (a.depth === 0 || !started.length) started.push([a]);
     else started[started.length - 1].push(a);
   }
+  const when = (list: Agent[]) => list[0].started ?? list[0].updated ?? 0;
+  const newest = started.map((list, i) => ({ list, i })).sort((x, y) => when(y.list) - when(x.list) || y.i - x.i).map((x) => x.list);
   const busy = (list: Agent[]) => list.some((a) => a.status === "running");
-  return [...started.filter(busy), ...started.filter((list) => !busy(list))].flat();
+  const ended = newest.filter((list) => !busy(list));
+  const first = [...newest.filter(busy), ...ended.slice(0, AGENTS_ENDED_SHOWN)].flat();
+  return { shown: all ? [...first, ...ended.slice(AGENTS_ENDED_SHOWN).flat()] : first, hidden: Math.max(0, ended.length - AGENTS_ENDED_SHOWN),
+           at: first.length };
 }
 
 // What a chat's subagents do, for its strip's line when it has no task list:

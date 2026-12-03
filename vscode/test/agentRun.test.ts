@@ -15,7 +15,7 @@ import { cacheDir } from "../../core/src/settings";
 import { docHtml, docTitle, initDocs } from "../src/doc";
 import { planFileOf } from "../src/planReview";
 import { windowHostFile } from "../src/remoteHost";
-import { agentsNow, agentsRunningFirst } from "../../core/src/shared/model";
+import { AGENTS_ENDED_SHOWN, agentsNow, agentsShown } from "../../core/src/shared/model";
 import type { Agent } from "../../core/src/shared/types";
 import { VsCodeEditor } from "../src/vscodeEditor";
 
@@ -172,13 +172,33 @@ function agent(id: string, status: string, depth = 0, extra: Partial<Agent> = {}
   return { id, parent: null, depth, type: "Explore", description: `agent ${id}`, status, activity: "", started: null, updated: null, ...extra };
 }
 
-test("a chat tab's strip lists the running subagents first, each with the ones it started", () => {
+test("a chat's subagents list the newest first, the running ones before, each with the ones it started", () => {
+  const ids = (r: { shown: Agent[] }) => r.shown.map((a) => a.id);
   // (the status's tree: depth-first, oldest first; b started b1 and b2, c started c1)
-  const tree = [agent("a", "done"), agent("b", "done"), agent("b1", "running", 1), agent("b2", "done", 2), agent("c", "stopped"),
-    agent("c1", "done", 1), agent("d", "running")];
-  assert.deepEqual(agentsRunningFirst(tree).map((a) => a.id), ["b", "b1", "b2", "d", "a", "c", "c1"]);
-  assert.deepEqual(agentsRunningFirst([]), []);
-  assert.deepEqual(agentsRunningFirst([agent("x", "done", 1), agent("y", "running")]).map((a) => a.id), ["y", "x"]);   // (a tree cut short)
+  const at = (started: number | null, updated: number | null = null) => ({ started, updated });
+  const tree = [agent("a", "done", 0, at(1)), agent("b", "done", 0, at(2)), agent("b1", "running", 1, at(5)), agent("b2", "done", 2, at(6)),
+    agent("c", "stopped", 0, at(3)), agent("c1", "done", 1, at(7)), agent("d", "running", 0, at(4))];
+  assert.deepEqual(ids(agentsShown(tree, false)), ["d", "b", "b1", "b2", "c", "c1", "a"]);
+  assert.deepEqual([agentsShown(tree, false).hidden, agentsShown(tree, false).at], [0, 7]);
+  // (by its start, else its last update; the same: the later in the tree first)
+  assert.deepEqual(ids(agentsShown([agent("x", "done", 0, at(null, 9)), agent("y", "done", 0, at(5)), agent("z", "done")], false)), ["x", "y", "z"]);
+  assert.deepEqual(ids(agentsShown([agent("x", "done"), agent("y", "done")], false)), ["y", "x"]);
+  assert.deepEqual(agentsShown([], false), { shown: [], hidden: 0, at: 0 });
+  assert.deepEqual(ids(agentsShown([agent("x", "done", 1), agent("y", "running")], false)), ["y", "x"]);   // (a tree cut short)
+  // the running ones and the 10 newest that ended; the others only with all, after them, each with the ones it started
+  const many = [...Array.from({ length: 13 }, (_, i) => agent(`e${i}`, i === 2 ? "failed" : "done", 0, at(10 + i))), agent("e0a", "done", 1, at(30)),
+    agent("r", "running", 0, at(1)), agent("r1", "done", 1, at(2))];
+  many.splice(1, 0, many.splice(13, 1)[0]);   // (e0a under e0, as the status lists it)
+  const some = agentsShown(many, false);
+  assert.deepEqual(ids(some), ["r", "r1", "e12", "e11", "e10", "e9", "e8", "e7", "e6", "e5", "e4", "e3"]);
+  assert.deepEqual([some.hidden, some.at], [3, 12]);
+  const all = agentsShown(many, true);
+  assert.deepEqual(ids(all), [...ids(some), "e2", "e1", "e0", "e0a"]);
+  assert.deepEqual([all.hidden, all.at], [3, 12]);
+  // (never a running one hidden, however many)
+  const busy = Array.from({ length: 15 }, (_, i) => agent(`r${i}`, "running", 0, at(i)));
+  assert.deepEqual(agentsShown([...busy, agent("old", "done", 0, at(100))], false).shown.length, 16);
+  assert.equal(AGENTS_ENDED_SHOWN, 10);
 });
 
 test("without a task list, the strip's line says what the subagents do", () => {
