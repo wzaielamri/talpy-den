@@ -115,6 +115,16 @@
   Measured with the demo page (% of one core, software compositing): a
   working chat's tab 10 → 4 frames a second and 2.3 → 1.2, its Steps tab
   with new steps coming in 16 → 4.6 frames a second and 7.8 → 4.6.
+- **A working chat draws only what changed.** Each new step of a chat at
+  work drew its whole conversation again in its Talpy Chat tab, and a
+  spacing rule of its Markdown made the page restyle every element of the
+  conversation each time a row came or went. Now a row is drawn again only
+  when its message changed or what it shows did (unfolded, still running,
+  your answer on its way): a new step draws its own row and the working
+  line, and about 20 elements are restyled instead of 1,400 (120 messages)
+  or 6,000 (500). Measured with the demo page, a new step twice a second:
+  28 → 2.4 ms a step with 120 messages, 103 → 4.9 ms with 500. Nothing on
+  screen changes.
 - **Talpy Chat's header is one bar, in the chat's colour.** The chat's name,
   state and machine, then its buttons and its ⋯, in one row; a chat you gave
   a colour has it as the bar's ground. A right-click on the bar opens the
