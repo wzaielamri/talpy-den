@@ -20,7 +20,7 @@ import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
 import { ago, chatRefOf, clockText, recentRef } from "../../core/src/shared/model";
-import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
+import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ViewState } from "../../core/src/shared/types";
@@ -1770,6 +1770,24 @@ test("compact now and continue in a new chat: the command, the handoff note once
   assert.equal(compactCommand("  the parser work,\n the open bug "), "/compact the parser work, the open bug");
   assert.equal(compactLabel(false), "Compact now");
   assert.equal(compactLabel(true), "Compact when this turn ends");
+  // (it waits while Claude's own turn goes on, or it asks you something; not while only what it runs in the background
+  // goes on after its turn, where Claude takes it at its prompt at once, as in its terminal; a terminal that takes no
+  // text waits for all of it, as a reply queued for the turn's end does: afterTurnWaits)
+  const at = (state: PaneChat["state"], turnOver = false, route: PaneChat["route"] = "background") => ({ state, turnOver, route });
+  assert.equal(turnWaits(at("working")), true);
+  assert.equal(turnWaits(at("working", true)), false, "a background chat's subagents at work after its turn");
+  assert.equal(turnWaits(at("working", true, "tmux")), false);
+  assert.equal(turnWaits(at("working", true, "terminal")), true);
+  assert.equal(turnWaits(at("working", true, "vscodeTerminal")), true);
+  assert.equal(turnWaits(at("waiting")), true);
+  assert.equal(turnWaits(at("idle")), false);
+  assert.equal(turnWaits(null), false);
+  // (what the menus type goes for when the turn ends while it works or asks: pane.py then sends it at once if the turn
+  // is over, else queues it; never as the answer to what it asks, a "/compact" denying its permission)
+  assert.equal(typedLater(at("working", true)), true);
+  assert.equal(typedLater(at("waiting")), true);
+  assert.equal(typedLater(at("idle")), false);
+  assert.equal(typedLater(at("done")), false);
   assert.equal(contextNumbers({ used: 300000, window: 1000000, compactAt: 967000, left: 69, near: false }),
                "300.0k of 1.0M tokens used · Claude compacts on its own at about 967.0k");
   const items: PaneItem[] = [

@@ -3,7 +3,7 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { clockText, formatTokens, hostLabel } from "./model";
+import { afterTurnWaits, clockText, formatTokens, hostLabel } from "./model";
 import type { Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
@@ -279,6 +279,7 @@ export interface PaneChat {
   route: Session["reply"] | "vscodeTerminal"; // vscodeTerminal: one of this window's terminals (it types it in)
   busy: boolean; // working or waiting
   atWork: boolean; // working, its turn not over (only a background command after it isn't): a message waits a moment
+  turnOver?: boolean; // working only on what it runs in the background after its turn (its row's, talpy_den.turn_over: turnWaits)
   bgStop: boolean; // a background chat Stop can interrupt (its row's: the Claude Code versions that was checked on)
   remoteControl?: string; // its claude.ai/code page while Remote Control is on, else "" (its row's)
   remoteSwitch?: boolean; // Talpy Den can turn its Remote Control on and off (its row's)
@@ -1190,8 +1191,21 @@ export function compactCommand(keep: string): string {
   const k = keep.replace(/\s+/g, " ").trim();
   return k ? `/compact ${k}` : "/compact";
 }
-export function compactLabel(working: boolean): string {
-  return working ? "Compact when this turn ends" : "Compact now";
+export function compactLabel(waits: boolean): string {
+  return waits ? "Compact when this turn ends" : "Compact now";
+}
+// Whether a command the chat's menus type for you (Compact, Continue in a new chat, Recap) goes for when its turn ends:
+// while Claude works or asks you something. pane.py --after-turn then sends it at once if the turn is over (turn_runs),
+// else queues it; never as the answer to what it asks (replyAnswers: a "/compact" denying its permission, as the note)
+export function typedLater(chat: Pick<PaneChat, "state"> | null | undefined): boolean {
+  return chat?.state === "working" || chat?.state === "waiting";
+}
+// …and whether it waits now (compactLabel's words): while Claude's own turn goes on or it asks you something, as a reply
+// queued for the turn's end does (model.ts afterTurnWaits); not while only what it runs in the background goes on after
+// its turn (turnOver: subagents, monitors, commands), where Claude takes it at its prompt at once, as in its terminal.
+// A terminal that takes no text (this window's own too) waits for all of it. Plasma's ChatPane.qml turnWaits: the same
+export function turnWaits(chat: Pick<PaneChat, "state" | "turnOver" | "route"> | null | undefined): boolean {
+  return !!chat && afterTurnWaits({ state: chat.state, turnOver: chat.turnOver, reply: chat.route === "vscodeTerminal" ? "terminal" : chat.route });
 }
 // Claude's handoff note: its reply to the last handoff prompt in the conversation, once that turn is
 // over (null: none asked, or not written yet)

@@ -2035,6 +2035,29 @@ class SendTests(SendFixture):
             self.assertIs(waited, case["waits"], case["what"])
 
     @unittest.skipUnless(shutil.which("node"), "node isn't installed")
+    def test_plasma_compact_waits_by_the_same_rule(self):
+        # Talpy Chat's Compact (the context tag's menu) says it waits for the turn's end where a reply
+        # queued for it waits: ChatPane.qml's turnWaits with each case's row in after_turn_cases.json
+        # (vscode/test/queue.test.ts runs them through shared/pane.ts turnWaits); a background chat's
+        # subagents at work after its turn don't hold it, as in Claude's terminal
+        import re
+        ui = Path(__file__).resolve().parent.parent / "package/contents/ui"
+        qml = (ui / "ChatPane.qml").read_text()
+        expr = re.search(r"\n    readonly property bool turnWaits: (.*)\n", qml).group(1)
+        cases = json.loads((Path(__file__).resolve().parent / "after_turn_cases.json").read_text())["cases"]
+        script = ("console.log(JSON.stringify(%s.map(c => { const row = c.row; const chatState = row ? row.state : 'done';\n"
+                  "  const route = row && row.reply ? row.reply : 'background'; return %s })))" % (json.dumps(cases), expr))
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-300:])
+        got = json.loads(out.stdout)
+        self.assertEqual(len(got), len(cases))
+        for case, waits in zip(cases, got):
+            self.assertIs(waits, case["waits"], case["what"])
+        # (Compact, Continue in a new chat, Recap: queued while it asks you something, never its answer)
+        self.assertIn('send("auto", typedLater)', qml)
+        self.assertIn('text: menu.waits ? i18n("Compact when this turn ends")', (ui / "CompactMenu.qml").read_text())
+
+    @unittest.skipUnless(shutil.which("node"), "node isn't installed")
     def test_plasma_says_when_a_refused_reply_is_tried_again_only_while_that_is_to_come(self):
         # The "retry" cases in after_turn_cases.json (vscode/test/queue.test.ts: the TypeScript
         # queuedRetryAt), through main.qml's queuedRetryAt, which Talpy Chat's line goes by

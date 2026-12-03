@@ -934,6 +934,7 @@ class Pane implements Disposable, ReadPlace {
       route: this.terminalHere ? "vscodeTerminal" : (session?.reply ?? "background"),
       busy: session?.state === "working" || session?.state === "waiting",
       atWork: session?.state === "working" && session.reason !== "background shell",
+      turnOver: !!session?.turnOver,
       bgStop: !!session?.bgStop,
       remoteControl: remoteControlPage(session?.remoteControl),
       remoteSwitch: !!session?.remoteSwitch && !!session.pid,

@@ -45,6 +45,14 @@ Window {
     readonly property string chatState: row ? row.state : "done"
     readonly property bool busy: chatState === "working" || chatState === "waiting"
     readonly property string route: row && row.reply ? row.reply : "background"
+    // What the menus type for you (Compact, Continue in a new chat, Recap) goes for when the turn ends while
+    // Claude works or asks you something: pane.py then sends it at once if the turn is over, else queues it;
+    // never as the answer to what it asks (a "/compact" denying its permission). It waits now while Claude's
+    // own turn goes on or it asks, not while only what it runs in the background goes on after its turn
+    // (row.turnOver: Claude takes it at its prompt at once, as in its terminal); a terminal that takes no
+    // text waits for all of it (main.qml afterTurnWaits). VS Code's shared/pane.ts typedLater, turnWaits
+    readonly property bool typedLater: busy
+    readonly property bool turnWaits: chatState === "waiting" || (chatState === "working" && !(!!row && !!row.turnOver && route !== "terminal"))
     readonly property var permission: row && row.permission && chatState === "waiting" ? row.permission : null
     // A background chat that asks you something you can answer here: your reply answers it, as typing
     // in its own prompt does, never stopping the chat (VS Code shared/pane.ts replyAnswers): "deny"
@@ -2692,7 +2700,7 @@ Window {
         if (replyBox.text.trim() !== "")
             return
         replyBox.text = text
-        send("auto", chatState === "working")
+        send("auto", typedLater)
     }
     function compactNow(keep) {
         const k = String(keep || "").replace(/\s+/g, " ").trim()

@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentTree } from "../components/AgentTree";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
@@ -2006,15 +2006,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // A line before the first item of each new day (dayBreaks), and what came in below since you scrolled up
   const breaks = useMemo(() => dayBreaks(shownItems, tab === "steps"), [shownItems, tab]);
   const unseen = useMemo(() => (seen ? newBelow(seen, shownItems, tab === "steps") : 0), [seen, shownItems, tab]);
-  // The context menu's actions: /compact (what it must keep), when the turn ends while Claude works;
+  // The context menu's actions: /compact (what it must keep), when the turn ends while Claude works or asks (typedLater);
   // the handoff prompt, then (the effect below) Claude's note in a new chat's box
   const compactNow = () => {
-    send("auto", chat?.state === "working", compactCommand(keep));
+    send("auto", typedLater(chat), compactCommand(keep));
     setKeep("");
     setCtxMenu(null);
   };
   const continueNew = () => {
-    send("auto", chat?.state === "working", HANDOFF_PROMPT);
+    send("auto", typedLater(chat), HANDOFF_PROMPT);
     setHandoff(true);
     setCtxMenu(null);
     setInfo({ ok: true, message: "Claude writes a handoff note; a new chat opens with it once it's done" });
@@ -2048,7 +2048,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (Recap on the line: Claude's /recap, now or when the turn ends; its answer shows under the line)
   const askRecap = () => {
     setRecapBefore(new Set(items.filter((it) => it.kind === "you" && (it.text ?? "").trim() === "/recap").map((it) => String(it.key))));
-    send("auto", chat?.state === "working", "/recap");
+    send("auto", typedLater(chat), "/recap");
   };
   useEffect(() => {
     if (!away) setRecapBefore(null);
@@ -3349,7 +3349,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 onInput={(e) => setKeep(e.currentTarget.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !text.trim()) { e.preventDefault(); compactNow(); } }} />
               {text.trim() ? <div class="pane-ctx-caption">{BOX_IN_USE}</div> : null}
-              <button type="button" role="menuitem" disabled={!!text.trim()} onClick={compactNow}><Icon name={I.compact} />{compactLabel(chat?.state === "working")}</button>
+              <button type="button" role="menuitem" disabled={!!text.trim()} onClick={compactNow}><Icon name={I.compact} />{compactLabel(turnWaits(chat))}</button>
               <div class="pane-menu-sep" />
               <button type="button" role="menuitem" disabled={handoff || !!text.trim()} onClick={continueNew} title={HANDOFF_CAPTION}>
                 <Icon name={I.newChat} />{handoff ? "Waiting for Claude's handoff note…" : "Continue in a new chat…"}

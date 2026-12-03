@@ -11,6 +11,7 @@ import { demoState } from "../../core/src/shared/demo";
 import { Backend } from "../../core/src/agents/claudeCode/backend";
 import { afterTurnWaits, findMemory, goOnAt, laterAt, laterDays, limitReset, onItsRow, overlapText, queuedChat, queuedFor, queuedRetryAt, queuedWhat, startText } from "../../core/src/shared/model";
 import type { Group, QueuedTask, Session } from "../../core/src/shared/types";
+import { turnWaits } from "../../core/src/shared/pane";
 import { TransitionTracker } from "../../core/src/transitions";
 import { planPath } from "../src/planReview";
 
@@ -182,6 +183,9 @@ test("a reply after a chat's turn waits by the same rule as Plasma's", () => {
   };
   assert.ok(cases.length >= 10);
   for (const c of cases) assert.equal(afterTurnWaits(c.row), c.waits, c.what);
+  // Talpy Chat's Compact (the context tag's menu) says it waits by the same rule (Plasma's ChatPane.qml turnWaits too)
+  for (const c of cases)
+    assert.equal(turnWaits(c.row ? { state: c.row.state, turnOver: c.row.turnOver, route: c.row.reply ?? "background" } : null), c.waits, c.what);
 });
 
 // "Tries again at 14:31" only while that's to come: the "retry" cases there, which Plasma's

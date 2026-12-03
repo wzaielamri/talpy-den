@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 import "icons.mjs" as Icons
 
 // The context tag's menu (a click on "Context 31% used": ContextPill.qml): its numbers, Compact now
-// (Claude's /compact, with what it must keep), or when the turn ends while Claude works, and Continue
+// (Claude's /compact, with what it must keep), or when the turn ends while Claude's turn goes on, and Continue
 // in a new chat (Claude writes a handoff note here, then a new chat in this folder opens with it in its
 // box, for you to send). Made the first time it opens (ChatPane.qml: a Loader). VS Code chat.tsx
 // .pane-ctx-menu: the same words (shared/pane.ts COMPACT_KEEP, compactLabel, HANDOFF_CAPTION…).
@@ -14,7 +14,7 @@ QQC2.Popup {
     id: menu
     property Item anchorItem: null
     readonly property var ctx: pane.contextLeft
-    readonly property bool working: pane.chatState === "working"
+    readonly property bool waits: pane.turnWaits   // (ChatPane.qml: while its own turn goes on, or it asks you something)
     readonly property bool boxUsed: pane.replyText.trim() !== ""
 
     parent: anchorItem
@@ -66,7 +66,7 @@ QQC2.Popup {
             Layout.fillWidth: true
             enabled: !menu.boxUsed
             icon.name: Icons.plasma.compact
-            text: menu.working ? i18n("Compact when this turn ends") : i18n("Compact now")
+            text: menu.waits ? i18n("Compact when this turn ends") : i18n("Compact now")
             onClicked: menu.compact()
             contentItem: RowLayout {   // (left-aligned, as a menu's items)
                 Kirigami.Icon {

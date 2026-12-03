@@ -348,6 +348,13 @@
   or from its guess at your reply sends its text with one click, and a text
   that begins with `!` runs in Claude's shell mode with no permission
   prompt (`/`: a command). Such a choice now makes no chip.
+- **Compact now while only what a chat left running works.** A chat whose own
+  turn was over, with only its subagents, monitors or commands still at work,
+  offered *Compact when this turn ends*, though Claude takes `/compact` at its
+  prompt at once then. It now offers **Compact now** there. And Compact,
+  Continue in a New Chat and Recap, clicked while a background chat asked for
+  a permission, denied it with `/compact` as the note; they now wait till it's
+  answered and the turn is over.
 
 ## 1.23.0
 
