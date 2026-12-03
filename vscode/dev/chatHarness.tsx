@@ -7,6 +7,7 @@ import { demoWorkflows } from "../../core/src/shared/demo";
 import { heldText, shownState } from "../../core/src/shared/model";
 import type { Agent, ChatColor, ChatHold, WorkflowRun } from "../../core/src/shared/types";
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
+import type { AgentConversation, AgentFacts } from "../../core/src/shared/pane";
 
 const params = new URLSearchParams(location.search);
 const now = Date.now();
@@ -790,3 +791,44 @@ if (explainOf)
     document.querySelector(".pane-list")?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
     if (explainOf === "go") setTimeout(() => document.querySelectorAll<HTMLButtonElement>(".pane-quote-btn")[1]?.click(), 200);
   }, 700);
+
+// ?agentpanel=a2: the agent panel open on the running a2 (its box), =a1: on the done a1 (its report, no box), as Open its
+// chat on the dashboard opens it (agentShow); its conversation (pane.py --conversation CHAT --agent ID) a moment after
+// it asks, any agent's (a workflow's too); &agentmore=1: its older steps left out; &agentrelay=fail: your words didn't
+// go (with ?ask=…: the main chat asks something, so they'd wait for its turn's end)
+function agentConversation(id: string): AgentConversation {
+  const listed = chat.agents?.tree.find((a) => a.id === id) ?? chat.workflows?.runs.flatMap((r) => r.agents).find((a) => a.id === id);
+  if (!listed) return { ok: false, agentId: id, message: "Can't find that agent's transcript", missing: true };
+  const at = (s: number) => (listed.started ?? now - 200_000) + s * 1000;
+  const done = listed.status !== "running";
+  const items: PaneItem[] = [
+    { kind: "you", key: `${id}-task`, task: true, at: at(0),
+      text: listed.task ?? `${listed.description}. Look through src/ and report what you find, with the file and line of each, and what a fix would change.` },
+    { kind: "claude", key: `${id}-c1`, text: "I'll read the date helpers first, then look for every place that caps a week.", at: at(4) },
+    { kind: "tool", key: `${id}-t1`, name: "Read", line: "Read: src/dates.ts", status: "ok", input: "file_path: /home/alice/projects/webapp/src/dates.ts",
+      output: "    12\texport function weekOfYear(d: Date): number {\n    13\t  const w = isoWeek(d);\n    14\t  return w > 52 ? 1 : w;\n    15\t}", summary: "214 lines", at: at(6) },
+    { kind: "tool", key: `${id}-t2`, name: "Grep", line: "Grep: weeksInYear", status: "ok", input: "pattern: weeksInYear", output: "src/dates.ts:31\nsrc/calendar.ts:88",
+      summary: "2 files", at: at(9) },
+    { kind: "claude", key: `${id}-c2`, text: "`weekOfYear` and `lastWeek` both stop at **52**. `weeksInYear` already knows about week 53, so they can use it.", at: at(20) },
+    { kind: "you", key: `${id}-m1`, from: "main", text: "Also check src/calendar.ts: the week view uses its own helper.", at: at(60) },
+    { kind: "tool", key: `${id}-t3`, name: "Read", line: "Read: src/calendar.ts", status: done ? "ok" : "open", input: "file_path: /home/alice/projects/webapp/src/calendar.ts",
+      output: done ? "    88\t  const weeks = weeksInYear(year);" : "", summary: done ? "140 lines" : "", at: at(64) },
+    ...(done ? [{ kind: "claude" as const, key: `${id}-r`, report: true, at: at(90),
+      text: "Three helpers cap weeks at 52:\n\n- `weekOfYear` (src/dates.ts:14)\n- `lastWeek` (src/dates.ts:41)\n- `weekRows` (src/calendar.ts:96)\n\nEach can use `weeksInYear(date)` instead of 52; nothing else depends on the cap." }] : []),
+  ];
+  return { ok: true, agentId: id, items, more: params.get("agentmore") === "1",
+           agent: { description: listed.description, name: "", type: listed.type, model: listed.model ?? null, status: listed.status as AgentFacts["status"],
+                    activity: listed.activity, finished: done, started: listed.started, updated: listed.updated } };
+}
+window.addEventListener("harness-post", (e: Event) => {
+  const m = (e as CustomEvent).detail as { type: string; agentId?: string; text?: string };
+  if (m.type === "ready" && params.get("agentpanel")) setTimeout(() => send({ type: "agentShow", agentId: params.get("agentpanel")! }), 50);
+  else if (m.type === "agentOpen") {
+    const answer = agentConversation(m.agentId ?? "");
+    setTimeout(() => send({ type: "agent", answer }), 150);
+  } else if (m.type === "agentRelay") {
+    const fail = params.get("agentrelay") === "fail";
+    setTimeout(() => send({ type: "result", kind: "agentRelay", ok: !fail,
+                            message: fail ? "Claude's background service didn't answer" : ask ? "Queued: it goes to the chat when this turn ends" : "Sent" }), 300);
+  }
+});

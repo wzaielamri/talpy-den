@@ -5845,6 +5845,115 @@ button.pane-side-from:hover {
   height: 1.05em;
 }
 
+/* An agent's own chat (AgentPanel.tsx), in the side questions' place, as .pane-side: its head says which agent, what it
+   is and how it does; its rows are the chat's own, a label above its task, the main chat's words and its report */
+.pane-agent:focus {
+  outline: none;
+}
+
+.pane-agent-head {
+  align-items: flex-start;
+}
+
+.pane-agent-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 1.55em;   /* (its dot on the name's line) */
+}
+
+.pane-agent-state .agent-dot {
+  margin-top: 0;
+}
+
+.pane-agent-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pane-agent-title,
+.pane-agent-type,
+.pane-agent-doing {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pane-agent-kind {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  color: var(--td-muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pane-agent-when + .pane-agent-type::before {
+  content: "· ";
+}
+
+.pane-agent-when {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pane-agent-when.failed {
+  color: var(--td-failed);
+}
+
+/* (above its task, the main chat's words and its report: muted and small, as a row's Task: and Report:) */
+.pane-agent-label {
+  margin: 1.2em 0 3px;
+  padding-left: var(--pane-gutter);
+  color: var(--td-muted);
+  font-size: 0.8em;
+  font-weight: 600;
+}
+
+.pane-agent-label.first {
+  margin-top: 4px;
+}
+
+.pane-agent-list > .pane-agent-label + .pane-item {
+  margin-top: 0;
+}
+
+/* (its task and the main chat's words are the main chat's: in Claude's colour, never your accent) */
+.pane-agent-label.task + .pane-you,
+.pane-agent-label.main + .pane-you {
+  --pane-you: var(--pane-claude);
+}
+
+.pane-agent-earlier,
+.pane-agent-doing,
+.pane-agent-ended,
+.pane-agent-foot .grow {
+  color: var(--td-muted);
+}
+
+.pane-agent-earlier {
+  padding: 4px 2px 0;
+  font-size: 0.85em;
+}
+
+.pane-agent-doing {
+  margin-top: 0.8em;
+  padding-left: var(--pane-gutter);
+}
+
+.pane-agent-ended {
+  padding: 6px 2px 2px;
+  border-top: 1px solid var(--td-border);
+  font-size: 0.85em;
+}
+
+.pane-agent-foot .grow {
+  line-height: 1.4;
+}
+
 /* "3 new ↓": at the bottom of the list while you're scrolled up and something came in below;
    held there (sticky, no height of its own), over the list, so nothing moves. Centred by its
    anchor (an absolutely placed child of a flex box sits where justify-content puts it), not

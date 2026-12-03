@@ -23,7 +23,10 @@
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
-import { AgentTree } from "../components/AgentTree";
+import { AgentChatOpen, AgentTree } from "../components/AgentTree";
+import { AgentPanel } from "./AgentPanel";
+import { agentOf, type AgentConversation } from "../../../core/src/shared/pane";
+import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
@@ -841,12 +844,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // kept open is there from the first frame, and the chat's column doesn't move once it's drawn)
   const sideCan = chat ? !chat.fresh && !chat.starting : !config.fresh;
   const sideShows = sideOpen && sideCan;
+  // The agent panel (Open its chat on an unfolded agent: AgentPanel): a subagent's own chat in the side questions' place
+  // while it's open (they come back as they were once it closes), read by the extension only meanwhile (agentOpen,
+  // agentClose); your words for it go to the main chat (agentRelay). Its conversation is the panel's alone (a store it
+  // watches): a step of the agent's draws the panel, none of this view
+  const [agentId, setAgentId] = useState("");
+  const agentIdNow = useRef(agentId);
+  agentIdNow.current = agentId;
+  const agentAnswer = useMemo(() => createStore<AgentConversation | null>(null), []);
+  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: number; note: { text: string; ok: boolean } | null }>({ sending: false, sent: 0, note: null });
+  const agentShows = !!agentId && !!chat && !chat.fresh && !chat.starting && !card;
+  const panelBeside = (sideShows || agentShows) && sideWide;
   useEffect(() => {   // (beside the chat or over it, as the view is now: only while it's open)
-    if (!sideOpen) return undefined;
+    if (!sideOpen && !agentId) return undefined;
     const sized = () => setSideWide(scope.width() >= SIDE_WIDE);
     sized();
     return scope.onResize(sized);
-  }, [sideOpen]);
+  }, [sideOpen, !!agentId]);
   useEffect(() => {
     if (!sideNote) return undefined;
     const t = setTimeout(() => setSideNote(null), 12000);
@@ -860,6 +874,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // for what you went to under it: the box, a tab, the bookmarks)
   const openSide = () => {
     const wide = scope.width() >= SIDE_WIDE;
+    closeAgent(false);   // (in its place)
     setSideWide(wide);
     setQuoteAt(null);
     if (!wide) setMarksOn(false);   // (over the chat: their card would be under it)
@@ -877,6 +892,54 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const pickSide = (pick: SidePick) => {
     setSidePick(pick);
     post({ type: "sidePrefs", pick });
+  };
+  // Open its chat: the panel on that agent (beside the chat or over it, as the side questions), read from now; closed
+  // (its ×, Esc in it, the side questions opened, another chat), its read ends (focus: back to the reply box)
+  const openAgent = (id: string) => {
+    if (card) return;
+    const wide = scope.width() >= SIDE_WIDE;
+    setSideWide(wide);
+    setQuoteAt(null);
+    setPickOpen(false);
+    if (!wide) setMarksOn(false);   // (over the chat: their card would be under it)
+    if (id !== agentIdNow.current) {
+      agentAnswer.set(null);
+      setAgentRelay({ sending: false, sent: 0, note: null });
+    }
+    agentIdNow.current = id;
+    setAgentId(id);
+    post({ type: "agentOpen", agentId: id });
+  };
+  const closeAgent = (focus = true) => {
+    if (!agentIdNow.current) return;
+    agentIdNow.current = "";
+    setAgentId("");
+    agentAnswer.set(null);
+    post({ type: "agentClose" });
+    if (focus) reply.current?.focus();
+  };
+  const agentOpenNow = useRef(openAgent);
+  agentOpenNow.current = openAgent;
+  const agentOpener = useMemo(() => (id: string) => agentOpenNow.current(id), []);
+  const agentTookNow = useRef((a: AgentConversation) => {
+    if (a.agentId !== agentIdNow.current) return;   // (one closed meanwhile)
+    const was = agentAnswer.get();
+    agentAnswer.set(a.ok ? { ...a, items: reuseItems(was?.ok ? was.items ?? [] : [], a.items ?? []) } : a);
+  });
+  const agentChat = useRef(chat?.chatId);
+  useEffect(() => {   // (another chat in this view: its own agents, none open)
+    if (agentChat.current && chat?.chatId && chat.chatId !== agentChat.current) closeAgent(false);
+    if (chat?.chatId) agentChat.current = chat.chatId;
+  }, [chat?.chatId]);
+  useEffect(() => {
+    if (!agentRelay.note) return undefined;
+    const t = setTimeout(() => setAgentRelay((was) => ({ ...was, note: null })), 12000);
+    return () => clearTimeout(t);
+  }, [agentRelay.note]);
+  const relayAgent = (text: string) => {
+    if (!agentId || agentRelay.sending) return;
+    setAgentRelay((was) => ({ ...was, sending: true, note: null }));
+    post({ type: "agentRelay", agentId, text });
   };
   // A question: shown at once at the list's end, on its way (each one goes on its own: none waits for another);
   // from: about the part of the chat from that message's turn on (the panel's part; "": all of it)
@@ -1275,6 +1338,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "copied") copiedNow.current(m);
       else if (m.type === "bookmarks") marksTookNow.current(m);
       else if (m.type === "side") sideTookNow.current(m);
+      else if (m.type === "agent") agentTookNow.current(m.answer);   // (the agent panel's subagent, as it changes)
+      else if (m.type === "agentShow") agentOpenNow.current(m.agentId);   // (Open its chat on the dashboard, a card)
       // (what a made file shows, to the line that asked; a header ⋯ act's answer, to the menu: theirs come through the
       // view's channel too)
       else if (m.type === "made") madeTold(m);
@@ -1378,6 +1443,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.kind === "draft") {
           setText(m.message);
           setAskHow(true);
+          return;
+        }
+        if (m.kind === "agentRelay") {   // (the agent panel's words: gone to the main chat, the box empty; else why not)
+          setAgentRelay((was) => ({ sending: false, sent: was.sent + (m.ok ? 1 : 0),
+                                    note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go" } : null }));
           return;
         }
         if (m.kind === "remoteControl") {
@@ -1593,7 +1663,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       if (it) topItem.current = { key: it.dataset.key ?? "", at: it.getBoundingClientRect().top - top };
     }
     setTab(t);
-    if (scope.width() < SIDE_WIDE) setSideOpen(false);   // (side questions over the chat: the tab you went to shows)
+    if (scope.width() < SIDE_WIDE) {   // (side questions or an agent's chat over the chat: the tab you went to shows)
+      setSideOpen(false);
+      closeAgent(false);
+    }
   };
   useLayoutEffect(() => {
     const el = list.current;
@@ -2200,7 +2273,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   const openFind = () => {
     if (!conversation) return;
-    if (scope.width() < SIDE_WIDE) setSideOpen(false);   // (side questions over the chat: the find bar is under them)
+    if (scope.width() < SIDE_WIDE) {   // (side questions or an agent's chat over the chat: the find bar is under them)
+      setSideOpen(false);
+      closeAgent(false);
+    }
     setFind((f) => (f.open ? f : { ...f, open: true }));
     requestAnimationFrame(() => {
       findInput.current?.focus();
@@ -2444,7 +2520,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         return;
       case "bookmarks":
         if (!chat || chat.fresh) return;
-        if (!marksOn && !sideWide) setSideOpen(false);   // (side questions over the chat: the bookmarks' card would be under them)
+        if (!marksOn && !sideWide) {   // (side questions or an agent's chat over the chat: the bookmarks' card would be under them)
+          setSideOpen(false);
+          closeAgent(false);
+        }
         if (!conversation) {
           showTab("chat");
           setMarksOn(true);
@@ -2634,6 +2713,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // VS Code has it
   const escapeNow = useRef((): boolean => false);
   escapeNow.current = () => {
+    // (in an agent's chat: the panel, once no menu is open; the side questions come back)
+    if (agentShows && !chipMenu && !editMenu && !ctxMenu && (document.activeElement as HTMLElement | null)?.closest?.(".pane-agent")) {
+      closeAgent();
+      return true;
+    }
     // (in the side questions panel: its model's menu, else the panel, once no other menu is open)
     if (sideShows && pickOpen) {
       setPickOpen(false);
@@ -3051,8 +3135,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (what goes wrong said under them, as in full); nothing in it moves
   if (card) {
     return (
-      // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it)
+      // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it, and Open its chat's)
       <ViewSeen.Provider value={shown}>
+      <AgentChatOpen.Provider value={agentOpener}>
       <div class="chat-view card" ref={root} data-chat-view={scope.id} tabIndex={-1}>
         <div class={"pane pane-card" + (column ? "" : " pane-fill")} style={textStyle}>
           {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
@@ -3075,12 +3160,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </div>
         </div>
       </div>
+      </AgentChatOpen.Provider>
       </ViewSeen.Provider>
     );
   }
   return (
-    // (its blinking dots hold still while nobody sees it, as its Talpy does)
+    // (its blinking dots hold still while nobody sees it, as its Talpy does; an unfolded agent's Open its chat opens its panel)
     <ViewSeen.Provider value={shown}>
+    <AgentChatOpen.Provider value={agentOpener}>
     {/* (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
         (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
         does: nothing moves a tile's text with a transform) */}
@@ -3104,7 +3191,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {titled ? <div class="resizer" /> : null}
       </div>
     ) : null}
-    <div class={"pane" + (column ? "" : " pane-fill") + (place === "page" ? " pane-grow" : "") + (sideShows && sideWide ? " side-beside" : "")} style={textStyle}>
+    <div class={"pane" + (column ? "" : " pane-fill") + (place === "page" ? " pane-grow" : "") + (panelBeside ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
       {big ? (
         <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={() => setBig(null)}>
@@ -3178,8 +3265,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         )}
         {/* (its side questions, and how many it has: on every tab alike, as the bookmarks after them) */}
         {sideCan ? (
-          <button type="button" class="pane-tabs-side" aria-pressed={sideShows} aria-label={SIDE_BUTTON} title={SIDE_TIP}
-            onClick={() => (sideShows ? closeSide() : openSide())}>
+          <button type="button" class="pane-tabs-side" aria-pressed={sideShows && !agentShows} aria-label={SIDE_BUTTON} title={SIDE_TIP}
+            onClick={() => (sideShows && !agentShows ? closeSide() : openSide())}>
             <Icon name={I.sideQuestions} />
             {shownSides.length ? <span class="pane-tabs-count">{shownSides.length}</span> : null}
           </button>
@@ -3302,7 +3389,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {/* (the chat's bookmarks: over the list's top right, or beside it; outside it, so it's laid out alone) */}
           {marksOn ? (
             <BookmarkList marks={marks.list} loaded={loadedKeys} more={more} capped={capped} settled={settled} going={markGoing} current={current}
-              findOpen={find.open} besideOk={column && !(sideShows && sideWide)} list={list} scope={scope} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
+              findOpen={find.open} besideOk={column && !panelBeside} list={list} scope={scope} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
           ) : null}
           {/* (Since you last looked: a line under the list, above what it asks and your reply; not over the
               list, where it hid the working line. It comes with the tab's first read, before you read) */}
@@ -3575,8 +3662,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         </>
       )}
     </div>
-    {/* (side questions: outside the chat's column, so it's laid out alone; made only while open) */}
-    {sideShows ? (
+    {/* (an agent's chat, in the side questions' place while it's open; side questions: outside the chat's column, so
+        it's laid out alone; made only while open) */}
+    {agentShows ? (
+      <AgentPanel agentId={agentId} answers={agentAnswer} row={agentOf(chat, agentId)} chat={chat} wide={sideWide} anchor={tabsRow} scope={scope}
+        local={config.local} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
+        onClose={() => closeAgent()} onCopyCode={copyCode} onBig={setBig} post={post} />
+    ) : sideShows ? (
       <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} loaded={loaded} asked={askedCount} draft={sideDraft}
         pick={sidePick} pickOpen={pickOpen} setPickOpen={setPickOpen} note={sideNote} style={textStyle}
         line={sideLine(sidePart, sides.list, sidePick, Date.now(), soFar.context?.used ?? 0)} part={!!sidePart}
@@ -3586,6 +3678,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     {/* (the chat page in its colour: framed in it, round the whole page, as a tile is: styles.css .chat-frame-edge) */}
     {place === "page" && chat?.menu?.color ? <div class="chat-frame-edge" aria-hidden="true" {...barColor(chat.menu.color)} /> : null}
     </div>
+    </AgentChatOpen.Provider>
     </ViewSeen.Provider>
   );
 }

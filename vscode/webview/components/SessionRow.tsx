@@ -41,7 +41,7 @@ import { useLiveView } from "../util/stores";
 import { toggleAgentDetail, toggleAgents, togglePeek, toggleWorkflows, uiState, workflowRunKey } from "../util/ui";
 import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
-import { AgentTree } from "./AgentTree";
+import { AgentChatOpen, AgentTree } from "./AgentTree";
 import { WorkflowLine, WorkflowTree } from "./WorkflowTree";
 import { AskBox } from "./AskBox";
 import { useView } from "./context";
@@ -152,7 +152,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
     : s.held.kind === "done" ? "\nYou marked it done while it needed you. It needs you again once it changes: it goes on, or asks something new."
     : `\nYou snoozed it while it needed you. It needs you again ${s.held.until !== null ? `at ${startText(s.held.until, now)}, or sooner ` : ""}once it changes: it goes on, or asks something new.`;
 
+  // (an unfolded agent's Open its chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
+    <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
     <RowShell tone={`${stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={rowKey} menu={menu} petColor={petColor}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: stopTitle(chat), onClick: () => post({ type: "stop", chat }) } : null}>
@@ -388,6 +390,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
 
         {remove ? <DeleteAsk itemKey={`chat|${rowKey}`} /> : null}
     </RowShell>
+    </AgentChatOpen.Provider>
   );
 }
 

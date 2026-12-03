@@ -193,6 +193,13 @@ class VsCodeStripTests(unittest.TestCase):
         pane_ts = (ROOT / "core/src/chatPanes.ts").read_text()   # (Talpy Chat's logic, in the core)
         self.assertIn('case "openAgentRun":', pane_ts)
         self.assertIn("AGENT_ID.test(m.agentId)", pane_ts)
+        # (an unfolded agent's Open its chat, the page's own way in: Talpy Chat's panel, or a row's chat opened on it;
+        # its whole run as Markdown from the panel's head)
+        self.assertIn("{AGENT_OPEN_CHAT}", tree)
+        self.assertIn("AgentChatOpen.Provider", (ROOT / "vscode/webview/components/SessionRow.tsx").read_text())
+        self.assertIn("AgentChatOpen.Provider", CHAT)
+        panel = (ROOT / "vscode/webview/chat/AgentPanel.tsx").read_text()
+        self.assertIn('post({ type: "openAgentRun", agentId })', panel)
 
 
 if __name__ == "__main__":

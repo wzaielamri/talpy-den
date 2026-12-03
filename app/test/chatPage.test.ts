@@ -403,6 +403,65 @@ describe("the strip under a chat's header", () => {
   });
 });
 
+describe("an agent's own chat", () => {
+  // (what the page asked the core for)
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
+  const texts = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText.trim()));
+
+  test("Open its chat on an unfolded agent: its panel in the side questions' place, live, with its box; × brings them back", skip, async () => {
+    await show("theme=dark&agents=open&sides=1&side=open");
+    await listen();
+    await page.locator(".pane-side-item").first().waitFor();
+    // (?agents=open: its subagents unfolded, the running one's details too: Open its chat, and no Markdown link there)
+    const open = page.locator(".agent-detail .peek-actions button");
+    await open.first().waitFor();
+    assert.deepEqual(await texts(".agent-detail .peek-actions button"), ["Open its chat"]);
+    await open.first().click();
+    await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
+    assert.equal(await page.locator(".pane-side").count(), 1, "in the side questions' place, not beside them");
+    assert.equal(await page.locator(".pane-agent.beside").count(), 1, "beside the chat at 720 px");
+    assert.deepEqual(await posted("agentOpen"), [{ type: "agentOpen", agentId: "a2" }]);
+    assert.equal(await page.locator(".pane-agent-title").innerText(), "Check the other date helpers");
+    assert.equal(await page.locator(".pane-agent-type").innerText(), "general-purpose · Sonnet 5.5");
+    assert.match(await page.locator(".pane-agent-when").innerText(), /^Running · \dm$/);
+    // its own rows (the chat's ItemRow), its task and the main chat's words labelled
+    assert.deepEqual(await page.locator(".pane-agent-list > [data-key]").evaluateAll((all) => all.map((e) => e.getAttribute("data-key"))),
+                     ["a2-task", "a2-c1", "a2-t1", "a2-t2", "a2-c2", "a2-m1", "a2-t3"]);
+    assert.deepEqual(await texts(".pane-agent-label"), ["Its task", "From the main chat"]);
+    // its box: your words to the main chat, to pass on; the box empties once they went
+    const box = page.locator(".pane-agent textarea");
+    assert.equal(await box.getAttribute("placeholder"), "Ask the main chat to pass this on…");
+    assert.match(await page.locator(".pane-agent-foot").innerText(), /passes your words on with SendMessage/);
+    await box.fill("Skip the calendar module, it's being rewritten.");
+    await box.press("Enter");
+    assert.deepEqual(await posted("agentRelay"), [{ type: "agentRelay", agentId: "a2", text: "Skip the calendar module, it's being rewritten." }]);
+    assert.ok(await until(async () => (await box.inputValue()) === "", 3000), "the box empties once they went");
+    // its whole run as Markdown, from its head
+    await page.locator('.pane-agent-head [aria-label="Open as Markdown"]').click();
+    assert.deepEqual(await posted("openAgentRun"), [{ type: "openAgentRun", agentId: "a2" }]);
+    // × : the side questions as they were
+    await page.locator('.pane-agent-head [aria-label="Close its chat"]').click();
+    assert.equal(await page.locator(".pane-agent").count(), 0);
+    assert.ok((await page.locator(".pane-side .pane-side-item").count()) > 0, "the side questions are back");
+    assert.equal((await posted("agentClose")).length, 1);
+  });
+
+  test("a finished one, over a narrow chat: its report, and no box, the line saying why", skip, async () => {
+    await show("theme=light&agents=1&agentpanel=a1", 400);
+    await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
+    assert.equal(await page.locator(".pane-agent.over").count(), 1, "over the chat at 400 px");
+    assert.deepEqual(await texts(".pane-agent-label"), ["Its task", "From the main chat", "Its report"]);
+    assert.equal(await page.locator(".pane-agent textarea").count(), 0);
+    assert.match(await page.locator(".pane-agent-ended").innerText(), /^It finished\. A message now would start it again as a new run/);
+    const over = await page.evaluate(() => [...document.querySelectorAll(".pane-agent-head, .pane-agent-list")].map((e) => e.scrollWidth - e.clientWidth));
+    assert.ok(over.every((n) => n <= 0), `nothing runs out of its width: ${over}`);
+  });
+});
+
 describe("what a chat's page draws", () => {
   // (the frames the page drew in ms, after a moment for what it began with: the first conversation, its first reads)
   const paintsIn = async (ms: number): Promise<number> => {

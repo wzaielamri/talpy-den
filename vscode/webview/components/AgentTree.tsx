@@ -1,11 +1,21 @@
 import { agentContextText, agentFirstStartText, agentDetailKey, agentRunTitle, agentsEarlierKey, agentsShown, agentStatusText, agentSummary, plural, ranFor } from "../../../core/src/shared/model";
+import { AGENT_OPEN_CHAT, AGENT_OPEN_CHAT_TIP } from "../../../core/src/shared/pane";
 import type { Agent } from "../../../core/src/shared/types";
+import { createContext } from "preact";
+import { useContext } from "preact/hooks";
 import { I, Icon } from "../util/icons";
+
+// Open an agent's own chat (Talpy Chat's agent panel), for an unfolded agent's Open its chat: Talpy Chat opens its panel,
+// a dashboard's or a card's row opens the chat's Talpy Chat on it. Given by the page that draws the tree, so a
+// workflow's agents have it too (without one, which no page is today, its old Open the whole run)
+export const AgentChatOpen = createContext<((agentId: string) => void) | null>(null);
 
 // Unfolded under a subagent (click it): what it was asked, the calls it's on
 // now (exact, each with how long it has run), its numbers, its last steps,
-// its report, and its whole run to open in the Markdown preview
+// its report, and Open its chat (its own conversation, live, in Talpy Chat's
+// side panel, whose head opens its whole run as Markdown)
 function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: number; host?: string; onOpenRun: (agentId: string) => void }) {
+  const openChat = useContext(AgentChatOpen);
   const summary = agentSummary(a);
   const steps = a.steps ?? [];
   const running = a.status === "running" ? (a.running ?? []) : [];
@@ -47,9 +57,15 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
         </div>
       ) : null}
       <div class="peek-actions">
-        <button type="button" class="link" title={agentRunTitle(host)} onClick={() => onOpenRun(a.id)}>
-          Open the whole run
-        </button>
+        {openChat ? (
+          <button type="button" class="link" title={AGENT_OPEN_CHAT_TIP} onClick={() => openChat(a.id)}>
+            {AGENT_OPEN_CHAT}
+          </button>
+        ) : (
+          <button type="button" class="link" title={agentRunTitle(host)} onClick={() => onOpenRun(a.id)}>
+            Open the whole run
+          </button>
+        )}
       </div>
     </div>
   );
