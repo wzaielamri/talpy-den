@@ -847,3 +847,37 @@ test("the demo pings nothing", async () => {
     mock.timers.reset();
   }
 });
+
+// The app's waiting notification (its host's notice) is withdrawn once its chat no longer waits: the dashboard settles
+// at each poll with every source's rows that wait, by key as their notices are (petKeyOf), a host's too
+test("a waiting notification is withdrawn once its chat stops waiting, at the poll that sees it", async () => {
+  const fake = new FakeHost({ client: "app", notices: true });
+  fake.answer.notice = () => new Promise(() => undefined); // (open, unanswered)
+  const statuses: Status[] = [];
+  const backend = {
+    status: async () => ({ status: statuses.shift() }), action: async () => ({ ok: true, message: "" }), sound: () => undefined,
+    codeDir: path.join(home, "no-core", "code"),
+  } as unknown as Backend;
+  const notifier = new Notifier(fake, backend, () => undefined);
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  const poll = async (n: number, ...states: [string, Session["state"]][]) => {
+    statuses.push(statusOf(NOW + n * 1000, states.map(([id, state]) => rowOf(id, state, NOW + n * 1000))));
+    await dash.refresh();
+    await settle();
+  };
+  try {
+    await poll(0, ["fix-parser", "working"], ["fix-docs", "working"]);
+    await poll(1, ["fix-parser", "waiting"], ["fix-docs", "waiting"]);
+    assert.deepEqual(fake.notices.map((n) => [n.key, n.kind]), [[petKeyOf(rowOf("fix-parser", "waiting", NOW)), "waiting"], [petKeyOf(rowOf("fix-docs", "waiting", NOW)), "waiting"]]);
+    await poll(2, ["fix-parser", "waiting"], ["fix-docs", "waiting"]);
+    assert.deepEqual(fake.withdrawn, [], "they still wait");
+    await poll(3, ["fix-parser", "working"], ["fix-docs", "waiting"]);
+    assert.deepEqual(fake.withdrawn, [fake.notices[0].key], "answered: withdrawn");
+    await poll(4, ["fix-docs", "waiting"]);
+    await poll(5);
+    assert.deepEqual(fake.withdrawn, [fake.notices[0].key, fake.notices[1].key], "gone from the list: withdrawn too, once each");
+  } finally {
+    dash.dispose();
+    notifier.dispose();
+  }
+});

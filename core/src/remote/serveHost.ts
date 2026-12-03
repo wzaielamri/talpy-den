@@ -107,6 +107,8 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       const chosen = await host.message(level, text, options, ...items);
       return indexIn(items, chosen);
     }),
+    // (the app's; a window without one is never asked: as if it was closed)
+    handle(conn, "host.notice", async (n) => (host.notice ? await host.notice(n) : null)),
     handle(conn, "host.pick", async ({ items, options }) => indexIn(items, await host.pick(items, options))),
     handle(conn, "host.pickMany", async ({ items, options }) => {
       const chosen = await host.pickMany(items, options);
@@ -149,6 +151,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
 
     // The core's events
     hear(conn, "host.statusMessage", ({ text, ms }) => host.statusMessage(text, ms)),
+    hear(conn, "host.withdraw", ({ key }) => host.withdraw?.(key)),
     hear(conn, "host.progress", ({ id, where, title }) => {
       const ended = new Promise<void>((done) => progresses.set(id, done));
       host.progress({ where, title }, () => ended).catch(() => undefined);

@@ -59,8 +59,8 @@ function settler(win: Connection, core: Connection): () => Promise<void> {
 // A window (FakeHost, served) and the core's host of it, joined in the order a VS Code window and the core join
 // (Task 11): serveHost first, the hello from its snapshot, RemoteHost from the hello, then start() (started:
 // false leaves that to the test)
-function connect(options: { prepare?: (fake: FakeHost) => void; shared?: SharedState; started?: boolean } = {}): Connected {
-  const fake = new FakeHost();
+function connect(options: { prepare?: (fake: FakeHost) => void; shared?: SharedState; started?: boolean; client?: "app" } = {}): Connected {
+  const fake = options.client === "app" ? new FakeHost({ client: "app", notices: true }) : new FakeHost();
   options.prepare?.(fake);
   const [win, core] = connectionPair();
   made.push(win, core);
@@ -247,6 +247,35 @@ test("environment.client crosses from the hello", async () => {
     await answered;
     assert.equal(host.environment.client, client);
   }
+});
+
+// A chat's notification with the desktop's touches crosses for the app's window alone: the core's host of a VS Code
+// window has no notice (its toasts stay message's), an app's has, and withdraw; an answer that isn't one is null
+test("notice and withdraw cross the connection for the app's window only", async () => {
+  const code = connect();
+  assert.deepEqual([code.host.notice, code.host.withdraw], [undefined, undefined], "VS Code's window: none");
+  const app = connect({ prepare: undefined, client: "app" });
+  assert.ok(app.host.notice && app.host.withdraw);
+  const request = {
+    key: "/fix-auth", kind: "waiting" as const, level: "warning" as const, title: "fix-auth needs your input", text: "fix-auth needs your input — Asks you",
+    actions: ["Reply…", "Open"], icon: "/opt/talpy-den/resources/core/pets/notify-oncall.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
+  };
+  app.fake.answer.notice = () => ({ reply: "go on" });
+  assert.deepEqual(await app.host.notice(request), { reply: "go on" });
+  assert.deepEqual(app.fake.notices, [request], "as the core asked it");
+  app.fake.answer.notice = () => ({ action: 1 });
+  assert.deepEqual(await app.host.notice(request), { action: 1 });
+  app.fake.answer.notice = () => ({ action: 2 }); // (an index it has no action for)
+  assert.equal(await app.host.notice(request), null);
+  app.host.withdraw("/fix-auth");
+  await app.settle();
+  assert.deepEqual(app.fake.withdrawn, ["/fix-auth"]);
+  // the connection closed with one open: null, as a closed dialog
+  app.fake.answer.notice = () => new Promise(() => undefined);
+  const open = app.host.notice(request);
+  await app.settle();
+  app.win.close("the window went away");
+  assert.equal(await open, null);
 });
 
 // A value written that the window refuses to keep (its handler failed, or the connection closed first): the shared

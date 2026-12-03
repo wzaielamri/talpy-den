@@ -2,7 +2,8 @@
 // (src/service/main.ts) beside them as out/test/talpy-den-core.js, which the service's tests run; --service
 // bundles that process alone as dist/talpy-den-core.js, what install.sh installs. Either puts the Python backend
 // (package/contents/code/*.py, never a __pycache__) in code/ beside the core's bundle: the core finds it there
-// (service/main.ts: __dirname/code).
+// (service/main.ts: __dirname/code); and Talpy's poses for the app's desktop notifications
+// (package/contents/pets/notify-*.svg) in pets/ beside it.
 import * as esbuild from "esbuild";
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -45,6 +46,17 @@ async function buildCore(outdir, build) {
   for (const entry of readdirSync(backend, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith(".py")) copyFileSync(join(backend, entry.name), join(code, entry.name));
   }
+  poses(outdir);
+}
+
+// Talpy's poses for the app's desktop notifications (package/contents/pets/notify-*.svg) in outdir/pets, made anew: the
+// core finds them beside its code (notify.ts poseIcon: codeDir/../pets)
+function poses(outdir) {
+  const pets = join(outdir, "pets");
+  rmSync(pets, { recursive: true, force: true });
+  mkdirSync(pets, { recursive: true });
+  const from = join("..", "package", "contents", "pets");
+  for (const name of readdirSync(from).filter((f) => /^notify-[a-z]+\.svg$/.test(f))) copyFileSync(join(from, name), join(pets, name));
 }
 
 if (tests) {

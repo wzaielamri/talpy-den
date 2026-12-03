@@ -8,14 +8,18 @@
 // nobody looks at leaves the notifications to it, and the app takes the lead
 // from such a window: a toast there is one nobody sees, and the app's
 // notification goes to the desktop when none of its windows has the focus
-// (AppHost.message).
+// (AppHost.message). A chat's notification and the away digest go through the
+// host's notice where it has one (the app's: AppHost.notice), with the Plasma
+// widget's touches: one per chat, Talpy in a pose (poseOf), KDE's reply field,
+// and a waiting one withdrawn once its chat stops waiting (settle); VS Code's
+// host has none, and its toasts are as they were.
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Backend } from "./agents/claudeCode/backend";
 import type { Disposable } from "./events";
-import type { HostServices, PickItem } from "./host";
+import { type HostServices, type MessageLevel, type NoticeKind, type NoticePose, type PickItem, REPLY_ACTION } from "./host";
 import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
@@ -63,6 +67,29 @@ function pidAlive(pid: number): boolean {
 }
 
 type Shower = <A extends string | { title: string }>(text: string, ...actions: A[]) => Promise<A | undefined>;
+
+// Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
+// one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
+// one that failed, the limit's pose for a usage limit and the error's for an expired login; the away digest's, on
+// call while a chat waits for you (s: the one waiting longest), else the trophy
+export function poseOf(kind: NoticeKind, s: Session | null): NoticePose {
+  switch (kind) {
+    case "waiting":
+    case "overlap":
+      return "oncall";
+    case "done":
+      return s?.reason === "failed" ? "sad" : "trophy";
+    case "stopped":
+      return s?.stopped?.kind === "limit" ? "limit" : "error";
+    case "reset":
+      return "trophy";
+    case "digest":
+      return s ? "oncall" : "trophy";
+  }
+}
+
+// The away digest's key: one at a time, the next in place of the last (the widget's)
+const DIGEST_KEY = "away-digest";
 
 // What a lead's or the app's note's write leaves aside till its rename (claim, release, noteUnfocused, notePresent):
 // <file>.<pid>.<uuid>. Those of a process that ended (between the write and the rename) are swept, once a process for
@@ -119,6 +146,9 @@ export class Notifier implements Disposable {
   private present?: NodeJS.Timeout; // (the app's: its note that it's there, kept fresh)
   private answering?: Disposable; // (the app's across the connection: written again as soon as it answers again)
   private digestTimer?: NodeJS.Timeout; // (the app's digest, waiting: APP_DIGEST_WAIT_MS)
+  // The chats whose waiting notification (host.notice's) may still be open, by key: each one's latest (settle)
+  private readonly waitingShown = new Map<string, object>();
+  private readonly poses = new Map<NoticePose, string | null>(); // (each pose's picture, once looked for: none, null)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
 
   constructor(
@@ -349,9 +379,9 @@ export class Notifier implements Disposable {
     for (const n of notices) {
       const text = noLinks(`${n.title} — ${n.body}`);
       const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
-      // (the chat's title, given apart too: the app's desktop notification shows it as its title)
-      const show = this.shower(level, noLinks(n.title));
       const chat = chatRef(n.session, n.host);
+      // (the chat's title, given apart too: the app's desktop notification shows it as its title)
+      const show = this.noticeShower(n, chat, level, noLinks(n.title));
       const p = n.kind === "waiting" ? n.session.permission : null;
       const asks = !!p && (p.answer === "hook" || p.answer === "keys") && !!this.panes;
       // its buttons answer the prompt this notification shows, never one the chat asks after it
@@ -363,7 +393,7 @@ export class Notifier implements Disposable {
       // a plan: approve it (accepting edits or not), or plan on with a note
       if (asks && p!.plan) {
         const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${p!.plan.title}` : ""}`;
-        void this.shower(level)(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
+        void this.noticeShower(n, chat, level)(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
           const panes = this.panes;
           if (!panes) return;
           if (choice === "Approve, accept edits") this.told(chat, await panes.answer(chat, "approve-edits", shown));
@@ -384,7 +414,7 @@ export class Notifier implements Disposable {
       const alwaysButton = (asks && p!.alwaysLabel) || "Always allow";
       const buttons = cut ? ["Open", "Allow once", "Deny"]
         : asks ? ["Allow once", ...(p!.answer === "keys" || p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
-        : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? ["Reply…", "Open"] : ["Open"];
+        : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
       // (what Always allow lets through from now on, next to the button)
       const always = asks && !cut && p!.answer === "hook" && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
       void show(noLinks(text + always), ...buttons).then(async (choice) => {
@@ -397,7 +427,7 @@ export class Notifier implements Disposable {
         } else if (panes && choice === "Deny with a note…") {
           const note = await this.host.input({ title: `Deny ${n.session.name}`, prompt: "What should Claude do instead? (optional)", ignoreFocusOut: true });
           if (note !== undefined) this.told(chat, await panes.answer(chat, "deny", shown, note.trim()));
-        } else if (panes && choice === "Reply…") {
+        } else if (panes && choice === REPLY_ACTION) {
           const reply = await this.host.input({ title: `Reply to ${n.session.name}`, prompt: "Sent the way the chat takes it", ignoreFocusOut: true });
           if (reply?.trim()) this.notSent(chat, reply, await panes.reply(chat, reply));
         }
@@ -488,8 +518,68 @@ export class Notifier implements Disposable {
 
   // The host's message at a level, as a function of the text and its buttons; title: what the text starts with that
   // names the chat (MessageOptions.title)
-  private shower(level: "info" | "warning", title?: string): Shower {
+  private shower(level: MessageLevel, title?: string): Shower {
     return (text, ...actions) => this.host.message(level, text, title === undefined ? undefined : { title }, ...actions);
+  }
+
+  // A chat's notification (of key, the digest's too), as a function of the text and its buttons: where the host has
+  // notice (the app's), through it: one per key, Talpy in the kind's pose (with Show pet on and the picture there), and
+  // KDE's reply field where the buttons have Reply… (what's typed goes to the chat at once, as Reply…'s box's text
+  // does); a waiting one is noted, so settle withdraws it once its chat no longer waits. Else the host's message, as
+  // ever (VS Code's toasts)
+  private noticeShower(n: { key: string; kind: NoticeKind; session: Session | null }, chat: ChatRef | null, level: MessageLevel, title?: string): Shower {
+    if (!this.host.notice) return this.shower(level, title);
+    return async (text, ...actions) => {
+      const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
+      const replies = !!chat && !!n.session && titles.includes(REPLY_ACTION);
+      const shown = {}; // (this notification, as the latest of its key)
+      if (n.kind === "waiting") this.waitingShown.set(n.key, shown);
+      else this.waitingShown.delete(n.key);
+      const answer = await this.host.notice!({
+        key: n.key, kind: n.kind, level, title: title ?? "", text, actions: titles, icon: this.poseIcon(n.kind, n.session),
+        ...(replies ? { reply: { placeholder: `Reply to ${n.session!.name}…`, submit: "Send" } } : {}),
+      });
+      if (this.waitingShown.get(n.key) === shown) this.waitingShown.delete(n.key);
+      if (answer && "reply" in answer) {
+        if (replies) void this.replied(chat!, answer.reply);
+        return undefined;
+      }
+      return answer && "action" in answer ? actions[answer.action] : undefined;
+    };
+  }
+
+  // What was typed in a notification's reply field: sent to the chat once, as Reply…'s box's text is (one that wasn't
+  // sent is said, Open showing it as the chat's unsent reply)
+  private async replied(chat: ChatRef, text: string): Promise<void> {
+    const panes = this.panes;
+    if (panes && text.trim()) this.notSent(chat, text, await panes.reply(chat, text));
+  }
+
+  // The picture of Talpy in the pose for kind, beside the core's code as its build puts it (pets/notify-<pose>.svg,
+  // each looked for once): null with Show pet off, or none there (the app's icon then)
+  private poseIcon(kind: NoticeKind, s: Session | null): string | null {
+    if (!this.settings.showPet()) return null;
+    const pose = poseOf(kind, s);
+    let file = this.poses.get(pose);
+    if (file === undefined) {
+      const there = path.join(this.backend.codeDir, "..", "pets", `notify-${pose}.svg`);
+      file = fs.existsSync(there) ? there : null;
+      this.poses.set(pose, file);
+    }
+    return file;
+  }
+
+  // The chats that wait now (waiting: every source's rows in the waiting state, by key as their notices are; asked
+  // only while a waiting notification of the host's notice may be open): one whose chat no longer waits is withdrawn
+  // (answered in the chat or the app, put to work, or gone), as the widget closes it. Nothing without withdraw
+  settle(waiting: () => ReadonlySet<string>): void {
+    if (!this.waitingShown.size || !this.host.withdraw) return;
+    const now = waiting();
+    for (const key of [...this.waitingShown.keys()]) {
+      if (now.has(key)) continue;
+      this.waitingShown.delete(key);
+      this.host.withdraw(key);
+    }
   }
 
   // A notification's Open: the chat's tab when clicks open it (as a row's
@@ -516,7 +606,8 @@ export class Notifier implements Disposable {
   private showDigest(d: Digest, showView: () => void): void {
     if (!this.isLeader()) return;
     const action = d.first ? `Open ${d.first.session.name}` : "Show Chats";
-    void this.host.message("info", noLinks(d.message), undefined, action).then((choice) => {
+    const show = this.noticeShower({ key: DIGEST_KEY, kind: "digest", session: d.first?.session ?? null }, null, "info");
+    void show(noLinks(d.message), action).then((choice) => {
       if (choice !== action) return;
       if (d.first) this.openChat(chatRef(d.first.session, d.first.host));
       else showView();

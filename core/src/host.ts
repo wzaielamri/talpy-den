@@ -15,6 +15,24 @@ export type MessageLevel = "info" | "warning" | "error";
 // shows a title apart (the app's desktop notification: its summary, the rest its body); VS Code shows the text alone
 export interface MessageOptions { modal?: boolean; detail?: string; title?: string }
 
+// A chat's notification as a host that has notice (the app's) shows it: one per key (the chat's, petKeyOf; the digest's
+// "away-digest"), the next one of a key in place of the last, whose buttons then answer nothing (its answer null).
+// kind: what it tells (the Notifier's Notice kinds, and the away digest); title: what the text starts with that names
+// the chat (MessageOptions.title; "" for none); actions: its buttons' titles, as message's; icon: a picture of Talpy in
+// a pose for it, an absolute path (null: the app's icon); reply: a reply field's words, where the buttons have
+// REPLY_ACTION, which the field stands in for where the host shows one (KDE's: "Reply to <name>…", "Send")
+export type NoticeKind = "waiting" | "done" | "stopped" | "overlap" | "reset" | "digest";
+export type NoticePose = "oncall" | "trophy" | "sad" | "limit" | "error";
+export interface NoticeRequest {
+  key: string; kind: NoticeKind; level: MessageLevel; title: string; text: string; actions: string[];
+  icon: string | null;
+  reply?: { placeholder: string; submit: string };
+}
+// The action clicked (its index in actions), the text typed in the reply field, or null (closed, replaced, withdrawn)
+export type NoticeAnswer = { action: number } | { reply: string } | null;
+// The button a reply field stands in for: it asks for the reply in an input box
+export const REPLY_ACTION = "Reply…";
+
 // A row of a pick list; separator: a heading line, not a choice; icon: a codicon id
 export interface PickItem {
   label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean;
@@ -109,6 +127,11 @@ export interface HostServices {
   // Resolves to the action clicked, or undefined when dismissed; an action is its text or an item with a
   // title, and the caller's own one comes back (the same object), so buttons of one title stay apart
   message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined>;
+  // A chat's notification (NoticeRequest), shown as message would show it, with a desktop's touches where the host has
+  // them; only the app has it (its windows across the connection too): VS Code's toasts can't be replaced or closed
+  notice?(n: NoticeRequest): Promise<NoticeAnswer>;
+  // The notification of key, if one is still open, closed (its answer null): its chat no longer waits
+  withdraw?(key: string): void;
   // The caller's own item comes back (the same object), or undefined on Escape
   pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined>;
   pickMany<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T[] | undefined>;

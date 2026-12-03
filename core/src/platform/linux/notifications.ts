@@ -1,7 +1,7 @@
 // The desktop's notifications: org.freedesktop.Notifications on the session bus (Plasma's, GNOME's, any notification
 // server's), through gdbus (no D-Bus library: the core has no dependencies), as lock.ts watches the screen's lock. The
-// app shows one when a chat needs you and none of its windows has the focus (AppHost.message): the toast VS Code would
-// show, its buttons the notification's actions, in the same order and with the same words.
+// app shows one when a chat needs you and none of its windows has the focus (AppHost.message, AppHost.notice): the
+// toast VS Code would show, its buttons the notification's actions, in the same order and with the same words.
 //
 // - Notify: gdbus call, its arguments in GVariant's text format with their types, so it needs no introspection. The
 //   summary is plain text; the body is markup, so &, < and > are escaped. Normal urgency, as the Plasma widget's
@@ -9,53 +9,95 @@
 //   Its icon is the app's, by the name the rpm installs it under in hicolor (talpy-den, its desktop file's Icon), when
 //   an icon of that name is in a hicolor folder of the data folders (looked for once, as the first one is shown); else
 //   none (the app run from a checkout, with no rpm installed): a name no icon has shows as a blank page (release 4: the
-//   app's id, org.wzaielamri.talpyden.app, was given, which no icon is named). Its desktop-entry hint names the desktop
-//   file, which the server takes the app's name and its own small icon from.
+//   app's id, org.wzaielamri.talpyden.app, was given, which no icon is named). A notification given an icon of its own
+//   (Notice.icon: Talpy in a pose, a picture's path) has it instead, as a file:// URI, as the Plasma widget's
+//   notifications have theirs. Its desktop-entry hint names the desktop file, which the server takes the app's name and
+//   its own small icon from.
+// - One per key (Notice.key: a chat's): a new one with the key of one still open takes its place, and the older one's
+//   answer is null (its buttons answer nothing). While the older one still shows (not expired), the new one replaces it
+//   where it is (replaces_id); once it expired into the desktop's history, it's closed and the new one shows anew
+//   (Plasma replaces one in its history there, with no popup: a chat's next notification would go unseen). One still on
+//   its way when a newer one of its key (or close) came is closed as soon as Notify gives its id. The signals of an id
+//   replaced or closed so are the older one's, ignored till a Notify gives that id again.
+// - close(key): the notification of key closed (CloseNotification), its answer null.
+// - KDE's reply field (Notice.reply): where the server says it has inline-reply (GetCapabilities, asked once it's
+//   first wanted, and again only after a call that failed), the notification has an inline-reply action ("Reply") with
+//   the field's placeholder and its button's text and icon as hints, in place of the action it stands in for (instead);
+//   what's typed comes back as {reply}. The server sends the reply to the connection that called Notify alone (Plasma's
+//   NotificationReplied is a signal sent to that connection: a gdbus call's, gone by then, would never hear it), so such
+//   a notification is shown through a connection of the app's own (dbus.ts SessionBus, opened as the first one is
+//   shown, and kept while one is open), and all its answers (the actions, closed, the reply) come from that connection,
+//   in the order the server sent them (one read with Notify's return, before its await goes on, kept for it, as the
+//   monitor's are); the server gone from the bus (a new owner of its name), or the connection
+//   closed: those still open answer null. No bus connection (said once by SessionBus): the field isn't shown and its
+//   action is, as with a server without inline-reply. The reply's text is never logged.
 // - Answers: one gdbus monitor (gdbusMonitor.ts followMonitor: under setpriv --pdeathsig when it can, in the helpers'
-//   environment) follows the server's ActionInvoked and NotificationClosed while any notification is open (and a
-//   minute after the last one closed, for the next). It's started, and its first line read, before Notify is called,
-//   so a click in the first instant isn't missed; a signal heard before Notify's answer gave the id is kept for it.
-//   Closed by you or by a program: null. Expired (reason 1, or 4): not dismissed, as VS Code's toast goes into its
-//   notification centre: it stays open, its actions answer from the desktop's history, the last EXPIRED_KEPT of them
-//   in the order their expiries came, one heard before Notify's answer too (an older one answers null). An id the server gives again while one of it is open (its ids started over): the
-//   older answers null.
+//   environment) follows the server's ActionInvoked and NotificationClosed while any notification shown through gdbus
+//   is open (and a minute after the last one closed, for the next). It's started, and its first line read, before
+//   Notify is called, so a click in the first instant isn't missed; a signal heard before Notify's answer gave the id is
+//   kept for it. Closed by you or by a program: null. Expired (reason 1, or 4): not dismissed, as VS Code's toast goes
+//   into its notification centre: it stays open, its actions answer from the desktop's history, the last EXPIRED_KEPT
+//   of them in the order their expiries came, one heard before Notify's answer too (an older one answers null). An id
+//   the server gives again while one of it is open (its ids started over): the older answers null.
 //   The servers this targets (Plasma, GNOME) send those signals to every listener; one that sends them only to the
 //   program that called Notify (gdbus call, gone by then) never answers: till the server has been heard (any signal
 //   of its), a notification with no signal for QUIET_MS answers null, that's said once, and the monitor ends once
 //   nothing is open.
 // - No gdbus, no session bus, no notification server, or a call that fails: "unshown", and the log says why once.
-// - Only lifecycle notes are logged, never a notification's words or what gdbus printed.
+// - Only lifecycle notes are logged, never a notification's words, a reply's, or what gdbus printed.
 
 import type { Disposable } from "../../events";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { helperEnv, runProcess } from "../../agents/claudeCode/backend";
+import { BUS, type BusMessage, BusVariant, SessionBus, type WireValue } from "./dbus";
 import { followMonitor } from "./gdbusMonitor";
 import { dataDirs } from "./xdg";
 
-// expireMs: how long it shows (0: till it's answered or closed)
-export interface Notice { summary: string; body: string; actions: string[]; expireMs: number }
+// expireMs: how long it shows (0: till it's answered or closed); key: one open at a time of it (a chat's); icon: a
+// picture's absolute path in place of the app's icon; reply: KDE's reply field's placeholder and button, standing in
+// for the action at index instead (left out while the field shows)
+export interface Notice {
+  summary: string; body: string; actions: string[]; expireMs: number;
+  key?: string;
+  icon?: string;
+  reply?: { placeholder: string; submit: string; instead?: number };
+}
 
-// show: the action clicked (its index); null: closed or expired; "unshown": no notification server, no gdbus, or the
-// call failed
-export interface Notices extends Disposable { show(n: Notice): Promise<number | null | "unshown"> }
+// What a notification answered: the action clicked (its index), what was typed in its reply field, null (closed,
+// replaced, or expired from the history), or "unshown" (no notification server, no gdbus, or the call failed)
+export type NoticeShown = number | null | "unshown" | { reply: string };
+
+// close: the notification of a key closed, if one is open (its answer null); inlineReply: whether the server has KDE's
+// reply field
+export interface Notices extends Disposable {
+  show(n: Notice): Promise<NoticeShown>;
+  close(key: string): void;
+  inlineReply(): Promise<boolean>;
+}
 
 const APP_NAME = "Talpy Den";
 const APP_ID = "org.wzaielamri.talpyden.app"; // (its desktop file's name: the app's id)
 const ICON = "talpy-den"; // (the app's icon, as the rpm installs it in hicolor: app/electron-builder.yml)
-const SERVER = ["--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"];
-const NOTIFY = ["call", ...SERVER, "--method", "org.freedesktop.Notifications.Notify"];
+const SERVER_NAME = "org.freedesktop.Notifications";
+const SERVER_PATH = "/org/freedesktop/Notifications";
+const SERVER = ["--session", "--dest", SERVER_NAME, "--object-path", SERVER_PATH];
+const METHOD = (name: string) => ["call", ...SERVER, "--method", `${SERVER_NAME}.${name}`];
 const MONITORED = SERVER; // (gdbus monitor's arguments after "monitor")
 const ID = /^\(uint32 (\d+),\)$/;
 const ACTION_INVOKED = /\borg\.freedesktop\.Notifications\.ActionInvoked \(uint32 (\d+), '([^'\\]*)'\)/;
 const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)/;
 const OPEN = "Open"; // (the action a click on the notification itself is: the default one)
+const INLINE_REPLY = "inline-reply"; // (the reply field's action key and the capability, as KDE's KNotification sends them)
+const REPLY_LABEL = "Reply"; // (the reply field's own button, which opens it: the widget's)
+const REPLY_ICON = "document-send"; // (its Send button's icon: the widget's)
 const CALL_MS = 10000; // (Notify that doesn't answer in this long: unshown)
 const START_MS = 5000; // (a monitor that says nothing in this long: unshown)
-const LINGER_MS = 60000; // (the monitor ends this long after the last notification closed)
+const LINGER_MS = 60000; // (the monitor, and the app's own connection, end this long after the last notification closed)
 const QUIET_MS = 10 * 60000; // (a notification open this long with no signal while the server's never been heard: null)
 const EXPIRED_KEPT = 50; // (expired notifications kept answerable from the desktop's history: the newest)
-const EARLY_MAX = 64; // (signals of ids not known yet, kept while a Notify is on its way)
+const EARLY_MAX = 64; // (signals of ids not known yet, kept while a Notify is on its way; and ids replaced or closed)
 
 // A GVariant text-format string: quoted, \ and ' escaped
 export function gvariantString(s: string): string {
@@ -80,29 +122,121 @@ export async function appIcon(env: Readonly<NodeJS.ProcessEnv>): Promise<string>
   return "";
 }
 
-// Notify's arguments after the method: app name, replaces_id, icon, summary, body, actions, hints, timeout
-function notifyArgs(n: Notice, icon: string): string[] {
-  const keys = n.actions.flatMap((title, i) => [String(i), title]);
-  if (n.actions.includes(OPEN)) keys.push("default", "");
-  const actions = keys.length ? `[${keys.map(gvariantString).join(", ")}]` : "@as []";
-  const hints = `{'desktop-entry': <${gvariantString(APP_ID)}>, 'urgency': <byte 1>}`;
-  const expire = Number.isInteger(n.expireMs) && n.expireMs > 0 ? Math.min(n.expireMs, 2 ** 31 - 1) : 0;
-  return [gvariantString(APP_NAME), "uint32 0", gvariantString(icon), gvariantString(n.summary), gvariantString(markup(n.body)), actions, hints, `int32 ${expire}`];
+// Notify's arguments, after the app's name: replaces_id, the icon, summary, body, actions (their keys and titles, in
+// turn), hints (name, type, value) and the timeout
+interface NotifyCall {
+  replaces: number; icon: string; summary: string; body: string; actions: string[]; hints: [string, "s" | "y", string | number][]; expire: number;
 }
 
-type Answer = number | null;
+// (field: KDE's reply field shows, in place of the action it stands in for)
+function notifyCall(n: Notice, appIconName: string, replaces: number, field: boolean): NotifyCall {
+  const instead = field ? n.reply?.instead : undefined;
+  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [String(i), title]));
+  const hints: NotifyCall["hints"] = [["desktop-entry", "s", APP_ID], ["urgency", "y", 1]];
+  if (field && n.reply) {
+    actions.push(INLINE_REPLY, REPLY_LABEL);
+    hints.push(["x-kde-reply-placeholder-text", "s", n.reply.placeholder], ["x-kde-reply-submit-button-text", "s", n.reply.submit],
+               ["x-kde-reply-submit-button-icon-name", "s", REPLY_ICON]);
+  }
+  if (n.actions.includes(OPEN)) actions.push("default", "");
+  const expire = Number.isInteger(n.expireMs) && n.expireMs > 0 ? Math.min(n.expireMs, 2 ** 31 - 1) : 0;
+  const icon = n.icon ? pathToFileURL(n.icon).href : appIconName;
+  return { replaces, icon, summary: n.summary, body: markup(n.body), actions, hints, expire };
+}
 
-// A notification shown: its answer (an action's key, or null: closed), how long it waits for a signal (none once the
-// server's been heard), and when it expired (0: not yet)
-interface Open { answer: (key: string | null) => void; quiet: NodeJS.Timeout | undefined; expired: number }
+// As gdbus call takes them: GVariant's text format
+function gdbusArgs(c: NotifyCall): string[] {
+  const actions = c.actions.length ? `[${c.actions.map(gvariantString).join(", ")}]` : "@as []";
+  const hints = `{${c.hints.map(([name, type, v]) => `${gvariantString(name)}: <${type === "y" ? `byte ${v}` : gvariantString(String(v))}>`).join(", ")}}`;
+  return [gvariantString(APP_NAME), `uint32 ${c.replaces}`, gvariantString(c.icon), gvariantString(c.summary), gvariantString(c.body), actions, hints, `int32 ${c.expire}`];
+}
+
+// As the app's own connection writes them (susssasa{sv}i)
+function busBody(c: NotifyCall): WireValue[] {
+  const hints = new Map<string, WireValue>(c.hints.map(([name, type, v]) => [name, new BusVariant(type, v)]));
+  return [APP_NAME, c.replaces, c.icon, c.summary, c.body, c.actions, hints, c.expire];
+}
+
+// A signal of the server's about one of its notifications: an action invoked (its key), closed (its reason), or the
+// reply field's text
+interface Heard { id: number; action?: string; closed?: number; reply?: string }
+
+// Which way a notification was shown, and its answers come: gdbus (call, and the monitor), or the app's own connection
+type Via = "gdbus" | "bus";
+
+// The app's own connection to the session bus, for the notifications with KDE's reply field: Notify is called on it,
+// and the server's signals come to it (ActionInvoked and NotificationClosed, which it sends to all, through match rules
+// for its owner's; NotificationReplied, sent to this connection alone). Its server leaving the bus (its name's owner
+// changed), or the connection closing: ended
+class ReplyBus {
+  private constructor(private readonly bus: SessionBus) {}
+
+  // "no bus": no session bus to connect to (said once, by SessionBus.connect); "no server": no notification server on it
+  static async open(connect: typeof SessionBus.connect, env: Readonly<NodeJS.ProcessEnv>, log: (m: string) => void, heard: (h: Heard) => void,
+                    ended: () => void): Promise<ReplyBus | "no bus" | "no server"> {
+    const bus = await connect(env, log);
+    if (!bus) return "no bus";
+    const owner = await bus.nameOwner(SERVER_NAME).catch(() => null);
+    if (!owner) {
+      bus.dispose();
+      return "no server";
+    }
+    const signal = (member: string, signature: string, of: (body: BusMessage["body"]) => Heard, destination?: string) =>
+      bus.onSignal({ sender: owner, iface: SERVER_NAME, member, ...(destination ? { destination } : {}) }, (m) => {
+        if (m.signature === signature && typeof m.body[0] === "number") heard(of(m.body));
+      });
+    signal("ActionInvoked", "us", (b) => ({ id: b[0] as number, action: b[1] as string }));
+    signal("NotificationClosed", "uu", (b) => ({ id: b[0] as number, closed: b[1] as number }));
+    signal("NotificationReplied", "us", (b) => ({ id: b[0] as number, reply: b[1] as string }), bus.uniqueName);
+    // (only the bus itself can send as org.freedesktop.DBus)
+    bus.onSignal({ sender: BUS.name, iface: BUS.iface, member: "NameOwnerChanged", arg0: SERVER_NAME }, ended);
+    bus.onDidClose(ended);
+    return new ReplyBus(bus);
+  }
+
+  // The notification's id; null: no answer, or an error
+  async notify(c: NotifyCall): Promise<number | null> {
+    try {
+      const r = await this.bus.call(SERVER_NAME, SERVER_PATH, SERVER_NAME, "Notify", "susssasa{sv}i", busBody(c), CALL_MS);
+      return r.type === "return" && r.signature === "u" && typeof r.body[0] === "number" ? r.body[0] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  dispose(): void {
+    this.bus.dispose();
+  }
+}
+
+// A notification shown: its answer (an action's key, or null: closed; reply: the reply field's text), how long it
+// waits for a signal (none once the server's been heard), when it expired (0: not yet), and which way it was shown
+interface Open { answer: (key: string | null, reply?: string) => void; quiet: NodeJS.Timeout | undefined; expired: number; via: Via }
+
+// An answer heard before Notify gave its id: an action's key (null: closed), or the reply field's text
+interface Early { key: string | null; reply?: string }
+
+// A notification of a key, from show() on: its id and its Open once Notify gave it; dropped: closed, or a newer one
+// of its key came, while it was on its way
+interface Keyed { id?: number; open?: Open; dropped?: boolean }
 
 interface Monitor { stop(): void; ready: Promise<string | null> } // (ready: null once it said its first line, else why not)
 
+// The app's own connection, while it's wanted: ready once it's open (null: it couldn't be), up once it is
+interface Channel { ready: Promise<ReplyBus | null>; up?: ReplyBus }
+
 export class DesktopNotifications implements Notices {
   private monitor: Monitor | undefined;
+  private channel: Channel | undefined;
+  private noBus = false; // (no session bus to connect to: KDE's reply field isn't shown)
   private readonly open = new Map<number, Open>(); // (each notification shown, by id)
-  private readonly early = new Map<number, string | null>(); // (an answer heard for an id not known yet, while a Notify is on its way)
-  private readonly earlyExpired = new Map<number, number>(); // (and an expiry heard so: its place among the expired, taken as it's heard)
+  private readonly keyed = new Map<string, Keyed>(); // (the last notification shown of each key, while it's open)
+  private readonly replaced = new Set<number>(); // (ids replaced or closed: their signals are the older one's)
+  // (an answer heard one way for an id not known yet, while a Notify is on its way; and an expiry heard so: its place
+  // among the expired, taken as it's heard. The app's own connection reads Notify's return and the signals after it
+  // in one go, before the return's await goes on)
+  private readonly early: Record<Via, Map<number, Early>> = { gdbus: new Map(), bus: new Map() };
+  private readonly earlyExpired: Record<Via, Map<number, number>> = { gdbus: new Map(), bus: new Map() };
   private calling = 0; // (Notify calls on their way)
   private linger: NodeJS.Timeout | undefined;
   private readonly aborts = new Set<AbortController>();
@@ -112,46 +246,60 @@ export class DesktopNotifications implements Notices {
   private expiries = 0; // (the order expired ones came in)
   private disposed = false;
   private icon: Promise<string> | undefined; // (the app's icon's name, looked for as the first notification is shown)
+  private capabilities: Promise<boolean> | undefined; // (whether the server has inline-reply, asked once)
 
-  constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, private readonly log: (m: string) => void, private readonly gdbus = "gdbus") {}
+  // (connect: the app's own connection's, for KDE's reply field)
+  constructor(private readonly env: Readonly<NodeJS.ProcessEnv>, private readonly log: (m: string) => void, private readonly gdbus = "gdbus",
+              private readonly connect: typeof SessionBus.connect = SessionBus.connect) {}
 
-  async show(n: Notice): Promise<Answer | "unshown"> {
+  async show(n: Notice): Promise<NoticeShown> {
     if (this.disposed) return "unshown";
     this.calling++;
     clearTimeout(this.linger);
     this.linger = undefined;
-    let id: number | "unshown" | null;
+    const keyed: Keyed = {};
+    let shown: { id: number; via: Via } | "unshown" | null;
     try {
-      id = await this.notify(n);
+      const replaces = n.key === undefined ? 0 : this.supersede(n.key, keyed);
+      shown = await this.notify(n, replaces);
     } finally {
       this.calling--;
     }
-    if (typeof id !== "number") {
+    if (shown === null || shown === "unshown") {
+      if (n.key !== undefined && this.keyed.get(n.key) === keyed) this.keyed.delete(n.key);
       if (!this.calling) this.forgetEarly();
       // (not shown: a monitor nothing waits on ends now)
-      if (id === "unshown" && !this.calling && !this.open.size) this.stop();
+      if (shown === "unshown" && !this.calling) this.stopUnused();
       else this.idle();
-      return id;
+      return shown;
     }
-    const shown = id;
+    const { id, via } = shown;
+    this.replaced.delete(id); // (its signals from now on are this one's)
     // (an id given again while one of it is open: the server's ids started over, and the older one is gone)
-    this.open.get(shown)?.answer(null);
-    return new Promise<Answer>((resolve) => {
-      const answered = (key: string | null) => {
-        if (this.open.get(shown) === entry) {
+    this.open.get(id)?.answer(null);
+    return new Promise<NoticeShown>((resolve) => {
+      const answered = (key: string | null, reply?: string) => {
+        if (this.open.get(id) === entry) {
           clearTimeout(entry.quiet);
-          this.open.delete(shown);
+          this.open.delete(id);
         }
-        resolve(this.answerOf(n, key));
+        if (n.key !== undefined && this.keyed.get(n.key) === keyed) this.keyed.delete(n.key);
+        resolve(reply === undefined ? this.answerOf(n, key) : { reply });
         this.idle();
       };
-      const entry: Open = { answer: answered, quiet: undefined, expired: 0 };
-      if (this.early.has(shown)) answered(this.early.get(shown)!);
-      else if (!this.monitor) answered(null); // (the monitor ended while Notify was on its way: no answer can come)
+      const entry: Open = { answer: answered, quiet: undefined, expired: 0, via };
+      const early = this.early[via].get(id);
+      if (keyed.dropped) { // (closed, or a newer one of its key came, while it was on its way)
+        this.closeId(id);
+        answered(null);
+      } else if (early) answered(early.key, early.reply);
+      else if (!this.following(via)) answered(null); // (its answers' way ended while Notify was on its way: none can come)
       else {
-        this.open.set(shown, entry);
-        entry.quiet = this.quietTimer(shown, entry);
-        const place = this.earlyExpired.get(shown);
+        this.open.set(id, entry);
+        keyed.id = id;
+        keyed.open = entry;
+        entry.quiet = this.quietTimer(id, entry);
+        const place = this.earlyExpired[via].get(id);
         if (place !== undefined) { // (its place as the expiry came, not as Notify's answer did: answers come in any order)
           entry.expired = place;
           this.keepExpired();
@@ -159,6 +307,75 @@ export class DesktopNotifications implements Notices {
       }
       if (!this.calling) this.forgetEarly();
     });
+  }
+
+  close(key: string): void {
+    const last = this.keyed.get(key);
+    if (!last) return;
+    this.keyed.delete(key);
+    if (!last.open) {
+      last.dropped = true; // (closed as its id comes)
+      return;
+    }
+    this.closeId(last.id!);
+    last.open.answer(null);
+  }
+
+  // Whether the server has KDE's reply field: GetCapabilities, asked once (a call that failed: asked again the next
+  // time)
+  inlineReply(): Promise<boolean> {
+    this.capabilities ??= this.askCapabilities();
+    return this.capabilities;
+  }
+
+  private async askCapabilities(): Promise<boolean> {
+    if (this.disposed) return false;
+    const abort = new AbortController();
+    this.aborts.add(abort);
+    const r = await runProcess(this.gdbus, METHOD("GetCapabilities"), { env: this.env, timeoutMs: CALL_MS, signal: abort.signal });
+    this.aborts.delete(abort);
+    if (r.code !== 0 || r.spawnError) {
+      this.capabilities = undefined;
+      return false;
+    }
+    return r.stdout.includes(`'${INLINE_REPLY}'`);
+  }
+
+  // A new notification of key (next) in place of the last one: the id to replace (0: none). The last one answers null
+  // at once; still showing, it's replaced where it is; expired into the desktop's history, it's closed (the new one
+  // shows anew); still on its way, it's closed as its id comes
+  private supersede(key: string, next: Keyed): number {
+    const last = this.keyed.get(key);
+    this.keyed.set(key, next);
+    if (!last) return 0;
+    if (!last.open) {
+      last.dropped = true;
+      return 0;
+    }
+    const id = last.id!;
+    const showing = !last.open.expired;
+    this.void(id);
+    last.open.answer(null);
+    if (showing) return id;
+    this.closeId(id);
+    return 0;
+  }
+
+  // CloseNotification for id, its signals the closed one's from now on
+  private closeId(id: number): void {
+    this.void(id);
+    if (this.disposed) return;
+    const abort = new AbortController();
+    this.aborts.add(abort);
+    void runProcess(this.gdbus, [...METHOD("CloseNotification"), `uint32 ${id}`], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal })
+      .then(() => this.aborts.delete(abort));
+  }
+
+  // (the newest EARLY_MAX kept)
+  private void(id: number): void {
+    this.replaced.delete(id);
+    this.replaced.add(id);
+    if (this.replaced.size > EARLY_MAX) this.replaced.delete(this.replaced.values().next().value!);
   }
 
   // QUIET_MS with no signal for it while the server's never been heard: it answers null, that's said once (the server
@@ -174,27 +391,81 @@ export class DesktopNotifications implements Notices {
       entry.answer(null);
       clearTimeout(this.linger);
       this.linger = undefined;
-      if (!this.calling && !this.open.size) this.stop();
+      if (!this.calling) this.stopUnused();
     }, QUIET_MS);
   }
 
-  // Notify called once the monitor follows the answers: the notification's id, "unshown", or null (disposed meanwhile)
-  private async notify(n: Notice): Promise<number | "unshown" | null> {
-    const notReady = await this.watching();
+  // Notify called once the answers are followed: the notification's id and the way it was shown, "unshown", or null
+  // (disposed meanwhile). With a reply field the server has: through the app's own connection; else gdbus, once the
+  // monitor follows the answers
+  private async notify(n: Notice, replaces: number): Promise<{ id: number; via: Via } | "unshown" | null> {
+    const channel = n.reply && (await this.inlineReply()) ? await this.replyBus() : null;
     if (this.disposed) return null;
-    if (notReady !== null) return this.unshown(notReady);
-    const abort = new AbortController();
-    this.aborts.add(abort);
+    if (!channel) {
+      const notReady = await this.watching();
+      if (this.disposed) return null;
+      if (notReady !== null) return this.unshown(notReady);
+    }
     this.icon ??= appIcon(this.env);
     const icon = await this.icon;
     if (this.disposed) return null;
-    const r = await runProcess(this.gdbus, [...NOTIFY, ...notifyArgs(n, icon)], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal });
+    const call = notifyCall(n, icon, replaces, !!channel);
+    if (channel) {
+      const id = await channel.notify(call);
+      if (this.disposed) return null;
+      return id === null ? this.unshown("no notification server answered") : { id, via: "bus" };
+    }
+    const abort = new AbortController();
+    this.aborts.add(abort);
+    const r = await runProcess(this.gdbus, [...METHOD("Notify"), ...gdbusArgs(call)], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal });
     this.aborts.delete(abort);
     if (this.disposed) return null;
     if (r.spawnError) return this.unshown(r.spawnError.code === "ENOENT" ? "no gdbus" : "gdbus didn't start");
     const answer = ID.exec(r.stdout.trim());
     if (r.code !== 0 || !answer) return this.unshown(r.timedOut ? "the notification server didn't answer" : "no notification server answered");
-    return Number(answer[1]);
+    return { id: Number(answer[1]), via: "gdbus" };
+  }
+
+  // The app's own connection, opened if it isn't (null: no session bus, or no notification server on it)
+  private replyBus(): Promise<ReplyBus | null> {
+    if (this.noBus) return Promise.resolve(null);
+    if (this.channel) return this.channel.ready;
+    const channel: Channel = {
+      ready: ReplyBus.open(this.connect, this.env, this.log, (h) => this.heard("bus", h), () => this.channelEnded(channel)).then((up) => {
+        if (typeof up === "string") {
+          if (this.channel === channel) this.channel = undefined;
+          if (up === "no bus") this.noBus = true;
+          return null;
+        }
+        if (this.disposed || this.channel !== channel) {
+          up.dispose();
+          return null;
+        }
+        channel.up = up;
+        return up;
+      }),
+    };
+    this.channel = channel;
+    return channel.ready;
+  }
+
+  // The app's own connection closed, or its server left the bus: what's open through it answers null
+  private channelEnded(channel: Channel): void {
+    if (this.channel !== channel) return;
+    this.closeChannel();
+    for (const open of [...this.open.values()]) if (open.via === "bus") open.answer(null);
+  }
+
+  private closeChannel(): void {
+    const channel = this.channel;
+    this.channel = undefined;
+    channel?.up?.dispose();
+    void channel?.ready.then((up) => up?.dispose()); // (one still opening: closed as it opens)
+  }
+
+  // Whether the answers of what's shown that way can still come
+  private following(via: Via): boolean {
+    return via === "gdbus" ? !!this.monitor : !!this.channel?.up;
   }
 
   dispose(): void {
@@ -205,19 +476,23 @@ export class DesktopNotifications implements Notices {
     for (const abort of this.aborts) abort.abort();
     this.aborts.clear();
     this.stop();
+    this.closeChannel();
     for (const open of [...this.open.values()]) open.answer(null);
     this.open.clear();
+    this.keyed.clear();
     this.forgetEarly();
   }
 
   private forgetEarly(): void {
-    this.early.clear();
-    this.earlyExpired.clear();
+    for (const via of ["gdbus", "bus"] as const) {
+      this.early[via].clear();
+      this.earlyExpired[via].clear();
+    }
   }
 
   // What an action's key answers: its index (default: Open's, the last one so called: the Notifier's own Open comes
   // after a question's options, one of which may be called Open too), or null (closed, or a key it doesn't have)
-  private answerOf(n: Notice, key: string | null): Answer {
+  private answerOf(n: Notice, key: string | null): number | null {
     if (key === null) return null;
     if (key === "default") {
       const open = n.actions.lastIndexOf(OPEN);
@@ -260,7 +535,7 @@ export class DesktopNotifications implements Notices {
     following = followMonitor(this.gdbus, MONITORED, {
       line: (text) => {
         started(null); // (its first line: it follows the server's signals)
-        this.heard(text);
+        this.line(text);
       },
       failed: (why) => {
         started(why);
@@ -275,24 +550,33 @@ export class DesktopNotifications implements Notices {
     return monitor.ready;
   }
 
-  // A line of the monitor's: an answer to a notification shown, or to one whose id Notify hasn't given yet. Closed by
-  // you (2) or by a program (3): null; expired (1, or an undefined reason, 4): still open
-  private heard(text: string): void {
+  // A line of the monitor's: an action invoked, or a notification closed
+  private line(text: string): void {
     const invoked = ACTION_INVOKED.exec(text);
     const closed = invoked ? null : CLOSED.exec(text);
-    if (!invoked && !closed) return;
-    const id = Number((invoked ?? closed)![1]);
-    const expired = !!closed && closed[2] !== "2" && closed[2] !== "3";
-    const key = invoked ? invoked[2] : null;
+    if (invoked) this.heard("gdbus", { id: Number(invoked[1]), action: invoked[2] });
+    else if (closed) this.heard("gdbus", { id: Number(closed[1]), closed: Number(closed[2]) });
+  }
+
+  // A signal of the server's, heard one way: an answer to a notification shown that way, or to one whose id Notify
+  // hasn't given yet (kept for one shown that way). Closed by you (2) or by a program (3): null; expired (1, or an undefined
+  // reason, 4): still open. One of an id replaced or closed: the older one's, ignored; the reply field's own button
+  // (a server that says it was clicked, which only opens the field): no answer yet
+  private heard(via: Via, h: Heard): void {
     this.heardServer();
-    const open = this.open.get(id);
-    if (open && expired) {
-      if (!open.expired) open.expired = ++this.expiries;
-      this.keepExpired();
-    } else if (open) open.answer(key);
-    else if (this.calling && !this.early.has(id) && this.early.size + this.earlyExpired.size < EARLY_MAX) {
-      if (!expired) this.early.set(id, key);
-      else if (!this.earlyExpired.has(id)) this.earlyExpired.set(id, ++this.expiries);
+    if (this.replaced.has(h.id) || h.action === INLINE_REPLY) return;
+    const expired = h.closed !== undefined && h.closed !== 2 && h.closed !== 3;
+    const open = this.open.get(h.id);
+    if (open) {
+      if (open.via !== via) return;
+      if (expired) {
+        if (!open.expired) open.expired = ++this.expiries;
+        this.keepExpired();
+      } else if (h.reply !== undefined) open.answer(null, h.reply);
+      else open.answer(h.action ?? null);
+    } else if (this.calling && !this.early[via].has(h.id) && this.early[via].size + this.earlyExpired[via].size < EARLY_MAX) {
+      if (!expired) this.early[via].set(h.id, { key: h.action ?? null, ...(h.reply === undefined ? {} : { reply: h.reply }) });
+      else if (!this.earlyExpired[via].has(h.id)) this.earlyExpired[via].set(h.id, ++this.expiries);
     }
   }
 
@@ -312,14 +596,27 @@ export class DesktopNotifications implements Notices {
     for (const open of expired.slice(0, Math.max(0, expired.length - EXPIRED_KEPT))) open.answer(null);
   }
 
-  // Nothing open and nothing on its way: the monitor ends in a while, unless another notification comes
+  // Whether a notification shown that way is open
+  private someOpen(via: Via): boolean {
+    for (const open of this.open.values()) if (open.via === via) return true;
+    return false;
+  }
+
+  // A way with nothing open and nothing on its way ends in a while, unless another notification comes
   private idle(): void {
-    if (this.disposed || this.calling || this.open.size || !this.monitor) return;
+    if (this.disposed || this.calling) return;
+    if (!(this.monitor && !this.someOpen("gdbus")) && !(this.channel && !this.someOpen("bus"))) return;
     clearTimeout(this.linger);
     this.linger = setTimeout(() => {
       this.linger = undefined;
-      if (!this.calling && !this.open.size) this.stop();
+      if (!this.calling) this.stopUnused();
     }, LINGER_MS);
+  }
+
+  // The monitor ends if nothing shown through gdbus is open, and the app's own connection if nothing shown through it is
+  private stopUnused(): void {
+    if (!this.someOpen("gdbus")) this.stop();
+    if (!this.someOpen("bus")) this.closeChannel();
   }
 
   private stop(): void {
@@ -328,10 +625,10 @@ export class DesktopNotifications implements Notices {
     monitor?.stop();
   }
 
-  // The monitor ended (or never started): the notifications still open can't hear their answer any more
+  // The monitor ended (or never started): the notifications it followed that are still open can't hear their answer
   private ended(monitor: Monitor): void {
     if (this.monitor !== monitor) return;
     this.stop();
-    for (const open of [...this.open.values()]) open.answer(null);
+    for (const open of [...this.open.values()]) if (open.via === "gdbus") open.answer(null);
   }
 }

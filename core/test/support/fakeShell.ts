@@ -9,7 +9,7 @@ import type { DialogTarget } from "../../src/app/dialogs";
 import { Emitter } from "../../src/events";
 import type { ChooseOptions, SaveOptions } from "../../src/host";
 import type { LockState } from "../../src/platform/linux/lock";
-import type { Notice, Notices } from "../../src/platform/linux/notifications";
+import type { Notice, Notices, NoticeShown } from "../../src/platform/linux/notifications";
 import type { WindowView } from "../../src/ports";
 import type { AppHostMessage, AppPageMessage } from "../../src/shared/app";
 import type { Dialog, DialogPageMessage } from "../../src/shared/dialogs";
@@ -186,15 +186,24 @@ export class FakeShell implements AppShell {
   }
 }
 
-// The desktop's notifications as a test answers them (answer: the action's index, null for closed or expired,
-// "unshown" for no notification server)
+// The desktop's notifications as a test answers them (answer: the action's index, a reply field's text, null for
+// closed or expired, "unshown" for no notification server); closed: the keys close was called with
 export class FakeNotices implements Notices {
   shown: Notice[] = [];
-  answer: (n: Notice) => number | null | "unshown" | Promise<number | null | "unshown"> = () => null;
+  closed: string[] = [];
+  answer: (n: Notice) => NoticeShown | Promise<NoticeShown> = () => null;
 
-  async show(n: Notice): Promise<number | null | "unshown"> {
+  async show(n: Notice): Promise<NoticeShown> {
     this.shown.push(n);
     return this.answer(n);
+  }
+
+  close(key: string): void {
+    this.closed.push(key);
+  }
+
+  async inlineReply(): Promise<boolean> {
+    return true;
   }
 
   dispose(): void {

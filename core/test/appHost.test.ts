@@ -118,11 +118,11 @@ test("with none focused, it goes to the desktop and its action answers", async (
   }
 });
 
-// A Notifier's flow on AppHost: its notification answered Reply… on the desktop, then its input box, which shows in
-// the dashboard brought up (no window had the focus)
+// A Notifier's flow on AppHost: its notification answered Reply… on the desktop (a server with no reply field of its
+// own), then its input box, which shows in the dashboard brought up (no window had the focus)
 test("Reply… from the desktop: the input shows in the dashboard, brought up", async () => {
   const { shell, notices, host, dispose } = setup();
-  const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
+  const notifier = new Notifier(host, { sound() {}, codeDir: path.join(testEnvironment().root, "no-core", "code") } as never, () => undefined);
   try {
     const replies: string[] = [];
     notifier.panes = { reply: async (_chat: unknown, text: string) => (replies.push(text), { ok: true, message: "" }) } as never;
@@ -130,7 +130,10 @@ test("Reply… from the desktop: the input shows in the dashboard, brought up", 
     const s = { ...demoState(Date.now()).status!.groups[0].sessions[0], state: "idle", name: "fix-auth", permission: null } as unknown as Session;
     notifier.handle({ notices: [{ key: s.key, kind: "done", title: "fix-auth finished", body: "2m 10s", session: s }], petEvents: [], sound: "", finished: [] });
     assert.ok(await until(() => shell.dashboard.dialogs("input").length === 1, 5000), "the input box shows");
-    assert.deepEqual(notices.shown, [{ summary: "fix-auth finished", body: "2m 10s", actions: ["Reply…", "Open"], expireMs: 15000 }]);
+    assert.deepEqual(notices.shown, [{
+      summary: "fix-auth finished", body: "2m 10s", actions: ["Reply…", "Open"], expireMs: 15000, key: s.key,
+      reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 },
+    }], "(no pose: the pictures aren't there)");
     assert.deepEqual(shell.recorded.dashboardTargets, [true], "the dashboard, brought up");
     const input = shell.dashboard.last("input");
     assert.equal(input.title, "Reply to fix-auth");
@@ -139,6 +142,52 @@ test("Reply… from the desktop: the input shows in the dashboard, brought up", 
     assert.deepEqual(replies, ["go on"]);
   } finally {
     notifier.dispose();
+    dispose();
+  }
+});
+
+// A chat's notification (notice): in the window you look at, the toast message shows there (VS Code's: no reply field,
+// nothing replaced), and the desktop's of its key closed; with no window focused, the desktop's with its key, pose and
+// reply field (in place of Reply…); unshown, the dashboard's toast
+test("a focused page gets the toast; no focused window, the desktop with key, icon and reply", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    const request = {
+      key: "/fix-auth", kind: "done" as const, level: "info" as const, title: "fix-auth finished", text: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"],
+      icon: "/opt/talpy-den/resources/core/pets/notify-trophy.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
+    };
+    shell.focus(shell.chat);
+    const inWindow = host.notice(request);
+    await turns();
+    const toast = shell.chat.last("message");
+    assert.deepEqual(toast, { kind: "message", id: toast.id, level: "info", text: "fix-auth finished — Took 2m", modal: false, actions: ["Reply…", "Open"] });
+    shell.chat.say({ type: "dialogAnswer", id: toast.id, index: 1 });
+    assert.deepEqual(await inWindow, { action: 1 });
+    assert.deepEqual([notices.shown, notices.closed], [[], ["/fix-auth"]], "not on the desktop, and the desktop's of its chat closed");
+    // none focused: the desktop's
+    shell.focus(undefined);
+    notices.answer = () => ({ reply: "go on" });
+    assert.deepEqual(await host.notice(request), { reply: "go on" });
+    assert.deepEqual(notices.shown, [{
+      summary: "fix-auth finished", body: "Took 2m", actions: ["Reply…", "Open"], expireMs: 15000, key: "/fix-auth",
+      icon: "/opt/talpy-den/resources/core/pets/notify-trophy.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 },
+    }]);
+    notices.answer = () => 1;
+    assert.deepEqual(await host.notice({ ...request, icon: null, reply: undefined, title: "" }), { action: 1 });
+    assert.deepEqual(notices.shown[1], { summary: "Talpy Den", body: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"], expireMs: 15000, key: "/fix-auth" },
+      "no title: Talpy Den's; no pose, no reply field");
+    notices.answer = () => 7; // (an action it doesn't have: none)
+    assert.equal(await host.notice(request), null);
+    host.withdraw("/fix-auth");
+    assert.deepEqual(notices.closed, ["/fix-auth", "/fix-auth"]);
+    // no notification server: the dashboard's toast, its button the answer
+    notices.answer = () => "unshown";
+    const unshown = host.notice(request);
+    await turns();
+    const quiet = shell.dashboard.last("message");
+    shell.dashboard.say({ type: "dialogAnswer", id: quiet.id, index: 0 });
+    assert.deepEqual(await unshown, { action: 0 });
+  } finally {
     dispose();
   }
 });

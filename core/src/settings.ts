@@ -68,6 +68,7 @@ export class Settings {
   }
   includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
   clickOpensPane(): boolean { return this.values.get<boolean>("clickOpensPane", true) !== false; }
+  showPet(): boolean { return this.values.get<boolean>("showPet", true) !== false; }
   // Where Talpy Chat shows: its view in the secondary side bar (one chat at a time; the default), or an editor tab for each chat
   chatPlace(): "tab" | "sideBar" { return this.values.get<string>("chatPlace", "sideBar") === "tab" ? "tab" : "sideBar"; }
   // The app's own: the app that opens a Markdown file (Plasma's setting too)

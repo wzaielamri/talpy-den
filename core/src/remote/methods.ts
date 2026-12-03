@@ -18,7 +18,8 @@
 import type { Comparison } from "../comparisons";
 import type { Disposable } from "../events";
 import type {
-  ChooseOptions, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPickOptions, SaveOptions, SettingScope, WindowFolder,
+  ChooseOptions, InputOptions, MessageLevel, MessageOptions, NoticeAnswer, NoticeRequest, PickButton, PickItem, PickOptions, QuickPickOptions, SaveOptions,
+  SettingScope, WindowFolder,
 } from "../host";
 import type { ChatPage, ChatPlace, Place, PlanComment, WindowView } from "../ports";
 import { CLOSING, type Connection } from "../protocol/connection";
@@ -62,6 +63,8 @@ export interface ToWindow {
   "host.ping": { p: Record<string, never>; r: null };
   // actions: their titles; the answer: the index of the one clicked
   "host.message": { p: { level: MessageLevel; text: string; options?: MessageOptions; actions: string[] }; r: number | null };
+  // a chat's notification (the app's window alone: RemoteHost has notice only for it); the answer as notice's
+  "host.notice": { p: NoticeRequest; r: NoticeAnswer };
   // the answer: the index (pickMany: the indices) of the items picked
   "host.pick": { p: { items: PickItem[]; options?: PickOptions }; r: number | null };
   "host.pickMany": { p: { items: PickItem[]; options?: PickOptions }; r: number[] | null };
@@ -100,6 +103,8 @@ export interface ToWindow {
 // Events the core sends a window
 export interface WindowEvents {
   "host.statusMessage": { text: string; ms: number };
+  // the notification of key closed, if it's open (the app's window alone, as host.notice)
+  "host.withdraw": { key: string };
   // a task running in the core: shown from host.progress till host.progressEnd of its id
   "host.progress": { id: number; where: "window" | "notification"; title: string };
   "host.progressEnd": { id: number };

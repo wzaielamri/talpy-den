@@ -6,7 +6,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { busAddress, BusError, type BusMessage, marshal, MAX_MESSAGE, unmarshal } from "../src/platform/linux/dbus";
+import {
+  busAddress, BusError, type BusMessage, type BusMessageOut, BusVariant, marshal, MAX_MESSAGE, unmarshal, type WireValue,
+} from "../src/platform/linux/dbus";
 
 // Written by GDBus
 const HELLO = // (the gdbus tool's)
@@ -50,6 +52,27 @@ const ARRAY_BODY =
   "646f77730000000002017300240000006f72672e777a6169656c616d72692e74616c707964656e2e6170702e57696e646f77733100000000" +
   "06017300230000006f72672e777a6169656c616d72692e74616c707964656e2e6170702e57696e646f777300000000000801670002617300" +
   "030173000400000054656c6c0000000009017500000000000e0000000100000061000000010000006200";
+
+// GDBus's Notify (GDBusMessage.to_blob, PyGObject): a pose, the inline reply's action and hints (as, a{sv} of s and y
+// variants); and one with an empty array and dictionary (their padding, there with no element)
+const NOTIFY =
+  "6c01000198010000090000009f00000001016f001e0000002f6f72672f667265656465736b746f702f4e6f74696669636174696f6e7300000201" +
+  "73001d0000006f72672e667265656465736b746f702e4e6f74696669636174696f6e73000000060173001d0000006f72672e66726565646573" +
+  "6b746f702e4e6f74696669636174696f6e73000000080167000d73757373736173617b73767d6900000000000003017300060000004e6f7469" +
+  "667900000900000054616c70792044656e000000070000003b00000066696c653a2f2f2f6f70742f74616c70792d64656e2f7265736f757263" +
+  "65732f636f72652f706574732f6e6f746966792d74726f7068792e73766700110000006669782d617574682066696e69736865640000001000" +
+  "0000546f6f6b20326d20c2b7207e2f73726300000000450000000100000031000000040000004f70656e000000000c000000696e6c696e652d" +
+  "7265706c7900000000050000005265706c790000000700000064656661756c74000000000000000000b9000000000000000d0000006465736b" +
+  "746f702d656e747279000173000000001b0000006f72672e777a6169656c616d72692e74616c707964656e2e6170700007000000757267656e" +
+  "637900017900011c000000782d6b64652d7265706c792d706c616365686f6c6465722d7465787400017300140000005265706c7920746f2066" +
+  "69782d61757468e280a6000000001e000000782d6b64652d7265706c792d7375626d69742d627574746f6e2d74657874000173000000040000" +
+  "0053656e6400000000983a0000";
+const NOTIFY_EMPTY =
+  "6c0100013c000000030000009f00000001016f001e0000002f6f72672f667265656465736b746f702f4e6f74696669636174696f6e73000002" +
+  "0173001d0000006f72672e667265656465736b746f702e4e6f74696669636174696f6e73000000060173001d0000006f72672e667265656465" +
+  "736b746f702e4e6f74696669636174696f6e73000000080167000d73757373736173617b73767d6900000000000003017300060000004e6f74" +
+  "69667900000900000054616c70792044656e0000000000000000000000000000000100000073000000010000006200000000000000000000000000" +
+  "000000000000";
 
 const BUS = { path: "/org/freedesktop/DBus", iface: "org.freedesktop.DBus", destination: "org.freedesktop.DBus" };
 const FIXTURE = { path: "/org/example/Fixture", iface: "org.example.Fixture1", destination: "org.example.Server" };
@@ -103,6 +126,34 @@ test("marshal and unmarshal agree, and match gdbus's bytes", () => {
   assert.deepEqual(unmarshal(signal)?.message, { type: "signal", serial: 9, flags: 1, path: "/a", iface: "a.b", member: "C", signature: "i", body: [-5] });
 });
 
+// What the app writes of others' methods (Notify, with KDE's reply field: notifications.ts): arrays, a dictionary of
+// variants and a byte, as GDBus writes them; read back, such a body is left unread, its signature kept
+test("a call with arrays, a dictionary of variants and a byte is written as GDBus writes it", () => {
+  const notify = { type: "call" as const, path: "/org/freedesktop/Notifications", iface: "org.freedesktop.Notifications",
+                   destination: "org.freedesktop.Notifications", member: "Notify", signature: "susssasa{sv}i" };
+  const hints = new Map<string, WireValue>([
+    ["desktop-entry", new BusVariant("s", "org.wzaielamri.talpyden.app")], ["urgency", new BusVariant("y", 1)],
+    ["x-kde-reply-placeholder-text", new BusVariant("s", "Reply to fix-auth…")], ["x-kde-reply-submit-button-text", new BusVariant("s", "Send")],
+  ]);
+  const body = ["Talpy Den", 7, "file:///opt/talpy-den/resources/core/pets/notify-trophy.svg", "fix-auth finished", "Took 2m · ~/src",
+                ["1", "Open", "inline-reply", "Reply", "default", ""], hints, 15000];
+  assert.equal(marshal({ ...notify, body }, 9).toString("hex"), NOTIFY);
+  assert.equal(marshal({ ...notify, body: ["Talpy Den", 0, "", "s", "b", [], new Map(), 0] }, 3).toString("hex"), NOTIFY_EMPTY, "empty: padded all the same");
+  assert.deepEqual(unmarshal(bytes(NOTIFY))?.message?.body, [], "read: left unread");
+  const call = { type: "call" as const, path: "/a", member: "M" };
+  const wrong: [string, string, WireValue[]][] = [
+    ["a byte over 255", "y", [256]],
+    ["a list for a dictionary", "a{sv}", [["a"]]],
+    ["a dictionary for a list", "as", [new Map()]],
+    ["a variant of two types", "v", [new BusVariant("ss", "a")]],
+    ["a variant that isn't one", "v", ["a"]],
+    ["a variant's value not of its type", "v", [new BusVariant("u", "a")]],
+    ["a struct", "(ss)", [["a", "b"]]],
+    ["variants nested 70 deep", "v", [Array.from({ length: 70 }).reduce<WireValue>((v) => new BusVariant("v", v), new BusVariant("s", "a"))]],
+  ];
+  for (const [what, signature, values] of wrong) assert.throws(() => marshal({ ...call, signature, body: values }, 1), BusError, what);
+});
+
 test("a message cut anywhere asks for more bytes", () => {
   for (const hex of [HELLO, REQUEST_NAME, CALL_S, RETURN_U, LE_SU, BE_SU, CALL_RECEIVED, ERROR, ARRAY_BODY]) {
     const b = bytes(hex);
@@ -148,8 +199,9 @@ test("a malformed one throws BusError, and one that can't be a message (or over 
   for (const [what, b] of bad) assert.throws(() => unmarshal(b), BusError, what);
   // What can't be a message isn't written
   const call = { type: "call" as const, path: "/a", member: "M" };
-  const wrong: [string, Omit<BusMessage, "serial">][] = [
-    ["a body of another type", { ...call, signature: "as", body: ["a"] }],
+  const wrong: [string, BusMessageOut][] = [
+    ["an array's value that isn't a list", { ...call, signature: "as", body: ["a"] }],
+    ["a signature that isn't one", { ...call, signature: "a", body: [[]] }],
     ["a value that isn't its type", { ...call, signature: "u", body: ["7"] }],
     ["a u that doesn't fit", { ...call, signature: "u", body: [2 ** 32] }],
     ["a string with a NUL", { ...call, signature: "s", body: ["a\0b"] }],

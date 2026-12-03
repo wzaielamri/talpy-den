@@ -2,7 +2,8 @@
 // - dist/main.js, the main process (Node, CommonJS, electron external), and dist/preload.js, the pages' preload (one
 //   CommonJS file, electron external: a sandboxed preload can require nothing else);
 // - dist/core/: Talpy Den's core as a process (talpy-den-core.js, core/src/service/main.ts), the Python backend in
-//   code/ (package/contents/code/*.py, never a __pycache__) and statusline-snippet.sh beside it (main.ts reads it at
+//   code/ (package/contents/code/*.py, never a __pycache__), Talpy's poses for the desktop notifications in pets/
+//   (package/contents/pets/notify-*.svg) and statusline-snippet.sh beside it (main.ts reads it at
 //   path.join(codeDir, "..", "statusline-snippet.sh")): what the app runs in-process and what its core unit runs;
 // - dist/ui/: the pages' files, served at talpy://ui/ (pages.ts): VS Code's bundles of the dashboard and Talpy Chat,
 //   byte for byte (vscode/esbuild.mjs --webview --production, into out/vscode-ui: vscode/dist stays VS Code's own;
@@ -67,7 +68,9 @@ const node = {
   define,
 };
 
-// The Python backend in folder/code, made anew (a script removed from the backend doesn't stay)
+// The Python backend in folder/code, and Talpy's poses for the desktop notifications in folder/pets
+// (package/contents/pets/notify-*.svg: the core finds them beside its code, notify.ts poseIcon), each made anew (a
+// script or a picture removed doesn't stay)
 function backend(folder) {
   const code = join(folder, "code");
   rmSync(code, { recursive: true, force: true });
@@ -76,6 +79,11 @@ function backend(folder) {
   for (const entry of readdirSync(from, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith(".py")) copyFileSync(join(from, entry.name), join(code, entry.name));
   }
+  const pets = join(folder, "pets");
+  rmSync(pets, { recursive: true, force: true });
+  mkdirSync(pets, { recursive: true });
+  const poses = join("..", "package", "contents", "pets");
+  for (const name of readdirSync(poses).filter((f) => /^notify-[a-z]+\.svg$/.test(f))) copyFileSync(join(poses, name), join(pets, name));
 }
 
 // Where the rpm installs the app (electron-builder.yml: /opt/<productName>, its linux.executableName) and its core

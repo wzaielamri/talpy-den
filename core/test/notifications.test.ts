@@ -8,8 +8,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { mock, test } from "node:test";
-import { appIcon, DesktopNotifications, gvariantString, type Notice } from "../src/platform/linux/notifications";
+import { Emitter } from "../src/events";
+import { type BusMessage, type BusVariant, type SignalMatch, SessionBus, type WireValue } from "../src/platform/linux/dbus";
+import { appIcon, DesktopNotifications, gvariantString, type Notice, type NoticeShown } from "../src/platform/linux/notifications";
 import { helpers, sleep, testEnvironment, until } from "./support/modes";
+import { noDbusDaemon, privateBus } from "./support/privateBus";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
 
@@ -19,12 +22,14 @@ const closed = (id: number, reason: number) => `${SIGNALS}.NotificationClosed (u
 
 interface Stub { bin: string; signals: string; calls(): string[][]; env: NodeJS.ProcessEnv }
 
-// A gdbus that notes each run's arguments (one line each, \x1f between them); its calls answer ids 7, 8, 9…, unless
-// the test wrote a failure (half a second late while the test wrote slow, and id n's only once it removed hold-n); its
-// monitor notes its pid, says what gdbus monitor says first, then follows signals (and
-// ends with its parent). env: the test environment with this bin first on PATH. One run at a time notes its arguments
-// and takes its id (flock), so the calls' ids follow their order, as a server never gives two calls one id: two Notify
-// calls on their way at once, under load, once read the same id, and every id the test named after them was off by one
+// A gdbus that notes each run's arguments (one line each, \x1f between them); its Notify calls answer ids 7, 8, 9…
+// (one that replaces an id: that id, as the spec says), unless the test wrote a failure (half a second late while the
+// test wrote slow, and id n's only once it removed hold-n); GetCapabilities answers a server's list, with inline-reply
+// once the test wrote inline; CloseNotification answers nothing. Its monitor notes its pid, says what gdbus monitor
+// says first, then follows signals (and ends with its parent). env: the test environment with this bin first on PATH.
+// One run at a time notes its arguments and takes its id (flock), so the calls' ids follow their order, as a server
+// never gives two calls one id: two Notify calls on their way at once, under load, once read the same id, and every id
+// the test named after them was off by one
 function stubGdbus(): Stub {
   const bin = fs.mkdtempSync(path.join(testEnvironment().root, "gdbus-"));
   const signals = path.join(bin, "signals");
@@ -37,7 +42,13 @@ function stubGdbus(): Stub {
     `{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> '${argv}'`,
     'case "$1" in',
     `  call) if [ -f '${bin}/fail' ]; then echo 'Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable' >&2; exit 1; fi`,
-    `        n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; exec 9>&-`,
+    '        case "$8" in',
+    `          *.GetCapabilities) exec 9>&-; if [ -f '${bin}/inline' ]; then echo "(['actions', 'body', 'body-markup', 'inline-reply', 'persistence'],)";`,
+    "                             else echo \"(['actions', 'body', 'body-markup', 'persistence'],)\"; fi; exit 0 ;;",
+    "          *.CloseNotification) exec 9>&-; echo '()'; exit 0 ;;",
+    "        esac",
+    '        r=${10#uint32 }',
+    `        if [ "$r" != 0 ]; then n=$r; else n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; fi; exec 9>&-`,
     `        if [ -f '${bin}/slow' ]; then sleep 0.5; fi`,
     `        while [ -f '${bin}/hold-'$n ]; do sleep 0.02; done`, // (the answer of id n held while the test holds it)
     `        echo "(uint32 $n,)" ;;`,
@@ -53,7 +64,9 @@ function stubGdbus(): Stub {
 }
 
 const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], expireMs: 18000, ...o });
-const notifyCalls = (stub: Stub) => stub.calls().filter((args) => args[0] === "call");
+const callsOf = (stub: Stub, method: string) => stub.calls().filter((args) => args[0] === "call" && args[7] === `org.freedesktop.Notifications.${method}`);
+const notifyCalls = (stub: Stub) => callsOf(stub, "Notify");
+const closeCalls = (stub: Stub) => callsOf(stub, "CloseNotification").map((args) => args[8]);
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -342,7 +355,7 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
     fs.appendFileSync(stub.signals, invoked(7, "0"));
     assert.equal(await first, 0, "Allow once, from the history after lunch");
     // 51 expired: the oldest answers null, the newest 50 stay
-    const shown: Promise<number | null | "unshown">[] = [];
+    const shown: Promise<NoticeShown>[] = [];
     for (let n = 1; n <= 51; n++) {
       shown.push(notes.show(notice()));
       assert.ok(await until(() => notifyCalls(stub).length === n + 1, 10000));
@@ -460,5 +473,275 @@ test("expired ones keep the order their expiries came in, Notify's answers in an
     assert.equal(await awaited(second), 1);
   } finally {
     notes.dispose();
+  }
+});
+
+// One notification per key (a chat's): the next takes the last one's place, whose buttons then answer nothing. Still
+// showing, it's replaced where it is (replaces_id); expired into the desktop's history, it's closed and the next shows
+// anew (Plasma would replace it in its history, with no popup). A click on the replaced one heard while its replacement
+// is on its way is the old one's
+test("a chat's next notification replaces its last: the last answers null", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  const pending = Symbol("pending");
+  const settled = (p: Promise<unknown>) => Promise.race([p, sleep(300).then(() => pending)]);
+  try {
+    const last = notes.show(notice({ key: "fix-auth" }));
+    assert.ok(await until(() => inside(notes).open.has(7), 10000), "Notify answered");
+    fs.writeFileSync(path.join(stub.bin, "hold-7"), ""); // (the replacement's answer held)
+    const next = notes.show(notice({ key: "fix-auth", summary: "fix-auth asks for a permission" }));
+    assert.equal(await awaited(last), null, "the last answers null at once");
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    assert.equal(notifyCalls(stub)[1][9], "uint32 7", "replaced where it shows");
+    fs.appendFileSync(stub.signals, invoked(7, "1")); // (a click on the old one, as the new one comes)
+    assert.ok(await until(() => inside(notes).serverHeard, 10000), "the click heard");
+    fs.rmSync(path.join(stub.bin, "hold-7"));
+    assert.ok(await until(() => inside(notes).open.has(7), 10000), "the new one's Notify answered: id 7 again");
+    assert.equal(await settled(next), pending, "the old one's click isn't the new one's");
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await awaited(next), 0, "the new one's buttons answer");
+    // another key: a notification of its own
+    const other = notes.show(notice({ key: "fix-tests" }));
+    assert.ok(await until(() => inside(notes).open.has(8), 10000));
+    assert.equal(notifyCalls(stub)[2][9], "uint32 0");
+    // expired into the history: closed, and the next one shows anew
+    fs.appendFileSync(stub.signals, closed(8, 1));
+    assert.ok(await until(() => expiredOf(notes, 8) > 0, 10000));
+    const anew = notes.show(notice({ key: "fix-tests" }));
+    assert.equal(await awaited(other), null);
+    assert.ok(await until(() => inside(notes).open.has(9), 10000));
+    assert.equal(notifyCalls(stub)[3][9], "uint32 0", "not replaced in the history, where it wouldn't show");
+    assert.ok(await until(() => closeCalls(stub).length === 1, 10000));
+    assert.deepEqual(closeCalls(stub), ["uint32 8"]);
+    fs.appendFileSync(stub.signals, closed(8, 3) + invoked(9, "2"));
+    assert.equal(await awaited(anew), 2);
+  } finally {
+    notes.dispose();
+  }
+});
+
+test("close(key) closes it, and it answers null", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const shown = notes.show(notice({ key: "fix-auth" }));
+    assert.ok(await until(() => inside(notes).open.has(7), 10000));
+    notes.close("fix-auth");
+    assert.equal(await awaited(shown), null);
+    notes.close("fix-auth"); // (closed already: nothing more)
+    notes.close("fix-tests"); // (none of that key)
+    assert.ok(await until(() => closeCalls(stub).length === 1, 10000));
+    // one closed while it's on its way: closed as its id comes
+    fs.writeFileSync(path.join(stub.bin, "hold-8"), "");
+    const onItsWay = notes.show(notice({ key: "fix-docs" }));
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    notes.close("fix-docs");
+    fs.rmSync(path.join(stub.bin, "hold-8"));
+    assert.equal(await awaited(onItsWay), null);
+    assert.ok(await until(() => closeCalls(stub).length === 2, 10000));
+    assert.deepEqual(closeCalls(stub), ["uint32 7", "uint32 8"]);
+    assert.equal(inside(notes).open.size, 0);
+  } finally {
+    notes.dispose();
+  }
+});
+
+// (the reply field's words, standing in for Reply…, the first action)
+const replyNotice = (o: Partial<Notice> = {}): Notice =>
+  notice({ summary: "fix-auth finished", body: "Took 2m", actions: ["Reply…", "Open"], reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 }, ...o });
+
+test("no inline-reply capability: no reply field, the buttons as given", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(true) }, () => undefined);
+  try {
+    const answer = notes.show(replyNotice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    assert.deepEqual(notifyCalls(stub)[0].slice(13), ["['0', 'Reply…', '1', 'Open', 'default', '']",
+      "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 1>}", "int32 18000"]);
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await answer, 0, "Reply…, which asks in a box");
+    const next = notes.show(replyNotice());
+    assert.ok(await until(() => inside(notes).open.has(8), 10000));
+    fs.appendFileSync(stub.signals, invoked(8, "1"));
+    assert.equal(await next, 1);
+  } finally {
+    notes.dispose();
+  }
+  assert.equal(callsOf(stub, "GetCapabilities").length, 1, "asked once");
+  // the server has it, but there's no session bus to show it through (the app's own connection): the same, said once
+  fs.writeFileSync(path.join(stub.bin, "inline"), "");
+  const logs: string[] = [];
+  const noBus = new DesktopNotifications({ ...stub.env, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus" }, (m) => void logs.push(m));
+  try {
+    for (const id of [9, 10]) {
+      const answer = noBus.show(replyNotice());
+      assert.ok(await until(() => inside(noBus).open.has(id), 10000));
+      assert.equal(notifyCalls(stub).at(-1)![13], "['0', 'Reply…', '1', 'Open', 'default', '']");
+      fs.appendFileSync(stub.signals, invoked(id, "1"));
+      assert.equal(await answer, 1);
+    }
+    assert.equal(logs.filter((l) => /session bus/.test(l)).length, 1, logs.join("\n"));
+  } finally {
+    noBus.dispose();
+  }
+});
+
+test("a pose's picture is the notification's icon; with none, the app's", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(true) }, () => undefined);
+  try {
+    const posed = notes.show(notice({ icon: "/opt/talpy den/resources/core/pets/notify-oncall.svg" }));
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    assert.equal(notifyCalls(stub)[0][10], "'file:///opt/talpy%20den/resources/core/pets/notify-oncall.svg'", "a file:// URI");
+    assert.match(notifyCalls(stub)[0][14], /'desktop-entry': <'org\.wzaielamri\.talpyden\.app'>/, "the desktop entry kept: the app's name and small icon");
+    const plain = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
+    assert.equal(notifyCalls(stub)[1][10], "'talpy-den'", "the app's");
+    fs.appendFileSync(stub.signals, closed(7, 2) + closed(8, 2));
+    assert.deepEqual([await posed, await plain], [null, null]);
+  } finally {
+    notes.dispose();
+  }
+});
+
+// The app's own connection, as a test sees it: the calls made on it (Notify's values as written), and the server's
+// signals sent to it (to all its match rules take, or to it alone)
+class FakeBus {
+  readonly uniqueName = ":1.7";
+  readonly calls: { member: string; signature: string; body: readonly WireValue[] }[] = [];
+  private readonly matches = new Set<{ match: SignalMatch; fn: (m: BusMessage) => void }>();
+  private readonly closed = new Emitter<void>();
+  readonly onDidClose = this.closed.event;
+  disposed = false;
+  private id = 40;
+
+  async nameOwner(name: string): Promise<string | null> {
+    return name === "org.freedesktop.Notifications" ? ":1.2" : null;
+  }
+
+  onSignal(match: SignalMatch, fn: (m: BusMessage) => void) {
+    const entry = { match, fn };
+    this.matches.add(entry);
+    return { dispose: () => void this.matches.delete(entry) };
+  }
+
+  // (heardWith: the signals that come in the same read as Notify's return, heard before its await goes on, as
+  // SessionBus reads them)
+  heardWith?: (id: number) => void;
+
+  async call(_dest: string, _path: string, _iface: string, member: string, signature: string, body: readonly WireValue[]): Promise<BusMessage> {
+    this.calls.push({ member, signature, body });
+    const id = ++this.id;
+    this.heardWith?.(id);
+    return { type: "return", serial: 1, signature: "u", body: [id] };
+  }
+
+  // The server's signal (sender :1.2, or the bus's own NameOwnerChanged), to destination alone or to all
+  signal(member: string, signature: string, body: BusMessage["body"], destination?: string): void {
+    const iface = member === "NameOwnerChanged" ? "org.freedesktop.DBus" : "org.freedesktop.Notifications";
+    const sender = member === "NameOwnerChanged" ? "org.freedesktop.DBus" : ":1.2";
+    for (const { match, fn } of [...this.matches]) {
+      if (match.sender === sender && match.member === member && (match.destination === undefined || match.destination === destination)) {
+        fn({ type: "signal", serial: 1, sender, iface, member, signature, body, ...(destination ? { destination } : {}) });
+      }
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+  }
+}
+
+// KDE's reply field, where the server has it: the inline-reply action ("Reply") and its hints in place of Reply…,
+// shown through the app's own connection (the server sends the reply to the connection that showed it alone), and
+// every answer of it from there: what's typed, an action, the server gone
+test("the reply field in place of Reply…, through the app's own connection, whose answers it takes", linuxOnly, async () => {
+  const stub = stubGdbus();
+  fs.writeFileSync(path.join(stub.bin, "inline"), "");
+  const buses: FakeBus[] = [];
+  const connect = async () => {
+    buses.push(new FakeBus());
+    return buses.at(-1)! as unknown as SessionBus;
+  };
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(true) }, () => undefined, "gdbus", connect);
+  const notifies = () => buses.flatMap((b) => b.calls.filter((c) => c.member === "Notify"));
+  try {
+    const replied = notes.show(replyNotice({ key: "fix-auth", icon: "/opt/td/pets/notify-trophy.svg" }));
+    assert.ok(await until(() => notifies().length === 1, 10000));
+    const [{ signature, body }] = notifies();
+    assert.equal(signature, "susssasa{sv}i");
+    const [app, replaces, icon, summary, text, actions, hints, expire] = body;
+    assert.deepEqual([app, replaces, icon, summary, text, expire], ["Talpy Den", 0, "file:///opt/td/pets/notify-trophy.svg", "fix-auth finished", "Took 2m", 18000]);
+    assert.deepEqual(actions, ["1", "Open", "inline-reply", "Reply", "default", ""], "the field in place of Reply…");
+    assert.deepEqual([...(hints as Map<string, BusVariant>)].map(([k, v]) => [k, v.signature, v.value]), [
+      ["desktop-entry", "s", "org.wzaielamri.talpyden.app"], ["urgency", "y", 1],
+      ["x-kde-reply-placeholder-text", "s", "Reply to fix-auth…"], ["x-kde-reply-submit-button-text", "s", "Send"],
+      ["x-kde-reply-submit-button-icon-name", "s", "document-send"],
+    ]);
+    assert.deepEqual(stub.calls().map((args) => args[7] ?? args[0]), ["org.freedesktop.Notifications.GetCapabilities"], "no gdbus Notify, no monitor");
+    const [bus] = buses;
+    bus.signal("NotificationReplied", "us", [41, "sent to all"]); // (not to this connection: not its reply)
+    bus.signal("NotificationReplied", "us", [41, "go on"], bus.uniqueName);
+    bus.signal("NotificationClosed", "uu", [41, 3]); // (the server closes it after the reply: the reply came first)
+    assert.deepEqual(await awaited(replied), { reply: "go on" });
+    // a reply read in one go with Notify's return (heard before its await goes on): kept for it
+    bus.heardWith = (id) => {
+      bus.signal("NotificationReplied", "us", [id, "at once"], bus.uniqueName);
+      bus.signal("NotificationClosed", "uu", [id, 3]);
+    };
+    assert.deepEqual(await awaited(notes.show(replyNotice({ key: "fix-lint" }))), { reply: "at once" });
+    bus.heardWith = undefined;
+    // an action of one shown so, from the same connection
+    const opened = notes.show(replyNotice({ key: "fix-tests" }));
+    assert.ok(await until(() => inside(notes).open.has(43), 10000));
+    bus.signal("ActionInvoked", "us", [43, "default"]);
+    assert.equal(await awaited(opened), 1, "Open");
+    const kept = notes.show(replyNotice({ key: "fix-docs" }));
+    assert.ok(await until(() => inside(notes).open.has(44), 10000));
+    // the server left the bus (a new owner of its name): what's open through it answers null; the next opens anew
+    bus.signal("NameOwnerChanged", "sss", ["org.freedesktop.Notifications", ":1.2", ""]);
+    assert.equal(await awaited(kept), null);
+    assert.equal(bus.disposed, true);
+    void notes.show(replyNotice());
+    assert.ok(await until(() => buses.length === 2 && notifies().length === 5, 10000), "a new connection");
+    assert.equal(callsOf(stub, "GetCapabilities").length, 1, "the capability asked once");
+  } finally {
+    notes.dispose();
+  }
+  assert.equal(buses.every((b) => b.disposed), true, "dispose closes the connection");
+});
+
+// On a private bus (never the owner's): a notification server of the test's own, which sends a reply as Plasma does,
+// to the connection that called Notify alone. Its text comes back whole, quotes, backslashes and a new line too; one
+// sent to all isn't taken
+test("an inline reply comes back as its text, whole, from the server to the connection that showed it", { skip: linuxOnly.skip || noDbusDaemon }, async () => {
+  const bus = await privateBus();
+  const server = await SessionBus.connect(bus.env, () => undefined);
+  const stub = stubGdbus();
+  fs.writeFileSync(path.join(stub.bin, "inline"), "");
+  const notes = new DesktopNotifications({ ...stub.env, DBUS_SESSION_BUS_ADDRESS: bus.address }, () => undefined);
+  try {
+    assert.ok(server);
+    assert.equal(await server.requestName("org.freedesktop.Notifications"), "owner");
+    const callers: string[] = [];
+    server.serve("/org/freedesktop/Notifications", "org.freedesktop.Notifications", async (m) => {
+      callers.push(`${m.member} ${m.signature} ${m.sender}`);
+      return { signature: "u", body: [7] };
+    });
+    const answer = notes.show(replyNotice({ key: "fix-auth" }));
+    assert.ok(await until(() => callers.length === 1, 10000), "Notify called on the app's own connection");
+    const [member, signature, caller] = callers[0].split(" ");
+    assert.deepEqual([member, signature], ["Notify", "susssasa{sv}i"]);
+    const text = `it's "fine" \\ ok\nand ☕ — sent`;
+    const PATH = "/org/freedesktop/Notifications", IFACE = "org.freedesktop.Notifications";
+    server.emit(PATH, IFACE, "NotificationReplied", "us", [7, "not this one's"]); // (to all)
+    server.emit(PATH, IFACE, "NotificationReplied", "us", [7, text], caller);
+    server.emit(PATH, IFACE, "NotificationClosed", "uu", [7, 3]);
+    assert.deepEqual(await awaited(answer), { reply: text });
+    assert.deepEqual(notifyCalls(stub), [], "not through gdbus");
+  } finally {
+    notes.dispose();
+    server?.dispose();
+    await bus.stop();
   }
 });

@@ -116,6 +116,16 @@ test("the core's service runs the app's Electron as Node on the app's core", () 
   assert.ok(fs.existsSync(path.join(APP, "dist", "core", "talpy-den-core.js")), "the build made dist/core/talpy-den-core.js");
 });
 
+// Talpy's poses for the desktop notifications, where the core looks for them (notify.ts: codeDir/../pets): with the
+// core's build alone (core/esbuild.mjs) they'd be missing here, and every notification would keep the app's icon
+test("the build puts the poses beside the core's code", () => {
+  const pets = path.join(APP, "dist", "core", "pets");
+  const poses = fs.readdirSync(path.join(ROOT, "package", "contents", "pets")).filter((f) => /^notify-[a-z]+\.svg$/.test(f));
+  assert.deepEqual(poses.sort(), ["notify-error.svg", "notify-limit.svg", "notify-oncall.svg", "notify-sad.svg", "notify-trophy.svg"]);
+  assert.deepEqual(fs.readdirSync(pets).sort(), poses, "dist/core/pets: the poses, nothing else of the widget's pets");
+  assert.ok(fs.existsSync(path.join(pets, "..", "code", "talpy_den.py")), "beside code/");
+});
+
 test("the units are release 2's but for ExecStart's paths and the Environment line", () => {
   assert.equal(read(path.join(BUILT, SOCKET)), read(path.join(RELEASE_2, SOCKET)), "the socket unit is release 2's as it is");
   const template = read(path.join(RELEASE_2, SERVICE)).split("\n");
@@ -230,6 +240,7 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
     "/opt/talpy-den/resources/app.asar",
     "/opt/talpy-den/resources/core/talpy-den-core.js",
     "/opt/talpy-den/resources/core/statusline-snippet.sh",
+    "/opt/talpy-den/resources/core/pets/notify-oncall.svg",
     ...backend.map((f) => `/opt/talpy-den/resources/core/code/${f}`),
     "/usr/share/applications/org.wzaielamri.talpyden.app.desktop",
     "/usr/share/icons/hicolor/256x256/apps/talpy-den.png",

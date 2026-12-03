@@ -3,8 +3,8 @@
 
 import { Emitter } from "../src/events";
 import type {
-  ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
-  QuickPickOptions, SaveOptions, SettingScope, WindowFolder,
+  ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, NoticeAnswer, NoticeRequest, PickButton, PickItem, PickOptions,
+  QuickPick, QuickPickOptions, SaveOptions, SettingScope, WindowFolder,
 } from "../src/host";
 import type { ClientKind } from "../src/protocol/hello";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
@@ -102,6 +102,8 @@ export class FakeHost implements HostServices {
     // the New chat dialog's answer, as its page gives it (undefined: its page went)
     newChat?: (form: NewChatForm) => NewChatAnswer | undefined;
     saveTo?: (o: SaveOptions) => string | undefined;
+    // (a FakeHost with notices) a notice's answer: an action's index, a reply's text, or null
+    notice?: (n: NoticeRequest) => NoticeAnswer | Promise<NoticeAnswer>;
   } = {};
 
   values = new Map<string, unknown>(); // talpyDen.<key> -> value
@@ -123,8 +125,22 @@ export class FakeHost implements HostServices {
   private isActive: boolean | undefined; // set: the window is in use whatever its focus (VS Code's `active`)
   private isViewFocused: boolean | undefined; // set: the app's, whether its dashboard's window has the focus
 
-  constructor(options: { client?: ClientKind } = {}) {
+  // A chat's notifications with the desktop's touches (the app's host has them; VS Code's doesn't), made with
+  // { notices: true }: recorded as notices (and withdrawn), answered by answer.notice (none: null, as closed)
+  notice?: (n: NoticeRequest) => Promise<NoticeAnswer>;
+  withdraw?: (key: string) => void;
+  notices: NoticeRequest[] = [];
+  withdrawn: string[] = [];
+
+  constructor(options: { client?: ClientKind; notices?: boolean } = {}) {
     this.environment = { web: false, sessionId: "fake-window", variables: { ...process.env }, client: options.client ?? "vscode" };
+    if (options.notices) {
+      this.notice = async (n) => {
+        this.notices.push(n);
+        return (await this.answer.notice?.(n)) ?? null;
+      };
+      this.withdraw = (key) => void this.withdrawn.push(key);
+    }
   }
 
   // Sets a talpyDen setting, as the user would, and tells the listeners (undefined: set nowhere again, as VS

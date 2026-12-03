@@ -1,7 +1,9 @@
 // The session bus's wire, with no dependency: a Unix socket, D-Bus's login and its messages, as much of them as the
 // app's own name on the bus needs (appBus.ts; release 4's D-Bus interface for the panel icon and GNOME can build on
-// it). The rest of the core reaches the bus through gdbus (notifications.ts, lock.ts, trayWatch.ts): this is for a
-// name the app owns and answers on, which a gdbus process can't do.
+// it), and a desktop notification with KDE's reply field (notifications.ts). The rest of the core reaches the bus
+// through gdbus (notifications.ts, lock.ts, trayWatch.ts): this is for a name the app owns and answers on, and for a
+// call whose answers come to the connection that made it, after it (Plasma sends a notification's reply to the
+// connection that showed it alone), which a gdbus process can't do.
 // - busAddress: the first unix:path= or unix:abstract= entry of DBUS_SESSION_BUS_ADDRESS's ;-list (its guid= and other
 //   keys ignored, %XX undone); unset, $XDG_RUNTIME_DIR/bus, as libdbus and GDBus have it. Any other transport (tcp:,
 //   nonce-tcp:, unixexec:, …) is never used: the app opens no network port and runs nothing to reach the bus.
@@ -9,8 +11,10 @@
 //   credentials), the bus's "OK <guid>", then "BEGIN" and Hello, whose answer is the connection's unique name.
 // - Messages (marshal, unmarshal): D-Bus 1.0, written little-endian, read in either byte order; header fields 1–8
 //   (UNIX_FDS, 9, is read and ignored: no fd is ever passed, since none was asked for; a field of a code the spec
-//   doesn't have yet is skipped, as it says). A body's values are carried only for the types s, o and g (as
-//   strings), u and i (as numbers); a body of any other type is left unread (body [], its signature kept), so a
+//   doesn't have yet is skipped, as it says). A body's values are read only for the types s, o and g (as strings), u
+//   and i (as numbers), and written for those and for y (a number), b (a boolean), arrays (a list, or a Map for a
+//   dictionary) and variants (BusVariant), as the calls of others' methods the app makes take them (Notify, with KDE's
+//   reply field: notifications.ts); a body of any other type is left unread (body [], its signature kept), so a
 //   message's handler answers it InvalidArgs instead of the connection ending. A message of a type the spec doesn't
 //   have yet (5–255) is skipped, as it says, and so is one over MAX_MESSAGE (up to the spec's 128 MiB): SessionBus
 //   drops its bytes as they come, keeping none, and stays connected, so no program on the bus can end the app's
@@ -24,7 +28,8 @@
 // - SessionBus: one connection. Reads and writes are on the socket's own events: no timer but a call's (and the
 //   login's) timeout. Calls get their answer by serial; signals reach the onSignal subscriptions whose match they
 //   fit, checked here too (a signal sent straight to this connection skips the bus's match rules, and its sender
-//   can't be a well-known name it doesn't own); a method call reaches the object served at its path, if its
+//   can't be a well-known name it doesn't own; a match with a destination takes only a signal sent to that one);
+//   emit sends one; a method call reaches the object served at its path, if its
 //   interface is that object's (or it names none). Peer.Ping is answered; any other call gets UnknownMethod. A
 //   handler that throws answers Failed. Nothing a message carries is logged: only that the bus wasn't there, or the
 //   connection closed, and why.
@@ -92,7 +97,15 @@ function unescapeValue(v: string): string | null {
   return Buffer.from(bytes).toString("utf8");
 }
 
-export type BusValue = string | number; // s o g as strings; u i as numbers (the only types it carries)
+export type BusValue = string | number; // s o g as strings; u i as numbers (the only types it reads)
+
+// A variant's value as it's written: its type (one complete type) and the value
+export class BusVariant {
+  constructor(readonly signature: string, readonly value: WireValue) {}
+}
+// What a body's value may be when it's written: BusValue; y as a number, b as a boolean; an array as a list, or a Map
+// for a dictionary (a{..}); a variant as a BusVariant
+export type WireValue = BusValue | boolean | readonly WireValue[] | ReadonlyMap<string | number, WireValue> | BusVariant;
 
 // flags: unmarshal gives the message's; marshal writes 0 for a call and NO_REPLY_EXPECTED for the rest, unless given
 export interface BusMessage {
@@ -127,10 +140,31 @@ const DEPTH_MAX = 64; // (the spec's: 32 arrays and 32 structs deep; a variant i
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
+// What a message is when it's written: its body's values may be more than read ones (WireValue)
+export type BusMessageOut = Omit<BusMessage, "serial" | "body"> & { body: readonly WireValue[] };
+
+// A signature's complete types, in order (BusError: it isn't one, or nests over DEPTH_MAX)
+function completeTypes(sig: string): string[] {
+  if (sig.length > 255) throw new BusError("a signature over 255 characters");
+  const types: string[] = [];
+  for (let i = 0; i < sig.length;) {
+    const end = typeEnd(sig, i, 0);
+    types.push(sig.slice(i, end));
+    i = end;
+  }
+  return types;
+}
+
 // A message as bytes. Throws BusError when it can't be one (a value that isn't of its type, a string with a NUL, an
-// object path that isn't one, a body type other than s o g u i, or over MAX_MESSAGE)
-export function marshal(m: Omit<BusMessage, "serial">, serial: number): Buffer {
-  if (!CARRIED_TYPES.test(m.signature) || m.signature.length !== m.body.length) throw new BusError(`a body that isn't its signature's (${m.signature})`);
+// object path that isn't one, a body type it doesn't write, or over MAX_MESSAGE)
+export function marshal(m: BusMessageOut, serial: number): Buffer {
+  let types: string[];
+  try {
+    types = completeTypes(m.signature);
+  } catch {
+    types = [];
+  }
+  if (types.join("") !== m.signature || types.length !== m.body.length) throw new BusError(`a body that isn't its signature's (${m.signature})`);
   const w = new Writer();
   w.byte(0x6c); // ('l': little-endian)
   w.byte(TYPES.indexOf(m.type) + 1);
@@ -150,7 +184,7 @@ export function marshal(m: Omit<BusMessage, "serial">, serial: number): Buffer {
   const fields = w.at - 16;
   w.align(8);
   const start = w.at;
-  for (let i = 0; i < m.body.length; i++) w.value(m.signature[i], m.body[i]);
+  for (let i = 0; i < m.body.length; i++) w.value(types[i], m.body[i]);
   const b = w.done();
   if (b.length > MAX_MESSAGE) throw new BusError("a message over 1 MiB");
   b.writeUInt32LE(b.length - start, 4);
@@ -237,8 +271,45 @@ class Writer {
     this.at += 4;
   }
 
-  value(type: string, v: BusValue): void {
-    switch (type) {
+  // v as the complete type type (depth: how deep in arrays and variants it is)
+  value(type: string, v: WireValue, depth = 0): void {
+    if (depth > DEPTH_MAX) throw new BusError("a value nested too deep");
+    switch (type[0] === "a" ? "a" : type) {
+      case "y":
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 255) throw new BusError("a value that isn't a y");
+        this.byte(v);
+        return;
+      case "b":
+        if (typeof v !== "boolean") throw new BusError("a value that isn't a b");
+        this.u32(v ? 1 : 0);
+        return;
+      case "v": {
+        if (!(v instanceof BusVariant) || completeTypes(v.signature).length !== 1) throw new BusError("a value that isn't a v");
+        this.value("g", v.signature);
+        this.value(v.signature, v.value, depth + 1);
+        return;
+      }
+      case "a": {
+        // (its length: its elements' bytes, from after the padding to the first one's alignment, which is there even
+        // with none)
+        const element = type.slice(1);
+        const entry = element[0] === "{" ? completeTypes(element.slice(1, -1)) : null;
+        if (entry ? !(v instanceof Map) || entry.length !== 2 : !Array.isArray(v)) throw new BusError(`a value that isn't an ${type}`);
+        this.u32(0);
+        const lengthAt = this.at - 4;
+        this.align(ALIGN[element[0]]);
+        const start = this.at;
+        if (entry) {
+          for (const [key, value] of v as ReadonlyMap<string | number, WireValue>) {
+            this.align(8);
+            this.value(entry[0], key, depth + 1);
+            this.value(entry[1], value, depth + 1);
+          }
+        } else for (const item of v as readonly WireValue[]) this.value(element, item, depth + 1);
+        if (this.at - start > 2 ** 26) throw new BusError("an array over the spec's 64 MiB");
+        this.b.writeUInt32LE(this.at - start, lengthAt);
+        return;
+      }
       case "u":
       case "i": {
         const [lo, hi] = type === "u" ? [0, 0xffffffff] : [-0x80000000, 0x7fffffff];
@@ -416,7 +487,8 @@ function typeEnd(sig: string, i: number, depth: number): number {
 }
 
 export type BusReply = { signature: string; body: BusValue[] } | { error: string; text: string };
-export interface SignalMatch { sender: string; iface: string; member: string; arg0?: string }
+// destination: only a signal sent to that connection alone (a unique name: this one's), not one sent to all
+export interface SignalMatch { sender: string; iface: string; member: string; arg0?: string; destination?: string }
 
 interface Pending { done(m: BusMessage): void; fail(e: Error): void; timer: NodeJS.Timeout }
 
@@ -468,7 +540,7 @@ export class SessionBus implements Disposable {
 
   // A method call's answer (a return or an error, as it came); rejects with BusError when none came within timeoutMs,
   // or the connection closed first
-  call(dest: string, path: string, iface: string, member: string, signature: string, body: BusValue[], timeoutMs = CALL_MS): Promise<BusMessage> {
+  call(dest: string, path: string, iface: string, member: string, signature: string, body: readonly WireValue[], timeoutMs = CALL_MS): Promise<BusMessage> {
     return new Promise((done, fail) => {
       let serial: number;
       try {
@@ -520,6 +592,17 @@ export class SessionBus implements Disposable {
         this.call(BUS.name, BUS.path, BUS.iface, "RemoveMatch", "s", [rule]).catch(() => {});
       },
     };
+  }
+
+  // A signal, sent to every connection whose match rules take it, or to destination alone; false when it can't be
+  // (the connection closed, or a value that isn't its type)
+  emit(path: string, iface: string, member: string, signature: string, body: readonly WireValue[], destination?: string): boolean {
+    try {
+      this.send({ type: "signal", path, iface, member, signature, body, ...(destination ? { destination } : {}) });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   dispose(): void {
@@ -640,7 +723,7 @@ export class SessionBus implements Disposable {
   }
 
   // Writes m with the next serial (never 0): its serial
-  private send(m: Omit<BusMessage, "serial">): number {
+  private send(m: BusMessageOut): number {
     if (this.ended) throw new BusError("the session bus connection closed");
     this.serial = this.serial >= 0xffffffff ? 1 : this.serial + 1;
     this.socket.write(marshal(m, this.serial));
@@ -675,10 +758,12 @@ export class SessionBus implements Disposable {
 
 function matchRule(m: SignalMatch): string {
   const q = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
-  return `type='signal',sender=${q(m.sender)},interface=${q(m.iface)},member=${q(m.member)}${m.arg0 === undefined ? "" : `,arg0=${q(m.arg0)}`}`;
+  return `type='signal',sender=${q(m.sender)},interface=${q(m.iface)},member=${q(m.member)}${m.arg0 === undefined ? "" : `,arg0=${q(m.arg0)}`}` +
+    (m.destination === undefined ? "" : `,destination=${q(m.destination)}`);
 }
 
 function fits(m: BusMessage, match: SignalMatch): boolean {
   return m.sender === match.sender && m.iface === match.iface && m.member === match.member &&
-    (match.arg0 === undefined || (m.signature[0] === "s" && m.body[0] === match.arg0));
+    (match.arg0 === undefined || (m.signature[0] === "s" && m.body[0] === match.arg0)) &&
+    (match.destination === undefined || m.destination === match.destination);
 }

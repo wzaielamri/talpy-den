@@ -1027,6 +1027,8 @@ export class Dashboard implements Disposable {
       this.noteUnseen(changes);
       if (!this.demo) {
         this.notifier.handle(changes, { holdDone: this.holdingBack(now) });
+        // (a waiting notification whose chat no longer waits, closed: a host's with withdraw only, the app's)
+        if (this.host.withdraw) this.notifier.settle(() => this.waitingNow());
         this.toPhone(changes, now);
       }
     } catch (e) {
@@ -1048,6 +1050,18 @@ export class Dashboard implements Disposable {
       minMs: this.settings.notifyDoneMinSeconds() * 1000,
     });
     if (texts.length) this.phone.tell(texts, this.settings.phoneDevice());
+  }
+
+  // The rows that wait now, every source's, by key as their notices are (trackKey, petKeyOf's): this computer's, and
+  // each host's as its last answer had them (its check failing since: its chats may wait still, and their
+  // notifications stay)
+  private waitingNow(): Set<string> {
+    const keys = new Set<string>();
+    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (s.state === "waiting") keys.add(trackKey(s));
+    for (const h of this.hosts.values()) {
+      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (s.state === "waiting") keys.add(trackKey(s, h.name));
+    }
+    return keys;
   }
 
   // You're away: what finished (and a queued task that started) waits for the digest

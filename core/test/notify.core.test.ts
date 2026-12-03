@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { AwayWatch } from "../src/away";
-import { Notifier } from "../src/notify";
+import { Notifier, poseOf } from "../src/notify";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost } from "../src/remote/serveHost";
 import { demoState } from "../src/shared/demo";
@@ -681,6 +681,138 @@ test("a lead's or the app's note's temp file a process that ended left is swept"
   const notifier = new Notifier(fake, { sound() {} } as never, () => undefined);
   try {
     assert.deepEqual(fs.readdirSync(dir).sort(), [...kept].sort());
+  } finally {
+    notifier.dispose();
+  }
+});
+
+// The app's host: a chat's notices through notice (FakeHost with notices), the Notifier's code in a folder of the
+// test's, the poses beside it as the build puts them (pets/notify-<pose>.svg; poses false: none there)
+const POSES = ["oncall", "trophy", "sad", "limit", "error"] as const;
+const appNotifier = (o: { poses?: boolean } = {}) => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
+  caches.push(cache);
+  const core = path.join(cache, "core");
+  fs.mkdirSync(path.join(core, "code"), { recursive: true });
+  if (o.poses !== false) {
+    fs.mkdirSync(path.join(core, "pets"));
+    for (const pose of POSES) fs.writeFileSync(path.join(core, "pets", `notify-${pose}.svg`), "<svg/>");
+  }
+  const fake = new FakeHost({ client: "app", notices: true });
+  fake.environment.variables.XDG_CACHE_HOME = cache;
+  const notifier = new Notifier(fake, { sound() {}, codeDir: path.join(core, "code") } as never, () => undefined);
+  return { fake, notifier, pets: path.join(core, "pets") };
+};
+const chatOf = (o: Record<string, unknown>) => ({ ...demoState(Date.now()).status!.groups[0].sessions[0], permission: null, ...o }) as unknown as Session;
+const noticed = (...notices: { key: string; kind: "waiting" | "done" | "stopped" | "overlap" | "reset"; title: string; body: string; session: Session }[]) =>
+  ({ notices, petEvents: [], sound: "" as const, finished: [] });
+
+test("an inline reply is sent to the chat once", async () => {
+  const { fake, notifier, pets } = appNotifier();
+  try {
+    const replies: [string, string][] = [];
+    notifier.panes = { reply: async (c: { name: string }, text: string) => (replies.push([c.name, text]), { ok: true, message: "" }) } as never;
+    fake.answer.notice = () => ({ reply: "go on, and run the tests" });
+    notifier.handle(noticed({ key: "k1", kind: "done", title: "fix-auth finished", body: "Took 2m", session: chatOf({ state: "idle", name: "fix-auth" }) }));
+    assert.ok(await waitFor(() => replies.length === 1));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(replies, [["fix-auth", "go on, and run the tests"]], "sent once");
+    assert.deepEqual([fake.recorded.inputs, fake.recorded.messages], [[], []], "no box asked, no toast");
+    assert.deepEqual(fake.notices, [{
+      key: "k1", kind: "done", level: "info", title: "fix-auth finished", text: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"],
+      icon: path.join(pets, "notify-trophy.svg"), reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
+    }]);
+    // nothing typed: nothing sent; a permission prompt's buttons have no Reply…: no reply field
+    fake.answer.notice = () => ({ reply: "  " });
+    notifier.handle(noticed({ key: "k2", kind: "done", title: "fix-tests finished", body: "", session: chatOf({ state: "idle", name: "fix-tests" }) }));
+    const asks = chatOf({ state: "waiting", name: "fix-docs", permission: { tool: "Bash", line: "Bash", command: "npm test", file: "", diff: [], always: "", request: "r1", answer: "hook" } });
+    notifier.handle(noticed({ key: "k3", kind: "waiting", title: "fix-docs asks for a permission", body: "npm test", session: asks }));
+    assert.ok(await waitFor(() => fake.notices.length === 3));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(replies.length, 1);
+    assert.deepEqual([fake.notices[2].actions, fake.notices[2].reply], [["Allow once", "Deny", "Deny with a note…", "Open"], undefined]);
+  } finally {
+    notifier.dispose();
+  }
+});
+
+test("a waiting notification is closed once its chat stops waiting", async () => {
+  const { fake, notifier } = appNotifier();
+  try {
+    fake.answer.notice = (n) => (n.key === "answered" ? { action: n.actions.indexOf("Open") } : new Promise(() => undefined)); // (open, unanswered)
+    const waiting = (key: string) => ({ key, kind: "waiting" as const, title: `${key} needs your input`, body: "", session: chatOf({ state: "waiting", name: key }) });
+    notifier.handle(noticed(waiting("fix-auth"), waiting("answered"), waiting("finished")));
+    notifier.handle(noticed({ key: "finished", kind: "done", title: "finished finished", body: "", session: chatOf({ state: "idle", name: "finished" }) }));
+    assert.ok(await waitFor(() => fake.notices.length === 4));
+    await new Promise((r) => setTimeout(r, 20));
+    let asked = 0;
+    const waitingNow = (...keys: string[]) => () => (asked++, new Set(keys));
+    notifier.settle(waitingNow("fix-auth"));
+    assert.deepEqual(fake.withdrawn, [], "it still waits");
+    notifier.settle(waitingNow());
+    assert.deepEqual(fake.withdrawn, ["fix-auth"], "it stopped waiting: withdrawn; not one answered, nor one a done one took the place of");
+    notifier.settle(waitingNow());
+    assert.deepEqual(fake.withdrawn, ["fix-auth"], "once");
+    assert.equal(asked, 2, "nothing waiting shown: the rows aren't asked for");
+  } finally {
+    notifier.dispose();
+  }
+});
+
+test("the pose follows the kind, and showPet off gives the app's icon", async () => {
+  const s = (o: Record<string, unknown>) => chatOf({ state: "idle", ...o });
+  assert.deepEqual([
+    poseOf("waiting", s({})), poseOf("overlap", s({})), poseOf("done", s({})), poseOf("done", s({ reason: "failed" })),
+    poseOf("stopped", s({ stopped: { kind: "limit" } })), poseOf("stopped", s({ stopped: { kind: "login" } })), poseOf("reset", s({})),
+    poseOf("digest", s({})), poseOf("digest", null),
+  ], ["oncall", "oncall", "trophy", "sad", "limit", "error", "trophy", "oncall", "trophy"]);
+  const { fake, notifier, pets } = appNotifier();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const failed = { key: "k", kind: "done" as const, title: "fix-auth failed", body: "", session: s({ name: "fix-auth", reason: "failed" }) };
+    notifier.handle(noticed(failed));
+    fake.set("showPet", false);
+    notifier.handle(noticed(failed));
+    // the away digest: its own key, Talpy on call while a chat waits; no title (the app's name heads it)
+    fake.set("showPet", true);
+    const message = "While you were away (1h 2m): Finished: fix-tests";
+    notifier.digest({ away: 3720000, title: "While you were away (1h 2m)", lines: [], message, first: { session: s({ state: "waiting", name: "fix-docs" }) } }, () => undefined);
+    mock.timers.tick(1000);
+    assert.equal(fake.notices.length, 3, "each asked as it's shown");
+    assert.deepEqual(fake.notices.map((n) => n.icon), [path.join(pets, "notify-sad.svg"), null, path.join(pets, "notify-oncall.svg")]);
+    assert.deepEqual([fake.notices[2].key, fake.notices[2].kind, fake.notices[2].title, fake.notices[2].actions], ["away-digest", "digest", "", ["Open fix-docs"]]);
+  } finally {
+    mock.timers.reset();
+    notifier.dispose();
+  }
+  // the pictures not there (a core built before them): the app's icon
+  const bare = appNotifier({ poses: false });
+  try {
+    bare.notifier.handle(noticed({ key: "k", kind: "done", title: "fix-auth finished", body: "", session: s({ name: "fix-auth" }) }));
+    assert.ok(await waitFor(() => bare.fake.notices.length === 1));
+    assert.equal(bare.fake.notices[0].icon, null);
+  } finally {
+    bare.notifier.dispose();
+  }
+});
+
+// A guard (green before the desktop's touches came): VS Code's host has no notice, so its toasts are as they were, a
+// chat's and the digest's, and settle asks nothing of it
+test("VS Code's host: toasts as before", () => {
+  const { fake, notifier } = setup();
+  try {
+    notifier.panes = { reply: async () => ({ ok: true, message: "" }) } as never;
+    notifier.handle(noticed(
+      { key: "k1", kind: "done", title: "fix-auth finished", body: "Took 2m", session: chatOf({ state: "idle", name: "fix-auth" }) },
+      { key: "k2", kind: "waiting", title: "fix-tests needs your input", body: "Asks you", session: chatOf({ state: "waiting", name: "fix-tests" }) },
+    ));
+    notifier.digest({ away: 60000, title: "While you were away (1m)", lines: [], message: "While you were away (1m): Finished: fix-auth", first: null }, () => undefined);
+    assert.deepEqual(fake.recorded.messages, [
+      { level: "info", text: "fix-auth finished — Took 2m", options: { title: "fix-auth finished" }, actions: ["Reply…", "Open"] },
+      { level: "warning", text: "fix-tests needs your input — Asks you", options: { title: "fix-tests needs your input" }, actions: ["Reply…", "Open"] },
+      { level: "info", text: "While you were away (1m): Finished: fix-auth", options: undefined, actions: ["Show Chats"] },
+    ]);
+    notifier.settle(() => assert.fail("asked of VS Code's host"));
   } finally {
     notifier.dispose();
   }

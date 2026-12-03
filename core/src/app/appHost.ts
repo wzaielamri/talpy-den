@@ -7,7 +7,10 @@
 //   focused, it's a desktop notification, its buttons the notification's actions (the app lives in the tray: a toast
 //   there is one nobody sees), gone after the time its toast would show (TOAST_MS; a sticky one stays). With no
 //   notification server, a toast in the dashboard, not brought up: it's there when you open it. A notification you
-//   closed is no answer, as a toast closed is; one that expired stays open (DesktopNotifications).
+//   closed is no answer, as a toast closed is; one that expired stays open (DesktopNotifications). A chat's
+//   notification (notice) is shown the same way, with the Plasma widget's touches on the desktop: one per chat (its
+//   next one in place of the last, a waiting one withdrawn once the chat stops waiting), Talpy in a pose, and KDE's
+//   reply field.
 // - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
 //   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
 // - The focus is any of the app's windows' (focused: a toast shows there, the window leads the notifications); you look
@@ -36,8 +39,9 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { Emitter, type Disposable, type Event } from "../events";
-import type {
-  ChooseOptions, HostServices, InputOptions, MessageLevel, MessageOptions, PickItem, PickOptions, QuickPick, QuickPickOptions, SaveOptions, WindowFolder,
+import {
+  type ChooseOptions, type HostServices, type InputOptions, type MessageLevel, type MessageOptions, type NoticeAnswer, type NoticeRequest, type PickItem,
+  type PickOptions, type QuickPick, type QuickPickOptions, REPLY_ACTION, type SaveOptions, type WindowFolder,
 } from "../host";
 import { isKde } from "../platform/linux/desktop";
 import type { LockState } from "../platform/linux/lock";
@@ -88,6 +92,13 @@ function noticeText(text: string, title: string | undefined): { summary: string;
   }
   return { summary: APP_NAME, body: text };
 }
+
+// How long a desktop notification of a toast shows: as long as the toast would (0: a sticky one, till it's answered)
+const expiryOf = (level: MessageLevel, actions: string[]): number => (toastSticky({ kind: "message", level, actions }) ? 0 : TOAST_MS[level]);
+
+// The action a desktop notification answered, if it's one of count (null: none, closed or expired)
+const actionOf = (answer: unknown, count: number): number | null =>
+  typeof answer === "number" && Number.isInteger(answer) && answer >= 0 && answer < count ? answer : null;
 
 // A scheme to name a refused link by in the log (never the rest of it)
 function schemeOf(url: string): string {
@@ -294,11 +305,43 @@ export class AppHost implements HostServices, Disposable {
     // (a window of the app has the focus, with no page to show it: the dashboard's, where it waits)
     if (this.shell.focused) return this.quiet.message(level, text, options, ...actions);
     const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
-    const expireMs = toastSticky({ kind: "message", level, actions: titles }) ? 0 : TOAST_MS[level];
-    const answer = await this.notifications.show({ ...noticeText(text, options?.title), actions: titles, expireMs });
+    const answer = await this.notifications.show({ ...noticeText(text, options?.title), actions: titles, expireMs: expiryOf(level, titles) });
     if (answer === "unshown") return this.quiet.message(level, text, options, ...actions);
-    if (answer === null || !Number.isInteger(answer) || answer < 0 || answer >= actions.length) return undefined;
-    return actions[answer];
+    const index = actionOf(answer, actions.length);
+    return index === null ? undefined : actions[index];
+  }
+
+  // A chat's notification: in the window you look at, the toast message would show there (no reply field, nothing
+  // replaced: VS Code's), and the desktop's notification of its key, if one is open, closed (one notification a chat);
+  // with no window of the app focused, the desktop's, with its key (the last one of it replaced), its pose and KDE's
+  // reply field in place of Reply… where the server has one (DesktopNotifications)
+  async notice(n: NoticeRequest): Promise<NoticeAnswer> {
+    const items = n.actions.map((title) => ({ title })); // (objects: two of one title stay apart)
+    const options = n.title ? { title: n.title } : undefined;
+    const picked = (item: { title: string } | undefined): NoticeAnswer => {
+      const index = item ? items.indexOf(item) : -1;
+      return index < 0 ? null : { action: index };
+    };
+    const inWindow = this.focusedPage() ? this.here : this.shell.focused ? this.quiet : undefined;
+    if (inWindow) {
+      this.notifications.close(n.key);
+      return picked(await inWindow.message(n.level, n.text, options, ...items));
+    }
+    const instead = n.reply ? n.actions.indexOf(REPLY_ACTION) : -1;
+    const answer = await this.notifications.show({
+      ...noticeText(n.text, n.title || undefined), actions: n.actions, expireMs: expiryOf(n.level, n.actions), key: n.key,
+      ...(n.icon ? { icon: n.icon } : {}),
+      ...(n.reply ? { reply: { ...n.reply, ...(instead >= 0 ? { instead } : {}) } } : {}),
+    });
+    if (answer === "unshown") return picked(await this.quiet.message(n.level, n.text, options, ...items));
+    if (answer !== null && typeof answer === "object") return typeof answer.reply === "string" ? { reply: answer.reply } : null;
+    const index = actionOf(answer, n.actions.length);
+    return index === null ? null : { action: index };
+  }
+
+  // The desktop's notification of key closed, if it's open (its chat no longer waits)
+  withdraw(key: string): void {
+    if (!this.disposed) this.notifications.close(key);
   }
 
   pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {

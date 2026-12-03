@@ -78,7 +78,7 @@ function appHost() {
   const host = new AppHost(shell, {
     // (the state as a file with nothing kept: a Memento's get gives the fallback)
     settings: settings as never, state: { get: <T>(_key: string, fallback: T) => fallback, update: async () => undefined } as never, variables: process.env,
-    notifications: { show: async (n) => (unshown.push(n.body), "unshown"), dispose: () => undefined },
+    notifications: { show: async (n) => (unshown.push(n.body), "unshown"), close: () => undefined, inlineReply: async () => false, dispose: () => undefined },
     lock: { locked: false, onDidChange: () => ({ dispose: () => undefined }) },
     area: new AreaKeeper({ get: <T>(_key: string, fallback: T) => fallback, update: async () => undefined } as never, () => undefined),
   });

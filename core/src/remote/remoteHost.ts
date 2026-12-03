@@ -21,6 +21,8 @@
 //   globalState; the app's state is its own and never mixes with theirs). Each hello seeds it, a later one's values
 //   winning. A write goes into it at once, and through to the window that made it.
 // - Environment: what kind of window it is (environment.client) is its hello's client.
+// - notice and withdraw (a chat's notification with the desktop's touches) are an app's window's alone, as in-process:
+//   VS Code's window keeps message, its toasts as they are.
 // - No timeouts: a dialog may stay open for hours.
 // - The connection closed: an open message, pick, pickMany, input, choose or New chat dialog resolves undefined (as Escape), an
 //   open pick list hides (onDidHide, as Escape), clipboard.read resolves "", and any other request rejects with
@@ -32,8 +34,8 @@
 import { type Disposable, Emitter, type Event } from "../events";
 import {
   type ChooseOptions, type SaveOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel,
-  type MessageOptions, OTHER_SETTINGS, type PickButton, type PickItem, type PickOptions, type QuickPick, type QuickPickOptions,
-  type WindowFolder,
+  type MessageOptions, type NoticeAnswer, type NoticeRequest, OTHER_SETTINGS, type PickButton, type PickItem, type PickOptions, type QuickPick,
+  type QuickPickOptions, type WindowFolder,
 } from "../host";
 import type { Connection } from "../protocol/connection";
 import type { ClientKind, WindowHello } from "../protocol/hello";
@@ -130,6 +132,14 @@ const allAt = <T>(list: readonly T[], indices: readonly unknown[]): T[] => indic
   return item === undefined ? [] : [item];
 });
 
+// A notice's answer from the window, if it's one: an action of the count it had, or a reply's text (else null, as closed)
+function noticeAnswerOf(answer: unknown, count: number): NoticeAnswer {
+  if (!answer || typeof answer !== "object") return null;
+  const { action, reply } = answer as { action?: unknown; reply?: unknown };
+  if (typeof reply === "string") return { reply };
+  return typeof action === "number" && Number.isInteger(action) && action >= 0 && action < count ? { action } : null;
+}
+
 // What a pick list shows of an item (the caller's own fields stay here)
 function shownOf(item: PickItem): PickItem {
   const { label, description, detail, picked, alwaysShow, separator, icon } = item;
@@ -161,6 +171,9 @@ export class RemoteHost implements HostServices, Disposable {
   readonly environment: HostServices["environment"];
   readonly answers?: HostAnswers; // (an app's window: pinged)
   private readonly pings?: Pings;
+  // (an app's window's: a chat's notification with the desktop's touches; VS Code's window keeps message, as in-process)
+  readonly notice?: (n: NoticeRequest) => Promise<NoticeAnswer>;
+  readonly withdraw?: (key: string) => void;
 
   // pings: how often an app's window is pinged, and how long its answer may take (PING_EVERY_MS, PING_ANSWER_MS)
   constructor(private readonly conn: Connection, hello: WindowHello, private readonly shared: SharedState, client: ClientKind,
@@ -219,7 +232,11 @@ export class RemoteHost implements HostServices, Disposable {
         for (const list of [...this.pickLists.values()]) list.lost();
       }),
     ];
-    if (client === "app") this.answers = this.pings = new Pings(conn, pings.everyMs, pings.answerMs);
+    if (client === "app") {
+      this.answers = this.pings = new Pings(conn, pings.everyMs, pings.answerMs);
+      this.notice = async (n) => noticeAnswerOf(await this.dialog(call(this.conn, "host.notice", n)), n.actions.length);
+      this.withdraw = (key) => tell(this.conn, "host.withdraw", { key });
+    }
   }
 
   dispose(): void {
