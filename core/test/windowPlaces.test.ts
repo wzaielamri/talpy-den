@@ -1,15 +1,19 @@
-// The app's windows come back where they were on Plasma's Wayland (core/src/platform/linux/windowPlaces.ts): the KWin
-// script the app makes, run here on a stand-in for KWin's workspace and windows (as tests/test_jump.py runs the
-// widget's KWIN_PLACE_SCRIPT), and how the app loads it through gdbus: a gdbus of the test's own is first on PATH, which
-// notes each call and answers as KWin would, so nothing here reaches the session bus or a real KWin.
+// The app's windows come back where they were on Plasma's Wayland, and the app is told which of them nobody sees
+// (core/src/platform/linux/windowPlaces.ts): the KWin script the app makes, run here on a stand-in for KWin's workspace
+// and windows (as tests/test_jump.py runs the widget's KWIN_PLACE_SCRIPT) with a callDBus that notes what it's asked,
+// its seenOf and covers on their own (the same text), and how the app loads it through gdbus: a gdbus of the test's
+// own is first on PATH, which notes each call and answers as KWin would, so nothing here reaches the session bus or a
+// real KWin (tools/kwin/nested.sh runs it in a KWin of its own, by hand).
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
+import * as url from "node:url";
 import { Emitter } from "../src/events";
-import { CHAT_BACK_MS, KWIN, type OwnerChange, PLACES_NAME, placesScript, type PlacesWant, startPlaces } from "../src/platform/linux/windowPlaces";
+import { APP_BUS } from "../src/platform/linux/appBus";
+import { CHAT_BACK_MS, KWIN, kwinWord, type OwnerChange, PLACES_NAME, placesScript, placesWanted, type PlacesWant, SEEN_JS, startPlaces } from "../src/platform/linux/windowPlaces";
 import { sleep, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "KWin is the Linux desktop's" };
@@ -17,20 +21,27 @@ const linuxOnly = { skip: process.platform !== "linux" && "KWin is the Linux des
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-places-test-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+const REPO = path.resolve(__dirname, "..", "..", ".."); // (core/out/test: the repository's)
 const APP = "org.wzaielamri.talpyden.app";
-const WANT: PlacesWant = { pid: 4242, id: APP, dashboard: "Talpy Den", chat: " — Talpy Chat" };
+const WANT: PlacesWant = { pid: 4242, id: APP, dashboard: "Talpy Den", chat: " — Talpy Chat", bus: null, place: true };
+const TOLD: PlacesWant = { ...WANT, bus: APP_BUS, place: false }; // (who sees the app's windows told, as on X11)
 
 // ---------------------------------------------------------------- the script, on a stand-in KWin
 
 interface Rect { x: number; y: number; width: number; height: number }
 interface Screen { name: string; geometry: Rect }
+interface Desktop { id: string }
 
-function signal<T>() {
+function signal<T = void>() {
   const fns: ((v: T) => void)[] = [];
   return { connect: (f: (v: T) => void) => void fns.push(f), emit: (v: T) => fns.slice().forEach((f) => f(v)), get count() { return fns.length; } };
 }
 
-// A window as KWin's scripts see it: moved (frameGeometry set) at once, as KWin moves a window it's only asked to move
+const D1: Desktop = { id: "d1" }, D2: Desktop = { id: "d2" }; // (the desktop you're on, and another)
+
+// A window as KWin's scripts see it: moved (frameGeometry set) at once, as KWin moves a window it's only asked to move,
+// its frameGeometryChanged told the frame before; on the desktop you're on and in your activity, opaque
+let made = 0;
 function win(o: { caption: string; at: Rect; output: Screen; pid?: number; id?: string; maximizeMode?: number; normal?: boolean }) {
   let g = { ...o.at };
   const w = {
@@ -39,8 +50,19 @@ function win(o: { caption: string; at: Rect; output: Screen; pid?: number; id?: 
     activities: ["work"] as string[], keepAbove: false, keepBelow: false, tile: null as unknown,
     moves: [] as Rect[], maximized: undefined as undefined | [boolean, boolean],
     setMaximize(v: boolean, h: boolean) { this.maximized = [v, h]; this.maximizeMode = (v ? 1 : 0) | (h ? 2 : 0); },
+    internalId: `{w-${++made}}`, deleted: false, minimized: false, hidden: false, dialog: false, opacity: 1, desktops: [D1] as Desktop[],
+    frameGeometryChanged: signal<Rect>(), stackingOrderChanged: signal(), minimizedChanged: signal(), desktopsChanged: signal(),
+    activitiesChanged: signal(), opacityChanged: signal(), hiddenChanged: signal(), hiddenByShowDesktopChanged: signal(),
   };
-  Object.defineProperty(w, "frameGeometry", { get: () => ({ ...g }), set: (v: Rect) => { w.moves.push({ ...v }); g = { ...v }; } });
+  Object.defineProperty(w, "frameGeometry", {
+    get: () => ({ ...g }),
+    set: (v: Rect) => {
+      const old = g;
+      w.moves.push({ ...v });
+      g = { ...v };
+      w.frameGeometryChanged.emit({ ...old });
+    },
+  });
   return w as typeof w & { frameGeometry: Rect };
 }
 type Win = ReturnType<typeof win>;
@@ -55,11 +77,25 @@ const LEFT: Screen = { name: "DP-1", geometry: { x: 0, y: 0, width: 1920, height
 const RIGHT: Screen = { name: "HDMI-A-1", geometry: { x: 1920, y: 0, width: 2560, height: 1440 } };
 const AREAS: Record<string, Rect> = { "DP-1": { x: 0, y: 0, width: 1920, height: 1036 }, "HDMI-A-1": { x: 1920, y: 0, width: 2560, height: 1396 } };
 
-function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT]) {
+// A call the script makes through callDBus: to the app's name (Tell, Ask), or KWin's own (Get showingDesktop)
+interface Call { dest: string; method: string; args: unknown[]; answered?: (...v: unknown[]) => void }
+
+// KWin's workspace as its scripts see it, the windows there (its stacking order, the bottom one first) given, and the
+// script run on it
+function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT], there: Win[] = []) {
   const clock = { now: 100000 };
   const sent: [Win, string][] = [];
+  const order: Win[] = [...there];
+  const calls: Call[] = [];
+  let reads = 0; // (the stacking order read: what's worked out again)
   const workspace = {
-    screens, currentDesktop: { id: "d1" }, windowAdded: signal<Win>(), windowRemoved: signal<Win>(),
+    screens, currentDesktop: D1, currentActivity: "work", windowAdded: signal<Win>(), windowRemoved: signal<Win>(),
+    currentDesktopChanged: signal(), currentActivityChanged: signal(),
+    get stackingOrder() {
+      reads++;
+      return [...order];
+    },
+    currentDesktopForScreen: () => workspace.currentDesktop,
     clientArea: (option: number, screen: Screen, desktop: unknown) => {
       assert.equal(option, 2, "the maximize area");
       assert.equal(desktop, workspace.currentDesktop);
@@ -70,14 +106,55 @@ function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT]) {
       w.output = screen;
     },
   };
-  new Function("workspace", "KWin", "Date", placesScript(want))(workspace, { MaximizeArea: 2 }, { now: () => clock.now });
+  const callDBus = (dest: string, _path: string, _iface: string, method: string, ...args: unknown[]) => {
+    const answered = typeof args.at(-1) === "function" ? args.pop() as Call["answered"] : undefined;
+    calls.push({ dest, method, args, ...(answered ? { answered } : {}) });
+  };
+  new Function("workspace", "KWin", "Date", "callDBus", "options", placesScript(want))(
+    workspace, { MaximizeArea: 2 }, { now: () => clock.now }, callDBus, { perOutputVirtualDesktops: false });
+  let seen = 0; // (the calls to the app read so far: told())
   return {
-    workspace, sent, clock,
-    // a window of the app's goes (hidden, closed), and how long after one comes
-    gone: (w: Win) => workspace.windowRemoved.emit(w),
+    workspace, sent, clock, order, calls,
+    get reads() {
+      return reads;
+    },
+    // a window of the app's goes (hidden, closed: still in the stacking order as KWin says so, closed), and how long
+    // after one comes (on top)
+    gone: (w: Win) => {
+      w.deleted = true;
+      workspace.windowRemoved.emit(w);
+      if (order.includes(w)) order.splice(order.indexOf(w), 1);
+    },
     comes: (w: Win, afterMs = 50) => {
       clock.now += afterMs;
+      order.push(w);
       workspace.windowAdded.emit(w);
+    },
+    // w raised to the top: each window whose place in the order changed is told
+    raise: (w: Win) => {
+      const before = [...order];
+      order.splice(order.indexOf(w), 1);
+      order.push(w);
+      for (const x of order) if (before.indexOf(x) !== order.indexOf(x)) x.stackingOrderChanged.emit();
+    },
+    // What the app was told or asked since the last look: [method, word] (an Ask with its callback)
+    told(): [string, unknown][] {
+      const mine = calls.filter((c) => c.dest === APP_BUS.name);
+      const fresh = mine.slice(seen);
+      seen = mine.length;
+      for (const c of fresh) assert.equal(c.method === "Ask", !!c.answered, "an Ask waits for its answer, a Tell doesn't");
+      return fresh.map((c) => [c.method, JSON.parse(c.args[0] as string)]);
+    },
+    // KWin's own showingDesktop asked and not answered yet, answered: showing
+    showing(): Call[] {
+      return calls.filter((c) => c.dest === KWIN && c.method === "Get" && c.answered);
+    },
+    answerShowing(on: boolean) {
+      const c = calls.find((x) => x.dest === KWIN && x.method === "Get" && x.answered)!;
+      assert.deepEqual(c.args, ["org.kde.KWin", "showingDesktop"]);
+      const answer = c.answered!;
+      delete c.answered;
+      answer(on);
     },
   };
 }
@@ -283,6 +360,210 @@ test("a chat window shown again at once comes back where it was; one opened agai
   assert.deepEqual([dash.moves, chat.moves], [[{ x: 10, y: 20, width: 440, height: 780 }], [at]]);
 });
 
+// ---------------------------------------------------------------- who sees the app's windows (Task 33)
+
+type SeenNow = { desktop(w: unknown): Desktop; activity: string; showingDesktop: boolean };
+const { seenOf, covers } = new Function(`${SEEN_JS}\nreturn { seenOf, covers };`)() as {
+  seenOf(w: unknown, windows: unknown[], now: SeenNow): boolean;
+  covers(rects: Rect[], r: Rect, slack: number): boolean;
+};
+const NOW: SeenNow = { desktop: () => D1, activity: "work", showingDesktop: false };
+const APP_AT: Rect = { x: 100, y: 100, width: 760, height: 860 };
+const at = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
+// (a window over the app's, as seenOf reads one: another program's)
+const over = (r: Rect, more: Partial<Win> = {}) => Object.assign(win({ caption: "Konsole", at: r, output: LEFT, pid: 77, id: "org.kde.konsole" }), more);
+
+test("seenOf: minimized, another desktop, Show Desktop, covered by two windows together: unseen", () => {
+  const seen = (w: Win, below: Win[] = [], above: Win[] = [], now: SeenNow = NOW) => seenOf(w, [...below, w, ...above], now);
+  const app = () => win({ caption: "Talpy Den", at: APP_AT, output: LEFT });
+  assert.equal(seen(app()), true);
+  assert.equal(seen(Object.assign(app(), { minimized: true })), false, "minimized");
+  assert.equal(seen(Object.assign(app(), { desktops: [D2] })), false, "on another desktop");
+  assert.equal(seen(Object.assign(app(), { desktops: [D2], onAllDesktops: true })), true, "on all desktops");
+  assert.equal(seen(Object.assign(app(), { desktops: [D2, D1] })), true, "on two, yours one of them");
+  assert.equal(seen(Object.assign(app(), { desktops: [{ id: "d1" }] })), true, "yours, as another object of KWin's");
+  assert.equal(seen(app(), [], [], { ...NOW, desktop: () => D2 }), false, "a desktop per screen: its screen's is another");
+  assert.equal(seen(Object.assign(app(), { activities: ["play"] })), false, "in another activity");
+  assert.equal(seen(Object.assign(app(), { activities: [] })), true, "in all activities");
+  assert.equal(seen(app(), [], [], { ...NOW, activity: "" }), true, "no activities (KWin without them)");
+  assert.equal(seen(app(), [], [], { ...NOW, showingDesktop: true }), false, "Show Desktop");
+  assert.equal(seen(Object.assign(app(), { hidden: true })), false, "hidden");
+  // covered: by two windows together, each a half; by one, all over (a maximized one); above it only
+  const left = () => over(at(0, 0, 480, 1036)), right = () => over(at(480, 0, 1440, 1036));
+  assert.equal(seen(app(), [], [left(), right()]), false, "two together");
+  assert.equal(seen(app(), [], [left()]), true, "one half");
+  assert.equal(seen(app(), [left(), right()]), true, "under it: it's above them");
+  assert.equal(seen(app(), [left()], [right()]), true, "one above, one under");
+  assert.equal(seen(app(), [], [over(at(0, 0, 1920, 1036))]), false, "maximized over it");
+  assert.equal(seen(app(), [], [over(at(0, 0, 1920, 1036), { dialog: true, normalWindow: false })]), false, "a dialog covers");
+  // what doesn't cover: minimized, on another desktop or activity, closed (in KWin's order a moment), hidden, a panel
+  // or a notification, see-through
+  for (const [why, more] of [["minimized", { minimized: true }], ["on another desktop", { desktops: [D2] }], ["in another activity", { activities: ["play"] }],
+    ["closed", { deleted: true }], ["hidden", { hidden: true }], ["a panel", { normalWindow: false }], ["see-through", { opacity: 0.8 }]] as const) {
+    assert.equal(seen(app(), [], [over(at(0, 0, 1920, 1036), more as Partial<Win>)]), true, why);
+  }
+  assert.equal(seen(app(), [], [over(at(0, 0, 1920, 1036), { desktops: [D2], onAllDesktops: true })]), false, "on all desktops: covers");
+  // a window KWin's order doesn't have (yet): seen
+  assert.equal(seenOf(app(), [], NOW), true);
+});
+
+test("a window with a strip showing is seen (5 px of it, past the 4 px slack)", () => {
+  const app = win({ caption: "Talpy Den", at: APP_AT, output: LEFT });
+  const seenWith = (...rects: Rect[]) => seenOf(app, [app, ...rects.map((r) => over(r))], NOW);
+  assert.equal(seenWith(at(0, 0, 1920, 100 + 860 - 5)), true, "5 px along its bottom");
+  assert.equal(seenWith(at(0, 0, 1920, 100 + 860 - 4)), true, "4 px: the slack's, as cover.mjs's");
+  assert.equal(seenWith(at(0, 0, 1920, 100 + 860 - 3)), false, "3 px: covered");
+  assert.equal(seenWith(at(105, 0, 1815, 1036)), true, "5 px along its left");
+  // between two windows side by side: a gap of 5 px shows, one of 3 doesn't (tiled windows' gap)
+  assert.equal(seenWith(at(0, 0, 480, 1036), at(485, 0, 1435, 1036)), true);
+  assert.equal(seenWith(at(0, 0, 480, 1036), at(483, 0, 1437, 1036)), false);
+  // a corner left: 5×5 and 4×4 seen; 3×4 not
+  assert.equal(seenWith(at(0, 0, 1920, 955), at(0, 955, 855, 81)), true);
+  assert.equal(seenWith(at(0, 0, 1920, 956), at(0, 956, 856, 80)), true);
+  assert.equal(seenWith(at(0, 0, 1920, 956), at(0, 956, 857, 80)), false);
+});
+
+// (a seeded PRNG: the same cases each run)
+function random(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("the script's covers agrees with cover.mjs on random windows", async () => {
+  const mjs = await import(url.pathToFileURL(path.join(REPO, "package", "contents", "ui", "cover.mjs")).href) as { covers(rects: Rect[], r: Rect, slack?: number): boolean };
+  const next = random(33);
+  const int = (n: number) => Math.floor(next() * n);
+  const counts = { covered: 0, not: 0 };
+  for (let n = 0; n < 1000; n++) {
+    const r = at(100 + int(200), 100 + int(200), 1 + int(400), 1 + int(400));
+    const rects: Rect[] = [];
+    const jitter = () => int(13) - 6;
+    const add = (x: number, y: number, width: number, height: number) => rects.push(at(x, y, Math.max(1, width), Math.max(1, height)));
+    if (next() < 0.6) {
+      // (half the cases: two windows side by side over it, their edges up to 6 px off each way: gaps and strips
+      // around the slack)
+      const cut = r.x + int(r.width);
+      add(r.x - int(20) + jitter(), r.y - int(20) + jitter(), cut - r.x + 20 + jitter(), r.height + 40 + jitter());
+      add(cut + jitter(), r.y - int(20) + jitter(), r.x + r.width - cut + 20 + jitter(), r.height + 40 + jitter());
+    }
+    // (and windows anywhere near it)
+    for (let i = int(4); i > 0; i--) add(r.x - 60 + int(r.width + 60), r.y - 60 + int(r.height + 60), 1 + int(r.width + 120), 1 + int(r.height + 120));
+    const expected = mjs.covers(rects, r, 4);
+    assert.equal(covers(rects, r, 4), expected, JSON.stringify({ rects, r }));
+    counts[expected ? "covered" : "not"]++;
+  }
+  assert.ok(counts.covered > 100 && counts.not > 100, `both kinds of case: ${JSON.stringify(counts)}`);
+});
+
+test("the script is told only changes", () => {
+  // (one of the app's windows there as the script starts, under another program's: told as existing, then unseen)
+  const dash = win({ caption: "Talpy Den", at: at(1300, 50, 440, 780), output: LEFT });
+  const top = over(at(1200, 0, 720, 1036));
+  const k = kwin(TOLD, [LEFT, RIGHT], [dash, top]);
+  assert.deepEqual(k.told(), [["Ask", { kind: "added", id: dash.internalId, caption: "Talpy Den", existing: true }], ["Tell", { kind: "seen", id: dash.internalId, seen: false }]]);
+  assert.equal(k.showing().length, 1, "Show Desktop asked of KWin as it starts");
+  k.answerShowing(false);
+  assert.deepEqual(k.told(), []);
+  // a chat window comes: added, nothing more (a window starts seen)
+  const chat = win({ caption: "Fix the tray — Talpy Chat", at: APP_AT, output: LEFT });
+  k.comes(chat);
+  assert.deepEqual(k.told(), [["Ask", { kind: "added", id: chat.internalId, caption: "Fix the tray — Talpy Chat" }]]);
+  // another program's window over it, all of it; moved, still over it: once
+  const konsole = over(at(0, 0, 1920, 1036));
+  k.comes(konsole);
+  konsole.frameGeometry = at(10, 0, 1910, 1036);
+  konsole.frameGeometry = at(0, 0, 1920, 1036);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: false }]]);
+  // a strip of it showing: seen; covered again
+  konsole.frameGeometry = at(0, 0, 1920, 955);
+  konsole.frameGeometry = at(0, 0, 1920, 1036);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: true }], ["Tell", { kind: "seen", id: chat.internalId, seen: false }]]);
+  // raised over it; raised again (nothing changes for it)
+  k.raise(chat);
+  k.raise(chat);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: true }]]);
+  // minimized, the signal twice; restored
+  chat.minimized = true;
+  chat.minimizedChanged.emit();
+  chat.minimizedChanged.emit();
+  chat.minimized = false;
+  chat.minimizedChanged.emit();
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: false }], ["Tell", { kind: "seen", id: chat.internalId, seen: true }]]);
+  // another desktop, then yours again
+  k.workspace.currentDesktop = D2;
+  k.workspace.currentDesktopChanged.emit();
+  k.workspace.currentDesktop = D1;
+  k.workspace.currentDesktopChanged.emit();
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: false }], ["Tell", { kind: "seen", id: chat.internalId, seen: true }]]);
+  // Show Desktop: each window's signal; KWin asked once (once more after: the signals came while it was asked), its
+  // windows unseen once it says so
+  for (const w of k.order) w.hiddenByShowDesktopChanged.emit();
+  assert.deepEqual([k.showing().length, k.told()], [1, []], "nothing till KWin says");
+  k.answerShowing(true);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: false }]], "the dashboard is unseen already");
+  assert.equal(k.showing().length, 1, "asked once more");
+  k.answerShowing(true);
+  assert.deepEqual([k.showing().length, k.told()], [0, []]);
+  // over: seen at once, before KWin answers
+  for (const w of k.order) w.hiddenByShowDesktopChanged.emit();
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: chat.internalId, seen: true }]]);
+  k.answerShowing(false);
+  k.answerShowing(false);
+  assert.deepEqual(k.told(), []);
+  // a window moved elsewhere, meeting none of the app's, before or after: nothing worked out again
+  const elsewhere = over(at(0, 1000, 50, 30));
+  k.comes(elsewhere);
+  const reads = k.reads;
+  elsewhere.frameGeometry = at(5, 1000, 50, 30);
+  elsewhere.frameGeometry = at(5, 1000, 60, 30);
+  elsewhere.stackingOrderChanged.emit(); // (its place in the stack changed: a raise elsewhere)
+  elsewhere.minimizedChanged.emit();
+  assert.equal(k.reads, reads);
+  elsewhere.frameGeometry = at(120, 120, 60, 30);
+  assert.equal(k.reads, reads + 1, "moved onto one");
+  // gone: told; one that isn't the app's: nothing told
+  k.gone(chat);
+  k.gone(elsewhere);
+  assert.deepEqual(k.told(), [["Tell", { kind: "gone", id: chat.internalId }]]);
+  // the windows over the dashboard closed: it's seen again
+  k.gone(top);
+  k.gone(konsole);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: dash.internalId, seen: true }]]);
+  // with none of the app's windows there, nothing is told and nothing worked out
+  k.gone(dash);
+  assert.deepEqual(k.told(), [["Tell", { kind: "gone", id: dash.internalId }]]);
+  const after = k.reads;
+  const last = over(at(0, 0, 1920, 1036));
+  k.comes(last);
+  last.frameGeometry = at(1, 1, 100, 100);
+  last.minimizedChanged.emit();
+  assert.deepEqual([k.reads, k.told()], [after, []]);
+});
+
+test("the script's places and its word each only when wanted: places on Wayland, the word with the app's bus name", () => {
+  const signals = (want: PlacesWant) => {
+    const k = kwin(want);
+    return [k.workspace.windowAdded.count, k.workspace.windowRemoved.count, k.workspace.currentDesktopChanged.count, k.showing().length];
+  };
+  assert.deepEqual(signals(WANT), [1, 1, 0, 0], "places only");
+  assert.deepEqual(signals(TOLD), [1, 1, 1, 1], "the word only");
+  assert.deepEqual(signals({ ...TOLD, place: true }), [2, 2, 1, 1], "both");
+});
+
+test("a word from KWin's script, as the app reads it", () => {
+  assert.deepEqual(kwinWord({ kind: "added", id: "{a}", caption: "Talpy Den" }), { kind: "added", id: "{a}", caption: "Talpy Den" });
+  assert.deepEqual(kwinWord({ kind: "added", id: "{a}", caption: "x", existing: true }), { kind: "added", id: "{a}", caption: "x", existing: true });
+  assert.deepEqual(kwinWord({ kind: "seen", id: "{a}", seen: false }), { kind: "seen", id: "{a}", seen: false });
+  assert.deepEqual(kwinWord({ kind: "gone", id: "{a}", extra: 1 }), { kind: "gone", id: "{a}" });
+  for (const bad of [null, "x", {}, { kind: "seen", id: "{a}" }, { kind: "seen", id: "", seen: true }, { kind: "added", id: "{a}" }, { kind: "moved", id: "{a}" }, { kind: "gone", id: 7 }]) {
+    assert.equal(kwinWord(bad), undefined, JSON.stringify(bad));
+  }
+});
+
 // ---------------------------------------------------------------- loaded through gdbus
 
 // A gdbus that notes each call (one line each, its arguments after --method) and answers as KWin would: unloadScript
@@ -397,19 +678,31 @@ test("no KWin scripting, no gdbus, or KWin refuses it: said once, nothing more a
   places.dispose();
 });
 
-test("none on X11, GNOME or another desktop: nothing asked", linuxOnly, async () => {
+test("placesWanted: KDE on X11 and Wayland, places on Wayland only", linuxOnly, async () => {
+  const kde = { XDG_CURRENT_DESKTOP: "KDE" };
+  assert.deepEqual([placesWanted(true, kde), placesWanted(false, kde)], [{ place: true }, { place: false }]);
+  for (const desktop of ["GNOME", "ubuntu:GNOME", ""]) assert.equal(placesWanted(true, { XDG_CURRENT_DESKTOP: desktop }), undefined, desktop);
+  // GNOME or another desktop: nothing asked; KDE's X11 without the app's bus name: nothing to do, nothing asked
   const g = fakeGdbus();
-  const options = (desktop: string) => ({ want: WANT, env: { ...g.env, XDG_CURRENT_DESKTOP: desktop }, log: () => undefined });
-  assert.equal(startPlaces(false, options("KDE")), undefined, "X11 (or no Wayland)");
-  assert.equal(startPlaces(true, options("GNOME")), undefined);
-  assert.equal(startPlaces(true, options("ubuntu:GNOME")), undefined);
-  assert.equal(startPlaces(true, options("")), undefined);
+  const options = (desktop: string, bus: PlacesWant["bus"]) => ({ want: { ...WANT, bus }, env: { ...g.env, XDG_CURRENT_DESKTOP: desktop }, log: () => undefined });
+  assert.equal(startPlaces(false, options("KDE", null)), undefined, "X11 (or no Wayland), no bus name");
+  assert.equal(startPlaces(true, options("GNOME", APP_BUS)), undefined);
+  assert.equal(startPlaces(true, options("ubuntu:GNOME", APP_BUS)), undefined);
+  assert.equal(startPlaces(true, options("", APP_BUS)), undefined);
+  assert.equal(startPlaces(false, options("GNOME", APP_BUS)), undefined);
   await sleep(200);
   assert.deepEqual(g.calls(), []);
-  const places = startPlaces(true, options("KDE"));
-  assert.ok(places);
-  await places.done;
-  places.dispose();
+  // KDE's X11 with the bus name: loaded, with no place; Wayland: places
+  const x11 = startPlaces(false, options("KDE", APP_BUS));
+  assert.ok(x11);
+  await x11.done;
+  assert.equal(fs.readFileSync(g.seen, "utf8"), placesScript({ ...WANT, bus: APP_BUS, place: false }));
+  x11.dispose();
+  const wayland = startPlaces(true, options("KDE", null));
+  assert.ok(wayland);
+  await wayland.done;
+  assert.equal(fs.readFileSync(g.seen, "utf8"), placesScript({ ...WANT, bus: null, place: true }));
+  wayland.dispose();
 });
 
 test("its file in XDG_RUNTIME_DIR when that's private, else in the temporary folder", linuxOnly, async () => {

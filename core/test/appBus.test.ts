@@ -156,7 +156,10 @@ test("Ping is answered; another method, or a Tell or Ask that isn't one string o
 });
 
 test("KWin's owner changes: the new owner is heard, the old refused", onBus, async () => {
-  const words = told(await app()); // (no KWin as it starts: followed from the bus's signal)
+  const a = await app(); // (no KWin as it starts: followed from the bus's signal)
+  const words = told(a);
+  let changes = 0;
+  a.onDidChangeKWin(() => changes++);
   const first = await kwin();
   assert.equal((await tell(first, 1)).type, "return");
   assert.equal((await first.call(BUS.name, BUS.path, BUS.iface, "ReleaseName", "s", [KWIN_NAME])).body[0], 1);
@@ -170,6 +173,8 @@ test("KWin's owner changes: the new owner is heard, the old refused", onBus, asy
   assert.equal((await tell(again, 4)).type, "return");
   refused(await tell(first, 5), "still not KWin");
   assert.deepEqual(words, [1, 3, 4]);
+  // (each change told, before the new owner's calls: what the old one said is void; taken, let go, taken, gone, taken)
+  assert.equal(changes, 5);
 });
 
 // A Tell of size bytes, written by hand (marshal writes none over 1 MiB): its body one string of spaces

@@ -15,6 +15,12 @@
 //   minimize event there: electron.d.ts), so a window shown whose document is hidden counts as unseen too (a new
 //   document is seen till it says). In the smoke tests (OFFSCREEN) show() and hide() say what the window manager would:
 //   shown and focused, the window that had the focus told it lost it; or neither (an offscreen document isn't asked).
+// - And as KWin says (release 3b, Task 33: kwin.ts AppKWin, viewed's kwinSeen): a window KWin says nobody sees
+//   (minimized by KWin, on another desktop, hidden by Show Desktop, covered all over by other windows) isn't visible,
+//   so its page draws nothing and nothing's read for it, as when it's hidden; null, KWin said nothing (or its word was
+//   lost): seen. A window shown is a new one for KWin (Chromium makes its toplevel anew as it shows it): seen till KWin
+//   says otherwise. Each window shown is told (windowsShown: AppKWin finds which of KWin's windows it is by its title),
+//   and the app's windows shown now are mappedWindows().
 // - show() on Wayland maps anew (hides, then shows) a window that's mapped but not focused while no window of the app's
 //   has the focus (a tray's click, a notification's, another app in front): focus() alone doesn't bring one up then (no
 //   activation token: KWin's focus-stealing prevention flashes its task bar entry), and KWin focuses a window as it
@@ -111,6 +117,23 @@ let offscreenFocus: { viewed(change: { focus: boolean }): void } | undefined;
 // one's focus)
 const focusedWindows = new Set<object>();
 
+// One of the app's windows, as KWin's word reaches it (kwin.ts AppKWin): a PageWindow
+export interface ShownWindow {
+  readonly title: string;
+  readonly isClosed: boolean;
+  readonly kwinSeen: boolean | null;
+  readonly onDidClose: Event<void>;
+  viewed(change: { kwinSeen: boolean | null }): void;
+}
+
+// The app's windows shown now (their show event; not hidden or closed since), and each one as it's shown
+const mapped = new Set<ShownWindow>();
+const shownNow = new Emitter<ShownWindow>();
+export const windowsShown: Event<ShownWindow> = shownNow.event;
+export function mappedWindows(): ShownWindow[] {
+  return [...mapped];
+}
+
 // Whether show() maps a window anew (see above): on Wayland, mapped and not focused, and no window of the app's has the
 // focus to ask for it
 export function remapsOnShow(o: { wayland: boolean; mapped: boolean; focused: boolean; appFocused: boolean }): boolean {
@@ -118,7 +141,7 @@ export function remapsOnShow(o: { wayland: boolean; mapped: boolean; focused: bo
 }
 
 // A window of the app's with its page (makeWindow), as its owner works it
-export class PageWindow<P extends PageLoad> {
+export class PageWindow<P extends PageLoad> implements ShownWindow {
   readonly win: BrowserWindow;
   // (its own title bar's: how the window is, told to its page; none with the desktop's frame)
   readonly bar: WindowState | undefined;
@@ -126,6 +149,7 @@ export class PageWindow<P extends PageLoad> {
   private shown = false;
   private minimized = false;
   private documentSeen = true; // (its page's document says it's seen: talpy:visible)
+  private kwinSays: boolean | null = null; // (whether KWin says anyone sees it; null: KWin said nothing)
   private hasFocus = false;
   private closed = false;
   private gone: number[] = []; // (when the renderer went, the last minute's)
@@ -160,8 +184,15 @@ export class PageWindow<P extends PageLoad> {
     onPage(contents, "talpy:visible", (_event, seen) => {
       if (typeof seen === "boolean" && !OFFSCREEN) this.viewed({ documentSeen: seen });
     });
-    win.on("show", () => this.viewed({ shown: true }));
-    win.on("hide", () => this.viewed({ shown: false }));
+    win.on("show", () => {
+      mapped.add(this);
+      this.viewed({ shown: true, kwinSeen: null }); // (a new window for KWin)
+      shownNow.fire(this);
+    });
+    win.on("hide", () => {
+      mapped.delete(this);
+      this.viewed({ shown: false });
+    });
     win.on("minimize", () => this.viewed({ minimized: true }));
     win.on("restore", () => this.viewed({ minimized: false }));
     win.on("focus", () => this.viewed({ focus: true }));
@@ -170,6 +201,7 @@ export class PageWindow<P extends PageLoad> {
       this.unload();
       this.closed = true;
       focusedWindows.delete(this);
+      mapped.delete(this);
       if (offscreenFocus === this) offscreenFocus = undefined;
       this.ended.fire(undefined);
       this.changed.dispose();
@@ -187,9 +219,19 @@ export class PageWindow<P extends PageLoad> {
     return this.closed;
   }
 
-  // shown and not minimized, its document seen
+  // shown and not minimized, its document seen, and KWin doesn't say nobody sees it
   get visible(): boolean {
-    return !this.closed && this.shown && !this.minimized && this.documentSeen;
+    return !this.closed && this.shown && !this.minimized && this.documentSeen && this.kwinSays !== false;
+  }
+
+  // What KWin says of it (viewed's kwinSeen): null when it said nothing
+  get kwinSeen(): boolean | null {
+    return this.kwinSays;
+  }
+
+  // Its title, as KWin has it
+  get title(): string {
+    return this.closed || this.win.isDestroyed() ? "" : this.win.getTitle();
   }
 
   get focused(): boolean {
@@ -230,11 +272,12 @@ export class PageWindow<P extends PageLoad> {
   }
 
   // (OFFSCREEN's focus moving to another window comes here too)
-  viewed(change: { shown?: boolean; minimized?: boolean; focus?: boolean; documentSeen?: boolean }): void {
+  viewed(change: { shown?: boolean; minimized?: boolean; focus?: boolean; documentSeen?: boolean; kwinSeen?: boolean | null }): void {
     if (this.closed) return;
     if (change.shown !== undefined) this.shown = change.shown;
     if (change.minimized !== undefined) this.minimized = change.minimized;
     if (change.documentSeen !== undefined) this.documentSeen = change.documentSeen;
+    if (change.kwinSeen !== undefined) this.kwinSays = change.kwinSeen;
     if (change.focus !== undefined) this.hasFocus = change.focus;
     if (this.hasFocus) focusedWindows.add(this);
     else focusedWindows.delete(this);

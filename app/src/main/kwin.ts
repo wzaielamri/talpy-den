@@ -1,0 +1,154 @@
+// KWin's word on the app's windows (release 3b, Task 33): on KDE, KWin's script (core's windowPlaces.ts) tells the
+// app, through the app's own name on the session bus (core's appBus.ts, which hears KWin's connection only), which of
+// its windows nobody sees: minimized by KWin (its task bar, a shortcut, the title bar), on another desktop or activity,
+// hidden by Show Desktop, or covered all over by other windows. Such a window draws nothing and nothing is read for it,
+// as when it's hidden (pageWindow.ts: visible is false while KWin says so); seen again, it draws the newest at once.
+// - Which window: KWin knows a window by its own id, the app by its PageWindow. "added" (as KWin gets a window of the
+//   app's) is the window shown last, within SHOWN_MS, whose title is the caption and that has no KWin id yet: Chromium
+//   makes a window's toplevel as it shows it, so KWin's window comes a moment after the app's show. Two such windows of
+//   one title (two chats of one name opened at once): neither is taken, as either could be it; both stay seen.
+//   "existing" (a window already there as the script starts: the app's shown before it loaded) is the one window
+//   with that title and no KWin id, shown any time. "added" for a window the app has already (the script run again
+//   in the same KWin): it's seen again, till the script says otherwise.
+// - "seen": that window's viewed({ kwinSeen }); "gone" (hidden, closed): its KWin id forgotten, and it's seen again
+//   (viewed({ kwinSeen: null })): a window shown again is a new one for KWin, seen till it says otherwise
+//   (PageWindow does so too as it shows: the word that it went may come after the window was shown again).
+// - The word from KWin lost (the bus's connection closed: onDidLose) or void (org.kde.KWin's owner changed: KWin gone
+//   or restarted, onDidChangeKWin, heard on the bus in order with the new KWin's calls): every window counts as seen
+//   again, and no KWin id is kept. A word for a window the app doesn't know (closed meanwhile) changes nothing.
+// - Nothing it hears is logged (a window's title is a chat's name): only that a word wasn't one it knows, once.
+// - startKWin, as the app starts: on KDE only (placesWanted), the app's name on the session bus (AppBus.start, which
+//   connects asynchronously), then AppKWin on it, then KWin's script with it (startPlaces: the windows shown
+//   meanwhile come to the app as existing). No bus: the script for the places only (Wayland), and every window's view
+//   as its own events say. Disposed as the app quits: the script unloaded first, so it calls no one after.
+
+import type { Disposable, Event } from "../../../core/src/events";
+import { APP_BUS, AppBus } from "../../../core/src/platform/linux/appBus";
+import { kwinWord, type KWinWord, type OwnerChange, placesWanted, type PlacesWant, startPlaces } from "../../../core/src/platform/linux/windowPlaces";
+import { mappedWindows, type ShownWindow, windowsShown } from "./pageWindow";
+
+export const SHOWN_MS = 2000; // (a window KWin gets is one the app showed this long at most before)
+
+type Win = ShownWindow;
+
+// What AppKWin uses of the app's bus name (a stand-in in the tests)
+export type KWinBus = Pick<AppBus, "onTell" | "answer" | "onDidLose" | "onDidChangeKWin">;
+
+export interface AppKWinOptions {
+  bus: KWinBus;
+  log(m: string): void;
+  now?: () => number; // (the tests' clock)
+}
+
+export class AppKWin implements Disposable {
+  private readonly windowOf = new Map<string, Win>(); // (by KWin's id)
+  private readonly idOf = new Map<Win, string>();
+  private readonly shownAt = new WeakMap<Win, number>();
+  private readonly parts: Disposable[];
+  private said = false;
+  private readonly now: () => number;
+
+  constructor(private readonly o: AppKWinOptions) {
+    this.now = o.now ?? Date.now;
+    this.parts = [
+      windowsShown((w) => {
+        this.forget(w); // (a new window for KWin: its old id is another's, or none's)
+        this.shownAt.set(w, this.now());
+      }),
+      o.bus.onTell((word) => this.heard(word)),
+      o.bus.answer(async (word) => {
+        this.heard(word);
+        return {};
+      }),
+      o.bus.onDidLose(() => this.lost()),
+      o.bus.onDidChangeKWin(() => this.lost()),
+    ];
+  }
+
+  dispose(): void {
+    for (const part of this.parts) part.dispose();
+    this.lost();
+  }
+
+  private heard(said: unknown): void {
+    const word = kwinWord(said);
+    if (!word) {
+      if (!this.said) this.o.log("KWin's script said something the app doesn't know: is it an older app's?");
+      this.said = true;
+      return;
+    }
+    if (word.kind === "added") return this.added(word);
+    const w = this.windowOf.get(word.id);
+    if (!w) return;
+    if (word.kind === "gone") {
+      this.forget(w);
+      this.view(w, null);
+    } else {
+      this.view(w, word.seen);
+    }
+  }
+
+  private added(word: Extract<KWinWord, { kind: "added" }>): void {
+    const known = this.windowOf.get(word.id);
+    if (known) return this.view(known, null); // (the script run again in the same KWin: seen, till it says)
+    const now = this.now();
+    const fits = mappedWindows().filter((w) => !w.isClosed && !this.idOf.has(w) && w.title === word.caption &&
+      (word.existing || now - (this.shownAt.get(w) ?? -Infinity) <= SHOWN_MS));
+    if (fits.length !== 1) return; // (none, or two of one title: neither)
+    const w = fits[0];
+    this.windowOf.set(word.id, w);
+    this.idOf.set(w, word.id);
+    const closed = w.onDidClose(() => {
+      closed.dispose();
+      this.forget(w);
+    });
+  }
+
+  private forget(w: Win): void {
+    const id = this.idOf.get(w);
+    if (id === undefined) return;
+    this.idOf.delete(w);
+    this.windowOf.delete(id);
+  }
+
+  // Every window seen again, no KWin id kept
+  private lost(): void {
+    const windows = [...this.idOf.keys()];
+    this.idOf.clear();
+    this.windowOf.clear();
+    for (const w of windows) this.view(w, null);
+  }
+
+  private view(w: Win, seen: boolean | null): void {
+    if (!w.isClosed && w.kwinSeen !== seen) w.viewed({ kwinSeen: seen });
+  }
+}
+
+export interface StartKWinOptions {
+  env: Readonly<NodeJS.ProcessEnv>;
+  wayland: boolean;
+  want: Omit<PlacesWant, "bus" | "place">;
+  owners?: Event<OwnerChange>; // (the bus's names' owners, as the tray's watch hears them: KWin coming back)
+  log(m: string): void;
+  start?: typeof AppBus.start; // (the tests')
+}
+
+// On KDE: the app's name on the session bus, AppKWin on it, then KWin's script (see above); elsewhere nothing
+export function startKWin(o: StartKWinOptions): Disposable {
+  if (!placesWanted(o.wayland, o.env)) return { dispose: () => undefined };
+  let disposed = false;
+  let parts: Disposable[] = [];
+  void (o.start ?? AppBus.start)(o.env, o.log).catch(() => null).then((bus) => {
+    if (disposed) return bus?.dispose();
+    const kwin = bus ? new AppKWin({ bus, log: o.log }) : undefined;
+    const places = startPlaces(o.wayland, { want: { ...o.want, bus: bus ? APP_BUS : null }, env: o.env, log: o.log, owners: o.owners });
+    parts = [places, kwin, bus].filter((p): p is NonNullable<typeof p> => !!p);
+  });
+  return {
+    dispose: () => {
+      disposed = true;
+      for (const part of parts) part.dispose();
+      parts = [];
+    },
+  };
+}

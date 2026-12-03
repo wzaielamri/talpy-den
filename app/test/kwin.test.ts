@@ -1,0 +1,287 @@
+// KWin's word on the app's windows (src/main/kwin.ts AppKWin, release 3b Task 33) on the Electron stub: which of the
+// app's windows (PageWindow) each of KWin's is, by its title and when it was shown; what KWin says of it (seen or not,
+// gone); and every window seen again once the word is lost. The app's bus name is a stand-in (its own tests are the
+// core's appBus.test.ts, on a bus of their own); the script's are the core's windowPlaces.test.ts.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Emitter } from "../../core/src/events";
+import { AppKWin, type KWinBus, SHOWN_MS, startKWin } from "../src/main/kwin";
+import { PageLoad, PageWindow } from "../src/main/pageWindow";
+
+// The stand-in's windows are X11's (windows.ts onWayland), whatever session runs the tests
+delete process.env.WAYLAND_DISPLAY;
+
+// The app's bus name as AppKWin uses it: what KWin's script tells (tell) and asks (ask: the app's answer), the
+// connection lost, KWin's owner changed
+function fakeBus() {
+  const tells = new Emitter<unknown>();
+  const lost = new Emitter<void>();
+  const changed = new Emitter<void>();
+  let answerer: ((word: unknown) => Promise<unknown>) | undefined;
+  const bus: KWinBus = {
+    onTell: tells.event, onDidLose: lost.event, onDidChangeKWin: changed.event,
+    answer: (fn) => {
+      answerer = fn;
+      return { dispose: () => void (answerer = undefined) };
+    },
+  };
+  return {
+    bus,
+    tell: (word: unknown) => tells.fire(word),
+    ask: (word: unknown) => answerer ? answerer(word) : Promise.resolve(undefined),
+    lose: () => lost.fire(),
+    kwinChanged: () => changed.fire(),
+  };
+}
+
+function window(title: string): PageWindow<PageLoad> {
+  return new PageWindow<PageLoad>({
+    page: "chat", title, bounds: { width: 760, height: 860 }, config: {}, state: undefined, load: (contents) => new PageLoad(contents),
+    receive: () => undefined, route: () => undefined, stopped: "A test window's page", again: "it's shown", log: () => undefined,
+  });
+}
+
+// AppKWin on a stand-in bus, with a clock of the test's
+function kwin() {
+  const b = fakeBus();
+  const clock = { now: 1_000_000 };
+  const logged: string[] = [];
+  const k = new AppKWin({ bus: b.bus, log: (m) => void logged.push(m), now: () => clock.now });
+  const added = (id: string, caption: string, existing = false) => b.ask({ kind: "added", id, caption, ...(existing ? { existing } : {}) });
+  const seen = (id: string, on: boolean) => b.tell({ kind: "seen", id, seen: on });
+  const gone = (id: string) => b.tell({ kind: "gone", id });
+  return { ...b, k, clock, logged, added, seen, gone };
+}
+
+const TITLE = "Fix the tray — Talpy Chat";
+
+test("added maps KWin's id to the window shown under that title", async () => {
+  const t = kwin();
+  const w = window(TITLE), other = window("Other — Talpy Chat");
+  other.show();
+  t.clock.now += 300;
+  w.show();
+  t.clock.now += 40; // (KWin gets it as Chromium maps it)
+  assert.deepEqual(await t.added("{1}", TITLE), {}, "answered: nothing yet (Task 36 answers a place)");
+  t.seen("{1}", false);
+  assert.deepEqual([w.visible, w.kwinSeen, other.visible], [false, false, true]);
+  // one shown longer ago than SHOWN_MS: not taken (a window the app showed, then hid, long before KWin says)
+  const late = window("Late — Talpy Chat");
+  late.show();
+  t.clock.now += SHOWN_MS + 1;
+  await t.added("{2}", "Late — Talpy Chat");
+  t.seen("{2}", false);
+  assert.equal(late.visible, true);
+  // a caption no window of the app's has: nothing
+  await t.added("{3}", "Talpy Den");
+  t.seen("{3}", false);
+  assert.deepEqual([w.visible, other.visible, late.visible], [false, true, true]);
+  for (const x of [w, other, late]) x.close();
+  t.k.dispose();
+});
+
+test("two windows of one title shown one after the other each get their own id", async () => {
+  const t = kwin();
+  const one = window(TITLE), two = window(TITLE);
+  one.show();
+  await t.added("{1}", TITLE);
+  t.clock.now += 100;
+  two.show();
+  await t.added("{2}", TITLE);
+  t.seen("{2}", false);
+  assert.deepEqual([one.visible, two.visible], [true, false]);
+  t.seen("{1}", false);
+  t.seen("{2}", true);
+  assert.deepEqual([one.visible, two.visible], [false, true]);
+  // two of one title shown before KWin got either (two chats of one name opened at once): neither taken, both seen
+  const t2 = kwin();
+  const three = window("Same — Talpy Chat"), four = window("Same — Talpy Chat");
+  three.show();
+  four.show();
+  await t2.added("{3}", "Same — Talpy Chat");
+  await t2.added("{4}", "Same — Talpy Chat");
+  t2.seen("{3}", false);
+  t2.seen("{4}", false);
+  assert.deepEqual([three.visible, four.visible], [true, true]);
+  for (const x of [one, two, three, four]) x.close();
+  t.k.dispose();
+  t2.k.dispose();
+});
+
+test("seen false makes the window unseen; true seen again", async () => {
+  const t = kwin();
+  const w = window(TITLE);
+  w.show();
+  await t.added("{1}", TITLE);
+  let changes = 0;
+  w.onDidChangeView(() => void changes++);
+  t.seen("{1}", false);
+  assert.deepEqual([w.visible, changes], [false, 1]);
+  t.seen("{1}", false); // (said again: no change)
+  assert.equal(changes, 1);
+  t.seen("{1}", true);
+  assert.deepEqual([w.visible, w.kwinSeen, changes], [true, true, 2]);
+  // its own events still count: minimized by the app, KWin's seen doesn't make it visible
+  w.win.minimize();
+  t.seen("{1}", true);
+  assert.equal(w.visible, false);
+  w.win.restore();
+  assert.equal(w.visible, true);
+  // closed: KWin's word for it changes nothing, and nothing throws
+  w.close();
+  t.seen("{1}", false);
+  t.gone("{1}");
+  t.k.dispose();
+});
+
+test("the word from KWin lost: every window counts as seen again", async () => {
+  for (const how of ["the bus's connection closed", "KWin's owner changed", "AppKWin disposed"] as const) {
+    const t = kwin();
+    const a = window(TITLE), b = window("Talpy Den");
+    a.show();
+    b.show();
+    await t.added("{a}", TITLE);
+    await t.added("{b}", "Talpy Den");
+    t.seen("{a}", false);
+    t.seen("{b}", false);
+    assert.deepEqual([a.visible, b.visible], [false, false], how);
+    if (how === "the bus's connection closed") t.lose();
+    else if (how === "KWin's owner changed") t.kwinChanged();
+    else t.k.dispose();
+    assert.deepEqual([a.visible, b.visible, a.kwinSeen, b.kwinSeen], [true, true, null, null], how);
+    // the old ids are forgotten: a word for them changes nothing
+    t.seen("{a}", false);
+    assert.equal(a.visible, true, how);
+    if (how === "KWin's owner changed") {
+      // the new KWin's script tells the windows there as existing: mapped again
+      await t.added("{a2}", TITLE, true);
+      t.seen("{a2}", false);
+      assert.equal(a.visible, false);
+    }
+    a.close();
+    b.close();
+    t.k.dispose();
+  }
+});
+
+test("a window shown again under a new KWin id is mapped anew", async () => {
+  const t = kwin();
+  const w = window(TITLE);
+  w.show();
+  await t.added("{1}", TITLE);
+  // show()'s re-map (Wayland): hidden and shown at once; KWin's word that the old one went comes after
+  w.win.hide();
+  w.show();
+  t.clock.now += 30;
+  t.gone("{1}");
+  await t.added("{2}", TITLE);
+  t.seen("{1}", false);
+  assert.equal(w.visible, true, "the old id is no one's");
+  t.seen("{2}", false);
+  assert.equal(w.visible, false);
+  w.close();
+  t.k.dispose();
+});
+
+test("a window hidden while unseen and shown again is seen till KWin says otherwise", async () => {
+  const t = kwin();
+  const w = window(TITLE);
+  w.show();
+  await t.added("{1}", TITLE);
+  t.seen("{1}", false);
+  assert.equal(w.visible, false);
+  // hidden (to the tray), and shown again before KWin's word that it went
+  w.hide();
+  w.show();
+  assert.deepEqual([w.visible, w.kwinSeen], [true, null]);
+  t.gone("{1}");
+  assert.equal(w.visible, true);
+  // the word that it went first, then shown again
+  await t.added("{2}", TITLE);
+  t.seen("{2}", false);
+  w.hide();
+  t.gone("{2}");
+  w.show();
+  assert.equal(w.visible, true);
+  await t.added("{3}", TITLE);
+  assert.equal(w.visible, true, "till KWin says");
+  t.seen("{3}", false);
+  assert.equal(w.visible, false);
+  // the script run again in the same KWin: the window it has already, seen till it says
+  await t.added("{3}", TITLE, true);
+  assert.equal(w.visible, true);
+  w.close();
+  t.k.dispose();
+});
+
+test("windows up before the script loaded are mapped as it starts", async () => {
+  const dash = window("Talpy Den"), chat = window(TITLE), twin1 = window("Same — Talpy Chat"), twin2 = window("Same — Talpy Chat");
+  for (const w of [dash, chat, twin1, twin2]) w.show();
+  // (AppKWin made later, as the bus connects; the script loaded later still)
+  const t = kwin();
+  t.clock.now += 60_000;
+  for (const [id, caption] of [["{d}", "Talpy Den"], ["{c}", TITLE], ["{s1}", "Same — Talpy Chat"], ["{s2}", "Same — Talpy Chat"]]) {
+    await t.added(id, caption, true);
+    t.seen(id, false);
+  }
+  assert.deepEqual([dash.visible, chat.visible, twin1.visible, twin2.visible], [false, false, true, true], "two of one title: neither");
+  // one hidden before the script started isn't KWin's: not mapped
+  const hidden = window("Hidden — Talpy Chat");
+  hidden.show();
+  hidden.hide();
+  await t.added("{h}", "Hidden — Talpy Chat", true);
+  t.seen("{h}", false);
+  hidden.show();
+  assert.equal(hidden.visible, true);
+  // shown long before, and not said as existing: not taken
+  const t2 = kwin();
+  const old = window("Old — Talpy Chat");
+  old.show();
+  t2.clock.now += 60_000;
+  await t2.added("{o}", "Old — Talpy Chat");
+  t2.seen("{o}", false);
+  assert.equal(old.visible, true);
+  for (const w of [dash, chat, twin1, twin2, hidden, old]) w.close();
+  t.k.dispose();
+  t2.k.dispose();
+});
+
+test("a word the app doesn't know is said once, and changes nothing", async () => {
+  const t = kwin();
+  const w = window(TITLE);
+  w.show();
+  await t.added("{1}", TITLE);
+  t.tell({ kind: "moved", id: "{1}" });
+  t.tell("not a word");
+  assert.deepEqual(await t.ask({ kind: "seen", id: "{1}" }), {});
+  assert.deepEqual([w.visible, t.logged], [true, ["KWin's script said something the app doesn't know: is it an older app's?"]]);
+  w.close();
+  t.k.dispose();
+});
+
+test("startKWin: on KDE only, the bus name first; none there, the script for the places alone; disposed, the bus too", async () => {
+  const started: string[] = [];
+  const env = { XDG_CURRENT_DESKTOP: "GNOME", PATH: "/nonexistent" };
+  const want = { pid: 1, id: "org.wzaielamri.talpyden.app", dashboard: "Talpy Den", chat: " — Talpy Chat" };
+  const start = async () => {
+    started.push("bus");
+    return null;
+  };
+  startKWin({ env, wayland: true, want, log: () => undefined, start }).dispose();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(started.length, 0, "GNOME: nothing");
+  // KDE: the bus asked for; disposed before it came: the bus it gives is disposed at once
+  let disposed = 0;
+  const b = fakeBus();
+  const late = startKWin({
+    env: { ...env, XDG_CURRENT_DESKTOP: "KDE" }, wayland: false, want, log: () => undefined,
+    start: async () => {
+      started.push("bus");
+      return { ...b.bus, dispose: () => void disposed++ } as never;
+    },
+  });
+  late.dispose();
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual([started, disposed], [["bus"], 1]);
+});

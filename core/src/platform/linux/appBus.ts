@@ -16,7 +16,9 @@
 //   runs; said once), or the bus refused it (said once). The name is asked for once the rest is in place, so the
 //   first call already finds KWin's owner asked and the object served.
 // - onDidLose: the connection closed (the bus went, or sent what the app couldn't read; said once by SessionBus): the
-//   app goes on without KWin's word.
+//   app goes on without KWin's word. onDidChangeKWin: org.kde.KWin's owner changed, as the bus's NameOwnerChanged
+//   said (KWin gone, or a new one): what the old one said is void (app/src/main/kwin.ts). It comes on this connection
+//   in order with the calls, so it's heard before any call of the new owner's.
 // - The log says it started, that the name was taken or refused, or that the connection closed: never what it hears.
 
 import { type Disposable, Emitter, type Event } from "../../events";
@@ -35,8 +37,10 @@ export class AppBus implements Disposable {
   private disposed = false;
   private readonly tells = new Emitter<unknown>();
   private readonly lost = new Emitter<void>();
+  private readonly kwinChanged = new Emitter<void>();
   readonly onTell: Event<unknown> = this.tells.event; // (Tell(s): the JSON parsed)
   readonly onDidLose: Event<void> = this.lost.event; // (the connection closed: the app goes on without KWin's word)
+  readonly onDidChangeKWin: Event<void> = this.kwinChanged.event; // (org.kde.KWin's owner changed: its word is void)
 
   // The app's name owned; null: no bus, or the name is someone else's (said once)
   static async start(env: Readonly<NodeJS.ProcessEnv>, log: (m: string) => void, connect: typeof SessionBus.connect = SessionBus.connect): Promise<AppBus | null> {
@@ -62,7 +66,9 @@ export class AppBus implements Disposable {
 
   private constructor(private readonly bus: SessionBus) {
     bus.onSignal({ sender: BUS.name, iface: BUS.iface, member: "NameOwnerChanged", arg0: KWIN_NAME }, (m) => {
+      const was = this.owner;
       this.owner = typeof m.body[2] === "string" && m.body[2] ? m.body[2] : null;
+      if (this.owner !== was) this.kwinChanged.fire();
     });
     this.ownerAsked = bus.nameOwner(KWIN_NAME).then((o) => {
       if (this.owner === undefined) this.owner = o;
@@ -87,6 +93,7 @@ export class AppBus implements Disposable {
     this.bus.dispose();
     this.tells.dispose();
     this.lost.dispose();
+    this.kwinChanged.dispose();
   }
 
   // A call to the app's object: KWin's owner's only (checked before anything else, as it came)
