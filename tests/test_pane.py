@@ -438,6 +438,90 @@ class ConversationTests(PaneFixture):
                                       timeout=60)
 
 
+class AgentConversationTests(PaneFixture):
+    """A subagent's own conversation (--conversation CHAT --agent ID): Talpy Chat's agent panel."""
+
+    def setUp(self):
+        super().setUp()
+        self.agents = self.transcript.parent / SID / "subagents"
+        self.t = self.now - 100
+
+    def line(self, kind, content, ts, **kw):
+        return {"type": kind, "timestamp": iso(self.t + ts), "isSidechain": True, "agentId": "ag1",
+                "message": {"role": kind, "content": content, "model": "claude-haiku-5-5"}, **kw}
+
+    def agent(self, *entries, meta=None, at=None, name="ag1"):
+        folder = at or self.agents
+        write(folder / f"agent-{name}.jsonl", lines(*entries))
+        write(folder / f"agent-{name}.meta.json", {"agentType": "Explore", "description": "Find parse", **(meta or {})})
+
+    def test_its_task_steps_the_main_chats_message_and_its_report(self):
+        tool = lambda i, name, inp: {"type": "tool_use", "id": i, "name": name, "input": inp}
+        result = lambda i, text: {"type": "tool_result", "tool_use_id": i, "content": text}
+        self.agent(self.line("user", "Find `parse` in src/", 0, parentUuid=None, uuid="u0"),
+                   self.line("user", "<system-reminder>\nReport through SubagentHandback.", 0, isMeta=True, uuid="u1"),
+                   self.line("assistant", [{"type": "text", "text": "Looking."}], 1, uuid="a1"),
+                   self.line("assistant", [tool("t1", "Bash", {"command": "grep -rn parse src"})], 2, uuid="a2"),
+                   self.line("user", [result("t1", "src/a.py:1:def parse")], 3, uuid="u2"),
+                   self.line("user", "The coordinator sent a message while you were working:\nAlso check tests/", 4,
+                             isMeta=True, origin={"kind": "coordinator"}, uuid="u3"),
+                   self.line("user", "and the docs", 5, isMeta=True, origin={"kind": "human"}, uuid="u4"),
+                   self.line("assistant", [tool("t2", "SubagentHandback", {"message": "## Done\nIt's in `src/a.py`"})], 6, uuid="a3"),
+                   self.line("user", [result("t2", "ok")], 7, uuid="u5"),
+                   meta={"finished": True})
+        got = self.cli("--conversation", SID, "--agent", "ag1", "--profile", ".claude-work")
+        self.assertTrue(got["ok"], got)
+        self.assertEqual([(i["kind"], i.get("text") or i.get("line"), i.get("task"), i.get("from"), i.get("report")) for i in got["items"]], [
+            ("you", "Find `parse` in src/", True, None, None),   # (its task: the main chat's words, not yours)
+            ("claude", "Looking.", None, None, None),
+            ("tool", "Bash: grep -rn parse src", None, None, None),
+            ("you", "Also check tests/", None, "main", None),   # (the main chat's SendMessage)
+            ("you", "and the docs", None, None, None),   # (typed to it in Claude's terminal: yours)
+            ("claude", "## Done\nIt's in `src/a.py`", None, None, True),   # (its report, not a step)
+        ])
+        self.assertEqual((got["agentId"], got["agent"]["status"], got["agent"]["finished"], got["agent"]["type"],
+                          got["agent"]["description"], got["agent"]["model"]),
+                         ("ag1", "done", True, "Explore", "Find parse", "Haiku 5.5"))
+        # (a chat's extras aren't an agent's)
+        self.assertFalse({"options", "shells", "permission", "recap", "context", "turn", "away", "bookmarks", "sides"} & set(got))
+
+    def test_running_then_finished_by_its_meta_file(self):
+        self.agent(self.line("user", "Count", 0, parentUuid=None),
+                   self.line("assistant", [{"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": "seq 9"}}], 1))
+        got = self.cli("--conversation", SID, "--agent", "ag1")
+        self.assertEqual((got["agent"]["status"], got["agent"]["finished"], got["items"][-1]["status"]), ("running", False, "open"))
+        stamp = got["stamp"]
+        self.assertEqual(self.cli("--conversation", SID, "--agent", "ag1", "--if-changed", stamp), {"ok": True, "unchanged": True})
+        # (Claude Code says it's done in its meta file: an end its transcript doesn't show, e.g. out of output tokens)
+        write(self.agents / "agent-ag1.meta.json", {"agentType": "Explore", "description": "Find parse", "finished": True})
+        got = self.cli("--conversation", SID, "--agent", "ag1", "--if-changed", stamp, "--wait", "0.3")
+        self.assertEqual((got["agent"]["status"], got["agent"]["finished"]), ("done", True))
+        self.assertNotEqual(got["stamp"], stamp)
+
+    def test_a_forks_task_and_a_workflows_agent(self):
+        rules = "<fork-boilerplate>\nYou are a worker fork.\n</fork-boilerplate>\n\nYour directive: Port it."
+        run = self.agents / "workflows/wf_run1"
+        last = self.line("assistant", [{"type": "text", "text": "Ported."}], 2)
+        last["message"].update(id="m", stop_reason="end_turn")
+        self.agent(self.line("assistant", [{"type": "tool_use", "id": "p", "name": "Agent", "input": {"prompt": "Port it."}}], 0),
+                   self.line("user", [{"type": "tool_result", "tool_use_id": "p", "content": None}, {"type": "text", "text": rules}], 1),
+                   last, at=run, name="wf1")
+        got = self.cli("--conversation", SID, "--agent", "wf1")
+        self.assertTrue(got["ok"], got)
+        # (not the copy of the call that started it; its last words its report, once it ended its turn)
+        self.assertEqual([(i["kind"], i["text"], i.get("task"), i.get("report")) for i in got["items"]],
+                         [("you", "Port it.", True, None), ("claude", "Ported.", None, True)])
+        self.assertEqual(got["agent"]["status"], "done")
+
+    def test_unknown_agents_and_an_ssh_hosts(self):
+        self.assertEqual(self.cli("--conversation", SID, "--agent", "nope")["missing"], True)
+        self.assertFalse(self.cli("--conversation", SID, "--agent", "../x")["ok"])
+        # (on a host: the same read there, without what a chat's read adds; no wait over ssh)
+        with mock.patch("remote.host_answer", return_value={"ok": True, "unchanged": True}) as asked:
+            self.cli("--conversation", SID, "--agent", "ag1", "--if-changed", "1:2/120", "--wait", "50", "--seen", "5", "--host", "gpu")
+        self.assertEqual(asked.call_args[0][1], ["--conversation", SID, "--agent", "ag1", "--if-changed", "1:2/120"])
+
+
 # Claude Code's own fixed sentences around a No (always in English; the note after them is yours)
 REFUSED = ("The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, "
            "the new_string was NOT written to the file). ")

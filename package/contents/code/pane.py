@@ -36,6 +36,13 @@ its permission prompt and its review.
         or since your last message, "away" (turns.Away.result: its steps,
         the files it changed, its newest test run, what it waits for; null:
         nothing to tell)
+  --conversation CHAT --agent ID [--profile P] [--limit N] [--if-changed STAMP [--wait S]]
+        one of the chat's subagents (a workflow's agents too), as Talpy
+        Chat's agent panel shows it: its own conversation, its task ("task"),
+        the main chat's messages to it ("from": "main") and its report
+        ("report"), and "agent": its description, type, model and status,
+        "finished" as its meta file says (agent_conversation). None of a
+        chat's extras. STAMP and --wait as a chat's
   --bookmark CHAT --key KEY [--off] [--kind you|claude] [--at MS] [--text TEXT] [--host HOST]
         bookmark the message with that key (yours or Claude's reply, written
         at MS, its first words TEXT), or not any more (--off); kept on this
@@ -607,7 +614,51 @@ def commands_of(items, due, end):
     return commands.Commands(items, due, end)
 
 
-def conversation_items(lines, pictures=None, ends=None, so_far=None, found=None, away=None):
+# How Claude Code 2.1.335 hands a subagent a message from the main chat (SendMessage while it works): a line of its
+# own before the words
+COORDINATOR_SAID = re.compile(r"^\s*The coordinator sent a message[^\n:]*:[ \t]*\n?")
+
+
+def agent_said(e, uid, at, first):
+    """An entry of a subagent's own transcript that is a message to it, as an item, else None: its task (its first
+    prompt, the main chat's: "task"; first: none read yet, from its file's start; a fork's, the directive after
+    Claude's rules for forks), a message of the main chat's (SendMessage: origin "coordinator"; a prompt that resumed
+    it, which the main chat sends too: "from": "main"), or one you typed to it in Claude's terminal (origin "human":
+    yours). Tool results, Claude Code's own reminders and notes aren't."""
+    kind = e.get("type")
+    origin = e.get("origin") if isinstance(e.get("origin"), dict) else {}
+    if kind == "attachment":   # (a message queued while it works, taken in at its next step)
+        a = e.get("attachment") if isinstance(e.get("attachment"), dict) else {}
+        origin = a.get("origin") if isinstance(a.get("origin"), dict) else origin
+        if a.get("type") != "queued_command" or origin.get("kind") not in ("coordinator", "human"):
+            return None
+        text = typed_text(a.get("prompt"))
+    elif kind == "user" and not e.get("isCompactSummary"):
+        msg, blocks = td.blocks_of(e)
+        text = td.message_text(msg).strip()
+        results = any(c.get("type") == "tool_result" for c in blocks)
+        if td.FORK_BOILERPLATE_END in text and (first or e.get("parentUuid", "") is None):
+            return {"kind": "you", "key": uid, "at": at, "task": True,
+                    "text": clip(re.sub(r"^\s*Your directive:\s*", "", text.split(td.FORK_BOILERPLATE_END, 1)[1]).strip(), TEXT_CHARS, 10 ** 6)}
+        if results or (e.get("isMeta") and origin.get("kind") not in ("coordinator", "human")):
+            return None
+        if not text or text.startswith(INTERRUPTED) or (text.startswith("<") and not origin):
+            return None
+    else:
+        return None
+    if not text:
+        return None
+    item = {"kind": "you", "key": uid, "text": clip(text, TEXT_CHARS, 10 ** 6), "at": at}
+    if origin.get("kind") == "human":
+        return item
+    if origin.get("kind") != "coordinator" and (first or e.get("parentUuid", "") is None):
+        item["task"] = True
+    else:
+        item.update(text=clip(COORDINATOR_SAID.sub("", text, 1).strip() or text, TEXT_CHARS, 10 ** 6), **{"from": "main"})
+    return item
+
+
+def conversation_items(lines, pictures=None, ends=None, so_far=None, found=None, away=None, agent=False, from_start=False):
     """The pane's items from transcript lines (oldest first): {"kind": "you",
     "text"} for a prompt of yours (one sent while Claude works shows when you
     send it, not once Claude takes it in), {"kind": "claude", "text"} for Claude's
@@ -626,8 +677,15 @@ def conversation_items(lines, pictures=None, ends=None, so_far=None, found=None,
     Entries of subagents (sidechains) aren't in it. ends: a dict given gets
     how the last turn ended (replies.TurnEnd.result); so_far: one given gets
     Claude's turn so far ("turn": turns.TurnSoFar, also how full its context is);
-    away: a turns.Away given follows what it did (Since you last looked)."""
+    away: a turns.Away given follows what it did (Since you last looked).
+    agent: the lines are a subagent's own transcript (all of them sidechains):
+    the messages to it as agent_said makes them (its task, the main chat's),
+    and the report it hands back (SubagentHandback) as {"kind": "claude",
+    "report": True}, not a step; from_start: the lines begin at its file's
+    start (what comes before its task is a fork's copy of the call that
+    started it, not something it did)."""
     items, tools = [], {}
+    task_due = agent and from_start   # (its first prompt, its task, not read yet)
     import turns   # (a module of its own, as replies.py: compiled once and kept)
     import made   # (the same)
     place = found is None   # (what Claude made: placed under its steps and replies at the end; found given: by the caller)
@@ -663,12 +721,21 @@ def conversation_items(lines, pictures=None, ends=None, so_far=None, found=None,
             e = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if not isinstance(e, dict) or e.get("isSidechain"):
+        if not isinstance(e, dict) or (e.get("isSidechain") and not agent):
             continue
         kind, at = e.get("type"), td.to_ms(e.get("timestamp"))
         uid = e["uuid"] if isinstance(e.get("uuid"), str) else f"{kind}-{at}-{len(items)}"
         if away is not None and away.first is None:
             away.entry(at)
+        if agent:
+            said = agent_said(e, uid, at, task_due)
+            if said is not None:
+                task_due = task_due and not said.get("task")
+                items.append(said)
+                continue
+            if task_due and kind == "assistant":
+                continue   # (a fork's copy of the call that started it)
+            task_due = task_due and kind != "user"
         if kind == "queue-operation":
             op, text = e.get("operation"), typed_text(e.get("content"))
             if op == "enqueue" and text:
@@ -808,6 +875,10 @@ def conversation_items(lines, pictures=None, ends=None, so_far=None, found=None,
                     items.append(item)
                     if not thought:   # (a thinking line names nothing Claude made)
                         found.reply(item, e.get("cwd"))
+            elif agent and c.get("type") == "tool_use" and c.get("name") == "SubagentHandback" and isinstance(c.get("id"), str):
+                said = c.get("input").get("message") if isinstance(c.get("input"), dict) else None
+                if isinstance(said, str) and said.strip():   # (its report: what it hands back to the main chat)
+                    items.append({"kind": "claude", "key": c["id"], "text": clip(said.strip(), TEXT_CHARS, 10 ** 6), "at": at, "report": True})
             elif c.get("type") == "tool_use" and isinstance(c.get("id"), str):
                 end.steps += 1
                 if away is not None:
@@ -883,7 +954,7 @@ def reach_limit(limit, need):
     return n
 
 
-def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, reach=None, away=None):
+def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, reach=None, away=None, agent=False):
     """(items, more) of a chat: its newest limit items (conversation_items,
     pasted pictures saved in pictures; ends: how its last turn ended; so_far:
     its turn so far, and where the lines read start, "start"), and whether
@@ -892,7 +963,8 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
     so_far "reached": "here", "far" (more than PANE_ITEMS_MAX items back, or
     further than PANE_TAIL_MAX bytes) or "gone"; so_far "whole": whether
     it read the transcript from its start. away: a turns.Away, followed in
-    what was read (conversation_items)."""
+    what was read (conversation_items). agent: path is a subagent's own
+    transcript (conversation_items' agent)."""
     size = path.stat().st_size
     nbytes = PANE_TAIL_BYTES
     import made
@@ -901,7 +973,7 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
         found = made.Collector()
         if away is not None:
             away.again()   # (read again from further back: followed again)
-        items = conversation_items(lines, pictures, ends, so_far, found, away)
+        items = conversation_items(lines, pictures, ends, so_far, found, away, agent, whole)
         if so_far is not None:
             so_far["start"], so_far["whole"] = start, whole
         if reach is not None:
@@ -1047,6 +1119,57 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
         result.update(ended=ended, over=bool(ends.get("over")), asks=replies.asks_of(ends.get("reply")) if ended == "asked" else None,
                       predicted=predicted_reply(record) if ended == "asked" else None)
     return result
+
+
+NO_AGENT = "Can't find that agent's transcript"
+
+
+def agent_conversation(home, extra_dirs, chat_id, agent_id, profile_key=None, limit=PANE_ITEMS, if_changed=None, wait=0):
+    """--conversation CHAT --agent ID: a subagent's own conversation (a workflow's agent's too), as a chat's is read
+    (conversation, its newest limit items, the tail of its file: one can reach 12 MB), with its task, the main chat's
+    messages and its report as conversation_items' agent says; "agent": what its meta file and its file's end say of
+    it ({"description", "name", "type", "model", "status": td.agent_status's, "activity", "finished": Claude Code
+    says it is, "started" (ms, when its file was read from its start), "updated"}). The stamp is its file's and
+    whether it finished (if_changed and wait as a chat's: --wait watches its file). None of a chat's extras: the
+    options, shells, permission, recap, context, turn, away, bookmarks and side questions are the main chat's."""
+    profile, path = td.find_agent_transcript(td.discover_profiles(home, extra_dirs), chat_id, agent_id, profile_key)
+    if path is None:
+        return {"ok": False, "missing": True, "message": NO_AGENT}
+    meta_path = path.with_name(f"agent-{agent_id}.meta.json")
+
+    def meta():
+        m = td.read_json(meta_path)
+        return m if isinstance(m, dict) else {}
+
+    def look(p):
+        return stamp_of(p) + ("~f" if meta().get("finished") is True else "")
+    try:
+        stamp = look(path)
+    except OSError:
+        return {"ok": False, "missing": True, "message": NO_AGENT}
+    if if_changed and if_changed == f"{stamp}/{limit}":
+        if not (wait > 0 and wait_for_change(path, stamp, min(wait, WAIT_MAX_S), look=look)):
+            return {"ok": True, "unchanged": True}
+        try:
+            stamp = look(path)  # (before it's read: what's written meanwhile is a change the next time)
+        except OSError:
+            return {"ok": False, "missing": True, "message": NO_AGENT}
+    m = meta()
+    finished = m.get("finished") is True
+    so_far = {}
+    items, more = conversation(path, max(1, min(PANE_ITEMS_MAX, limit)), None, None, so_far, agent=True)
+    status, activity, updated, recent, _ = td.agent_status(path, finished)
+    if status == "done" and not any(it.get("report") for it in items):   # (it ended its turn: its last words, its report)
+        last = next((it for it in reversed(items) if it["kind"] == "claude" and not it.get("thinking")), None)
+        if last is not None:
+            last["report"] = True
+    started = items[0].get("at") if items and so_far.get("whole") else None
+    return {"ok": True, "chatId": chat_id, "agentId": agent_id, "profileDir": profile.key, "items": items, "more": more,
+            "stamp": f"{stamp}/{limit}",
+            "agent": {"description": td.short_text(m.get("description") or "", 80),
+                      "name": m.get("name") if isinstance(m.get("name"), str) else "",
+                      "type": str(m.get("agentType") or "agent"), "model": td.transcript_model(recent), "status": status,
+                      "activity": activity, "finished": finished, "started": started, "updated": updated}}
 
 
 PREDICTED_CHARS = 300
@@ -3000,6 +3123,7 @@ def main(argv=None):
     side_remove, history = None, []   # (--side-question's --remove ID, and --history, on a host)
     side_from, part_key, side_fold = None, None, None   # (--side-question's --from KEY, --part KEY, --fold ID)
     if_turn_over = False   # (--send's --if-turn-over: a message queued for when the turn ends, jump.py's)
+    agent_id = None   # (--conversation's --agent ID: a subagent's own conversation)
     while args:
         arg = args.pop(0)
         if arg in actions and args and action is None:
@@ -3061,6 +3185,8 @@ def main(argv=None):
             mark_at = int(args.pop(0))
         elif arg == "--reach" and args:
             reach = args.pop(0)
+        elif arg == "--agent" and args:
+            agent_id = args.pop(0)
         elif arg == "--remove" and args:
             side_remove = args.pop(0)
         elif arg == "--from" and args:
@@ -3151,6 +3277,9 @@ def main(argv=None):
         if action == "--side-question" and not remote:   # (kept here; a host's chat's asked there)
             return emit(side_question(home, config_dirs, cache_root, target, host, profile, text, model or "", rest,
                                       since=side_from))
+        if action == "--conversation" and agent_id is not None:   # (a subagent's: read where it runs, nothing kept here)
+            return emit(forward(host, rest, action) if host and not remote
+                        else agent_conversation(home, config_dirs, target, agent_id, profile, limit, stamp, wait))
         if action == "--trust-folder":   # (Talpy Chat's Trust it and send: a folder of this computer's)
             if host:
                 return emit({"ok": False, "message": "Trust a folder on another computer in a terminal there"})
