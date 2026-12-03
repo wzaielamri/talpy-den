@@ -22,6 +22,14 @@
   and you send it again once the terminal is back on the main chat. A
   background chat already got your message in the main chat, whatever its
   terminal shows.
+- **Stop and Remote Control in a background chat never act on one of its
+  agents.** When the chat's terminal shows one of its agents (also after
+  every terminal has let it go), Talpy Chat's Stop would have stopped that
+  agent and left the chat at work, and still said "Stopped"; with its agents
+  or tasks list open, Stop only closed the list. Remote Control's switch
+  would have typed its command into the agent's prompt. Now neither types
+  anything then: each says what the terminal shows, and you switch it back
+  to the main chat (`claude attach`) first.
 
 ## 1.24.0
 

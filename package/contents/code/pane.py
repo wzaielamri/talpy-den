@@ -1634,30 +1634,9 @@ def dialog_on_screen(screen):
         and bool(DIALOG_OPTION.match(below[-1]) or "Esc to" in below[-1])
 
 
+# (Claude's agent view, where what's typed goes to the agent shown: td.agent_view_on_screen)
 AGENT_VIEW = "Its terminal shows one of its agents, which would get your message: switch it back to the main chat, then send"
 AGENT_VIEW_FIRST = "Its terminal went to one of its agents: your message waits in its prompt, unsent"
-# Claude's agent view: one of the chat's subagents shown in its terminal (↓, then Enter on it), where what's typed goes
-# to that agent, not the chat. The view stays when no terminal shows it. Under the prompt's box, the list of the
-# chat's agents has main's dot hollow (◯ main, ● on the one shown), and the empty prompt says "Message @<agent>…"
-# (Claude Code 2.1.335)
-SCREEN_RULE = re.compile(r"^\s*─{8,}")
-AGENT_VIEW_MAIN = re.compile(r"^\s*(?:❯\s*)?◯ main(?:\s|$)")
-AGENT_VIEW_PROMPT = re.compile(r"^\s*❯\s*Message @\S.*…\s*$")
-
-
-def agent_view_on_screen(screen):
-    """Whether a chat's screen shows one of its agents (Claude's agent view)
-    in place of the chat: under the prompt's box (its last rule), the
-    agents list with main not the one shown (◯ main), or in the box an
-    empty prompt for an agent ("Message @general-purpose…"). Only the foot
-    of the screen is read: what the chat says above can't look like it."""
-    lines = [line for line in screen.splitlines() if line.strip()]
-    rules = [i for i, line in enumerate(lines) if SCREEN_RULE.match(line)]
-    if not rules:
-        return False
-    box = lines[rules[-2] + 1:rules[-1]] if len(rules) > 1 else []
-    return any(AGENT_VIEW_MAIN.match(line) for line in lines[rules[-1] + 1:]) \
-        or any(AGENT_VIEW_PROMPT.match(line) for line in box)
 
 
 def not_typed_now(entry, base, target, sending=True):
@@ -1667,7 +1646,7 @@ def not_typed_now(entry, base, target, sending=True):
     folder: process_config_dir, or its screen shows a dialog,
     dialog_on_screen: Claude writes its status a moment after it draws
     one); or, for a message sent (sending), its terminal shows one of its
-    agents, which would get it (AGENT_VIEW: agent_view_on_screen). Read
+    agents, which would get it (AGENT_VIEW: td.agent_view_on_screen). Read
     right before typing and before the Enter: a few ms, so that's all the
     time a dialog has to come up unseen."""
     pid = entry.get("pid")
@@ -1678,7 +1657,7 @@ def not_typed_now(entry, base, target, sending=True):
     ok, screen = tmux_run(base, ["capture-pane", "-p", "-t", target])
     if not ok or dialog_on_screen(screen):
         return ASKING
-    return AGENT_VIEW if sending and agent_view_on_screen(screen) else None
+    return AGENT_VIEW if sending and td.agent_view_on_screen(screen) else None
 
 
 def tmux_type(entry, text, enter=True):

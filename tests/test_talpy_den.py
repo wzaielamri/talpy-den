@@ -2640,17 +2640,51 @@ class TmuxFlagTests(Fixture):
         self.assertEqual((flag["in-tmux"], flag["busy"]), (True, False))
 
 
+# The foot of a background chat's screen (from its prompt's box down) as Claude Code 2.1.335 draws it again for an
+# attach, as captured live: the chat itself, its agents list open (↓), its tasks open, and one of its agents shown
+# (Claude's agent view: Esc there stops that agent, typed text goes to it)
+RULE = "─" * 60
+FOOT_MAIN = (f"\r\x1b[20B\x1b[38;2;136;136;136m{RULE} tail follow timeout test ─\r\x1b[1B\x1b[39m❯\xa0\x1b[7m \r\x1b[1B\x1b[27m"
+             f"\x1b[38;2;136;136;136m{RULE}─\r\x1b[2C\x1b[1B\x1b[38;2;255;193;7m⏵⏵ auto mode on\x1b[38;2;153;153;153m (shift+tab"
+             " to cycle) · ← 1 agent · ↓ to manage\r\x1b[2C\x1b[2B\x1b[39m\x1b[1m● main\r\x1b[2C\x1b[1B\x1b[22m"
+             "\x1b[38;2;153;153;153m◯ general-purpose\x1b[22GWait 7 minutes with tail\x1b[129G22s · ↓ 36.1k tokens\x1b[39m"
+             "\x1b[45;1H\x1b[40;3H")
+FOOT_LIST = (f"\r\x1b[20B\x1b[38;2;136;136;136m{RULE} tail follow timeout test ─\r\x1b[1B\x1b[39m❯\xa0\r\x1b[1B"
+             f"\x1b[38;2;136;136;136m{RULE}─\r\x1b[2C\x1b[1B\x1b[38;2;153;153;153m↑/↓ to select\r\x1b[2B"
+             "\x1b[38;2;177;185;249m❯\x1b[3G\x1b[1m● main\r\x1b[2C\x1b[1B\x1b[22m\x1b[38;2;153;153;153m◯ general-purpose"
+             "\x1b[22GWaiting on tail -f timeout\x1b[127G1m 5s · ↓ 36.1k tokens\x1b[39m\x1b[45;1H\x1b[44;1H")
+FOOT_TASKS = (f"\r\x1b[2B\x1b[38;2;136;136;136m{RULE} tail follow timeout test ─\r\x1b[1B\x1b[38;2;153;153;153m❯\xa0\r\x1b[1B"
+              f"\x1b[38;2;136;136;136m{RULE}─\r\x1b[2C\x1b[1B\x1b[38;2;255;193;7m⏵⏵ auto mode on\x1b[38;2;153;153;153m · "
+              "\x1b[38;2;0;204;204m\x1b[7m1 shell, 1 monitor\x1b[27m\x1b[38;2;153;153;153m · enter to view tasks\r\x1b[2C"
+              "\x1b[2B\x1b[39m\x1b[1m● main\r\x1b[2C\x1b[1B\x1b[22m\x1b[38;2;153;153;153m◯ general-purpose\x1b[22Gwaiting on 1 "
+              "shell, 1 monitor · Wait 7 minutes with tail · since 15:36\x1b[39m\x1b[45;1H")
+FOOT_AGENT = (f"\r\x1b[2B\x1b[38;2;8;145;178m{RULE}\x1b[48;2;8;145;178m\x1b[38;2;0;0;0m Wait 7 minutes with tail "
+              "\x1b[49m\x1b[38;2;8;145;178m─\r\x1b[1B\x1b[39m❯\xa0\x1b[7mM\x1b[27m\x1b[2message @general-purpose…\r\x1b[1B"
+              f"\x1b[22m\x1b[38;2;8;145;178m{RULE}─\r\x1b[2C\x1b[1B\x1b[38;2;255;193;7m⏵⏵ auto mode on\x1b[38;2;153;153;153m "
+              "(shift+tab to cycle) · ← 1 agent · esc to stop · ↓ to manage\r\x1b[2C\x1b[2B◯ main\r\x1b[2C\x1b[1B\x1b[39m"
+              "\x1b[1m● general-purpose\x1b[22GWaiting on tail -f timeout\x1b[126G1m 27s · ↓ 36.1k tokens\x1b[22m\x1b[45;1H"
+              "\x1b[40;3H")
+
+
+def attach_frame(foot):
+    """The whole screen a background chat draws again for an attach (bytes): a frame of its own (Claude's synchronized
+    output), cleared first, its first lines, then foot."""
+    return ("\x1b[?2026h\x1b[2J\x1b[H\r\x1b[1B\x1b[38;2;215;119;87m ▐▛███▛█   Claude Code v2.1.335\r\x1b[2B\x1b[39m"
+            "● Agent(Wait 7 minutes with tail)" + foot + "\x1b[?2026l").encode()
+
+
 class FakeAttach:
     """Claude's background service as Talpy Chat's Stop sees it: a Unix
     socket at its place (td.DAEMON_TMP, patched to a folder of the test's),
     its attach line in, answer(request) as one line out; once that's ok, a
-    bit of what the session shows (frame), and every byte that comes in after
-    the line is kept in typed (what the session got as typed) till the
-    client lets go. Its key is daemon/control.key in the profile."""
+    bit of what the session shows (frame: its whole screen, the chat itself),
+    and every byte that comes in after the line is kept in typed (what the
+    session got as typed) till the client lets go. Its key is
+    daemon/control.key in the profile."""
 
     KEY = "0123456789abcdef0123456789abcdef"
 
-    def __init__(self, test, profile, answer, frame=b"\x1b[?1049h\x1b[H> working"):
+    def __init__(self, test, profile, answer, frame=attach_frame(FOOT_MAIN)):
         import socket
         import threading
         self.requests, self.typed, self.answer, self.frame = [], [], answer, frame
@@ -2767,6 +2801,25 @@ class BackgroundStopTests(Fixture):
         self.assertNotIn("systemTheme", request["caps"])
         self.assertNotIn("browser", request["caps"])
         self.assertEqual(service.typed, [b"\x1b"], "one Esc, nothing else")
+
+    def test_its_screen_as_drawn_for_the_attach(self):
+        screen = td.attach_screen(attach_frame(FOOT_AGENT))
+        self.assertEqual([line[:47] for line in screen.splitlines()[-2:]],
+                         ["  ◯ main", "  ● general-purpose  Waiting on tail -f timeout"])
+        self.assertIsNone(td.attach_screen(attach_frame(FOOT_AGENT)[:-10]), "not all there")
+        self.assertEqual([(td.agent_view_on_screen(s), td.foot_focused(s))
+                          for s in map(td.attach_screen, map(attach_frame, (FOOT_MAIN, FOOT_LIST, FOOT_TASKS, FOOT_AGENT)))],
+                         [(False, False), (False, True), (False, True), (True, False)])
+
+    def test_no_esc_into_one_of_its_agents_or_its_open_list(self):
+        # (Esc would stop the agent its terminal shows, or only close its agents or tasks list: never "Stopped" then)
+        for foot, said in ((FOOT_AGENT, td.BG_STOP_AGENT_VIEW), (FOOT_LIST, td.BG_STOP_LIST_OPEN),
+                           (FOOT_TASKS, td.BG_STOP_LIST_OPEN)):
+            with self.subTest(said=said):
+                service = FakeAttach(self, self.profile, FakeAttach.takes_it, frame=attach_frame(foot))
+                self.assertEqual(td.interrupt_background(self.profile, self.entry), (False, said))
+                self.assertTrue(service.done.wait(5))
+                self.assertEqual(service.typed, [b""])
 
     def test_one_stop_at_a_time(self):
         # (two Esc in a row open Claude's rewind menu: a second Stop within 2 s, from another
@@ -3102,6 +3155,14 @@ class RemoteControlTests(Fixture):
                 self.assertEqual(claude.typed, [b""], "nothing typed")
                 self.assertEqual(claude.draft, kw.get("draft", ""))
                 td.stop_turn("job7", forget=True)
+
+    def test_nothing_is_typed_into_one_of_its_agents(self):
+        # (its terminal shows one of its agents: the command would be typed there, in place of the chat)
+        service = FakeAttach(self, self.profile, FakeAttach.takes_it, frame=attach_frame(FOOT_AGENT))
+        ok, message = td.remote_control_through_attach(service.path, FakeAttach.KEY, "job7", (120, 40), True)
+        self.assertEqual((ok, message.split(",")[0]), (False, "Its terminal shows one of its agents"))
+        self.assertTrue(service.done.wait(5))
+        self.assertEqual(service.typed, [b""])
 
     def test_nothing_is_typed_where_it_can_not_be_done(self):
         claude = FakeSession(self, self.profile)

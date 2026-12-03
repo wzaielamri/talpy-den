@@ -989,16 +989,16 @@ class AgentViewTests(unittest.TestCase):
     agents would go to that agent: never typed then (Claude's agent view)."""
 
     def test_on_screen(self):
-        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN))
+        self.assertTrue(td.agent_view_on_screen(AGENT_SCREEN))
         # (the list's cursor on main, or a draft in the agent's prompt: the list says it; no list: the empty prompt)
-        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN.replace("  ◯ main", "❯ ◯ main")))
-        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN.replace("Message @general-purpose…", "also this")))
-        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN.split("  ◯ main")[0]))
-        self.assertFalse(pane.agent_view_on_screen(MAIN_SCREEN))
-        self.assertFalse(pane.agent_view_on_screen(MAIN_SCREEN.split("  ● main")[0]))
-        self.assertFalse(pane.agent_view_on_screen(""))
+        self.assertTrue(td.agent_view_on_screen(AGENT_SCREEN.replace("  ◯ main", "❯ ◯ main")))
+        self.assertTrue(td.agent_view_on_screen(AGENT_SCREEN.replace("Message @general-purpose…", "also this")))
+        self.assertTrue(td.agent_view_on_screen(AGENT_SCREEN.split("  ◯ main")[0]))
+        self.assertFalse(td.agent_view_on_screen(MAIN_SCREEN))
+        self.assertFalse(td.agent_view_on_screen(MAIN_SCREEN.split("  ● main")[0]))
+        self.assertFalse(td.agent_view_on_screen(""))
         # (the chat's own words above the prompt's box can't look like it)
-        self.assertFalse(pane.agent_view_on_screen("  ◯ main\n❯ Message @general-purpose…\n" + MAIN_SCREEN))
+        self.assertFalse(td.agent_view_on_screen("  ◯ main\n❯ Message @general-purpose…\n" + MAIN_SCREEN))
 
     def typed(self, screens, enter=True):
         """tmux_type into a chat whose screen is each of screens in turn: (its answer, what tmux was asked)."""

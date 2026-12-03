@@ -9920,6 +9920,121 @@ def reply_to_background(profile, job_id, text):
         else "Claude's background service didn't take it"
 
 
+# ---------------------------------------------------------------- Claude's agent view
+#
+# A chat's terminal can show one of its subagents in place of the chat (↓ to
+# its agents list, Enter on one): what's typed there goes to that agent, Esc
+# stops that agent, and the view stays when no terminal shows the chat (a
+# background chat's too). Under the prompt's box, the agents list then has
+# main's dot hollow (◯ main; ● on the one shown), and the empty prompt says
+# "Message @<agent>…". The list opened (↓) has Claude's mark on one of its
+# lines (❯ ● main), its tasks opened say "enter to view", and Esc then only
+# closes them (Claude Code 2.1.335, checked live). Talpy Den reads it on a
+# tmux pane's screen (pane.py tmux_type) and on what a background session
+# draws again as it's attached to (attach_screen: Stop, Remote Control), and
+# types nothing into an agent.
+
+SCREEN_RULE = re.compile(r"^\s*─{8,}")
+AGENT_VIEW_MAIN = re.compile(r"^\s*(?:❯\s*)?◯ main(?:\s|$)")
+AGENT_VIEW_PROMPT = re.compile(r"^\s*❯\s*Message @\S.*…\s*$")
+FOOT_FOCUSED = re.compile(r"^\s*❯\s*[●◯] |↑/↓ to select|\benter to view\b")
+FRAME_CLEAR, FRAME_END = "\x1b[2J", "\x1b[?2026l"   # (Claude's whole screen drawn again: a clear, then that frame's end)
+
+
+def screen_foot(screen):
+    """(the prompt's box, what's under it): the lines of a chat's screen
+    between its last two rules, and under the last. Only these are read:
+    what the chat says above can't look like Claude's own lines."""
+    lines = [line for line in screen.splitlines() if line.strip()]
+    rules = [i for i, line in enumerate(lines) if SCREEN_RULE.match(line)]
+    if not rules:
+        return [], []
+    return (lines[rules[-2] + 1:rules[-1]] if len(rules) > 1 else []), lines[rules[-1] + 1:]
+
+
+def agent_view_on_screen(screen):
+    """Whether a chat's screen shows one of its agents (Claude's agent view)
+    in place of the chat: under the prompt's box, the agents list with main
+    not the one shown (◯ main), or in the box an agent's empty prompt
+    ("Message @general-purpose…")."""
+    box, under = screen_foot(screen)
+    return any(AGENT_VIEW_MAIN.match(line) for line in under) or any(AGENT_VIEW_PROMPT.match(line) for line in box)
+
+
+def foot_focused(screen):
+    """Whether what's under a chat's prompt's box has the keys (↓: its
+    agents list, Claude's mark on one of its lines, or its tasks: "↑/↓ to
+    select", "enter to view"), where Esc only gives them back."""
+    return any(FOOT_FOCUSED.search(line) for line in screen_foot(screen)[1])
+
+
+def whole_frame(shown):
+    """Is the screen a session draws again as it's attached to all there in
+    shown (bytes: the terminal's output)?"""
+    at = shown.rfind(FRAME_CLEAR.encode())
+    return at >= 0 and shown.find(FRAME_END.encode(), at) >= 0
+
+
+def attach_screen(shown):
+    """The screen a background session drew again as it was attached to
+    (shown: the terminal's output, bytes), as text, a line a row: its last
+    whole frame (whole_frame), drawn with the cursor moves Claude uses (CR,
+    LF, ESC[n A B C D G, ESC[r;c H), colours and the rest left out. None when
+    it isn't all there."""
+    raw = shown.decode("utf-8", "replace")
+    at = raw.rfind(FRAME_CLEAR)
+    end = raw.find(FRAME_END, at) if at >= 0 else -1
+    if at < 0 or end < 0:
+        return None
+    part, rows, r, c, pos = raw[at:end], {}, 0, 0, 0
+    for m in ANSI_CODES.finditer(part + "\x1b[m"):
+        for ch in part[pos:m.start()]:
+            if ch == "\r":
+                c = 0
+            elif ch == "\n":
+                r += 1
+            elif ch >= " ":
+                rows.setdefault(r, {})[c] = ch
+                c += 1
+        pos = m.end()
+        code = m.group()
+        if code.startswith("\x1b[") and code[-1] in "ABCDGHf" and "?" not in code:
+            nums = [int(p) if p.isdigit() else 0 for p in code[2:-1].split(";")]
+            n = nums[0] or 1
+            if code[-1] == "A":
+                r = max(0, r - n)
+            elif code[-1] == "B":
+                r += n
+            elif code[-1] == "C":
+                c += n
+            elif code[-1] == "D":
+                c = max(0, c - n)
+            elif code[-1] == "G":
+                c = n - 1
+            else:
+                r, c = n - 1, ((nums[1] if len(nums) > 1 else 0) or 1) - 1
+    return "\n".join("".join(row.get(i, " ") for i in range(max(row) + 1)) if row else ""
+                     for row in (rows.get(i, {}) for i in range(max(rows) + 1 if rows else 0)))
+
+
+def read_frame(s, shown, wait):
+    """shown, with what the session shows next on s till the screen it draws
+    again for an attach is all there (whole_frame; Claude sends it a few ms
+    after its answer), for at most wait s: bytes."""
+    import socket
+    end = time.monotonic() + wait
+    while not whole_frame(shown) and time.monotonic() < end:
+        s.settimeout(max(0.01, end - time.monotonic()))
+        try:
+            chunk = s.recv(65536)
+        except socket.timeout:
+            break
+        if not chunk:
+            break
+        shown += chunk
+    return shown
+
+
 # ---------------------------------------------------------------- Stop in a background chat
 #
 # Talpy Chat's Stop for a background session: what Claude does now stops,
@@ -9933,12 +10048,15 @@ def reply_to_background(profile, job_id, text):
 # that terminal back what it had (Claude 2.1.318, checked live and in its
 # code). Undocumented: only on the Claude Code versions it was checked on
 # (BG_STOP_FROM up to BG_STOP_BEFORE: a row's "bgStop", or no Stop button),
-# and nothing is typed unless the service answers as expected.
+# and nothing is typed unless the service answers as expected, nor while
+# the screen it draws again for the attach shows one of its agents or its
+# agents or tasks list open (Claude's agent view, above: Esc would stop
+# that agent, or only close the list).
 
 BG_STOP_FROM = (2, 1, 318)
 BG_STOP_BEFORE = (2, 2)
 BG_STOP_ACK_WAIT = 3  # seconds the service gets to answer the attach
-BG_STOP_FRAME_WAIT = 0.5  # for the session's first output (Claude's own client types only after it)
+BG_STOP_FRAME_WAIT = 0.5  # for the session's screen, drawn again for the attach (Claude's own client types only after it)
 BG_STOP_LINGER = 0.2  # after the Esc, before letting go
 # One Stop at a time a chat: two Esc in a row open Claude's rewind menu, where
 # a background chat would sit with nobody to see it (two front ends, say)
@@ -9947,6 +10065,12 @@ BG_STOP_GAP = 2  # seconds
 # (the session keeps its own), no browser (Claude 2.1.318 drops the session's
 # BROWSER while it's attached, and gives it back as it lets go)
 BG_STOP_CAPS = {"imark": False, "terminal": None, "mux": None, "ssh": False, "colorLevel": 3}
+# Its terminal shows one of its agents, or has its agents or tasks list open (Claude's agent view, above): Esc would
+# stop that agent, or only close the list. Nothing is typed
+BG_STOP_AGENT_VIEW = ("Its terminal shows one of its agents: Stop would stop that agent, not the chat. "
+                      "Switch it back to the main chat (claude attach), then stop it")
+BG_STOP_LIST_OPEN = ("Its terminal has its agents or tasks list open: Stop would only close it. "
+                     "Close it there (claude attach, then Esc), then stop it")
 
 
 def bg_stop_known(version):
@@ -10086,12 +10210,13 @@ def esc_through_attach(path, key, job_id, size):
                 return False, f"Talpy Den can't stop a background chat of Claude Code {worker} yet: open it in a terminal and press Esc there"
             if answer.get("booting"):
                 return False, "It's starting: stop it in a moment"
-            if not shown:  # (what the session shows first, as `claude attach` waits for it)
-                s.settimeout(BG_STOP_FRAME_WAIT)
-                try:
-                    s.recv(65536)
-                except socket.timeout:
-                    pass
+            # (its screen, drawn again for the attach, as `claude attach` waits for it: where Esc would go. Not
+            # all there in time: as before, Esc)
+            screen = attach_screen(read_frame(s, shown, BG_STOP_FRAME_WAIT))
+            if screen is not None and agent_view_on_screen(screen):
+                return False, BG_STOP_AGENT_VIEW
+            if screen is not None and foot_focused(screen):
+                return False, BG_STOP_LIST_OPEN
             s.sendall(b"\x1b")
             # (a moment for it to go in, then let go: the service gives an attached terminal back its own)
             end = time.monotonic() + BG_STOP_LINGER
@@ -10122,7 +10247,8 @@ def esc_through_attach(path, key, job_id, size):
 # waits in Claude's queue till the turn ends. Before it types, Talpy Den
 # reads Claude's prompt in what the session shows (its whole screen, drawn
 # again for the attach): something typed there would go out with the
-# command, so then it types nothing.
+# command, so then it types nothing; nor when that screen shows one of its
+# agents (Claude's agent view, above: typed there, it goes to that agent).
 # - on: that's all (it connects, nothing to answer once you have used
 #   Remote Control before);
 # - off: with it on, the command opens Claude's dialog instead:
@@ -10258,6 +10384,11 @@ def remote_control_through_attach(path, key, job_id, size, on):
             if answer.get("booting"):
                 return False, "It's starting: try again in a moment"
             shown += rc_read(s)
+            screen = attach_screen(shown)
+            if screen is not None and agent_view_on_screen(screen):   # (typed there, it would go to that agent)
+                return False, ("Its terminal shows one of its agents, where /remote-control would be typed in place of "
+                               "the chat. Switch it back to the main chat (claude attach), then turn Remote Control "
+                               f"{'on' if on else 'off'}")
             empty = rc_prompt_empty(shown)
             if empty is None:
                 return False, "Talpy Den can't see its prompt: open it in a terminal (claude attach) and type /remote-control there"
