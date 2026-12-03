@@ -200,11 +200,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // Open its chat on a subagent's line (the dashboard's, a card's): the chat's Talpy Chat opens where a click on its row
-  // opens it, with that agent's panel open (each pane of it: its window's, its tile's; one made later, once it is)
+  // opens it, with that agent's panel open in that pane alone (its window's or its tile's, as open's place: the other,
+  // if it has one, reads none of it; one made now, once its page is ready)
   openAgent(chat: ChatRef, agentId: string): void {
     if (this.surfaces.openLater(() => this.openAgent(chat, agentId))) return;
+    const key = this.keyOf(chat);
+    const place = openPlace(undefined, this.opensIn(), this.panes.has(key), this.tilesHere);
     this.open(chat, "chat");
-    for (const pane of this.panesOf(this.keyOf(chat))) pane.showAgent(agentId);
+    (place === "window" ? this.panes : this.tiles).get(this.keyOf(chat))?.showAgent(agentId);
   }
 
   // Add to the chat area (the chat menu's; leaving: its own window closes once its tile is made, windowToTile), and a

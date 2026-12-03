@@ -597,6 +597,35 @@ test("open with tile again reveals its tile", async () => {
   }
 });
 
+// (agentpanel-R10) Open its chat on the dashboard or a card opens the chat's Talpy Chat where a click on its row would,
+// with that agent's panel open there only: a chat in its own window and in a tile has two panes, and each made a read of
+// the agent of its own
+test("Open its chat shows the agent's panel in the pane it brings up, not in the chat's other one", async () => {
+  const { surfaces, panes, state, fake } = tileSetup();
+  const rows = state.status!.groups.flatMap((g) => g.sessions);
+  const [one, two] = [chatRefOf(rows[0]), chatRefOf(rows[1])];
+  try {
+    panes.open(one);
+    panes.open(one, "chat", true, true);   // (and a tile beside its window)
+    const [window, tile] = surfaces.opened;
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    panes.openAgent(one, "a2");
+    assert.deepEqual([window.of("agentShow"), tile.of("agentShow")], [[{ type: "agentShow", agentId: "a2" }], []], "its window, as a row's click");
+    // Open chats in the chat area: a chat in a tile alone, there
+    fake.set("chatOpensIn", "area");
+    panes.open(two, "chat", true);
+    const twoTile = surfaces.opened[2];
+    twoTile.say({ type: "ready" });
+    await tick();
+    panes.openAgent(two, "a7");
+    assert.deepEqual(twoTile.of("agentShow"), [{ type: "agentShow", agentId: "a7" }]);
+    assert.equal(surfaces.opened.length, 3, "no window made for it");
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("closing the tile leaves the window", async () => {
   const { surfaces, panes, state } = tileSetup();
   const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
