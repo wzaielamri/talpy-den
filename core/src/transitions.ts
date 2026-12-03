@@ -112,7 +112,8 @@ export class TransitionTracker {
   private lastStates = new Map<string, Map<string, SessionState>>();
   private turnStarts = new Map<string, Map<string, number>>();
   private lastEnded = new Map<string, Map<string, { took: number; at: number }>>(); // the turns that ended lately (a minute, while idle or done), told as finished: how long they took, when
-  private lastWaitingAlert = new Map<string, { at: number; ask: AskShown | null }>(); // a chat's last "needs input" alert, and what it asked
+  // a chat's last "needs input" alert, what it asked, and whether the minute's quiet held a wait back since (heldBack)
+  private lastWaitingAlert = new Map<string, { at: number; ask: AskShown | null; heldBack?: true }>();
   private lastWindows = new Map<string, number>();
   private toldAsks = new Map<string, AskShown>(); // chats told about with Allow / Deny buttons while they wait: the prompt told
 
@@ -157,12 +158,23 @@ export class TransitionTracker {
         if (s.state !== "waiting") this.toldAsks.delete(sid);
         const told = this.toldAsks.get(sid);
         if (prev === "waiting" && asks) {
+          // a new prompt the minute's quiet held back (nothing told it apart from the last one alerted then: the hook's
+          // request came a poll later): alerted now, as the widget's alertWaiting, its pet and your phone too
+          const last = this.lastWaitingAlert.get(sid);
+          const heldBack = !!last?.heldBack && !s.held && !(last.ask && sameAsk(last.ask, s.permission!));
+          if (heldBack) {
+            this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission) });
+            changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: petKeyOf(s, host) });
+            if (!quiet) (changes.alerts ??= []).push({ id: sid, session: s, host });
+          }
           // the hook's request came a poll after the chat began to wait, or it
           // asks something else now (answered in the chat, then the next
           // prompt): told, with buttons that answer this prompt
-          if ((!told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet && !s.held)
+          if ((heldBack || !told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet && !s.held) {
             changes.notices.push({ key: sid, kind: "waiting", title: askTitle(s),
                                    body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
+            if (heldBack) queueSound("waiting");
+          }
           this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
         }
         if (prev === s.state) continue;
@@ -176,6 +188,7 @@ export class TransitionTracker {
           const newAsk = !!s.permission && !(last?.ask && sameAsk(last.ask, s.permission));
           if (last && nowMs - last.at < WAITING_QUIET_MS && !newAsk) {
             if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!); // (the same prompt: told within the minute)
+            this.lastWaitingAlert.set(sid, { ...last, heldBack: true }); // (a new prompt seen a poll later: alerted then)
             continue;
           }
           this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission) });

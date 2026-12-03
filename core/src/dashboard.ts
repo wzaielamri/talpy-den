@@ -117,7 +117,7 @@ export class Dashboard implements Disposable {
   private finishedUnopened = new Map<string, number>();
   lookingAt: (id: string) => boolean = () => false; // (a chat's tab shows it: ChatPanes)
   private away: AwayWatch;
-  private phone: Phone; // (while you're away: phone.ts, the app's session that notifies only)
+  private phone: Phone; // (while you're away: phone.ts, the app's session only)
   private digest: DigestCard | null = null;
   private readonly onStateEmitter = new Emitter<ViewState>();
   private readonly onUnseenEmitter = new Emitter<void>();
@@ -1035,7 +1035,8 @@ export class Dashboard implements Disposable {
   }
 
   // While you're away, the chats that began to need you (and finished) go to your phone (phone.ts): from the app's
-  // session, the one that notifies (VS Code's has no phone settings, and the Plasma widget sends its own). A poll where
+  // session (VS Code's has no phone settings, and the Plasma widget sends its own), whether or not it leads the
+  // notifications: the app runs once, and a VS Code window focused as the screen locked keeps that lead. A poll where
   // no chat began to need you or ended a turn reads nothing
   private toPhone(changes: Changes, now: number): void {
     if (this.host.environment.client !== "app" || (!changes.alerts?.length && !changes.finished.length)) return;
@@ -1046,7 +1047,7 @@ export class Dashboard implements Disposable {
       away: this.away.holding(now, this.settings.awayMinutes() * 60000),
       minMs: this.settings.notifyDoneMinSeconds() * 1000,
     });
-    if (texts.length && this.notifier.isLeader()) this.phone.tell(texts, this.settings.phoneDevice());
+    if (texts.length) this.phone.tell(texts, this.settings.phoneDevice());
   }
 
   // You're away: what finished (and a queued task that started) waits for the digest

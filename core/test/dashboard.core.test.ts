@@ -725,7 +725,7 @@ test("a host's quiet chat's go-on starts without a notification", async () => {
 // Your phone (phone.ts), told as the poll's changes come (react): while you're away (in the app, the screen locked for
 // Away minutes), by the app's session that notifies, never in the demo; through jump.py --phone (noted here: no Python,
 // no kdeconnect-cli). Its words and its rules: phone.test.ts
-const phoneWorld = (opts: { client?: "app" | "vscode"; leader?: boolean } = {}) => {
+const phoneWorld = (opts: { client?: "app" | "vscode"; notifier?: (fake: FakeHost, backend: Backend) => Notifier } = {}) => {
   const fake = new FakeHost({ client: opts.client ?? "app" });
   fake.values.set("phoneWhileAway", true);
   fake.values.set("phoneFinished", true);
@@ -738,8 +738,9 @@ const phoneWorld = (opts: { client?: "app" | "vscode"; leader?: boolean } = {}) 
       if (script === "jump.py" && args[0] === "--phone") pings.push(args.slice(1));
       return { ok: true, message: "Sent to Pixel" };
     },
+    sound: () => undefined,
   } as unknown as Backend;
-  const notifier = { handle() {}, isLeader: () => opts.leader ?? true } as unknown as Notifier;
+  const notifier = opts.notifier?.(fake, backend) ?? ({ handle() {}, isLeader: () => true } as unknown as Notifier);
   const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
   const away = () => (dash as unknown as { away: { tracker: { leave(now: number): void } } }).away.tracker.leave(Date.now() - 10 * MIN);
   const poll = async (n: number, state: Session["state"]) => {
@@ -747,7 +748,7 @@ const phoneWorld = (opts: { client?: "app" | "vscode"; leader?: boolean } = {}) 
     await dash.refresh();
     await settle();
   };
-  return { dash, pings, poll, away };
+  return { dash, pings, poll, away, fake, notifier };
 };
 
 test("one ping per chat that begins to wait; within the minute's quiet, none again", async () => {
@@ -784,17 +785,45 @@ test("VS Code's session never pings the phone", async () => {
   }
 });
 
-test("only the leader pings", async () => {
-  const { dash, pings, poll, away } = phoneWorld({ leader: false });
+// (the lead, shared with VS Code's windows, says whose toasts show: a VS Code window keeps it, focused as the screen
+// locked, till it says it isn't. The phone isn't the lead's: only the app's session sends, and the app runs once)
+test("the app pings while a VS Code window leads, focused", async () => {
+  const leadFile = path.join(home, ".cache", "talpy-den", "vscode-notify.json");
+  fs.mkdirSync(path.dirname(leadFile), { recursive: true });
+  fs.writeFileSync(leadFile, JSON.stringify({ pid: process.ppid, session: "a VS Code window", at: Date.now(), client: "vscode", focused: true }));
+  const { dash, pings, poll, away, notifier } = phoneWorld({ notifier: (fake, backend) => new Notifier(fake, backend, () => undefined) });
   try {
+    assert.equal(notifier.isLeader(), false, "VS Code's window leads");
     away();
     await poll(0, "working");
     await poll(100, "waiting");
-    await poll(200, "idle");
-    assert.deepEqual(pings, []);
+    assert.deepEqual(pings, [["Claude: fix-parser needs you · ~/src/parser", "--device", "abc"]], "once");
   } finally {
     dash.dispose();
+    notifier.dispose();
+    fs.rmSync(leadFile, { force: true });
   }
+});
+
+// Phone finished: a turn that ended after Notify done min seconds (30 by default) or more, while away; a shorter one,
+// or with Phone finished off, nothing
+test("a turn that ends after Notify done min seconds pings, with Phone finished", async () => {
+  const turn = async (took: number, finished = true) => {
+    const { dash, pings, poll, away, fake } = phoneWorld();
+    fake.values.set("phoneFinished", finished);
+    try {
+      away();
+      await poll(0, "working");
+      await poll(took, "idle");
+      return pings;
+    } finally {
+      dash.dispose();
+    }
+  };
+  assert.deepEqual(await turn(40), [["Claude: fix-parser finished · took 1m", "--device", "abc"]]);
+  assert.deepEqual(await turn(30), [["Claude: fix-parser finished · took 1m", "--device", "abc"]], "30 s: Notify done min seconds");
+  assert.deepEqual(await turn(29), [], "shorter");
+  assert.deepEqual(await turn(40, false), [], "Phone finished off");
 });
 
 test("the demo pings nothing", async () => {

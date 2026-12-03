@@ -122,6 +122,30 @@ test("the next permission prompt within a minute is told, the same one isn't tol
   assert.equal(asks("waiting", NOW + 28000, "r2", "Bash: npm test").notices.length, 0);
 });
 
+// A prompt the minute's quiet held back, as nothing told it apart from the one alerted (the hook's request came a poll
+// later): alerted once its request is seen, as the widget's (alertWaiting): its notification, its pet and your phone
+test("a new prompt the minute's quiet held back is alerted once its request comes", () => {
+  const t = new TransitionTracker();
+  const asks = (state: SessionState, at: number, request: string | null) => {
+    const groups = oneChat(state, at);
+    groups[0].sessions[0] = { ...groups[0].sessions[0], permission: state !== "waiting" ? null
+      : { tool: "Bash", line: "Bash: npm test", command: "npm test", file: "", diff: [], always: "", request, toolUse: null, answer: request ? "hook" : "" } };
+    const c = t.track("", groups, at, undefined, OPTS);
+    return [c.notices.length, c.sound, c.petEvents.map((e) => e.kind), (c.alerts ?? []).length];
+  };
+  asks("working", NOW, null);
+  assert.deepEqual(asks("waiting", NOW + 1000, "r1"), [1, "waiting", ["waiting"], 1]);
+  asks("working", NOW + 2000, null);
+  // you allowed it; it asks to run it again, its hook's request a poll later: held back, then alerted
+  assert.deepEqual(asks("waiting", NOW + 4000, null), [0, "", [], 0], "held back: the same prompt, as far as it's known");
+  assert.deepEqual(asks("waiting", NOW + 6000, "r2"), [1, "waiting", ["waiting"], 1], "its request: a new prompt");
+  assert.deepEqual(asks("waiting", NOW + 8000, "r2"), [0, "", [], 0], "once");
+  // (the same prompt again, its request seen: its notification with its buttons, as before, but no alert: r2's was)
+  asks("working", NOW + 10000, null);
+  assert.deepEqual(asks("waiting", NOW + 12000, null), [0, "", [], 0]);
+  assert.deepEqual(asks("waiting", NOW + 14000, "r2"), [1, "", [], 0], "r2, alerted already");
+});
+
 test("an SSH host's chats are tracked apart and name the host", () => {
   const t = new TransitionTracker();
   t.track("ssh:build-server", oneChat("working", NOW), NOW, "build-server", OPTS);

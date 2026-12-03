@@ -3,7 +3,7 @@
 // that begins to need you goes to your phone through KDE Connect (jump.py --phone TEXT [--device ID]), once within the
 // minute's quiet as its notification (TransitionTracker's alerts); with Phone finished, a chat whose turn ends after at
 // least Notify done min seconds goes too, as does one a usage limit or an expired login stopped. A chat with Notify me
-// off never goes. Dashboard.react tells it, from the app's session that notifies only (never VS Code's, which has no
+// off never goes. Dashboard.react tells it, from the app's session only (never VS Code's, which has no
 // phone settings, nor in the demo). The phone gets what the widget sends it: nothing else leaves the computer, and the
 // log never says what was sent.
 
@@ -17,10 +17,12 @@ const WAITING_MAX = 20;
 const NOT_SENT = "KDE Connect couldn't send it"; // (jump.py's words: for a failure that says nothing, or what was sent)
 
 const where = (host?: string): string => (host ? ` · ${hostLabel(host)}` : "");
+// (a text's control characters as spaces: a NUL can't be in a program's arguments, so the text wouldn't go at all)
+const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
 
 // "Claude: fix parser · lab needs you (Bash: npm test) · ~/src/parser"
 export function phoneWaitingText(s: Session, host?: string): string {
-  return `Claude: ${s.name}${where(host)} needs you${s.detail ? ` (${s.detail})` : ""} · ${s.cwdShort}`;
+  return plain(`Claude: ${s.name}${where(host)} needs you${s.detail ? ` (${s.detail})` : ""} · ${s.cwdShort}`);
 }
 
 // "Claude: fix parser finished (All tests pass) · took 3m"; failed, was stopped, hit the usage limit (with Claude's
@@ -33,7 +35,7 @@ export function phoneFinishedText(f: Finished): string {
     : s.reason === "stopped" ? "was stopped"
     : "finished";
   const why = f.stop ? s.stopped?.text ?? "" : s.detail;
-  return `Claude: ${s.name}${where(f.host)} ${what}${why ? ` (${why})` : ""} · took ${duration(f.took)}`;
+  return plain(`Claude: ${s.name}${where(f.host)} ${what}${why ? ` (${why})` : ""} · took ${duration(f.took)}`);
 }
 
 // on: Phone while away; finished: Phone finished; away: away for Away minutes now; minMs: Notify done min seconds
@@ -79,7 +81,8 @@ export class Phone implements Disposable {
     this.sending = true;
     try {
       for (let m = this.waiting.shift(); m && !this.disposed; m = this.waiting.shift()) {
-        const r = await this.send(m.text, m.device).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : "" }));
+        // (one that throws says nothing: Node's message can quote the text, escaped where includes() won't find it)
+        const r = await this.send(m.text, m.device).catch(() => ({ ok: false, message: "" }));
         if (this.disposed) return;
         if (r.ok) {
           this.logged.clear();

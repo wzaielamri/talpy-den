@@ -38,6 +38,12 @@ test("the texts are the widget's", () => {
                "Claude: fix parser stopped, the login expired (Login expired · Please run /login) · took 2m");
 });
 
+// (a NUL can't be in a program's arguments: such a text wouldn't go at all, and Node's message quotes it)
+test("a text's control characters go as spaces", () => {
+  assert.equal(phoneWaitingText(chat("fix\u0000parser", { detail: "Bash: a\nb\tc" })), "Claude: fix parser needs you (Bash: a b c) · ~/src/parser");
+  assert.equal(phoneFinishedText(finished(chat("fix\u001bparser\u007f"), 3 * MIN)), "Claude: fix parser  finished · took 3m");
+});
+
 test("nothing while not away, or with the setting off", () => {
   const s = chat("fix parser");
   const some = changes({ alerts: [{ id: s.key, session: s }], finished: [finished(s, 5 * MIN)] });
@@ -117,4 +123,16 @@ test("sends go one at a time, in order; a failure is logged once, never the text
   slow.tell(Array.from({ length: 30 }, (_, i) => `slow-${i}`), "");
   while (answers.length) await answer({ ok: true, message: "Sent" });
   assert.deepEqual(sent.map(([text]) => text), ["sent first", ...Array.from({ length: 20 }, (_, i) => `slow-${i + 10}`)]);
+});
+
+// A send that throws (spawn refuses an argument: Node's message quotes it, escaped, so includes() can't find the text
+// in it): logged as KDE Connect couldn't send it, never what it says
+test("a send that throws is logged without its message", async () => {
+  const logged: string[] = [];
+  const phone = new Phone(async (text) => {
+    throw new Error(`The argument 'args[2]' must be a string without null bytes. Received '${text.replace(/\0/g, "\\x00")}'`);
+  }, (m) => logged.push(m));
+  phone.tell(["Claude: fix\0parser needs you"], "");
+  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(logged, ["phone: KDE Connect couldn't send it"]);
 });
