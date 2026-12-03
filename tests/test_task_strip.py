@@ -173,7 +173,8 @@ class VsCodeStripTests(unittest.TestCase):
         self.assertLess(row.index("{showWorkflows && s.workflows ? ("), row.index("{showAgents && agents ? ("))
 
     # (the row's tree and Talpy Chat's list them by one rule, agentsShown: the newest first, the running ones before,
-    # "Show N earlier agents" past the 10 newest that ended, kept with what's unfolded; vscode/test/agentRun.test.ts)
+    # "Show N earlier agents" past the 10 newest (the running ones counted, never hidden), kept with what's unfolded;
+    # vscode/test/agentRun.test.ts)
     def test_the_row_and_the_strip_list_them_by_one_rule(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
         tree = (ROOT / "vscode/webview/components/AgentTree.tsx").read_text()

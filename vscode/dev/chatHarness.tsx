@@ -161,7 +161,7 @@ if (params.get("agents") === "one" && chat.agents) {
   chat.agents = { ...chat.agents, tree, running: 1, total: tree.length };
 }
 // ?agents=many: 14 more that ended before them, the oldest first as the status lists them (one with one it started):
-// the running ones and the 10 newest that ended listed, "Show 6 earlier agents" for the others
+// the 10 newest listed (the running one and 9 that ended), "Show 7 earlier agents" for the others
 if (params.get("agents") === "many" && chat.agents) {
   const older: Agent[] = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, parent: null, depth: 0, type: "Explore", description: `Check module-${i + 1}`,
     status: i === 3 ? "failed" : "done", activity: "", started: now - (40 - i) * 60_000, updated: now - (39 - i) * 60_000 }));

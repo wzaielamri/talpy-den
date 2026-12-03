@@ -121,7 +121,7 @@ function sendState(): void {
   // (?open=1: Recent chats unfolded; with ?stars=1 the starred lists too)
   if (params.get("open") === "1" && first && !uiState.get().recent[first.id]) toggleRecent(first.id);
   // ?agents=1: the subagents of this computer's chat that has some, its running agent unfolded (Running now); ?agents=many:
-  // 14 more that ended before them (the 10 newest that ended listed, "Show 6 earlier agents" for the others)
+  // 14 more that ended before them (the 10 newest listed, the running one counted: "Show 6 earlier agents" for the others)
   const withAgents = params.get("agents") === "1" || params.get("agents") === "many" ? first?.sessions.find((s) => s.agents?.tree.length) : undefined;
   if (withAgents) {
     const key = rowKeyOf(withAgents);

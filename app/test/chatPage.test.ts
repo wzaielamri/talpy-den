@@ -335,9 +335,12 @@ describe("the strip under a chat's header", () => {
     assert.equal(await page.locator(".pane-agents .pane-tasks-now").innerText(), "Agents 2/4 · 2 running");
     assert.equal(await page.locator(".pane-tasks-sub").count(), 0, "no heading");
     assert.equal(await page.locator(".agents").count(), 0, "folded: no tree is made");
-    // (one row high, as the tasks' line; its fold arrow where a workflow's is)
+    // (one row high, as the tasks' line; its fold arrow where a workflow's is: to a tenth of a pixel, past layout's rounding)
     const geometry = () => page.evaluate(() => {
-      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const box = (sel: string) => {
+        const r = document.querySelector(sel)!.getBoundingClientRect();
+        return { height: Math.round(r.height * 10) / 10, left: Math.round(r.left * 10) / 10 };
+      };
       return { heights: [box(".pane-tasks:not(.pane-agents) > .pane-tasks-line").height, box(".pane-agents > .pane-tasks-line").height],
                arrows: [box(".pane-agents > .pane-tasks-line .chevron").left, box(".wf-line .chevron").left] };
     });
@@ -367,7 +370,7 @@ describe("the strip under a chat's header", () => {
     assert.equal(await tag.getAttribute("aria-pressed"), "true");
   });
 
-  test("its subagents: the newest first, the running ones before; past the 10 newest that ended, Show N earlier agents", skip, async () => {
+  test("its subagents: the newest first, the running ones before; past the 10 newest, Show N earlier agents", skip, async () => {
     await show("theme=dark&agents=many");
     await page.locator(agentsLine).click();
     await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
@@ -375,16 +378,17 @@ describe("the strip under a chat's header", () => {
     const first = await descs();
     assert.deepEqual(first.slice(0, 5), ["Check the other date helpers", "Read the calendar module", "Look for week tests", "Find where weeks are computed",
       "Check module-14"]);
-    assert.equal(first.length, 2 + 10, "the running ones and the 10 newest that ended: nothing more is made");
+    // (the 10 newest of the chat's own: the running one, with the one it started, and 9 that ended; nothing more is made)
+    assert.equal(first.length, 2 + 9);
     const more = page.locator(".pane-agents .agents-earlier");
-    assert.equal(await more.innerText(), "Show 6 earlier agents");
+    assert.equal(await more.innerText(), "Show 7 earlier agents");
     await more.click();
-    assert.ok(await until(async () => (await descs()).length === 12 + 7, 3000), "the 6 earlier ones, one with the one it started");
-    assert.deepEqual((await descs()).slice(12), ["Check module-6", "Read module-6's tests", "Check module-5", "Check module-4", "Check module-3",
-      "Check module-2", "Check module-1"]);
+    assert.ok(await until(async () => (await descs()).length === 11 + 8, 3000), "the 7 earlier ones, one with the one it started");
+    assert.deepEqual((await descs()).slice(11), ["Check module-7", "Check module-6", "Read module-6's tests", "Check module-5", "Check module-4",
+      "Check module-3", "Check module-2", "Check module-1"]);
     assert.equal(await more.innerText(), "Fold them up again");
     await more.click();
-    assert.ok(await until(async () => (await descs()).length === 12, 3000), "folded up again");
+    assert.ok(await until(async () => (await descs()).length === 11, 3000), "folded up again");
   });
 
   test("its lines start their words in one column, wide and narrow (where their bars give way together)", skip, async () => {

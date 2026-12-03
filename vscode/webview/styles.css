@@ -1815,7 +1815,7 @@ button.wf-phase-line:hover {
   gap: 5px;
 }
 
-/* "Show N earlier agents" after the running ones and the 10 newest that ended (AgentTree.tsx), muted as a chat's
+/* "Show N earlier agents" after the 10 newest, the running ones counted (AgentTree.tsx), muted as a chat's
    "N earlier workflows" line, its fold arrow first */
 .agents-earlier {
   display: flex;

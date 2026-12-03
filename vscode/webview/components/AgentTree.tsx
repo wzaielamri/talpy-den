@@ -60,9 +60,9 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 // subagents' line (chat/ChatView.tsx AgentStrip), which keep what's unfolded
 // (opened: by agentDetailKey) and open an agent's whole run (onOpenRun). There
 // (earlier) it lists them as agentsShown does: the newest first, the running
-// ones before, each with the ones it started; past the running ones and the 10
-// newest that ended, a "Show N earlier agents" line, which shows the others
-// under it (kept in opened, by agentsEarlierKey), made only then. A workflow's
+// ones before, each with the ones it started; past the 10 newest (the running
+// ones counted, never hidden), a "Show N earlier agents" line, which shows the
+// others under it (kept in opened, by agentsEarlierKey), made only then. A workflow's
 // phase gives its agents in its own order (WorkflowTree.tsx).
 export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun, earlier = false }: {
   tree: Agent[]; now: number; rowKey: string; host?: string;
