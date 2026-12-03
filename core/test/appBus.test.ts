@@ -172,7 +172,38 @@ test("KWin's owner changes: the new owner is heard, the old refused", onBus, asy
   assert.deepEqual(words, [1, 3, 4]);
 });
 
-test("a real gdbus client is refused", { skip: noDbusDaemon || (!onPath("gdbus") && "gdbus isn't installed") }, async () => {
+// A Tell of size bytes, written by hand (marshal writes none over 1 MiB): its body one string of spaces
+function bigTell(serial: number, size: number): Buffer {
+  const small = marshal({ type: "call", destination: APP_BUS.name, path: APP_BUS.path, iface: APP_BUS.iface, member: "Tell", signature: "s", body: [""] }, serial);
+  const head = small.subarray(0, small.length - 5); // (all but its body: the string's length and its NUL)
+  const n = size - head.length - 5;
+  const body = Buffer.alloc(4 + n + 1, 0x20);
+  body.writeUInt32LE(n, 0);
+  body[4 + n] = 0;
+  const b = Buffer.concat([head, body]);
+  b.writeUInt32LE(body.length, 4);
+  return b;
+}
+
+test("a stranger's message over 1 MiB is skipped as it comes: the connection stays, and KWin is still heard", onBus, async () => {
+  const k = await kwin();
+  const a = await app();
+  const words = told(a);
+  let lost = 0;
+  a.onDidLose(() => lost++);
+  const stranger = await connection();
+  const appName = (await stranger.nameOwner(APP_BUS.name))!;
+  // 2 MiB through the bus, then a Ping on the same connection: the bus keeps one sender's messages in order, so the
+  // Ping's answer comes once the app has had the whole Tell
+  (stranger as unknown as { socket: net.Socket }).socket.write(bigTell(1000, 2 * 1024 * 1024));
+  const ping = await stranger.call(appName, APP_BUS.path, "org.freedesktop.DBus.Peer", "Ping", "", [], 20000);
+  assert.equal(ping.type, "return", "the app's connection still up after the 2 MiB");
+  assert.equal((await tell(k, { after: true })).type, "return");
+  assert.deepEqual([words, lost], [[{ after: true }], 0], "KWin's Tell heard, nothing of the stranger's, the connection kept");
+  assert.deepEqual(logs.filter((l) => l.startsWith("The session bus connection closed")), []);
+});
+
+test("a real gdbus client is refused",{ skip: noDbusDaemon || (!onPath("gdbus") && "gdbus isn't installed") }, async () => {
   const gdbus = (...args: string[]) => new Promise<{ code: number | null; out: string }>((done) => {
     const p = spawn("gdbus", args, { stdio: ["ignore", "pipe", "pipe"], env: bus.env });
     let out = "";
@@ -209,7 +240,7 @@ test("a real gdbus client is refused", { skip: noDbusDaemon || (!onPath("gdbus")
 interface FakeBus {
   connect: typeof SessionBus.connect;
   send(m: Omit<BusMessage, "serial">): number;
-  write(text: string): void;
+  write(text: string | Buffer): void;
   replies: BusMessage[];
   hungUp(): boolean;
   close(): void;
@@ -236,6 +267,7 @@ async function fakeBus(kwin: string | null, more: (m: BusMessage) => Omit<BusMes
       for (let next = unmarshal(input); next; next = unmarshal(input)) {
         input = input.subarray(next.size);
         const m = next.message;
+        if (!m) continue; // (none the app writes)
         if (m.type !== "call") {
           replies.push(m);
           continue;
@@ -310,6 +342,30 @@ test("a malformed message ends the connection, said once", linuxOnly, async () =
     await new Promise((done) => setTimeout(done, 100));
     assert.equal(lost, 1);
     assert.deepEqual(lines.slice(before), ["The session bus connection closed (a message the app couldn't read)"]);
+    a.dispose();
+  } finally {
+    fake.close();
+  }
+});
+
+test("a message of a type the spec doesn't have yet is skipped: the connection stays, and KWin is still heard", linuxOnly, async () => {
+  const fake = await fakeBus(":1.5");
+  try {
+    const lines: string[] = [];
+    const a = await AppBus.start({}, (m) => lines.push(m), fake.connect);
+    assert.ok(a, "started on the test's bus");
+    const words = told(a);
+    let lost = 0;
+    a.onDidLose(() => lost++);
+    const before = lines.length;
+    const unknown = marshal({ type: "signal", sender: ":1.5", path: "/a", iface: "a.b", member: "C", signature: "s", body: ["x"] }, 99);
+    unknown[1] = 5;
+    fake.write(unknown);
+    const serial = fake.send({
+      type: "call", sender: ":1.5", destination: APP_BUS.name, path: APP_BUS.path, iface: APP_BUS.iface, member: "Tell", signature: "s", body: ['"after"'],
+    });
+    assert.ok(await until(() => fake.replies.some((r) => r.replySerial === serial)), "the Tell after it answered");
+    assert.deepEqual([words, lost, lines.slice(before)], [["after"], 0, []]);
     a.dispose();
   } finally {
     fake.close();

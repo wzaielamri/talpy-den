@@ -77,6 +77,15 @@ const DAEMON: [string, string, BusMessage][] = [
 const bytes = (hex: string) => Buffer.from(hex, "hex");
 const asWritten = ({ serial, ...m }: BusMessage) => marshal(m, serial);
 
+// A call to /a's M with a header field of a code the spec doesn't have yet (10) whose value is n variants deep, around
+// a byte
+function nestedVariants(n: number): Buffer {
+  const fields = bytes("01016f00020000002f6100000000000003017300010000004d00000000000000" + "0a" + "017600".repeat(n) + "0179002a");
+  const head = bytes("6c010001000000000100000000000000");
+  head.writeUInt32LE(fields.length, 12);
+  return Buffer.concat([head, fields, Buffer.alloc((8 - (fields.length % 8)) % 8)]);
+}
+
 test("marshal and unmarshal agree, and match gdbus's bytes", () => {
   for (const [what, hex, message] of GDBUS) {
     assert.deepEqual(unmarshal(bytes(hex)), { message, size: hex.length / 2 }, `${what}: read`);
@@ -89,7 +98,7 @@ test("marshal and unmarshal agree, and match gdbus's bytes", () => {
   }
   const array = unmarshal(bytes(ARRAY_BODY));
   assert.equal(array?.size, ARRAY_BODY.length / 2);
-  assert.deepEqual([array?.message.member, array?.message.signature, array?.message.body], ["Tell", "as", []], "a body of another type: left unread");
+  assert.deepEqual([array?.message?.member, array?.message?.signature, array?.message?.body], ["Tell", "as", []], "a body of another type: left unread");
   const signal = marshal({ type: "signal", path: "/a", iface: "a.b", member: "C", signature: "i", body: [-5] }, 9);
   assert.deepEqual(unmarshal(signal)?.message, { type: "signal", serial: 9, flags: 1, path: "/a", iface: "a.b", member: "C", signature: "i", body: [-5] });
 });
@@ -102,21 +111,33 @@ test("a message cut anywhere asks for more bytes", () => {
   // Two back to back: the first, then the rest
   const two = Buffer.concat([bytes(HELLO), bytes(REQUEST_NAME)]);
   const first = unmarshal(two);
-  assert.equal(first?.message.member, "Hello");
-  assert.equal(unmarshal(two.subarray(first!.size))?.message.member, "RequestName");
+  assert.equal(first?.message?.member, "Hello");
+  assert.equal(unmarshal(two.subarray(first!.size))?.message?.member, "RequestName");
 });
 
-test("a malformed one or one over 1 MiB throws BusError", () => {
-  const patched = (hex: string, at: number, ...values: number[]) => {
-    const b = bytes(hex);
-    values.forEach((v, i) => (b[at + (at < 0 ? b.length : 0) + i] = v));
-    return b;
-  };
+const patched = (hex: string, at: number, ...values: number[]) => {
+  const b = bytes(hex);
+  values.forEach((v, i) => (b[at + (at < 0 ? b.length : 0) + i] = v));
+  return b;
+};
+
+test("a message of a type the spec doesn't have yet, or one over 1 MiB, is skipped: its size said from its header alone", () => {
+  const helloSize = HELLO.length / 2; // (128: 16, its fields' 110 bytes and 2 of padding, no body)
+  assert.deepEqual(unmarshal(patched(HELLO, 1, 5)), { message: null, size: helloSize }, "type 5");
+  assert.deepEqual(unmarshal(patched(HELLO, 1, 255).subarray(0, 16)), { message: null, size: helloSize }, "type 255, its header only");
+  assert.deepEqual(unmarshal(patched(HELLO, 4, 0, 0, 0x10, 0).subarray(0, 16)), { message: null, size: helloSize + 0x100000 }, "over 1 MiB");
+  assert.equal(unmarshal(patched(HELLO, 1, 5).subarray(0, 15)), null, "its header cut short: more bytes");
+  assert.equal(unmarshal(nestedVariants(3))?.message?.member, "M", "a field of a code the spec doesn't have yet, variants a few deep: skipped");
+});
+
+test("a malformed one throws BusError, and one that can't be a message (or over 1 MiB) isn't written", () => {
   const bad: [string, Buffer][] = [
     ["text", Buffer.from("this is not a D-Bus message\r\n")],
     ["a type of 0", patched(HELLO, 1, 0)],
     ["a protocol of 2", patched(HELLO, 3, 2)],
-    ["over 1 MiB: said from its header alone", patched(HELLO, 4, 0, 0, 0x10, 0).subarray(0, 16)],
+    ["over the spec's 128 MiB: said from its header alone", patched(HELLO, 4, 0, 0, 0, 0x10).subarray(0, 16)],
+    ["variants nested 70 deep", nestedVariants(70)],
+    ["variants nested 5,000 deep", nestedVariants(5000)], // (BusError, not the stack's RangeError)
     ["a path of type s", patched(HELLO, 18, 0x73)],
     ["padding that isn't zero", patched(HELLO, 46, 1)],
     ["a string that isn't UTF-8", patched(CALL_S, -10, 0xff)],

@@ -11,9 +11,12 @@
 //   (UNIX_FDS, 9, is read and ignored: no fd is ever passed, since none was asked for; a field of a code the spec
 //   doesn't have yet is skipped, as it says). A body's values are carried only for the types s, o and g (as
 //   strings), u and i (as numbers); a body of any other type is left unread (body [], its signature kept), so a
-//   message's handler answers it InvalidArgs instead of the connection ending. A message that isn't one (cut short
-//   inside, a wrong type for a header field, a string that isn't UTF-8, padding that isn't zero, …), or one over
-//   MAX_MESSAGE, throws BusError: SessionBus then ends the connection, said once.
+//   message's handler answers it InvalidArgs instead of the connection ending. A message of a type the spec doesn't
+//   have yet (5–255) is skipped, as it says, and so is one over MAX_MESSAGE (up to the spec's 128 MiB): SessionBus
+//   drops its bytes as they come, keeping none, and stays connected, so no program on the bus can end the app's
+//   connection by sending it a big one. A message that isn't one (cut short inside, a wrong type for a header field,
+//   a string that isn't UTF-8, padding that isn't zero, a size over the spec's, values nested over 64 deep, variants
+//   included, …) throws BusError: SessionBus then ends the connection, said once.
 //   Header fields are written in the order GLib's GDBus writes them (its table's order: sender, path, interface,
 //   error name, destination, signature, member, reply serial), and a call's flags as GDBus's (none) and the others'
 //   as GDBus's and libdbus's (no reply expected): so a message is the same bytes as gdbus's, which dbus.test.ts's
@@ -30,7 +33,8 @@ import * as net from "node:net";
 import { TextDecoder } from "node:util";
 import { type Disposable, Emitter, type Event } from "../../events";
 
-export const MAX_MESSAGE = 1024 * 1024; // (a message over it is refused: the connection ends)
+export const MAX_MESSAGE = 1024 * 1024; // (a message over it is skipped, unread)
+const SPEC_MAX = 2 ** 27; // (the spec's largest message, 128 MiB: a header that says more isn't a message's)
 const CALL_MS = 5000; // (a call's answer, and the login, at most this long)
 const LINE_MAX = 1024; // (a login line longer than that isn't the bus's)
 
@@ -119,7 +123,7 @@ const OBJECT_PATH = /^\/$|^(\/[A-Za-z0-9_]+)+$/;
 
 const ALIGN: Record<string, number> = { y: 1, b: 4, n: 2, q: 2, i: 4, u: 4, x: 8, t: 8, d: 8, h: 4, s: 4, o: 4, g: 1, v: 1, a: 4, "(": 8, "{": 8 };
 const FIXED: Record<string, number> = { y: 1, b: 4, n: 2, q: 2, i: 4, u: 4, x: 8, t: 8, d: 8, h: 4 };
-const DEPTH_MAX = 64; // (the spec's: 32 arrays and 32 structs deep)
+const DEPTH_MAX = 64; // (the spec's: 32 arrays and 32 structs deep; a variant is one more level, as it's read)
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -154,11 +158,12 @@ export function marshal(m: Omit<BusMessage, "serial">, serial: number): Buffer {
   return b;
 }
 
-// The message at the start of b, and its size: null while more bytes are needed. Throws BusError on one that isn't a
-// message, or one over MAX_MESSAGE (said as soon as its header tells its size)
-export function unmarshal(b: Buffer): { message: BusMessage; size: number } | null {
+// The message at the start of b, and its size: null while more bytes are needed. A message to skip (of a type the
+// spec doesn't have yet, or over MAX_MESSAGE) is said as soon as its header tells its size, with message null: its
+// size bytes, some of them maybe still to come, are to be dropped. Throws BusError on one that isn't a message
+export function unmarshal(b: Buffer): { message: BusMessage | null; size: number } | null {
   if (b.length >= 1 && b[0] !== 0x6c && b[0] !== 0x42) throw new BusError("not a D-Bus message (its byte order)");
-  if (b.length >= 2 && (b[1] < 1 || b[1] > 4)) throw new BusError(`a message of no known type (${b[1]})`);
+  if (b.length >= 2 && b[1] === 0) throw new BusError("a message of type 0");
   if (b.length >= 4 && b[3] !== 1) throw new BusError(`a message of protocol ${b[3]}`);
   if (b.length < 16) return null;
   const le = b[0] === 0x6c;
@@ -167,7 +172,8 @@ export function unmarshal(b: Buffer): { message: BusMessage; size: number } | nu
   const headerEnd = 16 + fieldsLength;
   const bodyStart = headerEnd + ((8 - (headerEnd % 8)) % 8);
   const size = bodyStart + bodyLength;
-  if (size > MAX_MESSAGE) throw new BusError("a message over 1 MiB");
+  if (size > SPEC_MAX) throw new BusError("a message over the spec's 128 MiB");
+  if (b[1] > TYPES.length || size > MAX_MESSAGE) return { message: null, size }; // (skipped, unread)
   if (b.length < size) return null;
   if (serial === 0) throw new BusError("a message with serial 0");
 
@@ -342,9 +348,9 @@ class Reader {
     return s;
   }
 
-  // Skips one value of sig, which must be one complete type
-  skipOne(sig: string): void {
-    if (this.skip(sig, 0, 0) !== sig.length) throw new BusError("a variant of more than one type");
+  // Skips one value of sig, which must be one complete type, at depth (a variant's inside: one deeper than the variant)
+  skipOne(sig: string, depth = 0): void {
+    if (this.skip(sig, 0, depth) !== sig.length) throw new BusError("a variant of more than one type");
   }
 
   // Skips a value of the complete type at sig[i]; the index after that type
@@ -364,7 +370,7 @@ class Reader {
         this.value(c);
         return i + 1;
       case "v":
-        this.skipOne(this.signature());
+        this.skipOne(this.signature(), depth + 1);
         return i + 1;
       case "a": {
         const n = this.u32();
@@ -417,6 +423,7 @@ interface Pending { done(m: BusMessage): void; fail(e: Error): void; timer: Node
 // One connection to the session bus
 export class SessionBus implements Disposable {
   private input: Buffer = Buffer.alloc(0);
+  private skipping = 0; // (the bytes still to come of a message skipped)
   private loggedIn = false; // (the bus said OK: messages from here on)
   private serial = 0;
   private name = "";
@@ -538,12 +545,23 @@ export class SessionBus implements Disposable {
 
   private read(chunk: Buffer): void {
     if (this.ended) return;
+    if (this.skipping) { // (the rest of a message skipped: dropped as it comes)
+      const n = Math.min(this.skipping, chunk.length);
+      this.skipping -= n;
+      chunk = chunk.subarray(n);
+      if (!chunk.length) return;
+    }
     this.input = this.input.length ? Buffer.concat([this.input, chunk]) : chunk;
     try {
       if (!this.loggedIn && !this.readLogin()) return;
       for (let next = unmarshal(this.input); next; next = unmarshal(this.input)) {
+        if (next.size > this.input.length) { // (one to skip, not all of it here yet)
+          this.skipping = next.size - this.input.length;
+          this.input = Buffer.alloc(0);
+          return;
+        }
         this.input = this.input.subarray(next.size);
-        this.receive(next.message);
+        if (next.message) this.receive(next.message);
         if (this.ended) return;
       }
     } catch (err) {
