@@ -312,6 +312,11 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **A reply chip never runs a command.** A chip made from Claude's question
+  or from its guess at your reply sends its text with one click, and a text
+  that begins with `!` runs in Claude's shell mode with no permission
+  prompt (`/`: a command). Such a choice now makes no chip.
+
 ## 1.23.0
 
 ### New

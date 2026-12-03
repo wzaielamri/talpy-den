@@ -1515,15 +1515,22 @@ export function replyKey(text: string): string {
     .replace(/[\s.!?,;:…。！？]+$/u, "").split(/\s+/).filter(Boolean).join(" ");
 }
 
+// Whether a chip from Claude's text may send it: never a shell command (a leading ! runs it in
+// Claude's shell mode, with no permission prompt) nor a command (/): pane.py replies.is_reply
+export function isReply(text: string): boolean {
+  return !/^[!/]/.test(text.trim());
+}
+
 // The chips for a turn that's over: Claude's own guess at your reply (predicted: a background
 // chat's), then Claude's question's (more options than fit: the ones it recommends, then the first
 // ones, in their order), then your usual replies after a turn that ended so, each once and none you
-// hid; at most CHIPS_MAX
+// hid; at most CHIPS_MAX. Claude's guess and its question's choices are never a command (isReply)
 export function chipsOf(asks: Asks | null | undefined, ended: TurnEnded | null | undefined, usual: UsualReplies | null | undefined,
                         hidden: ReadonlySet<string> = new Set(), predicted?: string | null): ReplyChip[] {
-  const guess = (predicted ?? "").trim();
+  const said = (predicted ?? "").trim();
+  const guess = isReply(said) ? said : "";
   const room = CHIPS_MAX - (guess ? 1 : 0);
-  let choices = asks?.choices ?? [];
+  let choices = (asks?.choices ?? []).filter((c) => isReply(c.send));
   if (choices.length > room) {
     const marked = choices.filter((c) => c.recommended).slice(0, room);
     const rest = choices.filter((c) => !c.recommended).slice(0, room - marked.length);

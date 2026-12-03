@@ -148,6 +148,9 @@ ASK_SHORT_QUESTION = 8     # "Merge to main and install?": a question of a few w
 ASK_HALF_WORDS = 10        # an either/or's halves: at most this many words each
 ASK_LABEL_CHARS = 60       # of a chip's words (it sends them all, up to ASK_SEND_CHARS)
 ASK_SEND_CHARS = 300
+# A chip's text Claude's prompt takes for more than words: a leading ! runs the rest in its shell mode (with no
+# permission prompt), a leading / is a command. Claude's text (a reply a web page steered) never makes one
+NOT_A_REPLY = ("!", "/")
 RECOMMEND_SAID = re.compile(r"\b(?:recommend(?:ed)?|i['’]?d (?:go with|pick|suggest|lean)|my (?:pick|vote|suggestion)|suggest(?:ed)?)\b",
                             re.I)
 RECOMMEND_NUM = re.compile(r"(?:option|#|number)\s*([1-9a-h])\b|\b([1-9])\b(?=[^.?!]*\b(?:recommend|i['’]d go|my pick))", re.I)
@@ -248,6 +251,17 @@ def chip(label, send=None, recommended=False):
     return {"label": label, "send": label if send is None else send, "recommended": recommended}
 
 
+def is_reply(text):
+    """Is text one a chip may send: no shell command (!) or command (/) to Claude's prompt (NOT_A_REPLY)."""
+    return not text.strip().startswith(NOT_A_REPLY)
+
+
+def chips_of(kind, choices):
+    """{"kind", "choices"} of the choices that are replies (is_reply), or None when none is."""
+    choices = [c for c in choices if is_reply(c["send"])]
+    return {"kind": kind, "choices": choices} if choices else None
+
+
 def first_up(text):
     return text[:1].upper() + text[1:]
 
@@ -287,7 +301,7 @@ def asks_of(reply):
                 label = short_label(said)
                 marked = bool(rules["recommended"].search(text)) or (num or str(n)).lower() == named
                 choices.append(chip("%s · %s" % (num, label), "%s. %s" % (num, said), marked) if num else chip(label, said, marked))
-            return {"kind": "options", "choices": choices}
+            return chips_of("options", choices)
     for w in ors:
         if rules["or_not"].search(ql):
             break
@@ -302,7 +316,7 @@ def asks_of(reply):
             left = " ".join(left.split()[-len(right.split()):])
         if not (1 <= len(left.split()) <= ASK_HALF_WORDS and 1 <= len(right.split()) <= ASK_HALF_WORDS):
             return None   # (a long either/or)
-        return {"kind": "either", "choices": [chip(short_label(first_up(half)), first_up(half)) for half in (left, right)]}
+        return chips_of("either", [chip(short_label(first_up(half)), first_up(half)) for half in (left, right)])
     if rules["wh"].match(ql) or not is_yesno(ql, rules):
         return None
     words = rules["langs"][ask_lang(ql, par, rules)]

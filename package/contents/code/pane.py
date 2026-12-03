@@ -1055,9 +1055,13 @@ PREDICTED_CHARS = 300
 def predicted_reply(record):
     """Claude's predicted reply to what its background chat asks you (its
     job's suggestedReply: PREDICT_ENV), while it waits for it (tempo
-    "blocked", not a permission prompt), or None."""
+    "blocked", not a permission prompt), or None; never a shell command
+    or a command (replies.is_reply: its chip sends it with a click)."""
     said = record.get("suggestedReply") if isinstance(record, dict) else None
     if not isinstance(said, str) or not said.strip() or record.get("tempo") != "blocked" or record.get("block"):
+        return None
+    import replies
+    if not replies.is_reply(said):
         return None
     return " ".join(said.split())[:PREDICTED_CHARS]
 
