@@ -238,6 +238,16 @@
   Measured with made-up chats, a check every 2 s for a minute (% of one
   core): 3.1 → 0.7.
 
+- **A status check costs less with many chats.** Each check read every
+  account's `.claude.json` dozens of times and listed every chat folder
+  again. Now that Python keeps what didn't change since the last check:
+  each folder's list of chats (listed again only once a chat was added to
+  it or removed; each chat is still looked at, so a new turn shows at
+  once), the account files and Talpy Den's own caches (read again only
+  once they changed), and each account and folder is worked out once a
+  check. The answers are the same. With 1,200 made-up chats over three
+  accounts, a check where nothing changed: 47 → 17 ms of CPU.
+
 ### Fixed
 
 - **Menus: a row's letters are whole again.** The bottoms of g, y and p

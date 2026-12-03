@@ -3,6 +3,8 @@
 ```bash
 python3 -m unittest discover -s tests           # the test suite
 TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_scroll_smooth.py   # Talpy Chat's scrolling measured in real time, on its own
+TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_status_cost.py     # a status check where nothing changed, 1,200 made-up chats: at most 20 ms of CPU, on its own
+tools/bench/status_cost.py HOME --profile       # a status check's CPU, checks in one Python as the core's worker runs them, and cProfile's top 25; fake_chats.py HOME --many 1200 makes a home at that scale
 tools/render_popup.sh /tmp/popup.png            # screenshot of the repo's popup (offscreen), QML messages in /tmp/popup.log
 tools/bench/bench.py all                        # Talpy Chat's timings and idle CPU (offscreen, made-up chats); tools/bench/vscode_bench.py: VS Code's
 tools/bench/bench.py wheel                      # what Talpy Chat shows frame by frame for a wheel notch, a spin, a touchpad, the scroll bar; tools/bench/wheel_vscode.py: VS Code's
