@@ -202,6 +202,23 @@ test("the body is escaped and the strings quoted for gdbus", linuxOnly, async ()
   }
 });
 
+// (the security review, SEC-7) A NUL in a chat's name or a command: no program's argument can hold one (gdbus never
+// ran: show() threw), nor a D-Bus string (the app's own connection refused it). Control characters show as spaces, as
+// the phone's texts have them (phone.ts plain), but a new line (which this gdbus's log can't hold: not tried here)
+test("control characters in a notification's words show as spaces, and it shows", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(true) }, () => undefined);
+  try {
+    const answer = notes.show({ summary: "fix\0parser\x1b[31m", body: "rm\0-rf\tbuild\rnext\u009bline", actions: ["Allow\0once", "Deny\x07"], expireMs: 0 });
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "shown");
+    assert.deepEqual(notifyCalls(stub)[0].slice(11, 14), ["'fix parser [31m'", "'rm -rf build next line'", "['0', 'Allow once', '1', 'Deny ']"]);
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await answer, 0);
+  } finally {
+    notes.dispose();
+  }
+});
+
 // Expired isn't dismissed (the Task 4 review's ruling 2): it stays open, as VS Code's toast goes into its notification
 // centre, and its action still answers (the desktop's history); closed by the user or by a program: null
 test("closed: null; expired: still open, and its action still answers", linuxOnly, async () => {

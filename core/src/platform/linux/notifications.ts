@@ -113,6 +113,9 @@ const markup = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&l
 // followed by a zero-width space, as the Plasma widget's plainLabel, so a chat's name or a question's option shows as
 // written, and no markup in it is read: an <img> fetched its address as the notification popped up)
 const plainLabel = (s: string): string => s.replace(/</g, "<\u200b");
+// (a chat's name, a command: their control characters as spaces, a new line kept, as the phone's texts have them; a NUL
+// can't be in gdbus's arguments, nor in a D-Bus string, so the notification wouldn't show at all)
+const plain = (s: string): string => s.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, " ");
 
 // The app's icon's name when an icon has it: in a size's folder of hicolor in one of the data folders, as the icon
 // theme spec looks for one (none: "")
@@ -138,17 +141,17 @@ interface NotifyCall {
 // (field: KDE's reply field shows, in place of the action it stands in for)
 function notifyCall(n: Notice, appIconName: string, replaces: number, field: boolean): NotifyCall {
   const instead = field ? n.reply?.instead : undefined;
-  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [String(i), plainLabel(title)]));
+  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [String(i), plainLabel(plain(title))]));
   const hints: NotifyCall["hints"] = [["desktop-entry", "s", APP_ID], ["urgency", "y", 1]];
   if (field && n.reply) {
     actions.push(INLINE_REPLY, REPLY_LABEL);
-    hints.push(["x-kde-reply-placeholder-text", "s", plainLabel(n.reply.placeholder)], ["x-kde-reply-submit-button-text", "s", n.reply.submit],
-               ["x-kde-reply-submit-button-icon-name", "s", REPLY_ICON]);
+    hints.push(["x-kde-reply-placeholder-text", "s", plainLabel(plain(n.reply.placeholder))],
+               ["x-kde-reply-submit-button-text", "s", plain(n.reply.submit)], ["x-kde-reply-submit-button-icon-name", "s", REPLY_ICON]);
   }
   if (n.actions.includes(OPEN)) actions.push("default", "");
   const expire = Number.isInteger(n.expireMs) && n.expireMs > 0 ? Math.min(n.expireMs, 2 ** 31 - 1) : 0;
   const icon = n.icon ? pathToFileURL(n.icon).href : appIconName;
-  return { replaces, icon, summary: n.summary, body: markup(n.body), actions, hints, expire };
+  return { replaces, icon, summary: plain(n.summary), body: markup(plain(n.body)), actions, hints, expire };
 }
 
 // As gdbus call takes them: GVariant's text format
