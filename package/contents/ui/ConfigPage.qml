@@ -189,6 +189,8 @@ KCM.SimpleKCM {
     property var cfg_sideQuestionModelDefault
     property var cfg_sideQuestionsOpen
     property var cfg_sideQuestionsOpenDefault
+    property var cfg_sideQuestionsWidth
+    property var cfg_sideQuestionsWidthDefault
     property var cfg_paneTerminalFont
     property var cfg_paneTerminalFontDefault
     property var cfg_openChatsIn

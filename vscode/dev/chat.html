@@ -107,9 +107,10 @@
             },
           };
         };
-        // (?side=open: the side questions panel kept open, &pick=haiku its model; ?new=1: a new chat's)
+        // (?side=open: the side questions panel kept open, &pick=haiku its model, &sidew=480 its width as kept (its edge
+        // dragged); ?new=1: a new chat's)
         window.CLAUDE_CHAT = { tab: params.get("review") === "1" ? "review" : "chat", local: !params.get("host"),
-                               side: { open: params.get("side") === "open", pick: params.get("pick") || "" }, fresh: !!params.get("new") };
+                               side: { open: params.get("side") === "open", pick: params.get("pick") || "", ...(params.get("sidew") ? { width: Number(params.get("sidew")) } : {}) }, fresh: !!params.get("new") };
       })();
     </script>
   </head>

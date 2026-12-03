@@ -33,7 +33,7 @@ import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -49,6 +49,7 @@ const HOST_SIDE_TIMEOUT_MS = 360_000;
 // Code's globalState, by these keys)
 export const SIDE_OPEN_KEY = "talpyDen.sideQuestions.open";
 export const SIDE_PICK_KEY = "talpyDen.sideQuestions.pick";
+export const SIDE_WIDTH_KEY = "talpyDen.sideQuestions.width";
 // What + attaches to an SSH host's chat: pictures (copied there)
 const PICTURE_FILTERS = { Pictures: ["png", "jpg", "jpeg", "webp", "gif"] };
 
@@ -623,15 +624,18 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // again, as a star from the dashboard's menu does (DashboardPages sets it as the panes are given to it)
   starred: (host: string | undefined) => void = () => undefined;
 
-  // The side questions panel's pick and whether it's open, kept in the host's state (VS Code: the extension's
-  // globalState, for every window); nothing kept: each tab starts closed, on the chat's own model
-  sidePrefs(): { open: boolean; pick: SidePick } {
+  // The side questions panel's pick, whether it's open and its width beside the chat (its edge dragged; an agent's chat
+  // in its place the same), kept in the host's state (VS Code: the extension's globalState, for every window); nothing
+  // kept: each tab starts closed, on the chat's own model, at the usual width
+  sidePrefs(): { open: boolean; pick: SidePick; width?: number } {
+    const width = sideWidthOf(this.host.state.get<unknown>(SIDE_WIDTH_KEY, undefined));
     return { open: this.host.state.get<unknown>(SIDE_OPEN_KEY, undefined) === true,
-             pick: sidePickOf(this.host.state.get<unknown>(SIDE_PICK_KEY, undefined)) ?? "" };
+             pick: sidePickOf(this.host.state.get<unknown>(SIDE_PICK_KEY, undefined)) ?? "", ...(width ? { width } : {}) };
   }
-  async keepSidePrefs(open: boolean | undefined, pick: SidePick | undefined): Promise<void> {
+  async keepSidePrefs(open: boolean | undefined, pick: SidePick | undefined, width?: number): Promise<void> {
     if (open !== undefined) await this.host.state.update(SIDE_OPEN_KEY, open);
     if (pick !== undefined) await this.host.state.update(SIDE_PICK_KEY, pick);
+    if (width !== undefined) await this.host.state.update(SIDE_WIDTH_KEY, width || undefined);
   }
 
   // Stop on a chat's working line (shared/pane.ts stopOf): what Claude does
@@ -1428,7 +1432,8 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "sidePrefs":
-        await this.owner.keepSidePrefs(typeof m.open === "boolean" ? m.open : undefined, sidePickOf(m.pick) ?? undefined);
+        await this.owner.keepSidePrefs(typeof m.open === "boolean" ? m.open : undefined, sidePickOf(m.pick) ?? undefined,
+          m.width === 0 ? 0 : sideWidthOf(m.width));
         break;
       case "hold":
         if (typeof m.id === "number" && typeof m.text === "string" && (m.how === "auto" || m.how === "background" || m.how === "enter"))

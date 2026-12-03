@@ -1045,7 +1045,7 @@ test("no blink with the setting off, without a tray to show it in, or once the t
 // Breeze's where the style gives none (Breeze Dark's style has no DecorationFocus), GNOME's and elsewhere. Plain (the
 // default, and any other value): the panel's text colour, as before. The badge stays as it is
 test("the icon's colour: Plain, the panel's text colour; Colored, the state's, the Plasma style's or Breeze's", () => {
-  assert.deepEqual([trayIconOf("colored"), trayIconOf("plain"), trayIconOf(undefined), trayIconOf("coloured")], ["colored", "plain", "plain", "plain"]);
+  assert.deepEqual([trayIconOf("colored"), trayIconOf("plain"), trayIconOf(undefined), trayIconOf("coloured")], ["colored", "plain", "colored", "colored"]);
   const style = { dark: true, text: "#fcfcfc", focus: "#1d99f3", neutral: "#ff8800", positive: "#00aa00", negative: "#ff0000", disabled: "#888888" };
   assert.deepEqual((OVERALLS as readonly Overall[]).map((o) => stateColor(o, style, true)), ["#ff8800", "#1d99f3", "#00aa00", "#888888"], "waiting, working, idle, none");
   assert.deepEqual((OVERALLS as readonly Overall[]).map((o) => stateColor(o, { dark: true }, true)),

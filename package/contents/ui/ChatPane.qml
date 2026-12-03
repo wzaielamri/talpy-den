@@ -542,7 +542,36 @@ Window {
                                      + Kirigami.Units.largeSpacing * 2
     readonly property bool sideWide: width >= sideWideMin && width - sideWidth >= sendRoom
     readonly property bool sideBeside: sideShows && sideWide
-    readonly property real sideWidth: Math.round(Math.max(280, Math.min(520, width * 0.38)))
+    // (its usual width, 38 % of the window from 280 to 520 px; its edge dragged (SidePanel.qml), the width you left it
+    // at, kept for every window (sideQuestionsWidth, px), or the one it's at while you drag (sideDrag), from 280 px to
+    // what leaves the chat its room: sides.mjs sideWidth's sum, inline (the module's read only once side questions
+    // are), as VS Code's and the app's)
+    property real sideDrag: 0
+    readonly property real sideWidth: {
+        const kept = sideDrag > 0 ? sideDrag : Plasmoid.configuration.sideQuestionsWidth
+        return kept > 0 ? Math.round(Math.max(280, Math.min(kept, width - Math.max(sendRoom, 360))))
+                        : Math.round(Math.max(280, Math.min(520, width * 0.38)))
+    }
+    // Its edge dragged: the width meanwhile, what you read held where it is (at the end, kept there; else the message
+    // at the top: holdPlace's, its hold kept on while you drag); let go, kept for every window (0: its usual width)
+    property bool sideDragEnd: false
+    function dragSide(w) {
+        if (sideDrag === 0) {
+            sideDragEnd = nearEnd()
+            holdPlace("")
+        } else if (sideDragEnd) {
+            keepEnd()
+        } else if (chatTop) {
+            holdTop.restart()
+        }
+        sideDrag = Math.max(1, Math.round(w))
+    }
+    function keepSideWidth(w) {
+        if (sideDrag === 0)
+            holdPlace("")
+        sideDrag = 0
+        Plasmoid.configuration.sideQuestionsWidth = Math.max(0, Math.round(w))
+    }
     Loader {
         id: sideLogic
         active: false

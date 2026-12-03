@@ -277,6 +277,88 @@ Rectangle {
         height: parent.height
         color: pane.borderColor
     }
+    // Its edge, beside the chat: a drag makes the panel wider or narrower as you go (a frame at most once: ChatPane.qml
+    // dragSide, what you read held where it is), kept once you let go, for every window (keepSideWidth); a
+    // double-click gives it its usual width back. Its line in the focus colour on a hover a moment long and while you
+    // drag. Over the line and the panel's own room inside it (its margin), not over the chat's scroll bar. VS Code's
+    // and the app's SideGrip.tsx the same
+    MouseArea {
+        id: edge
+        z: 1
+        visible: panel.beside
+        x: -1
+        width: 6
+        height: parent.height
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: Qt.SplitHCursor
+        Accessible.role: Accessible.Separator
+        Accessible.name: Sides.SIDE_RESIZE
+        property real fromX: 0
+        property real fromW: 0
+        property real wanted: 0
+        property bool moved: false
+        property bool lit: false
+        onPressed: mouse => {
+            fromX = mapToItem(null, mouse.x, 0).x
+            fromW = pane.sideWidth
+            moved = false
+        }
+        onPositionChanged: mouse => {
+            if (!pressed)
+                return
+            const w = fromW + fromX - mapToItem(null, mouse.x, 0).x
+            if (!moved && Math.abs(w - fromW) < 2)
+                return
+            moved = true
+            wanted = w
+            if (!dragFrame.running)
+                dragFrame.start()
+        }
+        onReleased: {
+            if (dragFrame.running) {
+                dragFrame.stop()
+                pane.dragSide(wanted)
+            }
+            if (moved)
+                pane.keepSideWidth(pane.sideWidth)
+            moved = false
+        }
+        onCanceled: {
+            dragFrame.stop()
+            if (moved)
+                pane.keepSideWidth(pane.sideWidth)
+            moved = false
+        }
+        onDoubleClicked: pane.keepSideWidth(0)
+        onContainsMouseChanged: {
+            if (containsMouse) {
+                litLater.restart()
+            } else {
+                litLater.stop()
+                lit = false
+            }
+        }
+        Timer {
+            id: dragFrame
+            interval: 16
+            onTriggered: pane.dragSide(edge.wanted)
+        }
+        Timer {
+            id: litLater
+            interval: 300
+            onTriggered: edge.lit = true
+        }
+        Rectangle {
+            visible: edge.pressed || edge.lit
+            width: 3
+            height: parent.height
+            color: panel.selection
+        }
+        PlasmaComponents3.ToolTip.text: Sides.SIDE_RESIZE_TIP
+        PlasmaComponents3.ToolTip.visible: edge.lit && !edge.pressed
+        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+    }
 
     ColumnLayout {
         anchors.fill: parent

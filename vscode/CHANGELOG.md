@@ -299,6 +299,12 @@
   report, with **Open as Markdown** for the whole run. While it runs, a box
   asks the main chat to pass your words on (Claude Code can't write to an
   agent from outside; it costs the main chat a turn).
+- **Talpy Chat's side panel, wider or narrower:** drag its edge beside the
+  chat (the side questions', or an agent's chat in their place), as VS
+  Code's own panel edges; every Talpy Chat opens it at that width. From
+  280 px to what leaves the chat 360 px; a double-click gives it its usual
+  width back. With the keyboard: Tab to the edge, then ← and → (Shift: by
+  more), Home for the usual width.
 - **A message's time, bookmark and Copy stay sharp while the list
   scrolls:** their bar is placed on whole pixels.
 

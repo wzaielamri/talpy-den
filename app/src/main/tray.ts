@@ -5,11 +5,11 @@
 // - the icon: Talpy in the pose for view.status.overall, the glyph VS Code's item shows (build/tray/<pose>-<light|dark>.png,
 //   and -2x.png at twice the scale, drawn by build/trayIcons.mjs from vscode/media/talpy-glyphs.woff; at work, the
 //   Plasma widget's own glyph), the -dark glyph on a dark panel, the -light one on a light one. Its colour, by the
-//   setting trayIcon (Appearance): Plain (the default), the panel's own text colour, as the icons beside it: the panel's
+//   setting trayIcon (Appearance): Plain, the panel's own text colour, as the icons beside it: the panel's
 //   colours are the core's to read (core/src/platform/linux/panelColors.ts: on KDE the Plasma style's, which can be dark
 //   over light apps, release 4; GNOME's top bar dark), the glyph painted in the panel's exact text colour where that's
 //   known and isn't Breeze's or Breeze Dark's, which they're drawn in (tinted); where the panel isn't known, by the apps'
-//   theme (nativeTheme), as before. Colored, the state's colour, as the widget's panel icon (main.qml stateColor): at work
+//   theme (nativeTheme), as before. Colored (the default, release 3b), the state's colour, as the widget's panel icon (main.qml stateColor): at work
 //   the style's focus colour (blue), a chat that needs you its neutral one (orange), your turn its positive one (green),
 //   none running its inactive text (grey); a colour the panel doesn't give, Breeze's (stateColor). Set again only when it
 //   changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
@@ -93,7 +93,7 @@ export interface AppTrayOptions {
   lastClosing: () => Promise<LastWindowClose>; // what no window left does now (trayHost.ts lastWindowCloses)
   iconDir: string; // the icons' folder (dist/tray)
   panel?: PanelState; // the panel's colours (core/src/platform/linux/panelColors.ts PanelWatch); none known: the apps' (nativeTheme)
-  style?: () => TrayIconStyle; // the setting trayIcon, as it is now (restyle(): it changed); none: plain
+  style?: () => TrayIconStyle; // the setting trayIcon, as it is now (restyle(): it changed); none: plain (main.ts always gives it)
   lock?: LockState; // whether the screen is locked (the app's LockWatch): Talpy doesn't glance then; none: never
   env?: Readonly<NodeJS.ProcessEnv>; // the app's environment (XDG_CURRENT_DESKTOP: whether the panel draws menu icons); default: the process's
   log?: (m: string) => void;
@@ -116,10 +116,10 @@ const GAME_TITLES: Readonly<Record<GameName, string>> = { peekaboo: "Play Peekab
 // The colour the glyphs are drawn in for each (build/trayIcons.mjs COLOURS: Breeze's panel text, Breeze Dark's)
 const DRAWN: Readonly<Record<"light" | "dark", string>> = { light: "#232629", dark: "#fcfcfc" };
 
-// The setting trayIcon: Plain, the panel's text colour; Colored, the state's
+// The setting trayIcon: Colored (the default), the state's; Plain, the panel's text colour
 export type TrayIconStyle = "plain" | "colored";
 export function trayIconOf(value: unknown): TrayIconStyle {
-  return value === "colored" ? "colored" : "plain";
+  return value === "plain" ? "plain" : "colored";
 }
 
 // The glance while a chat works: its poses, in turn (build/trayIcons.mjs GLANCE: ahead, left, right), one each GLANCE_MS

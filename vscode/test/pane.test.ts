@@ -23,7 +23,7 @@ import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
 import { ago, chatRefOf, clockText, recentRef } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
-import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw } from "../../core/src/shared/pane";
+import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
@@ -2722,6 +2722,13 @@ test("side questions: pane.py's list taken only as what it can be, the malformed
   assert.deepEqual(sidesOf([ok, { id: "bad" }, 3]).map((s) => s.id), ["0123456789ab"]);
   assert.deepEqual(sidesOf("x"), []);
   assert.deepEqual([sidePickOf(""), sidePickOf("sonnet"), sidePickOf("haiku"), sidePickOf("opus"), sidePickOf(undefined), sidePickOf(0)], ["", "sonnet", "haiku", null, null, null]);
+  // its width beside the chat as kept (its edge dragged): a whole px from 280, else none (the usual one)
+  assert.deepEqual([sideWidthOf(480), sideWidthOf(480.6), sideWidthOf(279), sideWidthOf(0), sideWidthOf("480"), sideWidthOf(NaN), sideWidthOf(9999)],
+                   [480, 481, undefined, undefined, undefined, undefined, 4000]);
+  // its width (Plasma's, the same sum as the view's --side-w): usual, 38 % from 280 to 520; kept, from 280 to what
+  // leaves the chat 360 px, or its room where that's more
+  assert.deepEqual([sideWidth(1000, 0), sideWidth(600, 0), sideWidth(2000, 0)], [380, 280, 520]);
+  assert.deepEqual([sideWidth(1000, 500), sideWidth(1000, 900), sideWidth(1000, 900, 450), sideWidth(1000, 100), sideWidth(500, 400)], [500, 640, 550, 280, 280]);
   // the page's answer: the helper's own fields, each only as what it can be
   assert.deepEqual(sideAnswerOf("ask", 3, "c1", { ok: true, message: 1, side: { ...ok, junk: 1 }, sides: [ok, {}], sidesV: 9, extra: "x" }),
                    { type: "side", kind: "ask", id: 3, chatId: "c1", ok: true, message: "", side: ok, sides: [ok], sidesV: 9 });

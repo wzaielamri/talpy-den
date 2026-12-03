@@ -8,7 +8,7 @@ import { defaultFor, descriptionFor, problemWith, SETTINGS, specOf, type Setting
 import { SettingsFile } from "../src/app/settingsFile";
 import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
 import type { ClientKind } from "../src/protocol/hello";
-import { SIDE_OPEN_KEY, SIDE_PICK_KEY } from "../src/chatPanes";
+import { SIDE_OPEN_KEY, SIDE_PICK_KEY, SIDE_WIDTH_KEY } from "../src/chatPanes";
 import { repoPath } from "./support/repo";
 
 interface Prop { type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number }
@@ -54,8 +54,8 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
 
 test("every Plasma setting is mapped, and a mapped key names a schema setting or a state key", () => {
   const entries = plasmaEntries();
-  assert.equal(entries.length, 54);
-  const states = new Set([SIDE_OPEN_KEY, SIDE_PICK_KEY, RUN_BEST_KEY, DIG_BEST_KEY]);
+  assert.equal(entries.length, 55);
+  const states = new Set([SIDE_OPEN_KEY, SIDE_PICK_KEY, SIDE_WIDTH_KEY, RUN_BEST_KEY, DIG_BEST_KEY]);
   assert.deepEqual(Object.keys(PLASMA_KEYS).sort(), entries.map((e) => e.name).sort());
   const used = new Set<string>();
   for (const e of entries) {
@@ -76,7 +76,7 @@ test("every Plasma setting is mapped, and a mapped key names a schema setting or
       assert.ok(m.not.length > 0);
     }
   }
-  assert.equal(used.size, 46 + 5 /* the phone's and the shortcut's (3b) */, "each target once");
+  assert.equal(used.size, 46 + 5 /* the phone's and the shortcut's (3b) */ + 1 /* the side panel's width */, "each target once");
   assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 33 + 1 /* markdownApp */ + 5);
   assert.equal(PLASMA_KEYS.paneTextPercent && "convert" in PLASMA_KEYS.paneTextPercent && PLASMA_KEYS.paneTextPercent.convert, "percentToScale");
   assert.equal(Object.values(PLASMA_KEYS).filter((m) => !("setting" in m) && !("state" in m) && !("not" in m)).length, 0, "no key is left for later");

@@ -193,6 +193,10 @@
       <label>Talpy Chat's side questions panel shows (as it was last left, in any chat's window)</label>
       <default>false</default>
     </entry>
+    <entry name="sideQuestionsWidth" type="Int">
+      <label>Talpy Chat's side questions panel's width beside the chat, its edge dragged (px, as it was last left, in any chat's window; 0: its usual width)</label>
+      <default>0</default>
+    </entry>
     <entry name="paneTerminalFont" type="String">
       <label>Your terminal's font, as last found (pane.py --terminal-font, each time a Talpy Chat window is made): known as it opens</label>
       <default></default>

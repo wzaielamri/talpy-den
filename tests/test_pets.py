@@ -2648,7 +2648,24 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("x: pane.sideBeside ? parent.width - width : 0\n", panel)
         self.assertIn("y: pane.sideBeside ? 0 : mainColumn.y + tabLine.y + tabLine.height\n", panel)
         self.assertIn("anchors.rightMargin: Kirigami.Units.largeSpacing + (pane.sideBeside ? pane.sideWidth : 0)", pane)
-        self.assertIn("readonly property real sideWidth: Math.round(Math.max(280, Math.min(520, width * 0.38)))", pane)
+        # (its usual width, or the one its edge was dragged to, kept for every window: sides.mjs sideWidth's sum, inline)
+        self.assertIn("""    readonly property real sideWidth: {
+        const kept = sideDrag > 0 ? sideDrag : Plasmoid.configuration.sideQuestionsWidth
+        return kept > 0 ? Math.round(Math.max(280, Math.min(kept, width - Math.max(sendRoom, 360))))
+                        : Math.round(Math.max(280, Math.min(520, width * 0.38)))
+    }""", pane)
+        sides = (ROOT / "ui/sides.mjs").read_text()
+        for line in ("export const SIDE_MIN_WIDTH = 280;", "export const SIDE_CHAT_ROOM = 360;",
+                     "if (!(kept > 0)) return Math.round(Math.max(SIDE_MIN_WIDTH, Math.min(520, view * 0.38)));"):
+            self.assertIn(line, sides)
+        self.assertIn("--side-w: clamp(280px, 38cqw, 520px);", (ROOT.parent.parent / "vscode/webview/styles.css").read_text())
+        # its edge: a drag as you go, kept once you let go, a double-click its usual width
+        edge = (ROOT / "ui/SidePanel.qml").read_text()
+        edge = edge[edge.index("        id: edge\n"):]
+        for line in ("visible: panel.beside", "cursorShape: Qt.SplitHCursor", "onTriggered: pane.dragSide(edge.wanted)",
+                     "pane.keepSideWidth(pane.sideWidth)", "onDoubleClicked: pane.keepSideWidth(0)"):
+            self.assertIn(line, edge)
+        self.assertIn("Plasmoid.configuration.sideQuestionsWidth = Math.max(0, Math.round(w))", pane)
         wide = re.search(r"export const SIDE_WIDE = (\d+);", (ROOT.parent.parent / "core/src/shared/pane.ts").read_text())
         self.assertIn(f"readonly property int sideWideMin: {wide.group(1)}\n", pane)
         # (beside only where the chat keeps room for the send buttons it can show: they don't shrink)
@@ -3244,7 +3261,7 @@ class SettingsPageTests(unittest.TestCase):
             defaults.update(own_defaults)
         # (the ones set in the popup are ConfigPage's on every page: it puts them back as they are now on Apply)
         popup = {"focusView", "sshHosts", "newChatInVscode", "openChatsIn", "newChatModel", "newChatEffort", "newChatMode",
-                 "diffSideBySide", "paneTextPercent", "paneTerminalFont", "sideQuestionModel", "sideQuestionsOpen", "runBest", "digBest"}
+                 "diffSideBySide", "paneTextPercent", "paneTerminalFont", "sideQuestionModel", "sideQuestionsOpen", "sideQuestionsWidth", "runBest", "digBest"}
         self.assertEqual(found, {k: v for k, v in kinds.items() if k not in popup})
         self.assertEqual({k + "Default": v for k, v in kinds.items() if k not in popup}, defaults)
 

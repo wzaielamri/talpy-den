@@ -8,7 +8,7 @@ import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, Queue
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
-import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
+import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, SIDE_MIN_WIDTH, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 import { plainOf as plainText } from "../../../package/contents/ui/find.mjs";
 
 // What came of a message (or a new chat's start) sent from Talpy Chat: went, to the chat itself;
@@ -408,7 +408,7 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 
 // What a chat's page starts with (webview/chat.tsx's window.CLAUDE_CHAT, in this order): the tab it shows first,
 // whether its chat is this computer's (local), its text size, side by side changes, font and suggested replies as the
-// settings say, the side questions panel as kept (open, its pick), and whether it's a new chat (fresh); tile: the app's
+// settings say, the side questions panel as kept (open, its pick, its width beside the chat), and whether it's a new chat (fresh); tile: the app's
 // chat area's (Task 19c: the chat in a tile of the dashboard's page, beside its own window if that's open too), else
 // not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
 // "column"), else not there (it fills the view). Core/src/ports.ts's (PaneSurfaces.open)
@@ -419,7 +419,7 @@ export interface ChatPage {
   split: boolean;
   font: string;
   suggest: boolean;
-  side: { open: boolean; pick: SidePick };
+  side: { open: boolean; pick: SidePick; width?: number };
   fresh: boolean;
   tile?: boolean;
   column?: boolean;
@@ -523,12 +523,13 @@ export type PaneMessage =
   | { type: "latest" } // back at the newest (↓ Latest): read further back, it's read as at first again
   // a side question about the chat (pane.py --side-question, answered with side, id): several at once,
   // each on its own (from: about the part from that message's turn on, --from); one removed, or all of them
-  // ("all"); where a part from a message starts (--part, Ask from here); the panel's pick and whether it's open, kept
+  // ("all"); where a part from a message starts (--part, Ask from here); the panel's pick, whether it's open and its width
+// beside the chat (its edge dragged: px, 0 its usual one), kept
   | { type: "sideAsk"; id: number; text: string; pick: SidePick; from?: string }
   | { type: "sideRemove"; id: number; side: string }
   | { type: "sideFold"; id: number; side: string; on: boolean }
   | { type: "sidePart"; id: number; key: string }
-  | { type: "sidePrefs"; open?: boolean; pick?: SidePick }
+  | { type: "sidePrefs"; open?: boolean; pick?: SidePick; width?: number }
   | { type: "openPicture"; path: string } // a picture of yours, in VS Code's image viewer
   | { type: "made"; id: number; path: string; step?: string } // a made file unfolded (madeAsk): answered with "made"
   // a made file opened (this computer's): a picture in VS Code's image viewer (the app: the system's), a plan in its
@@ -1359,7 +1360,7 @@ export { allIn, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, 
 export { QUOTE_BUTTON, QUOTE_MENU, barY, quoteOf, withQuote } from "../../../package/contents/ui/quote.mjs";
 export { adoptable, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, oneLine, SNIPPET_CHARS, snippetOf, stateOf, staysOpen, step as bookmarkStep, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, type BookmarkStep } from "../../../package/contents/ui/bookmarks.mjs";
 // Side questions (the side panel, "Explain this"): the widget's sides.mjs, as Plasma's
-export { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, pickLabel as sidePickLabel, SIDE_ACTIONS, SIDE_AGAIN, SIDE_BUTTON, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_COST_TIP, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS, SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TIP, SIDE_TITLE, sideModelLabel, sideState, sideWarm, tokensText, WARM_MS, SIDE_FROM_MENU, SIDE_FROM_TIP, SIDE_FROM_LINE, SIDE_FROM_SHOW, SIDE_FOLD_TIP, SIDE_UNFOLD_TIP, foldedLine, SIDE_WHOLE, SIDE_WHOLE_TIP, SIDE_ASK_WHOLE, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, fromNote, sideSaw, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
+export { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, pickLabel as sidePickLabel, SIDE_ACTIONS, SIDE_AGAIN, SIDE_BUTTON, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_COST_TIP, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS, SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TIP, SIDE_TITLE, sideModelLabel, sideState, sideWarm, tokensText, WARM_MS, SIDE_FROM_MENU, SIDE_FROM_TIP, SIDE_FROM_LINE, SIDE_FROM_SHOW, SIDE_FOLD_TIP, SIDE_UNFOLD_TIP, foldedLine, SIDE_WHOLE, SIDE_WHOLE_TIP, SIDE_ASK_WHOLE, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, fromNote, sideSaw, SIDE_MIN_WIDTH, SIDE_CHAT_ROOM, sideWidth, SIDE_RESIZE, SIDE_RESIZE_TIP, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 
 // The panel sits beside the chat in a view at least this wide (px); narrower, it covers the chat
 // under the tabs
@@ -1369,6 +1370,11 @@ export type SidePick = Side["pick"];
 // anything else
 export function sidePickOf(v: unknown): SidePick | null {
   return v === "" || v === "sonnet" || v === "haiku" ? v : null;
+}
+// The panel's width beside the chat as the page or the host's state says it (its edge dragged: px): a whole number from
+// SIDE_MIN_WIDTH to 4000, else none (undefined: its usual width)
+export function sideWidthOf(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= SIDE_MIN_WIDTH ? Math.min(4000, Math.round(v)) : undefined;
 }
 
 // A conversation item's key a side question can be asked from (talpy_den.side_since_ok: a bookmark's

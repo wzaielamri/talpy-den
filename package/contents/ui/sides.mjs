@@ -23,6 +23,18 @@ export const SIDE_QUOTE = "Quote in reply";   // (an answer, quoted in the chat'
 export const SIDE_AGAIN = "Ask again";        // (one with no answer: the same question again)
 export const SIDE_CLEAR_ASK = "Remove all side questions of this chat?";
 export const SIDE_CLOSE = "Close";
+// The panel's width beside the chat (Plasma's ChatPane.qml sideWidth, the same sum inline there; VS Code's and the
+// app's styles.css --side-w): its usual one, 38 % of the view between 280 and 520 px; its edge dragged, the width you
+// left it at (kept: px, 0 none: the usual one), from SIDE_MIN_WIDTH to what leaves the chat SIDE_CHAT_ROOM, or room
+// where that's more (Plasma's: its send buttons)
+export const SIDE_MIN_WIDTH = 280;
+export const SIDE_CHAT_ROOM = 360;
+export function sideWidth(view, kept, room) {
+  if (!(kept > 0)) return Math.round(Math.max(SIDE_MIN_WIDTH, Math.min(520, view * 0.38)));
+  return Math.round(Math.max(SIDE_MIN_WIDTH, Math.min(kept, view - Math.max(room || 0, SIDE_CHAT_ROOM))));
+}
+export const SIDE_RESIZE = "Resize the panel";   // (its edge beside the chat, for a drag: its name)
+export const SIDE_RESIZE_TIP = "Drag to make it wider or narrower; double-click: its usual width";
 // Folded (a click on a question's ›): just its question, on one line; kept with it (every window, VS Code's too)
 export const SIDE_FOLD_TIP = "Fold: just the question";
 export const SIDE_UNFOLD_TIP = "Unfold: the answer too";

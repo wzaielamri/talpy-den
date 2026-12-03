@@ -4135,7 +4135,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 .chat-view {
   container-type: size;
   contain: layout;
-  /* (the side questions panel's width, beside the chat: SidePanel.tsx) */
+  /* (the side questions panel's width, beside the chat: SidePanel.tsx; its edge dragged, the view's own, SideGrip.tsx:
+     sides.mjs sideWidth) */
   --side-w: clamp(280px, 38cqw, 520px);
   background: var(--vscode-editor-background, transparent);
   /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque: Task 22's sharp text; the
@@ -4241,7 +4242,8 @@ body.chat-page {
   height: calc(100cqh - var(--chat-bar-h));
 }
 
-.chat-view.with-bar .pane-side.beside {
+.chat-view.with-bar .pane-side.beside,
+.chat-view.with-bar .pane-side-grip {
   top: var(--chat-bar-h);
 }
 
@@ -5625,6 +5627,50 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   right: 0;
   bottom: 0;
   padding: 8px 16px 12px;
+}
+
+/* The panel's edge beside the chat (SideGrip.tsx), as VS Code's sashes: over its border line and the panel's own room
+   inside it (its padding), not over the chat's scroll bar; its line in the focus colour on a hover a moment long, while
+   you drag and with the keyboard on it */
+.pane-side-grip {
+  position: fixed;
+  z-index: 7;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--side-w) - 5px);
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.pane-side-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: transparent;
+  transition: background-color 0.1s ease-out;
+}
+
+.pane-side-grip:hover::after {
+  background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder, #007fd4));
+  transition-delay: 0.3s;
+}
+
+.pane-side-grip.dragging::after,
+.pane-side-grip:focus-visible::after {
+  background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder, #007fd4));
+  transition: none;
+}
+
+/* (while it's dragged: nothing in the page is selected, and the pointer is the edge's wherever it goes) */
+html.td-side-resizing,
+html.td-side-resizing * {
+  user-select: none !important;
+  cursor: col-resize !important;
 }
 
 .pane-side-head {

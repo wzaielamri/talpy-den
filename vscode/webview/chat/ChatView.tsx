@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { AgentPanel } from "./AgentPanel";
 import { agentOf, type AgentConversation, type AgentRelayNote } from "../../../core/src/shared/pane";
@@ -45,6 +45,7 @@ import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
+import { SideGrip, sideWidthCss } from "../components/SideGrip";
 import { Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
 import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
@@ -62,9 +63,9 @@ import { reuseItems } from "./sameItems";
 
 declare global {
   interface Window {
-    // (side: the side questions panel's pick and whether it was open, kept; fresh: a new chat, which has none)
+    // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string }; fresh?: boolean; column?: boolean };
+                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean };
   }
 }
 
@@ -825,6 +826,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const sideId = useRef(0);
   const [askedCount, setAskedCount] = useState(0);
   const [sidePick, setSidePick] = useState<SidePick>(() => sidePickOf(config.side?.pick) ?? "");
+  // (its width beside the chat, an agent's chat's in its place the same: its edge dragged (SideGrip), kept for every
+  // Talpy Chat as the rest; 0: the usual one, styles.css's --side-w)
+  const [sideW, setSideW] = useState(() => sideWidthOf(config.side?.width) ?? 0);
+  const keepSideW = (w: number) => {
+    setSideW(w);
+    post({ type: "sidePrefs", width: w });
+  };
   const [pickOpen, setPickOpen] = useState(false);
   const [sideNote, setSideNote] = useState<{ text: string; ok: boolean } | null>(null);
   const sideDraft = useRef("");
@@ -3199,7 +3207,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     {/* (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
         (a tile's can take the keyboard itself: Ctrl+Tab to it while it asks something; it doesn't grow in, as the chat page
         does: nothing moves a tile's text with a transform) */}
-    <div class={"chat-view" + (place === "page" ? " with-bar" : "") + (titled ? " titled" : "")} ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}>
+    <div class={"chat-view" + (place === "page" ? " with-bar" : "") + (titled ? " titled" : "")} ref={root} data-chat-view={scope.id} tabIndex={place === "tile" ? -1 : undefined}
+      style={sideW ? { "--side-w": sideWidthCss(sideW) } : undefined}>
     {/* (the chat page's bar, over its view, the whole width: a tile's is its frame) */}
     {place === "page" ? (
       <div class={"chat-bar pane-head" + (chat?.menu?.color ? " colored" : "") + (titled ? " titlebar" : "")}
@@ -3703,6 +3712,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         onAsk={(q) => askSide(q)} onPick={pickSide} onRemove={removeSide} onRemoveAll={removeAllSides} onAgain={againSide} onAskWhole={askWholeSide}
         onCopy={(s) => { if (s.a) post({ type: "copy", text: s.a }); }} onQuote={quoteSide} onCopyCode={copyCode} onWhole={wholeChat} onShowPart={showPart} onFold={foldSide} onClose={() => closeSide()} />
     ) : null}
+    {/* (beside the chat, its edge: a drag makes it wider or narrower) */}
+    {panelBeside ? <SideGrip view={root} onKeep={keepSideW} /> : null}
     {/* (the chat page in its colour: framed in it, round the whole page, as a tile is: styles.css .chat-frame-edge) */}
     {place === "page" && chat?.menu?.color ? <div class="chat-frame-edge" aria-hidden="true" {...barColor(chat.menu.color)} /> : null}
     </div>

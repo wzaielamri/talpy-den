@@ -31,9 +31,10 @@
 // The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
 // desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
-// open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icon is the panel's colours' (the
-// core's PanelWatch: the Plasma style's on KDE, tray.ts), or with the Tray icon setting's Colored, its state's colour (the
-// Plasma style's), as the Plasma widget's; Talpy glances there while a chat works, not while the screen is locked.
+// open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icon is in its state's colour (the
+// Tray icon setting's Colored, the default: the Plasma style's), as the Plasma widget's, or with Plain the panel's
+// colours' (the core's PanelWatch: the Plasma style's on KDE, tray.ts); Talpy glances there while a chat works, not
+// while the screen is locked.
 // The app's windows draw their own title bar, in the app's theme, unless the Title bar setting says the desktop's
 // (titleBar.ts, release 4): read before any window, and each change taken by the windows made after it (the
 // dashboard's, the next time it opens: AppPages.restyled).
@@ -229,7 +230,7 @@ if (!app.requestSingleInstanceLock()) {
       lastClosing: () => lastWindowCloses(env),
       iconDir: path.join(__dirname, "tray"),
       panel,
-      style: () => trayIconOf(settingsFile.get<unknown>("trayIcon", "plain")),
+      style: () => trayIconOf(settingsFile.get<unknown>("trayIcon", "colored")),
       lock,
       env,
       log: say("warn"),

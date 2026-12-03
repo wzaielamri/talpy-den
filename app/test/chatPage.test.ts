@@ -516,6 +516,94 @@ describe("an agent's own chat", () => {
   });
 });
 
+// The side panel's edge beside the chat (the owner's ask: the side questions and an agent's chat, wider or narrower): a
+// drag with the mouse, as you go, kept for every Talpy Chat once you let go; double-click, its usual width; the keyboard
+describe("the side panel's edge", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
+  // (the panel's width, its left edge and the chat's column's right one; the view's width, the panels' usual 38 % of it
+  // and the most, what leaves the chat 360 px)
+  const sizes = () => page.evaluate(() => {
+    const side = document.querySelector(".pane-side")!.getBoundingClientRect(), pane = document.querySelector(".pane")!.getBoundingClientRect();
+    const view = document.querySelector(".chat-view")!.getBoundingClientRect().width;
+    return { width: Math.round(side.width), left: Math.round(side.left), column: Math.round(pane.right), usual: Math.round(view * 0.38), most: Math.round(view - 360) };
+  });
+  const edge = async () => {
+    const b = (await page.locator(".pane-side-grip").boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  // (the view narrower by px, or as it was: the harness gives it its width, not the window)
+  const narrower = (px: number) => page.evaluate((n) => { const v = document.querySelector<HTMLElement>(".chat-view")!; v.style.width = n ? `${v.getBoundingClientRect().width - n}px` : ""; }, px);
+
+  test("a drag makes the side questions wider as it goes, kept once you let go; a double-click gives the usual width back", skip, async () => {
+    await show("theme=dark&sides=1&side=open", 1000);
+    await page.locator(".pane-side-item").first().waitFor();
+    // (the chat page's opening, grown in, over: measured as it stays)
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "td-grow").map((a) => a.finished)));
+    await listen();
+    const usual = await sizes();
+    assert.equal(usual.width, usual.usual, "38 % of the view");
+    assert.equal(usual.column, usual.left, "the chat's column ends where the panel starts");
+    const at = await edge();
+    assert.ok(Math.abs(at.x - usual.left) <= 3, `on the panel's edge: ${at.x}, ${usual.left}`);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    for (let dx = 10; dx <= 120; dx += 10) await page.mouse.move(at.x - dx, at.y);
+    await until(async () => (await sizes()).width === usual.width + 120, 2000);
+    const wide = await sizes();
+    assert.deepEqual([wide.width, wide.column], [usual.width + 120, wide.left], "wider as you drag, the chat's column narrower");
+    assert.deepEqual(await posted("sidePrefs"), [], "kept only once you let go");
+    assert.equal(await page.evaluate(() => getSelection()?.toString() ?? ""), "", "nothing selected by the drag");
+    await page.mouse.up();
+    assert.deepEqual(await posted("sidePrefs"), [{ type: "sidePrefs", width: usual.width + 120 }]);
+    assert.equal((await sizes()).width, usual.width + 120);
+    // no further than what leaves the chat 360 px
+    const at2 = await edge();
+    await page.mouse.move(at2.x, at2.y);
+    await page.mouse.down();
+    for (let dx = 50; dx <= 600; dx += 50) await page.mouse.move(Math.max(1, at2.x - dx), at2.y);
+    await page.mouse.up();
+    const most = (await sizes()).most;
+    assert.equal((await sizes()).width, most, "the chat keeps 360 px");
+    assert.deepEqual((await posted("sidePrefs")).at(-1), { type: "sidePrefs", width: most });
+    // the view narrower: held where the chat keeps its room, with no drag
+    await narrower(100);
+    assert.ok(await until(async () => (await sizes()).width === most - 100, 3000), `100 px less: ${(await sizes()).width}`);
+    await narrower(0);
+    assert.ok(await until(async () => (await sizes()).width === most, 3000), "back as it was");
+    // double-click: the usual width
+    const at3 = await edge();
+    await page.mouse.dblclick(at3.x, at3.y);
+    assert.ok(await until(async () => (await sizes()).width === usual.usual, 2000), `the usual width: ${(await sizes()).width}`);
+    assert.deepEqual((await posted("sidePrefs")).at(-1), { type: "sidePrefs", width: 0 });
+  });
+
+  test("an agent's chat has the same edge and width; the keyboard moves it too; a kept width opens as it was", skip, async () => {
+    await show("theme=dark&agents=1&agentpanel=a2&sidew=480", 1000);
+    await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
+    await listen();
+    assert.equal((await sizes()).width, 480, "as kept");
+    assert.equal(await page.locator(".pane-side-grip").getAttribute("aria-label"), "Resize the panel");
+    await page.locator(".pane-side-grip").focus();
+    await page.keyboard.press("ArrowLeft");
+    assert.equal((await sizes()).width, 496, "← 16 px wider");
+    await page.keyboard.press("Shift+ArrowRight");
+    assert.equal((await sizes()).width, 432, "Shift+→ 64 px narrower");
+    assert.deepEqual(await posted("sidePrefs"), [{ type: "sidePrefs", width: 496 }, { type: "sidePrefs", width: 432 }]);
+    await page.keyboard.press("Home");
+    const { usual } = await sizes();
+    assert.ok(await until(async () => (await sizes()).width === usual, 2000), `Home: the usual width, ${(await sizes()).width}`);
+    assert.deepEqual((await posted("sidePrefs")).at(-1), { type: "sidePrefs", width: 0 });
+    // over a narrow chat: no edge
+    await show("theme=dark&agents=1&agentpanel=a2&sidew=480", 600);
+    await page.locator(".pane-agent.over").waitFor();
+    assert.equal(await page.locator(".pane-side-grip").count(), 0);
+  });
+});
+
 describe("what a chat's page draws", () => {
   // (the frames the page drew in ms, after a moment for what it began with: the first conversation, its first reads)
   const paintsIn = async (ms: number): Promise<number> => {
