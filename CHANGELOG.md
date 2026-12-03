@@ -4,6 +4,7 @@
 
 ### Highlights
 
+- **Talpy Den never types into one of a chat's agents:** when a chat's terminal shows one of its subagents in place of the chat, a message to a chat in tmux, Stop and Remote Control on a background chat now say so instead of going to that agent (Stop would have stopped the agent and said *Stopped*).
 - **Menus answer from the moment they open:** an Escape or a click elsewhere right after a chat's ⋯ menu or a right-click menu opens closes it, where a quick one could slip past and leave it open (the app and VS Code).
 - **An agent's panel shows its type and model whole:** in a narrow side panel or a wider font, the model goes to the next line instead of being cut.
 
