@@ -5872,7 +5872,6 @@ button.pane-side-from:hover {
   min-width: 0;
 }
 
-.pane-agent-title,
 .pane-agent-type,
 .pane-agent-doing {
   min-width: 0;
@@ -5882,21 +5881,46 @@ button.pane-side-from:hover {
   text-overflow: ellipsis;
 }
 
+/* (its name on two lines at most, beside the chat at 720 px too: cut after that, whole in its tooltip) */
+.pane-agent-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* (how it does, then what it is: on one line where there's room, else what it is on a line of its own, cut only if it
+   doesn't fit there either; the · between them sits in the type's own room left of it, which the line cuts off when
+   the type starts a line) */
 .pane-agent-kind {
+  --pane-agent-dot: 1.1em;
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
   min-width: 0;
+  overflow: hidden;
   color: var(--td-muted);
   font-size: 0.85em;
   font-variant-numeric: tabular-nums;
 }
 
+.pane-agent-when + .pane-agent-type {
+  position: relative;
+  margin-left: calc(-1 * var(--pane-agent-dot));
+  padding-left: var(--pane-agent-dot);
+}
+
 .pane-agent-when + .pane-agent-type::before {
-  content: "· ";
+  content: "·";
+  position: absolute;
+  left: 0;
+  width: var(--pane-agent-dot);
+  text-align: center;
 }
 
 .pane-agent-when {
   flex: none;
+  margin-right: var(--pane-agent-dot);
   white-space: nowrap;
 }
 

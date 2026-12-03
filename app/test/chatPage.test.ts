@@ -428,6 +428,14 @@ describe("an agent's own chat", () => {
     assert.equal(await page.locator(".pane-agent-title").innerText(), "Check the other date helpers");
     assert.equal(await page.locator(".pane-agent-type").innerText(), "general-purpose · Sonnet 5.5");
     assert.match(await page.locator(".pane-agent-when").innerText(), /^Running · \dm$/);
+    // (beside the chat at 720 px: its name on two lines, what it is on a line of its own, neither cut: agentpanel-R9)
+    const cut = await page.evaluate(() => [".pane-agent-title", ".pane-agent-type"].map((s) => {
+      const e = document.querySelector(s)!;
+      return [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
+    }));
+    assert.deepEqual(cut, [[0, 0], [0, 0]], "its name and what it is, whole");
+    const [when, type] = await Promise.all([".pane-agent-when", ".pane-agent-type"].map((s) => page.locator(s).boundingBox()));
+    assert.ok(type!.y >= when!.y + when!.height - 1, "what it is under how it does");
     // its own rows (the chat's ItemRow), its task and the main chat's words labelled
     assert.deepEqual(await page.locator(".pane-agent-list > [data-key]").evaluateAll((all) => all.map((e) => e.getAttribute("data-key"))),
                      ["a2-task", "a2-c1", "a2-t1", "a2-t2", "a2-c2", "a2-m1", "a2-t3"]);
