@@ -41,12 +41,15 @@ talpy_den.py's module-level caches stay between requests; each is safe:
   machine's /proc, kept for a second; the same for any HOME or environment;
 - _LISTED (listed_folder's listings: the accounts' projects folders and
   their folders, all_transcripts', and chats' subagents folders): kept by
-  the folder's path and checked against its stat (device, inode, mtime_ns)
-  at every look, so a folder a file was added to, removed from or renamed in
-  is listed again; each transcript is still stat'ed at every check (a turn
-  appended changes the file, not its folder). One changed in the last two
-  seconds (RACY_NS) isn't kept, and a folder gone from its parent's listing
-  is forgotten when that's listed again;
+  the folder's path and checked against its stat (device, inode, mtime_ns,
+  from the folder opened, which NFS answers from its server) at every look,
+  so a folder a file was added to, removed from or renamed in is listed
+  again; each transcript is still stat'ed at every check (a turn appended
+  changes the file, not its folder). One changed in the last two seconds
+  (RACY_NS) isn't kept. A folder gone from its parent's listing is mostly
+  forgotten when that's listed again, but not always (a parent not kept at
+  its last listing, a deleted chat's subagents folder): what's left is
+  unused, and bounded by the worker's life (replaced after 1,800 checks);
 - _KEPT_JSON (kept_json: Claude's .claude.json files, which a check read
   dozens of times, for Profile and trusted_folders; the cache's links.json
   for LinkCache; the token caches for load_token_cache): kept by the file's

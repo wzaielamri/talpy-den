@@ -1,6 +1,6 @@
 """The status check's cost (tools/bench/status_cost.py): what a check keeps between the checks the core's worker
-runs (package/contents/code/worker.py: talpy_den.py's folder listings, _LISTED, and its account files,
-_ACCOUNT_FILES) never changes what it answers. Each test runs a worker as the core does, in a made-up home of its
+runs (package/contents/code/worker.py: talpy_den.py's folder listings, _LISTED, and the JSON files it parsed,
+_KEPT_JSON: the accounts' .claude.json, the cache's links.json and the token caches) never changes what it answers. Each test runs a worker as the core does, in a made-up home of its
 own (tools/bench/fake_chats.py --many 60: three accounts, 40 project folders), its folders and account files dated
 an hour back, so what a check keeps is kept (one that changed in the last RACY_NS is read again each time).
 
@@ -146,6 +146,26 @@ class StatusCost(unittest.TestCase):
         after = self.check()
         again = next(c for c in group_of(after, ".claude-work")["recent"] if c["sessionId"] == chat["sessionId"])
         self.assertEqual((group_of(after, ".claude-work")["plan"], asks in again["openCommand"]), ("Max", True))
+        self.assertEqual(after, self.fresh())
+
+    def test_a_project_folder_linked_to_what_comes_later_is_listed_once_it_came(self):
+        # (a disk mounted after the worker listed projects/: the link was there, projects/ doesn't change)
+        projects = self.home / ".claude-home" / "projects"
+        target = self.root / "disk" / "-home-u-repos-on-disk"
+        os.symlink(str(target), str(projects / target.name))
+        hour_ago = time.time() - 3600
+        os.utime(str(projects), (hour_ago, hour_ago))
+        was = projects.stat().st_mtime_ns
+        self.check()
+        self.check()
+        target.mkdir(parents=True)
+        chat = target / "f0000000-0000-4000-8000-000000000001.jsonl"
+        chat.write_text(json.dumps({"type": "user", "sessionId": chat.stem, "cwd": str(self.home), "uuid": "on-disk-1",
+                                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+                                    "message": {"role": "user", "content": "On the disk."}}) + "\n")
+        self.assertEqual(projects.stat().st_mtime_ns, was, "projects/ as it was")
+        after = self.check()
+        self.assertIn(chat.stem, [c["sessionId"] for c in group_of(after, ".claude-home")["recent"]])
         self.assertEqual(after, self.fresh())
 
     @REALTIME

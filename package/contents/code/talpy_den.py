@@ -6959,9 +6959,11 @@ def transcript_rows(ctx):
 
 
 def project_folder(folder, entry):
-    """A folder's entry (os.DirEntry) that's a folder, or a link to one: its Path; else None."""
+    """A folder's entry (os.DirEntry) that's a folder, or a link (to one, or to nothing yet: what it
+    names may come later, as a disk mounted, which leaves the parent's listing as it was): its Path;
+    else None. A link to nothing lists as no chats (listed_folder), and isn't kept."""
     try:
-        return folder / entry.name if entry.is_dir() else None
+        return folder / entry.name if entry.is_dir() or entry.is_symlink() else None
     except OSError:
         return None
 
@@ -6981,8 +6983,13 @@ def transcript_file(folder, entry):
 # The folders a check listed, kept between the checks a worker runs (worker.py): a folder's path -> (its stat
 # when listed: device, inode, mtime_ns; the pick it was listed with; what that picked; every entry's path). Listed
 # again once its mtime changes (a file added, removed or renamed in it; a turn appended changes only the file); one
-# changed less than RACY_NS before isn't kept.
+# changed less than RACY_NS before isn't kept. Its stat is taken from the folder opened (close-to-open: on NFS, an
+# open asks the server, while a stat can answer from the attribute cache for up to a minute). A folder gone from its
+# parent's listing is forgotten when that's listed again, if the parent's last listing was kept: one that wasn't (it
+# had changed within RACY_NS), or a deleted chat's subagents folder (no listing names it), stays, unused. What stays
+# is bounded by the worker's life: the core replaces it after 1,800 checks.
 _LISTED = {}
+_O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 
 
 def listed_folder(folder, pick):
@@ -6991,8 +6998,12 @@ def listed_folder(folder, pick):
     (_LISTED): the same answer each time it hasn't changed."""
     key = str(folder)
     kept = _LISTED.get(key)
-    try:
-        st = os.stat(key)
+    try:  # (the folder opened, not just stat'ed: on NFS an open asks the server, a stat may answer from a minute-old cache)
+        fd = os.open(key, os.O_RDONLY | _O_DIRECTORY)
+        try:
+            st = os.fstat(fd)
+        finally:
+            os.close(fd)
         stamp = (st.st_dev, st.st_ino, st.st_mtime_ns)
     except OSError:
         st = stamp = None
