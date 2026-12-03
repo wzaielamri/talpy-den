@@ -975,6 +975,10 @@ class Pane implements Disposable, ReadPlace {
     if (session) this.chat = chatRefOf(session, this.host || undefined);
     else if (recent) this.chat = recentRef(recent, this.host || undefined);
     if (movedTo) this.follow(movedTo);
+    // (its agent panel's subagent as the dashboard lists it: not at work, or its chat's session gone, read a last time
+    // and no more; at work again, read on; one its listed chat doesn't list, a workflow's past the newest 40, as it was)
+    const agent = this.agentRead && session ? agentOf(session, this.agentRead.agentId) : null;
+    if (!session || agent) this.agentRead?.listed(agent?.status === "running");
     this.terminalHere = session ? await this.owner.routeHere(session, this.host) : false;
     if (this.disposed) return; // (closed meanwhile)
     const item = session ?? (recent ? { ...recent, chatId: recent.sessionId, state: "done" as const } : undefined);

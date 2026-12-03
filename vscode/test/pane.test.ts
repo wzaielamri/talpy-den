@@ -2005,6 +2005,72 @@ test("an SSH host's agent panel reads when its watcher says the chat changed, pa
   }
 });
 
+// (agentpanel-R6) A chat that ends mid-run leaves its agents' files saying they run: the dashboard marks them stopped (its
+// session not alive), and once the chat isn't listed they aren't at all. The panel's read ends at the state that lists
+// it ended, or its chat gone (one last read, no wait), and goes on once it's listed at work again; its head says
+// Stopped, with no box, for one no list shows in a chat that runs no more
+test("the agent panel's read ends once the dashboard lists its agent ended or its chat gone, and its head says Stopped", async () => {
+  const facts = { description: "Find the parser", name: "", type: "Explore", model: null, status: "running" as const, activity: "", finished: false,
+                  started: NOW - 300_000, updated: NOW - 120_000 };
+  assert.deepEqual([agentHead(facts, null, NOW, true).state, agentHead(facts, null, NOW, true).status], ["Stopped", "stopped"]);
+  assert.equal(agentFoot(agentHead(facts, null, NOW, true).status, { state: "done" }), "ended", "no box");
+  assert.equal(agentHead(facts, null, NOW, false).status, "running", "its chat runs: as its file says");
+  assert.equal(agentHead({ ...facts, status: "done" }, null, NOW, true).status, "done", "one that finished stays so");
+  const state = demoState(NOW);
+  const rows = () => state.status!.groups.flatMap((g) => g.sessions);
+  const row = rows().find((s) => s.agents?.tree.some((a) => a.id === "a2"))!;
+  const listed = row.agents!.tree.find((a) => a.id === "a2")!;
+  const calls: string[][] = [];
+  const backend = {
+    pane: (args: string[], _ms?: number, signal?: AbortSignal) => {
+      if (!args.includes("--agent")) return Promise.resolve({ ok: true, unchanged: true });   // (the chat's own)
+      calls.push(own(args));
+      if (args.includes("--wait")) return new Promise((done) => signal?.addEventListener("abort", () => done({ ok: false, message: "aborted" })));
+      return Promise.resolve({ ok: true, agentId: "a2", stamp: `s${calls.length}/120`, items: [], more: false, agent: { status: "running" } });
+    },
+  };
+  const stateChanged = new Emitter<void>();
+  const dash = { opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, onState: stateChanged.event,
+                 onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false, setActionError() {}, setActionInfo() {} };
+  const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false, open: async () => undefined });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  p.open(chatRefOf(row));
+  const panel = recorded.panels.at(-1)!;
+  try {
+    panel.show(true);
+    panel.receive({ type: "ready" });
+    await tick();
+    panel.receive({ type: "agentOpen", agentId: "a2" });
+    await tick();
+    assert.deepEqual(calls.map((c) => c.includes("--wait")), [false, true], "read, then a wait on its file");
+    stateChanged.fire();
+    await tick();
+    assert.equal(calls.length, 2, "listed at work: as it was");
+    // the dashboard lists it stopped (its chat's session ended): the wait ends, one last read, then nothing
+    listed.status = "stopped";
+    stateChanged.fire();
+    await tick();
+    assert.deepEqual(calls.map((c) => c.includes("--wait")), [false, true, false]);
+    stateChanged.fire();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(calls.length, 3, "nothing more, though its file says it runs");
+    // at work again (a message from the main chat started it anew): read on; its chat gone from the list: ended again
+    listed.status = "running";
+    stateChanged.fire();
+    await tick();
+    assert.deepEqual(calls.slice(3).map((c) => c.slice(6, 10)), [["--if-changed", "s3/120", "--wait", "50"]], "on from where it was");
+    for (const g of state.status!.groups) g.sessions = g.sessions.filter((s) => s !== row);
+    stateChanged.fire();
+    await tick();
+    assert.deepEqual(calls.slice(3).map((c) => c.includes("--wait")), [true, false], "its chat gone: a last read");
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(calls.length, 5);
+  } finally {
+    panel.dispose();
+    p.dispose();
+  }
+});
+
 // A chat's tab tells pane.py how far it showed the chat (--seen), and asks what it did since a
 // window last showed it once, when it first reads it and again once shown again (--away)
 // The context tag's menu (Plasma's CompactMenu.qml: the same words): Compact now with what it must keep,

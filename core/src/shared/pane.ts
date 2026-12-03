@@ -1748,11 +1748,13 @@ export function agentOf(chat: Pick<PaneChat, "agents" | "workflows"> | null | un
 
 // The panel's head: its name (its description, else its type), what it is ("Explore · Haiku 5.5"), and its state with its
 // time ("Running · 4m", "Done after 3m", "Stopped"): its row's while it's listed (live, as the dashboard's), else what
-// its own read says
-export function agentHead(facts: AgentFacts | undefined, row: Agent | null, now: number): { title: string; kind: string; state: string; status: AgentFacts["status"] } {
+// its own read says, but stopped once its chat runs no more (chatGone: its file says it runs when its chat ended mid-run,
+// as the dashboard marks it stopped then)
+export function agentHead(facts: AgentFacts | undefined, row: Agent | null, now: number, chatGone = false): { title: string; kind: string; state: string; status: AgentFacts["status"] } {
   const type = row?.type || facts?.type || "";
   const model = row?.model || facts?.model || "";
-  const status = (row?.status ?? facts?.status ?? "running") as AgentFacts["status"];
+  const read = (row?.status ?? facts?.status ?? "running") as AgentFacts["status"];
+  const status = !row && chatGone && read === "running" ? "stopped" : read;
   const started = row?.started ?? facts?.started ?? null;
   const updated = row?.updated ?? facts?.updated ?? null;
   const title = row?.description || facts?.description || facts?.name || type || "Subagent";

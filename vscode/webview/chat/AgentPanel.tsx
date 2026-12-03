@@ -58,7 +58,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
   const answer = useStore(answers);
   const facts = answer?.ok ? answer.agent : undefined;
-  const head = agentHead(facts, row, Date.now());
+  const head = agentHead(facts, row, Date.now(), chat?.where === "closed");   // (its chat ended: stopped, no box)
   const foot = agentFoot(head.status, chat);
   const items = useMemo(() => (answer?.ok ? (answer.items ?? []).filter((it) => it.kind !== "made") : []), [answer]);
   // (another agent: none of the last one's folds, nor its words)

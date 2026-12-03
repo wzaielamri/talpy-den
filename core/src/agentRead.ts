@@ -8,7 +8,8 @@
 //   as a chat's read paces what its host says was written (chatRead.ts loadWritten): live.py says so up to every 0.4 s
 //   while Claude works, so a look comes no sooner than 5 s, or twice as long as the last read took, after the last one
 //   began, the last change of a burst too.
-// - One that ended (done, stopped, failed): read once, then nothing more till it's seen again.
+// - One that ended (done, stopped, failed): read once, then nothing more till it's seen again. So is one the dashboard
+//   lists as ended, or whose chat's session is gone (listed): a chat that ended mid-run leaves its file saying it runs.
 
 import type { Backend } from "./agents/claudeCode/backend";
 import type { Disposable } from "./events";
@@ -31,6 +32,8 @@ export class AgentRead implements Disposable {
   private seen = false;
   private looping = false;
   private ended = false; // (its last answer said it ended: nothing waited for)
+  private over = false; // (the dashboard lists it as ended, or its chat's session is gone: listed)
+  private waiting = false; // (the call on its way waits on its file)
   private failures = 0;
   private disposed = false;
   private call: AbortController | null = null; // (the read or wait on its way: aborted when it's unseen or closed)
@@ -69,6 +72,21 @@ export class AgentRead implements Disposable {
     else if (at < n.until) this.napTill(at);
   }
 
+  // As the dashboard lists it now (its chat's Pane, at each state): not at work (done, failed, stopped as its chat's
+  // session ended, or that session gone), read a last time now (a wait on its file or a nap ends) and no more, whatever
+  // its own file says; at work again after that (the main chat sent it a message, or its host is back), read on
+  listed(running: boolean): void {
+    if (this.disposed || running !== this.over) return;
+    this.over = !running;
+    if (this.over) {
+      if (this.waiting) this.call?.abort();
+      this.wake();
+      return;
+    }
+    this.ended = false;
+    if (this.seen) void this.loop();
+  }
+
   private wake(): void {
     const n = this.nap;
     if (!n) return;
@@ -99,9 +117,10 @@ export class AgentRead implements Disposable {
     this.looping = true;
     try {
       while (this.seen && !this.disposed) {
-        const wait = !this.host && !!this.stamp && !this.ended && this.failures < 3;
+        const wait = !this.host && !!this.stamp && !this.ended && !this.over && this.failures < 3;
         const call = new AbortController();
         this.call = call;
+        this.waiting = wait;
         const asked = Date.now();
         this.readAt = asked;
         this.due = 0; // (this read covers what was said before it)
@@ -135,7 +154,7 @@ export class AgentRead implements Disposable {
           }
           if (r.missing) return; // (no such agent: nothing to wait for)
         }
-        if (this.ended) return; // (it ended: read again when it's seen again)
+        if (this.ended || this.over) return; // (it ended: read again when it's seen again)
         // (this computer's, watched: on at once, an answer at once paced, a change the next ask a moment later, nothing new
         // in 5 s, never again and again; a host's, a failure or no watching: a look later, a host's sooner when its watcher
         // said the chat changed meanwhile, paced)
