@@ -5,14 +5,19 @@
 // palette, theme.css); ?mode=dark|light: the Color theme setting set to it; ?q=: a search; ?scroll=N: scrolled down N px.
 // The rows the core fills in (core/src/settingRows.ts) are answered as the session would, with made-up phones (Pixel 8,
 // reachable; Old tablet, not) and keyboard answers on; ?said=1: what Send a Test and keyboard answers said under them;
-// ?wait=1: no answer (the rows as they wait). What the page posts is kept in window.hostPosts.
+// ?wait=1: no answer (the rows as they wait). The Accounts section (core/src/accounts.ts page) is answered as the session
+// would, with the demo's accounts: this computer's personal (the default, a chat running) and work (its claude-work
+// command made), and the SSH host build-server's team (the default) and old (logged out, hidden); an act is told running,
+// then done (?acting=1: it stays running). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
 import { SETTINGS } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
-import type { HostMessage } from "../../core/src/shared/types";
+import type { AccountInfo, HostMessage } from "../../core/src/shared/types";
+
+type AccountsTold = Extract<HostMessage, { type: "accountsPage" }>;
 
 const params = new URLSearchParams(location.search);
 const send = (m: AppHostMessage | HostMessage) => window.postMessage(m, "*");
@@ -35,12 +40,43 @@ const rows: Record<string, Extract<HostMessage, { type: "settingRow" }>> = {
   keyboardAnswers: { type: "settingRow", key: "keyboardAnswers", busy: false, value: true,
     said: said ? "Keyboard answers are on: Meta+Alt+Y allows the oldest prompt, Meta+Alt+N denies it" : "" },
 };
+// (the Accounts section's answers, as accounts.ts page gives them: made-up accounts, never anyone's)
+const account = (key: string, more: Partial<AccountInfo>): AccountInfo => ({
+  key, label: key.replace(/^\.claude-?/, ""), folder: `~/${key}`, main: false, account: null, plan: null, loggedIn: true, checked: true, method: "claude.ai",
+  email: null, chats: 0, vscode: false, default: false, commandName: null, command: false, notRemovable: "", ...more,
+});
+const machines: AccountsTold["on"] = [{ host: null, label: "This computer", container: false }, { host: "build-server", label: "build-server", container: false }];
+const accountsOn: Record<string, AccountInfo[]> = {
+  "": [
+    account(".claude", { label: "personal", main: true, default: true, email: "alice@example.com", plan: "Max", chats: 1,
+      notRemovable: "It's the default account: make another one the default first." }),
+    account(".claude-work", { account: "Work", plan: "Team", commandName: "claude-work", command: true }),
+  ],
+  "build-server": [
+    account(".claude", { label: "team", main: true, default: true, email: "alice@example.com", plan: "Team",
+      notRemovable: "It's the default account: make another one the default first." }),
+    account(".claude-old", { loggedIn: false, method: null, hidden: true, commandName: "claude-old" }),
+  ],
+};
+const accountsAnswer = (host: string | null, busy: boolean): AccountsTold => ({
+  type: "accountsPage", host, on: machines, accounts: accountsOn[host ?? ""] ?? null, linked: true, canDefault: true, canCheck: true, busy,
+});
+
 const posts = (window as unknown as { hostPosts: unknown[] }).hostPosts;
 posts.push = (...ms: unknown[]) => {
   for (const m of ms) {
     Array.prototype.push.call(posts, m);
-    const ask = m as { type?: string; key?: string; act?: string };
+    const ask = m as { type?: string; key?: string; act?: string; host?: string | null };
     if (ask.type === "settingRow" && ask.act === "load" && ask.key && rows[ask.key] && params.get("wait") !== "1") setTimeout(() => send(rows[ask.key!]), 20);
+    // (an act: told running, then, unless ?acting=1, done and listed again)
+    if (ask.type === "accountsPage" && params.get("wait") !== "1") {
+      const host = ask.host ?? null;
+      if (ask.act === "load") setTimeout(() => send(accountsAnswer(host, false)), 20);
+      else {
+        setTimeout(() => send(accountsAnswer(host, true)), 20);
+        if (params.get("acting") !== "1") setTimeout(() => send(accountsAnswer(host, false)), 400);
+      }
+    }
   }
   return posts.length;
 };

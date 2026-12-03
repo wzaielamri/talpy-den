@@ -851,7 +851,7 @@ test("a dialog answer from a page never reaches the session", () => {
     star: true, chatAct: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
     hideHost: true, showHost: true, keepOff: true, pickHosts: true, setupUsageBars: true, openUsagePage: true, week: true, limits: true,
     openWeekChat: true, weekRule: true, weekRevoke: true, perms: true, projects: true, recentMore: true, newChatIn: true, copy: true, gameBest: true,
-    settingRow: true,
+    settingRow: true, accountsPage: true,
   };
   const pane: Record<Exclude<PaneMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,

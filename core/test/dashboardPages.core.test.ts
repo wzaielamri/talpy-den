@@ -633,3 +633,33 @@ test("a settingRow reaches the session's rows in the app only, checked first", (
   new DashboardPages(new FakeHost({ client: "app" }), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS);
   surfaces.open().say({ type: "settingRow", key: "phoneDevice", act: "load" });
 });
+
+// The app's settings page's Accounts section (accounts.ts page): a page's accountsPage reaches the accounts in the app's
+// session only, checked first, and the answer goes to that page alone
+test("an accountsPage reaches the accounts in the app only, checked first, answered to its page", () => {
+  const heard: unknown[] = [];
+  const accounts = { page: async (m: unknown, tell: (m: unknown) => void) => {
+    heard.push(m);
+    tell({ type: "accountsPage", host: null, on: [], accounts: null, linked: false, canDefault: false, canCheck: true, busy: false });
+  } };
+  const dash = { ...quiet(), state: () => demoState(NOW), setVisible() {} };
+  const asking: ReturnType<FakePages["open"]>[] = [];
+  const others: ReturnType<FakePages["open"]>[] = [];
+  for (const client of ["app", "vscode"] as const) {
+    const surfaces = new FakePages();
+    new DashboardPages(new FakeHost({ client }), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS, undefined, { accounts: accounts as never });
+    const page = surfaces.open();
+    others.push(surfaces.open());
+    asking.push(page);
+    page.say({ type: "accountsPage", act: "load", host: null });
+    page.say({ type: "accountsPage", act: "logout", host: "lab", key: ".claude-work", extra: "dropped" });
+    for (const odd of [{ type: "accountsPage", act: "drop", host: null, key: ".claude" }, { type: "accountsPage", act: "load" }, { type: "accountsPage" }])
+      page.say(odd);
+  }
+  assert.deepEqual(heard, [
+    { type: "accountsPage", act: "load", host: null },
+    { type: "accountsPage", act: "logout", host: "lab", key: ".claude-work" },
+  ], "the app's two, as the core takes them; nothing from VS Code's page");
+  assert.deepEqual(asking.map((p) => p.of("accountsPage").length), [2, 0], "answered to the page that asked");
+  assert.deepEqual(others.map((p) => p.of("accountsPage").length), [0, 0], "and to no other");
+});

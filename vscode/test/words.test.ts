@@ -52,6 +52,9 @@ const ALLOWED: Record<string, string[]> = {
     "Reopen this chat in a Claude Code panel (VS Code connected to",
     "Show this conversation in VS Code (connected to",
     "Open this conversation in VS Code",
+    // (accountRuns' VS Code branch: which Claude runs on an account in VS Code's window, the app's naming plain claude
+    // alone; clientWords.ts's CLIENT_WORDS.vscode.claude, which a page can't import)
+    "=VS Code's Claude",
   ],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
   "core/src/statusline.ts": ['Remove it with "Talpy Den: Remove the'],
@@ -74,6 +77,9 @@ const ALLOWED: Record<string, string[]> = {
   "vscode/webview/components/PeekPanel.tsx": ["VS Code's changes view"],
   // (the app's settings page: the program whose theme the app's colours are, its theme and its default, Task 23)
   "vscode/webview/util/settingsPage.ts": [", your VS Code theme", ", VS Code's default"],
+  // (its Accounts section: the other programs that leave a hidden account out too, as clientWords.ts's hiddenFrom says
+  // them for the app)
+  "vscode/webview/util/accountsPage.ts": ["(in VS Code, the Plasma widget and GNOME too)"],
 };
 
 // The files scanned, by their path in the repository: the pages (vscode/webview), and the core's own files and its

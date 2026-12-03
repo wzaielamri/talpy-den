@@ -371,6 +371,24 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await phone.scrollIntoViewIfNeeded();
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(phoneLists().length, 1, "once a show");
+  // the Accounts section, last: its list asked for as it comes into view (accounts.py --list --check, through the
+  // window's session), and drawn from the core's answer: this home has no account, so the Add form alone, Add and Log
+  // In… on once a name with no problem is typed (the world's claude stand-in found)
+  const accounts = page.locator('.settings-group[data-section="Accounts"]');
+  assert.equal((await page.locator(".settings-toc-entry").allInnerTexts()).at(-1), "Accounts");
+  await accounts.scrollIntoViewIfNeeded();
+  const addName = accounts.locator('.setting-item[data-key="accounts.add.name"] input');
+  await addName.waitFor({ timeout: 20000 });
+  assert.equal(await accounts.locator(".accounts-on .setting-item-label").innerText(), "Accounts on this computer");
+  assert.equal(await accounts.locator(".accounts-account").count(), 0);
+  const add = accounts.getByRole("button", { name: "Add and Log In…", exact: true });
+  assert.equal(await add.isDisabled(), true, "no name yet");
+  await addName.fill("main");
+  assert.equal(await accounts.locator(".setting-item-validation-message").innerText(),
+    "main is taken: main is what ~/.claude is called, default marks the default account");
+  await addName.fill("work");
+  assert.equal(await add.isDisabled(), false);
+  await addName.fill("");
   // Back: the dashboard, as it was
   await back().click();
   assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
@@ -431,7 +449,8 @@ test("the settings page lists its sections: a click shows one, the keys go throu
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     const entries = page.locator(".settings-toc-entry");
-    assert.deepEqual(await entries.allInnerTexts(), ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
+    assert.deepEqual(await entries.allInnerTexts(),
+      ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App", "Accounts"]);
     assert.equal(await marked(), "Appearance");
     // narrow: a strip under the search box, as wide as the page
     assert.ok(await page.evaluate(() => {
@@ -467,11 +486,11 @@ test("the settings page lists its sections: a click shows one, the keys go throu
       const list = document.querySelector<HTMLElement>(".settings-list")!;
       return toc.offsetWidth === 200 && list.getBoundingClientRect().left >= toc.getBoundingClientRect().right;
     }), 5000), "a column at the left");
-    await page.locator('.settings-toc-entry[data-section="App"]').click();
+    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
     // (the last section can't scroll to the top: the click's stays marked while the page is where the click put it)
-    assert.equal(await marked(), "App");
+    assert.equal(await marked(), "Accounts");
     await page.waitForTimeout(300);
-    assert.equal(await marked(), "App");
+    assert.equal(await marked(), "Accounts");
     // a search: only the sections it found something in, with their counts
     await page.locator(".settings-search-input").fill("sound");
     assert.ok(await until(async () => JSON.stringify(await entries.allInnerTexts()) === JSON.stringify(["Notifications (5)"]), 5000),
@@ -494,7 +513,8 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   assert.ok(said.endsWith(" Talpy Den uses the defaults and changes nothing until it's fixed."), said);
   const box = page.locator('.setting-item[data-key="showTokens"] input[type="checkbox"]');
   assert.equal(await box.isDisabled(), true, "every control disabled");
-  assert.deepEqual(await page.locator(".settings-page :is(input, select, textarea):not(.settings-search-input):not([disabled])").count(), 0);
+  // (the Accounts section's aren't the file's: accounts.py's, so they stay)
+  assert.deepEqual(await page.locator('.settings-page .settings-group:not([data-section="Accounts"]) :is(input, select, textarea):not(.settings-search-input):not([disabled])').count(), 0);
   await box.click({ force: true });
   await new Promise((done) => setTimeout(done, 1000));
   assert.equal(fs.readFileSync(settingsJson(), "utf8"), "{", "the file left as it is");

@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { Accounts, type AccountInfo } from "../src/accounts";
+import { Accounts, accountsAsk, type AccountInfo, type AccountsTold } from "../src/accounts";
 import { AccountSwitch, type AccountsOpener } from "../src/accountSwitch";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
@@ -76,6 +76,235 @@ test("an account added whose login terminal doesn't open says so, and nothing ab
     ["error", "Couldn't open a terminal: No terminal found to run it in"],
   ]);
   assert.deepEqual(fake.recorded.logs, ["warn Couldn't open a terminal: No terminal found to run it in"]);
+});
+
+// ---------------------------------------------------------------- the app's settings page's Accounts section
+
+// A machine's accounts as accounts.py --list --check says them: the default (plain claude, ~/.claude), a second one
+// logged in with its claude-NAME command not made yet, a third hidden and logged out
+const acct = (key: string, more: Partial<AccountInfo> = {}): AccountInfo => ({
+  ...main, key, label: key.replace(/^\.claude-?/, "") || "main", folder: `~/${key}`, main: false, vscode: false, default: false, ...more,
+});
+const three = (): AccountInfo[] => [
+  main,
+  acct(".claude-work", { account: "Work", plan: "Team", commandName: "claude-work", command: false }),
+  acct(".claude-old", { loggedIn: false, account: null, plan: null, method: null, hidden: true, commandName: "claude-old", command: true }),
+];
+
+// accounts.py (here, and on hosts through remote.py), as a backend: each machine's list, and what each other flag
+// says; every call kept as it came (--config-dir dropped: this computer's settings add them)
+function helper(lists: Record<string, AccountInfo[] | string> = { "": three() }) {
+  const calls: { args: string[]; host?: string }[] = [];
+  const backend = {
+    accounts: async (args: string[], host?: string) => {
+      calls.push({ args: args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"), ...(host ? { host } : {}) });
+      if (args[0] === "--list") {
+        const list = lists[host ?? ""];
+        return typeof list === "string" || !list ? { ok: false, message: list ?? "no such host" }
+          : { ok: true, accounts: list, linked: true, canDefault: true, canCheck: true };
+      }
+      if (args[0] === "--add") return { ok: true, message: `Added ${args[1]}.`, key: `.claude-${args[1]}`, command: `claude-${args[1]}-login` };
+      if (args[0] === "--login") return { ok: true, command: `login ${args[1]}` };
+      return { ok: true, message: `${args[0]} ${args[1]}: done.` };
+    },
+  } as unknown as Backend;
+  return { backend, calls };
+}
+
+// The view's state: this computer's accounts as groups, and its hosts (lab, a container on it, one whose check failed)
+function viewOf() {
+  const groups = [{ id: "work", name: "work", title: "work", chatProfile: ".claude-work", profileKeys: [".claude-work"], sessions: [] } as unknown as Group];
+  const host = (name: string, more = {}) => ({ name, loading: false, ok: true, error: "", result: { groups: [] }, updatedAt: 0, current: false, ...more });
+  const polled: string[] = [];
+  let refreshed = 0;
+  const dash = {
+    currentHost: undefined,
+    refreshAll: () => void refreshed++,
+    pollHost: async (h: string) => void polled.push(h),
+    state: () => ({ status: { groups }, hosts: [host("lab"), host("docker:web@lab"), host("down", { ok: false, error: "unreachable", result: null })] }),
+  } as unknown as Dashboard;
+  return { dash, polled, refreshed: () => refreshed };
+}
+
+// The account switch's Make Default (accountSwitch.ts: the app's asks first), recorded
+function switcher() {
+  const switched: string[] = [];
+  const sw = { switchTo: async (g: Group) => void switched.push(g.name), switchHost: async () => true } as unknown as AccountSwitch;
+  return { sw, switched };
+}
+
+// This computer's (its settings' extra folders too) or a host's (over ssh, nothing added), Claude asked which are
+// logged in; nothing shown meanwhile (the page says it's looking), and a failure is the answer, not a message
+test("listOn gives the accounts of this computer or a host", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const { backend, calls } = helper({ "": three(), lab: [main], down: "ssh: Could not resolve hostname down" });
+  const accounts = new Accounts(fake, backend, viewOf().dash, new FakeTerminals(), switcher().sw);
+  assert.deepEqual(await accounts.listOn(), { accounts: three(), linked: true, canDefault: true, canCheck: true });
+  assert.deepEqual(await accounts.listOn("lab"), { accounts: [main], linked: true, canDefault: true, canCheck: true });
+  assert.deepEqual(await accounts.listOn("down"), { problem: "Couldn't list the Claude accounts on down: ssh: Could not resolve hostname down" });
+  assert.deepEqual(calls, [{ args: ["--list", "--check"] }, { args: ["--list", "--check"], host: "lab" }, { args: ["--list", "--check"], host: "down" }]);
+  assert.deepEqual([fake.recorded.progress, fake.recorded.messages], [[], []]);
+});
+
+// Each button of an account's card runs the quick pick's flow on it, found by its key among the accounts listed last:
+// one flag of accounts.py each; Log out… and Remove… ask first (a modal message, as the quick pick's), and Cancel does
+// nothing; Make Default here is the account switch's (which asks), on a host accounts.py's there; what the widget's
+// page wouldn't offer now (the default hidden, a command made already, a key that isn't one) does nothing
+test("act runs accounts.py's flag for each act; logout and remove ask first and do nothing on Cancel", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const { backend, calls } = helper({ "": three(), lab: [main, acct(".claude-team", { plan: "Team" })] });
+  const view = viewOf();
+  const terminals = new FakeTerminals();
+  const { sw, switched } = switcher();
+  const accounts = new Accounts(fake, backend, view.dash, terminals, sw);
+  let answer: string | undefined;
+  fake.answer.message = (_text, actions) => actions.find((a) => a === answer);
+  await accounts.listOn();
+  await accounts.listOn("lab");
+  calls.length = 0;
+
+  answer = undefined; // (Cancel)
+  await accounts.act("logout", ".claude-work");
+  await accounts.act("remove", ".claude-work");
+  assert.deepEqual(calls, [], "cancelled: nothing runs");
+  assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text, m.options?.modal, m.actions]), [
+    ["warning", "Log out of work?", true, ["Log Out"]],
+    ["warning", "Remove work?", true, ["Remove"]],
+  ]);
+  fake.recorded.messages.length = 0;
+  answer = "Log Out";
+  await accounts.act("logout", ".claude-work");
+  answer = "Remove";
+  await accounts.act("remove", ".claude-work");
+  await accounts.act("login", ".claude-old");
+  await accounts.act("show", ".claude-old");
+  await accounts.act("hide", ".claude-work");
+  await accounts.act("command", ".claude-work");
+  await accounts.act("noCommand", ".claude-old");
+  await accounts.act("default", ".claude-work");
+  await accounts.act("default", ".claude-team", "lab");
+  // (not now: the default hidden, its command made already, Log in… on one logged in, a key that isn't one)
+  for (const [act, key] of [["hide", ".claude"], ["command", ".claude-old"], ["login", ".claude-work"], ["default", ".claude-old"], ["logout", ".claude-old"],
+    ["hide", ".claude-nobody"]] as const)
+    await accounts.act(act, key);
+  assert.deepEqual(calls, [
+    { args: ["--logout", ".claude-work"] },
+    { args: ["--remove", ".claude-work"] },
+    { args: ["--login", ".claude-old", "--print-command"] },
+    { args: ["--show", ".claude-old"] },
+    { args: ["--hide", ".claude-work"] },
+    { args: ["--command", ".claude-work"] },
+    { args: ["--no-command", ".claude-old"] },
+    { args: ["--default", ".claude-team"], host: "lab" },
+  ]);
+  assert.deepEqual(switched, ["work"], "this computer's Make Default: the account switch's");
+  assert.deepEqual(terminals.runs.map((r) => [r.key, r.command, r.place.kind]), [["login||.claude-old", "login .claude-old", "local"]]);
+  assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
+    ["warning", "Log out of work?"], ["info", "--logout .claude-work: done."],
+    ["warning", "Remove work?"], ["info", "--remove .claude-work: done."],
+    ["info", "--show .claude-old: done."], ["info", "--hide .claude-work: done."], ["info", "--command .claude-work: done."],
+    ["info", "--no-command .claude-old: done."], ["info", "--default .claude-team: done."],
+  ]);
+  assert.deepEqual(view.polled, ["lab"], "the host's accounts looked at again");
+});
+
+// Add and Log In…: the name (trimmed), the account to share with and the command, as Add Account… asks them, then the
+// login's terminal; a name with a problem, or an account to share with that isn't there, is refused with why
+test("addNamed adds, then opens the login's terminal", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const { backend, calls } = helper({ "": three(), lab: [main] });
+  const terminals = new FakeTerminals();
+  const accounts = new Accounts(fake, backend, viewOf().dash, terminals, switcher().sw);
+  await accounts.addNamed({ name: " side ", shareFrom: ".claude-work", command: true });
+  await accounts.addNamed({ name: "lab2", shareFrom: "", command: false }, "lab");
+  await accounts.addNamed({ name: "work", shareFrom: "", command: false });
+  await accounts.addNamed({ name: "side2", shareFrom: ".claude-gone", command: false });
+  assert.deepEqual(calls, [
+    { args: ["--list", "--check"] },
+    { args: ["--add", "side", "--share-from", ".claude-work", "--command", "--print-command"] },
+    { args: ["--list", "--check"], host: "lab" },
+    { args: ["--add", "lab2", "--print-command"], host: "lab" },
+  ]);
+  assert.deepEqual(terminals.runs.map((r) => [r.key, r.name, r.command, r.place]), [
+    ["login||.claude-side", "log in to side", "claude-side-login", { kind: "local" }],
+    ["login|lab|.claude-lab2", "log in to lab2", "claude-lab2-login", { kind: "ssh", host: "lab" }],
+  ]);
+  assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
+    ["info", "Added side."],
+    ["info", "Log in to side in the terminal: sign in in your browser with the other account. Afterwards, Claude Accounts → side → Make Default makes it the account plain claude runs on."],
+    ["info", "Added lab2."],
+    ["info", "Log in to lab2 on lab in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back. Afterwards, Claude Accounts → lab2 → Make Default makes it the account plain claude runs on."],
+    ["error", "Couldn't add work: There's an account called work already"],
+    ["error", "Couldn't add side2: the account to share settings with isn't there any more"],
+  ]);
+});
+
+// The section's asks: On: offers this computer and each host shown that answered (a container named as its section
+// names it); a load lists the machine (two at once: one list); an act tells the page it runs (its buttons off), then
+// lists again; a host that isn't shown is answered with why, and nothing runs for it
+test("the Accounts section: the machines shown, a list per load, busy while an act runs, then listed again", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const { backend, calls } = helper({ "": three(), lab: [main] });
+  const accounts = new Accounts(fake, backend, viewOf().dash, new FakeTerminals(), switcher().sw);
+  const told: AccountsTold[] = [];
+  const tell = (m: AccountsTold) => void told.push(m);
+  await Promise.all([accounts.page({ type: "accountsPage", act: "load", host: null }, tell), accounts.page({ type: "accountsPage", act: "load", host: null }, tell)]);
+  const on = [{ host: null, label: "This computer", container: false }, { host: "lab", label: "lab", container: false }, { host: "docker:web@lab", label: "web on lab", container: true }];
+  const listed = { type: "accountsPage", host: null, on, accounts: three(), linked: true, canDefault: true, canCheck: true, busy: false };
+  assert.deepEqual(told, [listed, listed]);
+  assert.equal(calls.length, 1, "two loads at once: one list");
+
+  told.length = 0;
+  calls.length = 0;
+  await accounts.page({ type: "accountsPage", act: "hide", host: null, key: ".claude-work" }, tell);
+  assert.deepEqual(told.map((t) => [t.busy, t.accounts?.length]), [[true, 3], [false, 3]]);
+  assert.deepEqual(calls.map((c) => c.args[0]), ["--hide", "--list"]);
+
+  told.length = 0;
+  calls.length = 0;
+  await accounts.page({ type: "accountsPage", act: "load", host: "lab" }, tell);
+  await accounts.page({ type: "accountsPage", act: "load", host: "down" }, tell);
+  await accounts.page({ type: "accountsPage", act: "remove", host: "elsewhere", key: ".claude" }, tell);
+  assert.deepEqual(told.map((t) => [t.host, t.accounts?.length ?? null, t.problem ?? ""]), [
+    ["lab", 1, ""],
+    ["down", null, "down isn't one of the hosts shown now"],
+    ["elsewhere", null, "elsewhere isn't one of the hosts shown now"],
+  ]);
+  assert.deepEqual(calls, [{ args: ["--list", "--check"], host: "lab" }]);
+
+  // one act at a time on a machine: a second there meanwhile does nothing, and a load says it runs; another machine
+  // isn't held up
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  const plain = backend.accounts.bind(backend);
+  backend.accounts = async (args: string[], host?: string) => {
+    if (args[0] === "--show") await held;
+    return plain(args, host);
+  };
+  told.length = 0;
+  calls.length = 0;
+  const first = accounts.page({ type: "accountsPage", act: "show", host: null, key: ".claude-old" }, tell);
+  await accounts.page({ type: "accountsPage", act: "hide", host: null, key: ".claude-work" }, tell);
+  await accounts.page({ type: "accountsPage", act: "load", host: null }, tell);
+  await accounts.page({ type: "accountsPage", act: "load", host: "lab" }, tell);
+  release();
+  await first;
+  assert.deepEqual(told.map((t) => [t.host, t.busy]), [[null, true], [null, true], ["lab", false], [null, false]]);
+  assert.deepEqual(calls.map((c) => [c.args[0], c.host ?? ""]), [["--list", ""], ["--list", "lab"], ["--show", ""], ["--list", ""]]);
+});
+
+// What a page's accountsPage may be: a machine (null, or a host's id) with load, an act on a key, or add with its three
+test("a page's accountsPage is taken only as one of the section's asks", () => {
+  assert.deepEqual(accountsAsk({ type: "accountsPage", act: "load", host: null, extra: 1 }), { type: "accountsPage", act: "load", host: null });
+  assert.deepEqual(accountsAsk({ type: "accountsPage", act: "logout", host: "lab", key: ".claude-work" }),
+    { type: "accountsPage", act: "logout", host: "lab", key: ".claude-work" });
+  assert.deepEqual(accountsAsk({ type: "accountsPage", act: "add", host: null, add: { name: "x", shareFrom: "", command: true, more: 1 } }),
+    { type: "accountsPage", act: "add", host: null, add: { name: "x", shareFrom: "", command: true } });
+  for (const odd of [null, "accountsPage", { type: "accountsPage", act: "load" }, { type: "accountsPage", act: "load", host: "" },
+    { type: "accountsPage", act: "load", host: "a b" }, { type: "accountsPage", act: "delete", host: null, key: ".claude" },
+    { type: "accountsPage", act: "hide", host: null }, { type: "accountsPage", act: "hide", host: null, key: "" },
+    { type: "accountsPage", act: "add", host: null, add: { name: "x", shareFrom: "", command: "yes" } }, { type: "accountsPage", act: "add", host: null }])
+    assert.equal(accountsAsk(odd), null, JSON.stringify(odd));
 });
 
 // This computer's accounts as the status says them: a group per account, its folder's name its profile key

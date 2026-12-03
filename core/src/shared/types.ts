@@ -1361,10 +1361,47 @@ export type WebviewMessage =
   | { type: "settingRow"; key: string; act: "load" }
   | { type: "settingRow"; key: string; act: "run"; id: SettingAction["id"] }
   | { type: "settingRow"; key: string; act: "set"; value: boolean }
+  // (the app's settings page's Accounts section, on this computer (host null) or an SSH host or container shown: load,
+  // the accounts there; an act on one of them, by its key; add, a new one. VS Code's page never posts it:
+  // core/src/accounts.ts)
+  | { type: "accountsPage"; act: "load"; host: string | null }
+  | { type: "accountsPage"; act: AccountAct; host: string | null; key: string }
+  | { type: "accountsPage"; act: "add"; host: string | null; add: AccountAdd }
   | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the dashboard's)
 
 // A choice the core gives a setting's drop-down (a phone KDE Connect paired: its id, and its name as it shows)
 export interface SettingChoice { value: string; label: string }
+
+// One Claude account, as accounts.py --list says (this computer's, or an SSH host's through remote.py --accounts)
+export interface AccountInfo {
+  key: string; // its profile folder's name (.claude-work)
+  label: string;
+  folder: string; // ~/.claude-work
+  main: boolean; // plain claude runs on it (~/.claude, or what ~/.claude links to)
+  account: string | null; // the account's display name
+  plan: string | null;
+  loggedIn: boolean;
+  checked: boolean; // loggedIn, method and email are Claude's own answer
+  method: string | null;
+  email: string | null;
+  chats: number; // running on it now
+  vscode: boolean; // VS Code's Claude runs on it
+  default: boolean; // the default account (listed first; VS Code's Claude and plain claude run on it)
+  commandName: string | null; // claude-work
+  command: boolean; // ~/.local/bin/claude-work is there (made by Talpy Den)
+  notRemovable: string; // why it can't be removed, or ""
+  handOver?: string; // what Remove moves to the other accounts first (they link to it), in a sentence, or ""
+  hidden?: boolean; // left out of what Talpy Den shows (--hide; never the default). Older backends leave it out.
+}
+
+// What the Accounts section does to one account (accounts.ts act): Make Default, Log in…, Log out…, Remove…, Hide,
+// Show, and its claude-NAME command made or taken away
+export type AccountAct = "default" | "login" | "logout" | "remove" | "hide" | "show" | "command" | "noCommand";
+// An account the Add form adds: its name (~/.claude-NAME), the account its settings are shared with (its key; "":
+// Claude's defaults, nothing shared), and whether it gets a claude-NAME command
+export interface AccountAdd { name: string; shareFrom: string; command: boolean }
+// A machine the Accounts section's "On:" offers: this computer (host null), or an SSH host or container shown
+export interface AccountsOn { host: string | null; label: string; container: boolean }
 
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best
 export type ScoredGame = "run" | "dig";
@@ -1393,4 +1430,10 @@ export type HostMessage =
   // (a row of the app's settings page the core fills in, all of it as it is now: its choices, a system row's value, what
   // its last ask came to, whether one runs: core/src/settingRows.ts)
   | { type: "settingRow"; key: string; choices?: SettingChoice[]; value?: boolean; said?: string; busy?: boolean }
+  // (the app's settings page's Accounts section: the machines it offers, and the accounts on host as accounts.py said
+  // them last (null: not listed yet, or the list failed: problem says why); linked: ~/.claude there is a link, so
+  // plain claude follows the default; canDefault: Make Default can point something there; canCheck: Claude's own
+  // login can run there; busy: an act runs (the list comes again once it's done): core/src/accounts.ts)
+  | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
+      canCheck: boolean; busy: boolean; problem?: string }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

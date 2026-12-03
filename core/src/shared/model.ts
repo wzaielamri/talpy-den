@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
-import type { Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState, WorkflowRun, Workflows } from "./types";
+import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -787,6 +787,54 @@ export function accountNameProblem(name: string, folders: string[]): string {
   if (!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(name)) return "Up to 32 letters, digits, - and _, starting with a letter";
   if (folders.includes(`~/.claude-${name}`)) return `There's an account called ${name} already`;
   return "";
+}
+
+// An account's login, as its line says it: "not logged in", how it logged in when that isn't claude.ai ("logged in
+// (console)"), else its email or name and its plan ("me@example.com · Max"); first: the line's first words, our own
+// with a capital ("Not logged in"; an email stays as it is)
+export function accountLogin(a: AccountInfo, first = false): string {
+  const own = (text: string) => (first ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+  if (!a.loggedIn) return own("not logged in");
+  if (a.method && a.method !== "claude.ai") return own(`logged in (${a.method})`);
+  return [a.email || a.account || own("logged in"), a.plan].filter((t): t is string => !!t).join(" · ");
+}
+
+// Which Claude runs on an account: plain claude, and VS Code's Claude in VS Code's window (client "app": plain claude
+// alone, VS Code's Claude being the default account's wherever VS Code is; the word is clientWords.ts's
+// CLIENT_WORDS.vscode.claude, which a page can't import)
+export function accountRuns(a: AccountInfo, client: "vscode" | "app"): string[] {
+  return [...(a.main ? ["plain claude"] : []), ...(a.vscode && client === "vscode" ? ["VS Code's Claude"] : [])];
+}
+
+// An account in one line (Claude Accounts…' list): default, its login, which Claude runs on it, its chats, hidden.
+// client: the window's
+export function accountDetail(a: AccountInfo, client: "vscode" | "app" = "vscode"): string {
+  return [...(a.default ? ["default"] : []), accountLogin(a), ...accountRuns(a, client), ...accountMore(a)].join(" · ");
+}
+
+// What an account's line ends with: the chats running on it, hidden
+export function accountMore(a: AccountInfo): string[] {
+  return [...(a.chats > 0 ? [a.chats === 1 ? "1 chat running" : `${a.chats} chats running`] : []), ...(a.hidden ? ["hidden"] : [])];
+}
+
+// What can be done to an account now, as the Plasma widget's Accounts page offers it (Claude Accounts…' quick pick
+// keeps its own): Make Default a logged-in one that isn't the default (or is, while plain claude runs on another:
+// ~/.claude links elsewhere), where something can be pointed at it and there's another account; Log in… one that
+// isn't, Log out… one that is with no chat running on it; Hide one that's neither hidden nor the default nor the last
+// one shown, Show a hidden one; Remove… one accounts.py lets go; its claude-NAME command made or taken away. The app's
+// settings page draws its buttons from it, and the core does nothing else
+export function accountCan(a: AccountInfo, all: readonly AccountInfo[], at: { linked: boolean; canDefault: boolean }): Record<AccountAct, boolean> {
+  const shown = all.filter((o) => !o.hidden).length;
+  return {
+    default: at.canDefault && all.length > 1 && a.loggedIn && (!a.default || (at.linked && !a.main)),
+    login: !a.loggedIn,
+    logout: a.loggedIn && a.chats === 0,
+    remove: !a.notRemovable,
+    hide: !a.hidden && !a.default && all.length > 1 && shown >= 2,
+    show: !!a.hidden,
+    command: !!a.commandName && !a.command,
+    noCommand: !!a.commandName && a.command,
+  };
 }
 
 export function groupLabel(g: Group): string {

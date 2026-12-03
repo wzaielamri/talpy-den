@@ -37,6 +37,7 @@ import { gotDeleteAsk } from "./components/DeleteAsk";
 import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
+import { gotAccountsPage } from "./components/AccountsPage";
 import { gotSettingRow, SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { TitleBar } from "./components/TitleBar";
 import { followWindow } from "./components/WindowControls";
@@ -314,6 +315,9 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     case "settingRow": // (a row of the settings page the core fills in: the session's, release 3b)
       gotSettingRow(msg);
+      break;
+    case "accountsPage": // (the settings page's Accounts section: the session's, release 3b)
+      gotAccountsPage(msg);
       break;
     case "appLog":
       gotLog(msg);

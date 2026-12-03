@@ -3,7 +3,7 @@
 // core through messages (shared/types.ts), never to the network, and what it says is checked against the core's
 // own state (the chat, its commands, the host) before anything runs.
 
-import type { Accounts } from "./accounts";
+import { type Accounts, accountsAsk } from "./accounts";
 import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
@@ -696,6 +696,13 @@ export class DashboardPages implements Disposable {
         // (the app's settings page's rows the core fills in: its session's alone; one from VS Code's page is ignored)
         const ask = this.host.environment.client === "app" ? rowAsk(m) : null;
         if (ask && this.extras.rows) void this.extras.rows.hear(ask);
+        break;
+      }
+      case "accountsPage": {
+        // (the app's settings page's Accounts section: its session's alone, answered to the page that asked; one from
+        // VS Code's page is ignored)
+        const ask = this.host.environment.client === "app" ? accountsAsk(m) : null;
+        if (ask && this.extras.accounts) void this.extras.accounts.page(ask, (told) => page.post(told));
         break;
       }
     }

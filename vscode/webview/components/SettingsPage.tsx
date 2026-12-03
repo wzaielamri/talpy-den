@@ -32,12 +32,17 @@
 // - the rows the core fills in (release 3b, core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
 //   answers, Pick SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
 //   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
-//   each ask of theirs the session's to decide.
+//   each ask of theirs the session's to decide;
+// - last, the Accounts section (release 3b, AccountsPage.tsx: the Plasma widget's Accounts page), the window's
+//   session's too, none of it the settings file's (a file that can't be read leaves it on); a search lists it when its
+//   words are about it, counted as one.
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
+import { ACCOUNTS_SECTION, accountsMatch } from "../util/accountsPage";
 import { CODICONS } from "../util/dialogs";
+import { AccountsPage } from "./AccountsPage";
 import { ContextMenu } from "./ContextMenu";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
@@ -195,7 +200,10 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
   const shownSections = sections
     .map((s) => ({ title: s.title, rows: s.rows.filter((row) => matches(row, query)) }))
     .filter((s) => s.rows.length > 0);
-  const found = shownSections.reduce((n, s) => n + s.rows.length, 0);
+  // (the Accounts section, last: once the settings are there, and while a search's words are about it)
+  const accounts = !!told && accountsMatch(query);
+  const toc = [...shownSections.map((s) => ({ title: s.title, count: s.rows.length })), ...(accounts ? [{ title: ACCOUNTS_SECTION, count: 1 }] : [])];
+  const found = toc.reduce((n, s) => n + s.count, 0);
   const broken = told?.broken ?? null;
 
   // (what it finds, from the top: as VS Code's search shows its results)
@@ -253,10 +261,7 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
       </div>
       {broken !== null ? <div class="msg error settings-broken" role="alert">{brokenText(broken)}</div> : null}
       <div class="settings-body">
-        {shownSections.length ? (
-          <SettingsToc sections={shownSections.map((s) => ({ title: s.title, count: s.rows.length }))} searching={!!query.trim()}
-            active={shown !== null} />
-        ) : null}
+        {toc.length ? <SettingsToc sections={toc} searching={!!query.trim()} active={shown !== null} /> : null}
         <div class="settings-list">
           {shownSections.map((section) => (
             <section key={section.title} class="settings-group" data-section={section.title}>
@@ -274,6 +279,7 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
               ))}
             </section>
           ))}
+          {accounts ? <AccountsPage shown={shown} post={postCore} /> : null}
           {told && found === 0 ? <div class="settings-none">{foundText(0)}</div> : null}
         </div>
       </div>

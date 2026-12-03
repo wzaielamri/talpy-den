@@ -8671,6 +8671,45 @@ button.pane-side-from:hover {
   margin-left: 27px;
 }
 
+/* The Accounts section (release 3b: AccountsPage.tsx), in the rows' own look: an account's title line is its name, its
+   Default tag and which Claude runs on it (in the description's colour), its folder at the line's end (each row's
+   folder in one column, at the right), wrapping under a narrow page; its claude-NAME command's checkbox under its
+   buttons; a hidden account's name as the dashboard dims one */
+.setting-item-title.accounts-account-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  row-gap: 2px;
+  overflow: visible;
+}
+
+.setting-item-title.accounts-account-title .setting-item-label {
+  margin-right: 0;
+}
+
+.accounts-account-title .tag {
+  align-self: center;
+}
+
+.accounts-account-runs,
+.accounts-account-folder {
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  user-select: text;
+}
+
+.accounts-account-folder {
+  margin-left: auto;
+}
+
+.accounts-account-command {
+  margin-top: 10px;
+}
+
+.hidden-account .accounts-account-title .setting-item-label {
+  opacity: 0.7;
+}
+
 .settings-broken {
   margin: 4px 14px 8px 38px;
 }
