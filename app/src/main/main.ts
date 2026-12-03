@@ -24,6 +24,9 @@
 // The pages' commands (their command menu, the dashboard's toolbar and … menu) run through the host's runCommand: each
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
+// The global shortcut (shortcut.ts, release 3b: Shortcut key, Ctrl+Alt+Shift+C unless set) is taken once the session
+// has started, again as the setting changes, and let go first as the app quits; pressed, it goes to the chat that needs
+// you through the tray's runner, or shows or hides the dashboard as a tray click (Shortcut goes to chat off).
 // The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
 // desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
@@ -48,7 +51,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { format } from "node:util";
-import { app, dialog, Menu, nativeTheme, session as sessions, shell } from "electron";
+import { app, dialog, globalShortcut, Menu, nativeTheme, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
 import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
@@ -68,6 +71,7 @@ import { DesktopNotifications } from "../../../core/src/platform/linux/notificat
 import { PanelWatch } from "../../../core/src/platform/linux/panelColors";
 import { DesktopTerminals } from "../../../core/src/platform/linux/terminals";
 import { TrayWatch } from "../../../core/src/platform/linux/trayWatch";
+import type { SessionCall } from "../../../core/src/session";
 import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
 import { AppChats, CHAT_TITLE_END } from "./chats";
@@ -79,6 +83,7 @@ import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
+import { AppShortcut, shortcutPress } from "./shortcut";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
 import { AppTray, quitApp, startOrExit, trayIconOf } from "./tray";
 import { OFFSCREEN, onWayland, setAppTheme, useTheme } from "./windows";
@@ -209,10 +214,12 @@ if (!app.requestSingleInstanceLock()) {
       }, again);
       if (report?.core === "done") await session?.retry();
     }, (level, m) => log.line(level, m));
-    // (the window outside its pages: the tray, its items' failures said as the command menu's: host.fromTray)
+    // (the window outside its pages: the tray, its items' failures said as the command menu's: host.fromTray; the global
+    // shortcut's press too)
+    const fromTray = (call: SessionCall, label: string) => void host.fromTray({ call, label }, () => session?.run(call));
     const tray = new AppTray({
       pages: dashboard,
-      run: (call, label) => void host.fromTray({ call, label }, () => session?.run(call)),
+      run: fromTray,
       quit,
       setUpUsageBars: () => void usageBars(false),
       openSettings: () => void host.fromTray({ id: "talpyDen.openSettings", label: "Open Settings" }, openSettings),
@@ -231,6 +238,17 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
+    // (the global shortcut: Shortcut key's, taken now and again as it changes; a press goes to the chat that needs you
+    // through the tray's runner, or shows or hides the dashboard as a tray click, as the settings say)
+    const shortcut = new AppShortcut({
+      gs: globalShortcut,
+      key: () => settings.shortcutKey(),
+      onDidChange: (listener) => settingsFile.onDidChange((keys) => {
+        if (keys.includes("shortcutKey")) listener();
+      }),
+      press: shortcutPress({ settings, run: fromTray, pages: dashboard }),
+      log: say("warn"),
+    });
     // (the pages' commands: the session's call, or the app's action, each failing as it fails, for the host to say)
     const actions = appActions({
       openSettings,
@@ -253,7 +271,7 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [firstShown, startAtLogin, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
+    const made: Disposable[] = [shortcut, firstShown, startAtLogin, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       kwin, trayWatch, panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

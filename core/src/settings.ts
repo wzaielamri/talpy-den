@@ -126,12 +126,12 @@ export class Settings {
     return typeof v === "string" ? v.trim() : "";
   }
   // The app's global shortcut: it goes to the chat that needs you (else, or off, it shows the dashboard), in Talpy Chat
-  // or in the chat's own window; its key (Electron's accelerator words)
+  // or in the chat's own window; its key (Electron's accelerator words; "": none, no key taken)
   shortcutGoesToChat(): boolean { return this.values.get<boolean>("shortcutGoesToChat", true) !== false; }
   shortcutTalpyChat(): boolean { return this.values.get<boolean>("shortcutTalpyChat", false) === true; }
   shortcutKey(): string {
     const v = this.values.get<string>("shortcutKey", SHORTCUT_KEY);
-    return typeof v === "string" && v.trim() ? v.trim() : SHORTCUT_KEY;
+    return typeof v === "string" ? v.trim() : SHORTCUT_KEY;
   }
   python(): string { return expandHome(this.values.get<string>("pythonPath", "python3")?.trim() || "python3"); }
   usageCap(): number { return this.num("usageCap", 0, 0, 100); }

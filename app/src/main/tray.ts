@@ -156,6 +156,14 @@ export function tintBitmap(bitmap: Buffer, rgb: readonly [number, number, number
   return out;
 }
 
+// A tray click, and the global shortcut's press with Shortcut goes to chat off (shortcut.ts), as the widget's popup opens
+// and closes: the dashboard shown and focused, hidden; else brought up (made, restored, shown, focused)
+export type DashboardToggle = Pick<AppPages, "visible" | "focused" | "hide" | "show">;
+export function toggleDashboard(pages: DashboardToggle): void {
+  if (pages.visible && pages.focused) pages.hide();
+  else void pages.show();
+}
+
 // Quit (the tray's; the command menu's, Task 12): the session ends first (its connection closed), then the app quits
 // (its windows closed: the dashboard's too, as AppPages.quitting lets it)
 export function quitApp(session: Disposable): void {
@@ -266,7 +274,7 @@ export class AppTray implements WindowPort, Disposable {
     if (this.disposed || this.tray || !this.o.watcher.shown) return;
     this.tray = new Tray(this.picture(this.noneKey(), "none", this.look("none"), undefined, false));
     this.icon = this.noneKey();
-    this.tray.on("click", () => this.clicked());
+    this.tray.on("click", () => toggleDashboard(this.o.pages));
     nativeTheme.on("updated", this.themed);
     this.paint();
     this.blink();
@@ -342,13 +350,6 @@ export class AppTray implements WindowPort, Disposable {
   private async lastClosed(): Promise<void> {
     const what = await this.o.lastClosing();
     if (what === "quit" && !this.disposed && !BrowserWindow.getAllWindows().length && !this.o.pages.window) this.o.quit();
-  }
-
-  // The dashboard shown and focused: hidden; else brought up (made, restored, shown, focused)
-  private clicked(): void {
-    const pages = this.o.pages;
-    if (pages.visible && pages.focused) pages.hide();
-    else void pages.show();
   }
 
   // How the icon is drawn for a state: the glyph for a dark panel or a light one, and the colour to paint it in, if any:

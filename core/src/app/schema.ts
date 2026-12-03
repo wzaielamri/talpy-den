@@ -2,7 +2,10 @@
 // settings file's reading and the tests agree. The first 48 are VS Code's (vscode/package.json's order, which a test
 // checks), then the app's own. The page's text is plain; the VS Code editor shows the same from package.json.
 
-// (No import: the app's pages read SettingSpec too, through shared/app.ts, and their type-check has no Node.)
+// (No import but shortcut.ts's, which has none: the app's pages read SettingSpec too, through shared/app.ts, and their
+// type-check has no Node.)
+
+import { acceleratorProblem } from "./shortcut";
 
 export type SettingType = "boolean" | "integer" | "number" | "string" | "array";
 export type SettingClient = "vscode" | "app";   // protocol/hello.ts's ClientKind (schema.test.ts keeps them the same)
@@ -98,9 +101,9 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "phoneWhileAway", section: "Notifications", type: "boolean", default: false, title: "Phone while away", description: "Send chats that need you to your phone while you're away: once the screen was locked for \"Away minutes\", through KDE Connect. The phone gets them while it's on the same network as this computer (pair it in System Settings → KDE Connect).", clients: ["app"] },
   { key: "phoneFinished", section: "Notifications", type: "boolean", default: false, title: "Phone finished", description: "With \"Phone while away\": chats that finish a turn go to your phone too.", clients: ["app"] },
   { key: "phoneDevice", section: "Notifications", type: "string", default: "", title: "Phone device", description: "The phone they go to: every paired phone that's reachable, or the one picked here. Needs KDE Connect (kdeconnect-cli), paired with your phone. Send a Test sends it a message now.", clients: ["app"], choicesFrom: "phones", actions: [{ id: "phoneTest", label: "Send a Test" }] },
-  { key: "shortcutGoesToChat", section: "Notifications", type: "boolean", default: true, title: "Shortcut goes to chat", description: "The global shortcut (\"Shortcut key\") brings up the chat that has waited longest for you, then one that finished while you weren't looking; press it again for the next one. With none, or with this off, it opens the dashboard.", clients: ["app"] },
+  { key: "shortcutGoesToChat", section: "Notifications", type: "boolean", default: true, title: "Shortcut goes to chat", description: "The global shortcut (\"Shortcut key\") brings up the chat that has waited longest for you, then one that finished while you weren't looking; press it again for the next one. With none, it opens the dashboard. Off, it opens the dashboard, or hides it when it's in front, as a click on the tray icon.", clients: ["app"] },
   { key: "shortcutTalpyChat", section: "Notifications", type: "boolean", default: false, title: "Shortcut opens Talpy Chat", description: "With \"Shortcut goes to chat\": the chat comes up in Talpy Chat, not in its own window (its terminal).", clients: ["app"] },
-  { key: "shortcutKey", section: "Notifications", type: "string", default: "Ctrl+Alt+Shift+C", title: "Shortcut key", description: "The global shortcut's key, from anywhere on the desktop, written as Ctrl+Alt+Shift+C is. On Plasma with Wayland, Plasma keeps the key once it has bound it: change it in System Settings → Shortcuts → Talpy Den.", clients: ["app"] },
+  { key: "shortcutKey", section: "Notifications", type: "string", default: "Ctrl+Alt+Shift+C", title: "Shortcut key", description: "The global shortcut's key, from anywhere on the desktop, written as Ctrl+Alt+Shift+C is (empty: none). On Plasma with Wayland, Plasma asks you once to allow it (Global Shortcuts Requested), then keeps it: change it in System Settings → Shortcuts → Talpy Den (a key changed here is asked for anew, beside the first).", clients: ["app"] },
   { key: "keyboardAnswers", section: "Chats", type: "boolean", default: false, title: "Keyboard answers", description: "Meta+Alt+Y allows the oldest prompt, Meta+Alt+N denies it: two global shortcuts answer the chat that has waited longest for a permission, from anywhere, with Allow once (a plan: Approve) or Deny (a plan: Keep planning), and a note on screen says what was answered. They take \"Answer Permission Prompts from Talpy Den\"; Claude's questions are answered in Talpy Chat. Pick other keys in System Settings → Shortcuts → Talpy Den. One switch for Talpy Den here and on Plasma, and it applies at once.", clients: ["app"], system: true, kdeOnly: true },
 ];
 
@@ -152,10 +155,13 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
     case "array":
       if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) return `${spec.key} must be a list of text`;
       return null;
-    case "string":
+    case "string": {
       if (typeof value !== "string") return `${spec.key} must be text`;
       if (spec.enum && !spec.enum.includes(value)) return `${spec.key} must be one of ${spec.enum.map((v) => `"${v}"`).join(", ")}`;
-      return null;
+      // (the global shortcut's key: one Electron can take, its modifiers then one key; "" is none)
+      const key = spec.key === "shortcutKey" ? acceleratorProblem(value) : null;
+      return key === null ? null : `${spec.key} isn't a shortcut: ${key}`;
+    }
     case "integer":
     case "number": {
       const b = numberBreak(spec, value);
