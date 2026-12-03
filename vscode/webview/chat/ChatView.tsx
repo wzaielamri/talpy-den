@@ -894,9 +894,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     post({ type: "sidePrefs", pick });
   };
   // Open its chat: the panel on that agent (beside the chat or over it, as the side questions), read from now; closed
-  // (its ×, Esc in it, the side questions opened, another chat), its read ends (focus: back to the reply box)
+  // (its ×, Esc in it, the side questions opened, another chat), its read ends (focus: back to the reply box). A card
+  // (Open its chat on the dashboard, its tile a card) shows its tile in full first, this same view, the panel in it: its
+  // read is asked for as it turns full (the effect on card below)
   const openAgent = (id: string) => {
-    if (card) return;
+    if (card && !onFull) return;
+    if (card) onFull!();
     const wide = scope.width() >= SIDE_WIDE;
     setSideWide(wide);
     setQuoteAt(null);
@@ -908,8 +911,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     agentIdNow.current = id;
     setAgentId(id);
-    post({ type: "agentOpen", agentId: id });
+    if (!card) post({ type: "agentOpen", agentId: id });
   };
+  // (its tile turned into its card with the panel open: the panel isn't drawn there, so its read ends; in full again,
+  // the panel's back, read again. Nothing as it's first drawn)
+  const wasCard = useRef(card);
+  useEffect(() => {
+    if (wasCard.current === card) return;
+    wasCard.current = card;
+    if (agentIdNow.current) post(card ? { type: "agentClose" } : { type: "agentOpen", agentId: agentIdNow.current });
+  }, [card]);
   const closeAgent = (focus = true) => {
     if (!agentIdNow.current) return;
     agentIdNow.current = "";

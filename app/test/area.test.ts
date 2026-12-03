@@ -2332,6 +2332,43 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok(await until(async () => (await viewSaid("answer")).length === 1, 5000), "in full: allowed");
   });
 
+  // (agentpanel-R2, R3) A card draws no agent panel: a tile with one open turned into its card ends its read (agentClose)
+  // and asks for it again once in full (agentOpen); Open its chat on the dashboard for a chat whose tile is a card (its
+  // pane says agentShow) shows the tile in full with the panel, where it did nothing
+  test("an agent's panel in a tile: its card reads none of it; Open its chat on a card shows the tile in full with it", hskip, async () => {
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }] });
+      t.open(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", busy: true, atWork: true });
+      t.say(t.HOST_CHAT, { type: "agentShow", agentId: "a2" });
+    });
+    await tileEl().locator(".pane-agent").waitFor({ timeout: 10000 });
+    const said = async () => (await viewSaid("agentOpen")).length + "/" + (await viewSaid("agentClose")).length;
+    assert.equal(await said(), "1/0", "opened, read");
+    await frameEl().getByRole("button", { name: "Show as a Card", exact: true }).click();
+    await tileEl().locator(".chat-view.card").waitFor({ timeout: 5000 });
+    assert.ok(await until(async () => (await said()) === "1/1", 3000), `a card: its read ends (${await said()})`);
+    await frameEl().getByRole("button", { name: "Show in Full", exact: true }).click();
+    await tileEl().locator(".pane-agent").waitFor({ timeout: 5000 });
+    assert.ok(await until(async () => (await said()) === "2/1", 3000), `in full: the panel, read again (${await said()})`);
+    assert.deepEqual((await viewSaid("agentOpen")).map((m) => m.agentId), ["a2", "a2"]);
+    // a card told to open an agent's chat: in full, with it
+    await fresh();
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: true }] });
+      t.open(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", busy: true, atWork: true });
+    });
+    await tileEl().locator(".chat-view.card").waitFor({ timeout: 10000 });
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.say(t.HOST_CHAT, { type: "agentShow", agentId: "a2" });
+    });
+    await tileEl().locator(".chat-view:not(.card) .pane-agent").waitFor({ timeout: 5000 });
+    assert.ok(await until(async () => (await said()) === "1/0", 3000), `in full, read once (${await said()})`);
+  });
+
   test("a card at a tile's least size scrolls under its frame, its reply box still there to type in", hskip, async () => {
     await fresh(280, 160 + 32); // (the area's bar over it: area/layout.ts AREA_BAR)
     await hp.evaluate(() => {
