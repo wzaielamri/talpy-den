@@ -317,6 +317,21 @@ test("agent ids, hosts and accounts in a message are checked", () => {
   assert.deepEqual(names(), []);
 });
 
+// Open its chat on an unfolded agent of a row (the dashboard's, a card's): the chat's Talpy Chat with that agent's panel
+test("Open its chat on a row's agent opens its chat with that agent's panel, for an id that is one", () => {
+  const state = demoState(NOW);
+  const local = state.status!.groups[0].sessions[0];
+  const { pages, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
+  const opened: unknown[][] = [];
+  pages.panes = { openAgent: (...args: unknown[]) => void opened.push(args) } as never;
+  receive({ type: "openAgentChat", chat: { key: local.key }, agentId: "../../etc/passwd" });
+  receive({ type: "openAgentChat", chat: { key: local.key }, agentId: 5 });
+  receive({ type: "openAgentChat", chat: { key: "nobody" }, agentId: "a1" });
+  assert.deepEqual(opened, []);
+  receive({ type: "openAgentChat", chat: { key: local.key }, agentId: "a1b2_c-3" });
+  assert.deepEqual(opened, [[chatRefOf(local), "a1b2_c-3"]]);
+});
+
 // Show N more: a chat a usage limit stopped, past the recent chats the status
 // lists, goes on by itself as one of those does; a click on a chat nothing
 // lists any more is answered

@@ -435,6 +435,10 @@ export class DashboardPages implements Disposable {
       case "openAgentRun":
         if (chat && typeof m.agentId === "string" && AGENT_ID.test(m.agentId)) void this.actions.openAgentRun(chat, m.agentId);
         break;
+      case "openAgentChat":
+        if (chat && typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && this.panes && !this.actions.demoOnly())
+          this.panes.openAgent(chat, m.agentId);
+        break;
       case "dismissDigest":
         this.dash.dismissDigest();
         break;

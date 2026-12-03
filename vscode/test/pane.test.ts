@@ -22,6 +22,7 @@ import { demoState } from "../../core/src/shared/demo";
 import { ago, chatRefOf, clockText, recentRef } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw } from "../../core/src/shared/pane";
+import { AGENT_NOT_RUNNING, agentEndedText, agentFoot, agentHead, agentOf, agentRelayText, agentRelayWaits } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
@@ -1759,6 +1760,110 @@ test("new since: seen, then scrolled away before the 10 s, it stays", () => {
   const back = [...away, { at: 20_000, atEnd: true, inView: false }];
   assert.notEqual(lineAfter(fresh(), back, 29_999), null);
   assert.equal(lineAfter(fresh(), back, 30_000), null);
+});
+
+// The agent panel's box (Open its chat): Claude Code takes no message for a subagent from outside, so the main chat is
+// asked to pass your words on with SendMessage, word for word, and not to act on them; they go at once while it works
+// (Claude takes them in at its next step) and wait for its turn's end while it asks something, never its answer; an
+// agent that ended gets no box (a message would start it again)
+test("the agent panel: what the main chat is asked, and when its box sends, waits or isn't there", () => {
+  assert.equal(agentRelayText(" Check the\n\"date\" helpers ", "a2b3", "  Skip calendar.ts,\nit's being rewritten.  \n"),
+    "Please pass this on to your subagent \"Check the 'date' helpers\" (agent id a2b3) with SendMessage, word for word, and don't act on it " +
+    "yourself. If it has finished already, don't start it again: tell me so instead.\n\nSkip calendar.ts,\nit's being rewritten.");
+  assert.match(agentRelayText("", "a1", "x"), /your subagent "agent" \(agent id a1\)/);
+  assert.equal(agentFoot("running", { state: "working" }), "send", "while the main chat works: at once");
+  assert.equal(agentFoot("running", { state: "idle" }), "send");
+  assert.equal(agentFoot("running", { state: "waiting" }), "waits", "while it asks: for its turn's end, never the answer");
+  for (const s of ["done", "stopped", "failed", undefined] as const) assert.equal(agentFoot(s, { state: "working" }), "ended");
+  assert.equal(agentRelayWaits({ state: "waiting" }), true);
+  assert.equal(agentRelayWaits({ state: "working" }), false);
+  assert.match(agentEndedText("done"), /^It finished\. A message now would start it again as a new run/);
+  assert.match(agentEndedText("failed"), /^It ended on an error\./);
+  // its head: its row's while it's listed (live), else its own read's
+  const row = { id: "a2", parent: null, depth: 0, type: "Explore", description: "Find the parser", status: "running", activity: "", started: NOW - 240_000, updated: NOW, model: "Haiku 5" };
+  assert.deepEqual(agentHead(undefined, row, NOW), { title: "Find the parser", kind: "Explore · Haiku 5", state: "Running · 4m", status: "running" });
+  const facts = { description: "Find the parser", name: "", type: "Explore", model: null, status: "done" as const, activity: "", finished: true, started: NOW - 300_000, updated: NOW - 120_000 };
+  assert.deepEqual(agentHead(facts, null, NOW), { title: "Find the parser", kind: "Explore", state: "Done after 3m", status: "done" });
+  const chat = { agents: { running: 1, done: 0, stopped: 0, total: 1, tree: [row] },
+                 workflows: { runs: [{ agents: [{ ...row, id: "w9", description: "Check one module" }] }] } } as unknown as PaneChat;
+  assert.equal(agentOf(chat, "w9")?.description, "Check one module", "a workflow's agent too");
+  assert.equal(agentOf(chat, "zz"), null);
+});
+
+test("the agent panel reads its agent only while it shows, and its words go to the main chat as your message", async () => {
+  const state = demoState(NOW);
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.agents?.tree.some((a) => a.id === "a2"))!;
+  const calls: string[][] = [];
+  const backend = {
+    pane: (args: string[], _ms?: number, signal?: AbortSignal, texts?: Record<string, string>) => {
+      if (args[0] === "--conversation" && !args.includes("--agent")) return Promise.resolve({ ok: true, unchanged: true });   // (the chat's own)
+      calls.push(took(args, texts));
+      if (!args.includes("--agent")) return Promise.resolve({ ok: true, how: "typed", message: "Sent" });
+      if (args.includes("--wait")) return new Promise((done) => signal?.addEventListener("abort", () => done({ ok: false, message: "aborted" })));   // (till its file changes)
+      return Promise.resolve({ ok: true, chatId: row.chatId, agentId: "a2", more: false, stamp: "10:20/120",
+                               items: [{ kind: "you", key: "k1", text: "Write tests", task: true, at: 1 }],
+                               agent: { description: "Write tests for the parser", name: "", type: "general-purpose", model: "Sonnet", status: "running" } });
+    },
+  };
+  const dash = { opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }),
+                 onUsageCameIn: () => ({ dispose() {} }), liveHook: false, setActionError() {}, setActionInfo() {} };
+  const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false, open: async () => undefined });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const agentCalls = () => calls.filter((c) => c.includes("--agent"));
+  const sent = (type: string) => panel.sent.filter((m) => (m as { type: string }).type === type);
+  p.open(chatRefOf(row));
+  const panel = recorded.panels.at(-1)!;
+  try {
+    panel.show(true);
+    panel.receive({ type: "ready" });
+    await tick();
+    assert.equal(agentCalls().length, 0, "nothing while its panel is closed");
+    panel.receive({ type: "agentOpen", agentId: "../x" });
+    await tick();
+    assert.equal(agentCalls().length, 0, "an id that isn't one");
+    panel.receive({ type: "agentOpen", agentId: "a2" });
+    await tick();
+    assert.deepEqual(agentCalls()[0].slice(0, 6), ["--conversation", row.chatId, "--agent", "a2", "--limit", "120"]);
+    assert.deepEqual(agentCalls()[1].slice(6, 10), ["--if-changed", "10:20/120", "--wait", "50"], "then it waits on its file");
+    const answer = (sent("agent")[0] as { answer: { ok: boolean; items: unknown[]; agent: { status: string } } }).answer;
+    assert.deepEqual([answer.ok, answer.items.length, answer.agent.status], [true, 1, "running"]);
+    // its view hidden: the wait ends, nothing more; seen again: what it had at once, then a read
+    panel.show(false);
+    await tick();
+    const hidden = agentCalls().length;
+    await tick();
+    assert.equal(agentCalls().length, hidden, "nothing while its view isn't seen");
+    panel.show(true);
+    await tick();
+    assert.equal(sent("agent").length, 2, "what it had, at once");
+    assert.equal(agentCalls().length, hidden + 1);
+    panel.receive({ type: "agentClose" });
+    await tick();
+    const closed = agentCalls().length;
+    await tick();
+    assert.equal(agentCalls().length, closed, "nothing once it's closed");
+    // your words: to the main chat, at once while it works (no --after-turn), asking it to pass them on
+    panel.receive({ type: "agentRelay", agentId: "a2", text: "  skip the docs " });
+    await tick();
+    const relay = calls.at(-1)!;
+    assert.deepEqual(relay.slice(0, 2), ["--send", row.chatId]);
+    assert.equal(relay.includes("--after-turn"), false);
+    assert.equal(relay.at(-1), agentRelayText("Write tests for the parser", "a2", "skip the docs"));
+    assert.deepEqual(sent("result").at(-1), { type: "result", kind: "agentRelay", ok: true, message: "Sent", went: true });
+    // while it asks something: for its turn's end; one that ended: not sent, it says why
+    row.state = "waiting";
+    panel.receive({ type: "agentRelay", agentId: "a2", text: "and the tests" });
+    await tick();
+    assert.ok(calls.at(-1)!.includes("--after-turn"));
+    const before = calls.length;
+    panel.receive({ type: "agentRelay", agentId: "a1", text: "one more thing" });
+    await tick();
+    assert.equal(calls.length, before);
+    assert.deepEqual(sent("result").at(-1), { type: "result", kind: "agentRelay", ok: false, message: AGENT_NOT_RUNNING });
+  } finally {
+    panel.dispose();
+    p.dispose();
+  }
 });
 
 // A chat's tab tells pane.py how far it showed the chat (--seen), and asks what it did since a

@@ -1319,6 +1319,7 @@ export type WebviewMessage =
   | { type: "share"; chat: ChatRef }
   | { type: "compareChanges"; chat: ChatRef; turn: boolean }
   | { type: "openAgentRun"; chat: ChatRef; agentId: string }
+  | { type: "openAgentChat"; chat: ChatRef; agentId: string } // a subagent's Open its chat: its chat's Talpy Chat, its agent panel open
   | { type: "dismissDigest" }
   | { type: "newChat"; groupId: string; host?: string }
   | { type: "openSettings" } // (Talpy Den: Open Settings)

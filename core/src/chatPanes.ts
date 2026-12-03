@@ -15,6 +15,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Actions, paneAsked } from "./actions";
+import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
 import { ChatRead, type ReadPlace } from "./chatRead";
@@ -31,6 +32,7 @@ import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, down
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
@@ -195,6 +197,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (tile === undefined) return this.showTile(chat, tab, false); // (Open chats in: the chat area)
     this.opened(chat, tab, true, !restore);
     if (!restore) this.windowToTile(this.keyOf(chat));
+  }
+
+  // Open its chat on a subagent's line (the dashboard's, a card's): the chat's Talpy Chat opens where a click on its row
+  // opens it, with that agent's panel open (each pane of it: its window's, its tile's; one made later, once it is)
+  openAgent(chat: ChatRef, agentId: string): void {
+    if (this.surfaces.openLater(() => this.openAgent(chat, agentId))) return;
+    this.open(chat, "chat");
+    for (const pane of this.panesOf(this.keyOf(chat))) pane.showAgent(agentId);
   }
 
   // Add to the chat area (the chat menu's; leaving: its own window closes once its tile is made, windowToTile), and a
@@ -763,6 +773,9 @@ class Pane implements Disposable, ReadPlace {
   startedAt = 0; // (it started: its transcript may not be there for a moment)
   // Bookmarks: written one at a time, in click order (the last write on its way)
   private bookmarkChain: Promise<unknown> = Promise.resolve();
+  // Its agent panel's subagent, read while the panel shows (agentRead.ts); one to open once its page is ready
+  private agentRead: AgentRead | null = null;
+  private agentToShow = "";
   // (its window's settings and environment)
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
@@ -801,6 +814,7 @@ class Pane implements Disposable, ReadPlace {
         if (this.host) this.owner.watchesChanged();   // (an SSH host's chat shown: its host watched, or not)
         this.post({ type: "visible", visible: this.shown });
         this.read.viewChanged(this);
+        this.agentRead?.viewChanged(this.shown);   // (its agent panel's subagent: read while it's seen, never else)
         this.reviewAhead();
       }),
       this.surface.onDidDispose(() => this.dispose()),
@@ -814,6 +828,7 @@ class Pane implements Disposable, ReadPlace {
         if ((mine || this.starting) && !e.requests) this.owner.ext.dash.pollHostSoon(this.host);
         if (mine && this.surface.visible) void this.load();
         else if ((e.wrote ?? []).includes(this.chatId) && this.surface.visible && !this.fresh) this.read.loadWritten();
+        if (mine || (e.wrote ?? []).includes(this.chatId)) this.agentRead?.poke();   // (its agent panel's: a look now)
       })] : []),
       // live mode: the chat did a step: what it does now, and the conversation at once
       owner.ext.dash.onLive((e) => {
@@ -891,6 +906,50 @@ class Pane implements Disposable, ReadPlace {
   draft(text: string): void {
     if (this.ready) this.post({ type: "result", kind: "draft", ok: true, message: text, ask: true });
     else this.pendingDraft = text;
+  }
+
+  // Its agent panel opened on that subagent (Open its chat on the dashboard, a card): its page opens it, and asks for it
+  showAgent(agentId: string): void {
+    if (this.disposed || this.fresh) return;
+    if (this.ready) this.post({ type: "agentShow", agentId });
+    else this.agentToShow = agentId;
+  }
+
+  // The panel's subagent, read while the panel shows (the page asked: it opened, or showed it again)
+  private openAgentRead(agentId: string): void {
+    const was = this.agentRead;
+    if (was && was.agentId === agentId && was.chatId === this.chatId) {
+      if (was.last) this.post({ type: "agent", answer: was.last });
+      was.viewChanged(this.surface.visible);
+      return;
+    }
+    was?.dispose();
+    const read = new AgentRead(this.host, this.chatId, agentId, {
+      backend: this.owner.ext.backend, configDirArgs: () => this.settings.configDirArgs(), profileDir: this.chat.profileDir,
+      show: (answer) => {
+        if (this.agentRead === read) this.post({ type: "agent", answer });
+      },
+    });
+    this.agentRead = read;
+    read.viewChanged(this.surface.visible);
+  }
+
+  // The agent panel's box: your words for a subagent of this chat that runs now, which the main chat is asked to pass on
+  // (agentRelayText), sent as your message to it is (send: its route, one at a time), for when its turn ends while it
+  // asks you something (agentRelayWaits: never the answer to what it asks). One that ended isn't offered: a message
+  // would start it again
+  private async relay(agentId: string, words: string): Promise<SendResult> {
+    const text = words.trim();
+    if (!text) return { ok: false, message: "Write your message first" };
+    const { session } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    const listed = session ? agentOf(session, agentId) : null;
+    const read = this.agentRead?.agentId === agentId ? this.agentRead.last?.agent : undefined;
+    const status = listed?.status ?? read?.status;
+    if (!session || status !== "running") return { ok: false, message: AGENT_NOT_RUNNING };
+    const r = await this.owner.send(this.chat, agentRelayText(listed?.description || read?.description || listed?.type || read?.type || "",
+                                                              agentId, text), "enter", agentRelayWaits(session));
+    await this.read.sent(!!this.host && !!r.went);
+    return r;
   }
 
   // An answer to what the chat asks, on its way or gone (ChatPanes.answer): shown at once
@@ -1233,6 +1292,12 @@ class Pane implements Disposable, ReadPlace {
           this.draft(this.pendingDraft);
           this.pendingDraft = "";
         }
+        this.agentRead?.dispose();   // (a page loaded again: its panel is closed, till it opens one)
+        this.agentRead = null;
+        if (this.agentToShow) {   // (Open its chat on the dashboard, before its page was ready)
+          this.post({ type: "agentShow", agentId: this.agentToShow });
+          this.agentToShow = "";
+        }
         // (a new chat's task: its first message, shown as sent at once, as one you typed)
         if (this.fresh?.task) {
           this.post({ type: "startWith", text: this.fresh.task });
@@ -1411,6 +1476,17 @@ class Pane implements Disposable, ReadPlace {
       }
       case "openAgentRun":
         if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId)) await actions.openAgentRun(this.chat, m.agentId);
+        break;
+      case "agentOpen":
+        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && !this.fresh) this.openAgentRead(m.agentId);
+        break;
+      case "agentClose":
+        this.agentRead?.dispose();
+        this.agentRead = null;
+        break;
+      case "agentRelay":
+        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && typeof m.text === "string")
+          this.result("agentRelay", await this.relay(m.agentId, m.text));
         break;
       case "openWindow":
         // (a background chat's: a terminal on it, claude attach, also where its window is this tab)
@@ -1764,6 +1840,8 @@ class Pane implements Disposable, ReadPlace {
     for (const h of this.held.values()) this.owner.sendHeld(this.chat, h.text, h.how, h.until);
     this.held.clear();
     this.owner.leaveRead(this, this.read); // (its chat's read goes on for its other pane; with none, it ends)
+    this.agentRead?.dispose();
+    this.agentRead = null;
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
     this.closed.fire(undefined);

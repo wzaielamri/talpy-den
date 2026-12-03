@@ -900,7 +900,7 @@ test("a dialog answer from a page never reaches the session", () => {
     star: true, chatAct: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
     hideHost: true, showHost: true, keepOff: true, pickHosts: true, setupUsageBars: true, openUsagePage: true, week: true, limits: true,
     openWeekChat: true, weekRule: true, weekRevoke: true, perms: true, projects: true, recentMore: true, newChatIn: true, copy: true, gameBest: true,
-    settingRow: true, accountsPage: true,
+    settingRow: true, accountsPage: true, openAgentChat: true,
   };
   const pane: Record<Exclude<PaneMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,
@@ -908,7 +908,7 @@ test("a dialog answer from a page never reaches the session", () => {
     openPlan: true, openAgentRun: true, moveToClaudeCode: true, chatAct: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, latest: true,
     sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, openPicture: true, made: true, openMade: true, saveMade: true, textSize: true,
     diffLayout: true, chatWidth: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
-    setOptions: true, replies: true, hideReply: true, dictate: true, draftChanged: true,
+    setOptions: true, replies: true, hideReply: true, dictate: true, draftChanged: true, agentOpen: true, agentClose: true, agentRelay: true,
   };
   for (const type of new Set([...Object.keys(webview), ...Object.keys(pane)])) {
     // (with the fields an app message has, too: its kind decides)

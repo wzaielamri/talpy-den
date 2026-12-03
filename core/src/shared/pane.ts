@@ -3,8 +3,8 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { afterTurnWaits, clockText, formatTokens, hostLabel } from "./model";
-import type { Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
+import { afterTurnWaits, clockText, duration, formatTokens, hostLabel } from "./model";
+import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
@@ -53,6 +53,10 @@ export interface PaneItem {
   command?: { shell?: boolean; output?: string; error?: boolean }; // you: a command you ran (/compact, !ls: pane.py commands.py), what it printed (ANSI colours kept: ansi.mjs)
   of?: string; // made: the key of the step or the reply it's under
   made?: Made; // made: what it is (pane.py made.py); its text is its name, or "Plan: " and its title
+  // (a subagent's own conversation, the agent panel's: pane.py --agent)
+  task?: boolean; // you: its task, the main chat's words (its first prompt)
+  from?: "main"; // you: a message of the main chat's (SendMessage), not yours
+  report?: boolean; // claude: what it handed back to the main chat
 }
 
 // What Claude made, under the step that made it or the reply that names it (pane.py made.py): a
@@ -468,6 +472,8 @@ export type PaneHostMessage =
   // (that message is before the chat was compacted); not ok: why (missing: the chat isn't there any more)
   | { type: "side"; kind: "part"; id: number; chatId: string; ok: boolean; message: string; part: SidePart | null; missing?: boolean }
   | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
+  | { type: "agent"; answer: AgentConversation } // the agent panel's subagent: its conversation, as it changes (pane.py --agent)
+  | { type: "agentShow"; agentId: string } // open the agent panel on that subagent (the dashboard's, a card's Open its chat)
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
   // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both, Task 19c;
   // never the core's, AppChats passes it on)
@@ -496,7 +502,12 @@ export type PaneMessage =
   | { type: "openRemoteControl" } // its page on claude.ai/code
   | { type: "chatOptions"; model: string; effort: string; mode: string } // a new chat's ⚙ line (kept for the next new chat)
   | { type: "openPlan" } // the plan it made
-  | { type: "openAgentRun"; agentId: string } // a subagent's whole run, in the Markdown preview (its strip)
+  | { type: "openAgentRun"; agentId: string } // a subagent's whole run, in the Markdown preview (the agent panel's head)
+  // the agent panel (Open its chat): open on that subagent, its conversation read while it shows; closed; your words
+  // for it, which the main chat is asked to pass on (agentRelayText; answered with result "agentRelay")
+  | { type: "agentOpen"; agentId: string }
+  | { type: "agentClose" }
+  | { type: "agentRelay"; agentId: string; text: string }
   | { type: "moveToClaudeCode" } // Claude quits in its terminal, the chat reopens in a Claude Code panel (asks first)
   | { type: "chatAct"; act: ChatAct; id?: number } // an item of the chat's menu, the ⋯ in its header (shared/chatMenu.ts): for this chat (id: answered with chatActDone)
   | { type: "copy"; text: string } // a code block of a reply, to the clipboard
@@ -1638,4 +1649,110 @@ export function recentAsRow(c: RecentChat): Pick<Session, "sessionId" | "chatId"
 } {
   return { sessionId: c.sessionId, chatId: c.sessionId, profileDir: c.profileDir, name: c.name, cwd: c.cwd, state: "done", pid: null,
            kind: "chat", review: c.review ?? null, changes: c.changes ?? null };
+}
+
+// A subagent's own chat, in Talpy Chat's side panel (the agent panel: its agents' list, a workflow's, the dashboard's and
+// a card's Open its chat): its conversation as pane.py --conversation CHAT --agent ID reads it, live while it shows, and
+// while it runs a box that asks the main chat to pass your words on. Claude Code takes no message for an agent from
+// outside (its terminal's agent view hands one over in memory), so the main chat passes them on with SendMessage
+export interface AgentFacts {
+  description: string;
+  name: string;
+  type: string;
+  model: string | null;
+  status: "running" | "done" | "stopped" | "failed";
+  activity: string;
+  finished: boolean; // Claude Code says so (its meta file)
+  started: number | null;
+  updated: number | null;
+}
+export interface AgentConversation {
+  ok: boolean;
+  agentId: string;
+  items?: PaneItem[];
+  more?: boolean; // older steps aren't in it (its whole run, as Markdown, has them)
+  agent?: AgentFacts;
+  message?: string;
+  missing?: boolean;
+}
+export const AGENT_OPEN_CHAT = "Open its chat";
+export const AGENT_OPEN_CHAT_TIP = "Its own conversation in the side panel, live while it runs: what it was asked, each of its steps and its report.";
+export const AGENT_MARKDOWN = "Open as Markdown";
+export const AGENT_MARKDOWN_TIP = "Its whole run as a Markdown page: a copy you can keep, search or share";
+export const AGENT_CLOSE = "Close its chat";
+export const AGENT_TASK = "Its task";
+export const AGENT_TASK_TIP = "What the main chat asked it to do";
+export const AGENT_FROM_MAIN = "From the main chat";
+export const AGENT_REPORT = "Its report";
+export const AGENT_REPORT_TIP = "What it handed back to the main chat";
+export const AGENT_EARLIER = "Its earlier steps aren't shown here: its whole run has them.";
+export const AGENT_PLACEHOLDER = "Ask the main chat to pass this on…";
+export const AGENT_RELAY_NOTE = "Claude Code can't write to an agent from outside: the main chat passes your words on with SendMessage, which " +
+  "costs it a turn, and the agent sees them as the main chat's.";
+export const AGENT_RELAY_WAITS = "The main chat asks you something: your words wait till its turn ends, never as the answer to what it asks, " +
+  "and may reach the agent only once it's done.";
+export const AGENT_NOT_RUNNING = "It isn't running any more: a message would start it again as a new run";
+
+// What the main chat is asked (sent as your message to it, by its own way: agentRelay): your words word for word, for the
+// agent it names, never to act on itself, nor to start one that finished again
+export function agentRelayText(description: string, agentId: string, words: string): string {
+  const name = description.replace(/\s+/g, " ").replace(/"/g, "'").trim() || "agent";
+  return `Please pass this on to your subagent "${name}" (agent id ${agentId}) with SendMessage, word for word, and don't act on it ` +
+    `yourself. If it has finished already, don't start it again: tell me so instead.\n\n${words.trim()}`;
+}
+
+// Whether your words for an agent wait for the main chat's turn to end (pane.py --after-turn, as Compact's do): only
+// while it asks you something, so they're never the answer to what it asks. While it works they go at once, as the
+// chat's own send does then: Claude takes them in at its next step, the soonest the agent can have them (its turn's end
+// comes after a foreground agent's)
+export function agentRelayWaits(chat: Pick<PaneChat, "state"> | null | undefined): boolean {
+  return chat?.state === "waiting";
+}
+// The panel's foot, as the agent and the main chat are now: "send" (the box; your words go now), "waits" (the box, while
+// the main chat asks something: for when its turn ends), or "ended" (no box: a message would start it again)
+export type AgentFoot = "send" | "waits" | "ended";
+export function agentFoot(status: AgentFacts["status"] | undefined, chat: Pick<PaneChat, "state"> | null | undefined): AgentFoot {
+  if (status !== "running") return "ended";
+  return agentRelayWaits(chat) ? "waits" : "send";
+}
+// The line where the box would be, once it ended
+export function agentEndedText(status: AgentFacts["status"] | undefined): string {
+  const how = status === "failed" ? "It ended on an error" : status === "stopped" ? "It was stopped" : "It finished";
+  return `${how}. A message now would start it again as a new run, so there's no box here.`;
+}
+
+// One of the chat's subagents by its id: its own, or one of a workflow's (null: not listed now)
+export function agentOf(chat: Pick<PaneChat, "agents" | "workflows"> | null | undefined, id: string): Agent | null {
+  return chat?.agents?.tree.find((a) => a.id === id) ?? chat?.workflows?.runs.flatMap((r) => r.agents).find((a) => a.id === id) ?? null;
+}
+
+// The panel's head: its name (its description, else its type), what it is ("Explore · Haiku 5.5"), and its state with its
+// time ("Running · 4m", "Done after 3m", "Stopped"): its row's while it's listed (live, as the dashboard's), else what
+// its own read says
+export function agentHead(facts: AgentFacts | undefined, row: Agent | null, now: number): { title: string; kind: string; state: string; status: AgentFacts["status"] } {
+  const type = row?.type || facts?.type || "";
+  const model = row?.model || facts?.model || "";
+  const status = (row?.status ?? facts?.status ?? "running") as AgentFacts["status"];
+  const started = row?.started ?? facts?.started ?? null;
+  const updated = row?.updated ?? facts?.updated ?? null;
+  const title = row?.description || facts?.description || facts?.name || type || "Subagent";
+  const state = status === "running" ? `Running${started ? ` · ${duration(now - started)}` : ""}`
+    : status === "done" ? (started && updated && updated > started ? `Done after ${duration(updated - started)}` : "Done")
+    : status === "failed" ? "Failed" : "Stopped";
+  return { title, kind: [type, model].filter(Boolean).join(" · "), state, status };
+}
+
+// An agent panel's answer (pane.py --agent's), each field only as what it can be
+export function agentAnswerOf(v: unknown): AgentConversation | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as Record<string, any>;
+  if (typeof r.agentId !== "string") return null;
+  if (!r.ok) return { ok: false, agentId: r.agentId, message: typeof r.message === "string" ? r.message : "", ...(r.missing === true ? { missing: true } : {}) };
+  const a = r.agent && typeof r.agent === "object" ? r.agent : {};
+  const str = (x: unknown) => (typeof x === "string" ? x : "");
+  const ms = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null);
+  const status = ["running", "done", "stopped", "failed"].includes(a.status) ? a.status : "running";
+  return { ok: true, agentId: r.agentId, items: Array.isArray(r.items) ? r.items : [], more: r.more === true,
+           agent: { description: str(a.description), name: str(a.name), type: str(a.type), model: str(a.model) || null, status,
+                    activity: str(a.activity), finished: a.finished === true, started: ms(a.started), updated: ms(a.updated) } };
 }
