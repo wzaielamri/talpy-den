@@ -281,6 +281,18 @@
   Continue in a New Chat and Recap, clicked while a background chat asked for
   a permission, denied it with `/compact` as the note; they now wait till it's
   answered and the turn is over.
+- **A chat's working line says what its agents do once its own turn is
+  over.** A background chat whose turn had ended, its subagents still at
+  work, said the end of Claude's last reply there, the same words as the
+  reply above it. It now says the running agent whose step is newest, else
+  a running workflow, else its background commands.
+- **A chat tab's subagents get a line of their own** under the header, after
+  the tasks and the workflows, and the agents list (there and under a
+  chat's row) shows the newest first, the running ones before; past 10 (the
+  running ones counted, and never hidden), the rest wait under *Show N
+  earlier agents*.
+- **A message's time, bookmark and Copy stay sharp while the list
+  scrolls:** their bar is placed on whole pixels.
 
 - **Keep going stays on until you switch it off.** A chat that kept going
   was let go as soon as a turn of it ended by itself, so a chat that ends its
