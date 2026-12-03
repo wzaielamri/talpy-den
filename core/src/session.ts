@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { Accounts } from "./accounts";
 import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
+import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
 import { Backend } from "./agents/claudeCode/backend";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
@@ -61,7 +62,11 @@ export interface SessionOptions {
 // - toggleDemo: made-up chats, or yours again;
 // - answerPermissions, liveMode, dictationModels: the relay's and dictation's settings;
 // - suggestHiddenReplies: the replies hidden with a chip's Don't suggest this, suggested again;
-// - sendPlanFeedback: your comments on a plan's file, sent to Claude (file: its path; slug: its name).
+// - sendPlanFeedback: your comments on a plan's file, sent to Claude (file: its path; slug: its name);
+// - the app's tray menu's (the Plasma widget's right-click items): makeDefault, this computer's account of that folder
+//   (its chatProfile) made the default as the account switch makes it (the widget's Default Account: accounts.py
+//   --default); setPlayful, Playful Talpy on or off (the setting playfulTalpy, as the app's Turn On/Off Playful Talpy);
+//   openUsagePage, claude.ai's usage page in the browser (as the app's Open Usage Page on claude.ai).
 export type SessionCall =
   | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
   | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
@@ -69,7 +74,8 @@ export type SessionCall =
   | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
   | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
-  | { call: "sendPlanFeedback"; file: string; slug: string };
+  | { call: "sendPlanFeedback"; file: string; slug: string }
+  | { call: "makeDefault"; profile: string } | { call: "setPlayful"; on: boolean } | { call: "openUsagePage" };
 
 // run: done once the call is (a call after dispose does nothing)
 export interface Session extends Disposable { run(call: SessionCall): Promise<void> }
@@ -329,6 +335,18 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         }
         case "sendPlanFeedback":
           return sendPlanFeedback(call.file, call.slug);
+        case "makeDefault": {
+          // (the account as the core knows it now: one gone since the menu was made, nothing; a made-up one, never)
+          if (actions.demoOnly()) return;
+          const group = dash.state().status?.groups.find((g) => g.chatProfile === call.profile);
+          if (group) await account.switchTo(group);
+          return;
+        }
+        case "setPlayful":
+          return host.settings.update("playfulTalpy", call.on === true);
+        case "openUsagePage":
+          await host.openExternal(USAGE_PAGE);
+          return;
       }
     },
     dispose(end: SessionEnd = "window closed"): Promise<void> {

@@ -35,10 +35,21 @@
 //   account…): a tooltip has none;
 // - a click (StatusNotifierItem's Activate: KDE's left click) brings the dashboard up, as VS Code's item opens the
 //   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup;
-// - its menu (Linux shows it on a right click): Open Talpy Den; Go to the Chat That Needs You, only while one does
-//   (view.context["talpyDen.needsYou"], as VS Code's view menu shows it); New Chat… and Find a Chat…; then Open
-//   Settings and Quit Talpy Den. VS Code's commands' words, each running what its command runs ({call: "nextChat"},
-//   "newChat", "findChat"; Open Settings: the app's host's openSettings, which shows the dashboard with its settings).
+// - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items (release 3b): Open Talpy
+//   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
+//   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
+//   Projects Again (n), each only while some are hidden (view.menu.hidden); then More, a submenu (the owner's answer to
+//   Q5: the widget lists these flat): Play Peekaboo with Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with
+//   the pets shown and Playful Talpy on), Playful Talpy as a check item (with the pets shown), and Open Usage Page on
+//   claude.ai, always (so More is never empty); then Default Account, the accounts as radio items, the default one
+//   checked (view.menu.accounts: when more than one can be the default), under a heading that's an item of its own
+//   (Electron's Linux menus send no separator's label); then Open Settings and Quit Talpy Den. VS Code's commands'
+//   words, each running what its command runs ({call: "nextChat"}, "newChat", "findChat", "refresh", "showHidden",
+//   "play", which shows the dashboard first; Playful Talpy {call: "setPlayful"}, the usage page {call:
+//   "openUsagePage"}, an account {call: "makeDefault"}, which asks first as the app's Default Claude Account… does;
+//   Open Settings: the app's host's openSettings, which shows the dashboard with its settings). Electron marks a check
+//   or radio item as it's clicked, so the menu is made again from the view after one: it shows what the core says,
+//   never a switch that was refused or cancelled.
 //   After Go to the Chat That Needs You, the chats that need you, then those at work, ten at most (view.chats; Q14):
 //   "name — waiting" or "name — working", a click running {call: "openChat"}; each with its colour as a dot: the
 //   icon dot-<color>-<light|dark>.png (and -2x) where the panel draws a menu item's icon (trayMenuIcons: KDE), else a
@@ -46,8 +57,7 @@
 //   theme: the menu is drawn in the desktop's colour scheme (Plasma's tray menus are the apps' kind of menu, not the
 //   panel's), not in the panel's colours.
 //   Made again only when its items change (Electron's Linux tray takes a changed menu only through setContextMenu): the
-//   chats' ids, names, states and colours, whether one needs you, the apps' theme; never on a timer.
-// Plasma's whole right-click menu (Default Account, the games) is release 3b's.
+//   chats' ids, names, states and colours, whether one needs you, view.menu, the apps' theme; never on a timer.
 // The icon is made once the desktop has a tray (watcher: a StatusNotifierItem watcher on the session bus), also one
 // that comes after the app started, and kept as it goes (Chromium registers it with the next watcher by itself).
 // Without one, Electron would fall back to GTK's XEmbed icon, which no Wayland desktop and no GNOME since 3.26 shows.
@@ -65,9 +75,10 @@ import { type Disposable, Emitter } from "../../../core/src/events";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { PanelColors, PanelState } from "../../../core/src/platform/linux/panelColors";
 import { type TrayState, trayMenuIcons } from "../../../core/src/platform/linux/trayWatch";
-import type { StatusBarView, TrayChat, WindowPort, WindowView } from "../../../core/src/ports";
+import type { StatusBarView, TrayChat, TrayMenuView, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
-import type { ChatColor, Overall } from "../../../core/src/shared/types";
+import { HIDDEN_NOUNS } from "../../../core/src/shared/model";
+import type { ChatColor, GameName, Overall } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
 import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withBadge } from "./trayBadge";
 
@@ -95,6 +106,12 @@ export function trayTip(status: StatusBarView): string {
 }
 
 const PICTURES_MAX = 64; // (pictures kept: a look's poses, badges and dimmed ones are far fewer)
+
+// The menu's items with no view yet: none hidden, no pets known, no account to pick
+const NO_MENU: TrayMenuView = { hidden: [], games: [], playful: null, accounts: [] };
+
+// The games' items, by VS Code's commands' titles (talpyDen.playPeekaboo, runWithTalpy, digWithTalpy)
+const GAME_TITLES: Readonly<Record<GameName, string>> = { peekaboo: "Play Peekaboo with Talpy", run: "Run with Talpy", dig: "Dig with Talpy" };
 
 // The colour the glyphs are drawn in for each (build/trayIcons.mjs COLOURS: Breeze's panel text, Breeze Dark's)
 const DRAWN: Readonly<Record<"light" | "dark", string>> = { light: "#232629", dark: "#fcfcfc" };
@@ -168,6 +185,7 @@ export class AppTray implements WindowPort, Disposable {
   private finishesBefore = 0; // (the turns finished unseen, as last shown: view.blink.finishes)
   private dim = false; // (the blink's step: Talpy at a fifth)
   private blinkTimer: NodeJS.Timeout | undefined;
+  private remake: NodeJS.Immediate | undefined; // (the menu made again after a check or radio item's click)
   private disposed = false;
   private readonly changed = new Emitter<void>();
   private readonly listening: { dispose(): void }[] = [];
@@ -233,6 +251,8 @@ export class AppTray implements WindowPort, Disposable {
     this.blinkTimer = undefined;
     clearInterval(this.glanceTimer);
     this.glanceTimer = undefined;
+    if (this.remake) clearImmediate(this.remake);
+    this.remake = undefined;
     this.pictures.clear();
     for (const d of this.listening) d.dispose();
     app.off("window-all-closed", this.allClosed);
@@ -403,12 +423,24 @@ export class AppTray implements WindowPort, Disposable {
 
   private setMenu(): void {
     if (!this.tray) return;
-    const needsYou = this.shown?.context["talpyDen.needsYou"] === true;
-    const chats = this.shown?.chats ?? [];
-    const made = JSON.stringify([needsYou, chats.map((c) => [c.ref.key, c.ref.sessionId, c.ref.chatId, c.ref.host, c.name, c.state, c.color]), this.dark()]);
+    const view = this.shown;
+    const made = JSON.stringify([view?.context["talpyDen.needsYou"] === true,
+                                 (view?.chats ?? []).map((c) => [c.ref.key, c.ref.sessionId, c.ref.chatId, c.ref.host, c.name, c.state, c.color]),
+                                 view?.menu ?? NO_MENU, this.dark()]);
     if (made === this.menuItems) return;
     this.menuItems = made;
-    this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(needsYou, chats)));
+    this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(view)));
+  }
+
+  // The menu made again from the view, once the click that marked a check or radio item is done (not from inside it:
+  // the panel's menu is still handing it over)
+  private remade(): void {
+    this.remake ??= setImmediate(() => {
+      this.remake = undefined;
+      if (this.disposed) return;
+      this.menuItems = "";
+      this.setMenu();
+    });
   }
 
   // (the menu's: the apps' dark or light, which the desktop draws its menus in)
@@ -429,10 +461,19 @@ export class AppTray implements WindowPort, Disposable {
     return image;
   }
 
-  // The menu's items, each doing what VS Code's command of its name does (needsYou: a chat needs you; chats: those the
-  // menu lists; the smoke test clicks them here, where no icon is made)
-  menuTemplate(needsYou: boolean, chats: readonly TrayChat[] = []): MenuItemConstructorOptions[] {
+  // The menu's items for a view (by default the last one shown), each doing what VS Code's command of its name does (the
+  // smoke test clicks them here, where no icon is made)
+  menuTemplate(view: WindowView | undefined = this.shown): MenuItemConstructorOptions[] {
+    const needsYou = view?.context["talpyDen.needsYou"] === true;
+    const chats = view?.chats ?? [];
+    const menu = view?.menu ?? NO_MENU;
     const item = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => this.o.run(call, label) });
+    // (a check or radio item: its call, then the menu made again from the view; said: its name as it reads, for a failure)
+    const marked = (said: string, call: SessionCall): MenuItemConstructorOptions["click"] => () => {
+      this.o.run(call, said);
+      this.remade();
+    };
+    const separator = { type: "separator" as const };
     const icons = trayMenuIcons(this.o.env ?? process.env);
     // (a failure names it as it reads: its name, not the label's, whose & is doubled)
     const chatItem = (c: TrayChat): MenuItemConstructorOptions => {
@@ -440,13 +481,32 @@ export class AppTray implements WindowPort, Disposable {
       return { ...item(`${c.name.replace(/\s+/g, " ").trim()} — ${c.state}`, { call: "openChat", chat: c.ref }),
                label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
     };
+    // More: the games and Playful Talpy (with the pets shown), then the usage page, always
+    const pets: MenuItemConstructorOptions[] = [
+      ...menu.games.map((game) => item(GAME_TITLES[game], { call: "play", game })),
+      ...(menu.playful === null ? [] : [{ label: "Playful Talpy", type: "checkbox" as const, checked: menu.playful,
+                                          click: marked("Playful Talpy", { call: "setPlayful", on: !menu.playful }) }]),
+    ];
+    const more = [...pets, ...(pets.length ? [separator] : []), item("Open Usage Page on claude.ai", { call: "openUsagePage" })];
+    // Default Account: a heading, then each account (its & doubled, as a chat's name), the default one checked
+    const accounts: MenuItemConstructorOptions[] = menu.accounts.length
+      ? [separator, { label: "Default Account", enabled: false },
+         ...menu.accounts.map((a) => ({ label: menuName(a.title), type: "radio" as const, checked: a.isDefault,
+                                        click: marked(a.title, { call: "makeDefault", profile: a.profile }) }))]
+      : [];
     return [
       { label: "Open Talpy Den", click: () => void this.o.pages.show() },
       ...(needsYou ? [item("Go to the Chat That Needs You", { call: "nextChat" })] : []),
-      ...(chats.length ? [{ type: "separator" as const }, ...chats.map(chatItem), { type: "separator" as const }] : []),
+      ...(chats.length ? [separator, ...chats.map(chatItem), separator] : []),
       item("New Chat…", { call: "newChat" }),
       item("Find a Chat…", { call: "findChat" }),
-      { type: "separator" },
+      separator,
+      item("Refresh", { call: "refresh" }),
+      ...menu.hidden.map((h) => item(`Show Hidden ${HIDDEN_NOUNS[h.kind][2]} Again (${h.count})`, { call: "showHidden", kind: h.kind })),
+      separator,
+      { label: "More", submenu: more },
+      ...accounts,
+      separator,
       { label: "Open Settings", click: () => this.o.openSettings() },
       { label: "Quit Talpy Den", click: () => this.o.quit() },
     ];

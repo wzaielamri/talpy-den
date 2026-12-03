@@ -655,6 +655,62 @@ for (const mode of MODES) {
     }
   });
 
+  // The tray's Default Account radios (Task 26): a click makes that account the default, as the widget's Default
+  // Account does (accounts.py --default with its folder), through the account switch, which asks first as the app's
+  // Default Claude Account… does; an account gone since the menu was made: nothing
+  test(`${mode}: makeDefault switches to that account as the widget does`, linuxOnly, async () => {
+    const work = path.join(testEnvironment().home, ".claude-work");
+    fs.mkdirSync(work);
+    fs.writeFileSync(path.join(work, ".profile-name"), "work\n");
+    const { world, asked } = appWorld();
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    try {
+      assert.ok(await until(() => (lastState(page.posts)?.status?.groups.length ?? 0) === 2), "both accounts are listed");
+      world.fake.answer.message = (text) => (text === "Make work the default account?" ? "Make Default" : undefined);
+      await session.run({ call: "makeDefault", profile: ".claude-work" });
+      assert.deepEqual(asked("accounts.py").filter((a) => a[0] === "--default"), [["--default", ".claude-work"]]);
+      assert.deepEqual(world.fake.recorded.messages.filter((m) => m.options?.modal).map((m) => m.text), ["Make work the default account?"]);
+      // (an account no longer listed: nothing asked, nothing run)
+      await session.run({ call: "makeDefault", profile: ".claude-gone" });
+      assert.deepEqual([asked("accounts.py").filter((a) => a[0] === "--default").length, world.fake.recorded.messages.filter((m) => m.options?.modal).length], [1, 1]);
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+      await done();
+    }
+  });
+
+  // Playful Talpy's check in the tray's More (Task 26): the setting, as the app's Turn On/Off Playful Talpy writes it;
+  // the window's view follows (the tray's menu: no games, the check off)
+  test(`${mode}: setPlayful sets playfulTalpy`, linuxOnly, async () => {
+    const world = newWorld("app");
+    const session = started(world, sessions);
+    try {
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)?.menu.playful === true), "the pets and their games, as by default");
+      assert.deepEqual(world.fakes.window.shown.at(-1)!.menu.games, ["peekaboo", "run", "dig"]);
+      await session.run({ call: "setPlayful", on: false });
+      assert.deepEqual(world.fake.recorded.updates.map((u) => [u.section, u.key, u.value]), [["talpyDen", "playfulTalpy", false]]);
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)!.menu.playful === false), "the tray's view follows");
+      assert.deepEqual(world.fakes.window.shown.at(-1)!.menu.games, []);
+      await session.run({ call: "setPlayful", on: true });
+      assert.equal(world.fake.values.get("playfulTalpy"), true);
+    } finally {
+      await done();
+    }
+  });
+
+  // Open Usage Page on claude.ai in the tray's More (Task 26): the page, in the browser (the host's link opener)
+  test(`${mode}: openUsagePage opens claude.ai's usage page`, linuxOnly, async () => {
+    const world = newWorld("app");
+    const session = started(world, sessions);
+    try {
+      await session.run({ call: "openUsagePage" });
+      assert.deepEqual(world.fake.recorded.external, ["https://claude.ai/settings/usage"]);
+    } finally {
+      await done();
+    }
+  });
+
   // What accounts.py --default says, the app shows, as Plasma does: run for real here (the made-up home, with VS Code
   // on this computer and its settings in the test's own config folder), it moves VS Code's Claude too, a program the
   // app does change where VS Code is, and says so in its own words

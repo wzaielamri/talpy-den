@@ -226,3 +226,57 @@ test("the tray's chats: the ones that need you, then those at work, ten at most,
   assert.deepEqual(chats(base).map((t) => t.name), ["abcdef01"]);
   void c;
 });
+
+// The tray's menu, the Plasma widget's right-click items (Task 26): Show Hidden … Again for each kind with some hidden
+// (here or on a host shown), the games with the pets shown and Playful Talpy on, Playful Talpy's check with the pets
+// shown, and the Default Account radios as the widget's defaultChoices (canDefault, two accounts or more, each logged in
+// with a folder of its own; listed when more than one is), never the demo's
+test("the tray's menu: hidden counts, games with pets and playful, accounts only when more than one can be the default", () => {
+  const { fake, settings } = windowSettings();
+  const menu = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).menu;
+  // the demo: nothing hidden, the pets and their games, no account to pick (made up)
+  assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] });
+  fake.values.set("playfulTalpy", false);
+  assert.deepEqual([menu(demoState(NOW)).games, menu(demoState(NOW)).playful], [[], false], "Playful Talpy off: no games, its check off");
+  fake.values.set("showPet", false);
+  assert.deepEqual([menu(demoState(NOW)).games, menu(demoState(NOW)).playful], [[], null], "no pets: neither");
+  fake.values.set("showPet", true);
+  fake.values.set("playfulTalpy", true);
+  // what's hidden, here and on a host shown, in the kinds' order; none of a kind: not listed
+  const hidden = withStates(demoState(NOW), ["working"]);
+  Object.assign(hidden.status!, { dismissed: 2, hiddenMemories: 1 });
+  const host = structuredClone(demoState(NOW).hosts[0]);
+  host.result = { ...host.result!, groups: [], dismissed: 1, hiddenProjects: 4 };
+  hidden.hosts = [host];
+  assert.deepEqual(menu(hidden).hidden, [{ kind: "chats", count: 3 }, { kind: "memories", count: 1 }, { kind: "projects", count: 4 }]);
+  // two accounts that can be the default: both, the default one marked
+  const two = withStates(demoState(NOW), ["working"]);
+  two.demo = false;
+  const personal = two.status!.groups[0];
+  const work: Group = { ...personal, id: "work", name: "work", title: "work · Team", profileKeys: [".claude-work"], chatProfile: ".claude-work", defaultHere: true,
+                        sessions: [] };
+  two.status!.groups.push(work);
+  Object.assign(two.status!, { canDefault: true });
+  assert.deepEqual(menu(two).accounts, [{ profile: ".claude", title: "personal · Max", isDefault: false }, { profile: ".claude-work", title: "work · Team", isDefault: true }]);
+  // (nothing it could point elsewhere: none, as the widget's)
+  Object.assign(two.status!, { canDefault: false });
+  assert.deepEqual(menu(two).accounts, []);
+  Object.assign(two.status!, { canDefault: true });
+  // (one logged out, or with no folder of its own: left out, and the one left is none to pick)
+  work.loggedOut = true;
+  assert.deepEqual(menu(two).accounts, []);
+  work.loggedOut = false;
+  work.chatProfile = "";
+  assert.deepEqual(menu(two).accounts, []);
+  work.chatProfile = ".claude-work";
+  // (the demo's made-up accounts: never)
+  assert.deepEqual(menu({ ...two, demo: true }).accounts, []);
+  // (a host's accounts aren't this computer's to make the default)
+  const onHost = withStates(demoState(NOW), ["working"]);
+  onHost.demo = false;
+  Object.assign(onHost.status!, { canDefault: true });
+  const lab = structuredClone(demoState(NOW).hosts[0]);
+  lab.result = { ...lab.result!, groups: [work] };
+  onHost.hosts = [lab];
+  assert.deepEqual(menu(onHost).accounts, []);
+});

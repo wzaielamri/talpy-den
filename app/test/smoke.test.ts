@@ -378,9 +378,9 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
 
   // the tray's Open Settings (its menu's item, as the icon's menu is built from them: no icon is made here) lands on it
   // too, the dashboard brought up
-  type Test = { talpyDenTest: { pages: { hide(): void; visible: boolean }; tray: { menuTemplate(needsYou: boolean): { label?: string; click?: () => void }[] } } };
+  type Test = { talpyDenTest: { pages: { hide(): void; visible: boolean }; tray: { menuTemplate(): { label?: string; click?: () => void }[] } } };
   await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.hide());
-  await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.tray.menuTemplate(false).find((i) => i.label === "Open Settings")!.click!());
+  await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.tray.menuTemplate().find((i) => i.label === "Open Settings")!.click!());
   assert.ok(await until(async () => (await pageShows()).settings, 10000), "the settings page");
   assert.equal(await app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.pages.visible), true, "the dashboard brought up");
 
@@ -2307,7 +2307,7 @@ describe("first start", skip, () => {
 // world's gdbus: it notes each Notify and says what's clicked), the screen's lock (the screen saver's signals) and a
 // systemctl that knows no unit. Started as the autostart entry starts it (--hidden). The tray's icon can't be clicked
 // here (Playwright can't reach a native menu, and on the headless platform no icon is made: tray.ts), so its menu's
-// items are clicked through the menu they're built into (talpyDenTest.tray.menuTemplate, with the view the tray shows)
+// items are clicked through the menu they're built into (talpyDenTest.tray.menuTemplate: of the view the tray shows)
 describe("end to end", skip, () => {
   const SHORT = "b0000000-0000-4000-8000-000000000001";
   const TURN = "b0000000-0000-4000-8000-000000000003";
@@ -2320,18 +2320,18 @@ describe("end to end", skip, () => {
     talpyDenTest: {
       pages: { visible: boolean; focused: boolean; hide(): void };
       chats: { targets: unknown[]; focused: boolean };
-      tray: { view?: { context: Record<string, unknown>; chats: unknown[]; status: { overall: string } }; menuTemplate(needsYou: boolean, chats: unknown[]): TrayItem[] };
+      tray: { view?: { status: { overall: string } }; menuTemplate(): TrayItem[] };
     };
   };
   // (the tray's menu as it shows now: its items' labels, separators left out)
   const trayMenu = () => e2eApp.evaluate(() => {
     const tray = (globalThis as unknown as Test).talpyDenTest.tray;
-    return tray.menuTemplate(tray.view?.context["talpyDen.needsYou"] === true, tray.view?.chats ?? []).filter((i) => i.type !== "separator").map((i) => i.label);
+    return tray.menuTemplate().filter((i) => i.type !== "separator").map((i) => i.label);
   });
   // (an item of it clicked)
   const trayClick = (label: string) => e2eApp.evaluate((_electron, l) => {
     const tray = (globalThis as unknown as Test).talpyDenTest.tray;
-    tray.menuTemplate(tray.view?.context["talpyDen.needsYou"] === true, tray.view?.chats ?? []).find((i) => i.label === l)!.click!();
+    tray.menuTemplate().find((i) => i.label === l)!.click!();
   }, label);
   const shownFocused = () => e2eApp.evaluate(() => {
     const t = (globalThis as unknown as Test).talpyDenTest;
@@ -2364,7 +2364,7 @@ describe("end to end", skip, () => {
     assert.ok(await until(() => comes(e2e!.core.journal).length > 0, 60000), e2e!.core.journal.join("\n"));
     // the tray: its menu, with the chat at work (the icon itself where the platform has one: not on the headless one)
     assert.ok(await until(async () => (await trayMenu()).includes("Bench turn chat — working"), 60000), (await trayMenu()).join(" | "));
-    assert.deepEqual(await trayMenu(), ["Open Talpy Den", "Bench turn chat — working", "New Chat…", "Find a Chat…", "Open Settings", "Quit Talpy Den"]);
+    assert.deepEqual(await trayMenu(), ["Open Talpy Den", "Bench turn chat — working", "New Chat…", "Find a Chat…", "Refresh", "More", "Open Settings", "Quit Talpy Den"]);
     assert.equal(await e2eApp.evaluate(() => (globalThis as unknown as { talpyDenTest: { tray: { tray?: unknown } } }).talpyDenTest.tray.tray !== undefined),
       e2e!.kind === "xvfb", "the icon made (none on the headless platform)");
     assert.equal(await e2eApp.evaluate(() => (globalThis as unknown as Test).talpyDenTest.tray.view?.status.overall), "working");

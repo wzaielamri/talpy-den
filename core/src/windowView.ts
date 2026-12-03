@@ -9,18 +9,25 @@
 //   shows it too, and blinks while a chat that began to need you hasn't been seen);
 // - the context keys the menus show by, the plans folders Send Feedback's button shows in, the plan files that
 //   take comments;
-// - Talpy Chat's view with no chat in it.
+// - Talpy Chat's view with no chat in it;
+// - the app's tray menu: its chats (trayChats), and the Plasma widget's right-click items (trayMenu).
 
 import * as path from "node:path";
 import type { AccountShown } from "./accountSwitch";
 import { windowFolders } from "./actions";
 import type { WindowFolder } from "./host";
-import type { StatusBarView, TrayChat, WindowView } from "./ports";
+import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
 import { allGroups, chatMark, chatRefOf, claudeCodeGroup, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, tooltipLines } from "./shared/model";
-import type { ViewState } from "./shared/types";
+import type { GameName, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
+const GAMES: GameName[] = ["peekaboo", "run", "dig"]; // (the widget's menu's order)
+
+// What's hidden of each kind, here and on the hosts shown (Show Hidden … Again's count), in HIDDEN_KINDS' order
+function hiddenCounts(state: ViewState): { kind: HiddenKind; count: number }[] {
+  return HIDDEN_KINDS.map((kind) => ({ kind, count: hiddenCount(state.status, kind) + state.hosts.reduce((sum, h) => sum + hiddenCount(h.result, kind), 0) }));
+}
 
 // The status bar item; showUsage: the settings show the usage in it (talpyDen.showUsageInStatusBar)
 export function statusBarView(state: ViewState, account: AccountShown | null, showUsage: boolean): StatusBarView {
@@ -81,10 +88,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
   const context: Record<string, unknown> = { "talpyDen.needsYou": waiting > 0 };
   // (Show Hidden … Again shows only when something of that kind is hidden here or on a host shown)
-  for (const kind of HIDDEN_KINDS) {
-    const n = hiddenCount(state.status, kind) + state.hosts.reduce((sum, h) => sum + hiddenCount(h.result, kind), 0);
-    context[`talpyDen.hidden.${kind}`] = n > 0;
-  }
+  for (const { kind, count } of hiddenCounts(state)) context[`talpyDen.hidden.${kind}`] = count > 0;
   // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
   context["talpyDen.planFolders"] = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")),
                                                  ...[...projectPlans].map((f) => path.dirname(f))])];
@@ -104,5 +108,27 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
       account: groups.length > 1 ? defaultGroup(groups)?.title : undefined,
     },
     chats: trayChats(state),
+    menu: trayMenu(state, settings),
+  };
+}
+
+// The rest of the tray's menu, the Plasma widget's right-click items (main.qml contextualActions): Show Hidden … Again
+// for each kind with some hidden; the games with the pets shown and Playful Talpy on, and Playful Talpy's check with the
+// pets shown (as VS Code's ⋯ menu offers them); and the Default Account radios, as the widget's defaultChoices: this
+// computer's accounts, when accounts.py --default can point something at one (canDefault) and there are two or more,
+// each one logged in with a folder of its own, listed when more than one is (never the demo's made-up ones)
+export function trayMenu(state: ViewState, settings: Settings): TrayMenuView {
+  const pets = settings.viewSettings();
+  const showPet = pets.showPet !== false;
+  const playful = pets.playful !== false;
+  const status = state.status;
+  // (canDefault: talpy_den.py's, which the status type doesn't name)
+  const groups = !state.demo && status && (status as { canDefault?: unknown }).canDefault === true && status.groups.length > 1 ? status.groups : [];
+  const choices = groups.filter((g) => !g.loggedOut && g.chatProfile);
+  return {
+    hidden: hiddenCounts(state).filter((h) => h.count > 0),
+    games: showPet && playful ? [...GAMES] : [],
+    playful: showPet ? playful : null,
+    accounts: choices.length > 1 ? choices.map((g) => ({ profile: g.chatProfile, title: g.title, isDefault: g.defaultHere === true })) : [],
   };
 }

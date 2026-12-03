@@ -12,7 +12,7 @@ import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
 import type { DashboardClose, LastWindowClose } from "../../core/src/app/trayHost";
 import { Emitter } from "../../core/src/events";
-import type { TrayChat, WindowView } from "../../core/src/ports";
+import type { TrayChat, TrayMenuView, WindowView } from "../../core/src/ports";
 import type { SessionCall } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
 import { CHAT_COLORS, type ChatColor, type ChatRef, OVERALLS, type Overall, type ViewState } from "../../core/src/shared/types";
@@ -24,7 +24,7 @@ import type { PanelColors } from "../../core/src/platform/linux/panelColors";
 import { AppTray, BREEZE_STATE, GLANCE, GLANCE_MS, menuName, quitApp, startOrExit, stateColor, tintBitmap, trayIconOf, type TrayIconStyle } from "../src/main/tray";
 import { badgeFill, badgeFile, BREEZE_BADGE, dimmed, trayBadge, withBadge } from "../src/main/trayBadge";
 import { setAppTheme } from "../src/main/windows";
-import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, Tray } from "./electron-stub";
+import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, StubMenu, type StubMenuItem, Tray } from "./electron-stub";
 
 const APP = path.join(__dirname, "..", ".."); // (app/out/test: the app's folder)
 const ICONS = path.join(APP, "build", "tray");
@@ -38,8 +38,12 @@ function dashboard(): AppPages {
   return new AppPages(stateFile() as never, () => undefined);
 }
 
+// The tray menu's rest with nothing in it (no pets, nothing hidden, one account)
+const NO_MENU: TrayMenuView = { hidden: [], games: [], playful: null, accounts: [] };
+
 // The window's view, as the core makes it: the status bar item's for state (an account named or none)
-function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[]; badge?: WindowView["badge"]; blink?: WindowView["blink"] } = {}): WindowView {
+function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[]; badge?: WindowView["badge"]; blink?: WindowView["blink"];
+                                     menu?: TrayMenuView } = {}): WindowView {
   return {
     status: statusBarView(state, o.account ?? null, true),
     badge: o.badge ?? { waiting: 0, finished: 0 },
@@ -48,8 +52,19 @@ function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown 
     planFiles: [],
     emptyChat: { folders: [] },
     chats: o.chats ?? [],
+    menu: o.menu ?? NO_MENU,
   };
 }
+
+// A submenu of a menu, by its item's label (the stub keeps an item's submenu as its template)
+function submenu(menu: StubMenu, label: string): StubMenu {
+  const item = menu.items.find((i) => i.label === label);
+  if (!Array.isArray(item?.submenu)) throw new Error(`no submenu ${label}`);
+  return new StubMenu(item.submenu as StubMenuItem[]);
+}
+
+// (one turn of the event loop: what a click left for after it is done)
+const turn = () => new Promise<void>((done) => setImmediate(done));
 
 // A chat of the tray's menu
 function chat(name: string, state: "waiting" | "working", color: ChatColor | null = null): TrayChat {
@@ -210,15 +225,15 @@ test("the tooltip has the status label and lines", () => {
 test("the menu offers the chat that needs you only when one does", async () => {
   const t = tray();
   const labels = () => t.icon.menu!.labels();
-  const plain = ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"];
+  const plain = ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-", "Open Settings", "Quit Talpy Den"];
   assert.deepEqual(labels(), plain);
   // (its items, as the menu is built from them: the smoke test clicks Open Settings there, where no icon is made)
-  assert.deepEqual(t.tray.menuTemplate(false).map((i) => (i.type === "separator" ? "-" : i.label)), plain);
+  assert.deepEqual(t.tray.menuTemplate().map((i) => (i.type === "separator" ? "-" : i.label)), plain);
   t.tray.show(view(withStates("working")));
   assert.deepEqual(labels(), plain);
   const built = t.icon.menus;
   t.tray.show(view(withStates("waiting"), { needsYou: true }));
-  assert.deepEqual(labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"]);
+  assert.deepEqual(labels(), ["Open Talpy Den", "Go to the Chat That Needs You", ...plain.slice(1)]);
   assert.equal(t.icon.menus, built + 1, "rebuilt as its items changed");
   t.tray.show(view(withStates("waiting", "working"), { needsYou: true }));
   assert.equal(t.icon.menus, built + 1, "not rebuilt while they stay");
@@ -233,6 +248,98 @@ test("the menu offers the chat that needs you only when one does", async () => {
   assert.deepEqual(t.asked, { quit: 1, settings: 1, usageBars: 0, closing: 0, lastClosing: 0 });
   t.tray.show(view(withStates("working")));
   assert.deepEqual(labels(), plain);
+  t.tray.dispose();
+  t.pages.dispose();
+});
+
+// Task 26: the Plasma widget's right-click items (main.qml contextualActions), in its order, but with the games, Playful
+// Talpy and the usage page under More (the owner's answer to Q5), each running what its command does: Refresh; Show
+// Hidden … Again (n) for each kind with some hidden; the games (play: the dashboard shown first); Playful Talpy, a check
+// item; Open Usage Page on claude.ai
+test("the menu has the widget's items in its order, each running its call; the games, Playful Talpy and the usage page under More", async () => {
+  const t = tray();
+  const menu: TrayMenuView = { hidden: [{ kind: "chats", count: 3 }, { kind: "projects", count: 1 }], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] };
+  t.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats: [chat("Fix", "waiting")], menu }));
+  assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "-", "New Chat…", "Find a Chat…", "-",
+    "Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
+  const more = submenu(t.icon.menu!, "More");
+  assert.deepEqual(more.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Playful Talpy", "-", "Open Usage Page on claude.ai"]);
+  assert.deepEqual([more.items[3].type, more.items[3].checked], ["checkbox", true], "Playful Talpy: a check item, on");
+  for (const label of ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)"]) t.icon.menu!.click(label);
+  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Playful Talpy", "Open Usage Page on claude.ai"]) more.click(label);
+  assert.deepEqual(t.ran, [{ call: "refresh" }, { call: "showHidden", kind: "chats" }, { call: "showHidden", kind: "projects" },
+    { call: "play", game: "peekaboo" }, { call: "play", game: "run" }, { call: "play", game: "dig" }, { call: "setPlayful", on: false }, { call: "openUsagePage" }]);
+  assert.deepEqual(t.labels, ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy",
+    "Playful Talpy", "Open Usage Page on claude.ai"], "each with its label (a failure names it)");
+  // (Playful Talpy off: no games, its check off, and a click turns it on)
+  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], playful: false } }));
+  const off = submenu(t.icon.menu!, "More");
+  assert.deepEqual(off.labels(), ["Playful Talpy", "-", "Open Usage Page on claude.ai"]);
+  assert.equal(off.items[0].checked, false);
+  off.click("Playful Talpy");
+  assert.deepEqual(t.ran.at(-1), { call: "setPlayful", on: true });
+  // (made again only when the menu's items change: not for the same ones)
+  const made = t.icon.menus;
+  await turn(); // (the check's click: the menu made again, once)
+  assert.equal(t.icon.menus, made + 1);
+  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], playful: false } }));
+  assert.equal(t.icon.menus, made + 1, "not while they stay");
+  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], playful: false, hidden: [{ kind: "chats", count: 4 }] } }));
+  assert.equal(t.icon.menus, made + 2, "a count changed");
+  assert.deepEqual(t.icon.menu!.labels().filter((l) => l.startsWith("Show Hidden")), ["Show Hidden Chats Again (4)"]);
+  t.tray.dispose();
+  t.pages.dispose();
+});
+
+// The Default Account radios (the widget's defaultChoices), under their heading, the default one checked; a click on
+// another makes it the default (makeDefault: the core asks first, and accounts.py says no while a chat would be cut off),
+// and the menu is made again from the view after it (Electron marks a radio as it's clicked): it shows the default the
+// core says, never a switch refused or cancelled
+test("the default account is the checked radio, a click on another switches", async () => {
+  const t = tray();
+  const accounts = [{ profile: ".claude", title: "personal · Max", isDefault: true }, { profile: ".claude-work", title: "R&D · Team", isDefault: false }];
+  t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, accounts } }));
+  assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-",
+    "Default Account", "personal · Max", "R&&D · Team", "-", "Open Settings", "Quit Talpy Den"]);
+  const item = (label: string) => t.icon.menu!.items.find((i) => i.label === label)!;
+  assert.deepEqual([item("Default Account").enabled, item("Default Account").click], [false, undefined], "a heading: nothing to click");
+  assert.deepEqual([item("personal · Max").type, item("personal · Max").checked, item("R&&D · Team").type, item("R&&D · Team").checked], ["radio", true, "radio", false]);
+  const made = t.icon.menus;
+  t.icon.menu!.click("R&&D · Team");
+  assert.deepEqual(t.ran, [{ call: "makeDefault", profile: ".claude-work" }]);
+  assert.deepEqual(t.labels, ["R&D · Team"], "a failure names it as it reads");
+  assert.equal(t.icon.menus, made, "not from inside the click");
+  await turn();
+  assert.equal(t.icon.menus, made + 1, "made again after it");
+  assert.equal(item("personal · Max").checked, true, "the default the core says, till it says another");
+  // (the core says work is the default now)
+  t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, accounts: accounts.map((a) => ({ ...a, isDefault: !a.isDefault })) } }));
+  assert.deepEqual([item("personal · Max").checked, item("R&&D · Team").checked], [false, true]);
+  // (one account left to pick: no radios, no heading)
+  t.tray.show(view(withStates("working")));
+  assert.ok(!t.icon.menu!.labels().includes("Default Account"));
+  // (a click whose menu is made again after the tray is gone: nothing)
+  t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, accounts } }));
+  t.icon.menu!.click("R&&D · Team");
+  t.tray.dispose();
+  const left = t.icon.menus;
+  await turn();
+  assert.equal(t.icon.menus, left);
+  t.pages.dispose();
+});
+
+// More is never empty: with no pets (showPet off) it holds the usage page alone, as the widget's menu has only that
+test("with no pets: More holds only the usage page", () => {
+  const t = tray();
+  // (no view yet: no pets known)
+  assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Open Usage Page on claude.ai"]);
+  t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, games: ["peekaboo", "run", "dig"], playful: true } }));
+  assert.equal(submenu(t.icon.menu!, "More").labels().length, 6);
+  t.tray.show(view(withStates("working"), { menu: NO_MENU }));
+  assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Open Usage Page on claude.ai"]);
+  t.icon.menu!.click("Refresh");
+  submenu(t.icon.menu!, "More").click("Open Usage Page on claude.ai");
+  assert.deepEqual(t.ran, [{ call: "refresh" }, { call: "openUsagePage" }]);
   t.tray.dispose();
   t.pages.dispose();
 });
@@ -484,7 +591,7 @@ test("a coloured chat in the tray menu has its dot icon on KDE, and ● before i
     const kde = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" } });
     kde.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
     assert.deepEqual(kde.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "Build — working", "Plain — working", "-",
-      "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"]);
+      "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
     const item = (t: typeof kde, label: string) => t.icon.menu!.items.find((i) => i.label === label)! as { icon?: { path: string; representations: { scaleFactor: number; from: string }[] } };
     assert.equal(path.basename(item(kde, "Fix — waiting").icon!.path), "dot-red-light.png");
     assert.deepEqual(item(kde, "Fix — waiting").icon!.representations.map((r) => [r.scaleFactor, path.basename(r.from)]), [[2, "dot-red-light-2x.png"]]);
@@ -612,7 +719,7 @@ test("the menu is made again when a chat's name, state or colour changes", () =>
   assert.equal(t.icon.menus, made + 3, "the colour");
   show();
   assert.equal(t.icon.menus, made + 4, "none left");
-  assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Open Settings", "Quit Talpy Den"]);
+  assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
   t.tray.dispose();
 });
 
