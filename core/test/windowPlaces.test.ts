@@ -562,6 +562,64 @@ test("a window KWin puts back where it had placed it is put where it was moved a
   assert.deepEqual(five.moves, [beside, ELSEWHERE, beside]);
 });
 
+// A maximize or a tile after the answered move is yours, even when its corner is where KWin first put the window
+// (ZeroCornered placement, or Smart on an empty screen: a nested KWin 6.8 put the maximized window back at its old
+// frame): the undo check compares the whole frame, and lets go once the window is maximized, tiled or goes elsewhere
+// (Task 36's review)
+test("a maximize after the answered move stays maximized", () => {
+  const k = kwin(BOTH);
+  const P = { x: 700, y: 200, width: 760, height: 780 };
+  const corner = { x: 0, y: 0, width: 760, height: 780 }; // (KWin's own place: ZeroCornered)
+  const placed = () => {
+    const w = win({ caption: "Corner — Talpy Chat", at: corner, output: LEFT });
+    k.comes(w);
+    k.answer(w, { place: where(P, "DP-1") });
+    return w;
+  };
+  const one = placed();
+  one.frameGeometry = { ...corner }; // (KWin's undo, as the configure with its place is acknowledged: put back)
+  const maximized = { x: 0, y: 0, width: 1920, height: 1036 };
+  one.maximizeMode = 3;
+  one.frameGeometry = { ...maximized };
+  assert.deepEqual(one.moves, [P, corner, P, maximized], "maximized from the corner: never moved back");
+  // tiled to the left half by a key (its corner the same), then back to where KWin first put it: both yours
+  const two = placed();
+  const half = { x: 0, y: 0, width: 960, height: 1036 };
+  two.frameGeometry = { ...half };
+  two.frameGeometry = { ...corner };
+  assert.deepEqual(two.moves, [P, half, corner]);
+});
+
+// A place the app kept, on a screen that has changed since (smaller, a panel moved): kept inside the screen's work area
+// and no larger than it, as fitScreen keeps a window on X11 (Task 36's review); the dashboard put back in this KWin by
+// the script's own memory keeps a place partly off the screen as you put it (the test above)
+test("a kept place partly past its screen's work area: moved inside it, its size fitted", () => {
+  const k = kwin(BOTH);
+  const part = win({ caption: "Part — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(part);
+  k.answer(part, { place: where({ x: 1500, y: 600, width: 760, height: 860 }, "DP-1") });
+  assert.deepEqual(part.moves, [{ x: 1920 - 760, y: 1036 - 860, width: 760, height: 860 }]);
+  const big = win({ caption: "Big — Talpy Chat", at: { x: 0, y: 0, width: 2400, height: 1200 }, output: LEFT });
+  k.comes(big);
+  k.answer(big, { place: where({ x: -100, y: -50, width: 2400, height: 1200 }, "DP-1") });
+  assert.deepEqual(big.moves, [{ x: 0, y: 0, width: 1920, height: 1036 }]);
+});
+
+// With the desktop's title bar KWin's frame is larger than the window: the place told has the window's own size too
+// (KWin's clientGeometry), which the app makes the window at: made at its frame's, it grew by its title bar each time
+// it was opened again (Task 36's review)
+test("a place told has the window's own size, its title bar left out", () => {
+  const k = kwin(BOTH);
+  const frame = { x: 1048, y: 120, width: 760, height: 826 };
+  const chat = Object.assign(win({ caption: "Framed — Talpy Chat", at: frame, output: LEFT }), { clientGeometry: { x: 1048, y: 166, width: 760, height: 780 } });
+  k.comes(chat);
+  k.told();
+  chat.interactiveMoveResizeFinished.emit();
+  k.gone(chat);
+  const told = where(frame, "DP-1", { client: { width: 760, height: 780 } });
+  assert.deepEqual(k.told(), [["Tell", { kind: "moved", id: chat.internalId, place: told }], ["Tell", { kind: "gone", id: chat.internalId, place: told }]]);
+});
+
 test("the app's place on a screen that's gone: KWin places it", () => {
   const k = kwin(BOTH, [LEFT]);
   const chat = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
@@ -585,7 +643,8 @@ test("the app's place on a screen that's gone: KWin places it", () => {
   const x11Gone = win({ caption: "X11 gone — Talpy Chat", at: ELSEWHERE, output: LEFT });
   k.comes(x11Gone);
   k.answer(x11Gone, { place: where({ x: 2300, y: 200, width: 760, height: 860 }, "") });
-  assert.deepEqual([x11.moves, x11Gone.moves], [[{ x: 300, y: 200, width: 760, height: 860 }], []]);
+  // (its bottom past DP-1's panel: kept inside the work area)
+  assert.deepEqual([x11.moves, x11Gone.moves], [[{ x: 300, y: 1036 - 860, width: 760, height: 860 }], []]);
 });
 
 // ---------------------------------------------------------------- who sees the app's windows (Task 33)
@@ -836,6 +895,10 @@ test("a word from KWin's script, as the app reads it", () => {
   assert.deepEqual(kwinWord({ kind: "gone", id: "{a}", place }), { kind: "gone", id: "{a}", place });
   assert.deepEqual(kwinWord({ kind: "gone", id: "{a}", place: { frame: null } }), { kind: "gone", id: "{a}" });
   assert.deepEqual(kwinWord({ kind: "moved", id: "{a}", place: { ...place, extra: 1 } }), { kind: "moved", id: "{a}", place });
+  // (the window's own size: kept when it's one, left out when it isn't)
+  const sized = { ...place, client: { width: 3, height: 2 } };
+  assert.deepEqual(kwinWord({ kind: "moved", id: "{a}", place: sized }), { kind: "moved", id: "{a}", place: sized });
+  assert.deepEqual(kwinWord({ kind: "moved", id: "{a}", place: { ...place, client: { width: 0, height: "2" } } }), { kind: "moved", id: "{a}", place });
   for (const bad of [null, "x", {}, { kind: "seen", id: "{a}" }, { kind: "seen", id: "", seen: true }, { kind: "added", id: "{a}" }, { kind: "moved", id: "{a}" },
     { kind: "moved", id: "{a}", place: { ...place, maximize: 9 } }, { kind: "gone", id: 7 }]) {
     assert.equal(kwinWord(bad), undefined, JSON.stringify(bad));

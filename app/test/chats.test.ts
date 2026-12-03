@@ -16,7 +16,7 @@ import { AppPages } from "../src/main/dashboard";
 import { AppTiles } from "../src/main/tiles";
 import { pictureFile } from "../src/main/pages";
 import type { PageStart } from "../src/main/windows";
-import { BrowserWindow } from "./electron-stub";
+import { app as electronApp, BrowserWindow } from "./electron-stub";
 
 // The stand-in's windows are X11's (windows.ts onWayland), whatever session runs the tests
 delete process.env.WAYLAND_DISPLAY;
@@ -453,6 +453,12 @@ test("on X11 a chat's window opens at its kept bounds, or beside the dashboard",
     assert.deepEqual([two.win.maximized, two.win.shown], [true, true]);
     // kept on a screen that's gone (no display there now): its size, where the window manager puts it
     assert.deepEqual(bounds(c.open("|p-3").win), [undefined, undefined, 700, 800]);
+    // kept partly past its screen's work area (the screen changed since), or larger than it: inside it, no larger, as
+    // fitScreen keeps a window (the stand-in's screen: 1920 × 1080)
+    const fitted = chats({ "ui.places": { "chat:|f-1": kept(1500, 600), "chat:|f-2": { ...kept(-100, -50), frame: { x: -100, y: -50, width: 2400, height: 1300 } } } });
+    assert.deepEqual(bounds(fitted.open("|f-1").win), [1920 - 700, 1080 - 800, 700, 800]);
+    assert.deepEqual(bounds(fitted.open("|f-2").win), [0, 0, 1920, 1080]);
+    fitted.app.dispose();
     // none kept, no dashboard shown: the last chat window's size, where the window manager puts it
     assert.deepEqual(bounds(c.open("|p-4").win), [undefined, undefined, 760, 860]);
     // none kept, the dashboard shown: beside it, on the side with more room, as tall as it
@@ -491,6 +497,26 @@ test("on X11 a chat's window opens at its kept bounds, or beside the dashboard",
     pages.dispose();
   } finally {
     mock.timers.reset();
+  }
+});
+
+// On Wayland (KDE's) a chat's window is made at its kept size, KWin's script placing it: the window's own size, the
+// title bar KWin draws (the desktop's title bar) left out, so it doesn't grow by it each time it opens (Task 36's
+// review); a place kept before KWin told that size: its frame's
+test("on Wayland a chat's window is made at its kept size, its title bar left out", () => {
+  electronApp.commandLine.switches.set("ozone-platform", "wayland");
+  try {
+    const kept = (more: Record<string, unknown> = {}) => ({
+      frame: { x: 1048, y: 120, width: 760, height: 826 }, screen: "DP-1", maximize: 0, fullScreen: false, onAllDesktops: false,
+      allActivities: false, keepAbove: false, keepBelow: false, at: 5, ...more,
+    });
+    const c = chats({ "ui.places": { "chat:|w-1": kept({ client: { width: 760, height: 780 } }), "chat:|w-2": kept() } });
+    const size = (w: BrowserWindow) => [w.options.x, w.options.y, w.options.width, w.options.height];
+    assert.deepEqual(size(c.open("|w-1").win), [undefined, undefined, 760, 780], "the window's own size");
+    assert.deepEqual(size(c.open("|w-2").win), [undefined, undefined, 760, 826], "kept before: its frame's");
+    c.app.dispose();
+  } finally {
+    electronApp.commandLine.switches.delete("ozone-platform");
   }
 });
 

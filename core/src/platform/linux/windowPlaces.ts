@@ -27,7 +27,9 @@
 //   memory doesn't place (the dashboard the first time in this KWin, every chat window) waits for the app's answer to
 //   its "added" (KWinAnswer: the place the app kept for its chat, by the chat's id, or for the dashboard, across
 //   restarts; beside the dashboard, BESIDE_JS, for a chat with none), moved as it comes (callDBus's reply callback: a
-//   KWin script has no timer); no answer (the app gone), or {}: KWin's own place. The script tells the app where a
+//   KWin script has no timer), inside its screen's work area and no larger than it (the screen may have changed since);
+//   no answer (the app gone), or {}: KWin's own place. A place told has the window's own size too (client: its frame
+//   less the title bar KWin draws), which the app makes the window at. The script tells the app where a
 //   window is ("moved") as a move or resize ends, as it's maximized or tiled, or sent to another screen, and where it was
 //   as it goes ("gone" with its place): one still open as the app quits keeps its last place. The answer comes a few
 //   ms after KWin placed the window, and KWin can undo it a ms later, as the window acknowledges a configure that
@@ -226,11 +228,16 @@ function screenAt(f) {
 function inside(r, s) {
     return r.x >= s.x && r.y >= s.y && r.x + r.width <= s.x + s.width && r.y + r.height <= s.y + s.height;
 }
-// Where w is: its frame, its screen (by name), maximized, full screen, on all desktops or activities, kept above or below
+// Where w is: its frame, its screen (by name), maximized, full screen, on all desktops or activities, kept above or below;
+// and its own size, the title bar KWin draws left out (client: the size the app makes it at, else it grew by its title
+// bar each time it came back)
 function whereOf(w) {
-    return {frame: rect(w.frameGeometry), screen: w.output ? w.output.name : "", maximize: w.maximizeMode || 0,
-            fullScreen: !!w.fullScreen, onAllDesktops: !!w.onAllDesktops, allActivities: !!w.activities && w.activities.length === 0,
-            keepAbove: !!w.keepAbove, keepBelow: !!w.keepBelow};
+    const was = {frame: rect(w.frameGeometry), screen: w.output ? w.output.name : "", maximize: w.maximizeMode || 0,
+                 fullScreen: !!w.fullScreen, onAllDesktops: !!w.onAllDesktops, allActivities: !!w.activities && w.activities.length === 0,
+                 keepAbove: !!w.keepAbove, keepBelow: !!w.keepBelow};
+    const c = w.clientGeometry;
+    if (c && c.width > 0 && c.height > 0) was.client = {width: c.width, height: c.height};
+    return was;
 }
 function gone(w) {
     if (!mine(w)) return;
@@ -244,17 +251,23 @@ function gone(w) {
 // w moved to (its frame), and held there a moment: KWin can put a window it just placed back where it placed it, as the
 // window acknowledges a configure KWin had sent with that place (seen in a nested KWin 6.8 with Electron 45: the
 // app's answer, a few ms after the window came, undone a ms later). So it's put there again as that comes: when it's
-// back where it was before, twice at most, within its next few moves, never once you move or resize it (no timer)
+// back at its frame from before, place and size, twice at most, within its next few moves; never once you move or
+// resize it, it's maximized, full screen or tiled, or it went anywhere else (no timer): a later maximize whose corner
+// is where KWin first put it is yours. (A frame within a pixel of one is it: KWin may put a window on the screen's
+// pixels, scaled)
 function moveTo(w, to) {
     const from = rect(w.frameGeometry);
     let moves = 4, again = 2;
+    const at = function (g, r) {
+        return Math.abs(g.x - r.x) < 1 && Math.abs(g.y - r.y) < 1 && Math.abs(g.width - r.width) < 1 && Math.abs(g.height - r.height) < 1;
+    };
     const check = function () {
-        if (w.deleted || w.move || w.resize || --moves < 0) {
+        const g = w.frameGeometry;
+        if (w.deleted || w.move || w.resize || w.maximizeMode || w.fullScreen || w.tile || --moves < 0 || !(at(g, from) || at(g, to))) {
             w.frameGeometryChanged.disconnect(check);
             return;
         }
-        const g = w.frameGeometry;
-        if (g.x !== from.x || g.y !== from.y || again <= 0) return;
+        if (!at(g, from) || again <= 0) return;
         again--;
         w.frameGeometry = {x: to.x, y: to.y, width: to.width, height: to.height};
     };
@@ -263,8 +276,11 @@ function moveTo(w, to) {
 }
 // w put where a window was (the script's own memory, or the place the app kept): moved there, not resized (the app
 // may have resized it meanwhile), kept inside its screen's work area; maximized or full screen on that screen; in its
-// tile; on all desktops or activities, kept above or below. Its screen gone, or the place no longer on it: KWin's own
-function putBack(w, was) {
+// tile; on all desktops or activities, kept above or below. Its screen gone, or the place no longer on it: KWin's own.
+// fit (a place the app kept, maybe on a screen that has changed since): inside the work area whatever its size, and no
+// larger than it, as the app's fitScreen keeps a window on X11; else (the dashboard put back in this KWin) kept inside
+// only when its size changed, a place partly off the screen kept as you put it
+function putBack(w, was, fit) {
     const screen = was.screen ? screenNamed(was.screen) : screenAt(was.frame);
     if (!screen) return;
     const area = workspace.clientArea(KWin.MaximizeArea, screen, workspace.currentDesktop), f = was.frame;
@@ -281,12 +297,13 @@ function putBack(w, was) {
         return;
     }
     const now = w.frameGeometry;
+    const width = fit ? Math.min(now.width, area.width) : now.width, height = fit ? Math.min(now.height, area.height) : now.height;
     let x = f.x, y = f.y;
-    if (now.width !== f.width || now.height !== f.height) {
-        x = Math.max(area.x, Math.min(x, area.x + area.width - now.width));
-        y = Math.max(area.y, Math.min(y, area.y + area.height - now.height));
+    if (fit || now.width !== f.width || now.height !== f.height) {
+        x = Math.max(area.x, Math.min(x, area.x + area.width - width));
+        y = Math.max(area.y, Math.min(y, area.y + area.height - height));
     }
-    if (x !== now.x || y !== now.y) moveTo(w, {x: x, y: y, width: now.width, height: now.height});
+    if (x !== now.x || y !== now.y || width !== now.width || height !== now.height) moveTo(w, {x: x, y: y, width: width, height: height});
     try {
         if (was.tile && inside(rect(was.tile.absoluteGeometry), screen.geometry)) was.tile.manage(w);
     } catch (e) {
@@ -306,7 +323,7 @@ function back(w) {
     }
     if (!was) return;
     placed = w;
-    putBack(w, was);
+    putBack(w, was, false);
 }
 function finite(n) {
     return typeof n === "number" && isFinite(n);
@@ -335,7 +352,7 @@ function answered(w, reply) {
     }
     if (!a || typeof a !== "object") return;
     const p = a.place, f = p && p.frame;
-    if (f && finite(f.x) && finite(f.y) && f.width > 0 && f.height > 0 && typeof p.screen === "string") putBack(w, p);
+    if (f && finite(f.x) && finite(f.y) && f.width > 0 && f.height > 0 && typeof p.screen === "string") putBack(w, p, true);
     else if (a.beside && typeof a.beside === "object") besideDashboard(w, a.beside);
 }
 if (app.place) {

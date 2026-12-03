@@ -9,11 +9,13 @@
 //   beside the dashboard while that's shown and not maximized (core's beside.ts, as the widget's beside its popup);
 //   else at the last chat window's size (ui.chatSize, 760×860 the first time), where the window manager puts it.
 //   - On Wayland a window can't place itself: on KDE KWin's script puts it there (kwin.ts answers it with the place);
-//     it's made at the kept size (or, beside the dashboard, the dashboard's height), so KWin only moves it. On GNOME's
-//     Wayland the desktop places it, at the kept size.
-//   - On X11 (KDE's or GNOME's) the window is made at the kept bounds (its place when it's on a screen still; maximized
-//     again as it shows), or beside the dashboard. Where it is, kept as it moves or resizes (a second after the last),
-//     and as it closes.
+//     it's made at the kept size (the window's own, its title bar left out where KWin draws it: made at its frame's, it
+//     grew by the title bar each time; or, beside the dashboard, the dashboard's height), so KWin only moves it. On
+//     GNOME's Wayland the desktop places it, at the kept size.
+//   - On X11 (KDE's or GNOME's) the window is made at the kept bounds (its place when it's on a screen still, kept
+//     inside that screen's work area and no larger than it, as fitScreen keeps it: the screen may have changed since;
+//     maximized again as it shows), or beside the dashboard. Where it is, kept as it moves or resizes (a second after
+//     the last), and as it closes.
 //   A chat that moves to a new id (rekeyed) takes its window's place along.
 // - Its page as every window of the app has it (pageWindow.ts PageWindow): one per document (a reload closes the dialogs
 //   drawn on the one before), a link it follows leaves it as it is, the renderer gone it loads again (three times a
@@ -58,7 +60,7 @@ import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane
 import { bindingMatches, bindingsOf } from "../../../package/contents/ui/keys.mjs";
 import { type AppPage, dashboardBounds, PageLoad, PageWindow, WAITING_MAX, type WindowPlace } from "./pageWindow";
 import { SCHEME } from "./pages";
-import { keptBounds, MIN_SIZE, onPage, onWayland, type WindowBounds, workAreaOf } from "./windows";
+import { fitScreen, keptBounds, MIN_SIZE, onPage, onWayland, type WindowBounds, workAreaOf } from "./windows";
 
 export const CHAT_SIZE: WindowBounds = { width: 760, height: 860 };
 const SIZE_KEY = "ui.chatSize";
@@ -384,8 +386,8 @@ export class AppChats implements PaneSurfaces, Disposable {
   }
 
   // Where a chat window opens (see above): its chat's kept place (its size; on X11 its place, when it's on a screen
-  // still), else beside the dashboard (on X11; on Wayland its height, KWin's script places it), else the last chat
-  // window's size
+  // still, fitted to it), else beside the dashboard (on X11; on Wayland its height, KWin's script places it), else the
+  // last chat window's size
   private boundsOf(kept: KeptPlace | undefined, want: BesideWant): WindowBounds {
     const wayland = onWayland();
     const whole = (r: { x: number; y: number; width: number; height: number }) =>
@@ -394,7 +396,10 @@ export class AppChats implements PaneSurfaces, Disposable {
       // (maximized or full screen on Wayland: KWin's script does it; its frame is the screen's, not the window's)
       if (wayland && (kept.maximize || kept.fullScreen)) return { ...this.size };
       const frame = whole(kept.frame);
-      return wayland ? keptBounds({ width: frame.width, height: frame.height }, this.size, false) : keptBounds(frame, this.size, true);
+      // (on Wayland the window's own size, KWin's title bar left out; a place kept before KWin told it: its frame's)
+      if (wayland) return keptBounds(kept.client ? whole({ x: 0, y: 0, ...kept.client }) : frame, this.size, false);
+      const b = keptBounds(frame, this.size, true);
+      return b.x !== undefined && b.y !== undefined ? fitScreen({ x: b.x, y: b.y, width: b.width, height: b.height }) : b;
     }
     const anchor = dashboardBounds();
     if (!anchor) return { ...this.size };

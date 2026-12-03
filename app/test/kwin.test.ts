@@ -97,20 +97,30 @@ test("added maps KWin's id to the window shown under that title", async () => {
   await t.added("{2}", "Late — Talpy Chat");
   t.seen("{2}", false);
   assert.deepEqual([late.visible, since.visible], [true, false]);
-  // alone with its title, shown longer ago than SHOWN_MS (its first map slower, or shown before AppKWin was there, as
-  // the dashboard as the app starts): it (Task 36)
+  // alone with its title and shown before AppKWin was there (the dashboard as the app starts: its show unheard): it
+  // (Task 36)
+  const before = window("Before — Talpy Chat");
+  before.show();
+  const t2 = kwin();
+  t2.clock.now += SHOWN_MS + 1;
+  await t2.added("{5}", "Before — Talpy Chat");
+  t2.seen("{5}", false);
+  assert.equal(before.visible, false);
+  // alone with its title, but shown longer ago than SHOWN_MS while AppKWin was there: never it (KWin has had it since,
+  // and the window KWin means is another of that title's, its own word maybe on its way)
   const slow = window("Slow — Talpy Chat");
   slow.show();
   t.clock.now += SHOWN_MS + 1;
   await t.added("{4}", "Slow — Talpy Chat");
   t.seen("{4}", false);
-  assert.equal(slow.visible, false);
+  assert.equal(slow.visible, true);
   // a caption no window of the app's has: nothing
   await t.added("{3}", "Talpy Den");
   t.seen("{3}", false);
   assert.deepEqual([w.visible, other.visible, late.visible], [false, true, true]);
-  for (const x of [w, other, late, since, slow]) x.close();
+  for (const x of [w, other, late, since, slow, before]) x.close();
   t.k.dispose();
+  t2.k.dispose();
 });
 
 test("two windows of one title shown one after the other each get their own id", async () => {
@@ -380,6 +390,28 @@ test("two chats with one name: each window comes back at its own place", async (
   for (const w of [a2, b2, solo]) w.close();
   t.k.dispose();
   t2.k.dispose();
+});
+
+// show() on Wayland maps a window anew (hides and shows it at once: brought up from the tray, a notification or the
+// shortcut while another app is in front): KWin's word that its old window went comes after the show, and the new one
+// comes back where the old one was (Task 36's review)
+test("a window mapped anew comes back where it was: KWin's word that its old one went comes after the show", async () => {
+  const state = new StateFile(stateFile(), () => undefined);
+  const t = kwin();
+  const w = window(TITLE, { key: () => chatPlaceKey("|m1"), state, beside: BESIDE });
+  w.show();
+  assert.deepEqual(await t.added("{1}", TITLE), { beside: BESIDE }, "the first time: beside the dashboard");
+  t.clock.now += 5000;
+  // hidden and shown at once; then KWin's word: the old one went from where it was, and the new one came
+  w.hide();
+  w.show();
+  t.gone("{1}", where(1048, 120));
+  t.clock.now += 30;
+  assert.deepEqual(await t.added("{2}", TITLE), { place: where(1048, 120) });
+  t.seen("{2}", false);
+  assert.equal(w.visible, false, "the new id is the window's");
+  w.close();
+  t.k.dispose();
 });
 
 test("a renamed chat's window comes back at its place", async () => {

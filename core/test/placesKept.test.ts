@@ -51,9 +51,12 @@ test("kept per chat, at most 50, the oldest dropped", () => {
   places.set(chatPlaceKey("|same-2"), place(2_000_001, 2));
   places.set(chatPlaceKey("host|same-1"), place(2_000_002, 3));
   assert.deepEqual(["|same-1", "|same-2", "host|same-1"].map((k) => places.get(chatPlaceKey(k))?.frame.x), [1, 2, 3]);
+  // the window's own size with it, KWin's title bar left out (what the app makes the window at on Wayland)
+  places.set(chatPlaceKey("|framed"), { ...place(2_000_003), client: { width: 760, height: 814 } });
   // what's held is read back after a restart (a new PlacesKept on the file the app wrote)
   const again = new PlacesKept(stateFile({ [PLACES_KEY]: JSON.parse(JSON.stringify(state.values[PLACES_KEY])) }));
   assert.deepEqual(again.get(chatPlaceKey("|same-2")), place(2_000_001, 2));
+  assert.deepEqual(again.get(chatPlaceKey("|framed"))?.client, { width: 760, height: 814 });
   // what isn't a place is never one, as the file might hold it; one handed in isn't kept either
   const odd = new PlacesKept(stateFile({ [PLACES_KEY]: {
     "chat:|ok": place(5), "chat:|nan": { ...place(5), frame: { x: Number.NaN, y: 0, width: 10, height: 10 } }, "chat:": place(5),

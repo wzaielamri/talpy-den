@@ -16,10 +16,12 @@ import type { StateFile } from "./stateFile";
 export const PLACES_KEY = "ui.places";
 export const PLACES_MAX = 50; // (chats' places kept; the dashboard's besides)
 
-// Where a window is, as KWin's script tells it (maximize: KWin's maximizeMode, 1 vertically, 2 horizontally, 3 both)
+// Where a window is, as KWin's script tells it (maximize: KWin's maximizeMode, 1 vertically, 2 horizontally, 3 both;
+// client: the window's own size, its frame less the title bar KWin draws, which the app makes it at on Wayland)
 export interface Where {
   frame: Rect; screen: string; maximize: number; fullScreen: boolean;
   onAllDesktops: boolean; allActivities: boolean; keepAbove: boolean; keepBelow: boolean;
+  client?: { width: number; height: number };
 }
 
 // A window's place as kept: where it was, and when (the app's clock, ms)
@@ -43,9 +45,13 @@ export function whereOf(v: unknown): Where | undefined {
   if (Math.abs(x) > LIMIT || Math.abs(y) > LIMIT || width > LIMIT || height > LIMIT) return undefined;
   if (typeof p.screen !== "string" || !Number.isInteger(p.maximize) || (p.maximize as number) < 0 || (p.maximize as number) > 3) return undefined;
   const flag = (k: string) => p[k] === true;
+  const c = p.client as Record<string, unknown> | null | undefined;
+  const size = (n: unknown): n is number => finite(n) && n > 0 && n <= LIMIT;
+  const client = c && typeof c === "object" && size(c.width) && size(c.height) ? { width: c.width, height: c.height } : undefined;
   return {
     frame: { x, y, width, height }, screen: p.screen.slice(0, 200), maximize: p.maximize as number, fullScreen: flag("fullScreen"),
     onAllDesktops: flag("onAllDesktops"), allActivities: flag("allActivities"), keepAbove: flag("keepAbove"), keepBelow: flag("keepBelow"),
+    ...(client ? { client } : {}),
   };
 }
 
@@ -63,7 +69,7 @@ export class PlacesKept {
 
   get(key: PlaceKey): KeptPlace | undefined {
     const p = this.all()[key];
-    return p ? { ...p, frame: { ...p.frame } } : undefined;
+    return p ? { ...p, frame: { ...p.frame }, ...(p.client ? { client: { ...p.client } } : {}) } : undefined;
   }
 
   // Kept (written at once), the chats kept longest ago dropped past PLACES_MAX
