@@ -291,6 +291,13 @@
   chat's row) shows the newest first, the running ones before; past 10 (the
   running ones counted, and never hidden), the rest wait under *Show N
   earlier agents*.
+- **An agent's own chat, live:** an agent's **Open its chat** (in a chat
+  tab's agents, under a workflow, and under a chat's row in the side bar)
+  opens its conversation beside the chat, in the side questions' place:
+  its task, its steps as they come, what the main chat sent it and its
+  report, with **Open as Markdown** for the whole run. While it runs, a box
+  asks the main chat to pass your words on (Claude Code can't write to an
+  agent from outside; it costs the main chat a turn).
 - **A message's time, bookmark and Copy stay sharp while the list
   scrolls:** their bar is placed on whole pixels.
 
