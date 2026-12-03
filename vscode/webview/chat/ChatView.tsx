@@ -853,7 +853,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   agentIdNow.current = agentId;
   const agentAnswer = useMemo(() => createStore<AgentConversation | null>(null), []);
   const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: number; note: AgentRelayNote | null }>({ sending: false, sent: 0, note: null });
-  const agentShows = !!agentId && !!chat && !chat.fresh && !chat.starting && !card;
+  // (its box's words, each agent's, kept while the panel is closed or on another agent, as sideDraft keeps the side
+  // questions'; your words on their way, each one's agent by its id: an answer is the panel's only while it shows that one)
+  const agentDrafts = useRef(new Map<string, string>());
+  const relaysOut = useRef(new Map<number, string>());
+  const relaySeq = useRef(0);
+  const agentShows =!!agentId && !!chat && !chat.fresh && !chat.starting && !card;
   const panelBeside = (sideShows || agentShows) && sideWide;
   useEffect(() => {   // (beside the chat or over it, as the view is now: only while it's open)
     if (!sideOpen && !agentId) return undefined;
@@ -949,8 +954,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   }, [agentRelay.note]);
   const relayAgent = (text: string) => {
     if (!agentId || agentRelay.sending) return;
+    const id = ++relaySeq.current;
+    relaysOut.current.set(id, agentId);
     setAgentRelay((was) => ({ ...was, sending: true, note: null }));
-    post({ type: "agentRelay", agentId, text });
+    post({ type: "agentRelay", agentId, text, id });
   };
   // A question: shown at once at the list's end, on its way (each one goes on its own: none waits for another);
   // from: about the part of the chat from that message's turn on (the panel's part; "": all of it)
@@ -1457,6 +1464,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           return;
         }
         if (m.kind === "agentRelay") {   // (the agent panel's words: gone to the main chat, the box empty; else why not)
+          // (for the agent the panel shows now, by its id; another's, closed or switched from meanwhile: its kept words went
+          // with it, nothing shown)
+          const of = typeof m.id === "number" ? relaysOut.current.get(m.id) : agentIdNow.current;
+          if (typeof m.id === "number") relaysOut.current.delete(m.id);
+          if (of === undefined) return;
+          if (of !== agentIdNow.current) {
+            if (m.ok) agentDrafts.current.delete(of);
+            return;
+          }
           // (waits: for its turn's end, said while they're what waits: agentRelayNote)
           setAgentRelay((was) => ({ sending: false, sent: was.sent + (m.ok ? 1 : 0),
                                     note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go", ...(m.ok && m.how === "later" ? { waits: true } : {}) } : null }));
@@ -3678,7 +3694,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         it's laid out alone; made only while open) */}
     {agentShows ? (
       <AgentPanel agentId={agentId} answers={agentAnswer} row={agentOf(chat, agentId)} chat={chat} wide={sideWide} anchor={tabsRow} scope={scope}
-        local={config.local} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
+        local={config.local} drafts={agentDrafts} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
         onClose={() => closeAgent()} onCopyCode={copyCode} onBig={setBig} post={post} />
     ) : sideShows ? (
       <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} loaded={loaded} asked={askedCount} draft={sideDraft}

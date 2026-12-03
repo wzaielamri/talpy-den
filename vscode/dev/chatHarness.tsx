@@ -821,7 +821,7 @@ function agentConversation(id: string): AgentConversation {
                     activity: listed.activity, finished: done, started: listed.started, updated: listed.updated } };
 }
 window.addEventListener("harness-post", (e: Event) => {
-  const m = (e as CustomEvent).detail as { type: string; agentId?: string; text?: string };
+  const m = (e as CustomEvent).detail as { type: string; agentId?: string; text?: string; id?: number };
   if (m.type === "ready" && params.get("agentpanel")) setTimeout(() => send({ type: "agentShow", agentId: params.get("agentpanel")! }), 50);
   else if (m.type === "agentOpen") {
     const answer = agentConversation(m.agentId ?? "");
@@ -830,6 +830,6 @@ window.addEventListener("harness-post", (e: Event) => {
     const fail = params.get("agentrelay") === "fail";
     setTimeout(() => send({ type: "result", kind: "agentRelay", ok: !fail,
                             message: fail ? "Claude's background service didn't answer" : ask ? "It's sent when this turn ends" : "Sent",
-                            ...(!fail && ask ? { how: "later" } : {}) }), 300);
+                            ...(!fail && ask ? { how: "later" } : {}), ...(typeof m.id === "number" ? { id: m.id } : {}) }), 300);
   }
 });

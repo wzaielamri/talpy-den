@@ -438,7 +438,7 @@ describe("an agent's own chat", () => {
     assert.match(await page.locator(".pane-agent-foot").innerText(), /passes your words on with SendMessage/);
     await box.fill("Skip the calendar module, it's being rewritten.");
     await box.press("Enter");
-    assert.deepEqual(await posted("agentRelay"), [{ type: "agentRelay", agentId: "a2", text: "Skip the calendar module, it's being rewritten." }]);
+    assert.deepEqual(await posted("agentRelay"), [{ type: "agentRelay", agentId: "a2", text: "Skip the calendar module, it's being rewritten.", id: 1 }]);
     assert.ok(await until(async () => (await box.inputValue()) === "", 3000), "the box empties once they went");
     // its whole run as Markdown, from its head
     await page.locator('.pane-agent-head [aria-label="Open as Markdown"]').click();
@@ -459,6 +459,30 @@ describe("an agent's own chat", () => {
     assert.match(await page.locator(".pane-agent-ended").innerText(), /^It finished\. A message now would start it again as a new run/);
     const over = await page.evaluate(() => [...document.querySelectorAll(".pane-agent-head, .pane-agent-list")].map((e) => e.scrollWidth - e.clientWidth));
     assert.ok(over.every((n) => n <= 0), `nothing runs out of its width: ${over}`);
+  });
+
+  // (agentpanel-R7, R8) What you typed in its box stays while it's closed, as the side questions' box keeps yours; an
+  // answer about your words for one agent shows in that one's panel only, never in another's opened meanwhile
+  test("its box keeps your words while it's closed; what became of one agent's words never shows in another's", skip, async () => {
+    const say = (m: unknown) => page.evaluate((x) => window.postMessage(x, "*"), m);
+    await show("theme=dark&agents=1&agentpanel=a2");
+    const box = page.locator(".pane-agent textarea");
+    await box.waitFor();
+    await box.fill("Skip the calendar module");
+    await page.locator('.pane-agent-head [aria-label="Close its chat"]').click();
+    assert.equal(await page.locator(".pane-agent").count(), 0);
+    await say({ type: "agentShow", agentId: "a2" });   // (Open its chat again)
+    await box.waitFor();
+    assert.equal(await box.inputValue(), "Skip the calendar module", "its words kept");
+    // sent, then another agent's chat opened before the answer came: nothing of it there; back, its box empty (they went)
+    await box.press("Enter");
+    await say({ type: "agentShow", agentId: "a1" });
+    await page.locator(".pane-agent-ended").waitFor();
+    await awhile(700);
+    assert.equal(await page.locator(".pane-agent .pane-info").count(), 0, "no word of a2's in a1's panel");
+    await say({ type: "agentShow", agentId: "a2" });
+    await box.waitFor();
+    assert.equal(await box.inputValue(), "", "they went");
   });
 });
 

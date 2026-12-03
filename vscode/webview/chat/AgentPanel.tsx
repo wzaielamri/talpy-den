@@ -29,7 +29,7 @@ import { useResized, type ViewScope } from "./scope";
 
 const NONE: ReadonlySet<string> = new Set();
 
-export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, local, sending, sent, note, style, onRelay, onClose, onCopyCode, onBig, post }: {
+export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, local, drafts, sending, sent, note, style, onRelay, onClose, onCopyCode, onBig, post }: {
   agentId: string;
   answers: Store<AgentConversation | null>; // its conversation as read (null: its first read is on its way): the panel's alone
 
@@ -39,6 +39,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   anchor: { current: HTMLElement | null };
   scope: Pick<ViewScope, "point" | "onResize">;
   local: boolean; // the chat is on this computer
+  drafts: { current: Map<string, string> }; // the box's words, each agent's, kept while it's closed or on another
   sending: boolean; // your words on their way to the main chat
   sent: number; // (counts your words that went: the box empties)
   note: AgentRelayNote | null; // what became of them (one saying they wait: only while they're what waits, agentRelayNote)
@@ -53,7 +54,12 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const atEnd = useRef(true);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.current.get(agentId) ?? "");
+  const typed = (words: string) => {
+    setText(words);
+    if (words) drafts.current.set(agentId, words);
+    else drafts.current.delete(agentId);
+  };
   const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({});
   const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
   const answer = useStore(answers);
@@ -61,15 +67,15 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   const head = agentHead(facts, row, Date.now(), chat?.where === "closed");   // (its chat ended: stopped, no box)
   const foot = agentFoot(head.status, chat);
   const items = useMemo(() => (answer?.ok ? (answer.items ?? []).filter((it) => it.kind !== "made") : []), [answer]);
-  // (another agent: none of the last one's folds, nor its words)
+  // (another agent: none of the last one's folds; its own words, if you left some in its box)
   useEffect(() => {
     setOpen({});
     setFolds({});
-    setText("");
+    setText(drafts.current.get(agentId) ?? "");
     atEnd.current = true;
   }, [agentId]);
   useEffect(() => {
-    if (sent) setText("");
+    if (sent) typed("");
   }, [sent]);
   // (over the chat: from under its tabs, placed before it's drawn and again as the view changes size, as SidePanel)
   const place = () => {
@@ -178,7 +184,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
             <span class="pane-prompt" aria-hidden="true">›</span>
             <div class="pane-reply-wrap">
               <textarea class="pane-reply" rows={2} ref={box} placeholder={AGENT_PLACEHOLDER} aria-label={AGENT_PLACEHOLDER} value={text}
-                onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+                onInput={(e) => typed((e.target as HTMLTextAreaElement).value)}
                 onKeyDown={(e) => {
                   // (Enter sends, as the reply box does; Shift+Enter: a new line; Esc closes the panel: ChatView)
                   if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
