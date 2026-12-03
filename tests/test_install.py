@@ -581,6 +581,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built two\n")
 
     # An upgrade whose units couldn't be written says so, and to run the install again, not that they're in place
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "as root a file's mode doesn't stop a write")
     def test_an_upgrade_whose_units_cant_be_written_says_so(self):
         env = self.core_env()
         self.install("--core", env=env)

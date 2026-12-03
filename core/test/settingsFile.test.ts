@@ -114,8 +114,15 @@ test("each change of what the file says is told (onDidChangeFile): a key set or 
   settings.onDidChangeFile(() => void told++);
   const keys: string[][] = [];
   settings.onDidChange((k) => void keys.push(k));
-  const next = () => new Promise<void>((resolve) => {
+  // (the folder's watch is unref'd, as the core wants it: a timer of the test's own keeps Node running while it waits,
+  // and says so if no change is told)
+  const next = () => new Promise<void>((resolve, reject) => {
+    const guard = setTimeout(() => {
+      sub.dispose();
+      reject(new Error("no change of the file told in 10 s"));
+    }, 10000);
     const sub = settings.onDidChangeFile(() => {
+      clearTimeout(guard);
       sub.dispose();
       resolve();
     });

@@ -735,7 +735,12 @@ test("start at login: a settings file saved broken leaves the entry; fixed, it's
   const logs: string[] = [];
   const following = followStartAtLogin(settings, w.deps.env, w.deps.execPath, (m) => void logs.push(m));
   try {
-    const told = () => new Promise<void>((done) => { const sub = settings.onDidChangeFile(() => { sub.dispose(); done(); }); });
+    // (the settings folder's watch is unref'd, as the core wants it: a timer of the test's own keeps Node running while
+    // it waits, and says so if no change is told)
+    const told = () => new Promise<void>((done, fail) => {
+      const guard = setTimeout(() => { sub.dispose(); fail(new Error("no change of the settings file told in 10 s")); }, 10000);
+      const sub = settings.onDidChangeFile(() => { clearTimeout(guard); sub.dispose(); done(); });
+    });
     let seen = told();
     fs.writeFileSync(file, '{ "startAtLogin": true, ');
     await seen;

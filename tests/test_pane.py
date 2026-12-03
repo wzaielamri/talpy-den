@@ -1297,8 +1297,9 @@ class HookTests(unittest.TestCase):
         hook, request = self.start("Bash", {"command": "rm -rf ~/projects"}, [])
         cache = self.cache / "talpy-den"
         fake = "%d-%s" % (int(time.time() * 1000) + 60000, "0badc0de")
+        alive = os.getpid()   # (this test's own: pid 2 is kthreadd on a desktop, but no process in a container)
         write(cache / "permissions" / (fake + ".json"),
-              {"id": fake, "at": int(time.time() * 1000) + 60000, "pid": 2, "hookPid": 2, "sessionId": SID, "transcript": None,
+              {"id": fake, "at": int(time.time() * 1000) + 60000, "pid": alive, "hookPid": alive, "sessionId": SID, "transcript": None,
                "cwd": str(self.home), "tool": "Read", "input": {"file_path": str(self.home / "README.md")}, "suggestions": []})
         self.assertEqual(td.request_dirs(cache), [td.requests_dir(cache)])
         self.assertEqual(td.permission_requests(cache)[SID]["id"], request["id"])

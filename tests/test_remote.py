@@ -994,7 +994,7 @@ class XzProgramTests(FakeSSH):
         zlibbed = len(remote.packed(remote.host_script()))
         self.assertLess(seen[1]["up"], zlibbed * 0.9, "smaller than zlib's")
         # (the script packed once, kept here by its hash; each call packs only its own head: PYTHON_CHECK, the packer)
-        self.assertEqual([len(c.args[0]) > 100000 for c in xz.call_args_list], [False, True, False])
+        self.assertEqual([len(c[0][0]) > 100000 for c in xz.call_args_list], [False, True, False])   # (c[0]: .args is 3.8's)
         kept = list((Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed").iterdir())
         self.assertEqual(len(kept), 1)
         self.assertEqual(oct(kept[0].stat().st_mode & 0o777), "0o600")
