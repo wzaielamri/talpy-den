@@ -1027,8 +1027,14 @@ export function withLive(views: Record<string, LiveView>, more: LiveView[]): Rec
 // What a working chat does now: a background chat's own words for it
 // (workingOn: Claude's line in its job, while new), else its live step when
 // that's newer than what the last check read from its transcript (an edit
-// with the lines it added and removed: "Editing parser.py +12 −3"), else that
-export function doingText(s: Pick<Session, "peek"> & { workingOn?: string }, live: LiveView | null): string {
+// with the lines it added and removed: "Editing parser.py +12 −3"), else that.
+// Its own turn over, with only what it left running at work (turnOver): what that
+// does now (backgroundDoing), never its job's line, which says the end of its last
+// reply then, nor its last step; "" when that's nothing it can say (its commands: the
+// caller's own words)
+export function doingText(s: Pick<Session, "peek"> & Partial<Pick<Session, "turnOver" | "agents" | "workflows">> & { workingOn?: string },
+                          live: LiveView | null): string {
+  if (s.turnOver) return backgroundDoing(s);
   if (s.workingOn) return s.workingOn;
   const peek = s.peek;
   if (live && live.doing && (live.at || 0) >= (peek?.at || 0)) {
@@ -1038,6 +1044,22 @@ export function doingText(s: Pick<Session, "peek"> & { workingOn?: string }, liv
     return live.doing + counts;
   }
   return peek?.activity || "";
+}
+
+// What a chat's subagents and workflows do once its own turn is over: the running
+// agent whose step is newest ("Review the parser: Bash: npm test"; with others running
+// too, "3 agents · " before it), else the running workflow's name and phase ("review-
+// changes · Verify · 2/3"); "" when none runs
+export function backgroundDoing(s: Partial<Pick<Session, "agents" | "workflows">>): string {
+  const running = (s.agents?.tree ?? []).filter((a) => a.status === "running");
+  if (running.length) {
+    const a = running.reduce((n, b) => ((b.updated ?? 0) > (n.updated ?? 0) ? b : n));
+    const what = a.description || a.type;
+    const text = a.activity ? `${what}: ${a.activity}` : what;
+    return running.length > 1 ? `${running.length} agents · ${text}` : text;
+  }
+  const run = (s.workflows?.runs ?? []).find((r) => r.state === "running");
+  return run ? [run.name, workflowProgressText(run)].filter(Boolean).join(" · ") : "";
 }
 
 // The ticker under the big Talpy: what each working chat does now

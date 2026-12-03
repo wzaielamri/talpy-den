@@ -3242,7 +3242,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                   <TalpyIcon state="thinking" moving={shown} />
                 </span>
                 <span class="grow" title={stop.elsewhere || undefined}>{starting && chat?.state !== "working" ? "Starting"
-                  : !chat?.atWork && soFar.shells.length ? shellsWaiting(soFar.shells.length)
+                  : (!chat?.atWork || (chat.turnOver && !activity)) && soFar.shells.length ? shellsWaiting(soFar.shells.length)
+                  : chat?.turnOver ? activity || "Its background work goes on"
                   : activity && !(tab === "steps" && last?.kind === "tool" && last.status === "open") ? activity : "Working"}…</span>
                 {soFar.turn && chat?.state === "working" ? <TurnMeta turn={soFar.turn} shown={shown} /> : null}
                 {stop.can ? (

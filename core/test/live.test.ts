@@ -51,6 +51,30 @@ test("a working background chat's line: Claude's own words for what it's on, fir
   assert.equal(doingText({ ...s, workingOn: "" }, null), "Bash: npm test");
 });
 
+// The owner's report (2026-12-03): a background chat whose own turn was over, its subagents still at work, said the end
+// of Claude's last reply on its working line (its job's line, which Claude leaves at that), the same words as the reply
+// right above it. Its line says what runs now: the agent whose step is newest, else a workflow, else nothing (Talpy
+// Chat says its commands, or that its background work goes on)
+test("a chat whose turn is over says what its agents or workflows do, never its job's last words", () => {
+  const agent = (id: string, updated: number, activity: string, status = "running") =>
+    ({ id, parent: null, depth: 0, type: "general-purpose", description: `Agent ${id}`, status, activity, started: NOW - 60000, updated });
+  const agents = (tree: ReturnType<typeof agent>[]) =>
+    ({ done: tree.filter((a) => a.status === "done").length, running: tree.filter((a) => a.status === "running").length,
+       stopped: 0, failed: 0, total: tree.length, tree });
+  const over = chat({ sessionId: "s1", pid: 42, state: "working", peek, turnOver: true,
+                      workingOn: "Then I'll run the budgets once more", agents: agents([agent("a", NOW - 5000, "Bash: sed -n 1,9p x")]) });
+  assert.equal(doingText(over, view({ doing: "Reading a.py", at: NOW + 1 })), "Agent a: Bash: sed -n 1,9p x");
+  const three = { ...over, agents: agents([agent("a", NOW - 5000, "Bash: sed -n 1,9p x"), agent("b", NOW - 1000, "Read: b.py"),
+                                          agent("c", NOW, "", "done"), agent("d", NOW - 9000, "Grep: y")]) };
+  assert.equal(doingText(three, null), "3 agents · Agent b: Read: b.py");
+  const run = { id: "wf_1", name: "review-changes", description: "", state: "running", startedAt: NOW - 60000, endedAt: null,
+                updatedAt: NOW, tokens: null, done: 2, failed: 0, total: 3, phase: "Verify", phases: [], agents: [], agentsLeft: 0 };
+  const flow = { ...over, agents: agents([]), workflows: { running: 1, total: 1, runs: [run] } };
+  assert.equal(doingText(flow, null), "review-changes · Verify · 2/3");
+  assert.equal(doingText({ ...over, agents: agents([]) }, null), "");   // (its commands, or nothing it can say)
+  assert.equal(doingText({ ...over, turnOver: false }, null), "Then I'll run the budgets once more");   // (its turn goes on)
+});
+
 test("a live view counts for its own process only, and not once it ended", () => {
   const s = chat({ sessionId: "s1", pid: 42 });
   assert.ok(liveOf(s, { s1: view({}) }));
