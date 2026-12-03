@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import * as vscode from "vscode";
 import { host, manifest } from "./useHost";
+import { agentTimes } from "../../core/src/agentRead";
 import { ChatPanes } from "../../core/src/chatPanes";
+import { Emitter } from "../../core/src/events";
 import { DashboardPages } from "../../core/src/dashboardPages";
 import type { HostServices } from "../../core/src/host";
 import { ChatSurfaces } from "../src/chatPane";
@@ -24,7 +26,7 @@ import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, 
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
-import type { ViewState } from "../../core/src/shared/types";
+import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
 import { clipboardWrites, overrides, recorded } from "./vscode-stub";
 import { inline, Markdown } from "../webview/util/markdown";
@@ -1920,6 +1922,87 @@ test("the agent panel's words never take the place of a reply you queued for the
   assert.equal(agentRelayNote(waits, relayed, "a1"), null, "another agent's words wait, not these");
   const went = { text: "Sent", ok: true };
   assert.equal(agentRelayNote(went, { prompt: "Then run the linter" }, "a2"), went, "one that went says so whatever waits");
+});
+
+// (agentpanel-R4, R11) An SSH host's agent: its host's watcher says the chat was written up to every 0.4 s while Claude
+// works, and each read of it sends the script there: a look comes no sooner than the gap after the last one began (at
+// once when that's over; within it, once it is, one for the burst), and none once it ended or its panel closed
+test("an SSH host's agent panel reads when its watcher says the chat changed, paced, and not once it ended or closed", async () => {
+  const times = { ...agentTimes };
+  Object.assign(agentTimes, { hostLookMs: 60_000, writtenGapMs: 80 });   // (no look of its own in the test's time)
+  const reads: number[] = [];
+  let status = "running";
+  const backend = {
+    pane: (args: string[]) => {
+      if (!args.includes("--agent")) return Promise.resolve({ ok: true, unchanged: true });   // (the chat's own)
+      reads.push(Date.now());
+      return Promise.resolve({ ok: true, agentId: "a2", stamp: `s${reads.length}/120`, items: [], more: false, agent: { status } });
+    },
+  };
+  const changed = new Emitter<{ host: string; changed: string[]; requests: boolean; wrote: string[] }>();
+  const state = demoState(NOW);
+  const dash = { opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, pollHostSoon() {}, onState: () => ({ dispose() {} }),
+                 onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false, setActionError() {}, setActionInfo() {},
+                 onHostChanged: changed.event, hostWatched: () => true, setPaneHosts() {} };
+  const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false, open: async () => undefined });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const awhile = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const wrote = (n = 1) => {
+    for (let i = 0; i < n; i++) changed.fire({ host: "lab", changed: [], requests: false, wrote: ["h-1"] });
+  };
+  p.open({ key: "h-1", chatId: "h-1", sessionId: "h-1", profileDir: ".claude", name: "on lab", host: "lab" } as ChatRef);
+  const panel = recorded.panels.at(-1)!;
+  try {
+    panel.show(true);
+    panel.receive({ type: "ready" });
+    await tick();
+    panel.receive({ type: "agentOpen", agentId: "a2" });
+    await tick();
+    assert.equal(reads.length, 1, "read as it opens");
+    // the gap over: a change said there reads it at once, once
+    await awhile(100);
+    wrote();
+    await tick();
+    assert.equal(reads.length, 2, "a poke during its nap: a read");
+    await awhile(100);
+    assert.equal(reads.length, 2, "one");
+    // a burst right after a read: held till the gap since it began is over, then one read for all of it
+    wrote();
+    await tick();
+    assert.equal(reads.length, 3);
+    wrote(5);
+    await tick();
+    assert.equal(reads.length, 3, "within the gap: held");
+    await awhile(120);
+    assert.equal(reads.length, 4, "then one for the burst");
+    assert.ok(reads[3] - reads[2] >= 75, `a gap apart: ${reads[3] - reads[2]} ms`);
+    // its read says it ended: nothing more, however much is said
+    status = "done";
+    await awhile(100);
+    wrote();
+    await tick();
+    assert.equal(reads.length, 5, "the read that says it ended");
+    wrote(3);
+    await awhile(150);
+    wrote();
+    await awhile(100);
+    assert.equal(reads.length, 5, "nothing once it ended");
+    // opened anew on a running one, then closed: nothing
+    status = "running";
+    panel.receive({ type: "agentClose" });
+    panel.receive({ type: "agentOpen", agentId: "a2" });
+    await tick();
+    assert.equal(reads.length, 6);
+    panel.receive({ type: "agentClose" });
+    await awhile(100);
+    wrote(3);
+    await awhile(150);
+    assert.equal(reads.length, 6, "nothing once it's closed");
+  } finally {
+    Object.assign(agentTimes, times);
+    panel.dispose();
+    p.dispose();
+  }
 });
 
 // A chat's tab tells pane.py how far it showed the chat (--seen), and asks what it did since a

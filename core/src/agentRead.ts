@@ -4,7 +4,10 @@
 // - This computer's: pane.py waits on its file (--wait, inotify) and answers the moment it changes, as a chat's watcher
 //   does (chatRead.ts); three failures in a row, a look every 5 s instead.
 // - An SSH host's or a container's: its host's watcher watches the chat's own transcript, not its agents' files, so a
-//   look every 10 s while it runs (each sends the script there), and at once when the watcher says the chat changed.
+//   look every 10 s while it runs (each sends the script there), and sooner when the watcher says the chat changed, paced
+//   as a chat's read paces what its host says was written (chatRead.ts loadWritten): live.py says so up to every 0.4 s
+//   while Claude works, so a look comes no sooner than 5 s, or twice as long as the last read took, after the last one
+//   began, the last change of a burst too.
 // - One that ended (done, stopped, failed): read once, then nothing more till it's seen again.
 
 import type { Backend } from "./agents/claudeCode/backend";
@@ -12,8 +15,9 @@ import type { Disposable } from "./events";
 import { agentAnswerOf, type AgentConversation } from "./shared/pane";
 
 export const AGENT_LIMIT = 120; // (its newest items, as a chat's first read)
-const HOST_LOOK_MS = 10_000;
-const LOCAL_LOOK_MS = 5_000;
+// (its looks: a host's while it runs, this computer's with no wait on its file; the least gap between a host's reads its
+// watcher brings about. A test's own, set and put back)
+export const agentTimes = { hostLookMs: 10_000, localLookMs: 5_000, writtenGapMs: 5_000 };
 
 export interface AgentReadDeps {
   backend: Pick<Backend, "pane">;
@@ -30,7 +34,10 @@ export class AgentRead implements Disposable {
   private failures = 0;
   private disposed = false;
   private call: AbortController | null = null; // (the read or wait on its way: aborted when it's unseen or closed)
-  private nap: { timer: NodeJS.Timeout; done: () => void } | null = null;
+  private nap: { timer: NodeJS.Timeout; done: () => void; until: number } | null = null;
+  private readAt = 0; // (when the last read began, and how long it took: a host's pace)
+  private lastReadMs = 0;
+  private due = 0; // (a host's watcher said the chat changed during a read: a look at this moment, once it's done)
   last: AgentConversation | null = null;
 
   constructor(readonly host: string, readonly chatId: string, readonly agentId: string, private readonly deps: AgentReadDeps) {}
@@ -48,9 +55,18 @@ export class AgentRead implements Disposable {
     this.wake();
   }
 
-  // An SSH host's watcher says the chat changed there: a look now
+  // An SSH host's watcher says the chat changed there: a look, once the gap since the last read began is over (at once
+  // if it is; during a read, once it's done and the gap is over); nothing while it ended, isn't seen or is closed
   poke(): void {
-    if (!this.disposed && this.seen) this.wake();
+    if (this.disposed || !this.seen || this.ended || !this.looping) return;
+    const at = this.readAt + Math.max(agentTimes.writtenGapMs, 2 * this.lastReadMs);
+    const n = this.nap;
+    if (!n) {
+      this.due = this.due ? Math.min(this.due, at) : at;
+      return;
+    }
+    if (at <= Date.now()) this.wake();
+    else if (at < n.until) this.napTill(at);
   }
 
   private wake(): void {
@@ -63,10 +79,19 @@ export class AgentRead implements Disposable {
 
   private sleep(ms: number): Promise<void> {
     return new Promise<void>((done) => {
-      const timer = setTimeout(() => ((this.nap = null), done()), ms);
-      timer.unref?.();
-      this.nap = { timer, done };
+      this.nap = { timer: undefined as unknown as NodeJS.Timeout, done, until: 0 };
+      this.napTill(Date.now() + ms);
     });
+  }
+
+  // (the nap on its way ends at that moment instead)
+  private napTill(until: number): void {
+    const n = this.nap;
+    if (!n) return;
+    clearTimeout(n.timer);
+    n.until = until;
+    n.timer = setTimeout(() => ((this.nap = null), n.done()), Math.max(0, until - Date.now()));
+    n.timer.unref?.();
   }
 
   private async loop(): Promise<void> {
@@ -78,6 +103,8 @@ export class AgentRead implements Disposable {
         const call = new AbortController();
         this.call = call;
         const asked = Date.now();
+        this.readAt = asked;
+        this.due = 0; // (this read covers what was said before it)
         const r: Record<string, any> = await this.deps.backend.pane([
           "--conversation", this.chatId, "--agent", this.agentId, "--limit", String(AGENT_LIMIT),
           ...(this.stamp ? ["--if-changed", this.stamp] : []), ...(wait ? ["--wait", "50"] : []),
@@ -87,6 +114,7 @@ export class AgentRead implements Disposable {
         if (this.call === call) this.call = null;
         if (this.disposed) return;
         if (call.signal.aborted) continue; // (unseen meanwhile: the loop ends, or goes on if it's seen again)
+        if (!wait) this.lastReadMs = Date.now() - asked;
         const changed = r.ok && !r.unchanged;
         if (changed) {
           const answer = agentAnswerOf({ ...r, agentId: this.agentId });
@@ -109,10 +137,12 @@ export class AgentRead implements Disposable {
         }
         if (this.ended) return; // (it ended: read again when it's seen again)
         // (this computer's, watched: on at once, an answer at once paced, a change the next ask a moment later, nothing new
-        // in 5 s, never again and again; a host's, a failure or no watching: a look later)
+        // in 5 s, never again and again; a host's, a failure or no watching: a look later, a host's sooner when its watcher
+        // said the chat changed meanwhile, paced)
         const spent = Date.now() - asked;
-        if (!r.ok || this.host || this.failures >= 3) await this.sleep(this.host ? HOST_LOOK_MS : LOCAL_LOOK_MS);
-        else if (wait && spent < 250) await this.sleep(changed ? 250 - spent : LOCAL_LOOK_MS);
+        if (this.host) await this.sleep(Math.min(agentTimes.hostLookMs, this.due ? this.due - Date.now() : Infinity));
+        else if (!r.ok || this.failures >= 3) await this.sleep(agentTimes.localLookMs);
+        else if (wait && spent < 250) await this.sleep(changed ? 250 - spent : agentTimes.localLookMs);
       }
     } finally {
       this.looping = false;
