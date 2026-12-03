@@ -76,7 +76,7 @@ Kept current after every task (the owner's rule: "always save and update the pla
 | 3 | 34 The global shortcut | done | 819fcd94, b14fd9e1; fix f151932d | rulings C1, C2; 3 minor | C1: a start in the tray binds once the dashboard first shows. |
 | 3 | 35 Plasma's touches on desktop notifications | done | 71b6be06, 87053cf6; fix 49792ff9 | rulings C1, C2; 1 important, 2 minor | C1: Snooze and Mark as done close the waiting notification; C2: `install.sh --core` copies the poses. |
 | 3 | 36 Chat windows come back where they were | done | 13ca5d43, 1af81639; fix 620dbd21 | 3 important, 2 minor | A window shown anew keeps its place; one with the desktop's title bar no longer grows each time. |
-| 4 | 37 The budgets again, the docs, the owner's side-by-side check | Step 1 done | 30f77400 (changelogs), 118ad16c (docs), and this plan's notes | | Steps 2–4 open: the owner's measurements and side-by-side check, then the rpm. |
+| 4 | 37 The budgets again, the docs, the owner's side-by-side check | Steps 1 and 4 done | 30f77400 (changelogs), 118ad16c (docs), 935946a7 (the agent panel's lines), and this plan's notes | | Steps 2–3 open: the owner's measurements and side-by-side check on the installed rpm. |
 
 **Progress notes.** The history is linear on `worktree-app-r3b` (each task's commits taken onto it as they came green, then the review's fixes on top).
 
@@ -86,6 +86,9 @@ Kept current after every task (the owner's rule: "always save and update the pla
 - **Security review** of the branch at `49792ff9`: 9 findings (5 important, 4 minor; most older than 3b, in the shared Python and core, so the widget and VS Code have them fixed too). Fixed on `620dbd21`, each with a test that failed before: `08358b83` (SEC-5), `f41d65b9` (SEC-2), `28cd74f2` (SEC-1), `f4c48dad` (SEC-3), `ee892e38` (SEC-4), `8df15a0b` (SEC-6), `0e0dd4ad` (SEC-7), `cd5eb641` (SEC-8), `281940fd` (SEC-9). The four checks then, isolated: core 905, VS Code 544, the app 337 (332 pass, 5 skipped by design), Python 1932 OK (10 skipped).
 - **The owner's report** after it: `12991b7c`, *Compact now* while only what a chat left running works, and what the menus type for you never answers a permission prompt.
 - **Task 37 Step 1:** the docs and changelogs read as one (`30f77400`, `118ad16c`), and this plan's notes (Differences confirmed, Step 3's list, the open questions below).
+- **The owner's reports while testing, taken into 3b** (one build to test): the working line says what a chat's agents do once its turn is over (`42dd001e`); a message's hover bar stays sharp while the list scrolls (`aa27763e`, found by the budgets); a chat's subagents get a line of their own after its tasks and workflows, every agents list newest and running first with 10 shown and *Show N earlier agents* (`36c1555d`, `fc7b2aba`, `4696f7dc`); an agent's own chat in the side questions' place, live, with a box that asks the main chat to pass your words on (`1e385c4e`, `d96ffd10`, `eb9867b8`; review: 4 important, 7 minor, fixed in `0cc060c6`..`4467d309`); their docs (`ad81be98`, `935946a7`). Step 3 has their checks.
+- **The headless budgets again** (`TALPY_DEN_BUDGETS=1`: ten tiles, a private Xvfb, software compositing; not Step 2's desktop measurements), on `935946a7`: ten idle tiles 0 paints in 2 s and 1.5 % of a core; 398 MB PSS; a dropped chat's view mounted in 65 ms; a frame dragged p95 16.7 ms, a sash p95 33.4 ms; the long chat scrolled p95 16.7 ms; typing p95 16.8 ms; sharp text passes; the pets add 11 points (bound 15). The first conversation drawn went over its 500 ms bound (dropped into a tile 521 ms, a chat's window 605 ms) with the computer at load 6–9 from other work. Alternated three times each against `42dd001e` (before the subagents' line and the agent panel) at that load: dropped 534 vs 561 ms on average, a window 619 vs 702 ms, each run spread ±150 ms, and the older build failed the window row in all three too: the load, not the new code (the chat page's bundle grew 10 KB, 3 %). On `12991b7c` with the computer quieter they were 359 and 256 ms. Step 2 measures them again on the installed rpm.
+- **Task 37 Step 4:** the four checks green on `4467d309` (core 908, vscode 549, app 340 + 5 skipped, Python 1940 + 10 skipped); `935946a7` adds docs only, and the tests that read them pass; `check_public` clean, the unpacked `.vsix` too. The rpm built from a `git archive` of `935946a7` in a Fedora 45 container (`npm run rpm`) and the `.vsix` (`npm run package`) from the same commit, so their cores' build ids match. Its own test on it (`TALPY_DEN_RPM=… node --test out/test/rpm.test.js`): 13 of 13.
 
 **The order, and what runs side by side.** Tasks within a wave touch disjoint files and don't wait on each other. A wave starts once the one before it is merged and green.
 
@@ -1281,7 +1284,7 @@ How:
     - [ ] An SSH host's or a container's chat: about every 10 s, and no sooner than 5 s after the last look when its watcher says the chat changed.
     - [ ] Open as Markdown opens the run.
     - [ ] Plasma is unchanged.
-- [ ] **Step 4:** the four checks, the rpm built (`npm run rpm` in the throwaway container) and `TALPY_DEN_RPM=… npm test`. Commit: "Release 3b: the budgets measured again with everything on, the docs…"
+- [x] **Step 4:** the four checks, the rpm built (`npm run rpm` in the throwaway container) and `TALPY_DEN_RPM=… npm test`. Commit: "Release 3b: the budgets measured again with everything on, the docs…"
 
 **Clients:**
 - VS Code: its changelog, for Task 27.
