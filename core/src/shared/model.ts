@@ -1913,12 +1913,12 @@ export function ranFor(ms: number): string {
 
 // How many of a chat's own subagents (each with the ones it started) a list shows before its "Show N earlier agents"
 // line, the running ones counted (agentsShown)
-export const AGENTS_SHOWN = 10;
+export const AGENTS_SHOWN = 5;
 
 // A chat's subagents as a list shows them (under its row, in Talpy Chat's strip; a workflow's phase, all of them): the
 // newest first, the running ones before the ones that ended, by when its top agent started (else its last update; the
 // status's tree is oldest first), each of the chat's own with the ones it started under it, in their order (the tree
-// stays a tree). The 10 newest are shown, the running ones counted; a running one is never hidden (more than 10 at
+// stays a tree). The 5 newest are shown, the running ones counted; a running one is never hidden (more than 5 at
 // work: all of them, and none that ended). The ones that ended before them (hidden: how many of the chat's own, with
 // theirs) only with all, after the others (from at on).
 export function agentsShown(tree: Agent[], all: boolean): { shown: Agent[]; hidden: number; at: number } {
@@ -1931,7 +1931,7 @@ export function agentsShown(tree: Agent[], all: boolean): { shown: Agent[]; hidd
   const newest = started.map((list, i) => ({ list, i })).sort((x, y) => when(y.list) - when(x.list) || y.i - x.i).map((x) => x.list);
   const busy = (list: Agent[]) => list.some((a) => a.status === "running");
   const running = newest.filter(busy), ended = newest.filter((list) => !busy(list));
-  const room = Math.max(0, AGENTS_SHOWN - running.length); // (what's left of the 10 for the ones that ended)
+  const room = Math.max(0, AGENTS_SHOWN - running.length); // (what's left of the 5 for the ones that ended)
   const first = [...running, ...ended.slice(0, room)].flat();
   return { shown: all ? [...first, ...ended.slice(room).flat()] : first, hidden: Math.max(0, ended.length - room), at: first.length };
 }

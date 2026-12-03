@@ -553,7 +553,7 @@ function TaskStrip({ tasks, open, onToggle }: { tasks: NonNullable<PaneChat["tas
 // Its subagents, after its tasks and its workflows: folded, a bar of those done and "Agents 49/50 · what the running one
 // does" (its task, else how many run, else how they ended), the call it's on apart in the working colour; unfolded, its
 // subagents as under its row (AgentTree.tsx: what each does now, the newest first, the running ones before, the ones
-// that ended before the 10 newest under "Show N earlier agents"; click one for more). Its line says the tasks' key
+// that ended before the 5 newest under "Show N earlier agents"; click one for more). Its line says the tasks' key
 // (Ctrl+T) only without a task list (withKey), where the key unfolds them.
 function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
   agents: NonNullable<PaneChat["agents"]>; withKey: boolean; open: boolean; onToggle: () => void; host: string;

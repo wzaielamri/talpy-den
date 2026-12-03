@@ -51,6 +51,7 @@ const TABLE = {
     openWindow:      ['window',                        'window',     'window-new-symbolic'],              // its window, terminal or tab; reopen a recent chat
     openPane:        ['talpy-chat-symbolic.svg',       'talpyChat',  'chat-bubbles-symbolic'],            // Talpy Chat: Talpa with a speech bubble (one colour)
     openRun:         ['document-preview',              'external',   'document-open-symbolic'],           // a subagent's whole run
+    agentChat:       ['dialog-messages',               'chat',       'chat-bubbles-symbolic'],            // a subagent's own chat (Talpy Chat's agent panel), on its line
     newChat:         ['chat-new-symbolic.svg',         'newChat',    'chat-new-symbolic'],
     allow:           ['dialog-ok',                     'check',      'object-select-symbolic'],
     always:          ['dialog-ok-apply',               'checkAll',   'object-select-symbolic'],

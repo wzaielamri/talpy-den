@@ -288,11 +288,12 @@
   a running workflow, else its background commands.
 - **A chat tab's subagents get a line of their own** under the header, after
   the tasks and the workflows, and the agents list (there and under a
-  chat's row) shows the newest first, the running ones before; past 10 (the
+  chat's row) shows the newest first, the running ones before; past 5 (the
   running ones counted, and never hidden), the rest wait under *Show N
   earlier agents*.
 - **An agent's own chat, live:** an agent's **Open its chat** (in a chat
-  tab's agents, under a workflow, and under a chat's row in the side bar)
+  tab's agents, under a workflow, and under a chat's row in the side bar;
+  on each agent's line too, the speech bubble under its fold arrow)
   opens its conversation beside the chat, in the side questions' place:
   its task, its steps as they come, what the main chat sent it and its
   report, with **Open as Markdown** for the whole run. While it runs, a box

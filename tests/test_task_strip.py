@@ -173,7 +173,7 @@ class VsCodeStripTests(unittest.TestCase):
         self.assertLess(row.index("{showWorkflows && s.workflows ? ("), row.index("{showAgents && agents ? ("))
 
     # (the row's tree and Talpy Chat's list them by one rule, agentsShown: the newest first, the running ones before,
-    # "Show N earlier agents" past the 10 newest (the running ones counted, never hidden), kept with what's unfolded;
+    # "Show N earlier agents" past the 5 newest (the running ones counted, never hidden), kept with what's unfolded;
     # vscode/test/agentRun.test.ts)
     def test_the_row_and_the_strip_list_them_by_one_rule(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
@@ -196,6 +196,8 @@ class VsCodeStripTests(unittest.TestCase):
         # (an unfolded agent's Open its chat, the page's own way in: Talpy Chat's panel, or a row's chat opened on it;
         # its whole run as Markdown from the panel's head)
         self.assertIn("{AGENT_OPEN_CHAT}", tree)
+        self.assertIn('class="icon-btn agent-open-chat"', tree)   # (and on each agent's line, folded or not)
+        self.assertIn("<Icon name={I.agentChat} />", tree)
         self.assertIn("AgentChatOpen.Provider", (ROOT / "vscode/webview/components/SessionRow.tsx").read_text())
         self.assertIn("AgentChatOpen.Provider", CHAT)
         panel = (ROOT / "vscode/webview/chat/AgentPanel.tsx").read_text()

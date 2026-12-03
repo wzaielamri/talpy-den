@@ -1901,6 +1901,34 @@ button.wf-phase-line:hover {
   background: var(--td-hover);
 }
 
+/* Its lines, and Open its chat at the end of the second, under the fold arrow (the room the figures column leaves
+   there): the figures stay in one column with the phases' and the workflow's, and the row as tall as it was */
+.agent-headrow {
+  position: relative;
+  min-width: 0;
+}
+
+.icon-btn.agent-open-chat {
+  position: absolute;
+  right: -3px;
+  bottom: 0;
+  min-width: 0;
+  width: 22px;
+  height: 1.4em;
+  padding: 0;
+  color: var(--td-muted);
+}
+
+.icon-btn.agent-open-chat:hover,
+.icon-btn.agent-open-chat:focus-visible {
+  color: inherit;
+}
+
+.agent-open-chat .icon {
+  width: 14px;
+  height: 14px;
+}
+
 .agent-line {
   display: flex;
   gap: 6px;
@@ -1956,6 +1984,7 @@ button.wf-phase-line:hover {
   display: flex;
   gap: 6px;
   min-width: 0;
+  min-height: 1.4em;   /* (a line even with nothing in it yet: Open its chat at its end) */
   margin-top: 1px;
 }
 

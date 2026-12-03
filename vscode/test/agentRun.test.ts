@@ -185,27 +185,27 @@ test("a chat's subagents list the newest first, the running ones before, each wi
   assert.deepEqual(ids(agentsShown([agent("x", "done"), agent("y", "done")], false)), ["y", "x"]);
   assert.deepEqual(agentsShown([], false), { shown: [], hidden: 0, at: 0 });
   assert.deepEqual(ids(agentsShown([agent("x", "done", 1), agent("y", "running")], false)), ["y", "x"]);   // (a tree cut short)
-  // the 10 newest of the chat's own, the running ones counted (here 1, and 9 that ended); the others only with all,
+  // the 5 newest of the chat's own, the running ones counted (here 1, and 4 that ended); the others only with all,
   // after them, each with the ones it started
   const many = [...Array.from({ length: 13 }, (_, i) => agent(`e${i}`, i === 2 ? "failed" : "done", 0, at(10 + i))), agent("e0a", "done", 1, at(30)),
     agent("r", "running", 0, at(1)), agent("r1", "done", 1, at(2))];
   many.splice(1, 0, many.splice(13, 1)[0]);   // (e0a under e0, as the status lists it)
   const some = agentsShown(many, false);
-  assert.deepEqual(ids(some), ["r", "r1", "e12", "e11", "e10", "e9", "e8", "e7", "e6", "e5", "e4"]);
-  assert.deepEqual([some.hidden, some.at], [4, 11]);
+  assert.deepEqual(ids(some), ["r", "r1", "e12", "e11", "e10", "e9"]);
+  assert.deepEqual([some.hidden, some.at], [9, 6]);
   const all = agentsShown(many, true);
-  assert.deepEqual(ids(all), [...ids(some), "e3", "e2", "e1", "e0", "e0a"]);
-  assert.deepEqual([all.hidden, all.at], [4, 11]);
-  // (10 of them: none hidden; never a running one hidden, however many: more than 10 at work, all of them and none
+  assert.deepEqual(ids(all), [...ids(some), "e8", "e7", "e6", "e5", "e4", "e3", "e2", "e1", "e0", "e0a"]);
+  assert.deepEqual([all.hidden, all.at], [9, 6]);
+  // (5 of them: none hidden; never a running one hidden, however many: more than 5 at work, all of them and none
   // that ended)
   const run = (n: number) => Array.from({ length: n }, (_, i) => agent(`r${i}`, "running", 0, at(i)));
   const ended = (n: number) => Array.from({ length: n }, (_, i) => agent(`d${i}`, "done", 0, at(100 + i)));
-  assert.deepEqual([agentsShown([...run(4), ...ended(6)], false).hidden, agentsShown([...run(4), ...ended(6)], false).at], [0, 10]);
-  assert.deepEqual([agentsShown([...run(4), ...ended(7)], false).hidden, ids(agentsShown([...run(4), ...ended(7)], false)).at(-1)], [1, "d1"]);
+  assert.deepEqual([agentsShown([...run(2), ...ended(3)], false).hidden, agentsShown([...run(2), ...ended(3)], false).at], [0, 5]);
+  assert.deepEqual([agentsShown([...run(2), ...ended(4)], false).hidden, ids(agentsShown([...run(2), ...ended(4)], false)).at(-1)], [1, "d1"]);
   const busy = agentsShown([...run(15), ...ended(2)], false);
   assert.deepEqual([busy.shown.length, busy.shown.every((a) => a.status === "running"), busy.hidden], [15, true, 2]);
-  assert.deepEqual(ids(agentsShown([...run(10), ...ended(1)], false)).length, 10);
-  assert.equal(AGENTS_SHOWN, 10);
+  assert.deepEqual(ids(agentsShown([...run(6), ...ended(1)], false)).length, 6);
+  assert.equal(AGENTS_SHOWN, 5);
 });
 
 test("without a task list, the strip's line says what the subagents do", () => {

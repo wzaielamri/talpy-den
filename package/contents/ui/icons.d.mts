@@ -35,6 +35,7 @@ export type Meaning =
   | "openWindow"
   | "openPane"
   | "openRun"
+  | "agentChat"
   | "newChat"
   | "allow"
   | "always"

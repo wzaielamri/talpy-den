@@ -370,7 +370,7 @@ describe("the strip under a chat's header", () => {
     assert.equal(await tag.getAttribute("aria-pressed"), "true");
   });
 
-  test("its subagents: the newest first, the running ones before; past the 10 newest, Show N earlier agents", skip, async () => {
+  test("its subagents: the newest first, the running ones before; past the 5 newest, Show N earlier agents", skip, async () => {
     await show("theme=dark&agents=many");
     await page.locator(agentsLine).click();
     await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
@@ -378,17 +378,17 @@ describe("the strip under a chat's header", () => {
     const first = await descs();
     assert.deepEqual(first.slice(0, 5), ["Check the other date helpers", "Read the calendar module", "Look for week tests", "Find where weeks are computed",
       "Check module-14"]);
-    // (the 10 newest of the chat's own: the running one, with the one it started, and 9 that ended; nothing more is made)
-    assert.equal(first.length, 2 + 9);
+    // (the 5 newest of the chat's own: the running one, with the one it started, and 4 that ended; nothing more is made)
+    assert.equal(first.length, 2 + 4);
     const more = page.locator(".pane-agents .agents-earlier");
-    assert.equal(await more.innerText(), "Show 7 earlier agents");
+    assert.equal(await more.innerText(), "Show 12 earlier agents");
     await more.click();
-    assert.ok(await until(async () => (await descs()).length === 11 + 8, 3000), "the 7 earlier ones, one with the one it started");
-    assert.deepEqual((await descs()).slice(11), ["Check module-7", "Check module-6", "Read module-6's tests", "Check module-5", "Check module-4",
-      "Check module-3", "Check module-2", "Check module-1"]);
+    assert.ok(await until(async () => (await descs()).length === 6 + 13, 3000), "the 12 earlier ones, one with the one it started");
+    assert.deepEqual((await descs()).slice(6), ["Check module-12", "Check module-11", "Check module-10", "Check module-9", "Check module-8",
+      "Check module-7", "Check module-6", "Read module-6's tests", "Check module-5", "Check module-4", "Check module-3", "Check module-2", "Check module-1"]);
     assert.equal(await more.innerText(), "Fold them up again");
     await more.click();
-    assert.ok(await until(async () => (await descs()).length === 11, 3000), "folded up again");
+    assert.ok(await until(async () => (await descs()).length === 6, 3000), "folded up again");
   });
 
   test("its lines start their words in one column, wide and narrow (where their bars give way together)", skip, async () => {
@@ -456,6 +456,28 @@ describe("an agent's own chat", () => {
     assert.equal(await page.locator(".pane-agent").count(), 0);
     assert.ok((await page.locator(".pane-side .pane-side-item").count()) > 0, "the side questions are back");
     assert.equal((await posted("agentClose")).length, 1);
+  });
+
+  // Open its chat on an agent's own line, without unfolding it (the owner's ask): every agent's line has it, at the end
+  // of its second line
+  test("Open its chat on an agent's line: its panel at once, the agent left folded, under its fold arrow", skip, async () => {
+    await show("theme=dark&agents=1&sides=1");
+    await listen();
+    await page.locator(".pane-agents > .pane-tasks-line").click();
+    const line = page.locator(".pane-agents .agent").filter({ has: page.locator(".agent-desc", { hasText: "Find where weeks are computed" }) });
+    await line.waitFor({ timeout: 3000 });
+    assert.equal(await page.locator(".pane-agents .agent-open-chat").count(), await page.locator(".pane-agents .agent").count(), "one on each agent's line");
+    // (at the end of its second line, under its fold arrow: the figures column and the row's height as they were)
+    const [button, arrow, head, second] = await Promise.all([".agent-open-chat", ".agent-line .icon", ".agent-head", ".agent-line2"]
+      .map((sel) => line.locator(sel).first().boundingBox()));
+    assert.ok(Math.abs((button!.x + button!.width / 2) - (arrow!.x + arrow!.width / 2)) <= 1, `under the arrow: ${button!.x}, ${arrow!.x}`);
+    assert.ok(Math.abs((button!.y + button!.height) - (head!.y + head!.height)) <= 1 && button!.y >= second!.y - 1, "on its second line");
+    assert.equal(await line.locator(".agent-open-chat").getAttribute("aria-label"), "Open its chat: Find where weeks are computed");
+    await line.locator(".agent-open-chat").click();
+    await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
+    assert.equal(await page.locator(".pane-agent-title").innerText(), "Find where weeks are computed");
+    assert.deepEqual(await posted("agentOpen"), [{ type: "agentOpen", agentId: "a1" }]);
+    assert.equal(await line.locator(".agent-head").getAttribute("aria-expanded"), "false", "left folded");
   });
 
   test("a finished one, over a narrow chat: its report, and no box, the line saying why", skip, async () => {

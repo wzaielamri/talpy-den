@@ -5,7 +5,7 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import { I, Icon } from "../util/icons";
 
-// Open an agent's own chat (Talpy Chat's agent panel), for an unfolded agent's Open its chat: Talpy Chat opens its panel,
+// Open an agent's own chat (Talpy Chat's agent panel), for an agent's Open its chat (on its line, and unfolded): Talpy Chat opens its panel,
 // a dashboard's or a card's row opens the chat's Talpy Chat on it. Given by the page that draws the tree, so a
 // workflow's agents have it too (without one, which no page is today, its old Open the whole run)
 export const AgentChatOpen = createContext<((agentId: string) => void) | null>(null);
@@ -76,7 +76,7 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 // subagents' line (chat/ChatView.tsx AgentStrip), which keep what's unfolded
 // (opened: by agentDetailKey) and open an agent's whole run (onOpenRun). There
 // (earlier) it lists them as agentsShown does: the newest first, the running
-// ones before, each with the ones it started; past the 10 newest (the running
+// ones before, each with the ones it started; past the 5 newest (the running
 // ones counted, never hidden), a "Show N earlier agents" line, which shows the
 // others under it (kept in opened, by agentsEarlierKey), made only then. A workflow's
 // phase gives its agents in its own order (WorkflowTree.tsx).
@@ -84,6 +84,7 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
   tree: Agent[]; now: number; rowKey: string; host?: string;
   opened: Readonly<Record<string, boolean>>; onToggle: (key: string) => void; onOpenRun: (agentId: string) => void; earlier?: boolean;
 }) {
+  const openChat = useContext(AgentChatOpen);
   const allKey = agentsEarlierKey(rowKey);
   const all = !!opened[allKey];
   const { shown, hidden, at } = earlier ? agentsShown(tree, all) : { shown: tree, hidden: 0, at: tree.length };
@@ -112,32 +113,42 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
             </span>
             <span class="agent-dot" aria-hidden="true" />
             <div class="agent-main">
-              <button
-                type="button"
-                class="agent-head"
-                aria-expanded={open}
-                title={`${title}${a.activity ? "\n" + a.activity : ""}${agentFirstStartText(a) ? "\n" + agentFirstStartText(a) : ""}\n\nClick to ${open ? "fold it up again" : "see what it was asked, what it runs now, its last steps and its report"}.`}
-                onClick={() => onToggle(key)}
-              >
-                <span class="agent-line">
-                  <span class="agent-desc">{title}</span>
-                  {a.description && kind ? <span class="agent-type">{kind}</span> : null}
-                  <span class={"agent-status" + (a.status === "failed" ? " failed" : "")}>{agentStatusText(a, now)}</span>
-                  <Icon name={I.folded} class={open ? "open" : ""} />
-                </span>
-                {a.activity || context ? (
-                  <span class="agent-line2">
-                    <span class={"agent-activity" + (a.status === "running" && a.activity ? " doing" : "")}>
-                      {a.status === "running" && a.activity ? `▸ ${a.activity}` : a.activity}
-                    </span>
-                    {context ? (
-                      <span class="agent-context" title="Its context now: what its last request sent and got back, as Claude's agent list counts it">
-                        {context}
-                      </span>
-                    ) : null}
+              <div class="agent-headrow">
+                <button
+                  type="button"
+                  class="agent-head"
+                  aria-expanded={open}
+                  title={`${title}${a.activity ? "\n" + a.activity : ""}${agentFirstStartText(a) ? "\n" + agentFirstStartText(a) : ""}\n\nClick to ${open ? "fold it up again" : "see what it was asked, what it runs now, its last steps and its report"}.`}
+                  onClick={() => onToggle(key)}
+                >
+                  <span class="agent-line">
+                    <span class="agent-desc">{title}</span>
+                    {a.description && kind ? <span class="agent-type">{kind}</span> : null}
+                    <span class={"agent-status" + (a.status === "failed" ? " failed" : "")}>{agentStatusText(a, now)}</span>
+                    <Icon name={I.folded} class={open ? "open" : ""} />
                   </span>
+                  {a.activity || context || openChat ? (
+                    <span class="agent-line2">
+                      <span class={"agent-activity" + (a.status === "running" && a.activity ? " doing" : "")}>
+                        {a.status === "running" && a.activity ? `▸ ${a.activity}` : a.activity}
+                      </span>
+                      {context ? (
+                        <span class="agent-context" title="Its context now: what its last request sent and got back, as Claude's agent list counts it">
+                          {context}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
+                </button>
+                {openChat ? (
+                  // (Open its chat on its line, without unfolding it: its own conversation in Talpy Chat's side panel; at the
+                // end of its second line, under its fold arrow, so the figures column and its height stay as they were)
+                  <button type="button" class="icon-btn agent-open-chat" title={`${AGENT_OPEN_CHAT}\n${AGENT_OPEN_CHAT_TIP}`}
+                    aria-label={`${AGENT_OPEN_CHAT}: ${title}`} onClick={() => openChat(a.id)}>
+                    <Icon name={I.agentChat} />
+                  </button>
                 ) : null}
-              </button>
+              </div>
               {open ? <AgentDetail agent={a} now={now} host={host} onOpenRun={onOpenRun} /> : null}
             </div>
           </li>
