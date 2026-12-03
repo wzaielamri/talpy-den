@@ -179,7 +179,10 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
   assert.equal(shown, 48 - 3 + 14);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
-  assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 1);
+  assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 2);
+  // (the hosts row names its own button, not VS Code's command: one name for one action)
+  assert.match(descriptionFor(specOf("sshHosts")!, "app"), /Pick them with Pick SSH Hosts and Containers… below/);
+  assert.equal(descriptionFor(specOf("sshHosts")!, "app").includes("Talpy Den: Show Claude"), false);
 });
 
 test("a description is the words of VS Code's own, so the two can't drift", () => {

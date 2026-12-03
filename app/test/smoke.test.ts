@@ -274,6 +274,10 @@ const back = () => page.getByRole("button", { name: "Back", exact: true });
 
 test("the gear opens the settings; a change is in settings.json and the dashboard follows it", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  // (KDE Connect's stand-in for the phones' list, noted in ran.log as the world's are: two phones paired, one reachable;
+  // left in place for the tests after this one)
+  fs.writeFileSync(path.join(world!.root, "bin", "kdeconnect-cli"), ["#!/bin/sh", `printf 'kdeconnect-cli %s\\n' "$*" >> '${world!.ranLog}'`,
+    'case "$1" in', "  -l) printf 'aaa Pixel 8\\nbbb Old tablet\\n' ;;", "  -a) printf 'aaa\\n' ;;", "esac"].join("\n") + "\n", { mode: 0o755 });
   // (the states the page is sent from now on: their showTokens)
   await page.evaluate(() => {
     const w = window as unknown as { tokens: unknown[] };
@@ -346,6 +350,27 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.ok(await until(() => !("showTokens" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
   assert.ok(await until(async () => (await tokensSent()).at(-1) === true, 20000));
   assert.ok(await until(async () => (await box.isChecked()) && !(await row.evaluate((e) => e.classList.contains("is-configured"))), 10000));
+  // a row the core fills in is asked for as it comes into view, once a show, through the window's session (Phone
+  // device's list runs kdeconnect-cli, which starts KDE Connect's daemon for one who keeps it off): not as the page
+  // opened at its first section, nor while the rows above were used; till the core's answer its drop-down waits, its
+  // saved value not shown as it is, and Send a Test is off
+  const phone = page.locator('.setting-item[data-key="phoneDevice"]');
+  const phoneLists = () => fs.readFileSync(world!.ranLog, "utf8").split("\n").filter((l) => l.startsWith("kdeconnect-cli -l"));
+  const phoneSelect = phone.locator("select");
+  const sendTest = phone.getByRole("button", { name: "Send a Test", exact: true });
+  assert.equal(await phone.evaluate((e) => e.getBoundingClientRect().top >= innerHeight), true, "Phone device below what the page shows");
+  assert.deepEqual(phoneLists(), [], "not asked");
+  assert.deepEqual([await phoneSelect.isDisabled(), await phoneSelect.locator("option").allInnerTexts(), await sendTest.isDisabled()], [true, ["Loading…"], true]);
+  await phone.scrollIntoViewIfNeeded();
+  assert.ok(await until(() => phoneLists().length === 1, 20000), `asked once it came into view: ${JSON.stringify(phoneLists())}`);
+  assert.ok(await until(async () => !(await phoneSelect.isDisabled()), 20000), "the drop-down on");
+  assert.deepEqual(await phoneSelect.locator("option").allInnerTexts(), ["Every paired phone that's reachable", "Pixel 8", "Old tablet (not reachable now)"],
+    "the core's choices");
+  assert.equal(await sendTest.isDisabled(), false);
+  await pageScrollTo(0);
+  await phone.scrollIntoViewIfNeeded();
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(phoneLists().length, 1, "once a show");
   // Back: the dashboard, as it was
   await back().click();
   assert.deepEqual(await pageShows(), { settings: false, dashboard: true });

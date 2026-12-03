@@ -158,16 +158,27 @@ export function rowKind(spec: SettingSpec): RowKind {
   return spec.type === "array" ? "list" : spec.type === "string" ? "text" : "number";
 }
 
-// What the page asks the core for as it shows the row (its choices, a system row's value), or null: nothing
-export function loadAsk(spec: SettingSpec): RowAsk | null {
-  return spec.choicesFrom || spec.system ? { type: "settingRow", key: spec.key, act: "load" } : null;
+// A row as the core tells it again: its choices and value kept from before when the message brings none (one from a
+// session started anew since, which knows neither yet, as a Send a Test's), what it said and whether it runs as told
+export function toldRow(was: LiveRow | undefined, m: LiveRow): LiveRow {
+  return { choices: m.choices ?? was?.choices, value: m.value ?? was?.value, said: m.said, busy: m.busy };
 }
 
+// What the page asks the core for as the row comes into view (its choices, a system row's value, whether one of its
+// buttons' asks runs), or null: nothing
+export function loadAsk(spec: SettingSpec): RowAsk | null {
+  return spec.choicesFrom || spec.system || spec.actions?.length ? { type: "settingRow", key: spec.key, act: "load" } : null;
+}
+
+// The drop-down's line while the core hasn't told its choices yet (never the saved value as it is: an id, or nothing)
+export const CHOICES_WAIT = "Loading…";
+
 // The drop-down's choices: the core's once told (with the saved value, if they lack it, as it is); till then the saved
-// value alone, kept while they come
+// value alone, as CHOICES_WAIT
 export function rowChoices(row: SettingRow, live: LiveRow | undefined): SettingChoice[] {
   const saved = String(row.value ?? "");
-  const choices = live?.choices ?? [];
+  const choices = live?.choices;
+  if (!choices) return [{ value: saved, label: CHOICES_WAIT }];
   return choices.some((c) => c.value === saved) ? choices : [...choices, { value: saved, label: saved }];
 }
 
@@ -176,14 +187,18 @@ export function rowValue(row: SettingRow, live: LiveRow | undefined): unknown {
   return row.spec.system ? live?.value : row.value;
 }
 
-// Whether the row's control waits for the core: one whose choices or value it asks for, till told and while an ask runs
+// Whether the row waits for the core: one it asks something of, till told (a choices row, till told its choices; a
+// system row, its value) and while an ask runs
 export function rowWaits(row: SettingRow, live: LiveRow | undefined): boolean {
-  return loadAsk(row.spec) !== null && (!live || live.busy === true || (row.spec.system === true && live.value === undefined));
+  const spec = row.spec;
+  return loadAsk(spec) !== null &&
+    (!live || live.busy === true || (spec.system === true && live.value === undefined) || (spec.choicesFrom !== undefined && live.choices === undefined));
 }
 
-// The row's buttons, under its control: each off while an ask of the row runs
+// The row's buttons, under its control: each off while the row waits (an ask of it runs, or the core hasn't told it
+// yet: a click then would be lost)
 export function rowActions(row: SettingRow, live: LiveRow | undefined): { id: SettingAction["id"]; label: string; disabled: boolean }[] {
-  return (row.spec.actions ?? []).map((a) => ({ id: a.id, label: a.label, disabled: live?.busy === true }));
+  return (row.spec.actions ?? []).map((a) => ({ id: a.id, label: a.label, disabled: live?.busy === true || rowWaits(row, live) }));
 }
 
 // What a button posts, and a system row's switch

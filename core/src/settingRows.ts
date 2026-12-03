@@ -4,10 +4,11 @@
 // - Keyboard answers: whether pane.py's two global shortcuts are on (pane.py --shortcuts status|on|off: Plasma's,
 //   on KDE only), its value the desktop's, never the settings file's: one switch for it here and in the widget;
 // - SSH hosts: Pick SSH Hosts and Containers…, the session's pickHosts.
-// The page asks (settingRow: load as the row shows, run for a button, set for a system row's switch) and every page is
-// told the row as it is then, all of it (settingRow: its choices, its value, what the last ask came to, whether one
-// runs). Nothing is asked again unless the page asks; one ask of a row runs at a time. What a choice means, what a button
-// does and what a system row is are decided here, never on the page. A page's message is checked before anything runs.
+// The page asks (settingRow: load as the row comes into view, which for a row with buttons only, SSH hosts, just tells
+// whether one runs; run for a button, set for a system row's switch) and every page is told the row as it is then, all
+// of it (settingRow: its choices, its value, what the last ask came to, whether one runs). Nothing is asked again
+// unless the page asks; one ask of a row runs at a time. What a choice means, what a button does and what a system row
+// is are decided here, never on the page. A page's message is checked before anything runs.
 
 import type { Backend } from "./agents/claudeCode/backend";
 import { type SettingAction, type SettingSpec, specOf } from "./app/schema";
@@ -66,7 +67,14 @@ export class SettingRows {
   async hear(m: RowAsk): Promise<void> {
     const ask = rowAsk(m);
     const spec = ask ? specOf(ask.key) : undefined;
-    if (!ask || !spec || this.running.has(spec.key)) return;
+    if (!ask || !spec) return;
+    // (a row with buttons and nothing else to load: whether one of its asks runs, even while it does, so a page that
+    // was told busy by a session gone since, or never told, is told how it is)
+    if (ask.act === "load" && !spec.choicesFrom && !spec.system) {
+      if (spec.actions?.length) this.tell(spec.key, { busy: this.running.has(spec.key) });
+      return;
+    }
+    if (this.running.has(spec.key)) return;
     if (spec.kdeOnly && !isKde(this.host.environment.variables)) return;
     const work = this.work(spec, ask);
     if (!work) return;

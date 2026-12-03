@@ -9,8 +9,9 @@ import { problemWith, SETTINGS, settingProblem, specOf, type SettingSpec } from 
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
 import {
-  actionAsk, brokenText, DRAFT_MS, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, loadAsk, matches, MORE_ACTIONS_TITLE, problemAbout,
-  queriedKey, rowActions, rowChoices, rowKind, rowTitle, rowValue, rowWaits, settingMenu, settingSections, type SettingRow, switchAsk, themeLine,
+  actionAsk, brokenText, CHOICES_WAIT, DRAFT_MS, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, loadAsk, matches, MORE_ACTIONS_TITLE,
+  problemAbout, queriedKey, rowActions, rowChoices, rowKind, rowTitle, rowValue, rowWaits, settingMenu, settingSections, type SettingRow, switchAsk, themeLine,
+  toldRow,
 } from "../webview/util/settingsPage";
 
 const spec = (key: string): SettingSpec => specOf(key)!;
@@ -209,17 +210,27 @@ test("the gear's title names Shift+F9, as VS Code's", () => {
 });
 
 // Release 3b: rows the core fills in (core/src/settingRows.ts). Phone device's drop-down: the page asks the core for its
-// choices as it shows the row, and draws the saved value alone till they come (the drop-down waiting), then the core's
+// choices as the row comes into view, and draws the saved value alone, as "Loading…", till they come (the drop-down
+// waiting), then the core's
 test("a row with choices from the core shows them once told, the saved value kept while they come", () => {
   const phone = settingSections(SETTINGS, { phoneDevice: "aaa" }, ["phoneDevice"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "phoneDevice")!;
   assert.deepEqual([rowKind(phone.spec), phone.value, phone.set], ["choices", "aaa", true]);
-  assert.deepEqual(loadAsk(phone.spec), { type: "settingRow", key: "phoneDevice", act: "load" }, "asked as it shows");
-  assert.deepEqual(rowChoices(phone, undefined), [{ value: "aaa", label: "aaa" }], "the saved one alone, till told");
+  assert.deepEqual(loadAsk(phone.spec), { type: "settingRow", key: "phoneDevice", act: "load" }, "asked as it comes into view");
+  assert.equal(CHOICES_WAIT, "Loading…");
+  assert.deepEqual(rowChoices(phone, undefined), [{ value: "aaa", label: CHOICES_WAIT }], "the saved one alone, never its id, till told");
+  assert.deepEqual(rowChoices(row("phoneDevice"), undefined), [{ value: "", label: CHOICES_WAIT }], "none saved: not a blank line either");
   assert.equal(rowWaits(phone, undefined), true);
+  assert.equal(rowWaits(phone, { busy: false, said: "Sent" }), true, "told by a session that hasn't listed them: still waiting");
   const told = { busy: false, said: "", choices: [{ value: "", label: "Every paired phone that's reachable" }, { value: "aaa", label: "Pixel 8" }] };
   assert.deepEqual(rowChoices(phone, told), told.choices, "the core's, the saved one among them");
   assert.equal(rowWaits(phone, told), false);
   assert.equal(rowWaits(phone, { ...told, busy: true }), true, "while it asks again");
+  // told again by a session started anew since (the core restarted): a Send a Test's message brings no choices, and the
+  // list stays
+  const again = toldRow(told, { busy: false, said: "Sent" });
+  assert.deepEqual([again.choices, again.said, again.busy], [told.choices, "Sent", false]);
+  assert.deepEqual(toldRow({ value: true, busy: false }, { busy: true, said: "" }).value, true, "a system row's value kept too");
+  assert.deepEqual(toldRow(told, { busy: false, said: "", choices: [] }).choices, [], "choices told: as told, none too");
   // the saved one not among them (set elsewhere meanwhile): kept, as it is
   assert.deepEqual(rowChoices({ ...phone, value: "zzz" }, told), [...told.choices, { value: "zzz", label: "zzz" }]);
   // a row of its own enum, or a plain one: nothing asked, never waiting
@@ -232,14 +243,21 @@ test("a row with choices from the core shows them once told, the saved value kep
 
 test("an action's button posts run and shows what the core said under the row", () => {
   const phone = row("phoneDevice");
-  assert.deepEqual(rowActions(phone, undefined), [{ id: "phoneTest", label: "Send a Test", disabled: false }]);
+  const phones = [{ value: "", label: "Every paired phone that's reachable" }];
+  assert.deepEqual(rowActions(phone, undefined), [{ id: "phoneTest", label: "Send a Test", disabled: true }], "off till the core told the row (a click would be lost)");
+  assert.deepEqual(rowActions(phone, { busy: false, said: "", choices: phones }), [{ id: "phoneTest", label: "Send a Test", disabled: false }]);
   assert.deepEqual(actionAsk(phone, "phoneTest"), { type: "settingRow", key: "phoneDevice", act: "run", id: "phoneTest" });
-  assert.deepEqual(rowActions(phone, { busy: true, said: "Sending…" }), [{ id: "phoneTest", label: "Send a Test", disabled: true }], "off while it runs");
-  assert.deepEqual(rowActions(phone, { busy: false, said: "Sent to Pixel 8" }).map((a) => a.disabled), [false]);
+  assert.deepEqual(rowActions(phone, { busy: true, said: "Sending…", choices: phones }), [{ id: "phoneTest", label: "Send a Test", disabled: true }], "off while it runs");
+  assert.deepEqual(rowActions(phone, { busy: false, said: "Sent to Pixel 8", choices: phones }).map((a) => a.disabled), [false]);
+  // the hosts' button: asked whether its picker runs as the row comes into view (a session gone since may have left it
+  // busy), off till told; its list stays the file's
   const hosts = row("sshHosts");
-  assert.deepEqual(rowActions(hosts, undefined), [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…", disabled: false }]);
+  assert.deepEqual(loadAsk(hosts.spec), { type: "settingRow", key: "sshHosts", act: "load" });
+  assert.deepEqual(rowActions(hosts, undefined), [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…", disabled: true }]);
+  assert.deepEqual(rowActions(hosts, { busy: false }).map((a) => a.disabled), [false]);
+  assert.deepEqual(rowActions(hosts, { busy: true }).map((a) => a.disabled), [true]);
+  assert.deepEqual(rowValue(hosts, { busy: false }), [], "the file's");
   assert.deepEqual(actionAsk(hosts, "pickHosts"), { type: "settingRow", key: "sshHosts", act: "run", id: "pickHosts" });
-  assert.equal(loadAsk(hosts.spec), null, "its list is the file's: nothing asked");
   assert.deepEqual(rowActions(row("showTokens"), undefined), []);
 });
 

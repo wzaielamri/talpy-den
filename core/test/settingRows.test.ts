@@ -166,3 +166,28 @@ test("Pick SSH Hosts and Containers… runs pickHosts", async () => {
   await first;
   assert.equal(runs.length, 1);
 });
+
+// A page's rows outlive a session (the core restarted, or lost): as the hosts' row comes into view again, the page asks
+// it, and is told whether the picker runs, which a page told busy by a session gone since needs; nothing runs
+test("the hosts' row asked as it shows: told whether its picker runs, even while it does", async () => {
+  const posts: unknown[] = [];
+  let close = () => undefined as void;
+  const runs: SessionCall[] = [];
+  const rows = new SettingRows(new FakeHost({ client: "app" }), new Backend(CODE, () => PYTHON), (m) => void posts.push(m), (call) => {
+    runs.push(call);
+    return new Promise<void>((done) => { close = done; });
+  });
+  await rows.hear({ type: "settingRow", key: "sshHosts", act: "load" });
+  assert.deepEqual(posts, [{ type: "settingRow", key: "sshHosts", busy: false }]);
+  const picking = rows.hear({ type: "settingRow", key: "sshHosts", act: "run", id: "pickHosts" });
+  await rows.hear({ type: "settingRow", key: "sshHosts", act: "load" });
+  assert.deepEqual(posts.at(-1), { type: "settingRow", key: "sshHosts", busy: true }, "while the picker is open");
+  close();
+  await picking;
+  assert.deepEqual(posts.at(-1), { type: "settingRow", key: "sshHosts", busy: false });
+  assert.equal(runs.length, 1, "a load runs nothing");
+  // a row with nothing the core fills in: nothing told
+  const before = posts.length;
+  await rows.hear({ type: "settingRow", key: "showTokens", act: "load" });
+  assert.equal(posts.length, before);
+});

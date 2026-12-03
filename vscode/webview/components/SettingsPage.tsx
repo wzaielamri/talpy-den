@@ -30,9 +30,9 @@
 //   you leave it), refused under the row with why where it isn't one the setting takes, the file left as it was;
 // - a settings file that can't be read: a banner says why, and every control is disabled (nothing is written to it);
 // - the rows the core fills in (release 3b, core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
-//   answers, Pick SSH Hosts and Containers…): asked for once each time the page is shown (settingRow load, to the
-//   window's session, not the app's host), drawn from what the session tells (settingRow), each ask of theirs the
-//   session's to decide.
+//   answers, Pick SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
+//   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
+//   each ask of theirs the session's to decide.
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -44,7 +44,7 @@ import { shell } from "../util/shell";
 import {
   actionAsk, brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, type LiveRow, loadAsk, matches,
   MODIFIED, MORE_ACTIONS, MORE_ACTIONS_TITLE, type Problem, problemAbout, queriedKey, rowActions, type RowAsk, rowChoices, rowDescription, rowKind, rowTitle,
-  rowValue, rowWaits, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, switchAsk, themeLine, TYPED_MS,
+  rowValue, rowWaits, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, switchAsk, themeLine, toldRow, TYPED_MS,
 } from "../util/settingsPage";
 import type { AppTheme } from "../../../core/src/shared/theme";
 import type { HostMessage, WebviewMessage } from "../../../core/src/shared/types";
@@ -59,10 +59,11 @@ export const settingsTold = createStore<ToldSettings | null>(null);
 export const settingsShown = createStore<{ key?: string; at: number } | null>(null);
 // (the theme the app's colours follow, as the app's host last told it: appTheme)
 export const themeTold = createStore<AppTheme | null>(null);
-// (the rows the core fills in, each as the session last told it: settingRow, by key)
+// (the rows the core fills in, each as the session last told it: settingRow, by key; toldRow keeps its choices and
+// value when a message brings none)
 export const rowsTold = createStore<Record<string, LiveRow>>({});
 export function gotSettingRow(m: Extract<HostMessage, { type: "settingRow" }>): void {
-  rowsTold.set({ ...rowsTold.get(), [m.key]: { choices: m.choices, value: m.value, said: m.said, busy: m.busy } });
+  rowsTold.set({ ...rowsTold.get(), [m.key]: toldRow(rowsTold.get()[m.key], m) });
 }
 
 // (VS Code's codicons: its checkbox's tick, its settings' gear)
@@ -144,18 +145,37 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
     search.current?.focus({ preventScroll: true });
   }, [shown]);
 
-  // The rows the core fills in, asked for as the page shows them (their choices, a system row's value): once each time
-  // the page is shown, and for a row told later (the settings may come after the page), never again till it's shown again
+  // The rows the core fills in, each asked for as it comes into view (its choices, a system row's value, whether a
+  // button's ask runs): once each time the page is shown, never while it's hidden, nor for a row nobody scrolled to (the
+  // phones' list runs kdeconnect-cli, which starts KDE Connect for one who keeps it off, and it then announces the
+  // computer on the network). One IntersectionObserver over the rows drawn and not asked yet, made again as the rows
+  // drawn change (the settings told, a search), gone once each was asked or the page hidden
   useEffect(() => {
-    if (!shown || !told) return;
+    if (!shown || !told) return undefined;
     if (asked.current?.at !== shown.at) asked.current = { at: shown.at, keys: new Set() };
+    const keys = asked.current.keys;
+    const asks = new Map<Element, RowAsk>();
     for (const spec of told.settings) {
-      const ask = loadAsk(spec);
-      if (!ask || asked.current.keys.has(spec.key)) continue;
-      asked.current.keys.add(spec.key);
-      postCore(ask);
+      const ask = keys.has(spec.key) ? null : loadAsk(spec);
+      const row = ask && document.querySelector(`.setting-item[data-key="${CSS.escape(spec.key)}"]`);
+      if (ask && row) asks.set(row, ask);
     }
-  }, [shown, told]);
+    if (!asks.size) return undefined;
+    const seen = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const ask = asks.get(entry.target);
+        if (!entry.isIntersecting || !ask) continue;
+        asks.delete(entry.target);
+        seen.unobserve(entry.target);
+        if (keys.has(ask.key)) continue;
+        keys.add(ask.key);
+        postCore(ask);
+      }
+      if (!asks.size) seen.disconnect();
+    });
+    for (const row of asks.keys()) seen.observe(row);
+    return () => seen.disconnect();
+  }, [shown, told, query]);
 
   // (once its row is drawn: the settings may come after the link)
   useLayoutEffect(() => {
@@ -386,8 +406,9 @@ interface ItemProps {
 }
 
 // One setting, as VS Code's Settings editor draws it. A row the core fills in (release 3b): a drop-down of the core's
-// choices, the saved value alone (and the drop-down off) till they come; its buttons under its control (secondary, off
-// while one runs), what the core said under them in the description's colour; a system row's checkbox, its value the
+// choices, "Loading…" (and the drop-down off) till they come; its buttons under its control (secondary, off till the
+// core told the row and while one runs), what the core said under them in the description's colour; a system row's
+// checkbox, its value the
 // core's (off till told), no bar and no gear (it isn't the file's)
 function SettingItem(p: ItemProps) {
   const { row, live } = p;
