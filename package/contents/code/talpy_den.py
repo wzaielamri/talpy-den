@@ -9790,7 +9790,11 @@ def interrupt_live(entry, runs_on):
 #   starts a copy of the chat (a new id, without the options its session
 #   saved) while it does, which it still can a moment after claude stop;
 # - "reply": a message into a live background session, the way `claude
-#   agents` answers one (typed in at its prompt; queued while it works). The
+#   agents` answers one (queued while it works). A session of Claude Code
+#   2.1.287 or later gets it from the service on a socket of its own, into
+#   the main chat's queue, never typed at its prompt: one of its agents shown
+#   in its terminal doesn't get it (2.1.335, checked live; an older session's
+#   is typed in at its prompt, where such an agent would). The
 #   session goes on where it is: the same id, its options, its background
 #   commands, and a terminal that shows it (claude attach) stays on it, where
 #   claude stop would end that terminal's attach. A reply shows the

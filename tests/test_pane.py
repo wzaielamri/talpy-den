@@ -966,6 +966,62 @@ class KeysTests(unittest.TestCase):
         self.assertEqual(typed.call_args[0][1], "fb")
 
 
+# The foot of a chat's screen in tmux as Claude Code 2.1.335 draws it, its terminal showing a running subagent (↓, then
+# Enter on it: what's typed goes to that agent), and showing the chat itself
+AGENT_FOOT = ("─────────────────────────────────────── Run 5-minute wait command ─\n"
+              "❯\xa0Message @general-purpose…\n"
+              "──────────────────────────────────────────────────────────────────\n"
+              "  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent · esc to stop · ↓ to manage\n"
+              "  ◯ main\n"
+              "  ● general-purpose  Run 5-minute wait command        23s · ↓ 35.6k tokens\n")
+AGENT_SCREEN = "› From main\n❯ Run exactly this Bash command: timeout 300 tail -f /dev/null\n✢ Thinking… (23s)\n" + AGENT_FOOT
+MAIN_SCREEN = ("● Agent(Run 5-minute wait command)\n  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)\n"
+               "─────────────────────────────────────────── tail follow timeout test ─\n"
+               "❯\xa0\n"
+               "──────────────────────────────────────────────────────────────────\n"
+               "  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent · esc to interrupt · ↓ to manage\n"
+               "  ● main\n"
+               "  ◯ general-purpose  Run 5-minute wait command        11s · ↓ 35.6k tokens\n")
+
+
+class AgentViewTests(unittest.TestCase):
+    """A message typed into a chat in tmux whose terminal shows one of its
+    agents would go to that agent: never typed then (Claude's agent view)."""
+
+    def test_on_screen(self):
+        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN))
+        # (the list's cursor on main, or a draft in the agent's prompt: the list says it; no list: the empty prompt)
+        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN.replace("  ◯ main", "❯ ◯ main")))
+        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN.replace("Message @general-purpose…", "also this")))
+        self.assertTrue(pane.agent_view_on_screen(AGENT_SCREEN.split("  ◯ main")[0]))
+        self.assertFalse(pane.agent_view_on_screen(MAIN_SCREEN))
+        self.assertFalse(pane.agent_view_on_screen(MAIN_SCREEN.split("  ● main")[0]))
+        self.assertFalse(pane.agent_view_on_screen(""))
+        # (the chat's own words above the prompt's box can't look like it)
+        self.assertFalse(pane.agent_view_on_screen("  ◯ main\n❯ Message @general-purpose…\n" + MAIN_SCREEN))
+
+    def typed(self, screens, enter=True):
+        """tmux_type into a chat whose screen is each of screens in turn: (its answer, what tmux was asked)."""
+        sent, shown = [], list(screens)
+
+        def run(base, args, data=None):
+            sent.append(args[0])
+            return True, (shown.pop(0) if len(shown) > 1 else shown[0]) if args[0] == "capture-pane" else ""
+        with mock.patch.object(pane, "tmux_base", side_effect=lambda e: (["tmux"], e["tmux"])), \
+                mock.patch.object(pane, "tmux_run", side_effect=run), mock.patch.object(pane.time, "sleep"):
+            return pane.tmux_type({"pid": 1, "tmux": "%3"}, "also update the changelog", enter), sent
+
+    def test_not_typed(self):
+        self.assertEqual(self.typed([MAIN_SCREEN]), ((True, ""), ["capture-pane", "load-buffer", "paste-buffer",
+                                                                 "capture-pane", "send-keys"]))
+        self.assertEqual(self.typed([AGENT_SCREEN]), ((False, pane.AGENT_VIEW), ["capture-pane"]))
+        # (gone to an agent as it was pasted: no Enter, it waits in the prompt)
+        self.assertEqual(self.typed([MAIN_SCREEN, AGENT_SCREEN]),
+                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "paste-buffer", "capture-pane"]))
+        # (a command put in its prompt for your Enter there: as before, you see where it is)
+        self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
+
+
 # A stand-in for Claude's terminal (its own, raw, as Claude's UI reads it): what's typed goes into its prompt; a file
 # named "dialog" in its folder brings up a permission dialog as Claude draws it (SCREEN, its first choice under the
 # cursor: an Enter picks it), "status" writes its session file's status "waiting" as Claude does, "both" does both;

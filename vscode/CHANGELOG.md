@@ -15,6 +15,13 @@
   for it, cut only if one alone doesn't fit.
 - **Filter by Color's dots sit in the middle of their rows,** in any font
   (they sat on the text's baseline, 1 to 2 px high).
+- **Your message to a chat in tmux never goes to one of its agents.**
+  Claude Code's terminal can show one of the chat's agents in place of the
+  chat (↓, then Enter on it), and what's typed there goes to that agent.
+  Talpy Chat no longer types your message into such a terminal: it says so,
+  and you send it again once the terminal is back on the main chat. A
+  background chat already got your message in the main chat, whatever its
+  terminal shows.
 
 ## 1.24.0
 

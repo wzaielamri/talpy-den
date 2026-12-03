@@ -1634,34 +1634,67 @@ def dialog_on_screen(screen):
         and bool(DIALOG_OPTION.match(below[-1]) or "Esc to" in below[-1])
 
 
-def asks_now(entry, base, target):
-    """Does a chat in tmux ask something now, so that what's typed would
-    land in its dialog and an Enter answer it: its session file as it is
-    now says "waiting" (its Claude's folder: process_config_dir), or its
-    screen shows a dialog (dialog_on_screen: Claude writes its status a
-    moment after it draws one). Read right before typing and before the
-    Enter: a few ms, so that's all the time a dialog has to come up unseen."""
+AGENT_VIEW = "Its terminal shows one of its agents, which would get your message: switch it back to the main chat, then send"
+AGENT_VIEW_FIRST = "Its terminal went to one of its agents: your message waits in its prompt, unsent"
+# Claude's agent view: one of the chat's subagents shown in its terminal (↓, then Enter on it), where what's typed goes
+# to that agent, not the chat. The view stays when no terminal shows it. Under the prompt's box, the list of the
+# chat's agents has main's dot hollow (◯ main, ● on the one shown), and the empty prompt says "Message @<agent>…"
+# (Claude Code 2.1.335)
+SCREEN_RULE = re.compile(r"^\s*─{8,}")
+AGENT_VIEW_MAIN = re.compile(r"^\s*(?:❯\s*)?◯ main(?:\s|$)")
+AGENT_VIEW_PROMPT = re.compile(r"^\s*❯\s*Message @\S.*…\s*$")
+
+
+def agent_view_on_screen(screen):
+    """Whether a chat's screen shows one of its agents (Claude's agent view)
+    in place of the chat: under the prompt's box (its last rule), the
+    agents list with main not the one shown (◯ main), or in the box an
+    empty prompt for an agent ("Message @general-purpose…"). Only the foot
+    of the screen is read: what the chat says above can't look like it."""
+    lines = [line for line in screen.splitlines() if line.strip()]
+    rules = [i for i, line in enumerate(lines) if SCREEN_RULE.match(line)]
+    if not rules:
+        return False
+    box = lines[rules[-2] + 1:rules[-1]] if len(rules) > 1 else []
+    return any(AGENT_VIEW_MAIN.match(line) for line in lines[rules[-1] + 1:]) \
+        or any(AGENT_VIEW_PROMPT.match(line) for line in box)
+
+
+def not_typed_now(entry, base, target, sending=True):
+    """Why nothing goes into a chat in tmux now, or None: it asks something,
+    so that what's typed would land in its dialog and an Enter answer it
+    (ASKING: its session file as it is now says "waiting", its Claude's
+    folder: process_config_dir, or its screen shows a dialog,
+    dialog_on_screen: Claude writes its status a moment after it draws
+    one); or, for a message sent (sending), its terminal shows one of its
+    agents, which would get it (AGENT_VIEW: agent_view_on_screen). Read
+    right before typing and before the Enter: a few ms, so that's all the
+    time a dialog has to come up unseen."""
     pid = entry.get("pid")
     folder = td.process_config_dir(pid) if isinstance(pid, int) and pid > 1 else None
     now = td.read_json(folder / "sessions" / f"{pid}.json") if folder is not None else None
     if isinstance(now, dict) and now.get("status") == "waiting":
-        return True
+        return ASKING
     ok, screen = tmux_run(base, ["capture-pane", "-p", "-t", target])
-    return not ok or dialog_on_screen(screen)
+    if not ok or dialog_on_screen(screen):
+        return ASKING
+    return AGENT_VIEW if sending and agent_view_on_screen(screen) else None
 
 
 def tmux_type(entry, text, enter=True):
     """Paste text into a chat's tmux pane and send it (Enter; not with enter
     False: it waits in Claude's prompt for yours): (ok, message). Not into a
-    chat that asks something (asks_now: a "1" would pick its Yes); nor an
-    Enter once it asks something after the paste (its dialog came up
-    meanwhile: the Enter would pick its Yes): the text waits in Claude's
-    prompt for once it's answered (ASKS_FIRST)."""
+    chat that asks something (not_typed_now: a "1" would pick its Yes), nor
+    one whose terminal shows one of its agents (that agent would get it);
+    nor an Enter once it asks something after the paste (its dialog came up
+    meanwhile: the Enter would pick its Yes) or its terminal went to an
+    agent: the text waits in Claude's prompt (ASKS_FIRST, AGENT_VIEW_FIRST)."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
-    if asks_now(entry, base, target):
-        return False, ASKING
+    why = not_typed_now(entry, base, target, enter)
+    if why:
+        return False, why
     # a buffer of its own: a reply typed meanwhile (each runs in its own
     # process) would else paste this text into its chat, or take it away
     _pastes[0] += 1
@@ -1671,8 +1704,9 @@ def tmux_type(entry, text, enter=True):
                        (["send-keys", "-t", target, "Enter"], None))[:3 if enter else 2]:
         if args[0] == "send-keys":
             time.sleep(0.3)  # (Claude takes the paste in first)
-            if asks_now(entry, base, target):
-                return False, ASKS_FIRST
+            why = not_typed_now(entry, base, target)
+            if why:
+                return False, ASKS_FIRST if why == ASKING else AGENT_VIEW_FIRST
         ok, out = tmux_run(base, args, data)
         if not ok:
             if args[0] == "paste-buffer":
