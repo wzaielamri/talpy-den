@@ -398,6 +398,41 @@ test("an id given again: the older one answers null, the newer one keeps its own
   }
 });
 
+// (the security review, SEC-4) The notification server restarting (plasmashell restarted) sends no NotificationClosed
+// for what it showed: Talpy Den's sticky notifications stayed open, the new server gave their ids again, and another
+// program's notification clicked ("0", as notify-send -A gives its first) answered Talpy Den's "Allow once". gdbus
+// monitor says when the name's owner changes: what's open through gdbus answers null then, and a signal kept for a
+// Notify on its way is the old server's
+test("the server restarting: what it showed answers null, never another program's click on a reused id", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  const owner = (who: string | null) => `The name org.freedesktop.Notifications ${who ? `is owned by ${who}` : "does not have an owner"}\n`;
+  try {
+    const shown = notes.show(notice({ expireMs: 0 }));
+    assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered: 7");
+    fs.appendFileSync(stub.signals, owner(null) + owner(":1.43") + invoked(7, "0"));
+    assert.equal(await awaited(shown), null, "the server went: null, not the other program's click");
+    // a new owner straight away (no line for none in between): the same
+    const again = notes.show(notice({ expireMs: 0 }));
+    assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered: 8");
+    fs.appendFileSync(stub.signals, owner(":1.44") + invoked(8, "0"));
+    assert.equal(await awaited(again), null);
+    // a click heard while a Notify was on its way, then the server went: the old server's, not the new notification's
+    fs.writeFileSync(path.join(stub.bin, "hold-9"), "");
+    const late = notes.show(notice({ expireMs: 0 }));
+    assert.ok(await until(() => notifyCalls(stub).length === 3, 10000));
+    fs.appendFileSync(stub.signals, invoked(9, "0") + owner(":1.45"));
+    await sleep(300);   // (the monitor's lines read)
+    fs.rmSync(path.join(stub.bin, "hold-9"));
+    assert.ok(await until(() => inside(notes).open.size === 1, 10000), "open: no answer taken for it");
+    // the same owner said again isn't a restart; the new server's click on its own notification answers
+    fs.appendFileSync(stub.signals, owner(":1.45") + invoked(9, "1"));
+    assert.equal(await awaited(late), 1);
+  } finally {
+    notes.dispose();
+  }
+});
+
 // Its monitor as lock.ts's and trayWatch.ts's: under setpriv --pdeathsig TERM (it ends with the app even when that's
 // killed), in the helpers' environment (no VSCODE_ or ELECTRON_ variable)
 test("the monitor runs under setpriv --pdeathsig, in the helpers' environment", linuxOnly, async () => {

@@ -89,6 +89,8 @@ const MONITORED = SERVER; // (gdbus monitor's arguments after "monitor")
 const ID = /^\(uint32 (\d+),\)$/;
 const ACTION_INVOKED = /\borg\.freedesktop\.Notifications\.ActionInvoked \(uint32 (\d+), '([^'\\]*)'\)/;
 const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)/;
+// (gdbus monitor's word of the server's name changing hands: its owner, or none)
+const OWNER = /^The name org\.freedesktop\.Notifications (?:is owned by (\S+)|does not have an owner)$/;
 const OPEN = "Open"; // (the action a click on the notification itself is: the default one)
 const INLINE_REPLY = "inline-reply"; // (the reply field's action key and the capability, as KDE's KNotification sends them)
 const REPLY_LABEL = "Reply"; // (the reply field's own button, which opens it: the widget's)
@@ -229,7 +231,9 @@ interface Early { key: string | null; reply?: string }
 // of its key came, while it was on its way
 interface Keyed { id?: number; open?: Open; dropped?: boolean }
 
-interface Monitor { stop(): void; ready: Promise<string | null> } // (ready: null once it said its first line, else why not)
+// (ready: null once it said its first line, else why not; owner: the server's bus name it last said, null for none,
+// undefined till it says)
+interface Monitor { stop(): void; ready: Promise<string | null>; owner?: string | null }
 
 // The app's own connection, while it's wanted: ready once it's open (null: it couldn't be), up once it is
 interface Channel { ready: Promise<ReplyBus | null>; up?: ReplyBus }
@@ -546,7 +550,7 @@ export class DesktopNotifications implements Notices {
     following = followMonitor(this.gdbus, MONITORED, {
       line: (text) => {
         started(null); // (its first line: it follows the server's signals)
-        this.line(text);
+        this.line(text, monitor);
       },
       failed: (why) => {
         started(why);
@@ -561,8 +565,15 @@ export class DesktopNotifications implements Notices {
     return monitor.ready;
   }
 
-  // A line of the monitor's: an action invoked, or a notification closed
-  private line(text: string): void {
+  // A line of the monitor's: an action invoked, a notification closed, or the server's name changing hands
+  private line(text: string, monitor: Monitor): void {
+    const owner = OWNER.exec(text);
+    if (owner) {
+      const was = monitor.owner;
+      monitor.owner = owner[1] ?? null;
+      if (typeof was === "string" && monitor.owner !== was && this.monitor === monitor) this.serverGone();
+      return;
+    }
     const invoked = ACTION_INVOKED.exec(text);
     const closed = invoked ? null : CLOSED.exec(text);
     if (invoked) this.heard("gdbus", { id: Number(invoked[1]), action: invoked[2] });
@@ -590,6 +601,16 @@ export class DesktopNotifications implements Notices {
       if (!expired) this.early[via].set(h.id, { key: h.action ?? null, ...(h.reply === undefined ? {} : { reply: h.reply }) });
       else if (!this.earlyExpired[via].has(h.id)) this.earlyExpired[via].set(h.id, ++this.expiries);
     }
+  }
+
+  // The server went from the bus, or another took its name (plasmashell restarted): it sent no NotificationClosed for
+  // what it showed, and the next one gives their ids again, to other programs' notifications too, whose clicks would
+  // answer ours. What's open through gdbus answers null, and the signals kept for a Notify on its way were the old
+  // server's (as channelEnded for the app's own connection)
+  private serverGone(): void {
+    this.early.gdbus.clear();
+    this.earlyExpired.gdbus.clear();
+    for (const open of [...this.open.values()]) if (open.via === "gdbus") open.answer(null);
   }
 
   // The server sends its signals to every listener: no notification waits QUIET_MS for one any more
