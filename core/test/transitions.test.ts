@@ -126,10 +126,12 @@ test("the next permission prompt within a minute is told, the same one isn't tol
 // later): alerted once its request is seen, as the widget's (alertWaiting): its notification, its pet and your phone
 test("a new prompt the minute's quiet held back is alerted once its request comes", () => {
   const t = new TransitionTracker();
+  // (each the same call, npm test: one key, talpy_den.ask_key)
   const asks = (state: SessionState, at: number, request: string | null) => {
     const groups = oneChat(state, at);
     groups[0].sessions[0] = { ...groups[0].sessions[0], permission: state !== "waiting" ? null
-      : { tool: "Bash", line: "Bash: npm test", command: "npm test", file: "", diff: [], always: "", request, toolUse: null, answer: request ? "hook" : "" } };
+      : { tool: "Bash", line: "Bash: npm test", key: "k-npm-test", command: "npm test", file: "", diff: [], always: "", request, toolUse: null,
+          answer: request ? "hook" : "" } };
     const c = t.track("", groups, at, undefined, OPTS);
     return [c.notices.length, c.sound, c.petEvents.map((e) => e.kind), (c.alerts ?? []).length];
   };
@@ -144,6 +146,27 @@ test("a new prompt the minute's quiet held back is alerted once its request come
   asks("working", NOW + 10000, null);
   assert.deepEqual(asks("waiting", NOW + 12000, null), [0, "", [], 0]);
   assert.deepEqual(asks("waiting", NOW + 14000, "r2"), [1, "", [], 0], "r2, alerted already");
+});
+
+// (the security review, SEC-1) A prompt told through its hook (no tool use id), then another of the same line read from
+// the transcript (no request), or the other way round: the line alone said it was the same prompt, so its buttons stayed
+// those of the first. Their keys (the exact call) tell them apart: a new key is a new prompt, told with its own buttons
+test("a prompt asked the other way with another key is a new prompt, the same call isn't", () => {
+  for (const [first, second] of [["hook", "keys"], ["keys", "hook"]] as const) {
+    const t = new TransitionTracker();
+    const asks = (at: number, how: "hook" | "keys" | null, key: string) => {
+      const groups = oneChat(how ? "waiting" : "working", at);
+      groups[0].sessions[0] = { ...groups[0].sessions[0], permission: !how ? null
+        : { tool: "Edit", line: "Edit: config.py", key, command: "", file: "config.py", diff: [], always: "", answer: how,
+            request: how === "hook" ? `r-${key}` : null, toolUse: how === "keys" ? `toolu_${key}` : null } };
+      return t.track("", groups, at, undefined, OPTS).notices.length;
+    };
+    asks(NOW, null, "");
+    assert.equal(asks(NOW + 1000, first, "kA"), 1);
+    assert.equal(asks(NOW + 2000, second, "kA"), 0, `${first}, then ${second}: the same call`);
+    assert.equal(asks(NOW + 4000, first, "kA"), 0);
+    assert.equal(asks(NOW + 6000, second, "kB"), 1, `${first}, then ${second}: another call of the same line`);
+  }
 });
 
 test("an SSH host's chats are tracked apart and name the host", () => {

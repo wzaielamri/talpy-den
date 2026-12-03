@@ -312,6 +312,12 @@
   its window, read since, is below its limit. As in Plasma; SSH hosts' and
   containers' chats too.
 
+- **An answer never reaches another prompt of the same line.** A prompt
+  that came through the permission hook and one read from the transcript
+  were told apart only by their one line (*Edit: config.py*), so Allow or
+  Always allow on one (a toast, a row, Talpy Chat) could answer the next.
+  Now an answer goes on only while the chat asks that very call (its tool
+  and everything it's called with); else *It asks something else now*.
 - **Ctrl+Alt+Shift+Y no longer allows a prompt you haven't seen.** Allow
   the Oldest Prompt answered the prompt that had waited longest, so when the
   one you looked at had just been answered in its terminal, it allowed

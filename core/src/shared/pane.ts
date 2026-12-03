@@ -864,26 +864,29 @@ const ASK_LINE_CHARS = 2000;
 // The prompt a notification, row or tab shows, as its answer names it (null: none)
 export function shownAsk(p: PermissionAsk | null | undefined): AskShown | null {
   if (!p) return null;
-  return { request: p.request ?? null, toolUse: p.toolUse ?? null, line: p.line ?? "" };
+  return { request: p.request ?? null, toolUse: p.toolUse ?? null, line: p.line ?? "", ...(p.key ? { key: p.key } : {}) };
 }
 
 // What a page says it showed: an AskShown, else null
 export function askShownOf(x: unknown): AskShown | null {
   if (typeof x !== "object" || x === null || Array.isArray(x)) return null;
-  const { request, toolUse, line } = x as Record<string, unknown>;
+  const { request, toolUse, line, key } = x as Record<string, unknown>;
   const id = (v: unknown) => v === null || (typeof v === "string" && v.length > 0 && v.length <= ASK_ID_CHARS);
   if (!id(request) || !id(toolUse) || typeof line !== "string" || line.length > ASK_LINE_CHARS) return null;
-  return { request: request as string | null, toolUse: toolUse as string | null, line };
+  if (key !== undefined && !(typeof key === "string" && key.length > 0 && key.length <= ASK_ID_CHARS)) return null;
+  return { request: request as string | null, toolUse: toolUse as string | null, line, ...(key ? { key: key as string } : {}) };
 }
 
 // Is what the chat asks now the prompt that was shown? By its tool use when
-// both know it, else by the hook's request when both have one, else by its
-// line (an older backend's, with neither)
+// both know it, else by the hook's request when both have one, else (shown
+// one way, asked now the other: through its hook, or in its transcript) by
+// its key, the exact call (talpy_den.ask_key). Never by its line, which two
+// calls can share ("Edit: config.py"): with neither, it's not the same
 export function sameAsk(shown: AskShown, now: PermissionAsk): boolean {
   const toolUse = now.toolUse ?? null;
   if (shown.toolUse && toolUse) return shown.toolUse === toolUse;
   if (shown.request && now.request) return shown.request === now.request;
-  return shown.line === (now.line ?? "");
+  return !!shown.key && shown.key === now.key;
 }
 
 // The key of a chat's mark in status.reviewed

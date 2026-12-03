@@ -19,7 +19,7 @@ import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
-import type { ChatRef } from "../src/shared/types";
+import type { AskShown, ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
 
@@ -1159,5 +1159,59 @@ test("Rename with the commands unread says they couldn't be read, and sends noth
     assert.equal(surfaces.opened.length, 0);
   } finally {
     dispose();
+  }
+});
+
+// (the security review, SEC-1) A prompt the hook relays has no tool use id, one read from the transcript no request:
+// shown one way and asked now the other, only their one line could be compared, and two calls share one ("Edit:
+// config.py"). An answer shown for A pressed B's keys, or allowed B's request (with "always"). The key is the exact
+// call (talpy_den.ask_key): an answer goes on only when it's the same; keys only for the tool use shown (--expect).
+// (VS Code's toasts can't be withdrawn: one for A, answered after the chat asked B, is such an answer)
+test("an answer shown for one prompt never reaches another of the same line asked the other way", async () => {
+  const edit = { tool: "Edit", line: "Edit: config.py", command: "", file: "config.py", diff: ["-B old", "+B new"], always: "" };
+  const shownHook: AskShown = { request: "1700000000000-aaaaaaaa", toolUse: null, line: "Edit: config.py", key: "kA" };
+  const shownKeys: AskShown = { request: null, toolUse: "toolu_A", line: "Edit: config.py", key: "kA" };
+  const cases: { now: object; shown: AskShown; decision: "allow" | "always"; args: string[] | null }[] = [
+    // A shown through its hook, B asked now in the transcript (keys): B was pressed
+    { now: { ...edit, key: "kB", request: null, toolUse: "toolu_B", answer: "keys" }, shown: shownHook, decision: "allow", args: null },
+    // A shown from the transcript (keys), B asked now through its hook: B's request was allowed, from now on
+    { now: { ...edit, key: "kB", request: "1700000000999-bbbbbbbb", toolUse: null, answer: "hook" }, shown: shownKeys, decision: "always", args: null },
+    // the same call, its hook's request come after its transcript was shown: answered through that request
+    { now: { ...edit, key: "kA", request: "1700000000999-bbbbbbbb", toolUse: null, answer: "hook" }, shown: shownKeys, decision: "allow",
+      args: ["--answer", "1700000000999-bbbbbbbb"] },
+    // the same call shown through its hook, asked now with keys: no tool use shown to press keys for (--expect)
+    { now: { ...edit, key: "kA", request: null, toolUse: "toolu_A", answer: "keys" }, shown: shownHook, decision: "allow", args: null },
+    // the tool use shown, asked with keys: pressed only while it still asks about that one
+    { now: { ...edit, key: "kA", request: null, toolUse: "toolu_A", answer: "keys" }, shown: shownKeys, decision: "allow",
+      args: ["--keys", "--expect", "toolu_A"] },
+  ];
+  for (const c of cases) {
+    const { panes, state, asked } = tileSetup();
+    const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state === "waiting" && s.permission)!;
+    (row as unknown as Record<string, unknown>).tmux = "%3";
+    row.permission = c.now as typeof row.permission;
+    try {
+      const r = await panes.answer(chatRefOf(row), c.decision, c.shown);
+      const sent = asked.filter((a) => a[0] === "--answer" || a[0] === "--keys");
+      if (c.args === null) {
+        assert.deepEqual([r.ok, r.changed, sent], [false, true, []], JSON.stringify(c));
+      } else {
+        assert.equal(sent.length, 1, JSON.stringify(c));
+        assert.deepEqual(c.args[0] === "--keys" ? [sent[0][0], ...sent[0].slice(sent[0].indexOf("--expect"), sent[0].indexOf("--expect") + 2)]
+          : sent[0].slice(0, 2), c.args);
+      }
+    } finally {
+      panes.dispose();
+    }
+  }
+  // (with no key, a backend older than the key: nothing tells them apart, so it isn't answered, never by the line)
+  const { panes, state, asked } = tileSetup();
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state === "waiting" && s.permission)!;
+  row.permission = { ...edit, request: "1700000000999-bbbbbbbb", toolUse: null, answer: "hook" } as typeof row.permission;
+  try {
+    const r = await panes.answer(chatRefOf(row), "allow", { request: null, toolUse: "toolu_A", line: "Edit: config.py" });
+    assert.deepEqual([r.ok, r.changed, asked.filter((a) => a[0] === "--answer")], [false, true, []]);
+  } finally {
+    panes.dispose();
   }
 });

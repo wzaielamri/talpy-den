@@ -381,6 +381,9 @@ export interface Review {
 export interface PermissionAsk {
   tool: string;
   line: string; // e.g. "Bash: npm publish"
+  // the exact call it asks about (talpy_den.ask_key: its tool and input), the same whether the hook relayed it or the
+  // transcript has it, which two calls with one line never share; older backends leave it out
+  key?: string;
   command: string; // a Bash command, or ""
   file: string; // the file it would change, or ""
   diff: string[]; // the change, as unified diff lines
@@ -405,12 +408,13 @@ export interface PermissionAsk {
 }
 
 // The prompt an answer is to (shared/pane.ts: shownAsk): its hook request,
-// its tool use and its line, as the notification, row or tab showed them. An
-// answer goes only to that prompt, never to one that came after it.
+// its tool use, its line and its key, as the notification, row or tab showed
+// them. An answer goes only to that prompt, never to one that came after it.
 export interface AskShown {
   request: string | null;
   toolUse: string | null;
   line: string;
+  key?: string; // (PermissionAsk.key, when its backend gave one)
 }
 
 export interface PlanAsk {

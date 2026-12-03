@@ -3618,16 +3618,27 @@ def question_view(inp):
     return out
 
 
+def ask_key(tool, inp):
+    """The exact call a prompt asks about, as a key: a hash of its tool and
+    its input as canonical JSON. A prompt the hook relays (its tool_input)
+    and one read from the transcript (its tool_use's input) have the same
+    key when they're about the same call, whatever ids each one has: the
+    front ends compare it where their ids can't be (shared/pane.ts sameAsk),
+    never the one line two calls can share ("Edit: config.py")."""
+    data = json.dumps([tool or "", inp], sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(data.encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
 def permission_view(tool, inp, cwd, suggestions=()):
     """What a permission prompt asks, as the pane and the row show it:
-    {"tool", "line" (one line), "command" (a Bash command), "file", "diff"
-    (lines), "args" (the rest of what it asks with, "key: value", when there's
-    no command or change to show: an MCP tool's, a page's), "always" (what
-    Always allow lets through, or ""), "questions" (Claude's multiple-choice
-    questions: question_view)}."""
+    {"tool", "line" (one line), "key" (the exact call: ask_key), "command"
+    (a Bash command), "file", "diff" (lines), "args" (the rest of what it
+    asks with, "key: value", when there's no command or change to show: an
+    MCP tool's, a page's), "always" (what Always allow lets through, or ""),
+    "questions" (Claude's multiple-choice questions: question_view)}."""
     inp = inp if isinstance(inp, dict) else {}
-    view = {"tool": tool or "", "line": describe_tool({"name": tool, "input": inp}), "command": "", "file": "",
-            "diff": [], "args": [], "always": "", "questions": [], "plan": None}
+    view = {"tool": tool or "", "line": describe_tool({"name": tool, "input": inp}), "key": ask_key(tool, inp), "command": "",
+            "file": "", "diff": [], "args": [], "always": "", "questions": [], "plan": None}
     if tool == PLAN_TOOL:
         view["plan"] = plan_view(inp)
         view["line"] = "Plan: " + view["plan"]["title"] if view["plan"]["title"] else "A plan, ready to start"

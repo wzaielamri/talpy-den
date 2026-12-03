@@ -316,16 +316,18 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
     const p = session?.state === "waiting" ? session.permission : null;
     if (!session || !p || (p.answer !== "hook" && p.answer !== "keys")) return { ok: false, message: "It isn't asking anything you can answer from here" };
-    if (!shown || !sameAsk(shown, p)) {
+    // (keys only for the tool use shown, which pane.py checks it still asks about: --expect; one shown through its hook
+    // and asked now with keys has none, so it's shown again first)
+    if (!shown || !sameAsk(shown, p) || (p.answer === "keys" && !shown.toolUse)) {
       this.dash.setActionError(`Couldn't answer ${session.name}: ${ASKS_SOMETHING_ELSE}`);
       this.refresh(host);
       return { ok: false, message: ASKS_SOMETHING_ELSE, changed: true };
     }
     const given = decision === "answer" ? answersOf(answers) : null;
     if (decision === "answer" && !given) return { ok: false, message: "Choose your answers first" };
-    // (the request shown; one that came for that same prompt after it was shown, else)
+    // (the request shown; one that came for that same call after it was shown, else: sameAsk, by its key)
     const request = p.answer === "hook" ? (shown.request ?? p.request) : null;
-    const toolUse = shown.toolUse ?? p.toolUse ?? null;
+    const toolUse = shown.toolUse;
     const args = request
       ? ["--answer", request]
       : ["--keys", session.sessionId, ...(session.profileDir ? ["--profile", session.profileDir] : []), ...(toolUse ? ["--expect", toolUse] : [])];

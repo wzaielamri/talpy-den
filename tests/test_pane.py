@@ -893,6 +893,31 @@ class ToolUseTests(PaneFixture):
             td.note_permissions([{"sessions": [row]}], mock.Mock(profiles=[]), {})
         self.assertIsNone(row["permission"]["toolUse"])
 
+    def test_the_same_call_has_one_key_from_its_hook_or_its_transcript(self):
+        # A prompt the hook relays has no tool use id (Claude 2.1.311 names none), one read from the transcript no
+        # request: their one line ("Edit: config.py") was all the front ends could compare, and an answer to one
+        # reached the other (the security review's SEC-1). The key is the exact call: its tool and its input
+        from_transcript = self.rows()["tmuxed"]["permission"]
+        self.assertRegex(from_transcript["key"], r"^[0-9a-f]{32}$")
+        hook = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: (hook.kill(), hook.wait()))
+        folder = td.requests_dir(self.cache)
+        for inp, same in (({"command": "make deploy"}, True), ({"command": "make deploy "}, False),
+                          ({"command": "make deploy", "run_in_background": True}, False)):
+            write(folder / "123-abcdef01.json", {"id": "123-abcdef01", "at": int(self.now * 1000), "hookPid": hook.pid,
+                                                 "sessionId": "tmuxed", "tool": "Bash", "input": inp, "suggestions": [],
+                                                 "cwd": "/tmp", "toolUse": None})
+            from_hook = self.rows()["tmuxed"]["permission"]
+            self.assertEqual((from_hook["request"], from_hook["line"]), ("123-abcdef01", from_transcript["line"]))
+            self.assertEqual(from_hook["key"] == from_transcript["key"], same, inp)
+        # (the input's key order isn't the call: its tool is)
+        self.assertEqual(td.permission_view("Edit", {"file_path": "/a/config.py", "old_string": "x", "new_string": "y"}, "")["key"],
+                         td.permission_view("Edit", {"new_string": "y", "old_string": "x", "file_path": "/a/config.py"}, "")["key"])
+        self.assertNotEqual(td.permission_view("Write", {"file_path": "/a/config.py"}, "")["key"],
+                            td.permission_view("Read", {"file_path": "/a/config.py"}, "")["key"])
+        for tool, inp in ((td.PLAN_TOOL, {"plan": "# Do it"}), (td.ASK_TOOL, QUESTIONS), ("Bash", "not an object")):
+            self.assertRegex(td.permission_view(tool, inp, "")["key"], r"^[0-9a-f]{32}$")
+
     def test_no_keys_for_a_call_that_may_not_be_the_one_asked_about(self):
         # two calls open (which one the prompt is about isn't written down), or
         # a subagent's call (what it asks is in its own transcript): no keys

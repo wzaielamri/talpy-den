@@ -85,9 +85,10 @@ test("an answer goes to the hook's request the state names, else to the chat's k
 
   const keys = waitingState("keys");
   const row2 = keys.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
+  row2.permission!.toolUse = "toolu_01A";   // (keys only for the tool use shown: --expect)
   const two = panes(keys);
   await two.p.answer(chatRefOf(row2), "always", shownAsk(row2.permission));
-  assert.deepEqual(two.calls[0], ["--keys", row2.sessionId, "--profile", row2.profileDir, "--decision", "always"]);
+  assert.deepEqual(two.calls[0], ["--keys", row2.sessionId, "--profile", row2.profileDir, "--expect", "toolu_01A", "--decision", "always"]);
 });
 
 test("a question's answers go to the hook's request as JSON; none chosen, nothing goes", async () => {
@@ -946,20 +947,26 @@ test("an answer goes to the prompt that was shown, never to one the chat asks af
   const moved = panes(keys, { ok: false, message: "It asks something else now", changed: true }); // (pane.py found it moved on)
   assert.deepEqual(await moved.p.answer(chatRefOf(k), "allow", shownAsk(k.permission)), { ok: false, message: "It asks something else now", changed: true });
 
-  // an older backend's prompt (no tool use): by its line
+  // a prompt with no tool use and no key (an older backend's): nothing tells it apart from another of its line (the
+  // security review's SEC-1), so it isn't answered; nor keys for a prompt shown with no tool use
   const old = waitingState("keys");
   const o = old.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
   const three = panes(old);
   assert.equal((await three.p.answer(chatRefOf(o), "allow", { ...shownAsk(o.permission)!, line: "Bash: npm publish" })).ok, false);
-  await three.p.answer(chatRefOf(o), "allow", shownAsk(o.permission));
-  assert.deepEqual(three.calls, [["--keys", o.sessionId, "--profile", o.profileDir, "--decision", "allow"]]);
+  assert.deepEqual(await three.p.answer(chatRefOf(o), "allow", shownAsk(o.permission)), { ok: false, message: "It asks something else now", changed: true });
+  o.permission!.key = "k-git-tag";
+  assert.equal((await three.p.answer(chatRefOf(o), "allow", shownAsk(o.permission))).ok, false);
+  assert.deepEqual(three.calls, []);
 });
 
 test("what a page says it showed is taken only in its shape; the chat tab's answer carries it", async () => {
   const { askShownOf } = await import("../../core/src/shared/pane");
   assert.deepEqual(askShownOf({ request: "1-a", toolUse: null, line: "Bash: make" }), { request: "1-a", toolUse: null, line: "Bash: make" });
+  assert.deepEqual(askShownOf({ request: null, toolUse: "toolu_A", line: "Edit: a.py", key: "0f".repeat(16) }),
+                   { request: null, toolUse: "toolu_A", line: "Edit: a.py", key: "0f".repeat(16) });   // (its exact call: SEC-1)
   for (const bad of [null, "x", [], { request: 1, toolUse: null, line: "" }, { request: null, toolUse: "", line: "" },
-                     { request: null, toolUse: null }, { request: "x".repeat(201), toolUse: null, line: "" }])
+                     { request: null, toolUse: null }, { request: "x".repeat(201), toolUse: null, line: "" },
+                     { request: null, toolUse: "t", line: "", key: 5 }, { request: null, toolUse: "t", line: "", key: "" }])
     assert.equal(askShownOf(bad), null);
 
   const state = waitingState("hook");
