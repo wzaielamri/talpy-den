@@ -7,8 +7,9 @@
 //
 // Two ways in: Claude Accounts… and Add Account… (quick picks: VS Code's, and the app's command menu), and the app's
 // settings page's Accounts section (release 3b: listOn, act and addNamed, which page() runs for it), as the Plasma
-// widget's Accounts page. Both run the same flows: Make Default, Log out… and Remove… ask first with a modal message,
-// and what accounts.py says is said the same way.
+// widget's Accounts page. Both run the same flows: Make Default (this computer's), Log out… and Remove… ask first with
+// a modal message, and what accounts.py says is said the same way; Make Default on an SSH host or container the window
+// isn't on runs at once (accounts.py --default there), as the widget's does.
 
 import type { AccountSwitch } from "./accountSwitch";
 import type { Backend } from "./agents/claudeCode/backend";
@@ -370,7 +371,8 @@ export class Accounts {
   }
 
   // The settings page's Add and Log In…: what Add Account… asks for, given at once (a name with no problem, an account
-  // of the machine's to share settings with, or "" for none), then added and its login opened, as add() does
+  // of the machine's to share settings with, or "" for none), then added and its login opened, as add() does (its
+  // message names the card's Make Default, not the quick pick's)
   async addNamed(add: AccountAdd, host?: string): Promise<void> {
     const listed = await this.known(host);
     if (!listed) return;
@@ -379,11 +381,12 @@ export class Accounts {
     if (problem) return this.fail(`Couldn't add ${name || "the account"}: ${problem}`);
     if (add.shareFrom && !listed.accounts.some((a) => a.key === add.shareFrom))
       return this.fail(`Couldn't add ${name}: the account to share settings with isn't there any more`);
-    await this.added(name, add.shareFrom, add.command, host);
+    await this.added(name, add.shareFrom, add.command, host, true);
   }
 
-  // add()'s and addNamed()'s last two steps: the account added (accounts.py --add), then its login in a terminal
-  private async added(name: string, shareFrom: string, command: boolean, host?: string): Promise<void> {
+  // add()'s and addNamed()'s last two steps: the account added (accounts.py --add), then its login in a terminal; onPage:
+  // added from the settings page's Accounts section, where its Make Default is on its card
+  private async added(name: string, shareFrom: string, command: boolean, host?: string, onPage = false): Promise<void> {
     const r = await this.call(
       ["--add", name, ...(shareFrom ? ["--share-from", shareFrom] : []), ...(command ? ["--command"] : []), "--print-command"],
       host,
@@ -395,7 +398,7 @@ export class Accounts {
         (host
           ? `Log in to ${name} on ${hostLabel(host)} in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back.`
           : `Log in to ${name} in the terminal: sign in in your browser with the other account.`) +
-          ` Afterwards, Claude Accounts → ${name} → Make Default makes it the account ` +
+          (onPage ? " Afterwards, Make Default on its card makes it the account " : ` Afterwards, Claude Accounts → ${name} → Make Default makes it the account `) +
           (this.host.environment.client === "app" ? "plain claude runs on." : `${wordsFor(this.host).claude} and plain claude run on.`),
       ),
     );

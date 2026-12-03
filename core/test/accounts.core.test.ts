@@ -231,9 +231,9 @@ test("addNamed adds, then opens the login's terminal", async () => {
   ]);
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
     ["info", "Added side."],
-    ["info", "Log in to side in the terminal: sign in in your browser with the other account. Afterwards, Claude Accounts → side → Make Default makes it the account plain claude runs on."],
+    ["info", "Log in to side in the terminal: sign in in your browser with the other account. Afterwards, Make Default on its card makes it the account plain claude runs on."],
     ["info", "Added lab2."],
-    ["info", "Log in to lab2 on lab in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back. Afterwards, Claude Accounts → lab2 → Make Default makes it the account plain claude runs on."],
+    ["info", "Log in to lab2 on lab in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back. Afterwards, Make Default on its card makes it the account plain claude runs on."],
     ["error", "Couldn't add work: There's an account called work already"],
     ["error", "Couldn't add side2: the account to share settings with isn't there any more"],
   ]);

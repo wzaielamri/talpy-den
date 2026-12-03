@@ -388,6 +388,17 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
     "main is taken: main is what ~/.claude is called, default marks the default account");
   await addName.fill("work");
   assert.equal(await add.isDisabled(), false);
+  // a search that leaves the section out hides it, kept as it is: cleared, it's the same section, the name typed still
+  // in its form, and it isn't listed again (drawn anew, it would ask accounts.py as it came into view, and forget what
+  // was picked in On and typed)
+  type Kept = HTMLElement & { kept?: boolean };
+  await accounts.evaluate((e) => void ((e as Kept).kept = true));
+  await search.fill("tokens");
+  assert.ok(await until(async () => await accounts.isHidden(), 5000), "left out");
+  assert.equal(await page.locator('.settings-toc-entry[data-section="Accounts"]').count(), 0);
+  await search.fill("");
+  await accounts.scrollIntoViewIfNeeded();
+  assert.deepEqual([await accounts.evaluate((e) => (e as Kept).kept === true), await addName.inputValue()], [true, "work"], "the same section, its form kept");
   await addName.fill("");
   // Back: the dashboard, as it was
   await back().click();
@@ -406,7 +417,8 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   // and the row highlighted, in view
   await page.evaluate(() => window.postMessage({ type: "appShow", what: "settings", key: "talpyDen.oldChats" }, "*"));
   assert.ok(await until(async () => (await search.inputValue()) === "talpyDen.oldChats", 5000));
-  assert.deepEqual(await page.locator(".setting-item").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key)), ["oldChats", "oldChatsDays"]);
+  // (the rows shown: the Accounts section is kept, hidden, while a search leaves it out)
+  assert.deepEqual(await page.locator(".setting-item:visible").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key)), ["oldChats", "oldChatsDays"]);
   assert.equal(await page.locator(".settings-count").innerText(), "2 Settings Found");
   const linked = page.locator('.setting-item[data-key="oldChats"]');
   assert.equal(await linked.evaluate((e) => e.classList.contains("focused")), true, "highlighted");

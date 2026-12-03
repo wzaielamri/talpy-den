@@ -40,8 +40,9 @@ const inView = (el: Element | null) => {
   return !!box && box.height > 0 && box.bottom > 0 && box.top < innerHeight;
 };
 
-// shown: the settings page shown (a new at each time); post: to the window's session
-export function AccountsPage({ shown, post }: { shown: { at: number } | null; post: (m: WebviewMessage) => void }) {
+// shown: the settings page shown (a new at each time); post: to the window's session; hidden: a search leaves it out
+// (kept, so the machine picked and the Add form stay; nothing is asked while it's hidden, never in view)
+export function AccountsPage({ shown, post, hidden = false }: { shown: { at: number } | null; post: (m: WebviewMessage) => void; hidden?: boolean }) {
   const told = useStore(accountsTold);
   const [host, setHost] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null); // (the account an act was asked for, "add": the Add form's)
@@ -111,7 +112,7 @@ export function AccountsPage({ shown, post }: { shown: { at: number } | null; po
   const named = nameLine(name, accounts);
   const note = now ? linkedNote(now) : "";
   return (
-    <section ref={section} class="settings-group accounts-page" data-section={ACCOUNTS_SECTION}>
+    <section ref={section} class="settings-group accounts-page" data-section={ACCOUNTS_SECTION} hidden={hidden}>
       <h2 class="settings-group-title">{ACCOUNTS_SECTION}</h2>
       <div class="setting-item accounts-on" data-key="accounts.on">
         <div class="setting-item-title" id="accounts-on-title">

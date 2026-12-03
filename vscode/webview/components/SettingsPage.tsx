@@ -279,7 +279,8 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
               ))}
             </section>
           ))}
-          {accounts ? <AccountsPage shown={shown} post={postCore} /> : null}
+          {/* (kept while a search leaves it out, hidden: what's picked and typed in it stays, and it isn't asked again) */}
+          {told ? <AccountsPage shown={shown} post={postCore} hidden={!accounts} /> : null}
           {told && found === 0 ? <div class="settings-none">{foundText(0)}</div> : null}
         </div>
       </div>
