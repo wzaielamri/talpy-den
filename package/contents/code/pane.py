@@ -230,6 +230,9 @@ PANE_ITEMS = 120  # items the pane gets at first ("Show earlier" asks for more)
 PANE_ITEMS_MAX = 2000
 PANE_TAIL_BYTES = 512 << 10
 PANE_TAIL_MAX = 64 << 20
+# A subagent's read (--agent) goes no further back than this: its file reaches 12 MB, mostly big tool results, and it's
+# read again at each change while it runs (the panel's line opens its whole run)
+AGENT_TAIL_MAX = 2 << 20
 TEXT_CHARS = 20000  # of one prompt or reply
 DETAIL_CHARS = 1200  # of a tool call's input or output, unfolded
 DETAIL_LINES = 24
@@ -964,9 +967,11 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
     further than PANE_TAIL_MAX bytes) or "gone"; so_far "whole": whether
     it read the transcript from its start. away: a turns.Away, followed in
     what was read (conversation_items). agent: path is a subagent's own
-    transcript (conversation_items' agent)."""
+    transcript (conversation_items' agent), read no further back than
+    AGENT_TAIL_MAX (more: its earlier steps aren't in it)."""
     size = path.stat().st_size
     nbytes = PANE_TAIL_BYTES
+    furthest = AGENT_TAIL_MAX if agent else PANE_TAIL_MAX
     import made
     while True:
         lines, whole, start = tail_lines(path, size, nbytes)
@@ -988,7 +993,7 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
             if so_far is not None:
                 so_far.update(reached=reached, **({"limit": limit} if reached == "here" else {}))
             reach = None
-        if whole or len(items) > limit or nbytes >= PANE_TAIL_MAX:
+        if whole or len(items) > limit or nbytes >= furthest:
             # (what was made, placed in the items listed only: their replies alone are looked at)
             shown = found.place(items, max(0, len(items) - limit))
             return within_budget(file_pictures(shown)), len(items) > limit or not whole

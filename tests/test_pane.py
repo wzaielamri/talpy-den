@@ -513,6 +513,24 @@ class AgentConversationTests(PaneFixture):
                          [("you", "Port it.", True, None), ("claude", "Ported.", None, True)])
         self.assertEqual(got["agent"]["status"], "done")
 
+    def test_a_big_file_is_read_from_its_tail_only(self):
+        """(agentpanel-R5) An agent's big tool results: its read stops at AGENT_TAIL_MAX from its file's end, however few
+        items that holds, and says there's more (the panel's line to its whole run); it read 512 KB, 2, 8, 32 MB."""
+        big = "x" * (400 << 10)
+        entries = [self.line("user", "Read them all", 0, parentUuid=None)]
+        for n in range(10):
+            entries += [self.line("assistant", [{"type": "tool_use", "id": f"t{n}", "name": "Read", "input": {"file_path": f"/f{n}"}}], 1 + 2 * n),
+                        self.line("user", [{"type": "tool_result", "tool_use_id": f"t{n}", "content": big}], 2 + 2 * n)]
+        self.agent(*entries)
+        read, real = [], pane.tail_lines
+        with mock.patch.object(pane, "tail_lines", side_effect=lambda p, size, n: (read.append(n), real(p, size, n))[1]):
+            got = self.cli("--conversation", SID, "--agent", "ag1")
+        self.assertTrue(got["ok"], got)
+        self.assertLessEqual(max(read), pane.AGENT_TAIL_MAX)
+        self.assertTrue(got["more"], "its earlier steps aren't in it")
+        self.assertEqual(got["items"][-1]["line"], "Read: f9", "its newest steps are")
+        self.assertIsNone(got["agent"]["started"], "not read from its start")
+
     def test_unknown_agents_and_an_ssh_hosts(self):
         self.assertEqual(self.cli("--conversation", SID, "--agent", "nope")["missing"], True)
         self.assertFalse(self.cli("--conversation", SID, "--agent", "../x")["ok"])
