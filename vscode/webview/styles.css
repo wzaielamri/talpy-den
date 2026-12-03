@@ -5995,7 +5995,8 @@ button.pane-side-from:hover {
   padding-left: 1.5em;
 }
 
-.md li:where(:not(:first-child)),
+/* (a list item after another: :is(ul, ol) > li weighs as "li + li" did, (0,1,2)) */
+.md :is(ul, ol) > li:where(:not(:first-child)),
 .md li > ul,
 .md li > ol {
   margin-top: 0.2em;
