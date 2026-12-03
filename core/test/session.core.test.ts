@@ -657,7 +657,8 @@ for (const mode of MODES) {
 
   // The tray's Default Account radios (Task 26): a click makes that account the default, as the widget's Default
   // Account does (accounts.py --default with its folder), through the account switch, which asks first as the app's
-  // Default Claude Account… does; an account gone since the menu was made: nothing
+  // Default Claude Account… does; an account gone since the menu was made: nothing; the default one's radio (Electron
+  // clicks a radio that's checked already): nothing, as the widget's, neither asked nor said
   test(`${mode}: makeDefault switches to that account as the widget does`, linuxOnly, async () => {
     const work = path.join(testEnvironment().home, ".claude-work");
     fs.mkdirSync(work);
@@ -667,6 +668,11 @@ for (const mode of MODES) {
     const session = started(world, sessions);
     try {
       assert.ok(await until(() => (lastState(page.posts)?.status?.groups.length ?? 0) === 2), "both accounts are listed");
+      const already = lastState(page.posts)!.status!.groups.find((g) => g.defaultHere);
+      assert.equal(already?.chatProfile, ".claude", "~/.claude is the default");
+      const said = world.fake.recorded.messages.length;
+      await session.run({ call: "makeDefault", profile: ".claude" });
+      assert.deepEqual([asked("accounts.py").filter((a) => a[0] === "--default"), world.fake.recorded.messages.slice(said)], [[], []]);
       world.fake.answer.message = (text) => (text === "Make work the default account?" ? "Make Default" : undefined);
       await session.run({ call: "makeDefault", profile: ".claude-work" });
       assert.deepEqual(asked("accounts.py").filter((a) => a[0] === "--default"), [["--default", ".claude-work"]]);

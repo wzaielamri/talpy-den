@@ -108,7 +108,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
       account: groups.length > 1 ? defaultGroup(groups)?.title : undefined,
     },
     chats: trayChats(state),
-    menu: trayMenu(state, settings),
+    menu: trayMenu(state),
   };
 }
 
@@ -117,13 +117,12 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
 // pets shown (as VS Code's ⋯ menu offers them); and the Default Account radios, as the widget's defaultChoices: this
 // computer's accounts, when accounts.py --default can point something at one (canDefault) and there are two or more,
 // each one logged in with a folder of its own, listed when more than one is (never the demo's made-up ones)
-export function trayMenu(state: ViewState, settings: Settings): TrayMenuView {
-  const pets = settings.viewSettings();
-  const showPet = pets.showPet !== false;
-  const playful = pets.playful !== false;
+export function trayMenu(state: ViewState): TrayMenuView {
+  // (the settings the state was made with: nothing more read)
+  const showPet = state.settings.showPet !== false;
+  const playful = state.settings.playful !== false;
   const status = state.status;
-  // (canDefault: talpy_den.py's, which the status type doesn't name)
-  const groups = !state.demo && status && (status as { canDefault?: unknown }).canDefault === true && status.groups.length > 1 ? status.groups : [];
+  const groups = !state.demo && status && status.canDefault === true && status.groups.length > 1 ? status.groups : [];
   const choices = groups.filter((g) => !g.loggedOut && g.chatProfile);
   return {
     hidden: hiddenCounts(state).filter((h) => h.count > 0),

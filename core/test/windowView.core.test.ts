@@ -236,10 +236,13 @@ test("the tray's menu: hidden counts, games with pets and playful, accounts only
   const menu = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).menu;
   // the demo: nothing hidden, the pets and their games, no account to pick (made up)
   assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] });
-  fake.values.set("playfulTalpy", false);
-  assert.deepEqual([menu(demoState(NOW)).games, menu(demoState(NOW)).playful], [[], false], "Playful Talpy off: no games, its check off");
+  // (the pets' settings as the state has them, read when it was made: the settings aren't read again)
+  const pets = (on: Partial<ViewState["settings"]>) => { const s = demoState(NOW); return { ...s, settings: { ...s.settings, ...on } }; };
+  assert.deepEqual([menu(pets({ playful: false })).games, menu(pets({ playful: false })).playful], [[], false], "Playful Talpy off: no games, its check off");
+  assert.deepEqual([menu(pets({ showPet: false })).games, menu(pets({ showPet: false })).playful], [[], null], "no pets: neither");
   fake.values.set("showPet", false);
-  assert.deepEqual([menu(demoState(NOW)).games, menu(demoState(NOW)).playful], [[], null], "no pets: neither");
+  fake.values.set("playfulTalpy", false);
+  assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] }, "the state's, not the settings'");
   fake.values.set("showPet", true);
   fake.values.set("playfulTalpy", true);
   // what's hidden, here and on a host shown, in the kinds' order; none of a kind: not listed
@@ -256,12 +259,12 @@ test("the tray's menu: hidden counts, games with pets and playful, accounts only
   const work: Group = { ...personal, id: "work", name: "work", title: "work · Team", profileKeys: [".claude-work"], chatProfile: ".claude-work", defaultHere: true,
                         sessions: [] };
   two.status!.groups.push(work);
-  Object.assign(two.status!, { canDefault: true });
+  two.status!.canDefault = true;
   assert.deepEqual(menu(two).accounts, [{ profile: ".claude", title: "personal · Max", isDefault: false }, { profile: ".claude-work", title: "work · Team", isDefault: true }]);
   // (nothing it could point elsewhere: none, as the widget's)
-  Object.assign(two.status!, { canDefault: false });
+  two.status!.canDefault = false;
   assert.deepEqual(menu(two).accounts, []);
-  Object.assign(two.status!, { canDefault: true });
+  two.status!.canDefault = true;
   // (one logged out, or with no folder of its own: left out, and the one left is none to pick)
   work.loggedOut = true;
   assert.deepEqual(menu(two).accounts, []);
@@ -274,7 +277,7 @@ test("the tray's menu: hidden counts, games with pets and playful, accounts only
   // (a host's accounts aren't this computer's to make the default)
   const onHost = withStates(demoState(NOW), ["working"]);
   onHost.demo = false;
-  Object.assign(onHost.status!, { canDefault: true });
+  onHost.status!.canDefault = true;
   const lab = structuredClone(demoState(NOW).hosts[0]);
   lab.result = { ...lab.result!, groups: [work] };
   onHost.hosts = [lab];

@@ -336,10 +336,11 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "sendPlanFeedback":
           return sendPlanFeedback(call.file, call.slug);
         case "makeDefault": {
-          // (the account as the core knows it now: one gone since the menu was made, nothing; a made-up one, never)
+          // (the account as the core knows it now: one gone since the menu was made, nothing; a made-up one, never;
+          // the default one, nothing, as the widget's: Electron clicks a radio that's checked already)
           if (actions.demoOnly()) return;
           const group = dash.state().status?.groups.find((g) => g.chatProfile === call.profile);
-          if (group) await account.switchTo(group);
+          if (group && !group.defaultHere) await account.switchTo(group);
           return;
         }
         case "setPlayful":

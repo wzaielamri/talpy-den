@@ -675,6 +675,9 @@ export interface Status {
   reviewed?: Record<string, number>;
   reviewedSince?: number;
   liveHook?: boolean; // live mode is on: rows' "live" follow each step
+  // accounts.py --default can point something at one of its accounts there (VS Code's Claude, or plain claude where
+  // ~/.claude is a link): the tray's Default Account radios. Older backends leave it out
+  canDefault?: boolean;
 }
 
 export interface Counts {
