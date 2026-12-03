@@ -4,7 +4,8 @@
 // hidden by Show Desktop, or covered all over by other windows. Such a window draws nothing and nothing is read for it,
 // as when it's hidden (pageWindow.ts: visible is false while KWin says so); seen again, it draws the newest at once.
 // - Which window: KWin knows a window by its own id, the app by its PageWindow. "added" (as KWin gets a window of the
-//   app's) is the window shown last, within SHOWN_MS, whose title is the caption and that has no KWin id yet: Chromium
+//   app's) is the window shown last, within SHOWN_MS, whose title is the caption (as KWin has it: runs of white space
+//   as one space, none at either end) and that has no KWin id yet: Chromium
 //   makes a window's toplevel as it shows it, so KWin's window comes a moment after the app's show. Two such windows of
 //   one title (two chats of one name opened at once): neither is taken, as either could be it; both stay seen.
 //   "existing" (a window already there as the script starts: the app's shown before it loaded) is the one window
@@ -31,6 +32,9 @@ export const SHOWN_MS = 2000; // (a window KWin gets is one the app showed this 
 
 type Win = ShownWindow;
 
+// A title as KWin's caption has it (Qt's simplified(): white space runs as one space, none at either end)
+const simplified = (title: string) => title.replace(/\s+/g, " ").trim();
+
 // What AppKWin uses of the app's bus name (a stand-in in the tests)
 export type KWinBus = Pick<AppBus, "onTell" | "answer" | "onDidLose" | "onDidChangeKWin">;
 
@@ -44,6 +48,7 @@ export class AppKWin implements Disposable {
   private readonly windowOf = new Map<string, Win>(); // (by KWin's id)
   private readonly idOf = new Map<Win, string>();
   private readonly shownAt = new WeakMap<Win, number>();
+  private readonly closes = new Map<Win, Disposable>(); // (a mapped window's close heard: one each, gone with its id)
   private readonly parts: Disposable[];
   private said = false;
   private readonly now: () => number;
@@ -92,19 +97,19 @@ export class AppKWin implements Disposable {
     const known = this.windowOf.get(word.id);
     if (known) return this.view(known, null); // (the script run again in the same KWin: seen, till it says)
     const now = this.now();
-    const fits = mappedWindows().filter((w) => !w.isClosed && !this.idOf.has(w) && w.title === word.caption &&
+    const caption = simplified(word.caption);
+    const fits = mappedWindows().filter((w) => !w.isClosed && !this.idOf.has(w) && simplified(w.title) === caption &&
       (word.existing || now - (this.shownAt.get(w) ?? -Infinity) <= SHOWN_MS));
     if (fits.length !== 1) return; // (none, or two of one title: neither)
     const w = fits[0];
     this.windowOf.set(word.id, w);
     this.idOf.set(w, word.id);
-    const closed = w.onDidClose(() => {
-      closed.dispose();
-      this.forget(w);
-    });
+    this.closes.set(w, w.onDidClose(() => this.forget(w)));
   }
 
   private forget(w: Win): void {
+    this.closes.get(w)?.dispose();
+    this.closes.delete(w);
     const id = this.idOf.get(w);
     if (id === undefined) return;
     this.idOf.delete(w);
@@ -114,8 +119,7 @@ export class AppKWin implements Disposable {
   // Every window seen again, no KWin id kept
   private lost(): void {
     const windows = [...this.idOf.keys()];
-    this.idOf.clear();
-    this.windowOf.clear();
+    for (const w of windows) this.forget(w);
     for (const w of windows) this.view(w, null);
   }
 

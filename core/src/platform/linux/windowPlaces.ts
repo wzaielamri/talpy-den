@@ -336,17 +336,24 @@ function came(w, existing) {
     const word = {kind: "added", id: x.id, caption: captionOf(w)};
     if (existing) word.existing = true;
     say("Ask", word, function () {});
+    // (shown anew while the desktop showed: KWin ends Show Desktop as it shows it, but no window it hid may be left to
+    // say so, the app's old one gone with none; seen till KWin says it still shows the desktop)
+    if (showing) showDesktopToggled();
 }
+// (another program's window that comes or goes meeting none of the app's: nothing to work out again)
 function went(w) {
     const at = watchedAt(w);
     if (at >= 0) say("Tell", {kind: "gone", id: watched.splice(at, 1)[0].id});
-    look();
+    if (at >= 0 || meetsWatched(rectOf(w.frameGeometry))) look();
 }
 if (app.bus) {
     const there = workspace.stackingOrder;
     for (let i = 0; i < there.length; i++)
         if (!there[i].deleted) came(there[i], true);
-    workspace.windowAdded.connect(function (w) { came(w, false); look(); });
+    workspace.windowAdded.connect(function (w) {
+        came(w, false);
+        if (mine(w) || meetsWatched(rectOf(w.frameGeometry))) look();
+    });
     workspace.windowRemoved.connect(went);
     workspace.currentDesktopChanged.connect(look);
     workspace.currentActivityChanged.connect(look);

@@ -514,10 +514,11 @@ test("the script is told only changes", () => {
   k.answerShowing(false);
   k.answerShowing(false);
   assert.deepEqual(k.told(), []);
-  // a window moved elsewhere, meeting none of the app's, before or after: nothing worked out again
+  // a window that comes elsewhere, moved elsewhere, meeting none of the app's, before or after: nothing worked out again
   const elsewhere = over(at(0, 1000, 50, 30));
-  k.comes(elsewhere);
   const reads = k.reads;
+  k.comes(elsewhere);
+  assert.equal(k.reads, reads, "come elsewhere");
   elsewhere.frameGeometry = at(5, 1000, 50, 30);
   elsewhere.frameGeometry = at(5, 1000, 60, 30);
   elsewhere.stackingOrderChanged.emit(); // (its place in the stack changed: a raise elsewhere)
@@ -525,9 +526,22 @@ test("the script is told only changes", () => {
   assert.equal(k.reads, reads);
   elsewhere.frameGeometry = at(120, 120, 60, 30);
   assert.equal(k.reads, reads + 1, "moved onto one");
-  // gone: told; one that isn't the app's: nothing told
+  // another program's window that comes over one of the app's: worked out again
+  const onIt = over(at(1300, 600, 100, 100));
+  k.comes(onIt);
+  assert.equal(k.reads, reads + 2, "come over the dashboard");
+  // gone: told; one that isn't the app's: nothing told, and worked out again only for one that met the app's
   k.gone(chat);
-  k.gone(elsewhere);
+  assert.equal(k.reads, reads + 3);
+  const gone = k.reads;
+  const far = over(at(0, 1000, 20, 20));
+  k.comes(far);
+  k.gone(far);
+  assert.equal(k.reads, gone, "come and gone elsewhere");
+  k.gone(elsewhere); // (it met the chat alone, gone)
+  assert.equal(k.reads, gone);
+  k.gone(onIt);
+  assert.equal(k.reads, gone + 1, "gone from over one of the app's");
   assert.deepEqual(k.told(), [["Tell", { kind: "gone", id: chat.internalId }]]);
   // the windows over the dashboard closed: it's seen again
   k.gone(top);
@@ -542,6 +556,36 @@ test("the script is told only changes", () => {
   last.frameGeometry = at(1, 1, 100, 100);
   last.minimizedChanged.emit();
   assert.deepEqual([k.reads, k.told()], [after, []]);
+});
+
+// Show Desktop on, and the app shows a window anew (a tray click, a notification's Open on Wayland: a new window for
+// KWin, its old one gone with no hiddenByShowDesktopChanged): KWin ends Show Desktop as it shows it, with no window it
+// hid left to say so; the new one is seen, KWin asked again, and it's unseen only if KWin still shows the desktop
+test("a window shown anew while Show Desktop was on is seen, and KWin asked again", () => {
+  const dash = win({ caption: "Talpy Den", at: APP_AT, output: LEFT });
+  const k = kwin(TOLD, [LEFT, RIGHT], [dash]);
+  k.answerShowing(false);
+  dash.hiddenByShowDesktopChanged.emit();
+  k.answerShowing(true);
+  assert.deepEqual(k.told().slice(1), [["Tell", { kind: "seen", id: dash.internalId, seen: false }]], "Show Desktop");
+  k.gone(dash);
+  const again = win({ caption: "Talpy Den", at: APP_AT, output: LEFT });
+  k.comes(again);
+  assert.deepEqual(k.told(), [["Tell", { kind: "gone", id: dash.internalId }], ["Ask", { kind: "added", id: again.internalId, caption: "Talpy Den" }]],
+                   "no seen: false for it");
+  assert.equal(k.showing().length, 1, "KWin asked again");
+  k.answerShowing(false);
+  assert.deepEqual([k.showing().length, k.told()], [0, []]);
+  // (shown while KWin still shows the desktop: unseen once it says so)
+  again.hiddenByShowDesktopChanged.emit();
+  k.answerShowing(true);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: again.internalId, seen: false }]]);
+  const chat = win({ caption: "Fix the tray — Talpy Chat", at: at(900, 100, 400, 400), output: LEFT });
+  k.comes(chat);
+  assert.deepEqual(k.told(), [["Ask", { kind: "added", id: chat.internalId, caption: "Fix the tray — Talpy Chat" }],
+                              ["Tell", { kind: "seen", id: again.internalId, seen: true }]], "seen till KWin says");
+  k.answerShowing(true);
+  assert.deepEqual(k.told(), [["Tell", { kind: "seen", id: again.internalId, seen: false }], ["Tell", { kind: "seen", id: chat.internalId, seen: false }]]);
 });
 
 test("the script's places and its word each only when wanted: places on Wayland, the word with the app's bus name", () => {

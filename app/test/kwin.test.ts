@@ -247,6 +247,51 @@ test("windows up before the script loaded are mapped as it starts", async () => 
   t2.k.dispose();
 });
 
+// KWin's caption is the title simplified (Qt's simplified(): white space runs as one space, none at either end): a chat
+// named with double, leading or trailing spaces is still its window
+test("a title with runs of white space is KWin's caption simplified", async () => {
+  const t = kwin();
+  const w = window("  Fix  the\ttray  — Talpy Chat");
+  w.show();
+  await t.added("{1}", "Fix the tray — Talpy Chat");
+  t.seen("{1}", false);
+  assert.equal(w.visible, false);
+  w.close();
+  t.k.dispose();
+});
+
+// Each time the dashboard is shown from the tray it's a new window for KWin (mapped anew), never closed: what hears
+// its close is one, not one more each time
+test("a window mapped again and again has one close listener, none once it's closed", async () => {
+  const t = kwin();
+  const w = window("Talpy Den");
+  let live = 0;
+  const own = w.onDidClose;
+  (w as { onDidClose: typeof own }).onDidClose = (listener) => {
+    live++;
+    const d = own(listener);
+    let done = false;
+    return { dispose: () => void (done || ((done = true), live--, d.dispose())) };
+  };
+  for (let i = 1; i <= 5; i++) {
+    w.show();
+    await t.added(`{${i}}`, "Talpy Den");
+    t.seen(`{${i}}`, false);
+    assert.equal(w.visible, false, `mapped (${i})`);
+    w.hide();
+    t.gone(`{${i}}`);
+  }
+  w.show();
+  await t.added("{6}", "Talpy Den");
+  assert.equal(live, 1);
+  t.lose();
+  assert.equal(live, 0, "the word lost: no id, nothing heard");
+  await t.added("{7}", "Talpy Den", true);
+  w.close();
+  assert.equal(live, 0, "closed");
+  t.k.dispose();
+});
+
 test("a word the app doesn't know is said once, and changes nothing", async () => {
   const t = kwin();
   const w = window(TITLE);
