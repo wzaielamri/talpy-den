@@ -18,6 +18,9 @@ import { pictureFile } from "../src/main/pages";
 import type { PageStart } from "../src/main/windows";
 import { BrowserWindow } from "./electron-stub";
 
+// The stand-in's windows are X11's (windows.ts onWayland), whatever session runs the tests
+delete process.env.WAYLAND_DISPLAY;
+
 const PAGE: ChatPage = { tab: "chat", local: true, scale: 1.15, split: true, font: "", suggest: true, side: { open: false, pick: "" as never }, fresh: false };
 
 // The app's state file as AppChats uses it: what it holds, and each write
@@ -396,7 +399,7 @@ test("a window's size is the last one's; the page's state is kept by chat while 
     assert.deepEqual([one.win.options.width, one.win.options.height, one.win.options.x], [700, 900, undefined], "the window manager places it");
     one.win.setBounds({ width: 820, height: 640 });
     mock.timers.tick(1000);
-    assert.deepEqual(c.state.writes, [{ key: "ui.chatSize", value: { width: 820, height: 640 } }]);
+    assert.deepEqual(c.state.writes.filter((w) => w.key === "ui.chatSize"), [{ key: "ui.chatSize", value: { width: 820, height: 640 } }]);
     const two = c.open("|s-2");
     assert.deepEqual([two.win.options.width, two.win.options.height], [820, 640]);
     // a size that isn't a window's: the first time's
@@ -426,6 +429,69 @@ test("place: a window of its own, now; nothing waits", () => {
   c.app.dispose(); // (the app quits: its chat windows close)
   assert.deepEqual(surfaces.map((s) => s.visible), [false, false]);
   assert.ok(BrowserWindow.made.slice(-2).every((w) => w.destroyed));
+});
+
+// Task 36: on X11 the app places its chat windows itself (on Wayland it's KWin's script, kwin.test.ts and the core's
+// windowPlaces.test.ts)
+test("on X11 a chat's window opens at its kept bounds, or beside the dashboard", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const kept = (x: number, y: number, more: Record<string, unknown> = {}) => ({
+      frame: { x, y, width: 700, height: 800 }, screen: "", maximize: 0, fullScreen: false, onAllDesktops: false, allActivities: false,
+      keepAbove: false, keepBelow: false, at: 5, ...more,
+    });
+    const c = chats({ "ui.places": { "chat:|p-1": kept(300, 120), "chat:|p-2": kept(200, 100, { maximize: 3 }), "chat:|p-3": kept(5000, 100) } });
+    const bounds = (w: BrowserWindow) => [w.options.x, w.options.y, w.options.width, w.options.height];
+    const placesWritten = () => c.state.writes.filter((w) => w.key === "ui.places").at(-1)?.value as Record<string, { frame: unknown }> | undefined;
+    // where its chat's window was
+    const one = c.open("|p-1");
+    assert.deepEqual(bounds(one.win), [300, 120, 700, 800]);
+    // maximized there: maximized as it shows
+    const two = c.open("|p-2");
+    assert.equal(two.win.maximized, false);
+    two.win.emit("ready-to-show");
+    assert.deepEqual([two.win.maximized, two.win.shown], [true, true]);
+    // kept on a screen that's gone (no display there now): its size, where the window manager puts it
+    assert.deepEqual(bounds(c.open("|p-3").win), [undefined, undefined, 700, 800]);
+    // none kept, no dashboard shown: the last chat window's size, where the window manager puts it
+    assert.deepEqual(bounds(c.open("|p-4").win), [undefined, undefined, 760, 860]);
+    // none kept, the dashboard shown: beside it, on the side with more room, as tall as it
+    const pages = new AppPages(c.state as never, () => undefined);
+    await pages.show();
+    const dashboard = pages.window as unknown as BrowserWindow;
+    dashboard.setBounds({ x: 100, y: 100, width: 440, height: 780 });
+    const five = c.open("|p-5");
+    assert.deepEqual(bounds(five.win), [548, 100, 760, 780]);
+    // the dashboard maximized, minimized or hidden: not beside it
+    dashboard.maximize();
+    assert.deepEqual(bounds(c.open("|p-6").win), [undefined, undefined, 760, 860]);
+    dashboard.unmaximize();
+    dashboard.minimize();
+    assert.deepEqual(bounds(c.open("|p-7").win), [undefined, undefined, 760, 860]);
+    dashboard.restore();
+    pages.hide();
+    assert.deepEqual(bounds(c.open("|p-8").win), [undefined, undefined, 760, 860]);
+    // where it is, kept a second after it last moved or resized
+    const writes = c.state.writes.length;
+    five.win.setBounds({ x: 900, y: 40 });
+    five.win.emit("move");
+    mock.timers.tick(999);
+    assert.equal(c.state.writes.slice(writes).filter((w) => w.key === "ui.places").length, 0);
+    mock.timers.tick(1);
+    assert.deepEqual(placesWritten()?.["chat:|p-5"].frame, { x: 900, y: 40, width: 760, height: 780 });
+    // and as it closes; opened again, there
+    one.win.setBounds({ x: 310, y: 130 });
+    one.win.close();
+    assert.deepEqual(placesWritten()?.["chat:|p-1"].frame, { x: 310, y: 130, width: 700, height: 800 });
+    assert.deepEqual(bounds(c.open("|p-1").win), [310, 130, 700, 800]);
+    // the app quits: each window's place written as it closes, no timer left (its size the last one's: 700×800)
+    c.open("|p-9").win.setBounds({ x: 50, y: 60 });
+    c.app.dispose();
+    assert.deepEqual(placesWritten()?.["chat:|p-9"].frame, { x: 50, y: 60, width: 700, height: 800 });
+    pages.dispose();
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 // One draft (Task 19c): a chat can be in its own window and in a tile of the dashboard's chat area at once; what you

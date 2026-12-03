@@ -14,7 +14,9 @@
 //   "ready" (VS Code's ViewHost.holdMessages).
 // - The page's state (VS Code's setState) is kept in the app's state file (ui.dashboard), written at most once a
 //   second; the window's bounds in ui.dashboardBounds (440×780 the first time; where it was when it's on a screen
-//   still).
+//   still: X11's). On Wayland, where a window can't place itself, its place is KWin's word (release 3b, Task 36: the
+//   "dashboard" WindowPlace, pageWindow.ts, kept in ui.places by kwin.ts as KWin says where it went): KWin's script
+//   puts it back there as it first shows after a restart (and, as before, as it shows again from the tray).
 // - Its view (Task 19b: the dashboard, both, the chat area; the app's AreaKeeper says which, setView): each view at its
 //   own window size (Q13; core's viewSize), the window where it is, kept on its screen (fitScreen: at the screen's right
 //   edge it grows leftwards); a maximized or full-screen window's size is the screen's, left as it is. The "dashboard"
@@ -39,6 +41,7 @@
 import type { BrowserWindow, WebContents } from "electron";
 import { DASHBOARD_SIZE, keptSize, VIEW_SIZES_KEY, type ViewSize, viewSize } from "../../../core/src/app/areaState";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
+import { placesOf } from "../../../core/src/app/placesKept";
 import type { StateFile } from "../../../core/src/app/stateFile";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import type { ViewPage, ViewSurfaces } from "../../../core/src/ports";
@@ -328,6 +331,7 @@ export class AppPages implements ViewSurfaces, Disposable {
       },
       route: this.route,
       stopped: "The dashboard's page", again: "you open the dashboard", log: this.log,
+      place: { key: "dashboard", kept: placesOf(this.state) },
     });
     this.open = open;
     const win = open.win;

@@ -39,6 +39,8 @@ export type PageName = "dashboard" | "chat";
 // A window's size, and where it is when that's known (none: the window manager places it)
 export interface WindowBounds { width: number; height: number; x?: number; y?: number }
 
+export const MIN_SIZE = { width: 280, height: 240 }; // (every window of the app's at least)
+
 // What a page's preload asks first (talpy:config), synchronously: titleBar, how the window is when it draws its own
 // title bar (null: the desktop's)
 export interface PageStart { page: PageName; config: unknown; state: unknown; theme: PageTheme; titleBar: TitleBarStart | null }
@@ -89,8 +91,8 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
     ...(o.titleBar ? frameOptions("own") : {}),
     title: o.title,
     show: false,
-    minWidth: 280,
-    minHeight: 240,
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
     autoHideMenuBar: true,
     webPreferences: webPreferences(PRELOAD, OFFSCREEN),
   });
@@ -139,6 +141,11 @@ export function fitScreen(b: Required<WindowBounds>): Required<WindowBounds> {
   const x = Math.max(a.x, Math.min(b.x, a.x + a.width - width));
   const y = Math.max(a.y, Math.min(b.y, a.y + a.height - height));
   return { x, y, width, height };
+}
+
+// The work area of the display a rect is mostly on (the panels left out)
+export function workAreaOf(r: Required<WindowBounds>): Required<WindowBounds> {
+  return { ...screen.getDisplayMatching(r).workArea };
 }
 
 // The background VS Code paints behind each page (theme.css: the side bar's behind the dashboard, an editor

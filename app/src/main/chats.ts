@@ -1,10 +1,20 @@
 // Talpy Chat's windows: each chat in a window of its own (VS Code: an editor tab, or Talpy Chat's view in the side bar:
 // chatPane.ts ChatSurfaces), VS Code's chat page in it (pages/chat.html), as the session's PaneSurfaces; and each
 // window's page, for the app's host, a DialogTarget (targets; focusedTarget, the focused window's).
-// - open(key, title, page): a window of its own, "<title> — Talpy Chat", at the last chat window's size (ui.chatSize,
-//   760×860 the first time; the window manager places it), its page told { ...page, shell: "app" }. It's shown and
-//   focused once it's drawn (ready-to-show), as a chat VS Code opens is the tab in front. Nothing waits for a place
-//   (openLater: false).
+// - open(key, title, page): a window of its own, "<title> — Talpy Chat", its page told { ...page, shell: "app" }. It's
+//   shown and focused once it's drawn (ready-to-show), as a chat VS Code opens is the tab in front. Nothing waits for a
+//   place (openLater: false).
+// - Where it opens (release 3b, Task 36; the owner's Q3): where that chat's window was, also after the app restarted
+//   (core's placesKept.ts, by the chat's key, never its name: its WindowPlace, pageWindow.ts); a chat with no kept place
+//   beside the dashboard while that's shown and not maximized (core's beside.ts, as the widget's beside its popup);
+//   else at the last chat window's size (ui.chatSize, 760×860 the first time), where the window manager puts it.
+//   - On Wayland a window can't place itself: on KDE KWin's script puts it there (kwin.ts answers it with the place);
+//     it's made at the kept size (or, beside the dashboard, the dashboard's height), so KWin only moves it. On GNOME's
+//     Wayland the desktop places it, at the kept size.
+//   - On X11 (KDE's or GNOME's) the window is made at the kept bounds (its place when it's on a screen still; maximized
+//     again as it shows), or beside the dashboard. Where it is, kept as it moves or resizes (a second after the last),
+//     and as it closes.
+//   A chat that moves to a new id (rekeyed) takes its window's place along.
 // - Its page as every window of the app has it (pageWindow.ts PageWindow): one per document (a reload closes the dialogs
 //   drawn on the one before), a link it follows leaves it as it is, the renderer gone it loads again (three times a
 //   minute at most, then not till its chat is opened again: reveal). What's posted to it waits till it's ready, also
@@ -33,19 +43,22 @@
 //   opens later (a window, a tile) starts with it. Kept while one of its places is open, in memory only.
 
 import type { BrowserWindow, Input } from "electron";
+import { type BesideWant, besideRect } from "../../../core/src/app/beside";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
+import { chatPlaceKey, type KeptPlace, placesOf, type PlacesKept } from "../../../core/src/app/placesKept";
 import type { StateFile } from "../../../core/src/app/stateFile";
 import { nextWindow, type WindowCycle } from "../../../core/src/app/windowCycle";
 import { type Disposable, Emitter, type Event } from "../../../core/src/events";
+import { isKde } from "../../../core/src/platform/linux/desktop";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ChatPage, ChatPlace, PaneSurface, PaneSurfaces } from "../../../core/src/ports";
 import type { AppPageMessage } from "../../../core/src/shared/app";
 import type { AppTiles } from "./tiles";
 import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import { bindingMatches, bindingsOf } from "../../../package/contents/ui/keys.mjs";
-import { type AppPage, PageLoad, PageWindow, WAITING_MAX } from "./pageWindow";
+import { type AppPage, dashboardBounds, PageLoad, PageWindow, WAITING_MAX, type WindowPlace } from "./pageWindow";
 import { SCHEME } from "./pages";
-import { keptBounds, onPage, type WindowBounds } from "./windows";
+import { keptBounds, MIN_SIZE, onPage, onWayland, type WindowBounds, workAreaOf } from "./windows";
 
 export const CHAT_SIZE: WindowBounds = { width: 760, height: 860 };
 const SIZE_KEY = "ui.chatSize";
@@ -66,6 +79,9 @@ interface ChatWindowOptions {
   title: string;
   page: ChatPage;
   bounds: WindowBounds;
+  place(chat: ChatWindow): WindowPlace; // (its place, by its chat's key as it is then)
+  maximize: boolean; // (maximized as it shows: its place was, on X11)
+  moved(win: BrowserWindow): void; // (moved, resized, maximized or not, or closing)
   state: unknown; // (the page's, as it set it last)
   lock: LockState;
   route(m: AppPageMessage, from: AppPage): void;
@@ -105,6 +121,7 @@ class ChatWindow implements PaneSurface {
       receive: (m) => this.receive(m),
       route: o.route,
       stopped: "A Talpy Chat window's page", again: "you open its chat again", log: o.log,
+      place: o.place(this),
     });
     const win = this.window.win;
     const contents = win.webContents;
@@ -123,11 +140,21 @@ class ChatWindow implements PaneSurface {
       this.changed.fire(undefined);
     });
     onPage(contents, "talpy:state", (_event, s) => o.keep(s));
-    win.once("ready-to-show", () => this.window.show());
-    win.on("resize", () => o.resized(win));
+    win.once("ready-to-show", () => {
+      if (o.maximize && !win.isDestroyed()) win.maximize();
+      this.window.show();
+    });
+    win.on("resize", () => {
+      o.resized(win);
+      o.moved(win);
+    });
+    win.on("move", () => o.moved(win));
+    win.on("maximize", () => o.moved(win));
+    win.on("unmaximize", () => o.moved(win));
     // (the window manager's close: not while a modal box is open on its page; the session's or the app's, always)
     win.on("close", (event) => {
       if (!this.letGo && o.held()) event.preventDefault();
+      else o.moved(win); // (where it was as it closes)
     });
     contents.on("before-input-event", (event, input) => o.key(event, input));
     this.window.onDidClose(() => {
@@ -217,6 +244,9 @@ export class AppChats implements PaneSurfaces, Disposable {
   private readonly drafts = new Map<string, string>(); // (what's in each chat's box, by its key, while it's open somewhere)
   private size: WindowBounds;
   private sizeTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly places: PlacesKept; // (each chat's window's place, kept across restarts: the app's state's)
+  private readonly placing = new Map<ChatWindow, KeptPlace>(); // (X11: where windows moved to, kept a second after the last)
+  private placeTimer: ReturnType<typeof setTimeout> | undefined;
   private inFront: ChatWindow | undefined; // (the one with the focus, as last told)
   private cycle: WindowCycle<ChatWindow> | undefined; // (Ctrl+Tab's list, and when it was last pressed)
   private ending = false; // (the app quits: a modal box keeps no window open)
@@ -233,6 +263,7 @@ export class AppChats implements PaneSurfaces, Disposable {
               private readonly lock: LockState,
               private readonly o: { modal?: (page: AppPage) => boolean; log?: (m: string) => void; tiles?: AppTiles } = {}) {
     this.size = keptBounds(state.get<unknown>(SIZE_KEY, undefined), CHAT_SIZE, false);
+    this.places = placesOf(state);
     this.drafting = o.tiles?.onDidChangeDraft((e) => this.share(e.key, e.text, e.from));
     this.rekeying = o.tiles?.onDidChangeKey((e) => this.rekeyed(e.from, e.to));
   }
@@ -247,6 +278,9 @@ export class AppChats implements PaneSurfaces, Disposable {
     this.drafts.delete(from);
     if (draft !== undefined && !this.drafts.has(to)) this.drafts.set(to, draft);
     for (const w of this.windows) if (w.chatKey === from) w.chatKey = to;
+    // (its window's kept place too, unless the new id has one)
+    const place = this.places.get(chatPlaceKey(from));
+    if (place && !this.places.get(chatPlaceKey(to))) this.places.set(chatPlaceKey(to), place);
   }
 
   // The open chat windows' pages, those ready
@@ -286,8 +320,14 @@ export class AppChats implements PaneSurfaces, Disposable {
       this.draftTo(key, tile);
       return tile;
     }
+    const kept = this.places.get(chatPlaceKey(key));
+    const places = this.places;
+    const beside = (): BesideWant => ({ width: this.size.width, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height });
     const chat: ChatWindow = new ChatWindow({
-      chatKey: key, title, page, bounds: { ...this.size }, state: this.states.get(key), lock: this.lock, route: this.route,
+      chatKey: key, title, page, bounds: this.boundsOf(kept, beside()), state: this.states.get(key), lock: this.lock, route: this.route,
+      place: (w) => ({ get key() { return chatPlaceKey(w.chatKey); }, kept: places, get beside() { return beside(); } }),
+      maximize: !onWayland() && !!kept && kept.maximize === 3,
+      moved: () => this.moved(chat),
       log: (m) => this.o.log?.(m),
       loaded: (page) => {
         if (!this.disposed) this.pageLoaded.fire(page);
@@ -338,8 +378,51 @@ export class AppChats implements PaneSurfaces, Disposable {
     this.drafts.clear();
     this.writeSize();
     for (const chat of [...this.windows]) chat.dispose();
+    this.writePlaces();
     this.focusChanged.dispose();
     this.pageLoaded.dispose();
+  }
+
+  // Where a chat window opens (see above): its chat's kept place (its size; on X11 its place, when it's on a screen
+  // still), else beside the dashboard (on X11; on Wayland its height, KWin's script places it), else the last chat
+  // window's size
+  private boundsOf(kept: KeptPlace | undefined, want: BesideWant): WindowBounds {
+    const wayland = onWayland();
+    const whole = (r: { x: number; y: number; width: number; height: number }) =>
+      ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+    if (kept) {
+      // (maximized or full screen on Wayland: KWin's script does it; its frame is the screen's, not the window's)
+      if (wayland && (kept.maximize || kept.fullScreen)) return { ...this.size };
+      const frame = whole(kept.frame);
+      return wayland ? keptBounds({ width: frame.width, height: frame.height }, this.size, false) : keptBounds(frame, this.size, true);
+    }
+    const anchor = dashboardBounds();
+    if (!anchor) return { ...this.size };
+    // (on Wayland only KWin's script puts it beside the dashboard: elsewhere, GNOME's, the window manager places it)
+    if (wayland) return isKde(process.env) ? { width: this.size.width, height: Math.max(MIN_SIZE.height, Math.round(anchor.height)) } : { ...this.size };
+    return besideRect(anchor, workAreaOf(whole(anchor)), want);
+  }
+
+  // On X11: where a chat window is, kept a second after it last moved or resized, and as it closes (Wayland's are
+  // KWin's to tell: kwin.ts)
+  private moved(chat: ChatWindow): void {
+    const win = chat.win;
+    if (onWayland() || win.isDestroyed()) return;
+    const { x, y, width, height } = win.getNormalBounds();
+    this.placing.set(chat, {
+      frame: { x, y, width, height }, screen: "", maximize: win.isMaximized() ? 3 : 0, fullScreen: win.isFullScreen(),
+      onAllDesktops: false, allActivities: false, keepAbove: false, keepBelow: false, at: Date.now(),
+    });
+    clearTimeout(this.placeTimer);
+    // (the app quitting closes its windows: each written as it closes, no timer left)
+    this.placeTimer = this.disposed ? undefined : setTimeout(() => this.writePlaces(), WRITE_MS);
+  }
+
+  private writePlaces(): void {
+    clearTimeout(this.placeTimer);
+    this.placeTimer = undefined;
+    for (const [chat, place] of this.placing) this.places.set(chatPlaceKey(chat.chatKey), place);
+    this.placing.clear();
   }
 
   // A modal box of the app's host is open on the chat window's page
@@ -368,6 +451,7 @@ export class AppChats implements PaneSurfaces, Disposable {
     if (at >= 0) this.windows.splice(at, 1);
     this.placeGone(chat.chatKey);
     this.writeSize(); // (one changing as it closed)
+    if (this.placing.has(chat)) this.writePlaces(); // (where it was as it closed)
     this.focusMaybeChanged();
   }
 

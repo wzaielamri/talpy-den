@@ -21,6 +21,11 @@
 //   lost): seen. A window shown is a new one for KWin (Chromium makes its toplevel anew as it shows it): seen till KWin
 //   says otherwise. Each window shown is told (windowsShown: AppKWin finds which of KWin's windows it is by its title),
 //   and the app's windows shown now are mappedWindows().
+// - Its place (release 3b, Task 36: WindowPlace, given by its owner: the dashboard's, a chat window's by its chat), kept
+//   across restarts in the app's state (core's placesKept.ts, one per state file: placesOf): on Wayland AppKWin answers
+//   KWin's script with it as KWin gets the window, and keeps where KWin says it went (kwin.ts); a chat window with none
+//   goes beside the dashboard (dashboardBounds: the dashboard's window while it's shown, not minimized, maximized or
+//   full screen).
 // - show() on Wayland maps anew (hides, then shows) a window that's mapped but not focused while no window of the app's
 //   has the focus (a tray's click, a notification's, another app in front): focus() alone doesn't bring one up then (no
 //   activation token: KWin's focus-stealing prevention flashes its task bar entry), and KWin focuses a window as it
@@ -37,7 +42,9 @@
 //   bar's drag region (system-context-menu) opens the page's menu there instead of the desktop's (appWindowMenu).
 
 import type { BrowserWindow, WebContents } from "electron";
+import type { BesideWant, Rect } from "../../../core/src/app/beside";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
+import type { PlaceKey, PlacesKept } from "../../../core/src/app/placesKept";
 import { Emitter, type Event } from "../../../core/src/events";
 import { type AppHostMessage, type AppPageMessage, isAppPageMessage, isWindowPageMessage } from "../../../core/src/shared/app";
 import { titleBarStyle, WindowState } from "./titleBar";
@@ -108,6 +115,16 @@ export interface PageWindowOptions<P extends PageLoad> {
   stopped: string; // its page, as the log names it once its renderer went too often ("The dashboard's page")
   again: string; // when it loads again then ("you open the dashboard")
   log(m: string): void;
+  place?: WindowPlace; // where it goes as it opens, kept across restarts (see above)
+}
+
+// A window's place, as its owner gives it: its key (read as it's needed: a chat that moved to a new id has its new
+// one), the places kept (placesOf the app's state), and for a chat window with no kept place, what it wants beside the
+// dashboard
+export interface WindowPlace {
+  readonly key: PlaceKey;
+  readonly kept: PlacesKept;
+  readonly beside?: BesideWant;
 }
 
 // (where the window manager's focus would be in the smoke tests, where an offscreen window can't say it)
@@ -123,6 +140,7 @@ export interface ShownWindow {
   readonly isClosed: boolean;
   readonly kwinSeen: boolean | null;
   readonly onDidClose: Event<void>;
+  readonly place: WindowPlace | undefined;
   viewed(change: { kwinSeen: boolean | null }): void;
 }
 
@@ -132,6 +150,18 @@ const shownNow = new Emitter<ShownWindow>();
 export const windowsShown: Event<ShownWindow> = shownNow.event;
 export function mappedWindows(): ShownWindow[] {
   return [...mapped];
+}
+
+// The dashboard's window, for a chat window that opens beside it: its bounds (Electron's: on Wayland its size, its place
+// being 0,0), while it's shown and not minimized, maximized or full screen; else undefined
+export function dashboardBounds(): Rect | undefined {
+  for (const w of mapped) {
+    if (!(w instanceof PageWindow) || w.place?.key !== "dashboard") continue;
+    const win: BrowserWindow = w.win;
+    if (w.isClosed || win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return undefined;
+    return win.getNormalBounds();
+  }
+  return undefined;
 }
 
 // Whether show() maps a window anew (see above): on Wayland, mapped and not focused, and no window of the app's has the
@@ -227,6 +257,11 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   // What KWin says of it (viewed's kwinSeen): null when it said nothing
   get kwinSeen(): boolean | null {
     return this.kwinSays;
+  }
+
+  // Its place, as its owner gave it (none: KWin's own, always)
+  get place(): WindowPlace | undefined {
+    return this.o.place;
   }
 
   // Its title, as KWin has it

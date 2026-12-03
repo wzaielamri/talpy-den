@@ -11,6 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import * as url from "node:url";
+import type { Where } from "../src/app/placesKept";
 import { Emitter } from "../src/events";
 import { APP_BUS } from "../src/platform/linux/appBus";
 import { CHAT_BACK_MS, KWIN, kwinWord, type OwnerChange, PLACES_NAME, placesScript, placesWanted, type PlacesWant, SEEN_JS, startPlaces } from "../src/platform/linux/windowPlaces";
@@ -25,6 +26,7 @@ const REPO = path.resolve(__dirname, "..", "..", ".."); // (core/out/test: the r
 const APP = "org.wzaielamri.talpyden.app";
 const WANT: PlacesWant = { pid: 4242, id: APP, dashboard: "Talpy Den", chat: " — Talpy Chat", bus: null, place: true };
 const TOLD: PlacesWant = { ...WANT, bus: APP_BUS, place: false }; // (who sees the app's windows told, as on X11)
+const BOTH: PlacesWant = { ...WANT, bus: APP_BUS, place: true }; // (Wayland's: places, the app's answers, and the word)
 
 // ---------------------------------------------------------------- the script, on a stand-in KWin
 
@@ -34,7 +36,10 @@ interface Desktop { id: string }
 
 function signal<T = void>() {
   const fns: ((v: T) => void)[] = [];
-  return { connect: (f: (v: T) => void) => void fns.push(f), emit: (v: T) => fns.slice().forEach((f) => f(v)), get count() { return fns.length; } };
+  return {
+    connect: (f: (v: T) => void) => void fns.push(f), emit: (v: T) => fns.slice().forEach((f) => f(v)), get count() { return fns.length; },
+    disconnect: (f: (v: T) => void) => void (fns.includes(f) && fns.splice(fns.indexOf(f), 1)),
+  };
 }
 
 const D1: Desktop = { id: "d1" }, D2: Desktop = { id: "d2" }; // (the desktop you're on, and another)
@@ -53,6 +58,7 @@ function win(o: { caption: string; at: Rect; output: Screen; pid?: number; id?: 
     internalId: `{w-${++made}}`, deleted: false, minimized: false, hidden: false, dialog: false, opacity: 1, desktops: [D1] as Desktop[],
     frameGeometryChanged: signal<Rect>(), stackingOrderChanged: signal(), minimizedChanged: signal(), desktopsChanged: signal(),
     activitiesChanged: signal(), opacityChanged: signal(), hiddenChanged: signal(), hiddenByShowDesktopChanged: signal(),
+    interactiveMoveResizeFinished: signal(), maximizedChanged: signal(), tileChanged: signal(), outputChanged: signal(),
   };
   Object.defineProperty(w, "frameGeometry", {
     get: () => ({ ...g }),
@@ -148,6 +154,11 @@ function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT], there:
     // KWin's own showingDesktop asked and not answered yet, answered: showing
     showing(): Call[] {
       return calls.filter((c) => c.dest === KWIN && c.method === "Get" && c.answered);
+    },
+    // The app's answer to its last Ask ("added") for w, as the app's bus name sends it back (one string of JSON)
+    answer(w: Win, reply: unknown) {
+      const c = calls.filter((x) => x.dest === APP_BUS.name && x.method === "Ask" && JSON.parse(x.args[0] as string).id === w.internalId).at(-1)!;
+      c.answered!(typeof reply === "string" ? reply : JSON.stringify(reply));
     },
     answerShowing(on: boolean) {
       const c = calls.find((x) => x.dest === KWIN && x.method === "Get" && x.answered)!;
@@ -358,6 +369,223 @@ test("a chat window shown again at once comes back where it was; one opened agai
   const chat = win({ caption: "Fix the tray — Talpy Chat", at: elsewhere, output: LEFT });
   k.comes(chat, 10);
   assert.deepEqual([dash.moves, chat.moves], [[{ x: 10, y: 20, width: 440, height: 780 }], [at]]);
+});
+
+// ---------------------------------------------------------------- the places the app keeps (Task 36)
+
+// A place as the app answers it (and as KWin's script tells it): where a window was
+const where = (frame: Rect, screen = "HDMI-A-1", more: Partial<Where> = {}): Where => ({
+  frame, screen, maximize: 0, fullScreen: false, onAllDesktops: false, allActivities: false, keepAbove: false, keepBelow: false, ...more,
+});
+const ELSEWHERE: Rect = { x: 580, y: 88, width: 760, height: 860 }; // (where KWin puts a new window)
+
+test("the script moves a window to the place the app answered", () => {
+  const k = kwin(BOTH);
+  const chat = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(chat);
+  assert.deepEqual(k.told(), [["Ask", { kind: "added", id: chat.internalId, caption: "Fix the tray — Talpy Chat" }]]);
+  assert.deepEqual(chat.moves, [], "nothing till the app answers");
+  k.answer(chat, { place: where({ x: 2500, y: 120, width: 760, height: 860 }) });
+  assert.deepEqual(chat.moves, [{ x: 2500, y: 120, width: 760, height: 860 }]);
+  // its size as the app made it, the place kept inside its screen's work area; on all desktops, kept above, as it was
+  const wide = win({ caption: "Wide — Talpy Chat", at: { x: 580, y: 88, width: 1200, height: 900 }, output: LEFT });
+  k.comes(wide);
+  k.answer(wide, { place: where({ x: 4000, y: 1000, width: 400, height: 300 }, "HDMI-A-1", { onAllDesktops: true, keepAbove: true }) });
+  assert.deepEqual([wide.moves, wide.onAllDesktops, wide.keepAbove], [[{ x: 4480 - 1200, y: 1396 - 900, width: 1200, height: 900 }], true, true]);
+  // maximized: on its screen, maximized
+  const big = win({ caption: "Big — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(big);
+  k.answer(big, { place: where({ x: 1920, y: 0, width: 2560, height: 1396 }, "HDMI-A-1", { maximize: 3 }) });
+  assert.deepEqual([k.sent.map(([w, s]) => [w === big, s]), big.maximized, big.moves], [[[true, "HDMI-A-1"]], [true, true], []]);
+  // an answer that comes once the window went, or that isn't a place: nothing, and nothing throws
+  const late = win({ caption: "Late — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(late);
+  k.gone(late);
+  k.answer(late, { place: where({ x: 2500, y: 120, width: 760, height: 860 }) });
+  const odd = win({ caption: "Odd — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(odd);
+  for (const reply of ["not JSON", "null", "{}", { place: { frame: { x: "a", y: 0, width: 1, height: 1 }, screen: "HDMI-A-1" } }, { place: where({ x: 0, y: 0, width: 0, height: 5 }) },
+    { beside: "x" }]) k.answer(odd, reply);
+  assert.deepEqual([late.moves, odd.moves], [[], []]);
+  // where they are, told as a move or resize ends, as they're maximized or tiled, or sent to another screen; and as
+  // they go: so a window still open as the app quits keeps its last place
+  k.told();
+  chat.output = RIGHT; // (KWin's, once it moved it there)
+  chat.frameGeometry = { x: 2600, y: 150, width: 700, height: 800 };
+  assert.deepEqual(k.told(), [], "not each step of a move");
+  chat.interactiveMoveResizeFinished.emit();
+  chat.maximizeMode = 1;
+  chat.maximizedChanged.emit();
+  chat.output = LEFT;
+  chat.outputChanged.emit();
+  chat.tileChanged.emit();
+  const at = { x: 2600, y: 150, width: 700, height: 800 };
+  assert.deepEqual(k.told(), [
+    ["Tell", { kind: "moved", id: chat.internalId, place: where(at) }],
+    ["Tell", { kind: "moved", id: chat.internalId, place: where(at, "HDMI-A-1", { maximize: 1 }) }],
+    ["Tell", { kind: "moved", id: chat.internalId, place: where(at, "DP-1", { maximize: 1 }) }],
+    ["Tell", { kind: "moved", id: chat.internalId, place: where(at, "DP-1", { maximize: 1 }) }],
+  ]);
+  k.gone(chat);
+  assert.deepEqual(k.told(), [["Tell", { kind: "gone", id: chat.internalId, place: where(at, "DP-1", { maximize: 1 }) }]]);
+  chat.interactiveMoveResizeFinished.emit();
+  assert.deepEqual(k.told(), [], "gone: nothing more");
+  // X11's (the app keeps its windows' places itself): no Ask answered, no place told
+  const x11 = kwin(TOLD);
+  const there = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  x11.comes(there);
+  x11.answer(there, { place: where({ x: 2500, y: 120, width: 760, height: 860 }) });
+  there.interactiveMoveResizeFinished.emit();
+  x11.gone(there);
+  assert.deepEqual([there.moves, x11.told().map(([, w]) => w)], [[], [
+    { kind: "added", id: there.internalId, caption: "Fix the tray — Talpy Chat" }, { kind: "gone", id: there.internalId }]]);
+});
+
+test("beside: the script computes it from the dashboard's frame and the screen's area", () => {
+  const want = { width: 760, minWidth: 280, minHeight: 240 };
+  const dash = win({ caption: "Talpy Den", at: { x: 100, y: 100, width: 440, height: 780 }, output: LEFT });
+  const k = kwin(BOTH, [LEFT, RIGHT], [dash]);
+  const chat = () => win({ caption: "New — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  const opened = (c = chat()) => {
+    k.comes(c);
+    k.answer(c, { beside: want });
+    return c.moves;
+  };
+  // (besideRect's, on the dashboard's screen's work area: the room on its right, as tall as it)
+  assert.deepEqual(opened(), [{ x: 548, y: 100, width: 760, height: 780 }]);
+  // on the other screen, at its right edge: on its left
+  dash.frameGeometry = { x: 4000, y: 300, width: 440, height: 780 };
+  dash.output = RIGHT;
+  assert.deepEqual(opened(), [{ x: 4000 - 8 - 760, y: 300, width: 760, height: 780 }]);
+  // the dashboard maximized, full screen, minimized, or not there: KWin's own place
+  dash.maximizeMode = 3;
+  assert.deepEqual(opened(), []);
+  dash.maximizeMode = 0;
+  dash.fullScreen = true;
+  assert.deepEqual(opened(), []);
+  dash.fullScreen = false;
+  dash.minimized = true;
+  assert.deepEqual(opened(), []);
+  dash.minimized = false;
+  assert.equal(opened().length, 1);
+  k.gone(dash);
+  assert.deepEqual(opened(), []);
+  // another program's window titled as the dashboard is: not it
+  const other = win({ caption: "Talpy Den", at: { x: 100, y: 100, width: 440, height: 780 }, output: LEFT, pid: 77 });
+  k.comes(other);
+  assert.deepEqual(opened(), []);
+  // what isn't a size wanted: nothing
+  const odd = chat();
+  k.comes(odd);
+  k.comes(win({ caption: "Talpy Den", at: { x: 100, y: 100, width: 440, height: 780 }, output: LEFT }));
+  k.answer(odd, { beside: { width: "wide", minWidth: 280, minHeight: 240 } });
+  assert.deepEqual(odd.moves, []);
+});
+
+test("the script's own memory places a window at once; the app is asked only for one it doesn't place; no answer: KWin's place", () => {
+  const before = win({ caption: "Up already — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  const k = kwin(BOTH, [LEFT, RIGHT], [before]);
+  const P = where({ x: 3000, y: 200, width: 760, height: 860 });
+  // (one there as the script starts: where it is; an answer moves nothing)
+  k.answer(before, { place: P });
+  assert.deepEqual(before.moves, []);
+  // the dashboard hidden and shown again: its place at once, before any answer; the answer moves nothing more
+  const at = { x: 3000, y: 200, width: 440, height: 780 };
+  k.gone(win({ caption: "Talpy Den", at, output: RIGHT }));
+  const dash = win({ caption: "Talpy Den", at: { x: 700, y: 100, width: 440, height: 780 }, output: LEFT });
+  k.comes(dash);
+  assert.deepEqual(dash.moves, [at]);
+  k.answer(dash, { place: where({ x: 10, y: 10, width: 440, height: 780 }, "DP-1") });
+  assert.deepEqual(dash.moves, [at]);
+  // a chat window, even one shown again at once (show()'s re-map): the app's answer, by its chat (the script's memory
+  // knows a chat window by its title alone, which two chats of one name share)
+  const was = { x: 2500, y: 120, width: 760, height: 860 };
+  k.gone(win({ caption: "Fix the tray — Talpy Chat", at: was, output: RIGHT }));
+  const remapped = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(remapped, 80);
+  assert.deepEqual(remapped.moves, [], "the app's answer");
+  k.answer(remapped, { place: where(was) });
+  assert.deepEqual(remapped.moves, [was]);
+  // one it has no place for (opened again later): waits for the app's; none comes (the app gone): KWin's place
+  const later = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.gone(remapped);
+  k.comes(later, CHAT_BACK_MS + 1);
+  assert.deepEqual(later.moves, []);
+  // (the dashboard the first time in this KWin, after a restart: the app's place)
+  const fresh = kwin(BOTH);
+  const first = win({ caption: "Talpy Den", at: { x: 700, y: 100, width: 440, height: 780 }, output: LEFT });
+  fresh.comes(first);
+  assert.deepEqual(first.moves, []);
+  fresh.answer(first, { place: where(at) });
+  assert.deepEqual(first.moves, [at]);
+});
+
+// KWin can put a window it just placed back where it placed it, as the window acknowledges a configure KWin had sent
+// with that place (a nested KWin 6.8 with Electron 45: the app's answer, a few ms after the window came, undone a ms
+// later): put there again, twice at most, within its next few moves, never once you move or resize it
+test("a window KWin puts back where it had placed it is put where it was moved again; never once you move it", () => {
+  const k = kwin(BOTH);
+  const P = { x: 2500, y: 120, width: 760, height: 860 };
+  const placed = () => {
+    const w = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+    k.comes(w);
+    k.answer(w, { place: where(P) });
+    return w;
+  };
+  const one = placed();
+  one.frameGeometry = { ...ELSEWHERE }; // (KWin's own place again)
+  assert.deepEqual(one.moves, [P, ELSEWHERE, P]);
+  one.frameGeometry = { ...ELSEWHERE };
+  one.frameGeometry = { ...ELSEWHERE };
+  assert.deepEqual(one.moves.slice(3), [ELSEWHERE, P, ELSEWHERE], "twice at most");
+  // moved, or resized, by you: where you put it
+  const two = placed();
+  Object.assign(two, { move: true });
+  two.frameGeometry = { ...ELSEWHERE };
+  const three = placed();
+  Object.assign(three, { resize: true });
+  three.frameGeometry = { ...ELSEWHERE, width: 700 };
+  assert.deepEqual([two.moves, three.moves], [[P, ELSEWHERE], [P, { ...ELSEWHERE, width: 700 }]]);
+  // moved elsewhere a few times first (KWin's, or another script's): let go
+  const four = placed();
+  for (let i = 0; i < 4; i++) four.frameGeometry = { ...P, x: 10 + i };
+  four.frameGeometry = { ...ELSEWHERE };
+  assert.deepEqual(four.moves.at(-1), ELSEWHERE);
+  // beside the dashboard too, its size with it
+  const dash = win({ caption: "Talpy Den", at: { x: 100, y: 100, width: 440, height: 780 }, output: LEFT });
+  k.comes(dash);
+  const five = win({ caption: "New — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(five);
+  k.answer(five, { beside: { width: 760, minWidth: 280, minHeight: 240 } });
+  five.frameGeometry = { ...ELSEWHERE };
+  const beside = { x: 548, y: 100, width: 760, height: 780 };
+  assert.deepEqual(five.moves, [beside, ELSEWHERE, beside]);
+});
+
+test("the app's place on a screen that's gone: KWin places it", () => {
+  const k = kwin(BOTH, [LEFT]);
+  const chat = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(chat);
+  k.answer(chat, { place: where({ x: 2500, y: 120, width: 760, height: 860 }, "HDMI-A-1") });
+  assert.deepEqual([chat.moves, k.sent], [[], []]);
+  // maximized on a screen that's gone: not maximized here
+  const big = win({ caption: "Big — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(big);
+  k.answer(big, { place: where({ x: 1920, y: 0, width: 2560, height: 1396 }, "HDMI-A-1", { maximize: 3 }) });
+  assert.deepEqual([big.maximized, k.sent], [undefined, []]);
+  // its screen there, smaller now: the place past it
+  const off = win({ caption: "Off — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(off);
+  k.answer(off, { place: where({ x: 2000, y: 120, width: 760, height: 860 }, "DP-1") });
+  assert.deepEqual(off.moves, []);
+  // a place kept on X11 (no screen's name): the screen its middle is on, when there is one
+  const x11 = win({ caption: "X11 — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(x11);
+  k.answer(x11, { place: where({ x: 300, y: 200, width: 760, height: 860 }, "") });
+  const x11Gone = win({ caption: "X11 gone — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  k.comes(x11Gone);
+  k.answer(x11Gone, { place: where({ x: 2300, y: 200, width: 760, height: 860 }, "") });
+  assert.deepEqual([x11.moves, x11Gone.moves], [[{ x: 300, y: 200, width: 760, height: 860 }], []]);
 });
 
 // ---------------------------------------------------------------- who sees the app's windows (Task 33)
@@ -603,7 +831,13 @@ test("a word from KWin's script, as the app reads it", () => {
   assert.deepEqual(kwinWord({ kind: "added", id: "{a}", caption: "x", existing: true }), { kind: "added", id: "{a}", caption: "x", existing: true });
   assert.deepEqual(kwinWord({ kind: "seen", id: "{a}", seen: false }), { kind: "seen", id: "{a}", seen: false });
   assert.deepEqual(kwinWord({ kind: "gone", id: "{a}", extra: 1 }), { kind: "gone", id: "{a}" });
-  for (const bad of [null, "x", {}, { kind: "seen", id: "{a}" }, { kind: "seen", id: "", seen: true }, { kind: "added", id: "{a}" }, { kind: "moved", id: "{a}" }, { kind: "gone", id: 7 }]) {
+  // (with places: where it was, or is; a gone with a place that isn't one is still gone)
+  const place = where({ x: 1, y: 2, width: 3, height: 4 });
+  assert.deepEqual(kwinWord({ kind: "gone", id: "{a}", place }), { kind: "gone", id: "{a}", place });
+  assert.deepEqual(kwinWord({ kind: "gone", id: "{a}", place: { frame: null } }), { kind: "gone", id: "{a}" });
+  assert.deepEqual(kwinWord({ kind: "moved", id: "{a}", place: { ...place, extra: 1 } }), { kind: "moved", id: "{a}", place });
+  for (const bad of [null, "x", {}, { kind: "seen", id: "{a}" }, { kind: "seen", id: "", seen: true }, { kind: "added", id: "{a}" }, { kind: "moved", id: "{a}" },
+    { kind: "moved", id: "{a}", place: { ...place, maximize: 9 } }, { kind: "gone", id: 7 }]) {
     assert.equal(kwinWord(bad), undefined, JSON.stringify(bad));
   }
 });

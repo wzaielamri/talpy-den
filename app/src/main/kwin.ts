@@ -7,7 +7,10 @@
 //   app's) is the window shown last, within SHOWN_MS, whose title is the caption (as KWin has it: runs of white space
 //   as one space, none at either end) and that has no KWin id yet: Chromium
 //   makes a window's toplevel as it shows it, so KWin's window comes a moment after the app's show. Two such windows of
-//   one title (two chats of one name opened at once): neither is taken, as either could be it; both stay seen.
+//   one title (two chats of one name opened at once): neither is taken, as either could be it; both stay seen. None
+//   shown that recently: the one window with that title and no KWin id, when it's alone, shown any time (Task 36: the
+//   dashboard shown as the app starts is shown before AppKWin is there, the app's name on the bus coming a moment
+//   later, so its show isn't heard; or its first map takes longer than SHOWN_MS, its page drawing first).
 //   "existing" (a window already there as the script starts: the app's shown before it loaded) is the one window
 //   with that title and no KWin id, shown any time. "added" for a window the app has already (the script run again
 //   in the same KWin): it's seen again, till the script says otherwise.
@@ -17,18 +20,27 @@
 // - The word from KWin lost (the bus's connection closed: onDidLose) or void (org.kde.KWin's owner changed: KWin gone
 //   or restarted, onDidChangeKWin, heard on the bus in order with the new KWin's calls): every window counts as seen
 //   again, and no KWin id is kept. A word for a window the app doesn't know (closed meanwhile) changes nothing.
+// - Places (release 3b, Task 36; on Wayland, where KWin's script puts the app's windows): "added" is answered with
+//   where that window goes (its WindowPlace, pageWindow.ts: the place kept for its key, the dashboard's or its chat's;
+//   a chat window with none, beside the dashboard), unless it was there already as the script started (existing: {});
+//   a window the script's own memory placed doesn't wait for the answer. "gone" and "moved" (a move or resize ended,
+//   maximized, tiled, sent to another screen) keep where it is under its key, with the app's time: a window still open
+//   as the app quits keeps its last place. A window the app closed is gone for the app before KWin's word that it went
+//   comes (Electron's closed comes first): its key is held for that word (CLOSED_MAX at most, till the word's lost).
 // - Nothing it hears is logged (a window's title is a chat's name): only that a word wasn't one it knows, once.
 // - startKWin, as the app starts: on KDE only (placesWanted), the app's name on the session bus (AppBus.start, which
 //   connects asynchronously), then AppKWin on it, then KWin's script with it (startPlaces: the windows shown
 //   meanwhile come to the app as existing). No bus: the script for the places only (Wayland), and every window's view
 //   as its own events say. Disposed as the app quits: the script unloaded first, so it calls no one after.
 
+import type { Where } from "../../../core/src/app/placesKept";
 import type { Disposable, Event } from "../../../core/src/events";
 import { APP_BUS, AppBus } from "../../../core/src/platform/linux/appBus";
-import { kwinWord, type KWinWord, type OwnerChange, placesWanted, type PlacesWant, startPlaces } from "../../../core/src/platform/linux/windowPlaces";
-import { mappedWindows, type ShownWindow, windowsShown } from "./pageWindow";
+import { type KWinAnswer, kwinWord, type KWinWord, type OwnerChange, placesWanted, type PlacesWant, startPlaces } from "../../../core/src/platform/linux/windowPlaces";
+import { mappedWindows, type ShownWindow, type WindowPlace, windowsShown } from "./pageWindow";
 
 export const SHOWN_MS = 2000; // (a window KWin gets is one the app showed this long at most before)
+const CLOSED_MAX = 32; // (closed windows whose word that they went is still to come: their places' keys held)
 
 type Win = ShownWindow;
 
@@ -49,6 +61,7 @@ export class AppKWin implements Disposable {
   private readonly idOf = new Map<Win, string>();
   private readonly shownAt = new WeakMap<Win, number>();
   private readonly closes = new Map<Win, Disposable>(); // (a mapped window's close heard: one each, gone with its id)
+  private readonly closed = new Map<string, Pick<WindowPlace, "key" | "kept">>(); // (by KWin's id: a closed window's place, for the word that it went)
   private readonly parts: Disposable[];
   private said = false;
   private readonly now: () => number;
@@ -60,11 +73,8 @@ export class AppKWin implements Disposable {
         this.forget(w); // (a new window for KWin: its old id is another's, or none's)
         this.shownAt.set(w, this.now());
       }),
-      o.bus.onTell((word) => this.heard(word)),
-      o.bus.answer(async (word) => {
-        this.heard(word);
-        return {};
-      }),
+      o.bus.onTell((word) => void this.heard(word)),
+      o.bus.answer(async (word) => this.heard(word)),
       o.bus.onDidLose(() => this.lost()),
       o.bus.onDidChangeKWin(() => this.lost()),
     ];
@@ -75,36 +85,84 @@ export class AppKWin implements Disposable {
     this.lost();
   }
 
-  private heard(said: unknown): void {
+  // A word from KWin's script, and the answer to it when it's an Ask
+  private heard(said: unknown): KWinAnswer {
     const word = kwinWord(said);
     if (!word) {
       if (!this.said) this.o.log("KWin's script said something the app doesn't know: is it an older app's?");
       this.said = true;
-      return;
+      return {};
     }
     if (word.kind === "added") return this.added(word);
     const w = this.windowOf.get(word.id);
-    if (!w) return;
     if (word.kind === "gone") {
+      if (!w) {
+        // (closed by the app before KWin's word that it went: its place kept all the same)
+        const closed = this.closed.get(word.id);
+        this.closed.delete(word.id);
+        if (closed && word.place) this.keep(closed, word.place);
+        return {};
+      }
+      if (word.place) this.keep(w.place, word.place);
       this.forget(w);
       this.view(w, null);
-    } else {
+    } else if (word.kind === "moved") {
+      if (w) this.keep(w.place, word.place);
+    } else if (w) {
       this.view(w, word.seen);
     }
+    return {};
   }
 
-  private added(word: Extract<KWinWord, { kind: "added" }>): void {
+  private added(word: Extract<KWinWord, { kind: "added" }>): KWinAnswer {
     const known = this.windowOf.get(word.id);
-    if (known) return this.view(known, null); // (the script run again in the same KWin: seen, till it says)
+    if (known) {
+      this.view(known, null); // (the script run again in the same KWin: seen, till it says)
+      return {};
+    }
     const now = this.now();
     const caption = simplified(word.caption);
-    const fits = mappedWindows().filter((w) => !w.isClosed && !this.idOf.has(w) && simplified(w.title) === caption &&
-      (word.existing || now - (this.shownAt.get(w) ?? -Infinity) <= SHOWN_MS));
-    if (fits.length !== 1) return; // (none, or two of one title: neither)
+    const titled = mappedWindows().filter((w) => !w.isClosed && !this.idOf.has(w) && simplified(w.title) === caption);
+    const recent = word.existing ? titled : titled.filter((w) => now - (this.shownAt.get(w) ?? -Infinity) <= SHOWN_MS);
+    // (none shown that recently: the one shown before, when it's alone, its first map slower, or shown before AppKWin was)
+    const fits = recent.length > 0 ? recent : titled;
+    if (fits.length !== 1) return {}; // (none, or two of one title: neither)
     const w = fits[0];
     this.windowOf.set(word.id, w);
     this.idOf.set(w, word.id);
-    this.closes.set(w, w.onDidClose(() => this.forget(w)));
+    this.closes.set(w, w.onDidClose(() => this.closing(w)));
+    return word.existing ? {} : this.answerFor(w.place);
+  }
+
+  // Where a window KWin just got goes: the place kept for it; a chat window with none, beside the dashboard; else
+  // KWin's own place
+  private answerFor(place: WindowPlace | undefined): KWinAnswer {
+    if (!place) return {};
+    const kept = place.kept.get(place.key);
+    if (kept) {
+      const { at: _at, ...where } = kept;
+      return { place: where };
+    }
+    return place.beside ? { beside: { ...place.beside } } : {};
+  }
+
+  // Where a window is, as KWin's script told it, kept under its key with the app's time
+  private keep(place: Pick<WindowPlace, "key" | "kept"> | undefined, where: Where): void {
+    place?.kept.set(place.key, { ...where, at: this.now() });
+  }
+
+  // A mapped window closed: its id forgotten, its place's key held for KWin's word that it went
+  private closing(w: Win): void {
+    const id = this.idOf.get(w);
+    const place = w.place;
+    if (id !== undefined && place) {
+      this.closed.set(id, { key: place.key, kept: place.kept });
+      for (const old of this.closed.keys()) {
+        if (this.closed.size <= CLOSED_MAX) break;
+        this.closed.delete(old);
+      }
+    }
+    this.forget(w);
   }
 
   private forget(w: Win): void {
@@ -118,6 +176,7 @@ export class AppKWin implements Disposable {
 
   // Every window seen again, no KWin id kept
   private lost(): void {
+    this.closed.clear();
     const windows = [...this.idOf.keys()];
     for (const w of windows) this.forget(w);
     for (const w of windows) this.view(w, null);
