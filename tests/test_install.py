@@ -328,6 +328,7 @@ class InstallTests(unittest.TestCase):
                           '  if [ -n "$STUB_BUILD_FAILS" ]; then exit 1; fi\n'
                           '  if [ -n "$STUB_BUILD_NOOP" ]; then exit 0; fi\n'
                           '  mkdir -p "$TALPY_DEN_CORE_DIST/code" && echo "// built $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/talpy-den-core.js"\n'
+                          '  if [ -z "$STUB_NO_PETS" ]; then mkdir -p "$TALPY_DEN_CORE_DIST/pets" && echo "<svg/>" > "$TALPY_DEN_CORE_DIST/pets/notify-oncall.svg"; fi\n'
                           '  echo "# $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/code/pane.py";; esac\n')
         return {"STUB_NODE_MAJOR": major, "STUB_BUILD": "one", "TALPY_DEN_CORE_DIST": str(self.dist),
                 "XDG_CONFIG_HOME": str(self.home.parent / "config"), "XDG_DATA_HOME": str(self.home.parent / "data"),
@@ -343,6 +344,8 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
         self.assertEqual((self.core / "code/pane.py").read_text(), "# one\n")
+        # (Talpy's poses for the app's desktop notifications, beside code/ where the core finds them)
+        self.assertEqual((self.core / "pets/notify-oncall.svg").read_text(), "<svg/>\n")
         self.assertTrue((self.units / "talpy-den-core.socket").is_file())
         self.assertTrue((self.units / "talpy-den-core.service").is_file())
         self.assertEqual(self.calls("systemctl"), ["systemctl --user daemon-reload",
@@ -403,10 +406,12 @@ class InstallTests(unittest.TestCase):
         env = self.core_env()
         self.install("--core", env=env)
         self.log.unlink()
-        out = self.install(env={**env, "STUB_BUILD": "two"})
+        # (a build that made no poses: the core all the same, the app's notifications with the app's icon)
+        out = self.install(env={**env, "STUB_BUILD": "two", "STUB_NO_PETS": "1"})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built two\n")
         self.assertEqual((self.core / "code/pane.py").read_text(), "# two\n")
+        self.assertFalse((self.core / "pets").exists())
         self.assertEqual(self.calls("systemctl --user"),
                          ["systemctl --user daemon-reload", "systemctl --user enable --now talpy-den-core.socket",
                           "systemctl --user is-active --quiet talpy-den-core.service",

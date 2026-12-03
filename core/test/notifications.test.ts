@@ -680,12 +680,18 @@ test("the reply field in place of Reply…, through the app's own connection, wh
     ]);
     assert.deepEqual(stub.calls().map((args) => args[7] ?? args[0]), ["org.freedesktop.Notifications.GetCapabilities"], "no gdbus Notify, no monitor");
     const [bus] = buses;
-    bus.signal("NotificationReplied", "us", [41, "sent to all"]); // (not to this connection: not its reply)
-    bus.signal("NotificationReplied", "us", [41, "go on"], bus.uniqueName);
+    bus.signal("NotificationReplied", "us", [41, "go on"], bus.uniqueName); // (Plasma's: to this connection alone)
     bus.signal("NotificationClosed", "uu", [41, 3]); // (the server closes it after the reply: the reply came first)
     assert.deepEqual(await awaited(replied), { reply: "go on" });
-    // a reply read in one go with Notify's return (heard before its await goes on): kept for it
+    // a server that sends the reply to all (swaync's): taken for one open through this connection
+    const toAll = notes.show(replyNotice({ key: "fix-sway" }));
+    assert.ok(await until(() => inside(notes).open.has(42), 10000));
+    bus.signal("NotificationReplied", "us", [42, "sent to all"]);
+    assert.deepEqual(await awaited(toAll), { reply: "sent to all" });
+    // a reply read in one go with Notify's return (heard before its await goes on): kept for it; one sent to all then
+    // isn't (it may be another program's)
     bus.heardWith = (id) => {
+      bus.signal("NotificationReplied", "us", [id, "to all, before the id"]);
       bus.signal("NotificationReplied", "us", [id, "at once"], bus.uniqueName);
       bus.signal("NotificationClosed", "uu", [id, 3]);
     };
@@ -693,17 +699,17 @@ test("the reply field in place of Reply…, through the app's own connection, wh
     bus.heardWith = undefined;
     // an action of one shown so, from the same connection
     const opened = notes.show(replyNotice({ key: "fix-tests" }));
-    assert.ok(await until(() => inside(notes).open.has(43), 10000));
-    bus.signal("ActionInvoked", "us", [43, "default"]);
+    assert.ok(await until(() => inside(notes).open.has(44), 10000));
+    bus.signal("ActionInvoked", "us", [44, "default"]);
     assert.equal(await awaited(opened), 1, "Open");
     const kept = notes.show(replyNotice({ key: "fix-docs" }));
-    assert.ok(await until(() => inside(notes).open.has(44), 10000));
+    assert.ok(await until(() => inside(notes).open.has(45), 10000));
     // the server left the bus (a new owner of its name): what's open through it answers null; the next opens anew
     bus.signal("NameOwnerChanged", "sss", ["org.freedesktop.Notifications", ":1.2", ""]);
     assert.equal(await awaited(kept), null);
     assert.equal(bus.disposed, true);
     void notes.show(replyNotice());
-    assert.ok(await until(() => buses.length === 2 && notifies().length === 5, 10000), "a new connection");
+    assert.ok(await until(() => buses.length === 2 && notifies().length === 6, 10000), "a new connection");
     assert.equal(callsOf(stub, "GetCapabilities").length, 1, "the capability asked once");
   } finally {
     notes.dispose();
@@ -711,9 +717,77 @@ test("the reply field in place of Reply…, through the app's own connection, wh
   assert.equal(buses.every((b) => b.disposed), true, "dispose closes the connection");
 });
 
+// Plasma draws a button's words and the reply field's placeholder as rich text where they look like it: a chat's name or
+// a question's option shows as written (each < followed by a zero-width space, as the Plasma widget's plainLabel), so
+// "fix <div> layout" keeps its tag and an <img> fetches nothing
+test("a button's words and the reply field's placeholder show as written, never as markup", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  try {
+    const asked = notes.show(notice({ actions: ['<img src="https://example.invalid/x">Yes', "No", "Open"] }));
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    assert.equal(notifyCalls(stub)[0][13], "['0', '<\u200bimg src=\"https://example.invalid/x\">Yes', '1', 'No', '2', 'Open', 'default', '']");
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await asked, 0, "its answer as before");
+  } finally {
+    notes.dispose();
+  }
+  fs.writeFileSync(path.join(stub.bin, "inline"), "");
+  const buses: FakeBus[] = [];
+  const connect = async () => {
+    buses.push(new FakeBus());
+    return buses.at(-1)! as unknown as SessionBus;
+  };
+  const inline = new DesktopNotifications(stub.env, () => undefined, "gdbus", connect);
+  try {
+    void inline.show(replyNotice({ key: "fix-div", reply: { placeholder: "Reply to fix <div> layout…", submit: "Send", instead: 0 } }));
+    assert.ok(await until(() => buses[0]?.calls.some((c) => c.member === "Notify") ?? false, 10000));
+    const hints = buses[0].calls.find((c) => c.member === "Notify")!.body[6] as Map<string, BusVariant>;
+    assert.equal(hints.get("x-kde-reply-placeholder-text")?.value, "Reply to fix <\u200bdiv> layout…");
+  } finally {
+    inline.dispose();
+  }
+});
+
+// The two ways a notification is shown (gdbus and its monitor, or the app's own connection for the reply field) each
+// end a minute after the last notification shown that way closed, whichever way the next one goes: a show one way
+// doesn't keep the other up
+test("each way ends a minute after its last notification, a show the other way not keeping it up", linuxOnly, async () => {
+  const stub = stubGdbus();
+  fs.writeFileSync(path.join(stub.bin, "inline"), "");
+  const buses: FakeBus[] = [];
+  const connect = async () => {
+    buses.push(new FakeBus());
+    return buses.at(-1)! as unknown as SessionBus;
+  };
+  const notes = new DesktopNotifications(stub.env, () => undefined, "gdbus", connect);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    // through gdbus (no reply field): answered, its monitor lingers
+    const plain = notes.show(notice());
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
+    const monitor = monitorPid(stub);
+    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(await plain, 0);
+    // then one with the reply field, through the app's own connection, still open
+    const replying = notes.show(replyNotice({ key: "fix-auth" }));
+    assert.ok(await until(() => inside(notes).open.has(41), 10000));
+    mock.timers.tick(60000);
+    assert.ok(await until(() => !alive(monitor), 5000), "the monitor ends a minute after its last one, the other open");
+    assert.equal(buses[0].disposed, false, "the connection stays while one is open through it");
+    buses[0].signal("NotificationClosed", "uu", [41, 2]);
+    assert.equal(await awaited(replying), null);
+    mock.timers.tick(60000);
+    assert.equal(buses[0].disposed, true, "and a minute after its last one");
+  } finally {
+    mock.timers.reset();
+    notes.dispose();
+  }
+});
+
 // On a private bus (never the owner's): a notification server of the test's own, which sends a reply as Plasma does,
-// to the connection that called Notify alone. Its text comes back whole, quotes, backslashes and a new line too; one
-// sent to all isn't taken
+// to the connection that called Notify alone. Its text comes back whole, quotes, backslashes and a new line too; and
+// one a server sends to all (swaync's) is taken too, for the notification open through that connection
 test("an inline reply comes back as its text, whole, from the server to the connection that showed it", { skip: linuxOnly.skip || noDbusDaemon }, async () => {
   const bus = await privateBus();
   const server = await SessionBus.connect(bus.env, () => undefined);
@@ -724,9 +798,10 @@ test("an inline reply comes back as its text, whole, from the server to the conn
     assert.ok(server);
     assert.equal(await server.requestName("org.freedesktop.Notifications"), "owner");
     const callers: string[] = [];
+    let next = 7;
     server.serve("/org/freedesktop/Notifications", "org.freedesktop.Notifications", async (m) => {
       callers.push(`${m.member} ${m.signature} ${m.sender}`);
-      return { signature: "u", body: [7] };
+      return { signature: "u", body: [next++] };
     });
     const answer = notes.show(replyNotice({ key: "fix-auth" }));
     assert.ok(await until(() => callers.length === 1, 10000), "Notify called on the app's own connection");
@@ -734,10 +809,13 @@ test("an inline reply comes back as its text, whole, from the server to the conn
     assert.deepEqual([member, signature], ["Notify", "susssasa{sv}i"]);
     const text = `it's "fine" \\ ok\nand ☕ — sent`;
     const PATH = "/org/freedesktop/Notifications", IFACE = "org.freedesktop.Notifications";
-    server.emit(PATH, IFACE, "NotificationReplied", "us", [7, "not this one's"]); // (to all)
     server.emit(PATH, IFACE, "NotificationReplied", "us", [7, text], caller);
     server.emit(PATH, IFACE, "NotificationClosed", "uu", [7, 3]);
     assert.deepEqual(await awaited(answer), { reply: text });
+    const toAll = notes.show(replyNotice({ key: "fix-sway" }));
+    assert.ok(await until(() => inside(notes).open.has(8), 10000), "open: a reply sent to all is never kept before the id");
+    server.emit(PATH, IFACE, "NotificationReplied", "us", [8, "sent to all"]); // (no destination: to every listener)
+    assert.deepEqual(await awaited(toAll), { reply: "sent to all" });
     assert.deepEqual(notifyCalls(stub), [], "not through gdbus");
   } finally {
     notes.dispose();

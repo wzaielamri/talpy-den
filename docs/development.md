@@ -98,7 +98,8 @@ package/                  the Plasma widget (what install.sh installs)
     ├── ui/talpy/         Talpy, the pet: its parts, moods and actions (shared with GNOME and VS Code)
     ├── ui/icons.mjs      the icon table: one icon per meaning for Plasma, VS Code and GNOME (tests/test_icons.py)
     └── pets/             Talpy's notification icons (made by tools/talpy_icons.mjs; the core's and the app's builds put
-                          notify-*.svg in pets/ beside the core's code/, for the app's desktop notifications)
+                          notify-*.svg in pets/ beside the core's code/, for the app's desktop notifications, and
+                          install.sh --core installs them with the core)
 gnome/                    the GNOME Shell extension: extension/ (GJS: indicator.js, logic.js, ui/, prefs.js), build.sh, tests/
 core/                     what runs Talpy Den, with no `vscode` import (TypeScript), so an app can run it too; the extension bundles it:
 │                         src/: host.ts (HostServices: what the host provides), ports.ts (terminals, editor, Talpy Chat's pages,

@@ -1052,14 +1052,15 @@ export class Dashboard implements Disposable {
     if (texts.length) this.phone.tell(texts, this.settings.phoneDevice());
   }
 
-  // The rows that wait now, every source's, by key as their notices are (trackKey, petKeyOf's): this computer's, and
-  // each host's as its last answer had them (its check failing since: its chats may wait still, and their
-  // notifications stay)
+  // The rows that need you now, every source's, by key as their notices are (trackKey, petKeyOf's): this computer's,
+  // and each host's as its last answer had them (its check failing since: its chats may wait still, and their
+  // notifications stay). One you put aside (Snooze, Mark as done: its hold) needs you no more: it leaves the
+  // notifications, its waiting one closed
   private waitingNow(): Set<string> {
     const keys = new Set<string>();
-    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (s.state === "waiting") keys.add(trackKey(s));
+    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s));
     for (const h of this.hosts.values()) {
-      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (s.state === "waiting") keys.add(trackKey(s, h.name));
+      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s, h.name));
     }
     return keys;
   }

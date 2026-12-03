@@ -14,7 +14,7 @@ import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
-import { petKeyOf } from "../src/shared/model";
+import { holdSaid, petKeyOf } from "../src/shared/model";
 import type { HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
@@ -876,6 +876,40 @@ test("a waiting notification is withdrawn once its chat stops waiting, at the po
     await poll(4, ["fix-docs", "waiting"]);
     await poll(5);
     assert.deepEqual(fake.withdrawn, [fake.notices[0].key, fake.notices[1].key], "gone from the list: withdrawn too, once each");
+  } finally {
+    dash.dispose();
+    notifier.dispose();
+  }
+});
+
+// A chat you put aside (Snooze, Mark as done) leaves the notifications, as its hold says: its waiting notification is
+// withdrawn at the poll that sees the hold, though the chat itself still waits (Task 35's ruling)
+test("a hold put on a waiting chat withdraws its notice at the next poll", async () => {
+  const fake = new FakeHost({ client: "app", notices: true });
+  fake.answer.notice = () => new Promise(() => undefined); // (open, unanswered)
+  const statuses: Status[] = [];
+  const backend = {
+    status: async () => ({ status: statuses.shift() }), action: async () => ({ ok: true, message: "" }), sound: () => undefined,
+    codeDir: path.join(home, "no-core", "code"),
+  } as unknown as Backend;
+  const notifier = new Notifier(fake, backend, () => undefined);
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  const poll = async (n: number, marks: Status["marks"], ...states: [string, Session["state"]][]) => {
+    statuses.push(statusOf(NOW + n * 1000, states.map(([id, state]) => rowOf(id, state, NOW + n * 1000)), marks));
+    await dash.refresh();
+    await settle();
+  };
+  try {
+    await poll(0, [], ["fix-parser", "working"], ["fix-docs", "working"]);
+    await poll(1, [], ["fix-parser", "waiting"], ["fix-docs", "waiting"]);
+    assert.equal(fake.notices.length, 2);
+    // (snoozed till it changes: what it had said then, as its menu's Snooze keeps it)
+    const hold = { kind: "snooze" as const, at: NOW + 1500, until: null, said: holdSaid(rowOf("fix-parser", "waiting", NOW)), ask: null };
+    await poll(2, [{ chat: "fix-parser", hold }], ["fix-parser", "waiting"], ["fix-docs", "waiting"]);
+    assert.deepEqual(fake.withdrawn, [fake.notices[0].key], "put aside: withdrawn; the other still waits");
+    await poll(3, [{ chat: "fix-parser", hold }, { chat: "fix-docs", hold: { ...hold, kind: "done", said: holdSaid(rowOf("fix-docs", "waiting", NOW)) } }],
+      ["fix-parser", "waiting"], ["fix-docs", "waiting"]);
+    assert.deepEqual(fake.withdrawn, [fake.notices[0].key, fake.notices[1].key], "marked done: withdrawn too, once each");
   } finally {
     dash.dispose();
     notifier.dispose();

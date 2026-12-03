@@ -24,7 +24,8 @@
 //   first wanted, and again only after a call that failed), the notification has an inline-reply action ("Reply") with
 //   the field's placeholder and its button's text and icon as hints, in place of the action it stands in for (instead);
 //   what's typed comes back as {reply}. The server sends the reply to the connection that called Notify alone (Plasma's
-//   NotificationReplied is a signal sent to that connection: a gdbus call's, gone by then, would never hear it), so such
+//   NotificationReplied is a signal sent to that connection: a gdbus call's, gone by then, would never hear it; one sent
+//   to all, as swaync sends it, is taken for a notification open through that connection), so such
 //   a notification is shown through a connection of the app's own (dbus.ts SessionBus, opened as the first one is
 //   shown, and kept while one is open), and all its answers (the actions, closed, the reply) come from that connection,
 //   in the order the server sent them (one read with Notify's return, before its await goes on, kept for it, as the
@@ -106,6 +107,10 @@ export function gvariantString(s: string): string {
 
 // (the notification spec's body markup: text as it reads)
 const markup = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// (a button's words and the reply field's placeholder, which Plasma draws as rich text where they look like it: each <
+// followed by a zero-width space, as the Plasma widget's plainLabel, so a chat's name or a question's option shows as
+// written, and no markup in it is read: an <img> fetched its address as the notification popped up)
+const plainLabel = (s: string): string => s.replace(/</g, "<\u200b");
 
 // The app's icon's name when an icon has it: in a size's folder of hicolor in one of the data folders, as the icon
 // theme spec looks for one (none: "")
@@ -131,11 +136,11 @@ interface NotifyCall {
 // (field: KDE's reply field shows, in place of the action it stands in for)
 function notifyCall(n: Notice, appIconName: string, replaces: number, field: boolean): NotifyCall {
   const instead = field ? n.reply?.instead : undefined;
-  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [String(i), title]));
+  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [String(i), plainLabel(title)]));
   const hints: NotifyCall["hints"] = [["desktop-entry", "s", APP_ID], ["urgency", "y", 1]];
   if (field && n.reply) {
     actions.push(INLINE_REPLY, REPLY_LABEL);
-    hints.push(["x-kde-reply-placeholder-text", "s", n.reply.placeholder], ["x-kde-reply-submit-button-text", "s", n.reply.submit],
+    hints.push(["x-kde-reply-placeholder-text", "s", plainLabel(n.reply.placeholder)], ["x-kde-reply-submit-button-text", "s", n.reply.submit],
                ["x-kde-reply-submit-button-icon-name", "s", REPLY_ICON]);
   }
   if (n.actions.includes(OPEN)) actions.push("default", "");
@@ -158,16 +163,17 @@ function busBody(c: NotifyCall): WireValue[] {
 }
 
 // A signal of the server's about one of its notifications: an action invoked (its key), closed (its reason), or the
-// reply field's text
-interface Heard { id: number; action?: string; closed?: number; reply?: string }
+// reply field's text (toAll: a reply the server sent to every listener, not to this connection alone)
+interface Heard { id: number; action?: string; closed?: number; reply?: string; toAll?: true }
 
 // Which way a notification was shown, and its answers come: gdbus (call, and the monitor), or the app's own connection
 type Via = "gdbus" | "bus";
 
 // The app's own connection to the session bus, for the notifications with KDE's reply field: Notify is called on it,
 // and the server's signals come to it (ActionInvoked and NotificationClosed, which it sends to all, through match rules
-// for its owner's; NotificationReplied, sent to this connection alone). Its server leaving the bus (its name's owner
-// changed), or the connection closing: ended
+// for its owner's; NotificationReplied, which Plasma sends to this connection alone, and another server, as swaync, to
+// all: such a one is taken only for a notification open through this connection). Its server leaving the bus (its
+// name's owner changed), or the connection closing: ended
 class ReplyBus {
   private constructor(private readonly bus: SessionBus) {}
 
@@ -181,13 +187,16 @@ class ReplyBus {
       bus.dispose();
       return "no server";
     }
-    const signal = (member: string, signature: string, of: (body: BusMessage["body"]) => Heard, destination?: string) =>
-      bus.onSignal({ sender: owner, iface: SERVER_NAME, member, ...(destination ? { destination } : {}) }, (m) => {
-        if (m.signature === signature && typeof m.body[0] === "number") heard(of(m.body));
+    const signal = (member: string, signature: string, of: (m: BusMessage) => Heard) =>
+      bus.onSignal({ sender: owner, iface: SERVER_NAME, member }, (m) => {
+        if (m.signature === signature && typeof m.body[0] === "number") heard(of(m));
       });
-    signal("ActionInvoked", "us", (b) => ({ id: b[0] as number, action: b[1] as string }));
-    signal("NotificationClosed", "uu", (b) => ({ id: b[0] as number, closed: b[1] as number }));
-    signal("NotificationReplied", "us", (b) => ({ id: b[0] as number, reply: b[1] as string }), bus.uniqueName);
+    signal("ActionInvoked", "us", (m) => ({ id: m.body[0] as number, action: m.body[1] as string }));
+    signal("NotificationClosed", "uu", (m) => ({ id: m.body[0] as number, closed: m.body[1] as number }));
+    // (Plasma sends a reply to this connection alone; a server that sends it to all, as swaync does: toAll)
+    signal("NotificationReplied", "us", (m) => ({
+      id: m.body[0] as number, reply: m.body[1] as string, ...(m.destination === bus.uniqueName ? {} : { toAll: true as const }),
+    }));
     // (only the bus itself can send as org.freedesktop.DBus)
     bus.onSignal({ sender: BUS.name, iface: BUS.iface, member: "NameOwnerChanged", arg0: SERVER_NAME }, ended);
     bus.onDidClose(ended);
@@ -306,6 +315,8 @@ export class DesktopNotifications implements Notices {
         }
       }
       if (!this.calling) this.forgetEarly();
+      // (show cleared the linger both ways share: the other way, with nothing open through it, gets its own again)
+      this.idle();
     });
   }
 
@@ -559,9 +570,10 @@ export class DesktopNotifications implements Notices {
   }
 
   // A signal of the server's, heard one way: an answer to a notification shown that way, or to one whose id Notify
-  // hasn't given yet (kept for one shown that way). Closed by you (2) or by a program (3): null; expired (1, or an undefined
-  // reason, 4): still open. One of an id replaced or closed: the older one's, ignored; the reply field's own button
-  // (a server that says it was clicked, which only opens the field): no answer yet
+  // hasn't given yet (kept for one shown that way; a reply sent to all never: it may be another program's). Closed by
+  // you (2) or by a program (3): null; expired (1, or an undefined reason, 4): still open. One of an id replaced or
+  // closed: the older one's, ignored; the reply field's own button (a server that says it was clicked, which only opens
+  // the field): no answer yet
   private heard(via: Via, h: Heard): void {
     this.heardServer();
     if (this.replaced.has(h.id) || h.action === INLINE_REPLY) return;
@@ -574,7 +586,7 @@ export class DesktopNotifications implements Notices {
         this.keepExpired();
       } else if (h.reply !== undefined) open.answer(null, h.reply);
       else open.answer(h.action ?? null);
-    } else if (this.calling && !this.early[via].has(h.id) && this.early[via].size + this.earlyExpired[via].size < EARLY_MAX) {
+    } else if (this.calling && !h.toAll && !this.early[via].has(h.id) && this.early[via].size + this.earlyExpired[via].size < EARLY_MAX) {
       if (!expired) this.early[via].set(h.id, { key: h.action ?? null, ...(h.reply === undefined ? {} : { reply: h.reply }) });
       else if (!this.earlyExpired[via].has(h.id)) this.earlyExpired[via].set(h.id, ++this.expiries);
     }

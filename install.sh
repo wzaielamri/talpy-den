@@ -126,18 +126,21 @@ install_core() {
   fi
   # (a build that makes nothing must not leave an older build to be installed:
   # esbuild.mjs clears dist/code but not the bundle, and the dist may be elsewhere)
-  rm -rf "$core_dist/talpy-den-core.js" "$core_dist/code"
+  rm -rf "$core_dist/talpy-den-core.js" "$core_dist/code" "$core_dist/pets"
   (cd "$here/core" && "$node" "$here/core/esbuild.mjs" --service) || { core_failed "the build" "$was_installed"; return 1; }
   if [ ! -f "$core_dist/talpy-den-core.js" ] || [ ! -d "$core_dist/code" ]; then
     core_failed "the build (it made no bundle)" "$was_installed"
     return 1
   fi
   # Copied beside the installed one (what an interrupted run left there goes first), then moved over it: the
-  # installed one aside, the new one in its place, the old one removed; a move that fails puts it back
+  # installed one aside, the new one in its place, the old one removed; a move that fails puts it back. Talpy's poses
+  # for the app's desktop notifications (pets/, beside code/, where the core finds them) with it, when the build made
+  # them (none: the app's notifications keep the app's icon)
   rm -rf "$stage" "$old" || { core_failed "copying the core" "$was_installed"; return 1; }
   { mkdir -p "$stage" "$unit_dir" \
       && cp -f "$core_dist/talpy-den-core.js" "$stage/talpy-den-core.js" \
-      && cp -R "$core_dist/code" "$stage/code"; } || { rm -rf "$stage"; core_failed "copying the core" "$was_installed"; return 1; }
+      && cp -R "$core_dist/code" "$stage/code" \
+      && { [ ! -d "$core_dist/pets" ] || cp -R "$core_dist/pets" "$stage/pets"; }; } || { rm -rf "$stage"; core_failed "copying the core" "$was_installed"; return 1; }
   if [ -e "$core_dir" ] && ! mv "$core_dir" "$old"; then
     rm -rf "$stage"
     core_failed "moving the core into place" "$was_installed"
