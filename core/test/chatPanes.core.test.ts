@@ -1077,6 +1077,146 @@ test("Show earlier is read for both places; Latest in one leaves the other's his
   }
 });
 
+// The past view (chatRead.ts): a bookmark further back than the newest part (pane.py's reach says "far"), or Show
+// earlier past LIMIT_MAX, shows the items around a message (pane.py --slice) in the place that asked alone, the rest of
+// each answer the newest part's; Show later and earlier go on from its ends; Latest, or a bookmark in the newest part,
+// ends it. sliced: what --slice answers (args: its own)
+const pastPlaces = (sliced: (args: string[]) => Promise<Record<string, unknown>> | Record<string, unknown>) => {
+  const fake = new FakeHost({ client: "app" });
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args);
+      if (args.includes("--wait")) return { ok: true, unchanged: true };
+      if (args.includes("--slice")) return sliced(args);
+      const n = asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait") && !a.includes("--slice")).length;
+      const limit = Number(args[args.indexOf("--limit") + 1]);
+      const at = args.indexOf("--reach"), key = at >= 0 ? args[at + 1] : "";
+      return { ok: true, items: [{ kind: "you", key: `u${n}`, text: `read ${n}`, at: NOW }], more: true, stamp: `${n}:1/${limit}`,
+               ...(at >= 0 ? { reach: key, reached: key.startsWith("old") ? "far" : "here", limit } : {}) };
+    },
+  } as unknown as Backend;
+  const state = demoState(NOW);
+  const live = new Emitter<{ changed: string[] }>();
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: live.event, liveHook: true, moreRecentChat: () => null,
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  const slices = () => asked.filter((a) => a.includes("--slice")).map((a) => [a[a.indexOf("--slice") + 1], a[a.indexOf("--above") + 1], a[a.indexOf("--below") + 1]]);
+  const reads = () => asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait") && !a.includes("--slice"));
+  const step = async () => {
+    live.fire({ changed: [row.sessionId] });
+    await tick();
+  };
+  const last = (s: (typeof surfaces.opened)[number]) => s.of("conversation").at(-1)!.answer as unknown as Record<string, any>;
+  const keys = (s: (typeof surfaces.opened)[number]) => (last(s).items as { key: string }[]).map((it) => it.key);
+  return { surfaces, panes, ref: chatRefOf(row), slices, reads, step, last, keys };
+};
+const pastItems = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ kind: "you", key: `old${from + i}`, text: "x", at: NOW }));
+
+test("a bookmark further back than the newest part: the past view around it, in the place that asked alone", async () => {
+  const { surfaces, panes, ref, slices, step, last, keys } = pastPlaces((args) => {
+    const key = args[args.indexOf("--slice") + 1];
+    const n = Number(key.slice(3));
+    return { ok: true, key, found: true, items: [...pastItems(n - 2, n + 3), { kind: "made", key: `old${n + 2}/made/0`, at: NOW }], earlier: true, later: true };
+  });
+  try {
+    panes.open(ref);
+    panes.open(ref, "chat", true, true);
+    const [window, tile] = surfaces.opened;
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    tile.say({ type: "reach", key: "old5000" });
+    await tick();
+    await tick();
+    assert.deepEqual(slices(), [["old5000", "40", "460"]], "around it: PAST_ABOVE above, the rest of PAST_PAGE below");
+    assert.deepEqual([keys(tile), last(tile).more, last(tile).past, last(tile).reach, last(tile).reached],
+                     [["old4998", "old4999", "old5000", "old5001", "old5002", "old5002/made/0"], true, { key: "old5000", later: true }, "old5000", "here"]);
+    assert.deepEqual([keys(window), "past" in last(window)], [[last(window).items[0].key], false], "the other place: the newest part");
+    // the newest part read again: the past view stays, the rest of the answer the newest part's
+    await step();
+    assert.deepEqual([keys(tile)[2], last(tile).stamp, "reach" in last(tile)], ["old5000", last(window).stamp, false]);
+    // Show later: from its last item pane.py finds (not a made one); Show earlier: from its first
+    tile.say({ type: "later" });
+    await tick();
+    tile.say({ type: "more" });
+    await tick();
+    assert.deepEqual(slices().slice(1), [["old5002", "4", "500"], ["old5000", "500", "5"]], "(the fake's slice: two each side)");
+    // Latest: the newest part again, and a slice answered after it is dropped
+    tile.say({ type: "later" });
+    tile.say({ type: "latest" });
+    await tick();
+    await tick();
+    assert.deepEqual(["past" in last(tile), keys(tile)], [false, keys(window)]);
+    await step();
+    assert.equal("past" in last(tile), false);
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("Show earlier past the newest part's LIMIT_MAX goes on in the past view; a bookmark in the newest part ends it", async () => {
+  const { surfaces, panes, ref, slices, reads, last } = pastPlaces((args) => {
+    const key = args[args.indexOf("--slice") + 1];
+    return { ok: true, key, found: true, items: pastItems(1, 4), earlier: true, later: true };
+  });
+  try {
+    panes.open(ref);
+    const [window] = surfaces.opened;
+    window.say({ type: "ready" });
+    await tick();
+    for (let i = 0; i < 5; i++) {
+      window.say({ type: "more" });
+      await tick();
+    }
+    const limits = reads().map((a) => a[a.indexOf("--limit") + 1]);
+    assert.deepEqual(limits.slice(-5), ["240", "480", "960", "1920", "2000"]);
+    const shown = last(window).items[0].key;
+    window.say({ type: "more" });
+    await tick();
+    await tick();
+    assert.deepEqual(slices(), [[shown, "500", "0"]], "from the first item it showed");
+    assert.ok(last(window).past);
+    // its newest part read as at first again: it shows none of it
+    assert.equal(reads().at(-1)![reads().at(-1)!.indexOf("--limit") + 1], "120");
+    // a bookmark in the newest part: there, no slice read
+    const newest = `u${reads().length}`;
+    window.say({ type: "reach", key: newest });
+    await tick();
+    assert.deepEqual(["past" in last(window), last(window).reach, last(window).reached, last(window).items[0].key, slices().length],
+                     [false, newest, "here", newest, 1]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("a bookmark the past view can't find, or can't read: said, the view as it was", async () => {
+  let answer: Record<string, unknown> = { ok: true, found: false };
+  const { surfaces, panes, ref, reads, last, keys } = pastPlaces(() => answer);
+  try {
+    panes.open(ref);
+    const [window] = surfaces.opened;
+    window.say({ type: "ready" });
+    await tick();
+    window.say({ type: "reach", key: "old7" });
+    await tick();
+    await tick();
+    // (the newest part, as its reach read it)
+    assert.deepEqual([last(window).reach, last(window).reached, keys(window), "past" in last(window)], ["old7", "gone", [`u${reads().length}`], false]);
+    answer = { ok: false, message: "Couldn't reach gpu" };
+    window.say({ type: "reach", key: "old8" });
+    await tick();
+    await tick();
+    assert.deepEqual([last(window).reached, last(window).reachError, keys(window)], ["failed", "Couldn't reach gpu", [`u${reads().length}`]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("what a chat did meanwhile is asked only for a place that shows it", async () => {
   const { surfaces, panes, ref, reads, step } = twoPlaces();
   try {

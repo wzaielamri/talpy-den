@@ -11,6 +11,12 @@
 // - A bookmark further back than what's shown (--reach) is the place's that asked: its answer's reach (where to go, or
 //   that it's gone) goes to that place alone; the others, and a place that opens later, get the conversation without it
 //   (each keeps its own scroll: the 22 review).
+// - The past view, a place's own: a bookmark further back than the newest LIMIT_MAX items (pane.py's reach says "far"),
+//   or Show earlier past them, shows the items around a message instead (pane.py --slice: read around where it is in
+//   the file, once, as quick for a message 100,000 steps back as for one 100 back), PAST_ABOVE above a bookmark and
+//   PAST_PAGE more at each Show earlier or Show later, LIMIT_MAX at most (the far end let go). Everything else in its
+//   answers is the newest part's, read as ever (at LIMIT for it: it shows none of it): the working line, what it asks,
+//   its context. Back at the newest (latest), or a bookmark in the newest part: the newest part again
 // - Seen again after nobody saw it: read at once, asking what it did meanwhile (--away) for the places that show it now
 //   (a place shown while another showed it all along has nothing to catch up on: no read). A place's first read asks
 //   the same; a place nobody sees is never asked for.
@@ -29,6 +35,11 @@ import { madeOf, shownUpTo, sidesOf, stampFresher } from "./shared/pane";
 
 export const LIMIT = 120;
 export const LIMIT_MAX = 2000;
+export const PAST_ABOVE = 40; // (a bookmark the past view goes to: this many items above it)
+export const PAST_PAGE = 500; // (Show earlier, Show later in the past view: this many more)
+
+// A place's past view: the items around key (above it, below it), and whether the chat has more before and after
+interface Past { key: string; items: Record<string, any>[]; earlier: boolean; later: boolean }
 
 // A place that shows the chat (a Pane: its window's, its tile's)
 export interface ReadPlace {
@@ -64,6 +75,8 @@ export class ChatRead implements Disposable {
   private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it read)
   private reaching: { place: ReadPlace; key: string } | null = null; // (a bookmark further back, read for at the next read)
   private readonly awayFor = new Set<ReadPlace>(); // (the places whose next answer says what it did meanwhile: --away)
+  private readonly pasts = new Map<ReadPlace, Past>(); // (the places that show a past view)
+  private readonly pastAsks = new Map<ReadPlace, number>(); // (each place's newest slice asked: one answered after another, or after latest, is dropped)
   private answer: Record<string, any> | null = null; // (the last one shown, without a reach: a place that opens after it gets it)
   private seen = false; // (a place showed it, at the last look)
   private seenAgain = false; // (it was seen again just now, after nobody saw it)
@@ -119,6 +132,8 @@ export class ChatRead implements Disposable {
     this.places.delete(place);
     this.wants.delete(place);
     this.awayFor.delete(place);
+    this.pasts.delete(place);
+    this.pastAsks.delete(place);
     if (this.reaching?.place === place) this.reaching = null;
     if (this.limit !== before) this.stamp = ""; // (the next read at the length the others want)
     this.viewChanged();
@@ -130,7 +145,7 @@ export class ChatRead implements Disposable {
     if (!place.reading || !this.places.has(place)) return;
     if (this.answer) {
       if (this.seen) this.awayFor.delete(place);
-      place.show(this.answer);
+      place.show(this.shownTo(place, this.answer));
     }
     this.viewChanged();
   }
@@ -155,21 +170,93 @@ export class ChatRead implements Disposable {
     else this.schedule();
   }
 
-  // Show earlier (a place's): read twice as far back as it sees now
+  // Show earlier (a place's): read twice as far back as it sees now; at the most the newest part shows, or in the past
+  // view, PAST_PAGE more before what it shows (the past view's first item kept in sight by the page)
   more(place: ReadPlace): Promise<void> {
     if (!this.places.has(place)) return Promise.resolve();
+    const past = this.pasts.get(place);
+    if (past) return past.earlier ? this.pastFrom(place, past.items, true) : Promise.resolve();
+    if (this.limit >= LIMIT_MAX && this.answer?.ok && this.answer.more && Array.isArray(this.answer.items))
+      return this.pastFrom(place, this.answer.items, true);
     this.wants.set(place, Math.min(LIMIT_MAX, this.limit * 2));
     this.stamp = "";
     return this.load();
   }
 
+  // Show later (the past view's): PAST_PAGE more after what it shows
+  later(place: ReadPlace): Promise<void> {
+    const past = this.pasts.get(place);
+    return past?.later && this.places.has(place) ? this.pastFrom(place, past.items, false) : Promise.resolve();
+  }
+
   // A bookmark further back than what a place shows: read far enough back to show it (pane.py --reach), where to go
-  // told to that place alone
+  // told to that place alone; further back than LIMIT_MAX items, the past view around it. In the past view: the
+  // newest part again if it's there, else the past view around it
   reach(place: ReadPlace, key: string): Promise<void> {
     if (!this.places.has(place)) return Promise.resolve();
+    if (this.pasts.has(place)) {
+      if (this.answer?.ok && Array.isArray(this.answer.items) && this.answer.items.some((it: Record<string, any>) => it.key === key)) {
+        this.endPast(place);
+        place.show({ ...this.answer, reach: key, reached: "here" });
+        return Promise.resolve();
+      }
+      return this.slice(place, key, PAST_ABOVE, PAST_PAGE - PAST_ABOVE, key);
+    }
     this.reaching = { place, key };
     this.stamp = "";
     return this.load();
+  }
+
+  // (Show earlier or later in the past view, or into it from the newest part: from the first item it shows (earlier)
+  // or its last, one pane.py finds, PAST_PAGE more that way, what it shows kept on the other side up to LIMIT_MAX)
+  private pastFrom(place: ReadPlace, items: Record<string, any>[], earlier: boolean): Promise<void> {
+    const findable = (it: Record<string, any>) => typeof it.key === "string" && it.kind !== "made";
+    let at = earlier ? items.findIndex(findable) : items.length - 1;
+    if (!earlier) while (at >= 0 && !findable(items[at])) at--;
+    if (at < 0) return Promise.resolve();
+    const kept = Math.max(0, Math.min(earlier ? items.length - 1 - at : at, LIMIT_MAX - PAST_PAGE - 1));
+    return earlier ? this.slice(place, items[at].key, PAST_PAGE, kept) : this.slice(place, items[at].key, kept, PAST_PAGE);
+  }
+
+  // The past view around key for a place (pane.py --slice): shown once read, with the newest part's answer for the
+  // rest; reach: a bookmark gone to (the answer says where to go, or that it isn't in the chat any more)
+  private async slice(place: ReadPlace, key: string, above: number, below: number, reach?: string): Promise<void> {
+    const ask = (this.pastAsks.get(place) ?? 0) + 1;
+    this.pastAsks.set(place, ask);
+    const r = await this.deps.backend.pane([
+      "--conversation", this.chatId, "--slice", key, "--above", String(above), "--below", String(below),
+      ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
+    ], this.host ? 60000 : 30000);
+    if (this.disposed || !this.places.has(place) || this.pastAsks.get(place) !== ask) return;
+    const base = this.answer?.ok ? this.answer : { ok: true, chatId: this.chatId };
+    if (!r.ok || !r.found || !Array.isArray(r.items)) {
+      // (not in the chat any more, or it couldn't be read: said to the page, the view as it was)
+      if (reach) place.show({ ...this.shownTo(place, base), reach, reached: r.ok ? "gone" : "failed", ...(r.ok ? {} : { reachError: String(r.message ?? "") }) });
+      return;
+    }
+    this.pasts.set(place, { key, items: r.items, earlier: !!r.earlier, later: !!r.later });
+    if ((this.wants.get(place) ?? LIMIT) > LIMIT) { // (its newest part, which it doesn't show: as quick as at first)
+      const before = this.limit;
+      this.wants.set(place, LIMIT);
+      if (this.limit !== before) {
+        this.stamp = "";
+        void this.load();
+      }
+    }
+    place.show({ ...this.shownTo(place, base), ...(reach ? { reach, reached: "here" } : {}) });
+  }
+
+  // What a place is shown of an answer: the newest part's, or its past view's items with the newest part's rest
+  private shownTo(place: ReadPlace, answer: Record<string, any>): Record<string, any> {
+    const past = this.pasts.get(place);
+    if (!past || !answer.ok) return answer;
+    return { ...withoutReach(answer), items: past.items, more: past.earlier, past: { key: past.key, later: past.later } };
+  }
+
+  // (the newest part again: a slice on its way dropped)
+  private endPast(place: ReadPlace): void {
+    this.pasts.delete(place);
+    this.pastAsks.set(place, (this.pastAsks.get(place) ?? 0) + 1);
   }
 
   // Back at the newest (a place's ↓ Latest, or a key past the last message): it wants it read as at first again, so
@@ -177,6 +264,11 @@ export class ChatRead implements Disposable {
   // its way given up. Read again only if that shortens the read (another place may want more of it)
   latest(place: ReadPlace): Promise<void> {
     const reached = this.reaching?.place === place;
+    if (this.pasts.has(place) || this.pastAsks.has(place)) { // (the past view, or one on its way: the newest part again)
+      const shown = this.pasts.has(place);
+      this.endPast(place);
+      if (shown && this.answer && place.reading) place.show(this.answer);
+    }
     if ((this.wants.get(place) ?? LIMIT) <= LIMIT && !reached) return Promise.resolve();
     const before = this.limit;
     this.wants.set(place, LIMIT);
@@ -302,7 +394,10 @@ export class ChatRead implements Disposable {
     if (r.ok && reaching && typeof r.reach === "string" && r.reach === reaching.key && typeof r.limit === "number" && r.limit > 0) {
       if (this.places.has(reaching.place)) this.wants.set(reaching.place, Math.min(LIMIT_MAX, r.limit));
       this.reaching = null;
-      reacher = reaching.place;
+      // (further back than the newest part goes: the past view around it, where to go said with it)
+      if (r.reached === "far" && this.places.has(reaching.place))
+        void this.slice(reaching.place, reaching.key, PAST_ABOVE, PAST_PAGE - PAST_ABOVE, reaching.key);
+      else reacher = reaching.place;
     }
     if (!r.ok) this.reaching = null;
     if (r.ok && !stampFresher(r.stamp, this.stamp, this.limit)) return false;
@@ -311,15 +406,13 @@ export class ChatRead implements Disposable {
       this.made = madeOf(r.items); // (what a place may unfold: madeOf)
       this.shownUpTo = shownUpTo(r.items, this.shownUpTo);
     }
-    // (at the most a place shows: no Show earlier, it says so instead)
-    const capped = r.ok && !!r.more && this.limit >= LIMIT_MAX;
     // (its side questions, each only as what it can be)
     const sides = r.ok && r.sides !== undefined
       ? { sides: sidesOf(r.sides), sidesV: typeof r.sidesV === "number" && Number.isFinite(r.sidesV) ? r.sidesV : 0 } : {};
-    const answer = r.ok ? { ...r, more: !!r.more && !capped, capped, ...sides } : r;
+    const answer = r.ok ? { ...r, more: !!r.more, ...sides } : r;
     const shared = withoutReach(answer);
     this.answer = shared;
-    for (const p of this.places) if (p.reading) p.show(p === reacher ? answer : shared);
+    for (const p of this.places) if (p.reading) p.show(p === reacher ? answer : this.shownTo(p, shared));
     return true;
   }
 

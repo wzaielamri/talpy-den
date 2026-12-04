@@ -1348,8 +1348,13 @@ class Pane implements Disposable, ReadPlace {
         if (typeof m.key !== "string" || !canBookmark({ kind: "you", key: m.key, at: null }) || this.fresh) break;
         await this.read.reach(this, m.key);
         break;
+      case "later":
+        // Show later (the past view's): further toward the newest (chatRead.ts)
+        if (!this.fresh) await this.read.later(this);
+        break;
       case "latest":
-        // back at the newest (the tab's ↓ Latest, or a key past the last message): it wants it read as at first again
+        // back at the newest (the tab's ↓ Latest, the past view's Back to latest, or a key past the last message): it
+        // wants it read as at first again
         if (!this.fresh) await this.read.latest(this);
         break;
       case "bookmark": {

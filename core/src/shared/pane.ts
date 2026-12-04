@@ -134,7 +134,9 @@ export interface Conversation {
   cwd?: string;
   items?: PaneItem[];
   more?: boolean; // there are older items
-  capped?: boolean; // there are, but the tab shows no more (LIMIT_MAX)
+  // the past view (this place's): the items are those around a message further back (chatRead.ts), its key, and
+  // whether there are newer ones before the newest part; the rest is the newest part's
+  past?: { key: string; later: boolean };
   stamp?: string;
   mode?: string | null;
   // (talpyDen.suggestReplies: pane.py --suggest) how its last turn ended (null: mid-turn, or a
@@ -155,11 +157,14 @@ export interface Conversation {
   sides?: Side[];
   sidesV?: number;
   // (--reach KEY: read far enough back to show that message) the limit read for, which the tab takes
-  // before the stamp is compared (stampFresher), the key, and whether it's here now, further back than
-  // a tab shows (far) or not in the chat any more (gone)
+  // before the stamp is compared (stampFresher), the key, and whether it's here now (in the newest
+  // part, or the past view around it), not in the chat any more (gone), or couldn't be read (failed,
+  // reachError says why). "far" (further back than the newest part) is pane.py's: the core shows the
+  // past view around it instead
   limit?: number;
   reach?: string;
-  reached?: "here" | "far" | "gone";
+  reached?: "here" | "far" | "gone" | "failed";
+  reachError?: string;
   // (--away: the first read of a window that shows the chat, again or for the first time) what it did
   // since a Talpy Chat window last showed it, or since your last message; null: nothing to tell
   away?: Away | null;
@@ -520,7 +525,8 @@ export type PaneMessage =
   // bookmarks (id); kind, at and text: what the bookmark keeps of it (entryOf)
   | { type: "bookmark"; id: number; key: string; on: boolean; kind: "you" | "claude"; at: number; text: string }
   | { type: "reach"; key: string } // the chat read far enough back to show that message (a bookmark further back than what's shown)
-  | { type: "latest" } // back at the newest (↓ Latest): read further back, it's read as at first again
+  | { type: "later" } // Show later (the past view's): newer items too
+  | { type: "latest" } // back at the newest (↓ Latest, the past view's Back to latest): read further back, it's read as at first again
   // a side question about the chat (pane.py --side-question, answered with side, id): several at once,
   // each on its own (from: about the part from that message's turn on, --from); one removed, or all of them
   // ("all"); where a part from a message starts (--part, Ask from here); the panel's pick, whether it's open and its width
