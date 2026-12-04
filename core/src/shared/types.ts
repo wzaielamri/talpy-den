@@ -131,9 +131,11 @@ export interface LiveView {
 }
 
 // What stopped a chat: a usage limit (window: the plan window it hit, e.g.
-// "five_hour", when Claude named it) or an expired login
+// "five_hour", when Claude named it), an expired login, the network (the
+// request was blocked before it reached Anthropic's API: a VPN or network
+// issue, not the login) or a Claude Code too old for the model (update)
 export interface Stop {
-  kind: "limit" | "login";
+  kind: "limit" | "login" | "network" | "update";
   window: string | null;
   text: string; // Claude's message, e.g. "You've hit your session limit · resets 7:10pm (Europe/Berlin)"
   at: number | null;

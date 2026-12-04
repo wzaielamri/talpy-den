@@ -2407,24 +2407,35 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   `weekly limit`, `Opus limit`, `Sonnet limit` or `Fable limit` (five_hour, five_hour, seven_day,
   seven_day_opus, seven_day_sonnet, seven_day_overage_included). Other limit forms: "You're out of usage
   credits" and "Your org is out of usage". Login problems: "Login expired", "OAuth token revoked", "Anthropic
-  profile login expired". The reset is in the text: ` · resets 7:10pm (<time zone>)` or `resets Oct 30, 7pm`.
-  - Used in: talpy_den.py LIMIT_NAMES, LIMIT_STARTS, OUT_OF_USAGE, LOGIN_ENDED, stopped_by, RESET_IN_TEXT,
-    reset_from_text, limit_stop, note_limit_hits, last_turn, kept_step, go_on_with; replies.py TurnEnd.state;
-    week.py take_reply.
+  profile login expired", "Not logged in", "Invalid API key", and a 401 ("API Error: 401 …", "Please run
+  /login · API Error: 401 …", "OAuth token has expired"). The reset is in the text: ` · resets 7:10pm (<time
+  zone>)` or `resets Oct 30, 7pm`. A request blocked before it reached the API (`apiError`
+  `network_edge_blocked`, "API Error: Request blocked before it reached Anthropic's API (HTTP 403) · …", 2.1.334
+  and later; before, a 403 naming Cloudflare's block page, "Please run /login · API Error: 403 Attention
+  Required! | Cloudflare", which the job's `needs` files as "login required — run /login") is a network stop,
+  and a Claude Code too old for the model (`apiError` `claude_code_version_too_old`, "API Error: Claude Code
+  <v> does not support this model; version <v> or newer is required") an update stop.
+  - Used in: talpy_den.py LIMIT_NAMES, LIMIT_STARTS, OUT_OF_USAGE, LOGIN_ENDED, LOGIN_REFUSED, NETWORK_BLOCKED,
+    CLOUDFLARE_403, TOO_OLD, stopped_by, RESET_IN_TEXT, reset_from_text, limit_stop, note_limit_hits,
+    last_turn, kept_step, go_on_with; replies.py TurnEnd.state; week.py take_reply.
   - Check:
 
     ```bash
     has "You've hit your" "You've reached your" "You're out of usage credits" 'Your org is out of usage'
     has 'Login expired' 'OAuth token revoked' 'Anthropic profile login expired' 'session limit' '5-hour limit'
-    has 'weekly limit' 'Opus limit' 'Sonnet limit' 'Fable limit'
+    has 'weekly limit' 'Opus limit' 'Sonnet limit' 'Fable limit' 'Not logged in' 'Invalid API key'
+    has 'network_edge_blocked' "Request blocked before it reached Anthropic's API" 'claude_code_version_too_old'
+    has 'does not support this model; version'
     ```
 
     Look for new "<name> limit" words near "You've hit your", and read the reset format with
     `LC_ALL=C grep -a -o '.\{60\}resets .\{60\}' "$B" | head`.
   - Breaks: limit-stopped chats aren't marked. Queued and Keep going go-ons never fire, fire at the wrong
     time, or retry an error as a limit. Rows show no reset, the window isn't shown full, Recap misses limit
-    hits, and an expired login is retried as an error.
-  - Test: PeekTests.test_what_stopped_it, LimitStopTests.test_time_in_the_message,
+    hits, and an expired login is retried as an error. A network block shows as "Needs input · login
+    required" and Keep going never retries it; a too old Claude Code is retried for nothing.
+  - Test: PeekTests.test_what_stopped_it, test_a_network_block_or_an_old_claude_code_isnt_a_login,
+    RowTests.test_a_background_session_the_network_blocked_isnt_a_login, LimitStopTests.test_time_in_the_message,
     test_resets_with_its_window, test_login_and_unknown_limits_dont_reset,
     KeepGoingTests.test_it_goes_on_after_each_limit_until_its_done (test_tasks.py);
     RecapTests.test_limits_hit_by_several_chats_are_one_time (test_week.py).

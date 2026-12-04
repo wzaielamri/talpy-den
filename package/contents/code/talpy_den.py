@@ -1122,7 +1122,7 @@ def make_session(profile, home, *, sid, pid, name, cwd, kind, entrypoint, state,
         "plan": None,  # the plan it made: {"slug", "title", "path", "updatedAt"} (plan_of)
         # other chats with a process that changed some of the same files (note_overlaps)
         "overlaps": None,
-        "stopped": None,  # what stopped it: a usage limit or an expired login (stopped_by, limit_stop)
+        "stopped": None,  # what stopped it: a usage limit, the login, the network, an old Claude Code (stopped_by, limit_stop)
         "reply": "background",  # how it takes a message from the chat pane (reply_route)
         "review": None,  # a chat that changed files: {"editedAt", "tests"} (TestsCache.review)
         "permission": None,  # what it asks while it waits for a permission (note_permissions)
@@ -1422,7 +1422,10 @@ def finish_row(row, job, job_id, profile, ctx, alive):
         if peek.get("stopped") and row["state"] == "waiting" and not row["waitingFor"] \
                 and isinstance(job, dict) and job.get("tempo") == "blocked":
             # a background session a usage limit stopped is "blocked" ("rate
-            # limited — wait and retry"): it waits for the limit, not for you
+            # limited — wait and retry"): it waits for the limit, not for you;
+            # so is one the network blocked ("login required — run /login" for
+            # a Cloudflare 403 page) or that needs a newer Claude Code: no
+            # answer of yours helps, the stop's line says what does
             row["state"], row["reason"], row["detail"] = "idle", "", ""
         # (one that works again, or waits for you, got past it)
         row["stopped"] = dict(peek["stopped"]) if peek.get("stopped") and row["state"] in ("idle", "done") else None
@@ -2707,7 +2710,9 @@ def agent_run(home, extra_dirs, chat_id, agent_id, profile_key=None):
 #   - the chat's slug: its plan, if it made one, is <cfg>/plans/<slug>.md.
 #   - what stopped it: a reply that is an API error saying a usage limit was
 #     hit ("You've hit your session limit · resets 7:10pm (Europe/Berlin)",
-#     the limit named as Claude names each plan window) or the login expired.
+#     the limit named as Claude names each plan window), the login expired,
+#     the request was blocked before it reached Anthropic's API (a network
+#     block) or Claude Code is too old for the model (stopped_by).
 #
 # The files it changed: before a chat first edits a file, Claude backs it up
 # as <cfg>/file-history/<session id>/<name>@v<n> and records that in the
@@ -2726,7 +2731,9 @@ PEEK_PROMPT_CHARS = 300
 PEEK_LINE = re.compile(rb'"type":\s*"(?:user|assistant|last-prompt)"')
 PEEK_MORE_LINE = re.compile(rb'"type":\s*"(?:user|assistant|last-prompt|system|permission-mode)"')
 ULTRA_LINE = re.compile(rb'"type":\s*"ultra_effort_(?:enter|exit)"')  # (of all attachments, only these are read)
-PEEK_ADDED = ("recap", "mode", "slug", "stopped", "ultracode", "model", "usage", "turnEnded")  # a cached peek without them (an older copy's) is read again
+PEEK_ADDED = ("recap", "mode", "slug", "stopped", "ultracode", "model", "usage", "turnEnded",  # a cached peek without them (an older copy's) is read again
+              "stopRule")
+STOP_RULE = 2  # the peek's "stopRule": the stops stopped_by knows (2: the network block, Claude Code too old); a cached peek of a lower one is read again
 RECAP_NOTE = re.compile(r"\s*\(disable recaps in /config\)\s*$")
 # Claude's names for the plan windows in "You've hit your … limit" (its
 # rate-limit types: five_hour is the session limit, the 5-hour limit since
@@ -2736,7 +2743,22 @@ LIMIT_NAMES = (("session limit", "five_hour"), ("5-hour limit", "five_hour"), ("
                ("Fable limit", "seven_day_overage_included"))
 LIMIT_STARTS = ("You've hit your ", "You've reached your ")
 OUT_OF_USAGE = ("You're out of usage credits", "Your org is out of usage")
-LOGIN_ENDED = ("Login expired", "OAuth token revoked", "Anthropic profile login expired")
+LOGIN_ENDED = ("Login expired", "OAuth token revoked", "Anthropic profile login expired", "Not logged in", "Invalid API key")
+# (the API refused the login: Claude Code writes its 401 as "API Error: 401 …", "Please run /login · API Error: 401 …" before)
+LOGIN_REFUSED = re.compile(r"^(?:Please run /login · )?API Error: 401\b|\bOAuth token has expired\b")
+# The request was blocked before it reached Anthropic's API: the firewall in front of it (Cloudflare) refused the network
+# it came from (an unsupported region, a VPN, proxy or hosting network), and signing in again changes nothing. Claude Code
+# 2.1.334 and later say so (apiError "network_edge_blocked", in these words); before, or where its check misses it, the
+# 403 names Cloudflare's block page and is filed as a login ("Please run /login · API Error: 403 Attention Required! |
+# Cloudflare", its job's needs "login required — run /login").
+NETWORK_BLOCKED = "API Error: Request blocked before it reached Anthropic's API"
+CLOUDFLARE_403 = re.compile(r"\bAPI Error: 403\b.*(?:cloudflare|Attention Required!|Sorry, you have been blocked"
+                            r"|Just a moment\.\.\.|error code:? ?1\d{3}\b)", re.I)
+# The API refused this Claude Code for the model (a 400, apiError "claude_code_version_too_old"): only `claude update`
+# helps, a retry can't (Claude Code's own rule of 2.1.337, with the words of an older one)
+TOO_OLD = re.compile(r"\bClaude Code (?:\S+ does not support this model; version \S+ or newer is required"
+                     r"|version \S+ or newer is required|\S+ is older than the minimum version required by your organization"
+                     r"|\S+ or later is required for your organization)")
 PLAN_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")  # a plan's file name (<slug>.md)
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 EDIT_LINE = re.compile(rb'"name":\s*"(?:Edit|Write|MultiEdit|NotebookEdit)"')
@@ -2909,6 +2931,7 @@ def peek_from(entries):
         "model": transcript_model(convo),
         "usage": reply_usage(entries),
         "turnEnded": turn_ended(convo[0]) if convo else False,   # (its newest entry ends Claude's turn: turn_over)
+        "stopRule": STOP_RULE,   # (the stops "stopped" was read with: ChatCache.peek reads an older one again)
     }
     return peek, prompt is not None or (bool(parts) and bool(last_prompt))
 
@@ -2976,8 +2999,13 @@ def recap_of(entries):
 def stopped_by(e):
     """What stopped a chat whose newest turn is the entry e: {"kind": "limit"
     (a usage limit; window: the plan window, e.g. "five_hour", if Claude
-    named it) or "login" (it expired), "text": Claude's message, "at", and
-    "resets": when that limit resets, if Claude noted it}, or None."""
+    named it), "login" (it expired, or the API refused it), "network" (the
+    request was blocked before it reached Anthropic's API: a VPN or network
+    issue, not the login, though Claude Code may say "Please run /login") or
+    "update" (Claude Code is too old for the model), "text": Claude's
+    message, "at", and "resets": when that limit resets, if Claude noted
+    it}, or None. Any other API error (the connection lost, a 403 that
+    isn't a block page) is no stop: Keep going retries it (last_turn)."""
     if e.get("type") != "assistant" or e.get("isApiErrorMessage") is not True:
         return None
     text = " ".join(message_text(e.get("message")).split())
@@ -2988,7 +3016,12 @@ def stopped_by(e):
         kind, window = "limit", next((w for name, w in LIMIT_NAMES if rest.startswith(name)), None)
     elif text.startswith(OUT_OF_USAGE):
         kind = "limit"
-    elif text.startswith(LOGIN_ENDED):
+    elif e.get("apiError") == "network_edge_blocked" or NETWORK_BLOCKED in text or CLOUDFLARE_403.search(text):
+        kind = "network"
+        text = strip_prefix(text, "Please run /login · ")  # (not a login problem)
+    elif e.get("apiError") == "claude_code_version_too_old" or TOO_OLD.search(text):
+        kind = "update"
+    elif text.startswith(LOGIN_ENDED) or LOGIN_REFUSED.search(text):
         kind = "login"
     if kind is None:
         return None
@@ -3423,9 +3456,10 @@ class ChatCache:
             return None
         key = file_key(st)
         old = self._old("peeks", key)
-        # (an older copy of this script reads no recap, mode, slug or stop: read it again)
+        # (an older copy of this script reads no recap, mode, slug or stop, or fewer stops: read it again)
         if isinstance(old, list) and len(old) == 3 and old[0] == st.st_size and old[1] == st.st_mtime_ns \
-                and (not isinstance(old[2], dict) or all(k in old[2] for k in PEEK_ADDED)):
+                and (not isinstance(old[2], dict) or (all(k in old[2] for k in PEEK_ADDED)
+                                                      and (number(old[2]["stopRule"]) or 0) >= STOP_RULE)):
             self.data["peeks"][key] = old
             return old[2]
         peek = chat_peek(path)
@@ -6115,8 +6149,8 @@ def follow_host_moves(cache_root, host, moved, starred, kept):
 def last_turn(path):
     """How a chat's newest turn (a prompt of yours or a reply; not tool
     results or notes) stands, from the end of its transcript: {"kind":
-    "prompt" (no reply yet), "reply", "limit", "login" (stopped_by), "error"
-    (an API error that isn't a limit: the connection lost, say) or
+    "prompt" (no reply yet), "reply", "limit", "login", "network", "update"
+    (stopped_by), "error" (another API error: the connection lost, say) or
     "interrupted" (Claude's note that you interrupted it), "at", "ended":
     whether the turn is over}, or None."""
     try:
@@ -6215,8 +6249,12 @@ def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     if turn["kind"] == "login":
         k["note"] = "Its account's login has expired: log in again, then it can go on"
         return None
-    if turn["kind"] == "error" and at > went:
-        # (one before a stop of yours: you took over)
+    if turn["kind"] == "update":  # (a retry can't work)
+        k["note"] = "Its Claude Code is too old for this model: update it (claude update), then it can go on"
+        return None
+    if turn["kind"] in ("error", "network") and at > went:
+        # (a request blocked on its way to Anthropic goes through once the network lets it: retried as an
+        # error, after a pause longer each time; one before a stop of yours: you took over)
         return again(turn.get("text") or "an API error", RETRY_PROMPT) if at > stopped else None
     if went and at <= went:
         # nothing new since it went on: that didn't take (unless you stopped it since: its prompt may
@@ -13113,7 +13151,8 @@ HIDDEN_ID_MAX = 4096
 
 def row_over(s):
     """A chat's row that Hide takes out of the list: a finished one, or one
-    no process runs that a usage limit or an expired login stopped, or that
+    no process runs that something stopped (stopped_by: a usage limit, the
+    login, the network, a Claude Code too old for the model), or that
     waits for you (a background chat Claude's service let go of: it waits
     for you to go on with it, and nothing of it runs; one whose Claude runs
     and asks you something has no Hide). It comes back once it runs again."""

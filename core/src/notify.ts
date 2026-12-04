@@ -70,7 +70,8 @@ type Shower = <A extends string | { title: string }>(text: string, ...actions: A
 
 // Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
 // one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
-// one that failed, the limit's pose for a usage limit and the error's for an expired login; the away digest's, on
+// one that failed, the limit's pose for a usage limit and the error's for another stop (an expired login, the network, a
+// too old Claude Code); the away digest's, on
 // call while a chat waits for you (s: the one waiting longest), else the trophy
 export function poseOf(kind: NoticeKind, s: Session | null): NoticePose {
   switch (kind) {

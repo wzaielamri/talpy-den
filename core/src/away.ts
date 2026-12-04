@@ -11,7 +11,7 @@ import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import { cacheDir } from "./settings";
 import { duration, hostLabel, needsYou } from "./shared/model";
-import type { Group, Session } from "./shared/types";
+import type { Group, Session, Stop } from "./shared/types";
 import type { Changes, PetEvent } from "./transitions";
 
 const MARK_EVERY_MS = 15000; // a window in use notes it this often
@@ -28,7 +28,7 @@ export interface Digest {
 interface Happened {
   at: number;
   id: string;
-  kind: "finished" | "failed" | "stopped" | "limit" | "login";
+  kind: "finished" | "failed" | "stopped" | Stop["kind"];
   name: string;
 }
 
@@ -55,7 +55,10 @@ export function digestOf(away: number, happened: Happened[], resets: string[], g
   const stopped = ended("stopped");
   const limited = ended("limit");
   const loggedOut = ended("login");
-  if (!waiting.length && !finished.length && !failed.length && !stopped.length && !limited.length && !loggedOut.length)
+  const blocked = ended("network");
+  const old = ended("update");
+  if (!waiting.length && !finished.length && !failed.length && !stopped.length && !limited.length && !loggedOut.length
+      && !blocked.length && !old.length)
     return null;
   const parts: string[] = [];
   if (waiting.length) {
@@ -70,6 +73,8 @@ export function digestOf(away: number, happened: Happened[], resets: string[], g
   if (stopped.length) parts.push(`Stopped: ${names(stopped)}`);
   if (limited.length) parts.push(`Hit the usage limit: ${names(limited)}`);
   if (loggedOut.length) parts.push(`Login expired: ${names(loggedOut)}`);
+  if (blocked.length) parts.push(`Network blocked: ${names(blocked)}`);
+  if (old.length) parts.push(`Needs a Claude update: ${names(old)}`);
   for (const r of [...new Set(resets)]) parts.push(r);
   const title = `While you were away (${duration(away)})`;
   return { away, title, lines: parts, message: `${title}: ${parts.join(" · ")}`, first: waiting[0] ?? null };

@@ -71,6 +71,15 @@ test("chats a usage limit or the login stopped are said so, also when the limit 
   assert.deepEqual(away.back(NOW + 72 * MIN, NOW, at(true), 5 * MIN)!.lines, ["Hit the usage limit: parser, deploy", "Login expired: train"]);
 });
 
+test("chats the network or a too old Claude Code stopped are said so", () => {
+  const away = new AwayTracker();
+  away.leave(NOW);
+  const g = groups([{ state: "idle" }]);
+  const ended = (name: string, i: number, stop: "network" | "update") => ({ id: `c${i}`, session: { ...g[0].sessions[0], name }, took: MIN, at: NOW + MIN, stop });
+  away.note({ finished: [ended("parser", 0, "network"), ended("deploy", 1, "update")] }, [], NOW);
+  assert.deepEqual(away.back(NOW + 10 * MIN, 0, g, 5 * MIN)!.lines, ["Network blocked: parser", "Needs a Claude update: deploy"]);
+});
+
 test("long lists are cut short", () => {
   const away = new AwayTracker();
   away.leave(NOW);

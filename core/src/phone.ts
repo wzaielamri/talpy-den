@@ -2,13 +2,13 @@
 // With Phone while away on, once you've been away for Away minutes (in the app, the screen locked: AwayWatch), a chat
 // that begins to need you goes to your phone through KDE Connect (jump.py --phone TEXT [--device ID]), once within the
 // minute's quiet as its notification (TransitionTracker's alerts); with Phone finished, a chat whose turn ends after at
-// least Notify done min seconds goes too, as does one a usage limit or an expired login stopped. A chat with Notify me
+// least Notify done min seconds goes too, as does one something stopped (a usage limit, the login…). A chat with Notify me
 // off never goes. Dashboard.react tells it, from the app's session only (never VS Code's, which has no
 // phone settings, nor in the demo). The phone gets what the widget sends it: nothing else leaves the computer, and the
 // log never says what was sent.
 
 import type { Disposable } from "./events";
-import { duration, hostLabel } from "./shared/model";
+import { duration, hostLabel, stopWords } from "./shared/model";
 import type { Session } from "./shared/types";
 import type { Changes, Finished } from "./transitions";
 
@@ -26,11 +26,11 @@ export function phoneWaitingText(s: Session, host?: string): string {
 }
 
 // "Claude: fix parser finished (All tests pass) · took 3m"; failed, was stopped, hit the usage limit (with Claude's
-// words for it), stopped, the login expired
+// words for it), stopped, the login expired (the network blocked it, Claude Code needs an update)
 export function phoneFinishedText(f: Finished): string {
   const s = f.session;
   const what = f.stop === "limit" ? "hit the usage limit"
-    : f.stop === "login" ? "stopped, the login expired"
+    : f.stop ? `stopped, ${stopWords(f.stop)}`
     : s.reason === "failed" ? "failed"
     : s.reason === "stopped" ? "was stopped"
     : "finished";

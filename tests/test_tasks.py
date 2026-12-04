@@ -124,6 +124,34 @@ class PeekTests(Fixture):
         self.assertIsNone(self.peek(prompt("go", t), limit_error("You've hit your session limit", t + 2),
                                     prompt("again", t + 3))["stopped"])
 
+    def test_a_network_block_or_an_old_claude_code_isnt_a_login(self):
+        t = self.now - 600
+
+        def stop(text, **kw):
+            return self.peek(prompt("go", t), dict(limit_error(text, t + 2), **kw))["stopped"]
+        # Cloudflare's block page in front of the API, which Claude Code files as a login ("Please run /login · …")
+        s = stop("Please run /login · API Error: 403 Attention Required! | Cloudflare")
+        self.assertEqual((s["kind"], s["text"]), ("network", "API Error: 403 Attention Required! | Cloudflare"))
+        self.assertEqual(stop("API Error: 403 error code: 1020")["kind"], "network")
+        # Claude Code's own words for it (2.1.334 and later), and its kind of error
+        self.assertEqual(stop("API Error: Request blocked before it reached Anthropic's API (HTTP 403) · the network this request "
+                              "came from isn't allowed: usually an unsupported region, or a VPN, proxy or hosting network")["kind"], "network")
+        self.assertEqual(stop("API Error: blocked", apiError="network_edge_blocked")["kind"], "network")
+        # Claude Code too old for the model: only an update helps
+        s = stop("API Error: Claude Code 2.1.168 does not support this model; version 2.1.280 or newer is required")
+        self.assertEqual((s["kind"], s["window"]), ("update", None))
+        self.assertEqual(stop("API Error: 400 Claude Code version 2.1.280 or newer is required. Run 'claude update'")["kind"], "update")
+        self.assertEqual(stop("API Error: refused", apiError="claude_code_version_too_old")["kind"], "update")
+        # the login's own: login
+        for text in ("Login expired · Please run /login", "OAuth token revoked · Please run /login",
+                     'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}',
+                     "Please run /login · API Error: 401 Unauthorized", "Invalid API key · Please run /login",
+                     "Not logged in · Please run /login"):
+            self.assertEqual(stop(text)["kind"], "login", text)
+        # another 403 (no access, say) or another API error: nothing stopped it
+        self.assertIsNone(stop('API Error: 403 {"type":"error","error":{"type":"permission_error","message":"Access denied"}}'))
+        self.assertIsNone(stop("API Error: Connection lost"))
+
     def test_cached_peek_of_an_older_copy_is_read_again(self):
         path = self.home / ".claude-work/projects/-p/chat1.jsonl"
         t = self.now - 600
@@ -137,6 +165,22 @@ class PeekTests(Fixture):
         # (an older copy keeps the new keys it doesn't know: no reading again)
         chats.save()
         self.assertEqual(td.ChatCache(self.cache / "chats.json").peek(path)["recap"]["text"], "You said hi.")
+
+    def test_a_cached_peek_read_with_fewer_stops_is_read_again(self):
+        # a chat stopped by Cloudflare's block page, read by a copy that didn't know that stop (no "stopRule")
+        path = self.home / ".claude-work/projects/-p/chat1.jsonl"
+        t = self.now - 600
+        write(path, lines(prompt("go", t), limit_error("Please run /login · API Error: 403 Attention Required! | Cloudflare", t + 2)))
+        st = path.stat()
+        old = dict(td.chat_peek(path), stopped=None)
+        del old["stopRule"]
+        write(self.cache / "chats.json", {"version": td.CHAT_CACHE_VERSION, "edits": {},
+                                          "peeks": {td.file_key(st): [st.st_size, st.st_mtime_ns, old]}})
+        self.assertEqual(td.ChatCache(self.cache / "chats.json").peek(path)["stopped"]["kind"], "network")
+        # (one of a lower rule too)
+        write(self.cache / "chats.json", {"version": td.CHAT_CACHE_VERSION, "edits": {},
+                                          "peeks": {td.file_key(st): [st.st_size, st.st_mtime_ns, dict(old, stopRule=1)]}})
+        self.assertEqual(td.ChatCache(self.cache / "chats.json").peek(path)["stopped"]["kind"], "network")
 
 
 class LimitStopTests(unittest.TestCase):
@@ -326,6 +370,30 @@ class RowTests(Fixture):
         write(w / f"projects/-tmp-x/{sid}.jsonl", lines(prompt("test", self.now - 60)))
         row = next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == sid)
         self.assertEqual((row["state"], row["stopped"]), ("waiting", None))
+
+    def test_a_background_session_the_network_blocked_isnt_a_login(self):
+        # Claude marks a Cloudflare 403 "blocked" ("login required — run /login"), as if it needed
+        # you to log in: it's stopped by the network, and a too old Claude Code by that
+        w = self.home / ".claude-work"
+        sid = "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee"
+        cloudflare = "Please run /login · API Error: 403 Attention Required! | Cloudflare"
+        old = "API Error: Claude Code 2.1.168 does not support this model; version 2.1.280 or newer is required"
+        write(w / "jobs/e3de1242/state.json", {
+            "state": "blocked", "tempo": "blocked", "sessionId": sid, "cwd": "/tmp/x",
+            "needs": "login required — run /login · API Error: 403 Attention Required! | Cloudflare"})
+        path = w / f"projects/-tmp-x/{sid}.jsonl"
+        row = lambda: next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == sid)
+        for live in (False, True):
+            if live:  # (its process still there, or the service let it go)
+                write(w / "sessions/31.json", session(sid, kind="bg", jobId="e3de1242", cwd="/tmp/x"))
+            for text, kind in ((cloudflare, "network"), (old, "update")):
+                write(path, lines(prompt("test", self.now - 60), limit_error(text, self.now - 59)))
+                s = row()
+                self.assertEqual((s["state"], s["detail"], s["stopped"]["kind"]), ("idle", "", kind), (live, kind))
+                self.assertEqual(td.last_turn(path)["kind"], kind)
+            # blocked on a question, it still needs you
+            write(path, lines(prompt("test", self.now - 60), reply("Which one?", self.now - 59)))
+            self.assertEqual((row()["state"], row()["stopped"]), ("waiting", None), live)
 
     def test_a_chat_that_went_on_by_itself_keeps_its_name(self):
         # Claude names the background session after the message it went on with
@@ -2271,6 +2339,14 @@ class KeepGoingTests(TaskFixture):
         login = dict(k)
         self.assertIsNone(td.kept_step(login, dict(limit, kind="login"), None, False, limits, self.now_ms))
         self.assertIn("log in again", login["note"])
+        # a request the network blocked goes on again as an API error does, after a pause; a Claude Code
+        # too old for the model never does (a retry can't work)
+        network = dict(limit, kind="network", window=None, text="API Error: 403 Attention Required! | Cloudflare")
+        self.assertEqual(td.kept_step(dict(k), network, row, False, limits, self.now_ms),
+                         ("go on", self.now_ms + 2 * 60_000, "retry", td.RETRY_PROMPT))
+        old = dict(k)
+        self.assertIsNone(td.kept_step(old, dict(limit, kind="update", window=None), row, False, limits, self.now_ms))
+        self.assertIn("(claude update)", old["note"])
         # a turn that ends by itself doesn't end it, nor does a month with nothing new
         ended = {"kind": "reply", "at": at, "ended": True}
         self.assertIsNone(td.kept_step(dict(k, since=at + 1000), ended, row, False, limits, self.now_ms), "nothing new since")

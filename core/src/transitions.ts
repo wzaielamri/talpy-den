@@ -3,7 +3,7 @@
 // source is "" for this computer and "ssh:<host>" for an SSH host; each keeps
 // its own memory, so one poll never decides for another.
 
-import { duration, hostLabel, petKeyOf, plural, reasonText, stopOf } from "./shared/model";
+import { duration, hostLabel, petKeyOf, plural, reasonText, stopOf, stopText, stopWords } from "./shared/model";
 import { sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, Session, SessionState, Stop } from "./shared/types";
 
@@ -223,8 +223,8 @@ export class TransitionTracker {
   }
 
   // A chat's turn ended (it was working, it's idle or done now) after took ms:
-  // its pet reacts and a notice says how. A turn a usage limit or an expired
-  // login broke off didn't finish.
+  // its pet reacts and a notice says how. A turn a usage limit, an expired
+  // login, the network or a too old Claude Code broke off didn't finish.
   private turnEnded(
     changes: Changes,
     sid: string,
@@ -239,7 +239,7 @@ export class TransitionTracker {
     const stop = stopOf(s);
     const pk = petKeyOf(s, host);
     if (stop === "limit") changes.petEvents.push({ kind: "limit", text: `${s.name} hit the usage limit.`, key: pk });
-    else if (stop === "login") changes.petEvents.push({ kind: "stopped", text: `${s.name}: the login expired.`, key: pk });
+    else if (stop) changes.petEvents.push({ kind: "stopped", text: `${s.name}: ${stopWords(stop)}.`, key: pk });
     else if (s.reason === "failed") changes.petEvents.push({ kind: "failed", text: `${s.name} failed…`, key: pk });
     else if (s.reason === "stopped") changes.petEvents.push({ kind: "stopped", text: `${s.name} was stopped.`, key: pk });
     else changes.petEvents.push({ kind: "done", text: `${s.name} is done!`, key: pk });
@@ -251,8 +251,10 @@ export class TransitionTracker {
       changes.notices.push({
         key: sid,
         kind: "stopped",
-        title: stop === "limit" ? `${s.name} hit the usage limit` : `${s.name} stopped: the login expired`,
-        body: `${s.stopped?.text ?? ""} · ${kept ? "It goes on by itself after the reset · " : ""}Took ${duration(took)} · ${s.cwdShort}${where}`,
+        title: stop === "limit" ? `${s.name} hit the usage limit` : `${s.name} stopped: ${stopWords(stop)}`,
+        // (Claude's words, else, for the network or an old Claude Code, what to do: Claude's may say "Please run /login")
+        body: `${(stop === "network" || stop === "update") && s.stopped ? stopText(s.stopped) : s.stopped?.text ?? ""} · ` +
+          `${kept ? "It goes on by itself after the reset · " : ""}Took ${duration(took)} · ${s.cwdShort}${where}`,
         session: s,
         host,
       });

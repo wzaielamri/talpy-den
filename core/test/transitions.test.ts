@@ -228,6 +228,23 @@ test("a turn a usage limit or the login broke off isn't finished", () => {
   assert.deepEqual(t.track("", at(NOW + 60000, stoppedAll({ stopped: limit })), NOW + 123000, undefined, kept).notices, []);
 });
 
+test("a turn the network or a too old Claude Code broke off says what to do, not Claude's login words", () => {
+  const network = { kind: "network" as const, window: null, text: "API Error: 403 Attention Required! | Cloudflare", at: NOW };
+  const old = { ...network, kind: "update" as const, text: "API Error: Claude Code 2.1.168 does not support this model; version 2.1.280 or newer is required" };
+  const t = new TransitionTracker();
+  const g = demoState(NOW).status!.groups[0];
+  const at = (since: number, rows: [string, SessionState, object?][]) => [{
+    ...g, sessions: rows.map(([id, state, extra]) => ({ ...g.sessions[0], key: id, chatId: id, sessionId: id, name: id, state, since, reason: "", stopped: null, permission: null, ...extra })),
+  }];
+  t.track("", at(NOW, [["a", "working"], ["b", "working"]]), NOW, undefined, OPTS);
+  const r = t.track("", at(NOW + 60000, [["a", "idle", { stopped: network }], ["b", "idle", { stopped: old }]]), NOW + 60000, undefined, OPTS);
+  assert.deepEqual(r.notices.map((n) => [n.kind, n.title]), [["stopped", "a stopped: the network blocked it"], ["stopped", "b stopped: Claude Code needs an update"]]);
+  assert.match(r.notices[0].body, /^Blocked before it reached Anthropic \(Cloudflare 403\): a VPN or network issue, not your login\./);
+  assert.match(r.notices[1].body, /^Claude Code is too old for this model \(it needs 2\.1\.280 or newer\): update it \(claude update\)/);
+  assert.deepEqual(r.petEvents.map((e) => [e.kind, e.text]), [["stopped", "a: the network blocked it."], ["stopped", "b: Claude Code needs an update."]]);
+  assert.deepEqual(r.finished.map((f) => f.stop), ["network", "update"]);
+});
+
 test("a chat keeps its notifications while its row changes, and a chat listed twice counts once", () => {
   const t = new TransitionTracker();
   const row = (state: SessionState, suffix: string, since: number) => {

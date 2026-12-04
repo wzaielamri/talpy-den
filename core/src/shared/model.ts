@@ -496,7 +496,8 @@ export function atLimit(s: Pick<Session, "state" | "stopped">): boolean {
 }
 
 // What stopped a chat's turn before it was through, while that holds: a usage
-// limit (until it resets) or an expired login, else ""
+// limit (until it resets), an expired login, the network or a Claude Code too
+// old for the model, else ""
 export function stopOf(s: Pick<Session, "state" | "stopped">): Stop["kind"] | "" {
   return (s.state === "idle" || s.state === "done") && s.stopped && !s.stopped.over ? s.stopped.kind : "";
 }
@@ -901,6 +902,8 @@ export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { sto
   const reason = s.reason ? ` · ${s.reason}` : "";
   if (s.stopped && (s.state === "idle" || s.state === "done")) {
     if (s.stopped.kind === "login") return "Login expired";
+    if (s.stopped.kind === "network") return "Network blocked";
+    if (s.stopped.kind === "update") return "Needs a Claude update";
     if (s.stopped.over) return "Limit reset · go on";
     return s.stopped.resetsAt
       ? `Limit · resets in ${s.stopped.resetsAt - now < 60000 ? "<1m" : duration(s.stopped.resetsAt - now)}`
@@ -1162,11 +1165,25 @@ export function hasPeek(s: Pick<Session, "peek" | "tasks" | "changes"> & { stats
 
 // ---------------------------------------------------------------- what stopped a chat
 
-// The line under a chat that something stopped
+// The line under a chat that something stopped. The network: Cloudflare in front of Anthropic's API refused the network
+// the request came from (Claude Code may say "Please run /login", which changes nothing). An old Claude Code: the
+// version it needs when Claude's message names it.
 export function stopText(stop: Stop): string {
   if (stop.kind === "login") return "Claude's login expired. Log in again (/login), then tell it to go on.";
+  if (stop.kind === "network")
+    return "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep going retries it.";
+  if (stop.kind === "update") {
+    const needs = /(\d+\.\d+\.\d+)\S* or (?:newer|later)/.exec(stop.text)?.[1];
+    const what = /organization/i.test(stop.text) ? "older than your organization allows" : "too old for this model";
+    return `Claude Code is ${what}${needs ? ` (it needs ${needs} or newer)` : ""}: update it (claude update), then tell it to go on.`;
+  }
   if (stop.over) return "The limit it hit has reset: open it and tell Claude to go on.";
   return stop.text;
+}
+
+// What stopped a turn that isn't a usage limit, in a few words (a notice's title, the pet's line, the phone's text)
+export function stopWords(kind: Exclude<Stop["kind"], "limit">): string {
+  return kind === "login" ? "the login expired" : kind === "network" ? "the network blocked it" : "Claude Code needs an update";
 }
 
 // Another account of the chat's machine with room left in the limit that

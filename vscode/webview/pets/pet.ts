@@ -365,7 +365,7 @@ export class Pet {
     const state = shownState(c); // (one you put aside: done, or snoozed as idle)
     if (state === "waiting") return "needs";
     if (state === "working") return c.agents && c.agents.running > 0 ? "agents" : "working";
-    if (c.stopped && !c.stopped.over) return "limit"; // a usage limit (or the login) stopped it
+    if (c.stopped && !c.stopped.over) return "limit"; // a usage limit (or the login, the network, an old Claude Code) stopped it
     if (state === "idle") return "idle"; // ready for your next message
     if (c.reason === "failed") return "failed";
     return "done"; // done: results to look at

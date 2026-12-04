@@ -58,6 +58,25 @@ test("a chat a usage limit stopped: its state, its line, when the limit resets",
   assert.match(stopText({ kind: "login", window: null, text: "", at: null }), /login expired/i);
 });
 
+test("a chat the network blocked, or a Claude Code too old for its model: not a usage limit, nor the login", () => {
+  const network: Stop = { kind: "network", window: null, text: "API Error: 403 Attention Required! | Cloudflare", at: NOW, resetsAt: null, over: false };
+  assert.equal(stateText(chat({ stopped: network }), NOW), "Network blocked");
+  assert.deepEqual(peekLine(chat({ stopped: network })), { kind: "stopped",
+    text: "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep going retries it." });
+  const old = (text: string): Stop => ({ kind: "update", window: null, text, at: NOW, resetsAt: null, over: false });
+  const model = old("API Error: Claude Code 2.1.168 does not support this model; version 2.1.280 or newer is required");
+  assert.equal(stateText(chat({ stopped: model }), NOW), "Needs a Claude update");
+  assert.equal(stopText(model), "Claude Code is too old for this model (it needs 2.1.280 or newer): update it (claude update), then tell it to go on.");
+  assert.equal(stopText(old("API Error: 400 Claude Code version 2.1.280 or newer is required. Run 'claude update'")),
+               "Claude Code is too old for this model (it needs 2.1.280 or newer): update it (claude update), then tell it to go on.");
+  assert.equal(stopText(old("API Error: refused")), "Claude Code is too old for this model: update it (claude update), then tell it to go on.");
+  assert.equal(stopText(old("API Error: Claude Code 2.1.168 is older than the minimum version required by your organization's policy")),
+               "Claude Code is older than your organization allows: update it (claude update), then tell it to go on.");
+  // (neither waits for a usage limit)
+  assert.deepEqual(countStates([{ ...demoState(NOW).status!.groups[0], sessions: [chat({ stopped: network }), chat({ key: "c2", stopped: model })] }]),
+                   { waiting: 0, working: 0, idle: 2, done: 0, limit: 0 });
+});
+
 test("a chat that waits for its limit doesn't count as your turn, nor as done", () => {
   const stopped = chat({ stopped: limit() });
   const g = { ...demoState(NOW).status!.groups[0], sessions: [stopped, chat({ key: "c2", chatId: "c2" }), { ...stopped, key: "c3", state: "done" as const }] };

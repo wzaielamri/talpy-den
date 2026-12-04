@@ -36,6 +36,9 @@ test("the texts are the widget's", () => {
                "Claude: fix parser hit the usage limit (You've hit your session limit · resets 4am (Europe/Berlin)) · took 2m");
   assert.equal(phoneFinishedText(finished(chat("fix parser", { stopped: LOGIN }), 2 * MIN, "login")),
                "Claude: fix parser stopped, the login expired (Login expired · Please run /login) · took 2m");
+  const network = { ...LOGIN, kind: "network" as const, text: "API Error: 403 Attention Required! | Cloudflare" };
+  assert.equal(phoneFinishedText(finished(chat("fix parser", { stopped: network }), 2 * MIN, "network")),
+               "Claude: fix parser stopped, the network blocked it (API Error: 403 Attention Required! | Cloudflare) · took 2m");
 });
 
 // (a NUL can't be in a program's arguments: such a text wouldn't go at all, and Node's message quotes it)

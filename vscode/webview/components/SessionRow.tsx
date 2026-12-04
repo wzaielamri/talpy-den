@@ -59,7 +59,7 @@ export function stateClass(state: string, reason: string): string {
 }
 
 /** A chat's dot's colour class, as its row's: red when it failed or a usage limit (or an expired
- *  login) stopped it and the limit hasn't reset, else its state's. */
+ *  login, the network, a too old Claude Code) stopped it and the limit hasn't reset, else its state's. */
 export function dotClass(s: Pick<Session, "state" | "reason" | "stopped">): string {
   return s.stopped && !s.stopped.over ? "st-failed" : stateClass(s.state, s.reason);
 }
