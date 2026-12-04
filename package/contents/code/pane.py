@@ -5,6 +5,7 @@ its permission prompt and its review.
     python3 -I pane.py ACTION [--host HOST] [--config-dir DIR]... [--remote] [--pretty]
 
   --conversation CHAT [--profile P] [--limit N] [--if-changed STAMP [--wait S]] [--suggest] [--reach KEY] [--seen MS] [--away]
+  --conversation CHAT --slice KEY [--profile P] [--above N] [--below N]
         the chat as the pane shows it: your prompts, Claude's replies
         (markdown), each tool call as one line with how it went, and notes
         (a usage limit, an interruption); the newest N items. STAMP: the
@@ -27,6 +28,11 @@ its permission prompt and its review.
         limit grown as Show earlier grows it ("limit"; STAMP isn't looked
         at), and "reached": "here", "far" (further back than PANE_ITEMS_MAX
         items) or "gone" (not in the chat any more)
+        --slice KEY [--above N] [--below N] (Talpy Chat's past view: a bookmark
+        further back than the newest PANE_ITEMS_MAX items, Show earlier past
+        them): only the items around the message with that key, N above it and
+        N below (PANE_ITEMS_MAX at most), read around where it is in the file:
+        {"ok", "key", "found", "items", "earlier", "later"} (chat_slice)
         --seen MS (a Talpy Chat window shows it): the time of the newest of
         its items that window shows (what it took of the answers before),
         kept as how far a window showed it (talpy_den.mark_seen; a host's
@@ -1000,6 +1006,86 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
         nbytes *= 4
 
 
+SLICE_BYTES = 512 << 10   # what a slice reads on each side of its message at first (grown 4 times over as needed)
+SLICE_EDGE = 8   # items left out at a slice's edges in the middle of the file: a reply's next part, a step's result,
+#                  may be past what was read
+
+
+def key_needles(key):
+    """What a message's key is found by in its transcript (bytes, quoted): its id as written there (a line's uuid,
+    a reply's message id, a step's id; your answer to a question, its question's step id), or for one sent while
+    Claude worked (queued-MS) the time it was sent, as Claude Code writes it: its first digits, to the ms (more
+    may follow; the ms as read may be one short, td.to_ms's float), or on the second without any. None of them: a key
+    that's none of these"""
+    if key.startswith("queued-") and key[7:].isdigit():
+        out = []
+        for ms in (int(key[7:]), int(key[7:]) + 1):
+            second = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ms // 1000))
+            out += [f'"{second}.{ms % 1000:03d}'.encode()] + ([f'"{second}Z"'.encode()] if ms % 1000 == 0 else [])
+        return out
+    base = key[:-len("/answer")] if key.endswith("/answer") else key[:-len(THOUGHT)] if key.endswith(THOUGHT) else key
+    if not base or any(c in base for c in '"\\\n') or len(base) > 200:
+        return []
+    return [('"' + base + '"').encode()]
+
+
+def window_lines(path, size, lo, hi):
+    """(lines, start, end) of the transcript from byte lo to byte hi, whole lines only: one cut at lo or hi left out
+    (unless lo is the file's start, hi its end)"""
+    lo, hi = max(0, lo), min(size, hi)
+    with path.open("rb") as f:
+        f.seek(lo)
+        data = f.read(hi - lo)
+    start, end = lo, hi
+    if lo > 0:
+        cut = data.find(b"\n")
+        data = data[cut + 1:] if cut >= 0 else b""
+        start = lo + (cut + 1 if cut >= 0 else hi - lo)
+    if hi < size:
+        cut = data.rfind(b"\n")
+        data = data[:cut] if cut >= 0 else b""
+        end = start + (cut if cut >= 0 else 0)
+    return data.split(b"\n"), start, end
+
+
+def conversation_slice(path, key, above, below, pictures=None):
+    """(items, earlier, later) around the message keyed key, as the pane shows them (conversation_items): above items
+    before it and below after it (fewer at the chat's start or end), and whether the chat has items before them
+    (earlier) or after them (later). None: it isn't in the chat. Read around where its key is in the file, not from
+    the end: as quick for a message 100 steps back as for one 100,000 steps back (Talpy Chat's past view: a bookmark
+    further back than the newest PANE_ITEMS_MAX items, Show earlier past them)"""
+    import mmap
+    import made
+    needles = key_needles(key)
+    size = path.stat().st_size
+    if not needles or size == 0:
+        return None
+    with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+        # (its own line is the first to name it: a later one names it as its parent, its result)
+        at = next((n for n in (m.find(needle) for needle in needles) if n >= 0), -1)
+    if at < 0:
+        return None
+    back = ahead = SLICE_BYTES
+    while True:
+        lines, start, end = window_lines(path, size, at - back, at + ahead)
+        found = made.Collector()
+        items = conversation_items(lines, pictures, None, {}, found, None, False, start == 0)
+        n = next((i for i, item in enumerate(items) if item.get("key") == key), -1)
+        if n < 0:   # (its line is in the middle of what was read: no item of it, none further either)
+            return None
+        first, last = (SLICE_EDGE if start > 0 else 0), len(items) - (SLICE_EDGE if end < size else 0)
+        short_back = start > 0 and n - first < above and back < PANE_TAIL_MAX
+        short_ahead = end < size and last - 1 - n < below and ahead < PANE_TAIL_MAX
+        if not (short_back or short_ahead):
+            break
+        back, ahead = back * 4 if short_back else back, ahead * 4 if short_ahead else ahead
+    if not first <= n < last:
+        return None
+    lo, hi = max(first, n - above), min(last, n + below + 1)
+    shown = found.place(items[:hi], lo)
+    return within_budget(file_pictures(shown)), lo > 0 or start > 0, hi < len(items) or end < size
+
+
 def stamp_of(path):
     st = path.stat()
     return f"{st.st_size}:{st.st_mtime_ns}"
@@ -1124,6 +1210,22 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
         result.update(ended=ended, over=bool(ends.get("over")), asks=replies.asks_of(ends.get("reply")) if ended == "asked" else None,
                       predicted=predicted_reply(record) if ended == "asked" else None)
     return result
+
+
+def chat_slice(home, extra_dirs, chat_id, profile_key, key, above, below, pictures=None):
+    """--conversation CHAT --slice KEY: the items around the message keyed KEY (conversation_slice), read once for
+    Talpy Chat's past view: {"ok", "chatId", "key", "found": whether it's in the chat, "items", "earlier", "later"}.
+    None of the chat's extras: those come with its newest part, read as ever"""
+    if not td.valid_id(chat_id):
+        return {"ok": False, "message": f"Not a chat: {chat_id}"}
+    _, path = find_transcript(home, extra_dirs, chat_id, profile_key)
+    if path is None:
+        return {"ok": False, "missing": True, "message": NO_CHAT}
+    got = conversation_slice(path, key, max(0, min(PANE_ITEMS_MAX, above)), max(0, min(PANE_ITEMS_MAX, below)), pictures)
+    if got is None:
+        return {"ok": True, "chatId": chat_id, "key": key, "found": False}
+    items, earlier, later = got
+    return {"ok": True, "chatId": chat_id, "key": key, "found": True, "items": items, "earlier": earlier, "later": later}
 
 
 NO_AGENT = "Can't find that agent's transcript"
@@ -3142,6 +3244,7 @@ def main(argv=None):
     side_from, part_key, side_fold = None, None, None   # (--side-question's --from KEY, --part KEY, --fold ID)
     if_turn_over = False   # (--send's --if-turn-over: a message queued for when the turn ends, jump.py's)
     agent_id = None   # (--conversation's --agent ID: a subagent's own conversation)
+    slice_key, above, below = None, 0, 0   # (--conversation's --slice KEY --above N --below N: the past view's)
     while args:
         arg = args.pop(0)
         if arg in actions and args and action is None:
@@ -3205,6 +3308,12 @@ def main(argv=None):
             reach = args.pop(0)
         elif arg == "--agent" and args:
             agent_id = args.pop(0)
+        elif arg == "--slice" and args:
+            slice_key = args.pop(0)
+        elif arg == "--above" and args and args[0].isdigit():
+            above = int(args.pop(0))
+        elif arg == "--below" and args and args[0].isdigit():
+            below = int(args.pop(0))
         elif arg == "--remove" and args:
             side_remove = args.pop(0)
         elif arg == "--from" and args:
@@ -3295,6 +3404,12 @@ def main(argv=None):
         if action == "--side-question" and not remote:   # (kept here; a host's chat's asked there)
             return emit(side_question(home, config_dirs, cache_root, target, host, profile, text, model or "", rest,
                                       since=side_from))
+        if action == "--conversation" and slice_key is not None:   # (the past view's: read where it is, nothing kept here)
+            answer = forward(host, rest, action) if host and not remote else \
+                chat_slice(home, config_dirs, target, profile, slice_key, above, below, None if remote else td.images_dir(home))
+            if host and not remote and answer.get("ok"):
+                pictures_here(answer.get("items"))
+            return emit(answer)
         if action == "--conversation" and agent_id is not None:   # (a subagent's: read where it runs, nothing kept here)
             return emit(forward(host, rest, action) if host and not remote
                         else agent_conversation(home, config_dirs, target, agent_id, profile, limit, stamp, wait))

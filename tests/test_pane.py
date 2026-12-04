@@ -4097,6 +4097,88 @@ class ReachTests(PaneFixture):
         self.assertEqual((got["ok"], got.get("unchanged"), got["reached"], got["limit"]), (True, None, "here", 480))
 
 
+class SliceTests(PaneFixture):
+    """Talpy Chat's past view (pane.py --conversation --slice KEY): the items
+    around a message however far back it is, read around where it is in the
+    file, with whether there are items before and after them."""
+
+    def prompts(self, n, start=0):
+        t = self.now - 100000
+        return [dict(prompt(f"prompt {k}", t + k), uuid=f"u{k}") for k in range(start, start + n)]
+
+    def slice(self, key, above, below, *more):
+        return self.cli("--conversation", SID, "--slice", key, "--above", str(above), "--below", str(below), *more)
+
+    def keys(self, got):
+        return [i["key"] for i in got["items"]]
+
+    def test_a_message_5000_steps_back(self):
+        self.chat(*self.prompts(6000))
+        with mock.patch.object(pane, "SLICE_BYTES", 2000):   # (read further on each side as it needs)
+            got = self.slice("u5000", 3, 50)
+        self.assertEqual((got["ok"], got["found"], got["key"], got["earlier"], got["later"]), (True, True, "u5000", True, True))
+        self.assertEqual(self.keys(got), [f"u{k}" for k in range(4997, 5051)])
+        self.assertEqual(got["items"][3]["text"], "prompt 5000")
+        self.assertNotIn("stamp", got)   # (none of the chat's extras: they come with its newest part)
+        self.assertNotIn("bookmarks", got)
+
+    def test_at_the_chats_start_and_end(self):
+        self.chat(*self.prompts(3000))
+        start = self.slice("u2", 10, 5)
+        self.assertEqual((self.keys(start), start["earlier"], start["later"]), ([f"u{k}" for k in range(0, 8)], False, True))
+        end = self.slice("u2990", 2, 50)
+        self.assertEqual((self.keys(end), end["earlier"], end["later"]), ([f"u{k}" for k in range(2988, 3000)], True, False))
+        both = self.slice("u1500", 5000, 5000)   # (PANE_ITEMS_MAX on each side at most)
+        self.assertEqual((len(both["items"]), both["earlier"], both["later"]), (3000, False, False))
+
+    def test_not_in_the_chat(self):
+        self.chat(*self.prompts(300))
+        for key in ("m-gone", 'a"b', "queued-123", ""):
+            self.assertEqual(self.slice(key, 3, 50), {"ok": True, "chatId": SID, "key": key, "found": False}, key)
+        self.assertFalse(self.cli("--conversation", "not-a-chat", "--slice", "u1")["ok"])
+
+    def test_a_reply_and_a_step_at_the_reads_edge_are_whole(self):
+        # (a reply written in two lines, a step and its result: whole on either side of what's shown, however the
+        # read cuts the file)
+        t = self.now - 100000
+        rows = []
+        for k in range(400):
+            rows += [dict(prompt(f"prompt {k}", t + 4 * k), uuid=f"u{k}"),
+                     tool_use(f"t{k}", "Bash", {"command": f"echo {k}"}, t + 4 * k + 1, f"m{k}"),
+                     tool_result(f"t{k}", t + 4 * k + 2)]
+        self.chat(*rows)
+        for edge in (900, 2000, 3500, 5000):
+            with mock.patch.object(pane, "SLICE_BYTES", edge):
+                got = self.slice("u200", 4, 10)
+            steps = [i for i in got["items"] if i["kind"] == "tool"]
+            self.assertTrue(steps and all(i["status"] == "ok" for i in steps), (edge, steps))
+            self.assertEqual(got["items"][4]["key"], "u200", edge)
+
+    def test_a_message_sent_while_claude_worked(self):
+        t = self.now - 20000
+        self.chat(*self.prompts(50, 0),
+                  dict(prompt("go", t, cwd=str(self.folder)), uuid="u-go"),
+                  tool_use("t1", "Bash", {"command": "sleep 60"}, t + 1, "m1"),
+                  {"type": "queue-operation", "operation": "enqueue", "timestamp": iso(t + 2), "content": "also this"},
+                  tool_result("t1", t + 9),
+                  {"type": "queue-operation", "operation": "remove", "timestamp": iso(t + 9), "content": "also this",
+                   "commandUuid": "c1"},
+                  *self.prompts(300, 50))
+        key = next(i["key"] for i in pane.conversation(self.transcript, limit=400)[0] if i.get("text") == "also this")
+        got = self.slice(key, 1, 1)
+        self.assertEqual([i.get("text") or i["kind"] for i in got["items"]], ["tool", "also this", "prompt 50"])
+
+    def test_on_a_host_it_goes_with_the_rest(self):
+        there = {"ok": True, "chatId": SID, "key": "u1", "found": True, "items": [], "earlier": True, "later": False}
+        with mock.patch("remote.host_answer", side_effect=lambda *a, **kw: dict(there)) as asked:
+            got = self.cli("--conversation", SID, "--host", "gpu", "--slice", "u1", "--above", "3", "--below", "40")
+        self.assertEqual(got, there)
+        self.assertEqual(asked.call_args_list[0][0], ("gpu", ["--conversation", SID, "--slice", "u1", "--above", "3", "--below", "40"]))
+
+    def test_the_usage_says_so(self):
+        self.assertIn("--conversation CHAT --slice KEY [--profile P] [--above N] [--below N]", pane.__doc__)
+
+
 class AwayTests(PaneFixture):
     """Since you last looked (A9): a Talpy Chat window that shows a chat says
     so (--seen: when, kept here, a host's chat's too), and one that shows it
