@@ -4,6 +4,13 @@
 
 ### Better
 
+- **A network block isn't a login problem.** A chat a Cloudflare 403
+  stopped (*Attention Required!*: a VPN or network the API refused) said
+  *Needs input · login required*; it's now **Network blocked**, not
+  counted as needing you, and **Keep going** tries it again. One whose
+  Claude Code is too old for its model says **Needs a Claude update**.
+- **Two chats that need you no longer swap places** every few seconds
+  when Claude's background service rewrites their records.
 - **On Windows, the view says Talpy Den doesn't run there yet.** Its
   checks need Linux or macOS; each one failed (*No module named 'fcntl'*),
   again every few seconds. Now none runs.
