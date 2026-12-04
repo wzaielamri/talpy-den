@@ -2038,8 +2038,8 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
                 "message": "Your message is in the chat's input in VS Code's Claude panel: press Enter there"}
     if entry is None and how in ("auto", "enter") and td.last_writer(path) == "claude-vscode":
         return {"ok": True, "how": "ask", "panel": True, "message": "It was last open in VS Code's Claude panel: open "
-                "it there with your message, or send it, and it goes on in the background (the panel can't open it "
-                "again until that's stopped)"}
+                "it there with your message, or go on in Talpy Chat: it goes on here in the background (the panel "
+                "can't open it again until that's stopped)"}
     claude = claude or td.find_claude(home, ask_shell=True)
     if claude is None:
         return {"ok": False, "message": "No claude command found"}

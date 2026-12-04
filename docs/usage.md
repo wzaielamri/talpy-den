@@ -63,7 +63,7 @@
 | Enter / Shift+Enter | Send / a new line; Enter again in the empty box: the message waiting goes now |
 | Ctrl+Enter | Send now: while Claude works, without the 5 s wait; in an empty box, the message waiting goes now |
 | Alt+Enter | Send when this turn ends |
-| Ctrl+Shift+Enter | Send, go on in the background (a terminal that takes no text) |
+| Ctrl+Shift+Enter | Send, go on in the background (a terminal that takes no text); Go on in Talpy Chat for a chat last open in VS Code's Claude panel |
 | Ctrl+L | Clear the box (Ctrl+Z brings it back) |
 | ↑ / ↓ | Your earlier messages (↑ in an empty box: a waiting one back first) |
 | Tab or → | The grey rest of your usual reply |

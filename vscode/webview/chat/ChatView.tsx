@@ -3049,7 +3049,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     <button
       type="button"
       class="btn"
-      title={elsewhere ? undefined : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
+      title={elsewhere ? undefined : panel && !asks ? keyed("Go on with it here, in the background: VS Code's Claude panel can "
+        + "open it again once it's stopped", "sendBackground")
+        : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
         : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while Claude works)` : "Enter"}
       disabled={!text.trim() || sending || elsewhere === "off" || (terminal && !!chat?.busy && !elsewhere)
                 || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
@@ -3059,7 +3061,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
         : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
         : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{REPLY_ANSWERS[asks].send}</>
-        : <><Icon name={I.send} />{sending ? "Sending…" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
+        : <><Icon name={I.send} />{sending ? "Sending…" : panel ? "Go on in Talpy Chat" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
     </button>
     </>
   );
