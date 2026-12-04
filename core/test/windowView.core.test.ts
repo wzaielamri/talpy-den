@@ -136,6 +136,33 @@ test("needsYou and hidden.<kind> follow the state", () => {
   });
 });
 
+// Set Up Plan Usage Bars… in the view's menu (talpyDen.usageBarsWanted): said once the window's machine's status is
+// known, by usageBarsWanted at the status's time (an SSH host's in its window); not for the demo's made-up accounts
+test("usageBarsWanted says whether an account of the window's machine has no plan usage or old numbers", () => {
+  const { settings, fake } = windowSettings();
+  const real = (state: ViewState): ViewState => ({ ...state, demo: false });
+  const said = (state: ViewState, host?: string) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), [], host).context["talpyDen.usageBarsWanted"];
+  const state = real(withStates(demoState(NOW), ["working"]));
+  const status = state.status!;
+  const fresh = status.groups.map((g) => ({ ...g, plan: "Pro", loggedOut: false, limitsHidden: false, usageFetchAt: null,
+    limits: { updatedAt: status.generatedAt - 60_000, windows: [{ key: "five_hour", label: "5h", pct: 10, resetsAt: NOW, reset: false }] } }) as Group);
+  assert.equal(said({ ...state, status: { ...status, groups: fresh } }), false);
+  const none = fresh.map((g, i) => (i === 0 ? { ...g, limits: null } : g));
+  assert.equal(said({ ...state, status: { ...status, groups: none } }), true, "an account with none");
+  // old while a chat works: by the setting's minutes
+  const old = fresh.map((g) => ({ ...g, limits: { ...g.limits!, updatedAt: status.generatedAt - 8 * 60_000 } }));
+  assert.equal(said({ ...state, status: { ...status, groups: old } }), true, "8 minutes old while a chat works");
+  fake.set("usageRefreshMinutes", 10);
+  assert.equal(said({ ...state, status: { ...status, groups: old } }), false, "under the setting's 10");
+  fake.set("usageRefreshMinutes", undefined);
+  // not said before the status, nor for the demo
+  assert.equal("talpyDen.usageBarsWanted" in windowView({ ...state, status: null }, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context, false);
+  assert.equal(said({ ...state, demo: true, status: { ...status, groups: none } }), undefined);
+  // an SSH host's window: the host's accounts
+  const host = { name: "lab", result: { ...status, groups: none } } as unknown as ViewState["hosts"][number];
+  assert.equal(said({ ...state, status: { ...status, groups: fresh }, hosts: [host] }, "lab"), true);
+});
+
 // The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)
 test("the badge counts the chats that need you and those that finished unseen", () => {
   const { settings } = windowSettings();

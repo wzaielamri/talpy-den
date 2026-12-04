@@ -186,7 +186,7 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   const levels = (picked: string) => ["Playful Talpy", "Quiet Talpy", "Still Talpy"].map((t) => `${t.startsWith(picked) ? "(•)" : "( )"} ${t}`);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "quiet" }, settingsOf({ showPet: true })), [
     [["Talpy: Quiet", levels("Quiet")]],
-    ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"],
+    ["Open Usage Page on claude.ai"],
     ["Claude Accounts…", "Add Claude Account…", "Default Claude Account…"],
   ]);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "still" }, settingsOf({ showPet: true }))[0], [["Talpy: Still", levels("Still")]], "still: no games either");
@@ -195,14 +195,19 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
     "Show Hidden Chats Again", "Show Hidden Projects Again", "Go to the Chat That Needs You",
     ["Games", ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]], ["Talpy: Playful", levels("Playful")],
   ]);
-  assert.deepEqual(menu({ "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: false }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"],
+  assert.deepEqual(menu({ "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: false }))[0], ["Open Usage Page on claude.ai"],
     "no pet: no games and no level (an empty group isn't drawn)");
+  // Set Up Plan Usage Bars… only while an account's plan usage is missing or old (windowView's usageBarsWanted); the
+  // palette has it, and Remove …, always
+  assert.deepEqual(menu({ "talpyDen.usageBarsWanted": true }, settingsOf({ showPet: false }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"]);
+  assert.deepEqual(menu({ "talpyDen.usageBarsWanted": false }, settingsOf({ showPet: false }))[0], ["Open Usage Page on claude.ai"]);
   // the palette: a hidden kind's Show … Again only while something is hidden, as its commandPalette entry says; Go to
   // the Chat That Needs You and the games always, as VS Code's palette has them (no entry of theirs)
   const shown = (context: Record<string, unknown>) => shownCommands(context, settingsOf({ showPet: false }), false).map((c) => c.id);
   assert.ok(!shown({}).includes("talpyDen.showRemoved"));
   assert.ok(shown({ "talpyDen.hidden.chats": true }).includes("talpyDen.showRemoved"));
-  for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill"]) {
+  for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill",
+                    "talpyDen.setupUsageBars", "talpyDen.removeUsageBars"]) {
     assert.ok(shown({}).includes(id), id);
   }
 });

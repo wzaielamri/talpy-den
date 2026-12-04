@@ -102,7 +102,7 @@ Claude Code hands plan usage only to its status line. **Talpy Den: Set Up Plan U
 - a status line that runs a script reading its input (`input=$(cat)`) gets the snippet after that line, the way the repository's `install.sh` adds it (the two never add it twice);
 - a profile without a status line, or with another kind of command, gets a small wrapper as its status line, which keeps the copy and then shows what the status line showed before.
 
-It shows what it will change (and the diff, if you like), asks, and backs up every file it changes. **Remove the Plan Usage Status-Line Snippet** undoes it. The bars fill in after the next reply in each account's chats.
+It shows what it will change (and the diff, if you like), asks, and backs up every file it changes. **Remove the Plan Usage Status-Line Snippet** undoes it. The bars fill in after the next reply in each account's chats. The view's **⋯** menu (and the app's) offers it only while it would help: an account of the window's machine has no plan usage, or its numbers are older than `talpyDen.usageRefreshMinutes` (5 when that's `0`) while one of its chats works; the app's first start skips it unasked then. The Command Palette has both commands always.
 
 Claude's own VS Code panel runs no status line, and Claude Code updates its own copy of the usage only when `/usage` runs. So while a chat of an account works and its numbers are more than 5 minutes old, Talpy Den asks Claude Code for them (`claude -p /usage`, hooks off, no chat saved; no tokens), at most every 5 minutes per account. `talpyDen.usageRefreshMinutes` sets those minutes (`0`: never).
 

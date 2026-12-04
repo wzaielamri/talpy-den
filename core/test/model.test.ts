@@ -57,6 +57,7 @@ import {
   toLocalClock,
   stateText,
   summaryText,
+  usageBarsWanted,
   usageCameIn,
   USAGE_WAIT_MS,
 } from "../src/shared/model";
@@ -378,6 +379,35 @@ test("an account's plan usage line reads as in the widget", () => {
   assert.equal(planUsageText(limits(5 * 60_000), "", NOW), "Plan usage as of 5m ago");
   assert.equal(planUsageText(limits(20_000), "lab", NOW), "Plan usage updated just now, on lab");
   assert.equal(planUsageText(limits(5 * 60_000), "lab", NOW), "Plan usage as of 5m ago, on lab");
+});
+
+// Set Up Plan Usage Bars… is offered while a Claude plan account of the machine (logged in, its numbers shown here) has
+// no plan usage, or numbers older than the usage refresh's minutes (5 when it's off) while a chat of it works; not
+// while a fetch is on its way
+test("the usage bars are wanted while an account's plan usage is missing, or old while it works", () => {
+  const windows = [{ key: "five_hour", pct: 10 }];
+  const account = (o: Partial<Group> = {}, ago = 60_000, working = false) => ({
+    plan: "Pro", loggedOut: false, limits: { updatedAt: NOW - ago, windows }, usageFetchAt: null,
+    sessions: working ? [{ state: "working" }] : [{ state: "idle" }], ...o,
+  }) as unknown as Group;
+  const wanted = (g: Group, refresh = 5) => usageBarsWanted([g], NOW, refresh);
+  assert.equal(usageBarsWanted([], NOW, 5), false, "no account");
+  assert.equal(wanted(account()), false, "fresh numbers");
+  assert.equal(wanted(account({ limits: null })), true, "none");
+  assert.equal(wanted(account({ limits: { updatedAt: NOW, windows: [] } })), true, "none in them");
+  assert.equal(wanted(account({}, 6 * 60_000)), false, "old, but nothing works: nothing brings them up to date");
+  assert.equal(wanted(account({}, 6 * 60_000, true)), true, "old while a chat works");
+  assert.equal(wanted(account({}, 4 * 60_000, true)), false, "under the refresh's 5 minutes");
+  assert.equal(wanted(account({}, 6 * 60_000, true), 10), false, "under its 10");
+  assert.equal(wanted(account({}, 6 * 60_000, true), 0), true, "refresh off: 5");
+  // a fetch on its way (its 70 s), and accounts it isn't for
+  assert.equal(wanted(account({ limits: null, usageFetchAt: NOW - 30_000 })), false, "fetching");
+  assert.equal(wanted(account({ limits: null, usageFetchAt: NOW - 90_000 })), true, "a fetch that brought none");
+  assert.equal(wanted(account({ limits: null, plan: null })), false, "no Claude plan");
+  assert.equal(wanted(account({ limits: null, loggedOut: true })), false, "logged out");
+  assert.equal(wanted(account({ limits: null, limitsHidden: true })), false, "its numbers shown on another machine's copy");
+  assert.equal(wanted(account({ limits: null, agent: "codex" as unknown as Group["agent"] })), false, "another agent's");
+  assert.equal(usageBarsWanted([account(), account({ limits: null })], NOW, 5), true, "one of them");
 });
 
 // ---------------------------------------------------------------- lists a page at a time

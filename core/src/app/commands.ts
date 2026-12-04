@@ -152,7 +152,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
     { when: "talpyDen.hidden.memories", menuWhen: "talpyDen.hidden.memories", menu: "1_view@4" }),
   session("talpyDen.showHiddenProjects", "Show Hidden Projects Again",
     { when: "talpyDen.hidden.projects", menuWhen: "talpyDen.hidden.projects", menu: "1_view@5" }),
-  app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menu: "2_usage@1" }),
+  app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menuWhen: "talpyDen.usageBarsWanted", menu: "2_usage@1" }),
   app("talpyDen.removeUsageBars", "Remove the Plan Usage Status-Line Snippet…", "removeUsageBars"),
   app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menu: "2_usage@2" }),
   session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy"),

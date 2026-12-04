@@ -674,7 +674,7 @@
         },
         {
           "command": "talpyDen.setupUsageBars",
-          "when": "view == talpyDen.view",
+          "when": "view == talpyDen.view && talpyDen.usageBarsWanted",
           "group": "2_usage@1"
         },
         {

@@ -18,7 +18,7 @@ import { windowFolders } from "./actions";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, claudeCodeGroup, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, tooltipLines } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, claudeCodeGroup, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, tooltipLines, usageBarsWanted } from "./shared/model";
 import type { GameName, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
@@ -95,9 +95,15 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
   context["talpyDen.planFolders"] = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")),
                                                  ...[...projectPlans].map((f) => path.dirname(f))])];
+  // (Set Up Plan Usage Bars… in the view's ⋯ menu only while an account of the window's machine has no plan usage or
+  // old numbers: usageBarsWanted; unsaid until its status is known, so the app's first start asks then as before)
+  const machine = machineStatus(state, currentHost);
+  if (machine && !state.demo) {
+    context["talpyDen.usageBarsWanted"] = usageBarsWanted(machine.groups, machine.generatedAt, settings.usageRefreshMinutes());
+  }
   // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their
   // machine (named when it has more), or any other
-  const groups = machineStatus(state, currentHost)?.groups ?? [];
+  const groups = machine?.groups ?? [];
   return {
     status: statusBarView(state, account, settings.showUsageInStatusBar()),
     badge: { waiting, finished: unseen.finished },

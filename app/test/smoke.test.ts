@@ -575,10 +575,11 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
-  // (an empty home, the pet shown and Talpy playful: the defaults; nothing hidden, nothing that needs you)
+  // (an empty home, the pet shown and Talpy playful: the defaults; nothing hidden, nothing that needs you; no account
+  // whose plan usage is missing or old: no Set Up Plan Usage Bars…)
   assert.deepEqual(items, [
     "Games", "Talpy: Playful",
-    "Set Up Plan Usage Bars…", "Open Usage Page on claude.ai",
+    "Open Usage Page on claude.ai",
     "Claude Accounts…", "Add Claude Account…", "Default Claude Account…",
     "Command Palette...",
   ], items.join(" | "));
@@ -611,7 +612,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
   await page.keyboard.press("Home");
   assert.equal(await keyboardOn(), "Games");
-  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");
   assert.equal(await keyboardOn(), "Open Usage Page on claude.ai");
   await page.keyboard.press("Enter");
   const ran = () => fs.readFileSync(world!.ranLog, "utf8");

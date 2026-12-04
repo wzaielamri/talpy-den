@@ -59,7 +59,7 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin } from "../../../core/src/app/firstStart";
+import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
@@ -213,6 +213,7 @@ if (!app.requestSingleInstanceLock()) {
       const report = await firstStart({
         host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
         appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal, imported: importCounts(stateFile),
+        usageBarsWanted: () => usageBarsWantedIn(shellPort.view),
       }, again);
       if (report?.core === "done") await session?.retry();
     }, (level, m) => log.line(level, m));

@@ -18,7 +18,9 @@
 //      itself.
 //    The app tries its session's core again after "done" (keepSession's retry).
 // 3. Plan usage bars: setUpUsageBars, which shows what changes, asks, and backs each file up (the snippet read only
-//    then: one that can't be read fails this step alone).
+//    then: one that can't be read fails this step alone). Only while it's wanted (usageBarsWanted: an account with no
+//    plan usage, or old numbers while a chat of it works): with every account's numbers coming in, it's skipped
+//    unasked, and the first message doesn't list it; not known yet (no status), asked as before.
 // 4. The permission hook and 5. live mode: pane.py --relay|--live status; on, `on` again (its copy brought up to date)
 //    and not asked; else asked, and `on` on Yes.
 // 6. Start at login (install.sh has no such step), only for the installed app (execPath, the app's binary; `electron .`
@@ -58,6 +60,9 @@ export interface SetupDeps {
   execPath: string; // the app's binary, for the autostart entry
   imported?: { plasma: number; vscode: number }; // the import's count (Task 13), said in the first message
   quitting?: AbortSignal; // aborted as the app quits (before its windows close): the flow ends there
+  // whether the usage bars' snippet is wanted (the window's view: its context's talpyDen.usageBarsWanted, from
+  // usageBarsWanted; undefined while not known): false, step 3 is skipped unasked
+  usageBarsWanted?: () => boolean | undefined;
 }
 
 export type StepResult = "done" | "already" | "skipped" | "unavailable" | "failed";
@@ -204,14 +209,14 @@ async function ask(d: SetupDeps, level: "info" | "warning", text: string, detail
 }
 
 // The first message's detail: what follows, after what the import brought over
-function firstDetail(imported: SetupDeps["imported"]): string {
+function firstDetail(imported: SetupDeps["imported"], usageBars: boolean): string {
   const brought = [
     ...(imported?.plasma ? [`${imported.plasma} from the Plasma widget`] : []),
     ...(imported?.vscode ? [`${imported.vscode} from VS Code`] : []),
   ];
   return (brought.length ? `Settings brought over: ${brought.join(", ")}.\n\n` : "") +
     `Talpy Den's core runs as a service of yours, started by its socket (${SOCKET}). Then, each asked first:\n` +
-    "• plan usage bars in Claude Code's status line\n" +
+    (usageBars ? "• plan usage bars in Claude Code's status line\n" : "") +
     "• answering Claude's permission prompts from Talpy Den too\n" +
     "• live mode: each step of your chats as it happens\n" +
     "• starting Talpy Den when you log in\n\n" +
@@ -308,7 +313,18 @@ const STATUS_LINE: Record<StepResult, string> = {
   failed: "The status line wasn't changed (the message before said why): Set Up Plan Usage Bars… tries again.",
 };
 
+// The window's word on the usage bars (its view's context, windowView.ts): undefined while it hasn't said (no status yet)
+export function usageBarsWantedIn(view: { context: Record<string, unknown> } | undefined): boolean | undefined {
+  const said = view?.context["talpyDen.usageBarsWanted"];
+  return typeof said === "boolean" ? said : undefined;
+}
+
+// (every account's plan usage comes in already: the step not asked)
+const BARS_NOT_WANTED = "Plan usage comes in already, so the status line was left as it is. Should an account's bars stay empty, " +
+  "Set Up Plan Usage Bars… adds the snippet.";
+
 async function statusLineStep(d: SetupDeps): Promise<Step> {
+  if (d.usageBarsWanted?.() === false) return { result: "skipped", line: BARS_NOT_WANTED };
   const { snippet } = d;
   let unreadable: string | undefined; // (why the snippet couldn't be read)
   const read = typeof snippet === "string" ? snippet : () => {
@@ -455,7 +471,7 @@ export function appSetUp(start: (again: boolean) => Promise<void>, log: (level: 
 export async function firstStart(deps: SetupDeps, again = false): Promise<SetupReport | null> {
   const { host, state } = deps;
   if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) return null;
-  const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported) }, SET_UP, NOT_NOW);
+  const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, deps.usageBarsWanted?.() !== false) }, SET_UP, NOT_NOW);
   if (go !== SET_UP || deps.quitting?.aborted) return null;
   let core: Step, statusLine: Step, relay: Step, live: Step, login: Step;
   try {
