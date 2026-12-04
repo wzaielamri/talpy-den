@@ -381,10 +381,13 @@ test("Talpy Chat's dot blinks as the CSS animation did: to a quarter and back in
   assert.ok(Math.abs(blink(300) - 0.625) < 1e-9);
 });
 
-test("nothing on the pages animates forever on the compositor's clock", () => {
+test("nothing on the pages animates forever on the compositor's clock, but a spinner, in VS Code's steps", () => {
   // An animation that never ends draws the whole page at every frame of the
   // screen (14% of a core here for a fading dot): what keeps moving moves on
-  // the beat, the small things (a spinner too) in its steps.
+  // the beat, the small things in its steps. A spinner, there only while
+  // something is busy, turns on the compositor so a busy page doesn't stop
+  // it, in steps: a frame only when it moves (6% of a core), at most 20 a
+  // second, and every spinner on the page clock's phase (the same frames).
   const css = ["webview/styles.css", "webview/pets/pets.css"].map((f) => readFileSync(path.join(repo, f), "utf8")).join("\n");
   const forever = [...css.matchAll(/animation[^;{}]*infinite[^;]*;/g)].map((m) => m[0]);
   assert.deepEqual(forever, []);
@@ -399,9 +402,13 @@ test("nothing on the pages animates forever on the compositor's clock", () => {
   walk("webview");
   assert.ok(["webview/main.tsx", "webview/chat.tsx", "webview/chat/ChatView.tsx", "webview/chat/scope.ts", "webview/components/BlinkDot.tsx",
              "webview/pets/beat.ts", "webview/util/unseen.ts"].every((f) => files.includes(f)), `(the scan reads them: ${files.length} files)`);
+  const spinner = "webview/components/Spinner.tsx";
+  const turn = readFileSync(path.join(repo, spinner), "utf8");
+  const [ms, steps] = [/SPIN_MS = (\d+)/, /SPIN_STEPS = (\d+)/].map((re) => Number(turn.match(re)?.[1]));
+  assert.ok(steps > 0 && (steps * 1000) / ms <= 20, `the spinner moves ${(steps * 1000) / ms} times a second`);
   for (const f of files) {
     const source = readFileSync(path.join(repo, f), "utf8");
-    assert.ok(!/iterations:\s*Infinity/.test(source), `${f} animates forever`);
+    if (f !== spinner) assert.ok(!/iterations:\s*Infinity/.test(source), `${f} animates forever`);
     assert.deepEqual(quickTimers(source), [], `${f} has a timer of its own for what moves`);
   }
   // (the check sees past a callback's own parentheses)

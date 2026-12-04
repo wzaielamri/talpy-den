@@ -354,10 +354,3 @@ export function progressTransform(ms: number): string {
   const [x, scale] = t < 0.5 ? [5000 * t, 1 + 4 * t] : [2500 + 4800 * (t - 0.5), 3 - 4 * (t - 0.5)];
   return `translateX(${x.toFixed(1)}%) scaleX(${scale.toFixed(3)})`;
 }
-
-// A spinner's turn at a step of the page's clock (pets/beat.ts stepOf), in degrees: an eighth of a turn a step, a turn
-// in two seconds at four steps a second (VS Code's ~spin and the spinner's CSS animation turned smoothly, at every
-// frame of the screen)
-export function spinTurn(step: number): number {
-  return (((step % 8) + 8) % 8) * 45;
-}

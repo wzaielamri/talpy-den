@@ -2204,7 +2204,7 @@ button.wf-phase-line:hover {
   border: 2px solid var(--td-track);
   border-top-color: var(--td-working);
   border-radius: 50%;
-  /* (turned in the page's steps: components/Spinner.tsx) */
+  /* (turned on the compositor, in VS Code's steps: components/Spinner.tsx) */
 }
 
 /* ---------------------------------------------------------------------------

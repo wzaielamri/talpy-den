@@ -1,6 +1,6 @@
 // One clock for what keeps moving on a page (the widget's hub/Beat.qml): the
 // pets' stages, the big Talpy's light and stars (stage.ts), Talpy's glyph
-// (TalpyIcon), Talpy Chat's blinking dot and the spinners. It beats BEAT_MS
+// (TalpyIcon), Talpy Chat's blinking dot and a dialog's busy bar. It beats BEAT_MS
 // apart, on the screen's frame nearest each beat (every other frame of a 60 Hz
 // screen), only while something waits for a beat, and not while nobody sees
 // the page (hidden, or its host says so: beatShown). Each frame the page draws
@@ -10,15 +10,17 @@
 // opacity 14%; a working Talpy Chat window, its glyph ten times a second, 15 to
 // 20% in the renderer and as much in the GPU process), so whatever moves on a
 // page moves on the same beats, one frame for all of it, and the small things
-// (the glyph, the dot, a spinner) move in steps: on one grid of the page's
+// (the glyph, the dot) move in steps: on one grid of the page's
 // clock, STEP_MS apart (nextStep), so that whenever each began they all move on
 // the same frame, four frames a second where only they move. A wish can be
-// quick (a pet in your hand, a game): then it comes true the next frame.
+// quick (a pet in your hand, a game): then it comes true the next frame. A
+// spinner turns on the compositor instead, in steps (Spinner.tsx), so a busy
+// page doesn't stop it; it asks here whether anyone sees the page (onPageSeen).
 
 export const BEAT_MS = 1000 / 30;
 export const FRAME_MS = 1000 / 60;
-// The small things' steps: four a second (TalpyIcon, BlinkDot, Spinner; a
-// busy bar takes half of one)
+// The small things' steps: four a second (TalpyIcon, BlinkDot; a busy bar
+// takes half of one)
 export const STEP_MS = 250;
 
 // When the timer wakes the page to ask for the beat's frame. Chromium hands a
@@ -95,7 +97,7 @@ export function nextBeat(fn: (now: number) => void, quick = false, count = 1): n
 
 // fn(now) on the next step of the page's clock (every: STEP_MS, or a part or a
 // multiple of it), on the beat nearest it: what moves in steps (the glyph, a
-// blinking dot, a spinner) moves on the same frames whenever each began. A step
+// blinking dot) moves on the same frames whenever each began. A step
 // up to half a frame away counts as now (a follower that wishes again from its
 // own step gets the next one, not the same)
 export function nextStep(fn: (now: number) => void, every = STEP_MS): number {
@@ -133,6 +135,7 @@ export function beatShown(shown: boolean): void {
   hostShown = shown;
   if (shown) schedule();
   else unschedule();
+  seenNow();
 }
 
 if (typeof document !== "undefined")
@@ -140,7 +143,31 @@ if (typeof document !== "undefined")
     pageShown = document.visibilityState !== "hidden";
     if (pageShown) schedule();
     else unschedule();
+    seenNow();
   });
+
+// Whether anyone sees the page (its host says so, and it isn't hidden): what
+// moves on the compositor's clock (a spinner) stops while nobody does
+export function pageSeen(): boolean {
+  return hostShown && pageShown;
+}
+
+const seenFns = new Set<(seen: boolean) => void>();
+let seenWas = hostShown && pageShown;
+
+// fn(seen) each time whether anyone sees the page changes; the returned
+// function stops it
+export function onPageSeen(fn: (seen: boolean) => void): () => void {
+  seenFns.add(fn);
+  return () => void seenFns.delete(fn);
+}
+
+function seenNow(): void {
+  const seen = pageSeen();
+  if (seen === seenWas) return;
+  seenWas = seen;
+  for (const fn of [...seenFns]) fn(seen);
+}
 
 // (no timer, no frame)
 function unschedule(): void {

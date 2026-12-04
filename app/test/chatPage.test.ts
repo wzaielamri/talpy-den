@@ -2,7 +2,8 @@
 // with the made-up chat chatHarness.tsx sends as chatPanes.ts would), in real Electron on Chromium's headless platform,
 // in a window never shown: what needs Chromium's own layout and scrolling, which no stub has. Show earlier keeps what
 // you read where it is on the screen. What a working chat draws: its window's frames, counted as the offscreen
-// window's paints (each a frame the page drew).
+// window's paints (each a frame the page drew). And the dashboard's page (vscode/dev/harness.html), built beside it: what
+// its spinners draw.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -28,8 +29,9 @@ before(async () => {
     const built = spawnSync(process.execPath, [path.join(VSCODE, "esbuild.mjs"), ...args], { cwd: VSCODE, encoding: "utf8" });
     assert.equal(built.status, 0, built.stderr);
   }
-  fs.writeFileSync(path.join(root, "dev", "chat.html"), fs.readFileSync(path.join(VSCODE, "dev", "chat.html"), "utf8")
-    .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
+  for (const html of ["chat.html", "harness.html"])
+    fs.writeFileSync(path.join(root, "dev", html), fs.readFileSync(path.join(VSCODE, "dev", html), "utf8")
+      .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "chat-page", main: "main.js" }));
   fs.writeFileSync(path.join(root, "main.js"), [
     'const { app, BrowserWindow } = require("electron");',
@@ -751,5 +753,45 @@ describe("a working chat's new step", () => {
     assert.ok(await page.evaluate(() => getSelection()!.anchorNode!.isConnected && getSelection()!.focusNode!.isConnected));
     assert.equal(await marks(), marked, "the marks too, in the rows drawn");
     assert.equal(await more.getAttribute("aria-expanded"), "true", "and the fold as it was");
+  });
+});
+
+describe("a spinner on the dashboard's page", () => {
+  // (the frames the window drew in ms, timed in the main process: the page's own thread may be busy meanwhile)
+  const paintsFor = (ms: number): Promise<number> => app.evaluate(async (_electron, t) => {
+    const g = globalThis as unknown as { paints: number };
+    g.paints = 0;
+    await new Promise((done) => setTimeout(done, t));
+    return g.paints;
+  }, ms);
+  const turning = () => page.evaluate(() => [...document.querySelectorAll(".spinner[role=status]")].map((e) => e.getAnimations().length));
+
+  // Each SSH host being checked has one (?loading=1), as a tab's first read has. It was turned from the page's script, an
+  // eighth of a turn four times a second: it stuttered, and stood still while the page was busy (a tab's answer drawn).
+  // The compositor turns it now, as VS Code turns its own (20 moves a second; a frame drawn only when it moves, where a
+  // smooth turn draws every frame of the screen), every spinner on the same frames. Bounds a CI machine holds.
+  test("it turns while the page is busy, twenty moves a second, and stands still while nobody sees it", skip, async (t) => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=700&theme=dark&banner=0&loading=1`);
+    await page.locator(".spinner[role=status]").first().waitFor({ timeout: 20000 });
+    await awhile(1500);
+    assert.ok((await turning()).every((n) => n === 1), "each spinner turns");
+    // (the page's thread busy for 3 s: what moves in its own steps stands still meanwhile, the pets, Talpy's glyph)
+    await page.evaluate(() => void setTimeout(() => {
+      const end = performance.now() + 3000;
+      while (performance.now() < end) { /* busy */ }
+    }, 0));
+    await paintsFor(300);
+    const busy = await paintsFor(2000);
+    // nobody sees the page: no frame at all, and seen again, it turns again
+    await page.evaluate(() => window.postMessage({ type: "visible", visible: false }, "*"));
+    assert.ok((await turning()).every((n) => n === 0), "unseen, it stands still");
+    await paintsFor(300); // (what the page drew as it was told: the spinner upright, the rest held)
+    const unseen = await paintsFor(2000);
+    await page.evaluate(() => window.postMessage({ type: "visible", visible: true }, "*"));
+    assert.ok((await turning()).every((n) => n === 1), "seen again, it turns");
+    t.diagnostic(`frames in 2 s: busy ${busy}, unseen ${unseen}`);
+    assert.ok(busy >= 20 && busy <= 60, `${busy} frames in 2 s while the page was busy (40: twenty moves a second)`);
+    assert.equal(unseen, 0);
   });
 });
