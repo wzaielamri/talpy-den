@@ -25,6 +25,7 @@ const VSCODE_ONLY = /VS\s+Code|editor tab|this window's terminal|a terminal of t
 // before it is the whole text)
 const ALLOWED: Record<string, string[]> = {
   "core/src/actions.ts": [
+    "nor in VS Code's Claude Code extension", // (where claude was looked for: the program's extension, its own claude)
     "a terminal of a VS Code window connected to", // (a host's chat in VS Code's terminal there: the program it runs in)
     "Open in VS Code", // (a host's chat in VS Code's Claude Code panel, handed to VS Code connected to it)
     "In VS Code", // (New Chat…'s Claude Code chat tab: VS Code's panel)
@@ -44,6 +45,7 @@ const ALLOWED: Record<string, string[]> = {
     "it was last open in VS Code's Claude panel", // (a chat that isn't open, last open there: a held reply asks first)
   ],
   "core/src/shared/model.ts": [
+    "nor in VS Code's Claude Code extension", // (where claude was looked for, as actions.ts says)
     "they open in a terminal or in VS Code", // (where else such a host's chats open: VS Code's panel)
     "in a VS Code window connected to", // (the reopen hint: VS Code's panel, a window of it connected to the host)
     "in the VS Code window that has the chat's folder",
@@ -82,7 +84,8 @@ const ALLOWED: Record<string, string[]> = {
   "vscode/webview/util/settingsPage.ts": [", your VS Code theme", ", VS Code's default"],
   // (its Accounts section: the other programs that leave a hidden account out too, as clientWords.ts's hiddenFrom says
   // them for the app)
-  "vscode/webview/util/accountsPage.ts": ["(in VS Code, the Plasma widget and GNOME too)"],
+  "vscode/webview/util/accountsPage.ts": ["(in VS Code, the Plasma widget and GNOME too)",
+    "nor in VS Code's Claude Code extension"], // (where claude was looked for, as actions.ts says)
 };
 
 // The files scanned, by their path in the repository: the pages (vscode/webview), and the core's own files and its

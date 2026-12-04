@@ -3,7 +3,7 @@
 ## Requirements
 
 - **KDE Plasma 6** (6.0 or newer). Plasma 5 isn't supported: Kubuntu 24.04 LTS, for example, ships Plasma 5.27.
-- **Claude Code** (the `claude` command), signed in. Talpy Den finds it on PATH, in `~/.local/bin` (Claude's installer) and npm's, bun's, Volta's, pnpm's or nvm's folders, or else on the PATH your login shell sets up.
+- **Claude Code** (the `claude` command), signed in. Talpy Den finds it on PATH, in `~/.local/bin` (Claude's installer) and npm's, bun's, Volta's, pnpm's or nvm's folders, or else on the PATH your login shell sets up. Without one, it uses the `claude` that comes with VS Code's Claude Code extension, if that's installed (its newest version; a VS Code server's on an SSH host or in a container), so background chats, new chats in Talpy Chat, **Keep going** and the usage numbers work with the extension alone; the Talpy Chat and Terminal switches' tooltips say so. Where neither is there, what's greyed out for it says, on hover, what the command brings and where to install it ([Claude Code's setup page](https://code.claude.com/docs/en/setup)).
 - **python3**, 3.7 or newer. Every Plasma 6 distribution already has it.
 - **jq**, for the status-line snippet that supplies plan usage and context.
 - Optional:

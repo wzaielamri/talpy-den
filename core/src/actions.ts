@@ -33,6 +33,7 @@ import {
   canMoveToClaudeCode,
   chatRefOf,
   claudeCodeHere,
+  claudeCommandHint,
   cliInstalled,
   containerOf,
   containerPlaces,
@@ -1203,7 +1204,7 @@ export class Actions {
     const cli = this.cliOn(host);
     const panel = await this.panelChoice(group);
     const blocked = !cli && !panel.length
-      ? `Can't start a chat in a terminal: Claude Code's claude command isn't installed ${host ? hostWhere(host) : "on this computer"}: it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, nor on the login shell's PATH.`
+      ? `Can't start a chat in a terminal: Claude Code's claude command isn't installed ${host ? hostWhere(host) : "on this computer"}: it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, on the login shell's PATH, nor in VS Code's Claude Code extension.`
       : "";
     const home = group.homeChatCommand ?? "";
     const chat = chatCommandOf(home);
@@ -1385,6 +1386,7 @@ export class Actions {
       needsTask: o.needsTask,
       limit: reset && o.cli ? `in ${duration(reset.at - Date.now())}, at ${at}` : "",
       later: o.cli,
+      ...(o.cli ? {} : { cliHint: claudeCommandHint(host) }),
     };
   }
 

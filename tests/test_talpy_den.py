@@ -4102,7 +4102,7 @@ class UsageFetchFixture(Fixture):
     def setUp(self):
         super().setUp()
         self.spawned = []
-        for p in (mock.patch.object(td, "find_claude", lambda home, ask_shell=False: self.CLAUDE),
+        for p in (mock.patch.object(td, "find_claude", lambda home, ask_shell=False, bundled=True: self.CLAUDE),
                   mock.patch.object(td, "spawn_detached", lambda argv, cwd, env: self.spawned.append((argv, cwd, env)))):
             p.start()
             self.addCleanup(p.stop)
@@ -4217,7 +4217,7 @@ class UsageRefreshTests(UsageFetchFixture):
         self.assertTrue(self.group(self.result, "work")["loggedOut"])
 
     def test_not_without_claude(self):
-        with mock.patch.object(td, "find_claude", lambda home, ask_shell=False: "claude"):
+        with mock.patch.object(td, "find_claude", lambda home, ask_shell=False, bundled=True: "claude"):
             self.assertEqual(self.check(), [])
         self.assertFalse((self.cache / "usage-check.json").exists())
 

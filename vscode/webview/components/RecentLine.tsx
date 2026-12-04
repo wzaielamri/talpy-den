@@ -1,4 +1,4 @@
-import { ago, chatMark, claudeCodeHere, claudeCodeReopenHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { ago, bundledClaudeNote, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewPending, testsText } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
@@ -31,6 +31,11 @@ export interface Reopen {
   terminalHint: string;
   codeHint: string;
   reopen: string;
+  // no claude command on the chat's machine: what it brings and how to get it (claudeCommandHint), for what's greyed
+  // out for it (the switch's Terminal half, a line that can't reopen); "" when it's there
+  cliHint: string;
+  // the claude found is the Claude Code extension's (bundledClaudeNote), for the switch's tooltips; "" otherwise
+  cliNote: string;
 }
 
 export function reopenOf(view: ViewState, group: Group): Reopen {
@@ -45,9 +50,11 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
   const terminalHint = terminalReopenHint(group.host, cliHere);
   const codeHint = claudeCodeReopenHint(group, view.claudeCode, view.status?.groups ?? [], shell);
   const canOpen = inCode || cliHere;
-  const reopen = !canOpen ? `${terminalHint}\n${codeHint}` : inCode ? codeHint : inTalpy ? talpyHint : terminalHint;
+  const cliHint = cliHere ? "" : claudeCommandHint(group.host);
+  const reopen = !canOpen ? `${terminalHint}\n${codeHint}\n${cliHint}` : inCode ? codeHint : inTalpy ? talpyHint : terminalHint;
   return { talpyHere: talpyChatHere(place, group.host, true), cliHere, codeHere, inTalpy, inCode, canOpen,
-           talpyTitle: talpyChatTitle(place, group.host, true), talpyHint, terminalHint, codeHint, reopen };
+           talpyTitle: talpyChatTitle(place, group.host, true), talpyHint, terminalHint, codeHint, reopen,
+           cliHint, cliNote: bundledClaudeNote(status, group.host) };
 }
 
 // One of an account's chats that no Claude has open (Recent chats, ★ Starred

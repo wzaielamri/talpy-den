@@ -15,6 +15,7 @@ import type { PickItem } from "../src/host";
 import type { ChatPanesPort } from "../src/ports";
 import type { ClientKind } from "../src/protocol/hello";
 import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
+import { claudeCommandHint } from "../src/shared/model";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
 import type { ChatRef, Group } from "../src/shared/types";
@@ -38,7 +39,7 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // Code chat tab); hostGroups: the accounts of the SSH host lab, which answered its last check (another than the
 // window's); shown: the hosts and containers the dashboard shows (what a check reads)
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; visible?: boolean;
-                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[] } = {}) => {
+                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -63,7 +64,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined), shownHosts: () => opts.shown ?? [],
-    state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
+    state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: opts.cli ?? true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
   // (Talpy Chat's new tabs: what each was opened with)
@@ -327,6 +328,16 @@ test("New Chat… is one dialog in the app, VS Code's quick pick in VS Code", as
   const planned = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")] });
   await planned.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: "/w/app" } as never);
   assert.deepEqual([planned.fake.recorded.newChats[0].accounts.length, planned.fake.recorded.newChats[0].fixed, planned.fake.recorded.newChats[0].plan], [1, true, true]);
+  assert.deepEqual(form.accounts.map((a) => a.cliHint), [undefined, undefined], "a claude command on both");
+  // no claude command here: no Talpy Chat, no terminal, nothing later; what it brings and where to get it, for hovering
+  // the line that says so (the last of off's) and a Start that can't go for it
+  const without = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")], cli: false });
+  await without.actions.newChat();
+  const [here, lab] = without.fake.recorded.newChats[0].accounts;
+  assert.deepEqual([here.places.map((p) => p.place), here.later, here.off.at(-1), here.cliHint],
+    [[], false, "No terminal: there's no claude command on this computer", claudeCommandHint()]);
+  assert.match(here.blocked, /^Can't start a chat in a terminal: .* nor in VS Code's Claude Code extension\.$/);
+  assert.equal(lab.cliHint, undefined, "lab has one");
 });
 
 // What the dialog's answer starts is what VS Code's quick pick starts for the same choice (the app's terminal is the

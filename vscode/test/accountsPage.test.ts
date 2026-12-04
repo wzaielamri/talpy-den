@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { claudeCommandHint } from "../../core/src/shared/model";
 import type { AccountInfo } from "../../core/src/shared/types";
 import {
   accountsMatch, addCommandLabel, type CardContext, cardButtons, cardCommand, cardLines, canAdd, linkedNote, machines, machineNote, machineTitle, nameLine,
@@ -71,7 +72,8 @@ test("Log out… is off while chats run on it, with the widget's tip", () => {
   assert.deepEqual(button(work, "logout"), { id: "logout", label: "Log out…", enabled: true, tip: "Claude deletes this account's login (claude auth logout)." });
   assert.equal(button(old, "login")?.enabled, true);
   assert.deepEqual([button(old, "login", ctx({ canCheck: false }))?.enabled, button(old, "login", ctx({ canCheck: false }))?.tip],
-    [false, "Needs the claude command, which isn't found (on PATH, in ~/.local/bin, npm's or nvm's folders)."]);
+    [false, "Needs the claude command, which isn't found (on PATH, in ~/.local/bin, npm's or nvm's folders, nor in VS Code's Claude Code extension).\n" +
+            claudeCommandHint()]);
   // Remove…: off where accounts.py won't let it go, saying why
   assert.deepEqual([button(personal, "remove")?.enabled, button(personal, "remove")?.tip], [false, personal.notRemovable]);
   assert.deepEqual([button(work, "remove")?.enabled, button(work, "remove")?.tip], [true, "Logs out and moves the folder to the Trash."]);
