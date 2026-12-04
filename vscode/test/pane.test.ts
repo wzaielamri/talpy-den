@@ -499,12 +499,15 @@ test("a code block's Copy leaves out the ! of a command for Claude's prompt, eac
     assert.equal(clipboardCode(code), code);
 });
 
-test("Show earlier goes up to the most a tab shows, then the tab says only the last steps are shown", async () => {
+test("Show earlier goes up to the most the newest part shows, then on in the past view, read around its first item", async () => {
   const row = demoState(NOW).status!.groups.flatMap((g) => g.sessions)[0];
-  const limits: string[] = [];
+  const limits: string[] = [], slices: string[][] = [];
+  const item = { kind: "you", key: "u1", text: "x", at: NOW };
   // (the watcher, --wait, finds nothing new)
   const backend = { pane: async (args: string[]) => (args.includes("--wait") ? { ok: true, unchanged: true }
-    : (limits.push(args[args.indexOf("--limit") + 1]), { ok: true, items: [], more: true, stamp: `s${limits.length}` })) };
+    : args.includes("--slice") ? (slices.push(args.slice(args.indexOf("--slice"), args.indexOf("--slice") + 6)),
+                                  { ok: true, key: "u1", found: true, items: [{ ...item, key: "old1" }, item], earlier: true, later: true })
+    : (limits.push(args[args.indexOf("--limit") + 1]), { ok: true, items: [item], more: true, stamp: `s${limits.length}` })) };
   const dash = { opened() {}, state: () => demoState(NOW), refresh: async () => undefined, pollHost: async () => undefined, onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false };
   const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false });
   const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -517,11 +520,16 @@ test("Show earlier goes up to the most a tab shows, then the tab says only the l
     panel.receive({ type: "more" });
     await tick();
   }
+  await tick();
   panel.dispose();
-  const answers = panel.sent.filter((m) => (m as { type: string }).type === "conversation").map((m) => (m as { answer: { more?: boolean; capped?: boolean } }).answer);
-  assert.deepEqual(limits, ["120", "240", "480", "960", "1920", "2000", "2000"]);
-  assert.deepEqual([answers[0].more, answers[0].capped], [true, false]);
-  assert.deepEqual([answers.at(-1)!.more, answers.at(-1)!.capped], [false, true]);
+  type Answer = { more?: boolean; capped?: boolean; past?: { key: string; later: boolean }; items?: { key: string }[] };
+  const answers = panel.sent.filter((m) => (m as { type: string }).type === "conversation").map((m) => (m as { answer: Answer }).answer);
+  // (into the past view, its newest part read as at first again: it shows none of it)
+  assert.deepEqual(limits, ["120", "240", "480", "960", "1920", "2000", "120"]);
+  assert.deepEqual(slices, [["--slice", "u1", "--above", "500", "--below", "0"]]);
+  assert.deepEqual([answers[0].more, "capped" in answers[0], "past" in answers[0]], [true, false, false]);
+  const last = answers.at(-1)!;
+  assert.deepEqual([last.more, last.past, last.items!.map((it) => it.key)], [true, { key: "u1", later: true }, ["old1", "u1"]]);
 });
 
 // What a tile's frame says of its chat (Task 21): a running chat's state and its row's reason (a failed one in the

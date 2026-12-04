@@ -1638,8 +1638,7 @@ class Pane implements Disposable, ReadPlace {
         // Copied is said once it's on the clipboard
         if (typeof m.text !== "string" || typeof m.key !== "string" || typeof m.id !== "number") break;
         let text = m.text;
-        // (whole: a bookmark further back than the tab shows, read from the transcript in any case)
-        if ((copyCut(text) || m.whole === true) && !this.fresh) {
+        if (copyCut(text) && !this.fresh) {
           const r = await backend.pane(["--reply-text", this.chatId, "--key", m.key, ...profile, ...where], this.host ? 30000 : 15000);
           if (!r.ok || typeof r.text !== "string") {
             this.post({ type: "copied", id: m.id, ok: false, message: `Couldn't copy all of it: ${String(r.message ?? "it couldn't be read")}` });

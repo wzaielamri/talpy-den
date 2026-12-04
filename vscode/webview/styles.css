@@ -4665,6 +4665,16 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   align-self: center;
   margin-bottom: 8px;
 }
+/* (the past view's end: what it is, Show later, Back to latest; centred under its last row, wrapping when narrow) */
+.pane-past-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  margin: 10px 0 8px;
+  text-align: center;
+}
 
 .center {
   text-align: center;
@@ -5515,8 +5525,6 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
-.pane-bm.far .pane-bm-who,
-.pane-bm.far .pane-bm-text,
 .pane-bm.gone .pane-bm-who,
 .pane-bm.gone .pane-bm-text {
   opacity: 0.55;
@@ -5563,6 +5571,11 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   width: 1.1em;
   height: 1.1em;
   transform: rotate(-90deg);
+}
+.pane-bm-down {   /* (in the past view: one further on than what's shown) */
+  width: 1.1em;
+  height: 1.1em;
+  transform: rotate(90deg);
 }
 
 .pane-bm-x {

@@ -417,6 +417,12 @@ function ContextPill({ ctx, open, onOpen }: { ctx: ContextLeft; open: boolean; o
 }
 
 // The first row in the list's view (a keyed item of it, not a day's line), and its top from the list's top
+// (the time of the newest of the items that has one: the past view's end, for the bookmarks after it)
+function lastAt(items: readonly PaneItem[]): number {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].at) return items[i].at!;
+  return 0;
+}
+
 function placeIn(list: HTMLElement): { key: string; at: number } | null {
   const top = list.getBoundingClientRect().top;
   for (const row of list.children) {
@@ -682,7 +688,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const chatSaid = useRef("");
   const [items, setItems] = useState<PaneItem[]>([]);
   const [more, setMore] = useState(false);
-  const [capped, setCapped] = useState(false); // (Show earlier went as far as a tab goes)
+  // (the past view: the items around a message further back, its key and whether there are newer ones before the
+  // newest part, chatRead.ts; null: the newest part)
+  const [past, setPast] = useState<{ key: string; later: boolean } | null>(null);
+  const pastNow = useRef(past);
+  pastNow.current = past;
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [loadMissing, setLoadMissing] = useState(false); // (no transcript: it hasn't started yet, or it's gone: a note, not an error)
@@ -749,6 +759,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // Show earlier: the first item when it was clicked (null: none on its way), and the row to keep in its place on the
   // screen as the answer is drawn (placeIn: the first one in view, its top from the list's)
   const earlierFrom = useRef<string | null>(null);
+  const laterFrom = useRef<string | null>(null); // (Show later: the last item when it was clicked, the same way)
   const keepPlace = useRef<{ key: string; at: number } | null>(null);
   // What came in below while you're scrolled up (the "3 new" badge): the keys there when you
   // left the end, till you're back at it
@@ -790,7 +801,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   chatIdNow.current = chat?.chatId ?? "";
   const [marksOn, setMarksOn] = useState(false);   // (their list, open)
   const [markGoing, setGoing] = useState("");   // (one further back than what's shown, read for now: "Going there…")
-  const [settled, setSettled] = useState<Readonly<Record<string, "far" | "gone">>>({});   // (what a read for one found)
+  const [settled, setSettled] = useState<Readonly<Record<string, "gone">>>({});   // (what a read for one found)
   const [current, setCurrent] = useState("");   // (the one gone to last: framed in the list)
   const [pendingJump, setPendingJump] = useState<{ key: string; close: boolean } | null>(null);   // (to go to once it's drawn)
   const hoverKey = useRef("");   // (the message the hover bar is on)
@@ -1425,6 +1436,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setLoadMissing(!!a.missing);
           setGoing("");   // (a read further back for a bookmark: it didn't)
           earlierFrom.current = null;
+          laterFrom.current = null;
         }
         else if (!a.unchanged) {
           if (!firstRead.current && a.items?.length) firstRead.current = { at: Date.now(), last: lastReply(a.items)?.key ?? "" };
@@ -1437,6 +1449,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             if (keepPlace.current) follow.current = false;
             if (String(a.items?.[0]?.key ?? "") !== earlierFrom.current) earlierFrom.current = null;
           }
+          // (Show later asked, in the past view: the same, the newer part below it; what's above may be let go)
+          if (laterFrom.current !== null && el) {
+            keepPlace.current = placeIn(el);
+            if (keepPlace.current) follow.current = false;
+            if (String(a.items?.at(-1)?.key ?? "") !== laterFrom.current) laterFrom.current = null;
+          }
           setLoadError("");
           setTurn({ ended: a.ended ?? null, over: !!a.over, asks: a.asks ?? null, predicted: a.predicted ?? null });
           setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [] });
@@ -1445,7 +1463,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           // (an item the same as shown stays the object shown: its row draws nothing, ItemRow)
           setItems((was) => reuseItems(was, a.items ?? []));
           setMore(!!a.more);
-          setCapped(!!a.capped);
+          setPast(a.past ?? null);
           setLoaded(true);
           // (its bookmarks, a newer list than shown and none of yours on its way; a read further back
           // for one: go to it once it's drawn, or say where it is)
@@ -1455,7 +1473,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             putMarks({ list: Array.isArray(a.bookmarks) ? a.bookmarks : [], v: a.bookmarksV });
           // (its side questions: a newer list than shown)
           if (newerSides(a.sides, a.sidesV, sidesNow.current.v)) putSides({ list: a.sides ?? [], v: a.sidesV ?? 0 });
-          if (typeof a.reach === "string" && a.reach) reachedNow.current(a.reach, a.reached);
+          if (typeof a.reach === "string" && a.reach) reachedNow.current(a.reach, a.reached, a.reachError);
         }
       } else if (m.type === "review") {
         setReviewLoading(false);
@@ -1755,6 +1773,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       if (next.restUntil) setRestUntil(next.restUntil);
     }
     sentAt.current = Date.now();
+    if (pastNow.current) toEnd();   // (in the past view: back to the newest, where your message shows)
     setNewSince((was) => newSinceAfterSend(was, said));   // (you've read on: the line goes; not for its Recap)
     askUsual();
     // (a background chat that asks you something: your words answer it, as in its own prompt; never stopped for it)
@@ -1882,7 +1901,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // reply shown cut is read whole first); Copied is said once it's on the clipboard, on the message
   // (copiedKey) or, from the key, under the conversation
   const copyId = useRef(0);
-  const copying = useRef(new Map<number, { key: string; hover: boolean; far?: boolean }>());
+  const copying = useRef(new Map<number, { key: string; hover: boolean }>());
   const [copiedKey, setCopiedKey] = useState("");
   useEffect(() => {
     if (!copiedKey) return undefined;
@@ -1900,7 +1919,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const c = copying.current.get(m.id);
     copying.current.delete(m.id);
     if (!m.ok) setInfo({ ok: false, message: m.message });
-    else if (c?.far) setInfo({ ok: true, message: "Copied: it's further back than the last 2000 steps Talpy Chat shows" });
     else if (c?.hover) setCopiedKey(c.key);
     else if (c) setInfo({ ok: true, message: "Copied Claude's last reply" });
   });
@@ -1994,14 +2012,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     closeAfterReach.current = close ? key : "";
     post({ type: "reach", key });
   };
-  const reachedNow = useRef((_key: string, _reached: Conversation["reached"]) => {});
-  reachedNow.current = (key, reached) => {
+  const reachedNow = useRef((_key: string, _reached: Conversation["reached"], _error?: string) => {});
+  reachedNow.current = (key, reached, error) => {
     setGoing((g) => (g === key ? "" : g));
     if (reached === "here") setPendingJump({ key, close: closeAfterReach.current === key });
-    else if (reached === "far" || reached === "gone") {
+    else if (reached === "gone") {
       setSettled((was) => ({ ...was, [key]: reached }));
-      if (reached === "gone") setInfo({ ok: false, message: "That message isn't in the chat any more" });
-    }
+      setInfo({ ok: false, message: "That message isn't in the chat any more" });
+    } else setInfo({ ok: false, message: error ? `Couldn't go there: ${error}` : "Couldn't go there" });
     if (closeAfterReach.current === key) closeAfterReach.current = "";
   };
   const closeMarks = () => {
@@ -2019,7 +2037,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const states: Record<string, BookmarkState> = {};
     const tops: Record<string, number> = {};
     for (const m of all) {
-      states[m.key] = stateOf(m, loadedKeys, more, capped, settled);
+      states[m.key] = stateOf(m, loadedKeys, more || !!past, false, settled);
       const row = states[m.key] === "here" ? rows.get(m.key) : undefined;
       if (row) tops[m.key] = row.offsetTop - 8;
     }
@@ -2029,18 +2047,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     else if ("reach" in r) reachMark(r.reach);
     else toEnd();
   };
-  // A click in the list (BookmarkList): here, it's gone to; earlier, read for, then gone to; too far
-  // back, copied (read from the transcript); gone, it says so. The list closes after a jump unless
-  // it's beside the chat or the chat is wide enough (stays), and your reply box has the focus
+  // A click in the list (BookmarkList): here, it's gone to; elsewhere (further back, or past the past
+  // view's end), read for, then gone to, however far back (the past view around it); gone, it says so.
+  // The list closes after a jump unless it's beside the chat or the chat is wide enough (stays), and
+  // your reply box has the focus
   const goFromList = (m: Bookmark, state: BookmarkState, stays: boolean) => {
     if (state === "here") goToMark(m.key, !stays);
-    else if (state === "earlier") {
-      if (markGoing !== m.key) reachMark(m.key, !stays);
-    } else if (state === "far") {
-      const id = ++copyId.current;
-      copying.current.set(id, { key: m.key, hover: false, far: true });
-      post({ type: "copyItem", id, key: m.key, text: "", whole: true });
-    } else setInfo({ ok: false, message: "That message isn't in the chat any more" });
+    else if (state === "gone") setInfo({ ok: false, message: "That message isn't in the chat any more" });
+    else if (markGoing !== m.key) reachMark(m.key, !stays);
   };
 
   // The ? list of Talpy Chat's keys; Alt+Y / Alt+A / Alt+N for what it asks (AskBox does it, as a click)
@@ -2147,7 +2161,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   shownNow.current = shownItems;
   // A line before the first item of each new day (dayBreaks), and what came in below since you scrolled up
   const breaks = useMemo(() => dayBreaks(shownItems, tab === "steps"), [shownItems, tab]);
-  const unseen = useMemo(() => (seen ? newBelow(seen, shownItems, tab === "steps") : 0), [seen, shownItems, tab]);
+  // (in the past view what Show later reads isn't new: ↓ Latest there)
+  const unseen = useMemo(() => (seen && !past ? newBelow(seen, shownItems, tab === "steps") : 0), [seen, past, shownItems, tab]);
   // The context menu's actions: /compact (what it must keep), when the turn ends while Claude works or asks (typedLater);
   // the handoff prompt, then (the effect below) Claude's note in a new chat's box
   const compactNow = () => {
@@ -2178,6 +2193,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     follow.current = true;
     seenNow.current = null;
     earlierFrom.current = null;
+    laterFrom.current = null;
     keepPlace.current = null;
     setSeen(null);
     setGoing("");
@@ -3380,8 +3396,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 onClick={() => { earlierFrom.current = String(itemsNow.current[0]?.key ?? ""); post({ type: "more" }); }}>
                 Show earlier
               </button>
-            ) : capped ? (
-              <div class="muted center small">Only its last 2000 steps are shown here.</div>
             ) : null}
             {(!loaded || loadError) && !gone ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
             {chat?.fresh && !shownItems.length ? (
@@ -3393,7 +3407,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               </div>
             ) : null}
             {steps}
-            {chat?.state === "working" || starting ? (
+            {past ? (
+              <div class="pane-past-end">
+                <span class="muted small">{past.later ? "An earlier part of the chat: newer steps aren't shown below" : "An earlier part of the chat"}</span>
+                {past.later ? (
+                  <button type="button" class="btn secondary small"
+                    onClick={() => { laterFrom.current = String(itemsNow.current.at(-1)?.key ?? ""); post({ type: "later" }); }}>
+                    Show later
+                  </button>
+                ) : null}
+                <button type="button" class="btn secondary small" title="Back to the newest part of the chat (End)" onClick={toEnd}>
+                  Back to latest
+                </button>
+              </div>
+            ) : null}
+            {!past && (chat?.state === "working" || starting) ? (
               <div class="pane-item pane-working">
                 <span class="pane-gutter">
                   <TalpyIcon state="thinking" moving={shown} />
@@ -3411,11 +3439,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 ) : null}
               </div>
             ) : null}
-            {chat?.state === "working" && soFar.shells.length ? <ShellLines shells={soFar.shells} steps={tab === "steps"} /> : null}
+            {!past && chat?.state === "working" && soFar.shells.length ? <ShellLines shells={soFar.shells} steps={tab === "steps"} /> : null}
             <HoverBar list={list} itemOf={(key) => shownNow.current.find((it) => it.key === key)} copied={copiedKey} onCopy={(it) => copyItem(it, true)}
               marked={(key) => !!markedKeys[key]} onMark={toggleMark} hovered={hoverKey} />
             {/* (↓ Latest whenever it isn't at its newest, ↓ 3 new once something came in below: at the list's
-                bottom, over it, so it moves nothing; gone at the end. Nothing in it moves) */}
+                bottom, over it, so it moves nothing; gone at the end (the past view's: its bar says Back to
+                latest there). Nothing in it moves) */}
             {seen && loaded && shownItems.length ? (
               <div class="pane-below-at">
                 <button type="button" class="pane-below" title={newHint(unseen)} onClick={toEnd}>
@@ -3426,7 +3455,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </div>
           {/* (the chat's bookmarks: over the list's top right, or beside it; outside it, so it's laid out alone) */}
           {marksOn ? (
-            <BookmarkList marks={marks.list} loaded={loadedKeys} more={more} capped={capped} settled={settled} going={markGoing} current={current}
+            <BookmarkList marks={marks.list} loaded={loadedKeys} more={more || !!past} after={past ? lastAt(itemsNow.current) : undefined} settled={settled} going={markGoing} current={current}
               findOpen={find.open} besideOk={column && !panelBeside} list={list} scope={scope} mac={MAC} onGo={goFromList} onRemove={(m) => changeMark(m, false)} onClose={closeMarks} />
           ) : null}
           {/* (Since you last looked: a line under the list, above what it asks and your reply; not over the

@@ -520,7 +520,7 @@ export type PaneMessage =
   | { type: "paste" } // the right-click menu's Paste in the reply box: VS Code's paste, as Ctrl+V (a picture too)
   // Copy on a message, or Ctrl+Shift+C: its text (copyText), all of it: one shown cut (copyCut) is
   // read whole from the transcript first; answered with copied once it's on the clipboard
-  | { type: "copyItem"; id: number; key: string; text: string; whole?: boolean } // whole: read from the transcript in any case (a bookmark too far back to show)
+  | { type: "copyItem"; id: number; key: string; text: string }
   // a message bookmarked (on) or its bookmark taken away: written in click order, answered with
   // bookmarks (id); kind, at and text: what the bookmark keeps of it (entryOf)
   | { type: "bookmark"; id: number; key: string; on: boolean; kind: "you" | "claude"; at: number; text: string }

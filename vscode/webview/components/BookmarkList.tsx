@@ -4,8 +4,8 @@
 // where the tab is wide enough for both (it covers nothing there, and stays open after a jump). Made
 // only while it's open, and outside the list (fixed, placed from the list's box before it's drawn), so
 // opening it lays out none of the conversation again. A click goes to one: here, it's in the chat as
-// shown; earlier, the chat is read further back first ("Going there…"); too far back for a tab, it's
-// copied; × takes the bookmark away.
+// shown; earlier (or, in the past view, later), the chat is read there first ("Going there…"), however
+// far back; × takes the bookmark away.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stateOf, staysOpen, timeText, type Bookmark, type BookmarkState } from "../../../core/src/shared/pane";
@@ -19,12 +19,12 @@ import { IconButton } from "./IconButton";
 export const BESIDE_MIN = 1428;
 const FIRST = 24;   // (made at once: more than the card shows)
 
-export function BookmarkList({ marks, loaded, more, capped, settled, going, current, findOpen, besideOk = true, list, scope, mac, onGo, onRemove, onClose }: {
+export function BookmarkList({ marks, loaded, more, after, settled, going, current, findOpen, besideOk = true, list, scope, mac, onGo, onRemove, onClose }: {
   marks: readonly Bookmark[];
   loaded: ReadonlySet<string>; // the keys the tab shows now
-  more: boolean; // Show earlier can read more
-  capped: boolean; // the tab shows the most it shows
-  settled: Readonly<Record<string, "far" | "gone">>; // what a read for one found
+  more: boolean; // one not shown can be gone to (Show earlier can read more, or the tab shows the past view)
+  after?: number; // the past view's: the time of its last item (one written after it is further on, not back)
+  settled: Readonly<Record<string, "gone">>; // what a read for one found
   going: string; // the one read further back for, now
   current: string; // the one gone to last
   findOpen: boolean;
@@ -77,16 +77,17 @@ export function BookmarkList({ marks, loaded, more, capped, settled, going, curr
     const id = requestAnimationFrame(() => setAll(true));
     return () => cancelAnimationFrame(id);
   }, []);
-  const states = marks.map((m) => stateOf(m, loaded, more, capped, settled));
+  const states = marks.map((m) => stateOf(m, loaded, more, false, settled));
   const entries = useMemo(() => {
     const steps = keyText("bookmarkSteps", shell, mac);
     return (all ? marks : marks.slice(0, FIRST)).map((m, i) => {
       const state = states[i];
       const reading = state === "earlier" && going === m.key;
+      const later = state === "earlier" && after !== undefined && !!m.at && m.at > after;
       const tip = state === "here" ? `${m.text}
 Go to it (${steps}: the one before / after)`
-        : state === "earlier" ? "Further back than what's shown: a click reads more of the chat and goes there"
-        : state === "far" ? "Further back than the last 2000 steps Talpy Chat shows: a click copies it"
+        : later ? "Further on than what's shown: a click goes there"
+        : state === "earlier" ? "Further back than what's shown: a click reads that part of the chat and goes there"
         : "Not in this chat any more: × removes the bookmark";
       return (
         <div key={m.key} data-mark={m.key} class={`pane-bm ${state}${current === m.key ? " current" : ""}`}>
@@ -96,9 +97,8 @@ Go to it (${steps}: the one before / after)`
             <span class="pane-bm-text">{m.text}</span>
             <span class="pane-bm-when">
               {reading ? "Going there…"
-                : state === "far" ? "Too far back"
                 : state === "gone" ? "Not in the chat any more"
-                : <>{state === "earlier" ? <Icon name={I.earlier} class="pane-bm-up" /> : null}{m.at ? timeText(m.at, Date.now()) : ""}</>}
+                : <>{state === "earlier" ? <Icon name={I.earlier} class={later ? "pane-bm-down" : "pane-bm-up"} /> : null}{m.at ? timeText(m.at, Date.now()) : ""}</>}
             </span>
           </button>
           <button type="button" class="pane-bm-x" title="Remove this bookmark" aria-label="Remove this bookmark" onClick={() => remove.current(m)}>
@@ -107,7 +107,7 @@ Go to it (${steps}: the one before / after)`
         </div>
       );
     });
-  }, [marks, states.join(), going, current, mac, all]);
+  }, [marks, states.join(), going, current, mac, all, after]);
   return (
     <div ref={card} class="pane-bookmarks" role="dialog" aria-label="Bookmarks">
       <div class="pane-bookmarks-head">

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Talpy Chat goes back as far as a chat goes.** A bookmark further back than the newest 2000 steps said *Too far back* and a click only copied it (*Copied: it's further back than the last 2000 steps Talpy Chat shows*), and **Show earlier** stopped there. Now such a bookmark opens the part of the chat around it, read from where it is in the transcript (quick in a chat of any size: 40–85 ms in a 107 MB one), and **Show earlier** goes on into the part before the newest 2000. Its end says it's an earlier part, with **Show later** (the next steps) and **Back to latest**; a bookmark there with a down arrow is further on. Sending a message goes back to the newest part first. App and VS Code.
 - **The app's windows no longer flash on the wrong screen (KDE Plasma, Wayland).** With two screens, a window the app puts back on the other one (the dashboard brought up from the tray for the first time since the app started, any chat window) showed for a few ms where KWin first put it, on the screen you're on, then jumped to its place. KWin now keeps it see-through until it's in its place, never longer than 0.3 s, so it appears only where it belongs.
 - **The Plasma widget and the GNOME extension stay at 1.24.1:** releases no longer carry their `.plasmoid` and `.zip`, and CI no longer checks them. They come back as thin add-ons of the Talpy Den app; an installed 1.24.1 keeps working as it is.
 

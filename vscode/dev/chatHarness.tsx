@@ -462,10 +462,25 @@ window.addEventListener("harness-post", (e: Event) => {
     setTimeout(() => send({ type: "bookmarks", id: b.id, chatId: chat.chatId, ok: !fail, message: fail ? "No space left on device" : "",
                             bookmarks: marks, bookmarksV: marksV }), 150);
   } else if (m.type === "reach") {
-    // (a bookmark further back than what's shown: "gone…" keys aren't in the chat any more, "far…" ones
-    // further back than a tab shows; others are read in, at the top)
+    // (a bookmark further back than what's shown: "gone…" keys aren't in the chat any more; "far…" ones further back
+    // than the newest part, shown in the past view around them (the core's, chatRead.ts); others are read in, at the
+    // top; in the past view, one in the newest part ends it)
     const key = (m as unknown as { key: string }).key;
-    const reached = key.startsWith("gone") ? "gone" : key.startsWith("far") ? "far" : "here";
+    if (key.startsWith("far")) {
+      const was = marks.find((x) => x.key === key);
+      pastItems = pastAround(key, was?.text ?? "A message from long ago", was?.at ?? now - 30 * 86_400_000);
+      pastLater = 2;
+      setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...pastItems], more: true, past: { key, later: true },
+        stamp: `p${Date.now()}`, ...turnEnd, ...marksOf(), reach: key, reached: "here" } }), 400);
+      return;
+    }
+    if (pastItems.length && items.some((it) => it.key === key)) {
+      pastItems = [];
+      setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: true, stamp: `r${Date.now()}`, ...turnEnd,
+        ...marksOf(), reach: key, reached: "here" } }), 100);
+      return;
+    }
+    const reached = key.startsWith("gone") ? "gone" : "here";
     if (reached === "here" && !items.some((it) => it.key === key)) {
       const was = marks.find((x) => x.key === key);
       items.unshift({ kind: was?.kind ?? "you", key, text: was?.text ?? "An earlier message", at: was?.at ?? now - 3 * 86_400_000 });
@@ -489,6 +504,17 @@ window.addEventListener("harness-post", (e: Event) => {
     }));
     setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: earlierReads < all, stamp: `e${earlierReads}`, ...turnEnd, ...marksOf() } }),
                Number(params.get("earlierMs") ?? 300));
+  } else if (m.type === "later" && pastItems.length) {
+    // (Show later in the past view: four more after its last, twice, then it reaches the newest part's start)
+    const last = pastItems.at(-1)!;
+    pastLater -= 1;
+    pastItems.push(...Array.from({ length: 4 }, (_, i): PaneItem => ({ kind: i % 2 ? "claude" : "you", key: `${last.key}+${i}`,
+      text: i % 2 ? `A later reply (${i}): the reader keeps its own tests now.` : `A later message (${i}): and the checker?`, at: (last.at ?? now) + (i + 1) * 60_000 })));
+    setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...pastItems], more: true,
+      past: { key: pastItems[0].key, later: pastLater > 0 }, stamp: `l${Date.now()}`, ...turnEnd, ...marksOf() } }), 300);
+  } else if (m.type === "latest" && pastItems.length) {
+    pastItems = [];
+    send({ type: "conversation", answer: { ok: true, items: [...items], more: true, stamp: `n${Date.now()}`, ...turnEnd, ...marksOf() } });
   } else if (m.type === "typeIn") {
     setTimeout(() => send({ type: "result", kind: "typein", ok: true, message: "It's in the clipboard. Paste it into its terminal" }), 300);
   } else if (m.type === "send" && params.get("unhooked") === "1") {
@@ -504,13 +530,22 @@ window.addEventListener("harness-post", (e: Event) => {
 });
 
 // ?bookmarks=KEY,KEY…: those messages bookmarked (a key not in the chat: one further back than what's
-// shown; "far…" ones further back than a tab shows, "gone…" ones not in the chat any more, as a read
-// for them finds); &open=1: their list open (not the steps unfolded); with ?width=1500 (or &wide=1)
-// beside the chat; &mark=fail: keeping one fails (it's undone); &go=KEY: that one clicked in the list;
+// shown; "far…" ones further back than the newest part, gone to in the past view, "gone…" ones not in
+// the chat any more, as a read for them finds); &open=1: their list open (not the steps unfolded); with
+// ?width=1500 (or &wide=1) beside the chat; &mark=fail: keeping one fails (it's undone); &go=KEY: that
+// one clicked in the list (&then=later|latest: the past view's Show later or Back to latest clicked after);
 // ?long=N: N more made-up messages first, to go up and down in
 let marks: Bookmark[] = [];
 let marksV = 0;
 let earlierReads = 0;
+let pastItems: PaneItem[] = [], pastLater = 0;   // (the past view's items, and how many Show later clicks it has)
+// (made-up items around a message far back, as pane.py --slice reads them: two before it, a few after)
+function pastAround(key: string, text: string, at: number): PaneItem[] {
+  const say = (i: number, you: boolean, words: string): PaneItem => ({ kind: you ? "you" : "claude", key: `${key}~${i}`, text: words, at: at + i * 60_000 });
+  return [say(-2, true, "Where should the parser's checks live?"), say(-1, false, "In the parser for now: one module reads, the same one checks."),
+    { kind: "you", key, text, at }, say(1, false, "Agreed: **a reader and a checker**, each with its own tests.\n\n- the reader turns text into dates\n- the checker says which weeks are right"),
+    say(2, true, "Start with the reader."), say(3, false, "The reader is in `src/read.ts` now, with 14 tests.")];
+}
 // (a made-up picture of yours, a tall one: a picture's height settles only once it's decoded)
 function pictureOf(i: number): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="hsl(${(i * 47) % 360} 60% 60%)"/></svg>`;
@@ -538,12 +573,15 @@ function marksOf(): Partial<Conversation> {
   return { bookmarks: marks, bookmarksV: marksV };
 }
 function settleMarks(): void {
-  marked.filter((k) => /^(far|gone)/.test(k)).forEach((key, i) => setTimeout(() => send({ type: "conversation", answer: {
-    ok: true, items: [...items], more: true, stamp: `s${i}`, ...turnEnd, ...marksOf(), limit: 120, reach: key, reached: key.startsWith("gone") ? "gone" : "far" } }), 200 + 100 * i));
+  marked.filter((k) => k.startsWith("gone")).forEach((key, i) => setTimeout(() => send({ type: "conversation", answer: {
+    ok: true, items: [...items], more: true, stamp: `s${i}`, ...turnEnd, ...marksOf(), limit: 120, reach: key, reached: "gone" } }), 200 + 100 * i));
   if (marked.length && params.get("open") === "1") setTimeout(() => send({ type: "key", key: "bookmarks" }), 600);
   // &go=KEY: that one clicked in the list (a jump, a read further back, a copy…)
   const go = params.get("go");
   if (go) setTimeout(() => document.querySelector<HTMLButtonElement>(`.pane-bm[data-mark="${CSS.escape(go)}"] .pane-bm-go`)?.click(), 1000);
+  const then = params.get("then");
+  if (go && then) setTimeout(() => [...document.querySelectorAll<HTMLButtonElement>(".pane-past-end button")]
+    .find((b) => b.textContent?.trim() === (then === "later" ? "Show later" : "Back to latest"))?.click(), 2000);
 }
 
 // ?commands=1: commands you ran in the conversation, with what they printed (Claude's colours)
