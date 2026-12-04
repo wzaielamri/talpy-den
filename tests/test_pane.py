@@ -1710,6 +1710,39 @@ class SendTests(SendFixture):
         # (with the permission hook for it alone: a background chat has no terminal to ask in)
         self.assertEqual(self.calls(), [["--bg", "--resume", SID, "--settings", self.hook(), "and the docs"]])
 
+    def test_a_wake_claude_made_a_copy_of_names_the_copy(self):
+        # (its job isn't the chat's own: the copy's record names the copy's chat, which Talpy Chat goes on with, so the
+        # next message isn't copied again from the chat it was)
+        copy = "1a2b3c4d-0000-4000-8000-00000000c0b1"
+        write(self.home / ".claude-work/jobs/1a2b3c4d/state.json", {"sessionId": copy})
+        answer = self.send()
+        self.assertEqual((answer["ok"], answer["chat"], answer["message"]),
+                         (True, copy, "Sent: the chat goes on with it in the background, as a copy (1a2b3c4d)"))
+        # its own job (woken in place) is no copy
+        write(self.home / ".claude-work/jobs/1a2b3c4d/state.json", {"sessionId": SID})
+        self.assertNotIn("chat", self.send())
+
+    def test_a_chat_last_open_in_vs_codes_claude_panel_asks_first(self):
+        # not open, its newest entry the panel's: going on in the background would keep the panel from opening it again
+        # (Claude: "That session is running in the background"), so it asks; how panel puts it in the panel's input,
+        # where it opens again; background wakes it as before
+        def panel(entry, writer="claude-vscode"):
+            return dict(entry, entrypoint=writer)
+        self.chat(panel(prompt("fix it", self.now - 100, cwd=str(self.folder))),
+                  panel(text_reply("Done.", self.now - 90, "m1", "end_turn")))
+        for how in ("auto", "enter"):
+            answer = self.send(how)
+            self.assertEqual((answer["ok"], answer["how"], answer.get("panel")), (True, "ask", True), how)
+        answer = self.send("panel")
+        self.assertEqual((answer["how"], answer["link"]), ("vscode", pane.vscode_prompt_link(SID, "and the docs")))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.send("background")["how"], "background")
+        self.assertEqual(len(self.calls()), 1)
+        # last on in a terminal since: as ever
+        self.chat(panel(prompt("fix it", self.now - 100, cwd=str(self.folder))),
+                  panel(text_reply("Done.", self.now - 90, "m1", "end_turn"), "cli"))
+        self.assertEqual(self.send()["how"], "background")
+
     def test_a_background_session_takes_it_in_where_it_is(self):
         # (through Claude's background service, as `claude agents` answers one: queued while it works,
         # never stopped, so a terminal attached to it stays on it)
@@ -2577,6 +2610,7 @@ class TalpyChatHookTests(SendFixture):
             answer = pane.start_chat(self.home, [], ".claude-work", str(self.folder), "x", claude=str(self.bin / "claude"))
         self.assertFalse(answer["ok"])
         self.assertIn("It started (1a2b3c4d)", answer["message"])
+        self.assertEqual(answer["started"], "1a2b3c4d")   # (so the tab doesn't start another with your next message)
 
 
 class HostHookTests(SendFixture):

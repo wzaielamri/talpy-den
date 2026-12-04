@@ -47,8 +47,97 @@ const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string
   } as unknown as Dashboard;
   const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
-  return { fake, surfaces, panes, state };
+  return { fake, surfaces, panes, state, backend };
 };
+
+// ---------------------------------------------------------------- sending, where a message could start another chat
+
+const COPY = "0f1e2d3c-4b5a-4968-8776-655443322110";
+
+// A pane on a demo chat at rest, over a pane.py whose --send answers are answer(args, how many --sends so far)
+const sendSetup = (answer: (args: string[], n: number) => Record<string, unknown>) => {
+  const sends: string[][] = [];
+  const { fake, surfaces, panes, state, backend } = setup([], (args) => {
+    if (args[0] !== "--send" && args[0] !== "--start") return { ok: true };
+    sends.push(args);
+    return answer(args, sends.length);
+  });
+  const linked: string[][] = [];
+  (backend as unknown as { action: unknown }).action = async (_script: string, args: string[]) => (linked.push(args), { ok: true });
+  const group = state.status!.groups[0];
+  const row = group.sessions.find((s) => s.state !== "waiting")!;
+  const say = async (m: Record<string, unknown>, n: number) => {
+    surfaces.opened[0].say(m as never);
+    await until(() => sends.length >= n, 2000);
+    await tick();
+  };
+  return { fake, surfaces, panes, row, group, sends, linked, say };
+};
+
+test("a message that woke its chat as a copy: the tab goes on with the copy, so the next one isn't copied again", async () => {
+  const { surfaces, panes, row, sends, say } = sendSetup((_args, n) => n === 1
+    ? { ok: true, how: "background", message: "Went on in the background on work, as a copy (0f1e2d3c)", id: "0f1e2d3c", chat: COPY }
+    : { ok: true, how: "background", message: "Went on in the background on work" });
+  try {
+    panes.open(chatRefOf(row));
+    surfaces.opened[0].say({ type: "ready" });
+    await tick();
+    await say({ type: "send", text: "first", how: "auto", afterTurn: false }, 1);
+    await say({ type: "send", text: "second", how: "auto", afterTurn: false }, 2);
+    assert.deepEqual(sends.map((a) => a[1]), [row.chatId || row.sessionId, COPY]);
+    assert.equal(sends[1][sends[1].indexOf("--session") + 1], COPY);
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("a chat that isn't open, last open in VS Code's Claude panel: asked first, Enter copies nothing; panel puts it there", async () => {
+  const { fake, surfaces, panes, row, sends, linked, say } = sendSetup((args) => {
+    const how = args[args.indexOf("--how") + 1];
+    return how === "panel" ? { ok: true, how: "vscode", link: `vscode://anthropic.claude-code/open?session=${args[1]}&prompt=hi`, message: "Your message is in the chat's input" }
+      : how === "background" ? { ok: true, how: "background", message: "Went on in the background on work" }
+      : { ok: true, how: "ask", panel: true, message: "It was last open in VS Code's Claude panel" };
+  });
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    await say({ type: "send", text: "hi", how: "enter", afterTurn: false }, 1);
+    assert.deepEqual(surface.of("result").filter((m) => m.kind === "send").map((m) => [m.ok, m.ask]), [[true, "panel"]]);
+    assert.equal(await fake.clipboard.read(), "", "not copied: it asks");
+    assert.equal(sends[0][sends[0].indexOf("--how") + 1], "auto");
+    await say({ type: "send", text: "hi", how: "panel", afterTurn: false }, 2);
+    assert.equal(sends[1][sends[1].indexOf("--how") + 1], "panel");
+    assert.deepEqual(linked.map((a) => a.slice(0, 2)), [["--vscode-link", row.sessionId]]);
+    await say({ type: "send", text: "hi", how: "background", afterTurn: false }, 3);
+    assert.equal(sends[2][sends[2].indexOf("--how") + 1], "background");
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("a new chat that started without its chat found in time, or may have, isn't started again by the next message", async () => {
+  for (const first of [{ ok: false, started: "1a2b3c4d", message: "It started (1a2b3c4d), but its chat isn't there to show yet" },
+                       { ok: false, maybe: true, message: "lab didn't answer in time: the chat may have started there" }]) {
+    const { surfaces, panes, group, sends, say } = sendSetup(() => first);
+    try {
+      panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+      const surface = surfaces.opened[0];
+      surface.say({ type: "ready" });
+      await tick();
+      await say({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false }, 1);
+      surface.say({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false });
+      await until(() => surface.of("result").filter((m) => m.kind === "send").length === 2, 2000);
+      assert.deepEqual(sends.map((a) => a[0]), ["--start"], "started once");
+      const said = surface.of("result").filter((m) => m.kind === "send").map((m) => [m.ok, m.message]);
+      assert.equal(said[1][0], false);
+      assert.match(String(said[1][1]), first.started ? /^It started already \(1a2b3c4d\)/ : /^It may have started on this computer/);
+    } finally {
+      panes.dispose();
+    }
+  }
+});
 
 test("opening a chat posts its first state to its surface", async () => {
   const { surfaces, panes, state } = setup();

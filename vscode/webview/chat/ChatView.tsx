@@ -25,7 +25,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { AgentPanel } from "./AgentPanel";
-import { agentOf, type AgentConversation, type AgentRelayNote } from "../../../core/src/shared/pane";
+import { agentOf, type AgentConversation, type AgentRelayNote, type SendHow } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
@@ -721,7 +721,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const whole = (key: string, at: number | null | undefined) =>
     open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at);
   const [text, setText] = useState("");
-  const [askHow, setAskHow] = useState(false);
+  const [askHow, setAskHow] = useState<boolean | "panel">(false);   // (asked how it goes: true, a terminal that takes no text; "panel", a chat that isn't open, last open in VS Code's Claude panel)
   const [info, setInfo] = useState<{ ok: boolean; message: string } | null>(null);
   const [answering, setAnswering] = useState(0);
   const [stopping, setStopping] = useState(false); // (Stop clicked: "Stopping…" till its turn ends, it says why not, or 15 s)
@@ -1118,7 +1118,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const offered = suggestFor(text.slice(0, cursor), offers, dismissed, chat, chatOptions);
   // A / command sent before the offers (each command's kind) were read: sent once they're in
   // (else /model would go as a message, and save your default model); null: as a message
-  const waitingOffers = useRef<{ how: "auto" | "background" | "copy" | "enter"; afterTurn: boolean; given?: string } | null>(null);
+  const waitingOffers = useRef<{ how: SendHow; afterTurn: boolean; given?: string } | null>(null);
   const offersFailed = useRef(false);
   const typedIn = useRef("");   // (a command on its way to its terminal: out of the box once it's there)
   useEffect(() => {
@@ -1536,7 +1536,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             setOutgoing((was) => was.filter((x) => x.id !== id));
             if (p && (!m.ok || m.ask)) setText((t) => p.text + (t.trim() ? "\n" + t : ""));
           }
-          if (m.ask) setAskHow(true);
+          if (m.ask) setAskHow(m.ask);
           // (warn: it went, but the line says what's wrong: no permission hook for it, say)
           if (!m.ok || m.ask || !m.went || m.warn) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message } : null);
           return;
@@ -1546,7 +1546,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setSending(false);
         }
         if (m.kind === "send" && m.ask) {
-          setAskHow(true);
+          setAskHow(m.ask);
           return;
         }
         if (m.kind === "typein" && m.ok) {   // (in its terminal now: out of the box)
@@ -1759,7 +1759,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // next one (the extension sends each in turn). A copy, one for VS Code's
   // input, Enter for a terminal that takes no text: the box keeps it till then.
   // (given: a chip's words, sent as if you typed them)
-  const send = (how: "auto" | "background" | "copy" | "enter", afterTurn: boolean, given?: string, now = false) => {
+  const send = (how: SendHow, afterTurn: boolean, given?: string, now = false) => {
     const typed = given ?? text;
     const said = typed.trim();
     if (!said) {
@@ -2068,7 +2068,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     post({ type: "answer", decision, note, answers, shown: shownAsk(chat?.permission) });
   };
 
-  const terminal = chat?.route === "terminal" || askHow;
+  const panel = askHow === "panel" && chat?.route === "background";   // (still not open: one open now goes the way it takes a message)
+  const terminal = chat?.route === "terminal" || askHow === true || panel;
   const asks = replyAnswers(chat);
   // (a command in the box: where it runs, commandRun; its line under the box and the Send button say so)
   const ran = asks ? null : commandRun(text, offers, chat);
@@ -3020,11 +3021,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       title={chat?.host ? `Attach pictures (copied to ${chat.host})` : words(shell).attachTip}
       onClick={() => post({ type: "pickFiles" })} />
   );
-  // (its send buttons: Copy and open its terminal for a terminal that takes no text, Send when this turn ends while it
-  // works, and Send)
+  // (its send buttons: Copy and open its terminal for a terminal that takes no text, Open in its Claude Code panel for
+  // a chat last open there, Send when this turn ends while it works, and Send)
   const sendButtons = (
     <>
-    {terminal ? (
+    {panel ? (
+      <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("panel", false)}
+        title="Your message in its input there, where the chat opens again: press Enter in it">
+        Open in its Claude Code panel
+      </button>
+    ) : terminal ? (
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("copy", false)}>
         Copy and open its terminal
       </button>

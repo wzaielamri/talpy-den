@@ -33,13 +33,14 @@ import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
 
 export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --keys --expect says the same)
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
+const CHAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type DictationState = Extract<PaneHostMessage, { type: "dictation" }>["state"];
 type HeldHow = "auto" | "background" | "enter"; // (how a held reply goes: the page holds no copy)
 // A side question waits for its answer (pane.py: up to 240 s, an SSH host's a minute more to get there)
@@ -408,7 +409,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       return said("its helper failed");
     }
     if (!r.ok) return said(r.trustAsk ? "Claude doesn't trust its folder yet, and nothing can ask now" : "the backend didn't send it");
-    if (r.how === "ask") return said("its terminal takes no text from outside, and its tab is gone");
+    if (r.how === "ask") return said(r.panel ? "it was last open in VS Code's Claude panel, and its tab is gone"
+      : "its terminal takes no text from outside, and its tab is gone");
     if (r.how === "vscode") {
       // (this computer's chat in Claude Code's panel: the link opens in the VS Code window that runs it, jump.py's
       // way, which needs no window here; an SSH host's would need this one)
@@ -433,7 +435,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // sent while another is still on its way goes once that one has (never
   // dropped). went: it went into the chat itself (typed in, or on in the
   // background), not into VS Code's input or the clipboard.
-  async send(chat: ChatRef, text: string, how: "auto" | "background" | "copy" | "enter", afterTurn: boolean): Promise<SendResult> {
+  async send(chat: ChatRef, text: string, how: SendHow, afterTurn: boolean): Promise<SendResult> {
     text = text.trim();
     if (!text) return { ok: false, message: "Write your message first" };
     if (text.length > TEXT_MAX) return { ok: false, message: "That message is too long" };
@@ -473,7 +475,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return false;
   }
 
-  private async sendNow(chat: ChatRef, text: string, how: "auto" | "background" | "copy" | "enter", afterTurn: boolean): Promise<SendResult> {
+  private async sendNow(chat: ChatRef, text: string, how: SendHow, afterTurn: boolean): Promise<SendResult> {
     const host = chat.host ?? "";
     // (to where the chat is now: one Claude moved to the background meanwhile
     // goes on under its new id, also for a message that waited its turn)
@@ -505,9 +507,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     const r = await this.paneSend(chat, text, how, afterTurn, session, movedTo);
     if (!r.ok && await this.trustFirst(r, chat.profileDir, host)) return this.sendNow(chat, text, how, afterTurn);
-    if (r.ok && r.how === "ask" && how === "enter")
+    if (r.ok && r.how === "ask" && how === "enter" && !r.panel)
       return copy("Its terminal takes no text from outside, so your message is in the clipboard: paste it there");
-    if (r.ok && r.how === "ask") return { ok: true, message: String(r.message ?? ""), ask: true };
+    if (r.ok && r.how === "ask") return { ok: true, message: String(r.message ?? ""), ask: r.panel ? "panel" : true };
+    // (woken in the background as a copy, Claude's new chat: its tabs go on with that one, so the next message isn't
+    // copied again from the chat it was)
+    if (r.ok && typeof r.chat === "string" && CHAT_ID.test(r.chat) && r.chat !== chatId)
+      for (const place of [this.panes, this.tiles]) place.get(`${host}|${chatId}`)?.goOnWith(r.chat);
     if (r.ok && r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
       // (this computer's chat: in the VS Code window that runs it, raised first, not the one used last)
       if (host) await this.host.openExternal(r.link);
@@ -523,7 +529,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
-  private async paneSend(chat: ChatRef, text: string, how: HeldHow | "copy", afterTurn: boolean, session: Session | undefined,
+  private async paneSend(chat: ChatRef, text: string, how: HeldHow | "copy" | "panel", afterTurn: boolean, session: Session | undefined,
                          movedTo: string | undefined): Promise<Record<string, any>> {
     const host = chat.host ?? "";
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
@@ -778,6 +784,7 @@ class Pane implements Disposable, ReadPlace {
   private terminalHere = false;
   private starting: Promise<{ ok: boolean; message: string; went?: boolean }> | null = null; // (a new chat's first message, on its way)
   startedAt = 0; // (it started: its transcript may not be there for a moment)
+  private startedNote = ""; // (it started, or may have, but its chat wasn't found: pane.py --start's "started", "maybe")
   // Bookmarks: written one at a time, in click order (the last write on its way)
   private bookmarkChain: Promise<unknown> = Promise.resolve();
   // Its agent panel's subagent, read while the panel shows (agentRead.ts); one to open once its page is ready
@@ -1072,6 +1079,12 @@ class Pane implements Disposable, ReadPlace {
     void this.load();
   }
 
+  // A message woke the chat in the background as a copy (Claude's new chat, with the conversation so far): the tab goes
+  // on with that one, as with a chat Claude moved
+  goOnWith(copy: string): void {
+    if (copy !== this.chatId && !this.disposed) this.follow(copy);
+  }
+
   // (its chat's id now: Claude may move it to a new one, a new chat gets one as it starts)
   get chatIdNow(): string {
     return this.chatId;
@@ -1128,6 +1141,8 @@ class Pane implements Disposable, ReadPlace {
     }
     const f = this.fresh;
     if (!f) return this.owner.send(this.chat, text, "auto", false);
+    // (never started again: that would be a second chat)
+    if (this.startedNote) return { ok: false, message: this.startedNote };
     this.starting = (async () => {
       const go = async (): Promise<Record<string, any>> => {
         try {
@@ -1145,6 +1160,12 @@ class Pane implements Disposable, ReadPlace {
       };
       let r = await go();
       if (!r.ok && !this.disposed && await this.owner.trustFirst(r, f.profile, this.host)) r = await go();   // (its folder trusted: started now)
+      if (!r.ok && (typeof r.started === "string" || r.maybe === true)) {
+        this.startedNote = typeof r.started === "string"
+          ? `It started already${r.started ? ` (${r.started})` : ""}, but its chat wasn't found in time: open it from the list`
+          : `It may have started on ${this.host || "this computer"}: look for it in the list (sending again here won't start another)`;
+        this.owner.refresh(this.host);
+      }
       if (this.disposed || !r.ok || typeof r.chat !== "string") return { ok: false, message: String(r.message ?? "It didn't start") };
       const from = this.chatId;
       this.fresh = null;
@@ -1284,7 +1305,7 @@ class Pane implements Disposable, ReadPlace {
   }
 
   private result(kind: string, r: SendResult & { how?: string }, id?: number): void {
-    this.post({ type: "result", kind, ok: r.ok, message: r.message, ...(r.ask ? { ask: true } : {}), ...(r.went ? { went: true } : {}),
+    this.post({ type: "result", kind, ok: r.ok, message: r.message, ...(r.ask ? { ask: r.ask } : {}), ...(r.went ? { went: true } : {}),
                 ...(r.warn ? { warn: true } : {}), ...(r.how ? { how: r.how } : {}), ...(typeof id === "number" ? { id } : {}) });
   }
 
@@ -1449,7 +1470,7 @@ class Pane implements Disposable, ReadPlace {
         break;
       case "send": {
         if (typeof m.id === "number") this.held.delete(m.id); // (it goes now: from the tab)
-        if (typeof m.text !== "string" || !["auto", "background", "copy", "enter"].includes(m.how)) break;
+        if (typeof m.text !== "string" || !["auto", "background", "copy", "enter", "panel"].includes(m.how)) break;
         // (a new chat's first message starts it; one sent meanwhile waits for that, then goes to it)
         const r = this.fresh || this.starting ? await this.start(m.text) : await this.owner.send(this.chat, m.text, m.how, m.afterTurn === true);
         this.result(m.afterTurn ? "later" : "send", r, typeof m.id === "number" ? m.id : undefined);

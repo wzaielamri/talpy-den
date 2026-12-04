@@ -1860,7 +1860,7 @@ def answer_with_keys(entry, decision, note="", still=None):
 
 # ---------------------------------------------------------------- sending a message
 
-HOWS = ("auto", "background", "copy", "enter")
+HOWS = ("auto", "background", "copy", "enter", "panel")
 
 
 def vscode_prompt_link(session_id, text):
@@ -1901,8 +1901,9 @@ def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped
     answer = td.continue_chat(home, extra_dirs, profile.key, chat_id, text=text, claude=claude, prefix=prefix,
                               force=True, settings=hook)
     if answer.get("ok"):
+        # (as a copy: Claude's new chat, which Talpy Chat goes on with, answer["chat"])
         answer["message"] = "Sent: the chat goes on with it in the background" + (
-            f" ({answer['id']})" if answer.get("id") else "")
+            f", as a copy ({answer['id']})" if answer.get("chat") else f" ({answer['id']})" if answer.get("id") else "")
     ask = trust_ask(home, answer.pop("trust", None))
     if ask:
         answer["trustAsk"] = ask
@@ -1934,7 +1935,9 @@ def send(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="aut
     {"ok", "message", "how": "typed"|"background"|"vscode"|"copy"|"ask",
     "link" (vscode), "copied" (copy); woken in the background: "hooked",
     "hookWhy" (chat_hook_of)}. how "ask": the chat runs in a terminal that
-    takes no text from outside, and you choose (how background or copy).
+    takes no text from outside, and you choose (how background or copy);
+    with "panel": True, one that isn't open was last open in VS Code's Claude
+    panel, and you choose (how panel: its link, or background).
     scoped: a chat it wakes in the background in a systemd scope of its own
     (go_on_in_background; not on an SSH host or in a container); hooked:
     with the permission hook for it (chat_hook_of; hook_source: its code,
@@ -2027,6 +2030,16 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
     if route == "terminal" and how != "background":
         return {"ok": True, "how": "ask", "message": "Its terminal takes no text from outside: send it, and the chat "
                 "goes on in the background, or copy it and open its tab"}
+    # (one that isn't open, last open in VS Code's Claude panel: going on in the background would keep the panel from
+    # opening it again (Claude refuses: "That session is running in the background"), so it asks; how "panel" puts it
+    # in the panel's input, where the chat reopens)
+    if entry is None and how == "panel":
+        return {"ok": True, "how": "vscode", "link": vscode_prompt_link(chat_id, text),
+                "message": "Your message is in the chat's input in VS Code's Claude panel: press Enter there"}
+    if entry is None and how in ("auto", "enter") and td.last_writer(path) == "claude-vscode":
+        return {"ok": True, "how": "ask", "panel": True, "message": "It was last open in VS Code's Claude panel: open "
+                "it there with your message, or send it, and it goes on in the background (the panel can't open it "
+                "again until that's stopped)"}
     claude = claude or td.find_claude(home, ask_shell=True)
     if claude is None:
         return {"ok": False, "message": "No claude command found"}
@@ -2183,30 +2196,20 @@ def start_chat(home, extra_dirs, profile_key, folder, text, model=None, effort=N
                 **({"trustAsk": ask} if ask else {})}
     chat = job_chat(profile, job)
     if chat is None:
-        return {"ok": False, "message": f"It started ({job}), but its chat isn't there to show: find it in the list"}
+        # (started: the tab mustn't start another with your next message, as it would a chat that didn't start)
+        return {"ok": False, "started": job or "", "message": f"It started ({job}), but its chat isn't there to "
+                "show yet: find it in the list (sending again won't start another)"}
     return {"ok": True, "how": "background", "id": job, "chat": chat, "profileDir": profile.key,
             "message": "Started in the background on " + profile.label, "hooked": hook["hooked"],
             **({"hookWhy": hook["why"]} if hook["why"] else {})}
 
 
-JOB_RECORD_WAIT_S = 2.0
+JOB_RECORD_WAIT_S = 10.0   # (a new chat's: found at once as a rule, a slow host's comes late, and it mustn't be started twice)
 
 
-def job_chat(profile, job, wait=JOB_RECORD_WAIT_S):
-    """The chat id of a background job claude --bg started (its record,
-    jobs/<job>/state.json, names it; claude writes it before it answers, so
-    a moment's wait at the most)."""
-    if not td.valid_id(job or ""):
-        return None
-    deadline = time.time() + wait
-    while True:
-        record = td.read_json(profile.path / "jobs" / job / "state.json")
-        chat = record.get("sessionId") if isinstance(record, dict) else None
-        if isinstance(chat, str) and td.valid_id(chat) and chat.startswith(job):
-            return chat
-        if time.time() >= deadline:
-            return None
-        time.sleep(0.1)
+def job_chat(profile, job, wait=None):
+    """td.job_chat, waiting JOB_RECORD_WAIT_S unless told."""
+    return td.job_chat(profile, job, JOB_RECORD_WAIT_S if wait is None else wait)
 
 
 def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="auto", host="", name=""):

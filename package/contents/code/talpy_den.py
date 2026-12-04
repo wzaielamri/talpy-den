@@ -695,6 +695,40 @@ def turn_ended(e):
         isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_use" for c in content))
 
 
+def last_writer(path):
+    """The entrypoint of a transcript's newest entry of its main thread, which Claude Code writes in each ("cli",
+    "claude-vscode", …), or "": what last went on with the chat (a chat last open in VS Code's Claude panel says
+    claude-vscode, and the panel can't open it again while it goes on in the background)."""
+    try:
+        size = path.stat().st_size
+    except (OSError, AttributeError):
+        return ""
+    newest = next((e for e in tail_entries(path, size, PEEK_TAIL_BYTES)
+                   if e["type"] in ("user", "assistant") and not e.get("isSidechain")), None)
+    writer = newest.get("entrypoint") if newest else None
+    return writer if isinstance(writer, str) else ""
+
+
+JOB_RECORD_WAIT_S = 2.0
+
+
+def job_chat(profile, job, wait=JOB_RECORD_WAIT_S):
+    """The chat id of a background job claude --bg started (its record,
+    jobs/<job>/state.json, names it; claude writes it before it answers, so
+    a moment's wait at the most)."""
+    if not valid_id(job or ""):
+        return None
+    deadline = time.time() + wait
+    while True:
+        record = read_json(profile.path / "jobs" / job / "state.json")
+        chat = record.get("sessionId") if isinstance(record, dict) else None
+        if isinstance(chat, str) and valid_id(chat) and chat.startswith(job):
+            return chat
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.1)
+
+
 def transcript_turn_ended(path):
     """turn_ended of the newest entry of a transcript's main thread (read
     from its end, more of it while there's none); False without one."""
@@ -8889,6 +8923,9 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     folder_bin = os.path.dirname(claude)
     if folder_bin and os.path.isfile(os.path.join(folder_bin, "node")):
         env["PATH"] = folder_bin + os.pathsep + env.get("PATH", "")
+    version = claude_version(claude, env.get("PATH"))
+    if version and version_key(version) < BG_FROM:
+        return False, claude_too_old(version), None
     argv = [*prefix, claude, "--bg", *(["--resume", resume] if resume else []), *options,
             *([prompt_arg(prompt)] if prompt is not None else [])]
     try:
@@ -9318,7 +9355,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
         or saved_options(state, chat_id, mode, model, effort, settings)
     options = [] if wakes else go_on_options(mode, model, effort) + (["--settings", settings] if settings else []) \
         + picture_options(home, text)
-    notes = []
+    notes, copied_to = [], None
     ok, message, job = start_background(profile, folder, prompt, home, claude, prefix=prefix, resume=chat_id,
                                         options=options, notes=notes)
     if ok and picked:
@@ -9329,11 +9366,19 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
         message = f"Went on in the background on {profile.label}" + (f" ({how})" if how else f" ({job})" if job else "")
         if not carried:
             message += ", with the model and effort Claude saved for it"
-        if job and any("started a copy" in n for n in notes):
+        said = any("started a copy" in n for n in notes)
+        if job and not chat_id.startswith(job):
+            # (a job that isn't the chat's own: Claude's copy, whose record names the copy's chat, waited for when
+            # Claude said it started one; Talpy Chat goes on with that one)
+            copy = job_chat(profile, job, JOB_RECORD_WAIT_S if said else 0)
+            copied_to = copy if copy and copy != chat_id else None
+        if job and (said or copied_to):
             # (still held after the wait, or its job ended a moment too late: the latter's copy runs
             # in its mode, but saved only the model; its next go-on adds the rest, saved_options)
             message += f", as a copy ({job})"
     answer = {"ok": ok, "message": message, "id": job}
+    if ok and copied_to:
+        answer["chat"] = copied_to   # (the copy: Talpy Chat goes on with it, so the next message isn't copied again)
     if not ok and message.startswith(UNTRUSTED):
         answer["trust"] = folder   # (the folder it'd go on in: Talpy Chat asks whether you trust it, pane.trust_ask)
     if busy is not None:
@@ -14449,6 +14494,46 @@ def login_shell_path(home):
         return ""
     lines = r.stdout.decode(errors="replace").splitlines()
     return next((line[len("PATH="):] for line in reversed(lines) if line.startswith("PATH=")), "")
+
+
+# Claude Code's version, read from where it's installed, never by running it (a send stays as quick as it was): the
+# native installer's command is a link to ~/.local/share/claude/versions/<version>, npm's lives in its package,
+# whose package.json says it. Talpy Den's background starts (claude --bg, a new chat, a go-on, a message to a chat
+# that isn't open) need BG_FROM or newer: the oldest Claude its wakes and copies were checked on (2.1.310 to 2.1.337);
+# an older one (2.1.168 on an SSH host, 2026-12) copied the chat at each message, a new chat every time, and the
+# newest models refuse it (API Error 400: "version 2.1.280 or newer is required")
+CLAUDE_PACKAGE = "@anthropic-ai/claude-code"
+VERSION_NAME = re.compile(r"\d+\.\d+\.\d+")
+BG_FROM = (2, 1, 310)
+
+
+def claude_version(claude, path=None):
+    """The version of the claude command claude (a path, or a name looked up on path, a PATH), "2.1.337", or None
+    when where it's installed doesn't say."""
+    import shutil
+    found = claude if os.sep in claude else shutil.which(claude, path=path)
+    if not found:
+        return None
+    real = os.path.realpath(found)
+    if VERSION_NAME.fullmatch(os.path.basename(real)):
+        return os.path.basename(real)
+    folder = os.path.dirname(real)
+    for _ in range(3):  # (cli.js in the package's folder, or a bin/ under it)
+        package = read_json(Path(folder) / "package.json")
+        if isinstance(package, dict) and package.get("name") == CLAUDE_PACKAGE:
+            v = package.get("version")
+            return v if isinstance(v, str) and VERSION_NAME.fullmatch(v) else None
+        folder = os.path.dirname(folder)
+    return None
+
+
+def claude_too_old(version):
+    """Why a background start isn't made with a claude of version (older than BG_FROM)."""
+    import socket
+    here = socket.gethostname().split(".")[0] or "this computer"
+    return (f"Claude Code on {here} is {version}: Talpy Den's background chats need {'.'.join(map(str, BG_FROM))} "
+            "or newer (an older one starts a copy of the chat at each message, and the newest models refuse it). "
+            "Run `claude update` there, then send it again")
 
 
 def find_claude(home, ask_shell=False):

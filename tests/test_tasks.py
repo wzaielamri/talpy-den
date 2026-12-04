@@ -660,6 +660,36 @@ class TaskTests(TaskFixture):
                          (str(self.folder), str((self.home / ".claude-work").resolve()), None))
         self.assertIsNone(call["noAgentView"])   # (Claude refuses --bg with it)
 
+    def test_background_needs_a_claude_new_enough(self):
+        # its version from where it's installed (never run for it): the native installer's link to
+        # versions/<version>, npm's package.json; an older one than BG_FROM copies the chat at each message
+        script = (self.bin / "claude").read_text()
+        native = self.home / ".local/share/claude/versions/2.1.168"
+        write(native, script)
+        native.chmod(0o755)
+        (self.bin / "claude").unlink()
+        (self.bin / "claude").symlink_to(native)
+        ok, message, job = td.start_background(self.profile, str(self.folder), "go", self.home, str(self.bin / "claude"))
+        self.assertEqual((ok, job), (False, None))
+        self.assertIn(" is 2.1.168: Talpy Den's background chats need 2.1.310 or newer", message)
+        self.assertIn("`claude update`", message)
+        self.assertEqual(self.calls(), [])
+        package = self.home / ".npm-global/lib/node_modules/@anthropic-ai/claude-code"
+        write(package / "cli.js", script)
+        (package / "cli.js").chmod(0o755)
+        (self.bin / "claude").unlink()
+        (self.bin / "claude").symlink_to(package / "cli.js")
+        for version, goes in (("2.1.200", False), ("2.1.337", True)):
+            write(package / "package.json", {"name": td.CLAUDE_PACKAGE, "version": version})
+            ok, message, _ = td.start_background(self.profile, str(self.folder), "go", self.home, str(self.bin / "claude"))
+            self.assertEqual(ok, goes, message)
+        self.assertEqual(len(self.calls()), 1)
+        # by its name on PATH; another package's, or none, says nothing
+        self.assertEqual(td.claude_version("claude", str(self.bin)), "2.1.337")
+        write(package / "package.json", {"name": "something-else", "version": "1.0.0"})
+        self.assertIsNone(td.claude_version(str(self.bin / "claude")))
+        self.assertIsNone(td.claude_version("claude", str(self.home / "nowhere")))
+
     def test_a_one_word_task_isnt_one_of_claudes_commands(self):
         # `claude update` would update Claude, not start a chat about it
         self.assertEqual([td.prompt_arg(p) for p in ("update", "doctor", "fix-it", "update the docs", "Fix it.")],

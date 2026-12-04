@@ -13,10 +13,15 @@ import { plainOf as plainText } from "../../../package/contents/ui/find.mjs";
 
 // What came of a message (or a new chat's start) sent from Talpy Chat: went, to the chat itself;
 // ask: its terminal takes no text, you choose; warn: it went, but message says what's wrong
+// How a message goes (pane.py HOWS): auto, the way the chat takes one; background, woken there; copy, the clipboard;
+// enter, Enter in the tab (auto, but a terminal that takes no text gets the copy); panel, into VS Code's Claude panel,
+// where a chat that isn't open opens again
+export type SendHow = "auto" | "background" | "copy" | "enter" | "panel";
+
 export interface SendResult {
   ok: boolean;
   message: string;
-  ask?: boolean;
+  ask?: boolean | "panel"; // (you choose how it goes: "panel", a chat that isn't open, last open in VS Code's Claude panel)
   went?: boolean;
   warn?: boolean;
 }
@@ -440,7 +445,7 @@ export type PaneHostMessage =
   | { type: "review"; answer: ReviewAnswer | null; error: string }
   // ask: its terminal takes no text: choose; id: the message it's for (send); went: it went into the chat
   // itself (typed in, or on in the background: not VS Code's input or the clipboard)
-  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean; id?: number; went?: boolean; how?: string; warn?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
+  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean | "panel"; id?: number; went?: boolean; how?: string; warn?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
   | { type: "textSize"; scale: number } // talpyDen.chatTextScale
   | { type: "font"; family: string } // talpyDen.chatFont, as a CSS font-family ("": VS Code's own)
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide
@@ -490,8 +495,8 @@ export type PaneMessage =
   | { type: "ready" }
   | { type: "focus"; on: boolean } // the page has the focus or lost it (the side bar's view: which chat its keys are for)
   | { type: "more" } // older items too
-  | { type: "send"; text: string; how: "auto" | "background" | "copy" | "enter"; afterTurn: boolean; id?: number } // id: shown at once (PendingSent)
-  | { type: "hold"; id: number; text: string; how: "auto" | "background" | "copy" | "enter" } // held a moment (PendingSent "held"): goes even if the tab closes meanwhile
+  | { type: "send"; text: string; how: SendHow; afterTurn: boolean; id?: number } // id: shown at once (PendingSent)
+  | { type: "hold"; id: number; text: string; how: SendHow } // held a moment (PendingSent "held"): goes even if the tab closes meanwhile
   | { type: "unhold"; id: number } // a held one taken back (Edit, Cancel)
   | { type: "unqueue" } // the reply waiting for the turn to end
   | { type: "answer"; decision: Decision; note: string; answers?: Answers; shown: AskShown | null } // shown: the prompt you answer
@@ -964,7 +969,7 @@ export interface PendingSent {
   sentAt: number; // ms, when pane.py said it went
   known: string[]; // the keys of your prompts shown then: the one this becomes is another
   until?: number; // held: when it goes to Claude (ms)
-  how?: "auto" | "background" | "copy" | "enter"; // held: how it's sent then
+  how?: SendHow; // held: how it's sent then
 }
 
 // Your answer, at once: as you answer what a chat asks (in the tab, its row or

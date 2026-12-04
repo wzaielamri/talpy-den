@@ -266,9 +266,13 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Claude Code's version.** Talpy Den never parses `claude --version`. It reads `X.Y.Z` from the
   session's `version`, the job's `cliVersion` and the attach answer's `workerCliVersion`, and compares it as a
   tuple. The version gates background Stop (`BG_STOP_FROM` 2.1.318 up to `BG_STOP_BEFORE` 2.2) and is named in
-  the unknown-values message.
+  the unknown-values message. Before a background start (`claude --bg`: a new chat, a go-on, a message to a
+  chat that isn't open) it reads the version of the claude it would run from where that is installed, never
+  by running it: the native installer's link to `versions/X.Y.Z`, or npm's `package.json`
+  (`@anthropic-ai/claude-code`). One older than `BG_FROM` (2.1.310) is refused with "run `claude update`"
+  (2.1.168 on an SSH host copied the chat at each message, and the newest models refuse it).
   - Used in: talpy_den.py bg_stop_known, version_key, interrupt_background, esc_through_attach, live_row,
-    note_unknown.
+    note_unknown, claude_version, start_background.
   - Check:
 
     ```bash
@@ -277,7 +281,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     jq -r .cliVersion $C/jobs/*/state.json | sort -u
     ```
 
-    They should agree, with no suffix.
+    They should agree, with no suffix. And `readlink -f "$(command -v claude)"` should end in
+    `versions/X.Y.Z` (or sit in the npm package, whose package.json says it).
   - Breaks: a suffix (`2.2.0-beta`) or a renamed field hides Stop for background chats, which is safe. A new
     2.1.x with a changed attach protocol still passes the version check, which is not (see the attach item).
   - Test: BackgroundStopTests.test_the_claude_code_versions_it_was_checked_on,
