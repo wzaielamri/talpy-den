@@ -65,9 +65,12 @@ test("every Plasma setting is mapped, and a mapped key names a schema setting or
       assert.ok(spec, `${e.name} -> ${m.setting} is a setting`);
       used.add(m.setting);
       if (!m.convert && spec) {
-        // (a key moved as it is has the widget's default, else the schema says its own: appDefault)
+        // (a key moved as it is has the widget's default, else the schema says its own: appDefault; but the Recap's
+        // currency, euros in the app and VS Code since 1.24.2, stays dollars in the held widget: a widget's user who
+        // never picked one keeps dollars in the app, importSettings.test.ts)
         const plasma = e.type === "Bool" ? e.def === "true" : e.type === "Int" ? Number(e.def) : e.def;
-        assert.equal(JSON.stringify(plasma), JSON.stringify(defaultFor(spec, "app")), `${e.name}'s default`);
+        if (e.name === "recapCurrency") assert.deepEqual([plasma, defaultFor(spec, "app")], ["USD", "EUR"], "recapCurrency's defaults");
+        else assert.equal(JSON.stringify(plasma), JSON.stringify(defaultFor(spec, "app")), `${e.name}'s default`);
       }
     } else if ("state" in m) {
       assert.ok(states.has(m.state), `${e.name} -> ${m.state} is a state key`);

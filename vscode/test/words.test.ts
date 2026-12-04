@@ -39,7 +39,10 @@ const ALLOWED: Record<string, string[]> = {
     // (VS Code only: said of the SSH host the window is connected to, Remote-SSH; the app is connected to none)
     "Turn off “Talpy Den: Include Current Remote”",
   ],
-  "core/src/chatPanes.ts": ["its chat's VS Code link"], // (a chat in VS Code's Claude Code panel: its link)
+  "core/src/chatPanes.ts": [
+    "its chat's VS Code link", // (a chat in VS Code's Claude Code panel: its link)
+    "it was last open in VS Code's Claude panel", // (a chat that isn't open, last open there: a held reply asks first)
+  ],
   "core/src/shared/model.ts": [
     "they open in a terminal or in VS Code", // (where else such a host's chats open: VS Code's panel)
     "in a VS Code window connected to", // (the reopen hint: VS Code's panel, a window of it connected to the host)

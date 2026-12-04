@@ -2399,14 +2399,19 @@ class NewChatTests(unittest.TestCase):
         vs = chat + (webview / "components/BookmarkList.tsx").read_text()
         for words in ("Bookmark this reply", "Bookmark your message", "Remove the bookmark", "Bookmark message",
                       "Remove bookmark", "Bookmarks in this chat", "the one before / after what you read", "Go to it",
-                      "Further back than what's shown: a click reads more of the chat and goes there", "Going there…",
-                      "Too far back", "Further back than the last 2000 steps Talpy Chat shows: a click copies it",
-                      "Not in the chat any more", "Not in this chat any more: × removes the bookmark",
+                      "Going there…", "Not in the chat any more", "Not in this chat any more: × removes the bookmark",
                       "Remove this bookmark", "Couldn't keep the bookmark: ", "That message isn't in the chat any more",
-                      "Copied: it's further back than the last 2000 steps Talpy Chat shows",
                       "No bookmarks in this chat yet. Hover a message and click its bookmark, or press "):
             self.assertIn(words, plasma)
             self.assertIn(words, vs)
+        # (one further back: the app and VS Code read that part of the chat, at any distance, since 1.24.2; the held
+        # widget still reads more of it, and copies one past its last 2000 steps)
+        self.assertIn("Further back than what's shown: a click reads that part of the chat and goes there", vs)
+        for words in ("Further back than what's shown: a click reads more of the chat and goes there", "Too far back",
+                      "Further back than the last 2000 steps Talpy Chat shows: a click copies it",
+                      "Copied: it's further back than the last 2000 steps Talpy Chat shows"):
+            self.assertIn(words, plasma)
+            self.assertNotIn(words, vs)
         self.assertIn("A chat keeps up to 100 bookmarks: remove one first", plasma)
         self.assertIn("A chat keeps up to ${BOOKMARKS_MAX} bookmarks: remove one first", vs)
         code = "\n".join(line.split("//")[0] for line in vs.splitlines() if "const EDIT_KEYS" not in line)

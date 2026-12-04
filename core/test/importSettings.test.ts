@@ -203,7 +203,7 @@ test("PLASMA_DEFAULTS is main.xml's defaults, typed as the widget's config_defau
   assert.equal(found.length, Object.keys(PLASMA_DEFAULTS).length);
 });
 
-test("Plasma's defaults that are the app's own write nothing", () => {
+test("Plasma's defaults that are the app's own write nothing; one that isn't (the Recap's currency) is what you saw, kept", () => {
   const w = world();
   try {
     // (every key at main.xml's default)
@@ -212,8 +212,9 @@ test("Plasma's defaults that are the app's own write nothing", () => {
     const file = fs.existsSync(settingsPath(w.env)) ? w.read(settingsPath(w.env)) : {};
     for (const [k, v] of Object.entries(file)) assert.notDeepEqual(v, defaultFor(specOf(k)!, "app"), `${k} is the app's default, not written`);
     assert.deepEqual(Object.keys(file).sort(), [...r.keys].sort());
-    assert.deepEqual(Object.keys(file), [], "main.xml's defaults are all the app's own (schema.test.ts), so none is written");
-    assert.deepEqual({ p: r.plasma, v: r.vscode, k: r.keys }, { p: 0, v: 0, k: [] });
+    // (the held widget's Recap is in dollars by default, the app's in euros since 1.24.2: a widget's user keeps dollars)
+    assert.deepEqual(file, { recapCurrency: "USD" }, "main.xml's defaults are the app's own but the Recap's currency, so only that is written");
+    assert.deepEqual({ p: r.plasma, v: r.vscode, k: r.keys }, { p: 1, v: 0, k: ["recapCurrency"] });
     assert.equal(fs.existsSync(statePath(w.env)) ? "talpyDen.runBest" in w.read(statePath(w.env)) : false, false, "a state key at its default isn't written");
     // (and each key counts as handled)
     assert.ok((w.read(statePath(w.env))["app.imported"] as string[]).includes("recentChats"));
