@@ -309,7 +309,7 @@ if (params.get("dialog") === "1")
 
 // The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones
 window.addEventListener("harness-post", (event) => {
-  const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all" };
+  const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all"; machine?: string };
   if (m.type === "perms") send({ type: "perms", data: demoPerms(Date.now()), error: "" });
   if (m.type === "projects") send({ type: "projects", data: demoProjects(Date.now()), error: "", hosts: demoHostProjects(Date.now()) });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
