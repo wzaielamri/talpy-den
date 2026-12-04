@@ -27,6 +27,8 @@ off: then it keeps only what the transcripts still have.
                   transcripts Claude still has)
     --account ID  one account's chats (an id of talpy_den.py's groups)
     --host HOST   an SSH host's chats too (also in --monday-recap): remote.py runs this file there
+    --machine M   the Recap of one machine: "here" (this computer) or a --host given; the
+                  others still count in each account's amount (its shares of the week)
                   (python3 with talpy_den.py loaded first) with
     --data        that host's chats of those days, for the computer asking
                   (--since MS --until MS --now MS: of those times, by the
@@ -1706,8 +1708,12 @@ def day_of(starts, ms):
     return None
 
 
-def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week", first_ms=None, readings=None):
+def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week", first_ms=None, readings=None,
+          machine=None):
     """The Recap tab: sources = [{"host", "chats" (chats_between), "accounts"}];
+    machine: one machine's chats alone ("" this computer's, else an SSH host's
+    or container's; None: every source's), the others' amounts still counted
+    in each account's, so a share of an account's week stays that account's;
     usage: this computer's plan windows now (plan_windows); added: the rules
     this tab added (to undo them); span: day, week, month or all (span_days), with
     first_ms when the first chat began (how far back it goes); readings: the
@@ -1736,7 +1742,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
     def kept(lo):
         return kept_from is not None and lo >= kept_from
 
-    chats, accounts = [], {}
+    chats, accounts, elsewhere = [], {}, []
     for src in sources:
         host = src.get("host") or ""
         for a in src.get("accounts") or []:
@@ -1744,7 +1750,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         for cid, c in (src.get("chats") or {}).items():
             if account and account not in c.get("accounts", []):
                 continue
-            chats.append(dict(c, id=cid, host=host, key=host + "|" + cid))
+            (chats if machine is None or host == machine else elsewhere).append(dict(c, id=cid, host=host, key=host + "|" + cid))
     # A turn, prompt or limit two transcripts both have (a fork's copy, a
     # chat written to two folders for a while) counts once, in the first
     chats.sort(key=lambda c: c["key"])
@@ -1862,10 +1868,11 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         row["cost"] = round(sum(request_cost(k, t) for k, t in used), 4)
         row["tokenTotal"] = sum(sum(t[:TOKEN_KINDS]) for _, t in used)
         row["chats"] = chats_of(chats, parts["stretches"], ds, de, home)
-        # (how much of each account's week it used, as its readings rose then)
+        # (how much of each account's week it used, as its readings rose then: every machine's, so not for one
+        # machine's)
         row["weekShare"] = [{"account": aid, "pct": pct} for aid, r in sorted(rises.items())
                             if "seven_day" in r and r["seven_day"][0] <= ds
-                            for pct in [round(risen(r["seven_day"][1], ds, de), 1)] if pct > 0]
+                            for pct in [round(risen(r["seven_day"][1], ds, de), 1)] if pct > 0] if machine is None else []
         if by_week:  # (a row's numbers and chats: no 24 hours to draw)
             row.update(to=(date.fromtimestamp(row_end / 1000) - timedelta(days=1)).isoformat(), you=[], work=[], wait=[])
         day_rows.append(row)
@@ -1873,6 +1880,10 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
     # What got done, by project (with their chats: what each got done), and by model
     folders, models, guessed = {}, {}, set()
     chat_rows, acct_cost, shares_of = [], {}, []
+    for c in elsewhere:   # (one machine's shown: the others' amounts are still each account's, for its shares)
+        cost = sum(request_cost(key, t) for h, agg in c["hours"].items() if w0 <= hour_ms(h) < w1 for key, t in agg["t"].items())
+        for a in c["accounts"]:
+            acct_cost[a] = acct_cost.get(a, 0.0) + cost
     for c in chats:
         cost = 0.0
         for h, agg in c["hours"].items():
@@ -2002,6 +2013,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         "lanes": lanes,
         "sources": [{"host": s.get("host") or "", "ok": s.get("ok", True), "error": s.get("error") or ""}
                     for s in sources],
+        "machine": machine,   # (the one machine shown, "" this computer; None: all of them)
     }
 
 
@@ -4432,7 +4444,7 @@ def monday_recap(sources, now_ms, home):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    back, account, hosts, config_dirs, currency, span = 0, "", [], [], "USD", "week"
+    back, account, hosts, config_dirs, currency, span, machine = 0, "", [], [], "USD", "week", None
     pretty = remote = data = perms = status = forget = monday = projects_asked = limits_asked = False
     allow = undo = revoke = history = on = None
     asked = {}  # --since, --until, --now: the times the computer asking wants (--data)
@@ -4464,6 +4476,9 @@ def main(argv=None):
             account = args.pop(0)
         elif arg == "--host" and args:
             hosts.append(args.pop(0))
+        elif arg == "--machine" and args:   # (the Recap of one machine: "here", this computer, or a --host given)
+            machine = args.pop(0)
+            machine = "" if machine == "here" else machine
         elif arg == "--config-dir" and args:
             config_dirs.append(args.pop(0))
         elif arg == "--pretty":
@@ -4613,7 +4628,8 @@ def main(argv=None):
             usage = plan_windows(cache_root, profiles, now_ms) if span == "day" and back == 0 else None  # (today's only)
             # (Your plan: the readings kept, cheap: the two files, not the snapshots --limits reads too)
             readings, _ = limit_readings(cache_root, profiles, now_ms, {}, snapshots=False)
-            result = recap(sources, back, account, now_ms, home, usage, load_added(cache_root), span, first_ms, readings)
+            result = recap(sources, back, account, now_ms, home, usage, load_added(cache_root), span, first_ms, readings,
+                           machine if machine is None or machine == "" or machine in hosts else None)
             result["currency"] = currency_of(currency, cache_root, now_ms / 1000)
     except Exception as exc:  # the widget must always get parseable output
         result = {"ok": False, "error": "{}: {}".format(type(exc).__name__, exc), "generatedAt": now_ms}

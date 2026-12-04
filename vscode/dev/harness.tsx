@@ -328,5 +328,6 @@ window.addEventListener("harness-post", (event) => {
   const back = m.back ?? 0;
   const account = m.account ?? "";
   const span = m.span ?? "week";
-  send({ type: "week", back, account, span, recap: demoWeek(Date.now(), back, account, span), error: "" });
+  const machine = m.machine ?? "";   // (one machine's: the demo's days, as they are)
+  send({ type: "week", back, account, span, machine, recap: demoWeek(Date.now(), back, account, span), error: "" });
 });

@@ -1093,6 +1093,7 @@ export interface WeekRecap {
   // rate: per US dollar; kept: at the rates this version came with (none newer could be fetched)
   currency?: { code: string; rate: number; date: string; error: string; kept?: boolean };
   sources: { host: string; ok: boolean; error: string }[];
+  machine?: string | null; // the one machine shown ("" this computer); none: all of them
 }
 
 // The Recap's Your plan's limits over time (week.py --limits): how full each
@@ -1322,7 +1323,7 @@ export type WebviewMessage =
   | { type: "pickHosts" }
   | { type: "setupUsageBars" }
   | { type: "openUsagePage" }
-  | { type: "week"; back: number; account: string; span?: WeekSpan } // the Recap tab wants these days' recap
+  | { type: "week"; back: number; account: string; span?: WeekSpan; machine?: string } // the Recap tab wants these days' recap (machine: weekAsked's)
   | { type: "limits"; account: string } // the Recap's How your limits changed, unfolded (week.py --limits)
   | { type: "openWeekChat"; chatId: string; profileDir: string; name: string; cwd?: string } // one of the week's chats here
   | { type: "weekRule"; allow: boolean; kind: string; value: string; project: string; id: string; host?: string } // allow a rule the tab offers, or take one back (on an SSH host shown, if host)
@@ -1394,7 +1395,7 @@ export type HostMessage =
   | { type: "gameBest"; game: ScoredGame; best: number } // the big Talpy's best in a scored game, metres (as the page is ready, and when it grew)
   | { type: "visible"; visible: boolean }
   | { type: "live"; live: Record<string, LiveView> }
-  | { type: "week"; back: number; account: string; span: WeekSpan; recap: WeekRecap | null; error: string }
+  | { type: "week"; back: number; account: string; span: WeekSpan; machine?: string; recap: WeekRecap | null; error: string }
   | { type: "limits"; account: string; data: LimitHistory | null; error: string }
   | { type: "weekRule"; id: string; host: string; ok: boolean; message: string }
   | { type: "weekRevoke"; id: string; host: string; ok: boolean; message: string }

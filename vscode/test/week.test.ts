@@ -404,16 +404,20 @@ function setup() {
   return { calls, posted: tab.sent, receive: (m: unknown) => tab.receive(m) };
 }
 
-test("the page asks for a span, days or weeks back, for an account id or all", async () => {
-  assert.deepEqual(weekAsked(2, "0123456789ab"), { back: 2, account: "0123456789ab", span: "week" });
-  assert.deepEqual(weekAsked(99, "../../etc", "day"), { back: 99, account: "", span: "day" });
-  assert.deepEqual(weekAsked(-3, null, "all"), { back: 0, account: "", span: "all" });
-  assert.deepEqual(weekAsked(1, null, "month"), { back: 1, account: "", span: "month" });
-  assert.deepEqual(weekAsked("1", null, "../x"), { back: 0, account: "", span: "week" });
-  assert.deepEqual(weekAsked(1e9, ""), { back: 3650, account: "", span: "week" });
+test("the page asks for a span, days or weeks back, for an account id or all, on one machine or all", async () => {
+  assert.deepEqual(weekAsked(2, "0123456789ab"), { back: 2, account: "0123456789ab", span: "week", machine: "" });
+  assert.deepEqual(weekAsked(99, "../../etc", "day"), { back: 99, account: "", span: "day", machine: "" });
+  assert.deepEqual(weekAsked(-3, null, "all"), { back: 0, account: "", span: "all", machine: "" });
+  assert.deepEqual(weekAsked(1, null, "month"), { back: 1, account: "", span: "month", machine: "" });
+  assert.deepEqual(weekAsked("1", null, "../x"), { back: 0, account: "", span: "week", machine: "" });
+  assert.deepEqual(weekAsked(1e9, ""), { back: 3650, account: "", span: "week", machine: "" });
+  // (a machine: "here" or a host's name; never an option, a line or a value that isn't a string)
+  assert.deepEqual([weekAsked(0, "", "week", "here").machine, weekAsked(0, "", "week", "docker:web@lab").machine,
+                    weekAsked(0, "", "week", "--config-dir").machine, weekAsked(0, "", "week", "a\nb").machine,
+                    weekAsked(0, "", "week", 7).machine], ["here", "docker:web@lab", "", "", ""]);
   const { calls, posted, receive } = setup();
   receive({ type: "week", back: 1, account: "ba9876543210" });
-  assert.deepEqual(calls, [{ name: "week", args: [1, "ba9876543210", "week"] }]);
+  assert.deepEqual(calls, [{ name: "week", args: [1, "ba9876543210", "week", ""] }]);
   await new Promise((r) => setTimeout(r, 0));
   const answer = posted[0] as { type: string; back: number; account: string; recap: unknown };
   assert.equal(answer.type, "week");

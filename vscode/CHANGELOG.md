@@ -2,6 +2,12 @@
 
 ## 1.24.2
 
+### New
+
+- **The Recap for one machine.** With an SSH host or container shown, a
+  row of buttons under the accounts' picks **All machines**, **This
+  computer** or one host, and goes with the account you pick.
+
 ### Fixed
 
 - **Talpy Chat no longer makes a new chat each time you send.** An old

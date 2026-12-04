@@ -117,6 +117,8 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
   const [span, setSpan] = useState<WeekSpan>(answer?.span ?? "week");
   const [back, setBack] = useState(answer?.back ?? 0);
   const [account, setAccount] = useState(answer?.account ?? "");
+  // (one machine's chats: "here", this computer, or an SSH host or container shown; "" all of them)
+  const [machine, setMachine] = useState(answer?.machine ?? "");
   const [busy, setBusy] = useState(true); // asked, and its answer hasn't come
   const [sharing, setSharing] = useState(false);
   const [copied, setCopied] = useState("");
@@ -124,7 +126,7 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
 
   function ask() {
     setBusy(true);
-    post({ type: "week", back, account, span });
+    post({ type: "week", back, account, span, machine });
   }
 
   // Ask for these days when the tab is in sight, again every 10 minutes and
@@ -140,14 +142,17 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
     ask();
     const timer = setInterval(again, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [visible, span, back, account, hostsKey, currency]);
+  }, [visible, span, back, account, machine, hostsKey, currency]);
+  useEffect(() => {   // (a host no longer shown, or not answering: all of them again)
+    if (machine && machine !== "here" && !hosts.includes(machine)) setMachine("");
+  }, [hostsKey]);
   useEffect(() => {
     const read = limitsAnswer.get()?.data?.generatedAt;
     if (visible && read && Date.now() - read > REFRESH_MS) limitsRound.set(limitsRound.get() + 1);
   }, [visible]);
   useReadAgain(visible, again, true);
 
-  const mine = answer && answer.span === span && answer.back === back && answer.account === account ? answer : null;
+  const mine = answer && answer.span === span && answer.back === back && answer.account === account && (answer.machine ?? "") === machine ? answer : null;
   useEffect(() => {
     if (mine) setBusy(false);
   }, [mine]);
@@ -158,6 +163,7 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
   const error = mine?.error ?? "";
   const s = recap?.sum;
   const hasData = !!s && (s.workedMs > 0 || s.prompts > 0 || s.cost > 0);
+  const whereText = machine === "here" ? "on this computer" : machine ? `on ${hostLabel(machine)}` : "here (or on the SSH hosts shown)";
 
   // (in the order of RECAP_SECTIONS: when, what got done, your plan, then
   // the money; in Overall, your plan's limits over time last)
@@ -227,6 +233,18 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
           ))}
         </div>
       ) : null}
+      {hosts.length ? (
+        <div class="week-accounts" role="radiogroup" aria-label="Which machine's chats">
+          {[{ id: "", name: "All machines", tip: "Your chats on this computer and on the SSH hosts and containers shown" },
+            { id: "here", name: "This computer", tip: "Your chats on this computer alone" },
+            ...hosts.map((h) => ({ id: h, name: hostLabel(h), tip: `Your chats on ${hostLabel(h)} alone` }))].map((m) => (
+            <button key={m.id || "all"} type="button" role="radio" aria-checked={machine === m.id} class={"chip" + (machine === m.id ? " on" : "")}
+              title={`${m.tip}\nA share of your plan's week stays the account's, which every machine uses.`} onClick={() => setMachine(m.id)}>
+              {m.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {busy && !recap && !error ? (
         <Reading text="Reading your chats of these days. The first time takes a few seconds; after that only what's new is read." />
@@ -236,9 +254,9 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
         <div class="empty">
           <div class="empty-title">{recap.span === "day" ? "No Claude on this day" : recap.span === "all" ? "No Claude yet" : "No Claude in these days"}</div>
           <div class="muted">
-            {recap.span === "day" ? "None of your chats here (or on the SSH hosts shown) has a prompt or a reply on this day."
-              : recap.span === "all" ? "None of your chats here (or on the SSH hosts shown) has a prompt or a reply yet."
-                : `None of your chats here (or on the SSH hosts shown) has a prompt or a reply in these ${recap.span === "month" ? "30" : "7"} days.`}
+            {recap.span === "day" ? `None of your chats ${whereText} has a prompt or a reply on this day.`
+              : recap.span === "all" ? `None of your chats ${whereText} has a prompt or a reply yet.`
+                : `None of your chats ${whereText} has a prompt or a reply in these ${recap.span === "month" ? "30" : "7"} days.`}
           </div>
         </div>
       ) : null}

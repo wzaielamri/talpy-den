@@ -1289,16 +1289,20 @@ export class Dashboard implements Disposable {
   }
 
   // The Recap tab's recap of these days, with the SSH hosts shown whose last
-  // check answered (one out of reach would hold it up)
-  async week(back: number, account: string, span: WeekSpan = "week"): Promise<{ recap?: WeekRecap; error?: string }> {
+  // check answered (one out of reach would hold it up); machine: one machine's
+  // alone ("here", this computer, or one of those hosts; the others still read,
+  // for each account's amount), else all of them
+  async week(back: number, account: string, span: WeekSpan = "week", machine = ""): Promise<{ recap?: WeekRecap; error?: string }> {
     if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, account, span) };
     void this.syncRecapHistory();
     const hosts = this.answeringHosts();
     const currency = this.settings.recapCurrency();
+    const one = machine === "here" || hosts.includes(machine) ? machine : "";
     return this.backend.week([
       "--span", span,
       "--back", String(back),
       ...(account ? ["--account", account] : []),
+      ...(one ? ["--machine", one] : []),
       ...(currency !== "USD" ? ["--currency", currency] : []),
       ...hosts.flatMap((h) => ["--host", h]),
       ...this.settings.configDirArgs(),

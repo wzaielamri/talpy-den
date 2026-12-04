@@ -819,11 +819,14 @@ export function footText(recap: WeekRecap): string {
 
 // Week messages from the page, as the extension takes them: a span, days or
 // weeks back (any: week.py stops at the first chat kept), an account id or all
-export function weekAsked(back: unknown, account: unknown, span: unknown = "week"): { back: number; account: string; span: WeekSpan } {
+// (machine: "" every machine, "here" this computer, else an SSH host's or container's name, one of those shown: the
+// dashboard checks it is)
+export function weekAsked(back: unknown, account: unknown, span: unknown = "week", machine: unknown = ""): { back: number; account: string; span: WeekSpan; machine: string } {
   const b = typeof back === "number" && Number.isInteger(back) ? Math.min(3650, Math.max(0, back)) : 0;
   const a = typeof account === "string" && /^[0-9a-f]{12}$/.test(account) ? account : "";
   const sp: WeekSpan = span === "day" || span === "month" || span === "all" ? span : "week";
-  return { back: b, account: a, span: sp };
+  const m = typeof machine === "string" && machine.length <= 300 && !/[\0\n\r]/.test(machine) && !machine.startsWith("-") ? machine : "";
+  return { back: b, account: a, span: sp, machine: m };
 }
 
 export type WeekRuleAsk = { allow: true; kind: string; value: string; project: string } | { allow: false; id: string };

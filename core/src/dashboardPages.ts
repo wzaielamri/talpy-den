@@ -595,8 +595,8 @@ export class DashboardPages implements Disposable {
         void this.host.openSettings(this.settingsQuery);
         break;
       case "week": {
-        const asked = weekAsked(m.back, m.account, m.span);
-        void this.dash.week(asked.back, asked.account, asked.span).then(({ recap, error }) =>
+        const asked = weekAsked(m.back, m.account, m.span, m.machine);
+        void this.dash.week(asked.back, asked.account, asked.span, asked.machine).then(({ recap, error }) =>
           page.post({ type: "week", ...asked, recap: recap ?? null, error: error ?? "" }),
         );
         break;

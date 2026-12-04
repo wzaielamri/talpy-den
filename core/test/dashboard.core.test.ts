@@ -134,6 +134,20 @@ test("the app offers Claude Code panels only where VS Code's Claude Code extensi
   }
 });
 
+test("the Recap of one machine: this computer, or a host whose check answered; else all of them", async () => {
+  const { editor, notifier } = setup();
+  const asked: string[][] = [];
+  const backend = { week: async (args: string[]) => (asked.push(args), { error: "none" }) } as unknown as Backend;
+  const dash = new Dashboard(new FakeHost(), editor, backend, notifier);
+  try {
+    for (const machine of ["", "here", "lab"]) await dash.week(0, "", "week", machine);
+    const machines = asked.map((args) => (args.includes("--machine") ? args[args.indexOf("--machine") + 1] : ""));
+    assert.deepEqual(machines, ["", "here", ""], "lab isn't shown and answering: all of them");
+  } finally {
+    dash.dispose();
+  }
+});
+
 test("on Windows no check runs, and the platform note says why", async () => {
   const { editor, notifier } = setup();
   const ran: string[] = [];
