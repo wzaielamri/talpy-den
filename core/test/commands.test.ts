@@ -139,7 +139,7 @@ test("every APP_COMMANDS when parses with when()'s subset", () => {
   }
 });
 
-// VS Code's submenus (Talpy's level) in the app's … menu: package.json's, with their labels, their view/title
+// VS Code's submenus (Games, Talpy's level) in the app's … menu: package.json's, with their labels, their view/title
 // clauses and places, and their commands, each with its group and order; the app's checks parse too
 test("the … menu's submenus are package.json's", () => {
   const { contributes } = manifest();
@@ -193,7 +193,7 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   assert.deepEqual(menu({ "talpyDen.needsYou": true, "talpyDen.hidden.chats": true, "talpyDen.hidden.projects": true, "talpyDen.talpyLevel": "playful" },
     settingsOf({ showPet: true }))[0], [
     "Show Hidden Chats Again", "Show Hidden Projects Again", "Go to the Chat That Needs You",
-    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", ["Talpy: Playful", levels("Playful")],
+    ["Games", ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]], ["Talpy: Playful", levels("Playful")],
   ]);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: false }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"],
     "no pet: no games and no level (an empty group isn't drawn)");

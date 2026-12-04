@@ -640,17 +640,17 @@ test("the pages are told the commands as the window's context and the settings s
     assert.ok(told()[0].menu[0].some((i) => i.id === "talpyDen.nextChat"));
     assert.ok(ids(told()[0].palette).includes("talpyDen.showRemoved"));
     // Talpy quiet (the window's context, as windowView.ts says it): the … menu's Talpy: Quiet, Quiet Talpy checked
-    // in it, and no games (only while he's playful)
+    // in it, and no Games (only while he's playful)
     shell.setView({ ...view, context: { ...view.context, "talpyDen.talpyLevel": "quiet" } });
     await turns();
     const level = told().at(-1)!.menu[0].find((i) => i.id === "talpyDen.talpy.quiet");
     assert.deepEqual([level?.title, level?.submenu?.map((i) => [i.title, i.checked])], ["Talpy: Quiet",
       [["Playful Talpy", false], ["Quiet Talpy", true], ["Still Talpy", false]]]);
-    assert.ok(!told().at(-1)!.menu.flat().some((i) => i.id === "talpyDen.playPeekaboo"));
+    assert.ok(!told().at(-1)!.menu.flat().some((i) => i.id === "talpyDen.games"));
     shell.setView({ ...view, context: { ...view.context, "talpyDen.talpyLevel": "playful" } });
     await turns();
-    assert.deepEqual(told().at(-1)!.menu[0].map((i) => i.id).filter((id) => id.endsWith("Talpy") || id.endsWith("Peekaboo")),
-      ["talpyDen.digWithTalpy", "talpyDen.playPeekaboo", "talpyDen.runWithTalpy"]);
+    const games = told().at(-1)!.menu[0].find((i) => i.id === "talpyDen.games");
+    assert.deepEqual([games?.title, games?.submenu?.map((i) => i.id)], ["Games", ["talpyDen.playPeekaboo", "talpyDen.runWithTalpy", "talpyDen.digWithTalpy"]]);
   } finally {
     dispose();
   }

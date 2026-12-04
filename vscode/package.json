@@ -604,6 +604,10 @@
     ],
     "submenus": [
       {
+        "id": "talpyDen.games",
+        "label": "Games"
+      },
+      {
         "id": "talpyDen.talpy.playful",
         "label": "Talpy: Playful"
       },
@@ -679,17 +683,7 @@
           "group": "2_usage@2"
         },
         {
-          "command": "talpyDen.playPeekaboo",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
-          "group": "1_view@7"
-        },
-        {
-          "command": "talpyDen.runWithTalpy",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
-          "group": "1_view@7"
-        },
-        {
-          "command": "talpyDen.digWithTalpy",
+          "submenu": "talpyDen.games",
           "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
           "group": "1_view@7"
         },
@@ -722,6 +716,20 @@
           "command": "talpyDen.switchAccount",
           "when": "view == talpyDen.view",
           "group": "3_accounts@3"
+        }
+      ],
+      "talpyDen.games": [
+        {
+          "command": "talpyDen.playPeekaboo",
+          "group": "1_games@1"
+        },
+        {
+          "command": "talpyDen.runWithTalpy",
+          "group": "1_games@2"
+        },
+        {
+          "command": "talpyDen.digWithTalpy",
+          "group": "1_games@3"
         }
       ],
       "talpyDen.talpy.playful": [

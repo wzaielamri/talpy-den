@@ -7,8 +7,8 @@
 // first button, VS Code's layout-sidebar-left, where VS Code has its side bar's toggle in its title bar's layout
 // controls; its key Ctrl+B, keys.mjs's "area", in the dashboard's window), Set Up Talpy Den Again…, Show Talpy Den
 // and Quit Talpy Den. Four stay VS Code's (VSCODE_ONLY).
-// - The … menu's submenus are VS Code's too (APP_SUBMENUS: package.json's contributes.submenus): Talpy's level, the
-//   one picked checked in the app (VS Code's label says it).
+// - The … menu's submenus are VS Code's too (APP_SUBMENUS: package.json's contributes.submenus): Games, and Talpy's
+//   level, the one picked checked in the app (VS Code's label says it).
 // - when: the palette's clause (package.json's commandPalette entry; none: always shown, as VS Code's palette shows a
 //   command with none). menuWhen: the view menu's (view/title's, without its view == talpyDen.view: the dashboard is
 //   the view). Talpy Chat's have neither: they show with a chat window in front (VS Code's activeWebviewPanelId ==
@@ -155,9 +155,9 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menu: "2_usage@1" }),
   app("talpyDen.removeUsageBars", "Remove the Plan Usage Status-Line Snippet…", "removeUsageBars"),
   app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menu: "2_usage@2" }),
-  session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy", { menuWhen: PLAYFUL, menu: "1_view@7" }),
-  session("talpyDen.runWithTalpy", "Run with Talpy", { menuWhen: PLAYFUL, menu: "1_view@7" }),
-  session("talpyDen.digWithTalpy", "Dig with Talpy", { menuWhen: PLAYFUL, menu: "1_view@7" }),
+  session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy"),
+  session("talpyDen.runWithTalpy", "Run with Talpy"),
+  session("talpyDen.digWithTalpy", "Dig with Talpy"),
   session("talpyDen.talpyPlayful", "Playful Talpy"),
   session("talpyDen.talpyQuiet", "Quiet Talpy"),
   session("talpyDen.talpyStill", "Still Talpy"),
@@ -187,8 +187,12 @@ const LEVEL_ITEMS = (["playful", "quiet", "still"] as const).map((level, i) => (
   id: `talpyDen.talpy${level[0].toUpperCase()}${level.slice(1)}`, menu: `1_level@${i + 1}`, checkedWhen: levelIs(level),
 }));
 
-// In package.json's order: Talpy's level (with the pets shown), one submenu for each level, the one shown by its clause
+// In package.json's order: the games (with the pets shown and Talpy playful), then Talpy's level (with the pets shown),
+// one submenu for each level, the one shown by its clause
 export const APP_SUBMENUS: readonly AppSubmenu[] = [
+  { id: "talpyDen.games", label: "Games", menuWhen: PLAYFUL, menu: "1_view@7",
+    items: [{ id: "talpyDen.playPeekaboo", menu: "1_games@1" }, { id: "talpyDen.runWithTalpy", menu: "1_games@2" },
+            { id: "talpyDen.digWithTalpy", menu: "1_games@3" }] },
   ...(["Playful", "Quiet", "Still"] as const).map((word): AppSubmenu => ({
     id: `talpyDen.talpy.${word.toLowerCase()}`, label: `Talpy: ${word}`, menuWhen: `config.talpyDen.showPet && ${levelIs(word.toLowerCase())}`,
     menu: "1_view@8", items: LEVEL_ITEMS,
