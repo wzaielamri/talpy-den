@@ -7275,6 +7275,11 @@ button.pane-side-from:hover {
   gap: 4px;
 }
 
+/* (the right-click menu open: it has Quote in reply and Explain this too) */
+.pane-quote-at.under-menu {
+  display: none;
+}
+
 .pane-quote-btn {
   display: inline-flex;
   align-items: center;

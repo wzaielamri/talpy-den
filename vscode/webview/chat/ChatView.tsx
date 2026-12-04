@@ -3515,8 +3515,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             </div>
           ) : null}
           {editPopup}
+          {/* (under the right-click menu, which has the same two: hidden while it's open, kept and placed) */}
           {quoteAt ? (
-            <div class="pane-quote-at" ref={quoteBar} style={{ left: `${quoteAt.x}px`, top: `${quoteAt.y}px` }}
+            <div class={"pane-quote-at" + (editMenu ? " under-menu" : "")} ref={quoteBar} style={{ left: `${quoteAt.x}px`, top: `${quoteAt.y}px` }}
               onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
               <button type="button" class="pane-quote-btn"
                 title={`${QUOTE_BUTTON}: what you selected, as a quote at the top of your reply`}

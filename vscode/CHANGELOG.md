@@ -4,6 +4,9 @@
 
 ### Better
 
+- **The right-click menu hides the selection's buttons.** *Reply to
+  this* and *Explain this*, which the menu has too, hide while it's open and
+  come back if it closes with the selection still there.
 - **Talpy Chat goes back as far as a chat goes.** A bookmark further back
   than the newest 2000 steps said *Too far back* and a click only copied it,
   and **Show earlier** stopped there. Now such a bookmark opens the part of
