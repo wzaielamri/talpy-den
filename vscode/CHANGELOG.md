@@ -6,7 +6,7 @@
 
 - **An SSH host's button by its name says Disconnect.** It had a struck-out
   eye (*Stop showing*); it stops reading the host and now closes the
-  connection to it too. A container keeps *Stop showing*.
+  connection to it too. A container's is a Disconnect as well.
 - **The Recap's currency always applies, euros by default.** Where
   ecb.europa.eu can't be reached (an SSH host, a firewall), the Recap
   stayed in dollars; it now uses the last rate it fetched, else the one

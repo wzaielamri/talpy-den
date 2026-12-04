@@ -268,9 +268,10 @@ test("mark: jump.py --mark with the chat's id, its host, and only what changed; 
   assert.deepEqual(errors, ["Couldn't change it: Not a colour: purple"]);
 });
 
-// An SSH host's Disconnect (hideHost, on the page): no longer shown, and its connection closed unless this window's host
-// or a container still shown goes through it; a container's Stop showing closes nothing
-test("an SSH host no longer shown has its connection closed, unless something shown still goes through it", async () => {
+// A host's or a container's Disconnect (hideHost, on the page): no longer shown, and the connection it went through
+// closed unless this window's host, that host or a container still shown goes through it; this computer's
+// containers have none
+test("a host or container no longer shown has its connection closed, unless something shown still goes through it", async () => {
   const closes = async (host: string, opts: Parameters<typeof setup>[0] = {}) => {
     const { helpers, actions } = setup(opts);
     await actions.hideHost(host);
@@ -280,7 +281,10 @@ test("an SSH host no longer shown has its connection closed, unless something sh
   assert.deepEqual(await closes("box", { shown: ["lab", "docker:web@lab"] }), [["remote.py", ["--disconnect", "box"]]]);
   assert.deepEqual(await closes("box", { shown: ["docker:web@box"] }), []);
   assert.deepEqual(await closes("box", { currentHost: "box" }), []);
-  assert.deepEqual(await closes("docker:web@box"), []);
+  assert.deepEqual(await closes("docker:web@box"), [["remote.py", ["--disconnect", "box"]]]);
+  assert.deepEqual(await closes("docker:web@box", { shown: ["box"] }), []);
+  assert.deepEqual(await closes("docker:web@box", { shown: ["podman:db@box"] }), []);
+  assert.deepEqual(await closes("docker:web@box", { currentHost: "box" }), []);
   assert.deepEqual(await closes("podman:db"), []);
 });
 

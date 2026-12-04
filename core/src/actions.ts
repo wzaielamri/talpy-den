@@ -2105,16 +2105,18 @@ export class Actions {
     this.refresh();
   }
 
-  // A host no longer shown (the page's Disconnect for an SSH host, Stop showing for a container): an SSH host's
-  // connection is closed too (remote.py --disconnect: none new over it, the terminals on it go on), unless this
-  // window's host or a container still shown goes through it
+  // A host or container no longer shown (the page's Disconnect): the SSH connection it went through is closed too
+  // (remote.py --disconnect: none new over it, the terminals on it go on), an SSH host's or a container's host's,
+  // unless this window's host, that host or a container still shown goes through it; this computer's containers
+  // have none
   async hideHost(host: string): Promise<void> {
     const picked = this.settings.sshHosts();
     if (picked.includes(host)) await this.settings.setSshHosts(picked.filter((h) => h !== host));
+    const ssh = containerOf(host) ? containerOf(host)!.host : host;
     const still = this.dash.shownHosts();
-    if (!this.demoOnly() && !containerOf(host) && host !== this.dash.currentHost && !still.includes(host)
-        && !still.some((h) => containerOf(h)?.host === host))
-      void this.backend.action("remote.py", ["--disconnect", host], 30000);
+    if (!this.demoOnly() && ssh && ssh !== this.dash.currentHost && !still.includes(ssh)
+        && !still.some((h) => containerOf(h)?.host === ssh))
+      void this.backend.action("remote.py", ["--disconnect", ssh], 30000);
     if (host === this.dash.currentHost && this.settings.includeCurrentRemote()) {
       void this.host.message(
         "info",

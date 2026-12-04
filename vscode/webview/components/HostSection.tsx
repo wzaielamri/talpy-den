@@ -71,20 +71,13 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
           title={`Refresh ${name}` + (stopped ? "\nNot checked while it's stopped: Refresh checks it once." : updated ? `\n${updated[0].toUpperCase() + updated.slice(1)}.` : "")}
           onClick={() => post({ type: "refresh", host: h.name })}
         />
-        {/* (not this window's: an SSH host's is a Disconnect, as it stops reading it and closes the connection;
-            a container's is only no longer shown, its host's connection the host's) */}
-        {!h.current && container ? (
-          <IconButton
-            icon={I.hide}
-            label={`Stop showing ${name}`}
-            title={`Stop showing ${name}\nPick it again with the hosts button.`}
-            onClick={() => post({ type: "hideHost", host: h.name })}
-          />
-        ) : !h.current ? (
+        {/* (not this window's: a Disconnect, as it stops reading it and closes the connection to it, a container's
+            host's when nothing else shown goes through it) */}
+        {!h.current ? (
           <IconButton
             icon={I.signOut}
             label={`Disconnect from ${name}`}
-            title={`Disconnect from ${name}\nStops checking it and closes the connection to it. Its chats go on there (Claude's background service runs them), and what one asks waits there. Pick it again with the hosts button.`}
+            title={`Disconnect from ${name}\nStops checking it${container?.host ? ` and closes the connection to ${container.host} when nothing else shown uses it` : container ? "" : " and closes the connection to it"}. Its chats go on there (Claude's background service runs them), and what one asks waits there. Pick it again with the hosts button.`}
             onClick={() => post({ type: "hideHost", host: h.name })}
           />
         ) : null}
