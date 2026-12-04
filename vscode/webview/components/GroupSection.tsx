@@ -1,13 +1,13 @@
 import { useRef } from "preact/hooks";
-import { colorLeft, colorShown, fetchingUsage, formatTokens, hostLabel, noColorText, planUsageText, stateText, tokensText } from "../../../core/src/shared/model";
-import type { Group, TokenTotals, Tokens } from "../../../core/src/shared/types";
+import { colorLeft, colorShown, fetchingUsage, hostLabel, noColorText, planUsageText, stateText } from "../../../core/src/shared/model";
+import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { fiveHourOf, groupKeyOf, sharedRef, stageChats } from "../util/chat";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useStore } from "../util/store";
-import { toggleStats, uiState } from "../util/ui";
+import { uiState } from "../util/ui";
 import { AccountStage } from "./AccountStage";
 import { useView } from "./context";
 import { IconButton } from "./IconButton";
@@ -17,33 +17,10 @@ import { RecentChats } from "./RecentChats";
 import { SessionRow, stateClass } from "./SessionRow";
 import { StarredPlans } from "./StarredPlans";
 import { useFlip } from "../util/motion";
-import { StatsPanel } from "./StatsPanel";
 import { Tag } from "./Tag";
 import { UsageBar } from "./UsageBar";
 
-function modelName(model: string): string {
-  return model.replace(/^claude-/, "");
-}
-
-function tokenTitle(t: Tokens): string {
-  const fmt = (b: TokenTotals) =>
-    `input ${formatTokens(b.input)} · output ${formatTokens(b.output)} · cache read ${formatTokens(b.cacheRead)} · cache write ${formatTokens(b.cacheWrite)} · ${b.messages} replies`;
-  const models = (t.models ?? []).map((m) => `${modelName(m.model)}: ${formatTokens(m.total)}`);
-  return (
-    "Tokens (this machine's transcripts only)\n" +
-    `Today: ${fmt(t.today)}\nLast 7 days: ${fmt(t.week)}` +
-    (models.length ? `\nBy model (7 days): ${models.join(", ")}` : "") +
-    (t.week.shared > 0
-      ? `\nIncludes ${formatTokens(t.today.shared)} today (${formatTokens(t.week.shared)} in 7 days) from chats shared with another profile. A transcript doesn't say which account paid, so shared chats count on both.`
-      : "")
-  );
-}
-
-function TokenLine({ tokens }: { tokens: Tokens }) {
-  return <span class="token-line">{tokensText(tokens)}</span>;
-}
-
-// One Claude account: its pets, plan limits, token totals, chats (from every
+// One Claude account: its pets, plan limits, chats (from every
 // config folder logged into it), then your shortlists: Recent chats, ★ Starred
 // chats and ★ Starred plans, and its CLAUDE.md. Its plans and memories are
 // in their projects (the Projects tab). With group.host set, the account is
@@ -62,10 +39,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const multiProfile = g.profiles.length > 1;
   const limits = g.limits;
   const usageAge = limits ? planUsageText(limits, g.limitsFrom ?? "", now, g.usageFetchAt) : ""; // (limitsFrom: the newer numbers of the account's copy there, shareUsage)
-  const tokens = settings.showTokens ? g.tokens : null;
   const ui = useStore(uiState);
-  const stats = tokens && g.stats ? g.stats : null;
-  const statsOpen = !!stats && !!ui.stats[key];
   const colors = ui.colors;
   const filtered = colors.length > 0;
   const sessions = filtered ? g.sessions.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : g.sessions;
@@ -167,27 +141,6 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
           ) : null}
         </div>
       )}
-
-      {/* Token totals (from local transcripts) */}
-      {tokens ? (
-        stats ? (
-          <button
-            type="button"
-            class="tokens small stats-toggle"
-            aria-expanded={statsOpen}
-            title={`${tokenTitle(tokens)}\n\n${statsOpen ? "Click to fold the last days up again." : "Click for the last days: tokens per day, your busiest folders and models."}`}
-            onClick={() => toggleStats(key)}
-          >
-            <Icon name={I.folded} class={statsOpen ? "open" : ""} />
-            <TokenLine tokens={tokens} />
-          </button>
-        ) : (
-          <div class="tokens small" title={tokenTitle(tokens)}>
-            <TokenLine tokens={tokens} />
-          </div>
-        )
-      ) : null}
-      {statsOpen && stats ? <StatsPanel stats={stats} /> : null}
 
       <div class="sessions" ref={rowsRef}>
         {sessions.map((s) => (

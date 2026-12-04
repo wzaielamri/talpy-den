@@ -115,7 +115,6 @@ export class Settings {
   showUsageInStatusBar(): boolean { return this.values.get<boolean>("showUsageInStatusBar", true); }
   recentChats(): number { return this.num("recentChats", 5, 0, 20); }
   keepDoneHours(): number { return this.num("keepDoneHours", 24, 0, 168); }
-  showTokens(): boolean { return this.values.get<boolean>("showTokens", true); }
   awayDigest(): boolean { return this.values.get<boolean>("awayDigest", true); }
   awayMinutes(): number { return this.num("awayMinutes", 5, 1, 240); }
   // The app's own (the Plasma widget's too): while you're away, chats that need you go to your phone through KDE
@@ -187,7 +186,6 @@ export class Settings {
       showPet: this.values.get<boolean>("showPet", true),
       playful: this.values.get<boolean>("playfulTalpy", true) !== false,
       chatPets: this.num("chatPets", 5, 0, 8),
-      showTokens: this.showTokens(),
       recentChats: this.recentChats(),
       reopenIn: this.reopenIn(),
       recapCurrency: this.recapCurrency(),
@@ -216,11 +214,11 @@ export class Settings {
   // Arguments of every status run, here and on hosts: a page more recent chats
   // than show (so the next page is there at once), and of the plans only the
   // starred ones, of the memories only the accounts' CLAUDE.md (the rest is in
-  // the Projects tab)
+  // the Projects tab); never the accounts' token totals and last days (the
+  // Recap tab has them: the Plasma widget's and GNOME's own runs still ask)
   statusArgs(): string[] {
     const recent = this.recentChats();
-    const args = ["--done-hours", String(this.keepDoneHours()), "--recent", String(recent > 0 ? 2 * recent : 0), "--plans", "0", "--memories", "0"];
-    if (!this.showTokens()) args.push("--no-tokens");
+    const args = ["--done-hours", String(this.keepDoneHours()), "--recent", String(recent > 0 ? 2 * recent : 0), "--plans", "0", "--memories", "0", "--no-tokens"];
     // (an account's plan usage this old is fetched while one of its chats works)
     args.push("--usage-refresh", String(this.usageRefreshMinutes()));
     return args;

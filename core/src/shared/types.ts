@@ -448,23 +448,6 @@ export interface ChatStats {
   lastAt: number | null;
 }
 
-// An account's last days (talpy_den.py: token_stats)
-export interface StatsDay {
-  day: string; // YYYY-MM-DD, local
-  total: number;
-  output: number;
-  messages: number;
-  chats: number;
-  prompts: number;
-}
-
-export interface UsageStats {
-  days: StatsDay[]; // oldest first, today last
-  projects: { name: string; path: string; total: number; output: number; prompts: number }[]; // busiest first
-  models: { model: string; total: number }[];
-  sum: { total: number; output: number; chats: number; prompts: number; activeDays: number };
-}
-
 // Where a plan window is heading at your pace
 export interface Forecast {
   evenPct: number; // where an even pace through the window would be by now
@@ -486,22 +469,6 @@ export interface LimitWindow {
 export interface Limits {
   updatedAt: number;
   windows: LimitWindow[];
-}
-
-export interface TokenTotals {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  total: number;
-  messages: number;
-  shared: number;
-}
-
-export interface Tokens {
-  today: TokenTotals;
-  week: TokenTotals;
-  models: { model: string; total: number }[];
 }
 
 export interface Project {
@@ -587,6 +554,8 @@ export interface SharedPointer {
   openCommand?: string | null;
 }
 
+// An account. (The backend's token totals and last days, its tokens and stats, are the Plasma widget's and
+// GNOME's: the core's status runs ask for neither, --no-tokens; the Recap tab has the tokens.)
 export interface Group {
   id: string;
   agent?: AgentId; // which coding agent this account is of; absent means "claude-code"
@@ -597,8 +566,6 @@ export interface Group {
   profileKeys: string[];
   sessions: Session[];
   limits: Limits | null;
-  tokens: Tokens | null;
-  stats?: UsageStats | null;
   chatProfile: string;
   shareProfile: string | null;
   projects: Project[];
@@ -747,7 +714,6 @@ export interface ViewSettings {
   showPet: boolean;
   playful?: boolean; // Playful Talpy: tricks, props, jokes, cookies, games (off: only what the chats do)
   chatPets: number;
-  showTokens: boolean;
   recentChats: number;
   reopenIn: ReopenIn; // where recent chats reopen (the switch above them)
   recapCurrency?: string; // the Recap tab's amounts: "USD", "EUR", …

@@ -57,7 +57,6 @@ import {
   toLocalClock,
   stateText,
   summaryText,
-  tokensText,
   usageCameIn,
   USAGE_WAIT_MS,
 } from "../src/shared/model";
@@ -145,7 +144,7 @@ test("the status bar shows the 5-hour usage of the account with an active chat",
 
 // An account with its 5-hour usage as of updatedAt (and an active chat)
 function account(id: string, pct: number, updatedAt: number, extra: Partial<Group> = {}): Group {
-  return { id, name: id, title: id, plan: null, profiles: [id], profileKeys: [`.claude-${id}`], sessions: [], tokens: null,
+  return { id, name: id, title: id, plan: null, profiles: [id], profileKeys: [`.claude-${id}`], sessions: [],
            limits: { updatedAt, windows: [{ key: "five_hour", label: "5h", pct, resetsAt: NOW + 3600_000, reset: false }] },
            chatProfile: `.claude-${id}`, shareProfile: null, projects: [], sharedHere: [], recent: [], ...extra } as Group;
 }
@@ -373,15 +372,12 @@ test("a new account's name: the backend's rule, and not one there already", () =
   for (const bad of ["", "1st", "a b", "../x", "x".repeat(33)]) assert.notEqual(accountNameProblem(bad, folders), "", bad);
 });
 
-test("an account's plan usage line and token line read as in the widget", () => {
+test("an account's plan usage line reads as in the widget", () => {
   const limits = (ago: number) => ({ updatedAt: NOW - ago, windows: [] }) as unknown as Parameters<typeof planUsageText>[0];
   assert.equal(planUsageText(limits(20_000), "", NOW), "Plan usage updated just now");
   assert.equal(planUsageText(limits(5 * 60_000), "", NOW), "Plan usage as of 5m ago");
   assert.equal(planUsageText(limits(20_000), "lab", NOW), "Plan usage updated just now, on lab");
   assert.equal(planUsageText(limits(5 * 60_000), "lab", NOW), "Plan usage as of 5m ago, on lab");
-  const totals = (total: number, output: number) => ({ total, output, input: 0, cacheRead: 0, cacheWrite: 0, messages: 0, shared: 0 });
-  const t = { today: totals(378_300, 12_000), week: totals(502_900, 15_000), models: [{ model: "claude-opus-5", total: 400_000 }] };
-  assert.equal(tokensText(t as unknown as Parameters<typeof tokensText>[0]), "Tokens today 378.3k (12.0k out) · 7 days 502.9k (15.0k out)");
 });
 
 // ---------------------------------------------------------------- lists a page at a time

@@ -30,7 +30,7 @@ const plasmaEntries = (): { name: string; type: string; def: string }[] => {
 
 test("every VS Code setting is in the schema with its type, default, enum, bounds and order", () => {
   const mine = vscodeSettings();
-  assert.equal(mine.length, 48);
+  assert.equal(mine.length, 47);
   mine.forEach(([key, section, prop], i) => {
     const spec = SETTINGS[i];
     assert.equal(spec.key, key, `#${i} is ${key}`);
@@ -44,7 +44,7 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
     assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
     assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
   });
-  assert.deepEqual(SETTINGS.slice(48).map((s) => s.key), ["markdownApp", "startAtLogin", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
+  assert.deepEqual(SETTINGS.slice(47).map((s) => s.key), ["markdownApp", "startAtLogin", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
     "phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey", "keyboardAnswers"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
   assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "includeCurrentRemote"]);
@@ -76,11 +76,12 @@ test("every Plasma setting is mapped, and a mapped key names a schema setting or
       assert.ok(m.not.length > 0);
     }
   }
-  assert.equal(used.size, 46 + 5 /* the phone's and the shortcut's (3b) */ + 1 /* the side panel's width */, "each target once");
-  assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 33 + 1 /* markdownApp */ + 5);
+  assert.equal(used.size, 45 + 5 /* the phone's and the shortcut's (3b) */ + 1 /* the side panel's width */, "each target once");
+  assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 32 + 1 /* markdownApp */ + 5);
   assert.equal(PLASMA_KEYS.paneTextPercent && "convert" in PLASMA_KEYS.paneTextPercent && PLASMA_KEYS.paneTextPercent.convert, "percentToScale");
   assert.equal(Object.values(PLASMA_KEYS).filter((m) => !("setting" in m) && !("state" in m) && !("not" in m)).length, 0, "no key is left for later");
-  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 3);
+  assert.equal(Object.values(PLASMA_KEYS).filter((m) => "not" in m).length, 4);
+  assert.equal("not" in PLASMA_KEYS.showTokens, true, "the token line is the widget's only: the Recap tab has the tokens");
   assert.equal("not" in PLASMA_KEYS.paneTerminalFont, true, "the terminal's font is the desktop terminal's own, never a setting");
 });
 
@@ -176,7 +177,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 48 - 3 + 14);
+  assert.equal(shown, 47 - 3 + 14);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
   assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 2);

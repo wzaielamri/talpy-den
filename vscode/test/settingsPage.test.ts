@@ -70,15 +70,15 @@ test("a list is one item a line, blank lines dropped", () => {
 });
 
 test("search finds by title, description or key", () => {
-  const tokens = row("showTokens");
-  assert.ok(matches(tokens, ""), "no search: every row");
-  assert.ok(matches(tokens, "tokens"), "its title");
-  assert.ok(matches(tokens, "  TOKEN totals "), "its description's words, in any case");
-  assert.ok(matches(tokens, "talpyDen.showTokens"), "its id, as VS Code names it");
-  assert.ok(matches(tokens, "showtokens"), "its key");
-  assert.ok(matches(tokens, "general"), "its section, which its title shows");
-  assert.ok(matches(tokens, "week tokens"), "each word, wherever it is");
-  assert.ok(!matches(tokens, "tokens hosts"), "a word it hasn't: not it");
+  const usage = row("showUsageInStatusBar");
+  assert.ok(matches(usage, ""), "no search: every row");
+  assert.ok(matches(usage, "usage"), "its title");
+  assert.ok(matches(usage, "  5-HOUR plan "), "its description's words, in any case");
+  assert.ok(matches(usage, "talpyDen.showUsageInStatusBar"), "its id, as VS Code names it");
+  assert.ok(matches(usage, "showusageinstatusbar"), "its key");
+  assert.ok(matches(usage, "general"), "its section, which its title shows");
+  assert.ok(matches(usage, "plan bar"), "each word, wherever it is");
+  assert.ok(!matches(usage, "usage hosts"), "a word it hasn't: not it");
   // the app's own words where they differ (awayMinutes: the screen's lock)
   assert.ok(matches(row("awayMinutes"), "locked"));
   // VS Code's count of what it found
@@ -93,10 +93,10 @@ test("search finds by title, description or key", () => {
 });
 
 test("a row set to its default shows as set, with Reset", () => {
-  const general = settingSections(SETTINGS, { showTokens: true, recentChats: 5 }, ["showTokens"], "app").find((s) => s.title === "General")!;
-  const tokens = general.rows.find((r) => r.spec.key === "showTokens")!;
-  assert.deepEqual([tokens.value, tokens.set], [true, true], "the file sets it, to its default");
-  assert.deepEqual(settingMenu(tokens), [{ id: "reset", label: "Reset Setting", enabled: true }]);
+  const general = settingSections(SETTINGS, { showUsageInStatusBar: true, recentChats: 5 }, ["showUsageInStatusBar"], "app").find((s) => s.title === "General")!;
+  const usage = general.rows.find((r) => r.spec.key === "showUsageInStatusBar")!;
+  assert.deepEqual([usage.value, usage.set], [true, true], "the file sets it, to its default");
+  assert.deepEqual(settingMenu(usage), [{ id: "reset", label: "Reset Setting", enabled: true }]);
   const recent = general.rows.find((r) => r.spec.key === "recentChats")!;
   assert.deepEqual([recent.value, recent.set], [5, false]);
   assert.deepEqual(settingMenu(recent), [{ id: "reset", label: "Reset Setting", enabled: false }], "nothing to reset");
@@ -116,15 +116,15 @@ const told = (values: Record<string, unknown>, o: Partial<Told> = {}): Told =>
 // A value set on the page shows at once; until the host tells it back (the file says it, or it's refused) a post about
 // something else doesn't flip it back, for DRAFT_MS at most
 test("a row's draft stays while its write is on its way; an unrelated post doesn't flip it back", () => {
-  const drafts = { showTokens: { value: false, at: 1000 } };
-  assert.deepEqual(keptDrafts(drafts, told({ showTokens: true }), 1500, "app"), drafts, "an unrelated post: kept");
-  assert.deepEqual(keptDrafts(drafts, told({ showTokens: false }), 1500, "app"), {}, "told back");
-  assert.deepEqual(keptDrafts(drafts, told({ showTokens: true }, { problems: { showTokens: "it can't be written" } }), 1500, "app"), {}, "refused");
-  assert.deepEqual(keptDrafts(drafts, told({ showTokens: true }), 1000 + DRAFT_MS + 1, "app"), {}, "not told back in time");
+  const drafts = { showUsageInStatusBar: { value: false, at: 1000 } };
+  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: true }), 1500, "app"), drafts, "an unrelated post: kept");
+  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: false }), 1500, "app"), {}, "told back");
+  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: true }, { problems: { showUsageInStatusBar: "it can't be written" } }), 1500, "app"), {}, "refused");
+  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: true }), 1000 + DRAFT_MS + 1, "app"), {}, "not told back in time");
   // Reset Setting (undefined): told back as the default
-  assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: true }), 1500, "app"), {});
-  assert.deepEqual(keptDrafts({ showTokens: { value: undefined, at: 1000 } }, told({ showTokens: false }), 1500, "app"),
-    { showTokens: { value: undefined, at: 1000 } });
+  assert.deepEqual(keptDrafts({ showUsageInStatusBar: { value: undefined, at: 1000 } }, told({ showUsageInStatusBar: true }), 1500, "app"), {});
+  assert.deepEqual(keptDrafts({ showUsageInStatusBar: { value: undefined, at: 1000 } }, told({ showUsageInStatusBar: false }), 1500, "app"),
+    { showUsageInStatusBar: { value: undefined, at: 1000 } });
 });
 
 // The line under the Color theme setting (Task 23; release 4): the theme the app's colours are (appTheme,
@@ -162,17 +162,17 @@ test("the settings page says which theme the colours are, and how it came", () =
 // Why a row's value isn't written stays while it's about what is: gone once the row's value changes (an outside
 // change reset the field) or the file is read again as it wasn't (fixed: the host no longer refuses)
 test("a row's problem goes once what it was about changes, or the host no longer refuses", () => {
-  const broken = told({ showTokens: true, recentChats: 5 }, { broken: "settings.json isn't JSON", problems: { showTokens: "settings.json isn't JSON" } });
+  const broken = told({ showUsageInStatusBar: true, recentChats: 5 }, { broken: "settings.json isn't JSON", problems: { showUsageInStatusBar: "settings.json isn't JSON" } });
   const refused = keptProblems({}, broken);
-  assert.deepEqual(Object.keys(refused), ["showTokens"]);
-  assert.equal(refused.showTokens.why, "settings.json isn't JSON");
-  assert.deepEqual(keptProblems(refused, told({ showTokens: true, recentChats: 5 }, { broken: "settings.json isn't JSON" })), refused, "still broken: kept");
-  assert.deepEqual(keptProblems(refused, told({ showTokens: true, recentChats: 5 })), {}, "fixed: gone");
+  assert.deepEqual(Object.keys(refused), ["showUsageInStatusBar"]);
+  assert.equal(refused.showUsageInStatusBar.why, "settings.json isn't JSON");
+  assert.deepEqual(keptProblems(refused, told({ showUsageInStatusBar: true, recentChats: 5 }, { broken: "settings.json isn't JSON" })), refused, "still broken: kept");
+  assert.deepEqual(keptProblems(refused, told({ showUsageInStatusBar: true, recentChats: 5 })), {}, "fixed: gone");
   // the page's own (a number field's): kept through an unrelated post, gone once the value changes outside
-  const now = told({ showTokens: true, recentChats: 5 });
+  const now = told({ showUsageInStatusBar: true, recentChats: 5 });
   const typed = { recentChats: { why: "Value must be less than or equal to 20.", about: problemAbout("recentChats", now) } };
-  assert.deepEqual(keptProblems(typed, told({ showTokens: false, recentChats: 5 })), typed);
-  assert.deepEqual(keptProblems(typed, told({ showTokens: true, recentChats: 7 })), {});
+  assert.deepEqual(keptProblems(typed, told({ showUsageInStatusBar: false, recentChats: 5 })), typed);
+  assert.deepEqual(keptProblems(typed, told({ showUsageInStatusBar: true, recentChats: 7 })), {});
 });
 
 // The final review's 4b Minor 10: a number setting's bounds are decided once, in the core (core/src/app/schema.ts), and
@@ -250,11 +250,11 @@ test("a row with choices from the core shows them once told, the saved value kep
   // the saved one not among them (set elsewhere meanwhile): kept, as it is
   assert.deepEqual(rowChoices({ ...phone, value: "zzz" }, told), [...told.choices, { value: "zzz", label: "zzz" }]);
   // a row of its own enum, or a plain one: nothing asked, never waiting
-  for (const key of ["sshUsage", "showTokens", "soundDone"]) {
+  for (const key of ["sshUsage", "showUsageInStatusBar", "soundDone"]) {
     assert.equal(loadAsk(spec(key)), null, key);
     assert.equal(rowWaits(row(key), undefined), false, key);
   }
-  assert.deepEqual(["sshUsage", "showTokens", "soundDone", "sshHosts", "recentChats"].map((k) => rowKind(spec(k))), ["enum", "bool", "text", "list", "number"]);
+  assert.deepEqual(["sshUsage", "showUsageInStatusBar", "soundDone", "sshHosts", "recentChats"].map((k) => rowKind(spec(k))), ["enum", "bool", "text", "list", "number"]);
 });
 
 test("an action's button posts run and shows what the core said under the row", () => {
@@ -274,7 +274,7 @@ test("an action's button posts run and shows what the core said under the row", 
   assert.deepEqual(rowActions(hosts, { busy: true }).map((a) => a.disabled), [true]);
   assert.deepEqual(rowValue(hosts, { busy: false }), [], "the file's");
   assert.deepEqual(actionAsk(hosts, "pickHosts"), { type: "settingRow", key: "sshHosts", act: "run", id: "pickHosts" });
-  assert.deepEqual(rowActions(row("showTokens"), undefined), []);
+  assert.deepEqual(rowActions(row("showUsageInStatusBar"), undefined), []);
 });
 
 test("a system row has no Reset Setting and no modified bar", () => {
@@ -291,6 +291,6 @@ test("a system row has no Reset Setting and no modified bar", () => {
   assert.equal(rowWaits(keys, { value: true, busy: true }), true);
   assert.deepEqual(switchAsk(keys, false), { type: "settingRow", key: "keyboardAnswers", act: "set", value: false });
   // a row of the file's keeps its bar and its Reset, its value the file's
-  const tokens = settingSections(SETTINGS, { showTokens: false }, ["showTokens"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "showTokens")!;
-  assert.deepEqual([tokens.set, settingMenu(tokens).length, rowValue(tokens, { value: true })], [true, 1, false]);
+  const usage = settingSections(SETTINGS, { showUsageInStatusBar: false }, ["showUsageInStatusBar"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "showUsageInStatusBar")!;
+  assert.deepEqual([usage.set, settingMenu(usage).length, rowValue(usage, { value: true })], [true, 1, false]);
 });

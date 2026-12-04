@@ -1,44 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoState } from "../src/shared/demo";
-import { dayLabel, dayTitle, hasPeek, modelShares, recapText, recapTitle, sharePercent, statsSummary, weekdayLetter, weekdayShort } from "../src/shared/model";
-import type { ChatStats, StatsDay, UsageStats } from "../src/shared/types";
+import { dayLabel, hasPeek, recapText, recapTitle } from "../src/shared/model";
+import type { ChatStats } from "../src/shared/types";
 
 const NOW = new Date(2026, 9, 18, 15, 0).getTime();
 const MIN = 60000;
 
 test("days read as local weekdays and dates", () => {
-  assert.equal(weekdayShort("2026-10-18"), "Sun");
-  assert.equal(weekdayShort("2026-10-15"), "Thu");
   assert.equal(dayLabel("2026-10-15"), "Thu 15 Oct");
-});
-
-test("every bar has its weekday's letter", () => {
-  assert.equal(weekdayLetter("2026-10-18"), "S");
-  assert.equal(weekdayLetter("2026-10-15"), "T");
-});
-
-test("shares: whole percents, under one percent and over 99 shown as such", () => {
-  assert.equal(sharePercent(99, 100), "99%");
-  assert.equal(sharePercent(997, 1000), ">99%");
-  assert.equal(sharePercent(100, 100), "100%");
-  assert.equal(sharePercent(1, 1000), "<1%");
-  assert.equal(sharePercent(0, 100), "0%");
-  assert.equal(modelShares([{ model: "Opus 5.5", total: 9970 }, { model: "Sonnet 5.5", total: 30 }]), "Opus 5.5 >99% · Sonnet 5.5 <1%");
-});
-
-test("a day's bar and the summary say it in words", () => {
-  const day: StatsDay = { day: "2026-10-15", total: 446_759_436, output: 1_711_830, messages: 1222, chats: 6, prompts: 73 };
-  assert.equal(dayTitle(day), "Thu 15 Oct: 446.8M tokens (1.7M out) · 6 chats · 73 prompts");
-  assert.equal(dayTitle({ ...day, total: 0, prompts: 0, chats: 0, output: 0 }), "Thu 15 Oct: nothing");
-  assert.equal(dayTitle({ ...day, chats: 1, prompts: 1 }), "Thu 15 Oct: 446.8M tokens (1.7M out) · 1 chat · 1 prompt");
-  const stats: UsageStats = {
-    days: Array.from({ length: 14 }, () => day),
-    projects: [],
-    models: [],
-    sum: { total: 997_417_549, output: 3_218_060, chats: 15, prompts: 253, activeDays: 5 },
-  };
-  assert.equal(statsSummary(stats), "14 days: 997.4M tokens (3.2M out) · 15 chats · 253 prompts · 5 active days");
+  assert.equal(dayLabel("2026-10-18"), "Sun 18 Oct");
 });
 
 const recap: ChatStats = {
@@ -66,11 +37,7 @@ test("a recap alone is something to unfold", () => {
   assert.equal(hasPeek({ peek: null, tasks: null, changes: null, stats: null }), false);
 });
 
-test("the demo has stats for every account and recaps", () => {
+test("the demo has recaps", () => {
   const groups = demoState(NOW).status!.groups;
-  for (const g of groups) {
-    assert.equal(g.stats?.days.length, 14);
-    assert.equal(g.stats?.days[13].day, "2026-10-18");
-  }
   assert.ok(groups[0].sessions.some((s) => s.stats));
 });

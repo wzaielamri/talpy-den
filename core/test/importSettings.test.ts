@@ -117,13 +117,13 @@ test("each key is imported once: a key added later is imported then, one set sin
     await settings.update("chatPets", undefined);
     settings.dispose();
     void state;
-    w.plasma({ recentChats: 12, chatPets: 3, showTokens: false });
+    w.plasma({ recentChats: 12, chatPets: 3, showPet: false });
     const r = w.run();
     const s = w.read(settingsPath(w.env));
     assert.equal(s.recentChats, 4, "set since: untouched");
     assert.equal("chatPets" in s, false, "imported once, even if unset since");
-    assert.equal(s.showTokens, false, "a key added later comes then");
-    assert.deepEqual(r.keys, ["showTokens"]);
+    assert.equal(s.showPet, false, "a key added later comes then");
+    assert.deepEqual(r.keys, ["showPet"]);
     assert.ok((w.read(statePath(w.env))["app.imported"] as string[]).includes("recentChats"));
     // (a key the app was given a value for before the first import is left alone)
     const w2 = world();
@@ -226,7 +226,7 @@ test("Plasma's defaults that are the app's own write nothing", () => {
 test("the widget's phone and shortcut settings are taken once the schema has them", async () => {
   const w = world();
   try {
-    w.plasma({ phoneWhileAway: true, phoneDevice: "abc", shortcutTalpyChat: true, paneTerminalFont: "Hack", focusView: true, newChatInVscode: true });
+    w.plasma({ phoneWhileAway: true, phoneDevice: "abc", shortcutTalpyChat: true, paneTerminalFont: "Hack", focusView: true, newChatInVscode: true, showTokens: false });
     // (as an earlier start left it: other keys taken, none of these)
     const { settings, state } = w.open();
     await state.update("app.imported", ["recentChats", "chatPets"]);
@@ -236,7 +236,7 @@ test("the widget's phone and shortcut settings are taken once the schema has the
     assert.deepEqual(w.read(settingsPath(w.env)), { phoneWhileAway: true, phoneDevice: "abc", shortcutTalpyChat: true });
     const marked = w.read(statePath(w.env))["app.imported"] as string[];
     for (const key of ["phoneWhileAway", "phoneDevice", "shortcutTalpyChat", "recentChats"]) assert.ok(marked.includes(key), `${key} marked`);
-    assert.equal(marked.includes("paneTerminalFont") || marked.includes("focusView"), false, "never the app's: not marked either");
+    assert.equal(marked.includes("paneTerminalFont") || marked.includes("focusView") || marked.includes("showTokens"), false, "never the app's: not marked either");
     assert.deepEqual(w.lines, ["import: 3 from the Plasma widget, 0 from VS Code"], "nothing about 3b any more");
     // a second start takes nothing, even with the widget changed since
     w.plasma({ phoneWhileAway: false, phoneDevice: "xyz", shortcutTalpyChat: true, phoneFinished: true });
@@ -278,7 +278,7 @@ test("the counts are kept in the state for the first start", () => {
   const w = world();
   try {
     w.plasma({ recentChats: 9, chatPets: 2 });
-    w.vscode('{"talpyDen.showTokens": false}');
+    w.vscode('{"talpyDen.showUsageInStatusBar": false, "talpyDen.showTokens": false}');   // (Show tokens: VS Code's no more, not taken)
     const first = w.run();
     assert.deepEqual({ p: first.plasma, v: first.vscode }, { p: 2, v: 1 });
     const again = w.run();   // (a later start: nothing new, the counts stay until the first start says them)

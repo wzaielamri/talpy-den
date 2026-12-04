@@ -188,6 +188,6 @@ test("the hosts' row asked as it shows: told whether its picker runs, even while
   assert.equal(runs.length, 1, "a load runs nothing");
   // a row with nothing the core fills in: nothing told
   const before = posts.length;
-  await rows.hear({ type: "settingRow", key: "showTokens", act: "load" });
+  await rows.hear({ type: "settingRow", key: "showUsageInStatusBar", act: "load" });
   assert.equal(posts.length, before);
 });

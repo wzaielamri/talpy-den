@@ -19,7 +19,7 @@ const noAccounts: AccountsOpener = { add: async () => undefined, manage: async (
 
 function hostGroup(name: string, title: string, vscodeHere: boolean, configDir: string | null | undefined): Group {
   return { name, title, vscodeHere, configDir, host: "lab", id: name, plan: null, profiles: [], profileKeys: [], sessions: [],
-           limits: null, tokens: null, chatProfile: `.claude-${name}`, shareProfile: null, projects: [], sharedHere: [], recent: [] };
+           limits: null, chatProfile: `.claude-${name}`, shareProfile: null, projects: [], sharedHere: [], recent: [] };
 }
 
 test("a Remote-SSH window shows the host's account and switches it in the host's settings", async () => {

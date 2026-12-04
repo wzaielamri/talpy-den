@@ -24,7 +24,7 @@ const NOW = 1_800_000_000_000;
 const account = (id: string, five: number | null, p: Partial<Group> = {}): Group => ({
   id, name: id, plan: "Max", title: `${id} · Max`, profiles: [id], profileKeys: [`.claude-${id}`], sessions: [], chatProfile: `.claude-${id}`, shareProfile: id,
   limits: five === null ? null : { updatedAt: NOW, windows: [{ key: "five_hour", label: "5-hour", pct: five, resetsAt: NOW + 3_600_000, reset: false }] },
-  tokens: null, projects: [], sharedHere: [], recent: [], ...p,
+  projects: [], sharedHere: [], recent: [], ...p,
 }) as Group;
 const limit = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit", at: NOW - 60_000, resetsAt: NOW + 3_600_000 };
 const session = (p: Partial<Session> = {}): Session => ({
@@ -35,7 +35,7 @@ const session = (p: Partial<Session> = {}): Session => ({
 const stateOf = (groups: Group[], more: Partial<ViewState> = {}): ViewState => ({
   status: { ok: true, generatedAt: NOW, overall: "idle", counts: { waiting: 0, working: 0, idle: 0, done: 0, limit: 0 }, groups, dismissed: 0,
             canShare: true, errors: [], cli: { installed: true } },
-  errorText: "", hosts: [], settings: { showPet: true, chatPets: 3, showTokens: true, recentChats: 5, reopenIn: "terminal", clickOpensPane: true },
+  errorText: "", hosts: [], settings: { showPet: true, chatPets: 3, recentChats: 5, reopenIn: "terminal", clickOpensPane: true },
   demo: false, platformNote: "", claudeCode: { available: false, profileKey: null }, actionError: "", actionInfo: "", now: NOW, ...more,
 });
 

@@ -464,9 +464,9 @@ test("appSettings: to each page as it opens, and to every page after each change
     assert.match(told().at(-1)!.broken!, /isn't JSON/);
     assert.equal(told().at(-1)!.values.recentChats, 5, "the defaults, while it is");
     const before = told().length;
-    shell.dashboard.say({ type: "appSetting", key: "showTokens", value: false });
+    shell.dashboard.say({ type: "appSetting", key: "showUsageInStatusBar", value: false });
     await turns();
-    assert.match(told()[before]?.problems.showTokens ?? "", /isn't JSON/);
+    assert.match(told()[before]?.problems.showUsageInStatusBar ?? "", /isn't JSON/);
     assert.equal(fs.readFileSync(settingsFile, "utf8"), "{");
     // fixed
     fs.writeFileSync(settingsFile, "{}");
@@ -545,9 +545,9 @@ test("a key set or unset by hand with no value changed: the pages are told which
   const { shell, settingsFile, dispose } = setup();
   try {
     const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
-    fs.writeFileSync(settingsFile, JSON.stringify({ showTokens: true }));
-    assert.ok(await until(() => told().at(-1)?.set.includes("showTokens") === true, 5000), "set by hand, to its default");
-    assert.equal(told().at(-1)!.values.showTokens, true);
+    fs.writeFileSync(settingsFile, JSON.stringify({ showUsageInStatusBar: true }));
+    assert.ok(await until(() => told().at(-1)?.set.includes("showUsageInStatusBar") === true, 5000), "set by hand, to its default");
+    assert.equal(told().at(-1)!.values.showUsageInStatusBar, true);
     fs.writeFileSync(settingsFile, "{}");
     assert.ok(await until(() => told().at(-1)?.set.length === 0, 5000), "unset by hand");
   } finally {
@@ -561,10 +561,10 @@ test("a value set back to its default resets the setting, as VS Code's Settings 
   const { shell, settingsFile, dispose } = setup();
   try {
     const file = () => (fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown> : {});
-    shell.dashboard.say({ type: "appSetting", key: "showTokens", value: false });
-    assert.ok(await until(() => file().showTokens === false, 5000));
-    shell.dashboard.say({ type: "appSetting", key: "showTokens", value: true });
-    assert.ok(await until(() => !("showTokens" in file()), 5000), "reset, not written as true");
+    shell.dashboard.say({ type: "appSetting", key: "showUsageInStatusBar", value: false });
+    assert.ok(await until(() => file().showUsageInStatusBar === false, 5000));
+    shell.dashboard.say({ type: "appSetting", key: "showUsageInStatusBar", value: true });
+    assert.ok(await until(() => !("showUsageInStatusBar" in file()), 5000), "reset, not written as true");
     await turns();
     assert.deepEqual(shell.recorded.posts.filter((m) => m.type === "appSettings").at(-1)!.set, []);
     shell.dashboard.say({ type: "appSetting", key: "sshHosts", value: [] });

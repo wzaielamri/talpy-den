@@ -35,7 +35,7 @@ export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
   showPet: { setting: "showPet" },
   playful: { setting: "playfulTalpy" },
   chatPets: { setting: "chatPets" },
-  showTokens: { setting: "showTokens" },
+  showTokens: { not: "the token line, which the app doesn't have (the Recap tab shows the tokens)" },
   awayDigest: { setting: "awayDigest" },
   awayMinutes: { setting: "awayMinutes" },
   phoneWhileAway: { setting: "phoneWhileAway" },

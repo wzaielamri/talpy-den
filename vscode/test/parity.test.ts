@@ -7,7 +7,7 @@
 // - The tab scenario: activate, the view's page ready (the view open as the window starts) and its first state;
 //   the short chat's pane opens (openPane) and gets its conversation; Find Chat's pick list opens, "Bench" is typed
 //   in it, then Escape; New Chat's pick, cancelled; New Chat again, in a terminal, the made-up home picked as its
-//   folder (its terminal opens); talpyDen.showTokens set false (the state is sent again); Refresh; demo mode on (its message); the pane
+//   folder (its terminal opens); talpyDen.recentChats set to 1 (checked again: the state is sent again, two recent chats in it); Refresh; demo mode on (its message); the pane
 //   closed. Not in demo mode before that: clicks there do nothing.
 //   The side bar's: activate and the view's first state; the short chat opens in Talpy Chat's view (VS Code makes
 //   it: its focus command); the side bar is closed; the turn chat opens there while it's hidden (VS Code then shows
@@ -24,9 +24,7 @@
 // - What differs by nature is made the same, not erased:
 //   - each leg's home is made anew in the same folder by tools/bench/fake_chats.py, its clock at one whole second for
 //     both (the first leg's start), so the chats, their paths and times are the same, and each of their messages on
-//     the same day: a day's tokens (today's, the week's days) are summed by the local day each message fell on, and
-//     two clocks seconds apart moved those near midnight to the other day (late in the evening, when the made-up
-//     chats of a day ago run over midnight);
+//     the same day;
 //   - the whole test runs in a time zone where it's noon now (TZ, for this process, the window's helpers and the
 //     core: process.env), so its day doesn't change while it runs;
 //   - a time (a number of milliseconds since 1970, an ISO time) of the made-up chats (at or before their clock, a
@@ -429,7 +427,7 @@ async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Windo
   } finally {
     end();
     rec.dispose();
-    stub.overrides.delete("showTokens");
+    stub.overrides.delete("recentChats");
     stub.overrides.delete("pollInterval");
     stub.overrides.delete("idlePollInterval");
     stub.answers.delete("executeCommand");
@@ -498,14 +496,13 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
     stub.answers.delete("showOpenDialog");
   }
 
-  // talpyDen.showTokens false: the state again, checked again without the tokens
+  // talpyDen.recentChats 1: the state again, checked again with a page more than show (--recent 2) of the three
   const sent = views.view.sent.length;
-  stub.overrides.set("showTokens", false);
-  stub.changeSettings("talpyDen.showTokens");
-  const noTokens = () => states(views.view.sent.slice(sent)).some((m) => m.state.status?.groups.every((g) => g.tokens == null));
-  assert.ok(await until(noTokens, 20000), "the state again, without the tokens");
+  stub.overrides.set("recentChats", 1);
+  stub.changeSettings("talpyDen.recentChats");
+  assert.ok(await until(() => listed(views.view.sent.slice(sent)).length === 2, 20000), "the state again, two recent chats in it");
   await rec.quiet();
-  rec.record("showTokens off");
+  rec.record("recentChats 1");
 
   // Refresh: the pages read again, and the state again
   const refreshed = views.view.sent.length;

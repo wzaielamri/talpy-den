@@ -77,9 +77,9 @@ test("update tells onDidChange its key", async () => {
 test("a change made by another program fires onDidChange with the keys it changed", async () => {
   const { settings, file } = setup("app", JSON.stringify({ recentChats: 7, showPet: false }));
   const seen = nextChange(settings);
-  fs.writeFileSync(file + ".other", JSON.stringify({ recentChats: 8, showPet: false, showTokens: false }));
+  fs.writeFileSync(file + ".other", JSON.stringify({ recentChats: 8, showPet: false, showUsageInStatusBar: false }));
   fs.renameSync(file + ".other", file);
-  assert.equal((await seen).sort().join(","), "recentChats,showTokens");
+  assert.equal((await seen).sort().join(","), "recentChats,showUsageInStatusBar");
   assert.equal(settings.get("recentChats", 0), 8);
 });
 
@@ -129,13 +129,13 @@ test("each change of what the file says is told (onDidChangeFile): a key set or 
   });
   // a key set by hand to its default: no value changes, the file does
   let seen = next();
-  fs.writeFileSync(file, JSON.stringify({ showTokens: true }));
+  fs.writeFileSync(file, JSON.stringify({ showUsageInStatusBar: true }));
   await seen; // (the folder's watch)
-  assert.deepEqual([told, settings.inspect("showTokens")], [1, { global: true }]);
+  assert.deepEqual([told, settings.inspect("showUsageInStatusBar")], [1, { global: true }]);
   seen = next();
   fs.writeFileSync(file, "{}");
   await seen;
-  assert.deepEqual([told, settings.inspect("showTokens")], [2, undefined], "unset");
+  assert.deepEqual([told, settings.inspect("showUsageInStatusBar")], [2, undefined], "unset");
   // broken, and fixed
   fs.writeFileSync(file, "{");
   assert.ok(settings.broken?.includes("isn't JSON"));
@@ -148,7 +148,7 @@ test("each change of what the file says is told (onDidChangeFile): a key set or 
   assert.deepEqual(keys, [], "no value changed");
   // a write of its own: told too
   const before = told;
-  await settings.update("showTokens", true);
+  await settings.update("showUsageInStatusBar", true);
   assert.equal(told, before + 1);
 });
 

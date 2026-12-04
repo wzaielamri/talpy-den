@@ -877,17 +877,11 @@
               "markdownDescription": "Keep finished background chats listed for this many hours (0 = drop them right away).",
               "order": 2
             },
-            "talpyDen.showTokens": {
-              "type": "boolean",
-              "default": true,
-              "markdownDescription": "Show today's and this week's token totals per account.",
-              "order": 3
-            },
             "talpyDen.showUsageInStatusBar": {
               "type": "boolean",
               "default": true,
               "markdownDescription": "Show the 5-hour plan usage next to the status bar item.",
-              "order": 4
+              "order": 3
             }
         }
       },

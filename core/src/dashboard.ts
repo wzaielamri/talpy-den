@@ -1519,11 +1519,11 @@ export class Dashboard implements Disposable {
 
   // An account's first count recent chats, past what the status lists
   // ("Show N more"): the status run once more, listing that many (a host's
-  // there), without the tokens or a usage fetch. Kept, so a click on one is
-  // found (moreChat).
+  // there), without a usage fetch. Kept, so a click on one is found
+  // (moreChat).
   async recentMore(groupId: string, host: string | undefined, count: number): Promise<RecentMore | null> {
     if (this.demo || this.disposed) return null;
-    const more = ["--recent", String(count), "--no-tokens", "--usage-refresh", "0"];
+    const more = ["--recent", String(count), "--usage-refresh", "0"];
     let result: Status | undefined;
     if (host) {
       const answer = await this.backend.hostStatus(host, [...this.settings.statusArgs(), ...more]);

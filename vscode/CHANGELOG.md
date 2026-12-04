@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Better
+
+- **The token line under an account's plan usage is gone.** It (*Tokens
+  today 36.5M (236.4k out) · 7 days 3.6B (11.4M out)*) and the last days it
+  unfolded said again what the **Recap** tab shows: today's and the week's
+  tokens, by day, project, model and account. The `talpyDen.showTokens`
+  setting went with it, and the status checks no longer add up each
+  account's tokens.
+
 ## 1.24.1
 
 ### Fixed

@@ -283,13 +283,13 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   // left in place for the tests after this one)
   fs.writeFileSync(path.join(world!.root, "bin", "kdeconnect-cli"), ["#!/bin/sh", `printf 'kdeconnect-cli %s\\n' "$*" >> '${world!.ranLog}'`,
     'case "$1" in', "  -l) printf 'aaa Pixel 8\\nbbb Old tablet\\n' ;;", "  -a) printf 'aaa\\n' ;;", "esac"].join("\n") + "\n", { mode: 0o755 });
-  // (the states the page is sent from now on: their showTokens)
+  // (the states the page is sent from now on: their clickOpensPane)
   await page.evaluate(() => {
-    const w = window as unknown as { tokens: unknown[] };
-    w.tokens = [];
-    window.addEventListener("message", (e: MessageEvent) => void (e.data?.type === "state" && w.tokens.push(e.data.state.settings.showTokens)));
+    const w = window as unknown as { clicks: unknown[] };
+    w.clicks = [];
+    window.addEventListener("message", (e: MessageEvent) => void (e.data?.type === "state" && w.clicks.push(e.data.state.settings.clickOpensPane)));
   });
-  const tokensSent = () => page.evaluate(() => (window as unknown as { tokens: unknown[] }).tokens);
+  const clicksSent = () => page.evaluate(() => (window as unknown as { clicks: unknown[] }).clicks);
   await gear();
   await page.locator(".settings-page").waitFor({ timeout: 10000 });
   assert.deepEqual(await pageShows(), { settings: true, dashboard: false });
@@ -298,8 +298,8 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   const search = page.locator(".settings-search-input");
   assert.equal(await search.getAttribute("placeholder"), "Search settings");
   assert.ok(await until(() => search.evaluate((e) => document.activeElement === e), 5000), "the search box has the keyboard");
-  const row = page.locator('.setting-item[data-key="showTokens"]');
-  assert.equal(await row.locator(".setting-item-title").innerText(), "General: Show tokens");
+  const row = page.locator('.setting-item[data-key="clickOpensPane"]');
+  assert.equal(await row.locator(".setting-item-title").innerText(), "Chats: Click opens pane");
   // (VS Code's row text: the label in the headers' colour, the category and the description in the text's, at .9)
   assert.deepEqual(await row.evaluate((e) => {
     const style = (selector: string) => getComputedStyle(e.querySelector(selector)!);
@@ -317,7 +317,9 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
       description: [style(".setting-item-description").color === color("--vscode-foreground"), style(".setting-item-description").opacity],
     };
   }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
-  assert.equal(await row.locator(".setting-item-description").innerText(), "Show today's and this week's token totals per account.");
+  assert.equal(await row.locator(".setting-item-description").innerText(), "A click on a chat opens it in Talpy Chat (its view in the side bar, or an editor tab: \"Chat place\"): "
+    + "its conversation as it goes, a box to reply, what it asks for (Allow / Deny), and what it changed (Undo, Commit, Mark reviewed). Off: a click opens the "
+    + "chat itself, as \"Open in\" says (the tab is then a button beside it).");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
   const box = row.locator('input[type="checkbox"]');
   assert.equal(await box.isChecked(), true);
@@ -327,16 +329,16 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
     const at = document.activeElement as HTMLElement | null;
     return `${at?.closest<HTMLElement>(".setting-item")?.dataset.key} ${at?.getAttribute("aria-label") ?? at?.tagName}`;
   });
-  for (const [key, control] of [["showTokens", 'input[type="checkbox"]'], ["recentChats", "input"]] as const) {
+  for (const [key, control] of [["clickOpensPane", 'input[type="checkbox"]'], ["recentChats", "input"]] as const) {
     await page.locator(`.setting-item[data-key="${key}"] ${control}`).focus();
     await page.keyboard.press("Tab");
     assert.equal(await keyboardAt(), `${key} More Actions... (Shift+F9)`, `${key}: its control, then its gear`);
   }
   await box.click();
-  assert.ok(await until(() => settingsWritten().showTokens === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
-  await page.locator('.setting-item.is-configured[data-key="showTokens"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
+  assert.ok(await until(() => settingsWritten().clickOpensPane === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
+  await page.locator('.setting-item.is-configured[data-key="clickOpensPane"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
   assert.equal(await row.locator(".setting-item-modified-indicator").getAttribute("title"), "The setting has been configured in the current scope.");
-  assert.ok(await until(async () => (await tokensSent()).at(-1) === false, 20000), `the states' showTokens: ${JSON.stringify(await tokensSent())}`);
+  assert.ok(await until(async () => (await clicksSent()).at(-1) === false, 20000), `the states' clickOpensPane: ${JSON.stringify(await clicksSent())}`);
   // its gear's Reset Setting: back to the default, which the file no longer names. (The row hovered by its lower edge:
   // in the headless platform's 280 × 240 window, what stays at the page's top, the window's own title bar, the header
   // and the sections' strip, covers its middle)
@@ -352,8 +354,8 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await row.hover(await rowEdge());
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menuitem", { name: "Reset Setting" }).click();
-  assert.ok(await until(() => !("showTokens" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
-  assert.ok(await until(async () => (await tokensSent()).at(-1) === true, 20000));
+  assert.ok(await until(() => !("clickOpensPane" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
+  assert.ok(await until(async () => (await clicksSent()).at(-1) === true, 20000));
   assert.ok(await until(async () => (await box.isChecked()) && !(await row.evaluate((e) => e.classList.contains("is-configured"))), 10000));
   // a row the core fills in is asked for as it comes into view, once a show, through the window's session (Phone
   // device's list runs kdeconnect-cli, which starts KDE Connect's daemon for one who keeps it off): not as the page
@@ -398,7 +400,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   // was picked in On and typed)
   type Kept = HTMLElement & { kept?: boolean };
   await accounts.evaluate((e) => void ((e as Kept).kept = true));
-  await search.fill("tokens");
+  await search.fill("pane");
   assert.ok(await until(async () => await accounts.isHidden(), 5000), "left out");
   assert.equal(await page.locator('.settings-toc-entry[data-section="Accounts"]').count(), 0);
   await search.fill("");
@@ -442,7 +444,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.ok(await until(inView, 5000), "in view again");
   await dashTo(440, 780);
   // its Clear Settings Search Input clears it (Escape closes the page, as VS Code 1.147's Settings modal: the test below)
-  await search.fill("tokens");
+  await search.fill("pane");
   await page.getByRole("button", { name: "Clear Settings Search Input" }).click();
   assert.equal(await search.inputValue(), "");
   assert.ok((await page.locator(".setting-item").count()) > 40);
@@ -532,7 +534,7 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   const said = await banner.innerText();
   assert.ok(said.startsWith(`settings.json can't be read: ${settingsJson()} isn't JSON`), said);
   assert.ok(said.endsWith(" Talpy Den uses the defaults and changes nothing until it's fixed."), said);
-  const box = page.locator('.setting-item[data-key="showTokens"] input[type="checkbox"]');
+  const box = page.locator('.setting-item[data-key="showUsageInStatusBar"] input[type="checkbox"]');
   assert.equal(await box.isDisabled(), true, "every control disabled");
   // (the Accounts section's aren't the file's: accounts.py's, so they stay)
   assert.deepEqual(await page.locator('.settings-page .settings-group:not([data-section="Accounts"]) :is(input, select, textarea):not(.settings-search-input):not([disabled])').count(), 0);
@@ -688,16 +690,16 @@ test("the settings page closes as VS Code 1.147's Settings: Escape, its close bu
     };
     const closed = async (how: string) => assert.ok(await until(async () => (await pageShows()).dashboard && !(await pageShows()).settings, 5000), how);
     await open();
-    await page.locator(".settings-search-input").fill("tokens");
+    await page.locator(".settings-search-input").fill("usage");
     await page.keyboard.press("Escape");
     await closed("Escape in the search box, with words in it");
     await open();
     assert.ok(await until(async () => (await page.locator(".settings-search-input").inputValue()) === "", 5000), "opened again: an empty search, as VS Code's");
-    await page.locator('.setting-item[data-key="showTokens"] input[type="checkbox"]').focus();
+    await page.locator('.setting-item[data-key="showUsageInStatusBar"] input[type="checkbox"]').focus();
     await page.keyboard.press("Escape");
     await closed("Escape on a row's control");
     await open();
-    const row = page.locator('.setting-item[data-key="showTokens"]');
+    const row = page.locator('.setting-item[data-key="showUsageInStatusBar"]');
     await row.hover();
     await row.getByRole("button", { name: "More Actions..." }).click();
     await page.getByRole("menu").waitFor({ timeout: 5000 });
@@ -1327,7 +1329,7 @@ test("the settings row's menu is VS Code's context menu, Shift+F9 opens it; Esca
   try {
     await page.keyboard.press("Control+,");
     assert.ok(await until(async () => (await pageShows()).settings, 10000));
-    const row = page.locator('.setting-item[data-key="showTokens"]');
+    const row = page.locator('.setting-item[data-key="showUsageInStatusBar"]');
     const gear = row.locator(".setting-gear");
     assert.equal(await gear.getAttribute("title"), "More Actions... (Shift+F9)");
     await row.locator('input[type="checkbox"]').focus();

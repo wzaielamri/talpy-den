@@ -2,7 +2,7 @@
 // Claude Code) and for the webview's dev harness. Nothing here is real: the
 // accounts, folders, hosts and chats are invented, times are relative to now.
 
-import type { HostProjects, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, Agent, ChatStats, Group, HostState, PermsData, Session, Status, UsageStats, ViewState, WeekChat, WorkflowAgent, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
+import type { HostProjects, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, Agent, ChatStats, Group, HostState, PermsData, Session, Status, ViewState, WeekChat, WorkflowAgent, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -93,48 +93,6 @@ export function demoWorkflows(now: number): Session["workflows"] {
       ],
       agentsLeft: 0,
     }],
-  };
-}
-
-function totals(scale: number) {
-  return {
-    input: 120000 * scale,
-    output: 340000 * scale,
-    cacheRead: 9800000 * scale,
-    cacheWrite: 410000 * scale,
-    total: 10670000 * scale,
-    messages: Math.round(180 * scale),
-    shared: 0,
-  };
-}
-
-// The last 14 days of an account: a busy week, a quiet weekend, today
-function usageStats(now: number, scale: number, folders: [string, string][]): UsageStats {
-  const shape = [0, 0.2, 0.9, 1.6, 2.4, 1.1, 0, 0, 0.7, 1.9, 3.1, 2.2, 1.4, 1];
-  const days = shape.map((f, i) => {
-    const d = new Date(now - (shape.length - 1 - i) * 24 * HOUR);
-    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const total = Math.round(f * 21_000_000 * scale);
-    return { day, total, output: Math.round(total / 31), messages: Math.round(f * 160 * scale), chats: f ? Math.max(1, Math.round(f * 2.4)) : 0, prompts: Math.round(f * 18 * scale) };
-  });
-  const total = days.reduce((n, d) => n + d.total, 0);
-  const prompts = days.reduce((n, d) => n + d.prompts, 0);
-  const shares = [0.58, 0.27, 0.1, 0.05];
-  return {
-    days,
-    projects: folders.map(([name, path], i) => ({
-      name,
-      path,
-      total: Math.round(total * shares[i]),
-      output: Math.round((total * shares[i]) / 31),
-      prompts: Math.round(prompts * shares[i]),
-    })),
-    models: [
-      { model: "Opus 5.5", total: Math.round(total * 0.86) },
-      { model: "Sonnet 5.5", total: Math.round(total * 0.13) },
-      { model: "Haiku 5.5", total: Math.round(total * 0.01) },
-    ],
-    sum: { total, output: Math.round(total / 31), chats: 23, prompts, activeDays: days.filter((d) => d.total).length },
   };
 }
 
@@ -249,13 +207,6 @@ function personal(now: number, phase: number): Group {
         },
       ],
     },
-    tokens: { today: totals(1), week: totals(5.3), models: [{ model: "Opus", total: 8100000 }, { model: "Sonnet", total: 2570000 }] },
-    stats: usageStats(now, 1, [
-      ["webapp", "~/projects/webapp"],
-      ["api-server", "~/projects/api-server"],
-      ["notes", "~/notes"],
-      ["~", "~"],
-    ]),
     chatProfile: ".claude",
     shareProfile: null,
     projects: [
@@ -373,8 +324,6 @@ function buildServer(now: number, phase: number): Status {
             { key: "seven_day", label: "7d", pct: 55, resetsAt: now + 5 * 24 * HOUR, reset: false },
           ],
         },
-        tokens: { today: totals(0.6), week: totals(2.2), models: [{ model: "Opus", total: 6400000 }] },
-        stats: usageStats(now, 0.6, [["ranking", "~/experiments/ranking"]]),
         chatProfile: ".claude",
         shareProfile: null,
         projects: [{ path: "/home/alice/experiments/ranking", short: "~/experiments/ranking", newChatCommand: "echo 'Demo mode'" }],
@@ -426,7 +375,7 @@ export function demoState(now: number, phase = 0): ViewState {
     status,
     errorText: "",
     hosts,
-    settings: { showPet: true, chatPets: 5, showTokens: true, recentChats: 5, reopenIn: "terminal" },
+    settings: { showPet: true, chatPets: 5, recentChats: 5, reopenIn: "terminal" },
     demo: true,
     platformNote: "",
     claudeCode: { available: true, profileKey: ".claude" },

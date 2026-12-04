@@ -1,7 +1,8 @@
 // UI state kept across reloads of the webview (VS Code drops a hidden view's
-// page): which subagent trees (and subagents), peeks, recent-chat lists,
-// projects and stats are open. Kept by row and account key, since every poll
-// brings new objects.
+// page): which subagent trees (and subagents), peeks, recent-chat lists and
+// projects are open. Kept by row and account key, since every poll brings new
+// objects. (A state saved before the token line went still has "stats", the
+// token lines unfolded: not read, and gone at the next save.)
 
 import { allGroups, type RecentMore } from "../../../core/src/shared/model";
 import { CHAT_COLORS, type ChatColor, type Group, type RecentChat, type ViewState } from "../../../core/src/shared/types";
@@ -25,7 +26,6 @@ interface UiState {
   recent: Record<string, true>;
   starred: Record<string, true>; // an account's starred chats or plans unfolded: its key + "|chats" or "|plans"
   projects: Record<string, true>; // the Projects tab's projects unfolded, by folder
-  stats: Record<string, true>;
 }
 
 // Our part of the webview's saved state; other parts (the pets) keep theirs
@@ -46,7 +46,6 @@ function load(): UiState {
     recent: { ...(saved?.recent ?? {}) },
     starred: { ...(saved?.starred ?? {}) },
     projects: { ...(saved?.projects ?? {}) },
-    stats: { ...(saved?.stats ?? {}) },
   };
 }
 
@@ -233,9 +232,4 @@ function dropRecentMore(key: string): void {
   const next = { ...all };
   delete next[key];
   recentMore.set(next);
-}
-
-export function toggleStats(groupKey: string): void {
-  const s = uiState.get();
-  persist({ ...s, stats: toggled(s.stats, groupKey) });
 }

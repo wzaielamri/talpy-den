@@ -21,7 +21,7 @@ const recent = (p: Partial<RecentChat> = {}): RecentChat => ({
 const account = (id: string, profile: string, five: number | null, p: Partial<Group> = {}): Group => ({
   id, name: id, plan: "Max", title: `${id} · Max`, profiles: [id], profileKeys: [profile], sessions: [], chatProfile: profile, shareProfile: id,
   limits: five === null ? null : { updatedAt: NOW, windows: [{ key: "five_hour", label: "5-hour", pct: five, resetsAt: NOW + 3_600_000, reset: false }] },
-  tokens: null, projects: [], sharedHere: [], recent: [], ...p,
+  projects: [], sharedHere: [], recent: [], ...p,
 }) as Group;
 const personal = account("personal", ".claude", 40);
 const work = account("work", ".claude-work", 10);
@@ -32,7 +32,7 @@ const view = (status: Partial<Status> = {}): ChatMenuView => ({
   status: { ok: true, generatedAt: NOW, overall: "idle", counts: { waiting: 0, working: 0, idle: 0, done: 0, limit: 0 }, groups: [personal],
             dismissed: 0, canShare: false, errors: [], cli: { installed: true }, ...status } as Status,
   hosts: [],
-  settings: { showPet: true, chatPets: 3, showTokens: true, recentChats: 5, reopenIn: "terminal", clickOpensPane: true },
+  settings: { showPet: true, chatPets: 3, recentChats: 5, reopenIn: "terminal", clickOpensPane: true },
   claudeCode: { available: false, profileKey: null },
   now: NOW,
 });

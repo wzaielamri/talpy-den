@@ -20,7 +20,7 @@
 //   dashboard window is 440 px at first) the list is a strip of tabs under the search box instead, staying there too
 //   (SettingsToc);
 // - the sections in the schema's order (the app's Appearance first: settingsPage.ts FIRST_SECTIONS), each a heading;
-//   each row its title with its section in bold ("General: Show tokens"), its description, its control (a checkbox with the description beside it, a choice, a number field with
+//   each row its title with its section in bold ("General: Recent chats"), its description, its control (a checkbox with the description beside it, a choice, a number field with
 //   its bounds, a text field, a list's text one item a line); the bar at its left while the file sets it; its gear
 //   (More Actions... (Shift+F9), as VS Code's settings toolbar titles it), shown on the row's hover or focus, its menu
 //   VS Code's context menu (ContextMenu.tsx: its look and keys) with Reset Setting, Shift+F9 on the row with the

@@ -1,6 +1,6 @@
 // The app's settings page (components/SettingsPage.tsx), in place of VS Code's Settings editor: what it shows of the
 // settings the app's host sends (appSettings, core/src/app/appHost.ts), and how a field's text becomes the value it
-// sets. As VS Code's Settings editor shows a setting: its title with its section ("General: Show tokens"), its
+// sets. As VS Code's Settings editor shows a setting: its title with its section ("General: Recent chats"), its
 // description, its control; a bar at its left while the file sets it (even to its default), and its gear's Reset
 // Setting; VS Code's search ("Search settings", each word in a title, a description or an id; "2 Settings Found") and
 // its validation words ("Value must be less than or equal to 20."). The rows the core fills in (release 3b: the phones'
@@ -119,7 +119,7 @@ export function fieldValue(spec: SettingSpec, text: string): { value?: unknown; 
 }
 
 // Whether a row is one the search finds: each of its words (any case) in the row's title (with its section, as it
-// shows), its description (VS Code's, or the app's where they differ) or its id ("talpyDen.showTokens"); no words, all
+// shows), its description (VS Code's, or the app's where they differ) or its id ("talpyDen.recentChats"); no words, all
 export function matches(row: SettingRow, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;

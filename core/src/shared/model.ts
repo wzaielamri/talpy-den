@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
-import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, StatsDay, Status, Stop, TaskProgress, Tokens, UsageStats, ViewState, WorkflowRun, Workflows } from "./types";
+import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -926,15 +926,6 @@ export function formatTokens(n: number): string {
   return String(n);
 }
 
-// An account's token line: today's and the week's totals, each with its output
-// (the widget's words; the models are in its tooltip)
-export function tokensText(t: Tokens): string {
-  return (
-    `Tokens today ${formatTokens(t.today.total)} (${formatTokens(t.today.output)} out)` +
-    ` · 7 days ${formatTokens(t.week.total)} (${formatTokens(t.week.output)} out)`
-  );
-}
-
 // The dim line under an account's plan usage bars: how old the numbers are, and
 // the host they're from when another machine's are newer (shareUsage); a
 // fetch on its way (Refresh's, or while a chat works: fetchAt) says so
@@ -1796,52 +1787,10 @@ function localDate(day: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
-export function weekdayShort(day: string): string {
-  return WEEKDAYS[localDate(day).getDay()];
-}
-
-// Under a day's bar: its weekday's letter ("T"), on every bar, as Plasma's and GNOME's
-export function weekdayLetter(day: string): string {
-  return weekdayShort(day)[0];
-}
-
 // "Tue 15 Oct"
 export function dayLabel(day: string): string {
   const d = localDate(day);
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
-// A part of a whole as a percentage: "99%", "<1%", ">99%" (not a rounded
-// "100%" beside another part's "<1%"), as Plasma's
-export function sharePercent(part: number, whole: number): string {
-  if (whole <= 0 || part <= 0) return "0%";
-  const pct = (100 * part) / whole;
-  return pct < 1 ? "<1%" : pct > 99 && pct < 100 ? ">99%" : `${Math.round(pct)}%`;
-}
-
-// A bar's tooltip: "Tue 15 Oct: 446.8M tokens (1.7M out) · 6 chats · 73 prompts"
-export function dayTitle(d: StatsDay): string {
-  if (!d.total && !d.prompts) return `${dayLabel(d.day)}: nothing`;
-  return (
-    `${dayLabel(d.day)}: ${formatTokens(d.total)} tokens (${formatTokens(d.output)} out)` +
-    ` · ${plural(d.chats, "%1 chat", "%1 chats")} · ${plural(d.prompts, "%1 prompt", "%1 prompts")}`
-  );
-}
-
-// "14 days: 997.4M tokens (3.2M out) · 15 chats · 253 prompts · 5 active days"
-export function statsSummary(s: UsageStats): string {
-  const sum = s.sum;
-  return (
-    `${s.days.length} days: ${formatTokens(sum.total)} tokens (${formatTokens(sum.output)} out)` +
-    ` · ${plural(sum.chats, "%1 chat", "%1 chats")} · ${plural(sum.prompts, "%1 prompt", "%1 prompts")}` +
-    ` · ${plural(sum.activeDays, "%1 active day", "%1 active days")}`
-  );
-}
-
-// "Opus 5.5 99% · Sonnet 5.5 <1%"
-export function modelShares(models: UsageStats["models"]): string {
-  const whole = models.reduce((n, m) => n + m.total, 0);
-  return models.map((m) => `${m.model} ${sharePercent(m.total, whole)}`).join(" · ");
 }
 
 
