@@ -4,6 +4,11 @@
 
 ### Better
 
+- **The Recap's currency always applies, euros by default.** Where
+  ecb.europa.eu can't be reached (an SSH host, a firewall), the Recap
+  stayed in dollars; it now uses the last rate it fetched, else the one
+  of the day this version was made, and says so. `talpyDen.recapCurrency`
+  is `EUR` unless you pick another.
 - **The right-click menu hides the selection's buttons.** *Reply to
   this* and *Explain this*, which the menu has too, hide while it's open and
   come back if it closes with the selection still there.

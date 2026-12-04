@@ -3613,6 +3613,16 @@ RATES_EVERY_S = 6 * 3600  # (the ECB publishes once a working day, around 16:00 
 RATES_RETRY_S = 3600
 RATE_LINE = re.compile(r"currency=['\"]([A-Z]{3})['\"]\s+rate=['\"]([0-9]+(?:\.[0-9]+)?)['\"]")
 RATE_DAY = re.compile(r"time=['\"](\d{4}-\d{2}-\d{2})['\"]")
+# The ECB's rates of the day this version was made: what the amounts are turned at when no newer ones could be
+# fetched (a computer that can't reach ecb.europa.eu, behind a firewall or a proxy only an editor knows), so a
+# currency picked is always the one shown, its date said
+KEPT_RATES = {"date": "2026-12-04", "rates": {
+    "USD": 1.0801, "JPY": 173.95, "CZK": 24.398, "DKK": 7.4731, "GBP": 0.83413, "HUF": 369.65, "PLN": 4.449,
+    "RON": 5.3496, "SEK": 11.236, "CHF": 0.9223, "ISK": 137.0, "NOK": 10.7485, "TRY": 55.082, "AUD": 1.6444,
+    "BRL": 6.1604, "CAD": 1.5412, "CNY": 7.2049, "HKD": 8.4613, "IDR": 19880.54, "ILS": 3.5488, "INR": 100.427,
+    "KRW": 1425.57, "MXN": 21.3902, "MYR": 4.5235, "NZD": 2.0117, "PHP": 69.213, "SGD": 1.4002, "THB": 36.783,
+    "ZAR": 18.889, "EUR": 1.0
+}}
 
 
 def parse_rates(text):
@@ -3657,14 +3667,19 @@ def exchange_rates(cache_root, now_s, fetch=None):
 
 
 def currency_of(code, cache_root, now_s, fetch=None):
-    """{"code", "rate" (per US dollar), "date", "error"} for showing the amounts in code."""
+    """{"code", "rate" (per US dollar), "date", "error"} for showing the amounts in code; "kept": at the rates
+    this version came with (KEPT_RATES: none newer could be fetched)."""
     code = (code or "USD").upper()
     if code == "USD" or not re.match(r"^[A-Z]{3}$", code):
         return {"code": "USD", "rate": 1.0, "date": "", "error": ""}
     rates = exchange_rates(cache_root, now_s, fetch)
-    if not rates or code not in rates["rates"]:
-        return {"code": "USD", "rate": 1.0, "date": "", "error": "no %s rate from the European Central Bank yet" % code}
-    return {"code": code, "rate": rates["rates"][code] / rates["rates"]["USD"], "date": rates["date"], "error": ""}
+    kept = not rates or code not in rates["rates"] or rates["date"] < KEPT_RATES["date"]
+    if kept:
+        rates = KEPT_RATES
+    if code not in rates["rates"]:
+        return {"code": "USD", "rate": 1.0, "date": "", "error": "no %s rate from the European Central Bank" % code}
+    got = {"code": code, "rate": rates["rates"][code] / rates["rates"]["USD"], "date": rates["date"], "error": ""}
+    return dict(got, kept=True) if kept else got
 
 
 def run_outs(hits):

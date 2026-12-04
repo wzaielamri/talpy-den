@@ -2236,8 +2236,15 @@ RATES = """<?xml version="1.0" encoding="UTF-8"?>
 </gesmes:Envelope>"""
 
 
+KEPT_RATES = week.KEPT_RATES
+
+
 class CurrencyTests(unittest.TestCase):
     def setUp(self):
+        # (rates this version came with older than the made-up ECB answer's, so the fetched ones serve)
+        kept = mock.patch.object(week, "KEPT_RATES", {"date": "2026-01-02", "rates": {"USD": 1.0, "EUR": 1.0}})
+        kept.start()
+        self.addCleanup(kept.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -2273,10 +2280,20 @@ class CurrencyTests(unittest.TestCase):
                          {"code": "USD", "rate": 1.0, "date": "", "error": ""})
         self.assertEqual(week.currency_of("../x", self.root, 1000, self.fetch(None))["code"], "USD")
         self.assertEqual(self.fetched, 0)
-        none = week.currency_of("EUR", self.root, 1000, self.fetch(None))
-        self.assertEqual(none["code"], "USD")
-        self.assertIn("European Central Bank", none["error"])
         self.assertIn("XYZ", week.currency_of("XYZ", self.root, 1000, self.fetch())["error"])
+
+    @mock.patch.object(week, "KEPT_RATES", KEPT_RATES)
+    def test_never_fetched_the_rates_this_version_came_with(self):
+        # (a computer that can't reach ecb.europa.eu: the currency picked all the same, its date said)
+        none = week.currency_of("EUR", self.root, 1000, self.fetch(None))
+        self.assertEqual((none["code"], none["date"], none["error"], none.get("kept")), ("EUR", week.KEPT_RATES["date"], "", True))
+        self.assertAlmostEqual(none["rate"], 1 / week.KEPT_RATES["rates"]["USD"])
+        # (the saved rates older than those: the kept ones; every currency the settings offer is in them)
+        old = week.currency_of("GBP", self.root, 2000, self.fetch())
+        self.assertEqual((old["date"], old.get("kept")), (week.KEPT_RATES["date"], True))
+        for code in ("USD", "EUR", "GBP", "CHF", "JPY", "CNY", "INR", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK",
+                     "HUF", "RON", "ISK", "TRY", "BRL", "MXN", "ZAR", "KRW", "SGD", "HKD", "ILS", "IDR", "MYR", "PHP", "THB"):
+            self.assertIn(code, week.KEPT_RATES["rates"])
 
 
 sys.path.insert(0, str(ROOT / "tests"))

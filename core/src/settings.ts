@@ -96,8 +96,8 @@ export class Settings {
     return v === "all" || v === "none" ? v : "once";
   }
   recapCurrency(): string {
-    const v = this.values.get<string>("recapCurrency", "USD");
-    return typeof v === "string" && /^[A-Z]{3}$/.test(v) ? v : "USD";
+    const v = this.values.get<string>("recapCurrency", "EUR");
+    return typeof v === "string" && /^[A-Z]{3}$/.test(v) ? v : "EUR";
   }
   recapRules(): boolean { return this.values.get<boolean>("recapRules", true) !== false; }
   recapHistory(): boolean { return this.values.get<boolean>("recapHistory", true) !== false; }

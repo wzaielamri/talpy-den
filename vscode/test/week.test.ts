@@ -265,6 +265,9 @@ test("amounts in another currency, at the rate week.py sends", () => {
   assert.deepEqual(currencyOf(recap), recap.currency);
   assert.match(weekTiles(recap)[4].value, /^€/);
   assert.match(footText(recap), /Amounts in EUR at the European Central Bank's rate of 23 Oct 2026: 1 USD = 0\.9000 EUR\./);
+  const kept = { ...recap, currency: { code: "EUR", rate: 0.9258, date: "2026-12-04", error: "", kept: true } };
+  assert.equal(currencyOf(kept).code, "EUR");
+  assert.match(footText(kept), /rate of 4 Dec 2026: 1 USD = 0\.9258 EUR \(the rate this version came with: a newer one couldn't be downloaded/);
   const failed = { ...recap, currency: { code: "USD", rate: 1, date: "", error: "no EUR rate from the European Central Bank yet" } };
   assert.equal(currencyOf(failed).code, "USD");
   assert.match(footText(failed), /Amounts in US dollars: no EUR rate/);

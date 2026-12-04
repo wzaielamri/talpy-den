@@ -1088,7 +1088,8 @@ export interface WeekRecap {
   tips: WeekTip[];
   tooLittle?: boolean; // too little in these days for tips (an older week.py sends none)
   prices: { asOf: string; guessed: string[]; guessedCost?: number }; // (guessedCost: how much of the amount is at a guessed price)
-  currency?: { code: string; rate: number; date: string; error: string }; // rate: per US dollar
+  // rate: per US dollar; kept: at the rates this version came with (none newer could be fetched)
+  currency?: { code: string; rate: number; date: string; error: string; kept?: boolean };
   sources: { host: string; ok: boolean; error: string }[];
 }
 

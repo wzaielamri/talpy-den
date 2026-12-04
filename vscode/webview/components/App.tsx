@@ -169,7 +169,7 @@ export function App() {
           <main key="week" {...tabIn}>
             <Guarded what="the week">
               <WeekView hosts={state.hosts.filter((h) => h.ok && !!h.result).map((h) => h.name)}
-                currency={state.settings.recapCurrency ?? "USD"} />
+                currency={state.settings.recapCurrency ?? "EUR"} />
             </Guarded>
           </main>
         ) : projectsTab ? (

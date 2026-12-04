@@ -181,7 +181,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 | Setting | Default | |
 |---|---|---|
 | `talpyDen.mondayRecap` | `true` | On Mondays, a notification sums up the last 7 days and opens the Recap (once a week, here or on Plasma) |
-| `talpyDen.recapCurrency` | `USD` | The Recap tab's amounts: US dollars (Claude's API prices), or another currency at the European Central Bank's rate of the day |
+| `talpyDen.recapCurrency` | `EUR` | The Recap tab's amounts: euros by default, at the European Central Bank's rate of the day (the last one fetched, else the one this version came with), or US dollars (Claude's API prices) or another currency |
 | `talpyDen.recapHistory` | `true` | The Recap keeps the numbers of chats Claude Code has deleted (after 30 days), so **Overall** keeps growing, and your plan's windows that ended for 90 days; unticking it asks first when the history holds such chats or windows, since they go for good; **Delete the Recap's Saved History…** starts it again |
 | `talpyDen.recapRules` | `true` | The Permissions tab suggests rules for the permission prompts you answered, each with **Allow**; off, it only counts the prompts |
 
