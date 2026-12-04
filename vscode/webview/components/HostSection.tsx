@@ -57,7 +57,7 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
             onClick={() => post({ type: "showHidden", host: h.name })}
           />
         ) : null}
-        {h.loggedIn ? (
+        {h.loggedIn && h.current ? (
           <IconButton
             icon={I.signOut}
             label={`Disconnect from ${container?.host || h.name}`}
@@ -71,11 +71,20 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
           title={`Refresh ${name}` + (stopped ? "\nNot checked while it's stopped: Refresh checks it once." : updated ? `\n${updated[0].toUpperCase() + updated.slice(1)}.` : "")}
           onClick={() => post({ type: "refresh", host: h.name })}
         />
-        {!h.current ? (
+        {/* (not this window's: an SSH host's is a Disconnect, as it stops reading it and closes the connection;
+            a container's is only no longer shown, its host's connection the host's) */}
+        {!h.current && container ? (
           <IconButton
             icon={I.hide}
             label={`Stop showing ${name}`}
             title={`Stop showing ${name}\nPick it again with the hosts button.`}
+            onClick={() => post({ type: "hideHost", host: h.name })}
+          />
+        ) : !h.current ? (
+          <IconButton
+            icon={I.signOut}
+            label={`Disconnect from ${name}`}
+            title={`Disconnect from ${name}\nStops checking it and closes the connection to it. Its chats go on there (Claude's background service runs them), and what one asks waits there. Pick it again with the hosts button.`}
             onClick={() => post({ type: "hideHost", host: h.name })}
           />
         ) : null}

@@ -36,9 +36,9 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // search finds (Find a Chat; no SSH host answers); visible: the dashboard is in view (by default); client: the kind
 // of window (VS Code's, unless said); claudeCode: VS Code's Claude Code is on this computer's account (the app's Claude
 // Code chat tab); hostGroups: the accounts of the SSH host lab, which answered its last check (another than the
-// window's)
+// window's); shown: the hosts and containers the dashboard shows (what a check reads)
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; visible?: boolean;
-                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[] } = {}) => {
+                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[] } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -62,7 +62,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     watchLogin: (host: string) => void watched.push(host),
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => [],
-    hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined),
+    hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined), shownHosts: () => opts.shown ?? [],
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
@@ -266,6 +266,22 @@ test("mark: jump.py --mark with the chat's id, its host, and only what changed; 
   ]);
   assert.deepEqual(refreshed, ["", "", "", "", ""]);
   assert.deepEqual(errors, ["Couldn't change it: Not a colour: purple"]);
+});
+
+// An SSH host's Disconnect (hideHost, on the page): no longer shown, and its connection closed unless this window's host
+// or a container still shown goes through it; a container's Stop showing closes nothing
+test("an SSH host no longer shown has its connection closed, unless something shown still goes through it", async () => {
+  const closes = async (host: string, opts: Parameters<typeof setup>[0] = {}) => {
+    const { helpers, actions } = setup(opts);
+    await actions.hideHost(host);
+    return helpers.filter(([script]) => script === "remote.py");
+  };
+  assert.deepEqual(await closes("box"), [["remote.py", ["--disconnect", "box"]]]);
+  assert.deepEqual(await closes("box", { shown: ["lab", "docker:web@lab"] }), [["remote.py", ["--disconnect", "box"]]]);
+  assert.deepEqual(await closes("box", { shown: ["docker:web@box"] }), []);
+  assert.deepEqual(await closes("box", { currentHost: "box" }), []);
+  assert.deepEqual(await closes("docker:web@box"), []);
+  assert.deepEqual(await closes("podman:db"), []);
 });
 
 // ---------------------------------------------------------------- the app's New chat dialog
