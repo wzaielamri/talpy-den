@@ -2,7 +2,7 @@ import { useRef } from "preact/hooks";
 import { colorLeft, colorShown, fetchingUsage, hostLabel, noColorText, planUsageText, stateText } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
-import { fiveHourOf, groupKeyOf, sharedRef, stageChats } from "../util/chat";
+import { fiveHourOf, groupKeyOf, listKeys, sharedRef, stageChats } from "../util/chat";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
@@ -44,6 +44,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const filtered = colors.length > 0;
   const sessions = filtered ? g.sessions.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : g.sessions;
   const noneLeft = filtered && !colorLeft(view.status, g, colors);
+  const keys = listKeys(sessions, host); // (each row's own, also when one chat is on two rows)
 
   return (
     <section class="group" aria-label={(host ? hostLabel(host) + ": " : "") + g.title}>
@@ -143,8 +144,8 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
       )}
 
       <div class="sessions" ref={rowsRef}>
-        {sessions.map((s) => (
-          <SessionRow key={s.key} session={s} group={g} host={host} showProfile={multiProfile} />
+        {sessions.map((s, i) => (
+          <SessionRow key={keys[i].key} flip={keys[i].flip} session={s} group={g} host={host} showProfile={multiProfile} />
         ))}
         {noneLeft ? <div class="no-sessions muted">{noColorText(colors)}</div>
           : g.sessions.length === 0 && !filtered ? <div class="no-sessions muted">No running chats</div> : null}

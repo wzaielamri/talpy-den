@@ -397,7 +397,9 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   on (respawn, `claude attach`, its transcript in `claude agents`). The new transcript starts with the
   `/clear` command, and its entries carry the job's first id in `session_id`. `claude --bg --resume <id>`
   looks for a job only at `jobs/<id[:8]>`, so resuming the cleared-to id starts a job of its own, and the old
-  record stays as it was (`blocked`, say) with nothing running; `claude agents --all` keeps listing it. A
+  record stays (`blocked`, say) with nothing running; `claude agents --all` keeps listing it. Its `updatedAt`
+  still moves on (Claude Code's own writes of every record: a sweep, a respawn), so which of the two jobs holds
+  the chat goes by their `createdAt` (a running one's process start). A
   fork's record can name the chat it started from in `resumeSessionId` without `linkScanPath` naming it.
   Checked on 2.1.323.
   - Used in: talpy_den.py cleared_to, chat_link, without_taken_over.

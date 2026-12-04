@@ -19,6 +19,24 @@ export function rowKeyOf(s: Pick<Session, "key" | "profileDir" | "sessionId" | "
   return (host ? host + "|" : "") + s.profileDir + "/" + (s.chatId || s.sessionId);
 }
 
+// The keys of a list's rows, each one used once in it: its own (Preact's key: the row's key) and the one its slide goes
+// by (useFlip's data-flip: its chat's, rowKeyOf, which it keeps from live to job). A chat on two rows (two background
+// records of one conversation, say) gives the later row its own key after the chat's: with one, useFlip moved the first
+// row from where the second is at every render, and the two looked to swap places
+export function listKeys(sessions: readonly Pick<Session, "key" | "profileDir" | "sessionId" | "chatId">[], host?: string): { key: string; flip: string }[] {
+  const keys = new Set<string>(), flips = new Set<string>();
+  const once = (used: Set<string>, first: string, then: string): string => {
+    let k = used.has(first) ? then : first;
+    for (let n = 2; used.has(k); n++) k = `${then}#${n}`;
+    used.add(k);
+    return k;
+  };
+  return sessions.map((s) => {
+    const chat = rowKeyOf(s, host);
+    return { key: once(keys, s.key, s.key), flip: once(flips, chat, chat + "|" + s.key) };
+  });
+}
+
 // (built where the extension can rebuild them from its own state: model.ts)
 export { chatRefOf, recentRef, sharedRef } from "../../../core/src/shared/model";
 

@@ -95,9 +95,9 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 // subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
 // Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
 // at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same). In the app a dashboard row
-// drags its chat into the chat area (area/drag.ts)
-export function SessionRow({ session: s, group, host, showProfile, where: place = "row" }:
-    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card" }) {
+// drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (GroupSection's listKeys)
+export function SessionRow({ session: s, group, host, showProfile, where: place = "row", flip }:
+    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card"; flip?: string }) {
   const view = useView();
   const ui = useStore(uiState);
   const now = view.now;
@@ -155,7 +155,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // (an unfolded agent's Open its chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
-    <RowShell tone={`${stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={rowKey} menu={menu} petColor={petColor}
+    <RowShell tone={`${stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: stopTitle(chat), onClick: () => post({ type: "stop", chat }) } : null}>
         <div class="session-line">
