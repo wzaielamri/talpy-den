@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The app's windows no longer flash on the wrong screen (KDE Plasma, Wayland).** With two screens, a window the app puts back on the other one (the dashboard brought up from the tray for the first time since the app started, any chat window) showed for a few ms where KWin first put it, on the screen you're on, then jumped to its place. KWin now keeps it see-through until it's in its place, never longer than 0.3 s, so it appears only where it belongs.
 - **The Plasma widget and the GNOME extension stay at 1.24.1:** releases no longer carry their `.plasmoid` and `.zip`, and CI no longer checks them. They come back as thin add-ons of the Talpy Den app; an installed 1.24.1 keeps working as it is.
 
 ## 1.24.1 (2026-12-03)

@@ -26,9 +26,13 @@
 // - The places the app keeps (release 3b, Task 36; with want.place and want.bus, Wayland's): a window the script's own
 //   memory doesn't place (the dashboard the first time in this KWin, every chat window) waits for the app's answer to
 //   its "added" (KWinAnswer: the place the app kept for its chat, by the chat's id, or for the dashboard, across
-//   restarts; beside the dashboard, BESIDE_JS, for a chat with none), moved as it comes (callDBus's reply callback: a
-//   KWin script has no timer), inside its screen's work area and no larger than it (the screen may have changed since);
-//   no answer (the app gone), or {}: KWin's own place. A place told has the window's own size too (client: its frame
+//   restarts; beside the dashboard, BESIDE_JS, for a chat with none), moved as it comes (callDBus's reply callback),
+//   inside its screen's work area and no larger than it (the screen may have changed since); no answer (the app gone),
+//   or {}: KWin's own place. It's held unseen (opacity 0) till it's there: KWin draws a new window where it placed it,
+//   on the screen you're on, and the answer comes a few ms later, maybe for another screen (the owner, with two
+//   screens: "it first pops on the main screen and quickly changes to the other"); shown once it's where it was put
+//   (moved, or maximized on its screen), at once when the answer is KWin's own place, and HOLD_MS after it came at
+//   most (KWin's QTimer; none, as in a KWin without it: not held). A place told has the window's own size too (client: its frame
 //   less the title bar KWin draws), which the app makes the window at. The script tells the app where a
 //   window is ("moved") as a move or resize ends, as it's maximized or tiled, or sent to another screen, and where it was
 //   as it goes ("gone" with its place): one still open as the app quits keeps its last place. The answer comes a few
@@ -93,6 +97,7 @@ export const PLACES_NAME = "talpy-den-app-places"; // (the script's name in KWin
 export const KWIN = "org.kde.KWin";
 export const CHAT_BACK_MS = 2000; // (a chat window that comes back this long at most after it went: put back)
 export const COVER_SLACK = 4; // (a strip of a window thinner than this, left showing between the windows over it: covered)
+export const HOLD_MS = 300; // (a window that waits for the app's answer is held unseen this long at most)
 const CALL_MS = 5000;
 
 // The app's windows, as the script knows them: the app's pid and id (its desktop file's name), the dashboard's title
@@ -255,19 +260,19 @@ function gone(w) {
 // resize it, it's maximized, full screen or tiled, or it went anywhere else (no timer): a later maximize whose corner
 // is where KWin first put it is yours. (A frame within a pixel of one is it: KWin may put a window on the screen's
 // pixels, scaled)
+function sameRect(g, r) {
+    return Math.abs(g.x - r.x) < 1 && Math.abs(g.y - r.y) < 1 && Math.abs(g.width - r.width) < 1 && Math.abs(g.height - r.height) < 1;
+}
 function moveTo(w, to) {
     const from = rect(w.frameGeometry);
     let moves = 4, again = 2;
-    const at = function (g, r) {
-        return Math.abs(g.x - r.x) < 1 && Math.abs(g.y - r.y) < 1 && Math.abs(g.width - r.width) < 1 && Math.abs(g.height - r.height) < 1;
-    };
     const check = function () {
         const g = w.frameGeometry;
-        if (w.deleted || w.move || w.resize || w.maximizeMode || w.fullScreen || w.tile || --moves < 0 || !(at(g, from) || at(g, to))) {
+        if (w.deleted || w.move || w.resize || w.maximizeMode || w.fullScreen || w.tile || --moves < 0 || !(sameRect(g, from) || sameRect(g, to))) {
             w.frameGeometryChanged.disconnect(check);
             return;
         }
-        if (!at(g, from) || again <= 0) return;
+        if (!sameRect(g, from) || again <= 0) return;
         again--;
         w.frameGeometry = {x: to.x, y: to.y, width: to.width, height: to.height};
     };
@@ -279,13 +284,14 @@ function moveTo(w, to) {
 // tile; on all desktops or activities, kept above or below. Its screen gone, or the place no longer on it: KWin's own.
 // fit (a place the app kept, maybe on a screen that has changed since): inside the work area whatever its size, and no
 // larger than it, as the app's fitScreen keeps a window on X11; else (the dashboard put back in this KWin) kept inside
-// only when its size changed, a place partly off the screen kept as you put it
+// only when its size changed, a place partly off the screen kept as you put it. What it gives back: whether w is there
+// yet (a resize or a maximize lands as the window draws itself at its new size), or null, nothing to wait for
 function putBack(w, was, fit) {
     const screen = was.screen ? screenNamed(was.screen) : screenAt(was.frame);
-    if (!screen) return;
+    if (!screen) return null;
     const area = workspace.clientArea(KWin.MaximizeArea, screen, workspace.currentDesktop), f = was.frame;
     if (f.x >= area.x + area.width || f.x + f.width <= area.x || f.y >= area.y + area.height || f.y + f.height <= area.y)
-        return;
+        return null;
     if (was.onAllDesktops) w.onAllDesktops = true;
     if (was.allActivities) w.activities = [];
     if (was.keepAbove) w.keepAbove = true;
@@ -294,21 +300,26 @@ function putBack(w, was, fit) {
         if (w.output !== screen) workspace.sendClientToScreen(w, screen);
         if (was.maximize && w.maximizeMode !== was.maximize)
             w.setMaximize((was.maximize & 1) === 1, (was.maximize & 2) === 2);
-        return;
+        return function () { return w.output === screen && (!was.maximize || w.maximizeMode === was.maximize); };
     }
     const now = w.frameGeometry;
     const width = fit ? Math.min(now.width, area.width) : now.width, height = fit ? Math.min(now.height, area.height) : now.height;
-    let x = f.x, y = f.y;
+    let x = f.x, y = f.y, there = null;
     if (fit || now.width !== f.width || now.height !== f.height) {
         x = Math.max(area.x, Math.min(x, area.x + area.width - width));
         y = Math.max(area.y, Math.min(y, area.y + area.height - height));
     }
-    if (x !== now.x || y !== now.y || width !== now.width || height !== now.height) moveTo(w, {x: x, y: y, width: width, height: height});
+    if (x !== now.x || y !== now.y || width !== now.width || height !== now.height) {
+        const to = {x: x, y: y, width: width, height: height};
+        moveTo(w, to);
+        there = function () { return sameRect(w.frameGeometry, to); };
+    }
     try {
         if (was.tile && inside(rect(was.tile.absoluteGeometry), screen.geometry)) was.tile.manage(w);
     } catch (e) {
         // (a tile that's gone: the window where it was)
     }
+    return there;
 }
 // (the script's own memory: the dashboard where it went last; without the app's word, a chat window shown again at once
 // where it went, by its title: two chats of one name can't be told apart by it, the app tells them apart by their ids)
@@ -328,32 +339,81 @@ function back(w) {
 function finite(n) {
     return typeof n === "number" && isFinite(n);
 }
-// (beside the dashboard, shown and not maximized, as tall as it, on its screen's work area; else KWin's own place)
+// (beside the dashboard, shown and not maximized, as tall as it, on its screen's work area; else KWin's own place. As
+// putBack: whether w is there yet, or null)
 function besideDashboard(w, want) {
-    if (!(want.width > 0) || !(want.minWidth > 0) || !(want.minHeight > 0)) return;
+    if (!(want.width > 0) || !(want.minWidth > 0) || !(want.minHeight > 0)) return null;
     const all = workspace.stackingOrder;
     let d = null;
     for (let i = all.length - 1; i >= 0 && !d; i--)
         if (all[i] !== w && !all[i].deleted && mine(all[i]) && captionOf(all[i]) === app.dashboard) d = all[i];
-    if (!d || d.minimized || d.hidden || d.maximizeMode || d.fullScreen || !d.output) return;
+    if (!d || d.minimized || d.hidden || d.maximizeMode || d.fullScreen || !d.output) return null;
     const area = workspace.clientArea(KWin.MaximizeArea, d.output, workspace.currentDesktop);
     const to = beside(rect(d.frameGeometry), rect(area), want, GAP), now = w.frameGeometry;
-    if (to.x !== now.x || to.y !== now.y || to.width !== now.width || to.height !== now.height) moveTo(w, to);
+    if (to.x === now.x && to.y === now.y && to.width === now.width && to.height === now.height) return null;
+    moveTo(w, to);
+    return function () { return sameRect(w.frameGeometry, to); };
 }
-// The app's answer for one of its windows the script's memory didn't place: moved there as it comes (callDBus's reply:
-// a KWin script has no timer). None (the app gone: KWin calls no callback), or {}: KWin's own place
+// The app's answer for one of its windows the script's memory didn't place: moved there as it comes (callDBus's
+// reply), and shown once it's there. None (the app gone: KWin calls no callback), or {}: KWin's own place
 function answered(w, reply) {
     if (w.deleted || watchedAt(w) < 0) return;
-    let a = null;
+    let a = null, there = null;
     try {
         a = JSON.parse(reply);
     } catch (e) {
-        return;
+        a = null;
     }
-    if (!a || typeof a !== "object") return;
-    const p = a.place, f = p && p.frame;
-    if (f && finite(f.x) && finite(f.y) && f.width > 0 && f.height > 0 && typeof p.screen === "string") putBack(w, p, true);
-    else if (a.beside && typeof a.beside === "object") besideDashboard(w, a.beside);
+    if (a && typeof a === "object") {
+        const p = a.place, f = p && p.frame;
+        if (f && finite(f.x) && finite(f.y) && f.width > 0 && f.height > 0 && typeof p.screen === "string") there = putBack(w, p, true);
+        else if (a.beside && typeof a.beside === "object") there = besideDashboard(w, a.beside);
+    }
+    showWhen(w, there);
+}
+// One that waits for the app's answer, held unseen (opacity 0) as it comes, till it's where the answer put it: shown
+// (its own opacity again) as there() says it's there, at once with nothing to wait for, HOLD_MS after it came at most
+// (no answer: the app gone or busy; a place KWin doesn't give it); a KWin with no QTimer: not held. Gone meanwhile:
+// let go as it is (its close drawn unseen)
+const HOLD_MS = ${HOLD_MS};
+const holds = []; // ({w, opacity: its own, there: whether it's there (null: no answer yet), check, timer})
+function holdAt(w) {
+    for (let i = 0; i < holds.length; i++)
+        if (holds[i].w === w) return i;
+    return -1;
+}
+function hold(w) {
+    if (typeof QTimer !== "function" || holdAt(w) >= 0) return;
+    const h = {w: w, opacity: w.opacity, there: null, timer: new QTimer()};
+    h.check = function () {
+        if (h.there && h.there()) unhold(w, true);
+    };
+    h.timer.singleShot = true;
+    h.timer.interval = HOLD_MS;
+    h.timer.timeout.connect(function () { unhold(w, true); });
+    const signals = [w.frameGeometryChanged, w.maximizedChanged, w.outputChanged];
+    for (let i = 0; i < signals.length; i++)
+        if (signals[i]) signals[i].connect(h.check);
+    holds.push(h);
+    w.opacity = 0;
+    h.timer.start();
+}
+// (shown: its own opacity again, unless something else gave it one meanwhile, a window rule's)
+function unhold(w, shown) {
+    const at = holdAt(w);
+    if (at < 0) return;
+    const h = holds.splice(at, 1)[0];
+    h.timer.stop();
+    const signals = [w.frameGeometryChanged, w.maximizedChanged, w.outputChanged];
+    for (let i = 0; i < signals.length; i++)
+        if (signals[i]) signals[i].disconnect(h.check);
+    if (shown && !w.deleted && w.opacity === 0) w.opacity = h.opacity;
+}
+function showWhen(w, there) {
+    const at = holdAt(w);
+    if (at < 0) return;
+    if (!there || there()) unhold(w, true);
+    else holds[at].there = there;
 }
 if (app.place) {
     workspace.windowRemoved.connect(gone);
@@ -457,8 +517,9 @@ function came(w, existing) {
     watched.push(x);
     const word = {kind: "added", id: x.id, caption: captionOf(w)};
     if (existing) word.existing = true;
-    // (with places, one that comes that the script's memory didn't place goes where the app answers)
+    // (with places, one that comes that the script's memory didn't place goes where the app answers, unseen till then)
     const waits = app.place && !existing && placed !== w;
+    if (waits) hold(w);
     say("Ask", word, waits ? function (reply) { answered(w, reply); } : function () {});
     if (app.place) tellMoves(w, x);
     // (shown anew while the desktop showed: KWin ends Show Desktop as it shows it, but no window it hid may be left to
@@ -467,6 +528,7 @@ function came(w, existing) {
 }
 // (another program's window that comes or goes meeting none of the app's: nothing to work out again)
 function went(w) {
+    unhold(w, false);
     const at = watchedAt(w);
     if (at >= 0) {
         const word = {kind: "gone", id: watched.splice(at, 1)[0].id};

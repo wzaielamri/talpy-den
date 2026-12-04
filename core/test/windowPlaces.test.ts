@@ -14,7 +14,7 @@ import * as url from "node:url";
 import type { Where } from "../src/app/placesKept";
 import { Emitter } from "../src/events";
 import { APP_BUS } from "../src/platform/linux/appBus";
-import { CHAT_BACK_MS, KWIN, kwinWord, type OwnerChange, PLACES_NAME, placesScript, placesWanted, type PlacesWant, SEEN_JS, startPlaces } from "../src/platform/linux/windowPlaces";
+import { CHAT_BACK_MS, HOLD_MS, KWIN, kwinWord, type OwnerChange, PLACES_NAME, placesScript, placesWanted, type PlacesWant, SEEN_JS, startPlaces } from "../src/platform/linux/windowPlaces";
 import { sleep, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "KWin is the Linux desktop's" };
@@ -45,17 +45,19 @@ function signal<T = void>() {
 const D1: Desktop = { id: "d1" }, D2: Desktop = { id: "d2" }; // (the desktop you're on, and another)
 
 // A window as KWin's scripts see it: moved (frameGeometry set) at once, as KWin moves a window it's only asked to move,
-// its frameGeometryChanged told the frame before; on the desktop you're on and in your activity, opaque
+// its frameGeometryChanged told the frame before; on the desktop you're on and in your activity, opaque (each opacity
+// it's given noted in fades, opacityChanged told). later: a frame of another size lands as the window draws itself at
+// it (land(): Wayland's resize, a configure and the window's answer), as a move does at once
 let made = 0;
-function win(o: { caption: string; at: Rect; output: Screen; pid?: number; id?: string; maximizeMode?: number; normal?: boolean }) {
-  let g = { ...o.at };
+function win(o: { caption: string; at: Rect; output: Screen; pid?: number; id?: string; maximizeMode?: number; normal?: boolean; later?: boolean }) {
+  let g = { ...o.at }, pending: Rect | null = null;
   const w = {
     caption: o.caption, captionNormal: o.caption, pid: o.pid ?? WANT.pid, desktopFileName: o.id ?? APP, resourceClass: o.id ?? APP,
     normalWindow: o.normal ?? true, output: o.output, maximizeMode: o.maximizeMode ?? 0, fullScreen: false, onAllDesktops: false,
     activities: ["work"] as string[], keepAbove: false, keepBelow: false, tile: null as unknown,
     moves: [] as Rect[], maximized: undefined as undefined | [boolean, boolean],
     setMaximize(v: boolean, h: boolean) { this.maximized = [v, h]; this.maximizeMode = (v ? 1 : 0) | (h ? 2 : 0); },
-    internalId: `{w-${++made}}`, deleted: false, minimized: false, hidden: false, dialog: false, opacity: 1, desktops: [D1] as Desktop[],
+    internalId: `{w-${++made}}`, deleted: false, minimized: false, hidden: false, dialog: false, desktops: [D1] as Desktop[], fades: [] as number[],
     frameGeometryChanged: signal<Rect>(), stackingOrderChanged: signal(), minimizedChanged: signal(), desktopsChanged: signal(),
     activitiesChanged: signal(), opacityChanged: signal(), hiddenChanged: signal(), hiddenByShowDesktopChanged: signal(),
     interactiveMoveResizeFinished: signal(), maximizedChanged: signal(), tileChanged: signal(), outputChanged: signal(),
@@ -63,13 +65,32 @@ function win(o: { caption: string; at: Rect; output: Screen; pid?: number; id?: 
   Object.defineProperty(w, "frameGeometry", {
     get: () => ({ ...g }),
     set: (v: Rect) => {
-      const old = g;
       w.moves.push({ ...v });
-      g = { ...v };
-      w.frameGeometryChanged.emit({ ...old });
+      if (o.later && (v.width !== g.width || v.height !== g.height)) pending = { ...v };
+      else put(v);
     },
   });
-  return w as typeof w & { frameGeometry: Rect };
+  const put = (v: Rect) => {
+    const old = g;
+    g = { ...v };
+    w.frameGeometryChanged.emit({ ...old });
+  };
+  Object.assign(w, {
+    land() {
+      if (pending) put(pending);
+      pending = null;
+    },
+  });
+  let opacity = 1;
+  Object.defineProperty(w, "opacity", {
+    get: () => opacity,
+    set: (v: number) => {
+      w.fades.push(v);
+      opacity = v;
+      w.opacityChanged.emit();
+    },
+  });
+  return w as typeof w & { frameGeometry: Rect; opacity: number; land(): void };
 }
 type Win = ReturnType<typeof win>;
 
@@ -83,13 +104,28 @@ const LEFT: Screen = { name: "DP-1", geometry: { x: 0, y: 0, width: 1920, height
 const RIGHT: Screen = { name: "HDMI-A-1", geometry: { x: 1920, y: 0, width: 2560, height: 1440 } };
 const AREAS: Record<string, Rect> = { "DP-1": { x: 0, y: 0, width: 1920, height: 1036 }, "HDMI-A-1": { x: 1920, y: 0, width: 2560, height: 1396 } };
 
+// KWin's QTimer as its scripts see it: started and stopped; run out by the test (timeUp)
+class Timer {
+  interval = 0;
+  singleShot = false;
+  active = false;
+  timeout = signal();
+  start() {
+    this.active = true;
+  }
+  stop() {
+    this.active = false;
+  }
+}
+
 // A call the script makes through callDBus: to the app's name (Tell, Ask), or KWin's own (Get showingDesktop)
 interface Call { dest: string; method: string; args: unknown[]; answered?: (...v: unknown[]) => void }
 
 // KWin's workspace as its scripts see it, the windows there (its stacking order, the bottom one first) given, and the
 // script run on it
-function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT], there: Win[] = []) {
+function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT], there: Win[] = [], timer = true) {
   const clock = { now: 100000 };
+  const timers: Timer[] = [];
   const sent: [Win, string][] = [];
   const order: Win[] = [...there];
   const calls: Call[] = [];
@@ -116,11 +152,24 @@ function kwin(want: PlacesWant = WANT, screens: Screen[] = [LEFT, RIGHT], there:
     const answered = typeof args.at(-1) === "function" ? args.pop() as Call["answered"] : undefined;
     calls.push({ dest, method, args, ...(answered ? { answered } : {}) });
   };
-  new Function("workspace", "KWin", "Date", "callDBus", "options", placesScript(want))(
-    workspace, { MaximizeArea: 2 }, { now: () => clock.now }, callDBus, { perOutputVirtualDesktops: false });
+  // (QTimer: a KWin 6.8's, or none)
+  const QTimer = timer ? function () {
+    const t = new Timer();
+    timers.push(t);
+    return t;
+  } : undefined;
+  new Function("workspace", "KWin", "Date", "callDBus", "options", "QTimer", placesScript(want))(
+    workspace, { MaximizeArea: 2 }, { now: () => clock.now }, callDBus, { perOutputVirtualDesktops: false }, QTimer);
   let seen = 0; // (the calls to the app read so far: told())
   return {
-    workspace, sent, clock, order, calls,
+    workspace, sent, clock, order, calls, timers,
+    // the timers running run out (a single shot's: stopped as it runs out)
+    timeUp: () => {
+      for (const t of timers.filter((x) => x.active)) {
+        if (t.singleShot) t.active = false;
+        t.timeout.emit();
+      }
+    },
     get reads() {
       return reads;
     },
@@ -588,6 +637,86 @@ test("a maximize after the answered move stays maximized", () => {
   two.frameGeometry = { ...half };
   two.frameGeometry = { ...corner };
   assert.deepEqual(two.moves, [P, half, corner]);
+});
+
+// A window that waits for the app's answer is held unseen (opacity 0) till it's where the answer put it: KWin draws a
+// new window where it placed it, on the screen you're on, and the answer comes a few ms later, maybe for another screen
+// (the owner, with two screens: "it first pops on the main screen and quickly changes to the other")
+test("a window that waits for the app's answer is unseen till it's there; never for longer than HOLD_MS", () => {
+  const k = kwin(BOTH);
+  const P = where({ x: 2500, y: 120, width: 760, height: 860 });
+  const comes = (o: Partial<Parameters<typeof win>[0]> = {}) => {
+    const w = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT, ...o });
+    k.comes(w);
+    return w;
+  };
+  // unseen as it comes, the app still told it's seen (so it draws, and shows at once); shown as it's moved there
+  const one = comes();
+  assert.deepEqual([one.fades, k.told()], [[0], [["Ask", { kind: "added", id: one.internalId, caption: "Fix the tray — Talpy Chat" }]]]);
+  assert.deepEqual(k.timers.map((t) => [t.interval, t.singleShot, t.active]), [[HOLD_MS, true, true]]);
+  k.answer(one, { place: P });
+  assert.deepEqual([one.moves, one.fades, k.timers[0].active], [[P.frame], [0, 1], false]);
+  // KWin's undo a ms later: put there again, seen all along
+  one.frameGeometry = { ...ELSEWHERE };
+  assert.deepEqual([one.moves.at(-1), one.fades], [P.frame, [0, 1]]);
+  // KWin's own place ({}, or an answer that isn't one), or where it is already: shown at once
+  for (const reply of ["{}", "not JSON", { beside: "x" }, { place: where(ELSEWHERE, "DP-1") }]) {
+    const w = comes();
+    k.answer(w, reply);
+    assert.deepEqual([w.moves, w.fades], [[], [0, 1]], JSON.stringify(reply));
+  }
+  // a resize that lands as the window draws itself at its new size (taller than the screen's work area): shown then,
+  // not before
+  const TALL = { x: 0, y: 0, width: 1200, height: 1200 };
+  const wide = comes({ later: true, at: TALL });
+  k.answer(wide, { place: where({ x: 1500, y: 600, width: 1200, height: 1200 }, "DP-1") });
+  assert.deepEqual(wide.fades, [0], "not there yet");
+  wide.land();
+  assert.deepEqual([wide.frameGeometry, wide.fades], [{ x: 720, y: 0, width: 1200, height: 1036 }, [0, 1]]);
+  // maximized on its screen: shown once it is
+  const big = comes();
+  k.answer(big, { place: where({ x: 1920, y: 0, width: 2560, height: 1396 }, "HDMI-A-1", { maximize: 3 }) });
+  assert.deepEqual([big.output, big.maximizeMode, big.fades], [RIGHT, 3, [0, 1]]);
+  // beside the dashboard
+  k.comes(win({ caption: "Talpy Den", at: { x: 100, y: 100, width: 440, height: 780 }, output: LEFT }));
+  const next = comes({ caption: "New — Talpy Chat" });
+  k.answer(next, { beside: { width: 760, minWidth: 280, minHeight: 240 } });
+  assert.deepEqual([next.moves, next.fades], [[{ x: 548, y: 100, width: 760, height: 780 }], [0, 1]]);
+  // no answer (the app gone or busy), or a place it never gets to: shown HOLD_MS after it came, where KWin has it
+  const none = comes();
+  const stuck = comes({ later: true, at: TALL });
+  k.answer(stuck, { place: where({ x: 1500, y: 600, width: 1200, height: 1200 }, "DP-1") });
+  assert.deepEqual([none.fades, stuck.fades], [[0], [0]]);
+  k.timeUp();
+  assert.deepEqual([none.fades, stuck.fades, none.moves], [[0, 1], [0, 1], []]);
+  stuck.land();
+  assert.deepEqual(stuck.fades, [0, 1], "shown once");
+  // an opacity something else gave it meanwhile (a window rule's, as KWin activates it): kept
+  const ruled = comes();
+  ruled.opacity = 0.8;
+  k.answer(ruled, { place: P });
+  assert.deepEqual(ruled.fades, [0, 0.8]);
+  // gone while it waited: let go as it is (its close drawn unseen); its answer, and its time, do nothing
+  const left = comes();
+  k.gone(left);
+  k.answer(left, { place: P });
+  k.timeUp();
+  assert.deepEqual([left.moves, left.fades], [[], [0]]);
+  assert.deepEqual(k.timers.filter((t) => t.active), [], "no timer left running");
+  // not held: the dashboard the script's own memory places (at once), one there as the script starts, X11's (no
+  // place waited for), or a KWin with no QTimer (moved as the answer comes, as before)
+  const at = { x: 3000, y: 200, width: 440, height: 780 };
+  k.gone(win({ caption: "Talpy Den", at, output: RIGHT }));
+  const dash = win({ caption: "Talpy Den", at: { x: 700, y: 100, width: 440, height: 780 }, output: LEFT });
+  k.comes(dash);
+  const before = win({ caption: "Up already — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  kwin(BOTH, [LEFT, RIGHT], [before]);
+  const x11 = kwin(TOLD), there = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  x11.comes(there);
+  const old = kwin(BOTH, [LEFT, RIGHT], [], false), plain = win({ caption: "Fix the tray — Talpy Chat", at: ELSEWHERE, output: LEFT });
+  old.comes(plain);
+  old.answer(plain, { place: P });
+  assert.deepEqual([dash.moves, dash.fades, before.fades, there.fades, plain.moves, plain.fades], [[at], [], [], [], [P.frame], []]);
 });
 
 // A place the app kept, on a screen that has changed since (smaller, a panel moved): kept inside the screen's work area
