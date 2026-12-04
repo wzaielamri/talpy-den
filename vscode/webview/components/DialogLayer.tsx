@@ -20,8 +20,8 @@
 // Ctrl+Home and Ctrl+End (with Alt too) to the first and the last, Alt+↑ ↓ and Ctrl+Alt+↑ ↓ from group to group (Shown's
 // moveGroup); Space ticks a row in a list of many (once ↓ took the keyboard there), Enter takes, Escape dismisses, Tab
 // goes round the box; keys pressed in a box never reach the page's own. In VS Code a page never gets one, and this draws
-// nothing. Nothing animates in or out; a busy bar and a spinner move in steps of the page's clock (pets/beat.ts
-// nextStep), only while they're shown.
+// nothing. Nothing animates in or out; a busy bar moves in steps of the page's clock (pets/beat.ts nextStep) and a
+// spinner turns as VS Code's does (Spinner.tsx), only while they're shown.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -599,7 +599,7 @@ function BusyBar({ busy }: { busy: boolean }) {
   );
 }
 
-// A task's spinner in the status line (VS Code's sync~spin), turned in the page's steps
+// A task's spinner in the status line (VS Code's sync~spin, turned as VS Code turns it: Spinner.tsx)
 function Spin() {
   return (
     <Spinner class="dialog-spin">
