@@ -16,10 +16,15 @@
 // him (glow). Moves are made in steps of at most STEP_PX: nothing thin is
 // stepped over in a long frame.
 //
-// What comes, comes in rows from below: each leaves a way through at least
-// GAP of his body's widths wide, where he can get from the last row's in the
-// time the earth takes to bring it up, at his top speed with a margin
-// (REACH). What's in them changes with depth (LAYERS: topsoil, clay, rock),
+// What comes, comes in rows from below: each leaves a way through (GAP of his
+// body's widths wide, narrower deeper), where he can get from the last row's in
+// the time the earth takes to bring it up, at his top speed with a margin
+// (REACH). Each way through is planned a row ahead (plan): never where the last
+// one was (it moves at least SHIFT of its width), as often back the way it came
+// as not (ZIGZAG), so you steer right and left; the earth before it is what
+// that move needs, or more at random (CLEAR), so rows come near and far apart.
+// It gets harder down to DEEP metres: narrower ways, longer moves, less earth
+// to spare. What's in the rows changes with depth (LAYERS: topsoil, clay, rock),
 // the earth's colour too (soil, talpy.mjs soilAt); beetles, from BEETLE_FROM
 // metres, crawl sideways, alone in their rows. Decoration (specks, worms,
 // crystals in the rock) is never in the way. For the host, besides Scored's:
@@ -34,7 +39,7 @@ import { FRAMES, soilAt } from './talpy.mjs';
 
 // a thing's size by his body's height (w × h; a root's and a pipe's w is the row's)
 export const DIG_KINDS = {
-    root: [1.6, 0.34], pebble: [0.6, 0.4], stone: [0.6, 0.62], pipe: [2.2, 0.42], bottle: [0.32, 0.72],
+    root: [1.6, 0.46], pebble: [0.6, 0.4], stone: [0.6, 0.62], pipe: [2.2, 0.42], bottle: [0.32, 0.72],
     boulder: [1.25, 0.85], beetle: [0.8, 0.46], cookie: [0.6, 0.6], plus: [0.7, 0.35],
     speck: [0.32, 0.2], worm: [0.62, 0.2], crystal: [0.5, 0.46], tunnel: [1, 0.5], clod: [0.13, 0.11], glow: [1.8, 1.8]
 };
@@ -55,9 +60,14 @@ const SPEED0 = 60;             // box units a second the earth goes up at the st
 const SPEED_UP = 1.1;          // ×, every 100 m
 const SPEED_CAP = 2;           // × the start, at most
 const M_PER_S = 6;             // metres a second at the start
-const GAP = 1.6, GAP_MORE = 0.6;   // a way through: that many of his body's widths, and up to that much more
-const CLEAR = [1.4, 2.4];      // body heights between one row and the next
+const DEEP = 500;               // metres down to which it gets harder (eased in: depth())
+const GAP = [[1.6, 2.4], [1.3, 1.8]];      // a way through, his body's widths, from–to: at the start, from DEEP on
+const CLEAR = [[1.2, 2.8], [1.0, 2.2]];    // body heights of earth between rows at least (more if the move needs it)
+const SHIFT = [0.8, 1.2];      // a way through moves at least that much of its width from the last one...
+const SHIFT_MORE = [2.2, 3.2]; // ...and up to that many of his body's widths more (stage sides allowing)
+const ZIGZAG = 0.6;            // how often it moves back the way it came
 const REACH = 0.7;             // of what his top speed covers meanwhile: the next way through is that near
+const SPEED_MARGIN = 1.05;     // (the earth speeds up a little between a plan and its row)
 const SPACING = 0.35;          // body widths between two things side by side, at most (less than he is: a wall)
 const BEETLE_FROM = 300, BEETLE_EVERY = 1 / 6, BEETLE_PACE = 1.5;   // metres; a row in…; his widths a second
 const COOKIE_EVERY = 1 / 3;    // rows with a cookie in their way through
@@ -83,6 +93,8 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const int = (a, b) => Math.floor(rnd(a, b + 1));
 const pick = list => list[int(0, list.length - 1)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (pair, f) => pair[0] + (pair[1] - pair[0]) * f;
+const between = (pairs, f) => rnd(lerp([pairs[0][0], pairs[1][0]], f), lerp([pairs[0][1], pairs[1][1]], f));
 
 export class Dig extends Scored {
     constructor(talpy, host) {
@@ -114,6 +126,8 @@ export class Dig extends Scored {
         this.rows.length = 0;
         this.rowId = 0;
         this.lastGap = this.x;     // (the last way through's middle: the next is within reach of it)
+        this.lastDir = 0;          // (which way it moved last: -1, 1)
+        this.plan = null;          // (the next way through: { mid, gw }, planned with the row before it)
         this.lastBeetle = false;
         this.lastBottom = null;    // (the last row's bottom, stage px, on the stage or not)
         this.nextRow = 0;          // (px of earth to go before the next row: set as the dig starts)
@@ -346,18 +360,21 @@ export class Dig extends Scored {
             this.rows.push({ id: id, top: top, bottom: top + b.h, gapL: 0, gapR: W, beetle: true, alone: true, clear: clear });
             this.lastBottom = top + b.h;
             this.lastBeetle = true;
+            this.plan = null;
             // (after it he may be anywhere, dodging it: the next way through is mid-stage, and the
             // earth before it enough for him to get there from either side, at the speed by then)
-            this.nextRow = b.h + Math.max(rnd(CLEAR[0], CLEAR[1]) * B,
-                                          BOX_H * B + (W / 2 - s.minX) * this.speed * 1.05 / (MOVE.top * bw * REACH));
+            this.nextRow = b.h + Math.max(between(CLEAR, this.depth()) * B,
+                                          BOX_H * B + (W / 2 - s.minX) * this.speed * SPEED_MARGIN / (MOVE.top * bw * REACH));
             return;
         }
-        // its way through: within reach of the last one (brought inside the stage first: it may have narrowed)
+        // its way through: as planned with the row before (the first one: chosen now; after a beetle:
+        // mid-stage), and within reach of the last one whatever happened meanwhile (a stage that
+        // narrowed: the last one brought inside it first)
         this.lastGap = clamp(this.lastGap, s.minX, s.maxX);
         const reach = MOVE.top * bw * Math.max(0, clear - BOX_H * B) / this.speed * REACH;
-        const gw = (GAP + rnd(0, GAP_MORE)) * bw;
-        const mid = this.lastBeetle ? W / 2 : clamp(rnd(this.lastGap - reach, this.lastGap + reach),
-                                                    Math.max(s.minX, this.lastGap - reach), Math.min(s.maxX, this.lastGap + reach));
+        const way = this.lastBeetle ? { mid: W / 2, gw: between(GAP, this.depth()) * bw } : this.plan || this.choose(this.lastGap, reach);
+        const gw = way.gw;
+        const mid = this.lastBeetle ? W / 2 : clamp(way.mid, Math.max(s.minX, this.lastGap - reach), Math.min(s.maxX, this.lastGap + reach));
         const gapL = mid - gw / 2, gapR = mid + gw / 2;
         const wall = (a, b, left) => {   // (from a to b: one long thing from the side, or rocks packed)
             if (b - a < bw * BOX_W)
@@ -401,7 +418,31 @@ export class Dig extends Scored {
         this.lastBottom = bottom;
         this.lastGap = mid;
         this.lastBeetle = false;
-        this.nextRow = bottom - top + rnd(CLEAR[0], CLEAR[1]) * B;
+        // the next way through, and the earth before it: what getting there needs (at the speed by then),
+        // or more
+        this.plan = this.choose(mid, Infinity);
+        const need = BOX_H * B + Math.abs(this.plan.mid - mid) * this.speed * SPEED_MARGIN / (MOVE.top * bw * REACH);
+        this.nextRow = bottom - top + Math.max(between(CLEAR, this.depth()) * B, need);
+    }
+
+    // how far down it's got, 0 at the start to 1 from DEEP metres on
+    depth() {
+        return clamp(this.dist / DEEP, 0, 1);
+    }
+
+    // A way through after the one at from: its width, and its middle moved at least SHIFT of that width
+    // (never where the last one was), back the way the last one came as often as not, up to SHIFT_MORE
+    // body widths more; to the other side when there's no room that way; at most cap away
+    choose(from, cap) {
+        const s = this.s, bw = s.bodyWidth, f = this.depth();
+        const gw = between(GAP, f) * bw, least = lerp(SHIFT, f) * gw;
+        const room = d => Math.max(0, d < 0 ? from - s.minX : s.maxX - from);
+        let dir = this.lastDir ? (Math.random() < ZIGZAG ? -this.lastDir : this.lastDir) : (Math.random() < 0.5 ? -1 : 1);
+        if (room(dir) < least && room(-dir) > room(dir))
+            dir = -dir;
+        const shift = Math.min(room(dir), cap, least + rnd(0, lerp(SHIFT_MORE, f)) * bw);
+        this.lastDir = dir;
+        return { mid: from + dir * shift, gw: gw };
     }
 
     // a piece of his tunnel, its middle at (x, y)

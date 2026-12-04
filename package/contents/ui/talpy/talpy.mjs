@@ -848,21 +848,27 @@ export function drawThing(ctx, thing, dark) {
     }
     case 'root': {
         // (a root across the way: a wavy woody tube, thick where it comes from,
-        // tapering, knobbly, rootlets curling off; variant: its curl, 0 to 2
+        // tapering a little to a rounded end, as thick as the other things in
+        // the way are, knobbly, rootlets curling off; variant: its curl, 0 to 2
         // from the left, 3 to 5 the same from the right)
         const v = (thing.variant || 0) % 3, flip = ((thing.variant || 0) % 6) >= 3, side = flip ? -1 : 1;
-        const n = 18, amp = h * [0.16, 0.22, 0.12][v], lam = [1.1, 0.8, 1.4][v];
-        const t0 = h * 0.62, top = [], bot = [];
-        for (let i = 0; i <= n; i++) {
-            const p = i / n, x = flip ? w - e - (w - lw) * p : e + (w - lw) * p;
-            const knob = 1 + 0.12 * Math.sin(p * Math.PI * 7 + v);
-            const t = Math.max(h * 0.1, t0 * (1 - 0.82 * p) * knob) / 2;
+        const n = 18, amp = h * [0.13, 0.18, 0.1][v], lam = [1.1, 0.8, 1.4][v];
+        const t0 = h * 0.66, tip = t0 * 0.62 / 2, top = [], bot = [];
+        for (let i = 0; i <= n; i++) {   // (its length leaves room for the round end)
+            const p = i / n, x = flip ? w - e - (w - lw - tip) * p : e + (w - lw - tip) * p;
+            const knob = 1 + 0.12 * Math.sin(p * Math.PI * 7 + v) * (1 - p);   // (smooth by its end)
+            const t = t0 * (1 - 0.38 * p) * knob / 2;
             const y = h / 2 + amp * Math.sin(p * Math.PI * 2 / lam + v) * (0.4 + 0.6 * p);
             top.push([x, Math.max(e, y - t)]);
             bot.push([x, Math.min(h - e, y + t)]);
         }
+        const cap = [], r = (bot[n][1] - top[n][1]) / 2, cy = (bot[n][1] + top[n][1]) / 2;
+        for (let k = 1; k < 6; k++) {   // (its end: half a circle round from its top to its underside)
+            const a = -Math.PI / 2 + Math.PI * k / 6;
+            cap.push([top[n][0] + side * r * Math.cos(a), cy + r * Math.sin(a)]);
+        }
         const rootPath = () => {   // (smooth: through the midpoints)
-            const pts = top.concat(bot.slice().reverse());
+            const pts = top.concat(cap, bot.slice().reverse());
             ctx.beginPath();
             ctx.moveTo((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2);
             for (let i = 1; i < pts.length; i++) {

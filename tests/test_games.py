@@ -787,7 +787,7 @@ function far(o) {
         if (g.dist >= 400 && r.soil400 === undefined) r.soil400 = g.soil;
         for (const row of g.rows)
             if (!seen.has(row)) { seen.add(row); r.rows.push({ gapL: row.gapL, gapR: row.gapR, beetle: row.beetle, alone: row.alone,
-                                                                clear: row.clear, speed: g.speed, mid: (row.gapL + row.gapR) / 2 });
+                                                                clear: row.clear, speed: g.speed, mid: (row.gapL + row.gapR) / 2, dist: g.dist });
                                   if (r.narrowedAt !== undefined && !row.beetle) r.after.push((row.gapL + row.gapR) / 2); }
         if (g.state === 'over') { r.overMs = s.now(); r.hitBy = g.hitBy; r.overAt = g.dist; break; }
     }
@@ -1152,13 +1152,46 @@ console.log(JSON.stringify(result));
                         self.assertTrue(row["alone"])                      # (a beetle has its row to itself)
                         beetle = True
                         continue
-                    self.assertGreaterEqual(row["gapR"] - row["gapL"], 1.6 * 60 - 1e-6)
+                    # (narrower deeper: 1.6 of his widths at least at the start, 1.3 from 500 m)
+                    self.assertGreaterEqual(row["gapR"] - row["gapL"], (1.6 - 0.3 * min(1, row["dist"] / 500)) * 60 - 1e-6)
                     reach = r["vmax"] * max(0, row["clear"] - r["boxH"]) / row["speed"] * 0.7
                     if beetle:   # (he may be anywhere after dodging a beetle: reachable from either side)
                         self.assertLessEqual(max(row["mid"] - 30, r["width"] - 30 - row["mid"]), reach + 1)
                     elif prev is not None:
                         self.assertLessEqual(abs(row["mid"] - prev), reach + 1)
                     prev, beetle = row["mid"], False
+
+    def test_the_ways_through_move_right_and_left(self):
+        # never where the last one was (at least 0.8 of its width away, or as far as the stage lets it), and
+        # back the way it came often (you steer right and left, not one way along)
+        for r in self.r["far"]:
+            with self.subTest(width=r["width"], seed=r["seed"]):
+                prev, moves, flips, last = None, 0, 0, 0
+                for row in r["rows"]:
+                    if row["beetle"]:
+                        prev, last = None, 0
+                        continue
+                    gw = row["gapR"] - row["gapL"]
+                    if prev is not None:
+                        room = max(prev - 30, r["width"] - 30 - prev)
+                        self.assertGreaterEqual(abs(row["mid"] - prev), min(0.8 * gw, room) - 1)
+                        way = 1 if row["mid"] > prev else -1
+                        moves += 1
+                        flips += last != 0 and way != last
+                        last = way
+                    prev = row["mid"]
+                self.assertGreater(flips / moves, 0.4)
+
+    def test_rows_come_near_and_far_apart_narrower_deeper(self):
+        for r in self.r["far"]:
+            with self.subTest(width=r["width"], seed=r["seed"]):
+                rows = [x for x in r["rows"] if not x["beetle"]][1:]   # (the first: the whole stage before it)
+                clears = [x["clear"] for x in rows]
+                self.assertGreater(max(clears) / min(clears), 1.6)
+                wide = lambda rs: sum(x["gapR"] - x["gapL"] for x in rs) / len(rs)
+                top = [x for x in rows if x["dist"] < 150]
+                deep = [x for x in rows if x["dist"] > 500]
+                self.assertGreater(wide(top), wide(deep) + 0.2 * 60)
 
     def test_a_steering_player_digs_far_at_any_width(self):
         for r in self.r["far"]:
@@ -1188,7 +1221,7 @@ console.log(JSON.stringify(result));
         for row in self.r["narrowed"]:
             self.assertGreaterEqual(row["mid"], 30)
             self.assertLessEqual(row["mid"], 450 - 30)                       # (inside the narrower stage)
-            self.assertGreaterEqual(row["wide"], 1.6 * 60 - 1e-6)
+            self.assertGreaterEqual(row["wide"], 1.3 * 60 - 1e-6)
             self.assertEqual(row["blocking"], 0)                              # (nothing in it)
 
     def test_dig_again_he_rises_from_where_he_is(self):
