@@ -89,6 +89,8 @@ function convert(how: string | undefined, raw: unknown): Converted {
       return typeof raw === "string" ? { value: raw.split(",").map((s) => s.trim()).filter((s) => s !== "") } : undefined;
     case "paneFont": return raw === "desktop" ? { value: "ui" } : raw === "terminal" ? { value: "terminal" } : undefined;
     case "openChatsIn": return raw === "vscode" ? { value: "claudeCode" } : typeof raw === "string" ? { value: raw } : undefined;
+    // (Playful Talpy on or off, before there were levels: playful, or quiet)
+    case "playfulToLevel": return typeof raw === "boolean" ? { value: raw ? "playful" : "quiet" } : undefined;
     default: return undefined;
   }
 }
@@ -137,6 +139,10 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
       break;
     }
   }
+  // (VS Code's Playful Talpy, from before there were levels, is its Talpy level unless that's set: on playful, off quiet)
+  const oldPlayful = vscodeValues.get("playfulTalpy");
+  vscodeValues.delete("playfulTalpy");
+  if (typeof oldPlayful === "boolean" && !vscodeValues.has("talpyLevel")) vscodeValues.set("talpyLevel", oldPlayful ? "playful" : "quiet");
   if (!plasmaValues && vscodeValues.size === 0) return none;
   if (settings.broken !== null) {
     log("import: the settings file can't be read, so nothing is imported now");

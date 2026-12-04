@@ -44,7 +44,7 @@ const VIEW: WindowView = {
   currentHost: "lab",
   emptyChat: { folders: [{ uri: "file:///home/u/den", name: "den", path: "~/den" }], account: "work" },
   chats: [],
-  menu: { hidden: [{ kind: "plans", count: 2 }], games: ["peekaboo", "run", "dig"], playful: true,
+  menu: { hidden: [{ kind: "plans", count: 2 }], games: ["peekaboo", "run", "dig"], level: "playful",
           accounts: [{ profile: ".claude", title: "personal · Max", isDefault: false }, { profile: ".claude-work", title: "work · Team", isDefault: true }] },
 };
 

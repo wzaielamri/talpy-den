@@ -1278,7 +1278,7 @@ class HostTests(unittest.TestCase):
         self.assertRegex(self.ts, r"if \(!this\.stage\.live\) \{\s*\n\s*this\.stopGame\(\)")
         self.assertIn('e.key === "Escape"', self.ts)
         self.assertIn("this.stage.root.contains(e.target as Node)", self.ts)
-        self.assertRegex((ROOT / "vscode/webview/pets/stage.ts").read_text(), r"if \(world\.playful\) continue;\n\s+p\.stopGame\(\);")
+        self.assertRegex(self.ts, r"if \(!world\.playful\) \{\n\s+this\.stopGame\(\);")
 
     def test_a_quick_second_click_is_the_games_too(self):
         # (a click soon after the one before comes as a double click: he'd
@@ -1306,10 +1306,10 @@ class HostTests(unittest.TestCase):
         self.assertIn("readonly property bool runOk: !onDesktop && !lessMotion", main)
         self.assertNotIn('text: i18n("Play with Talpy")', main)
         pkg = json.loads((ROOT / "vscode/package.json").read_text())
-        menus = {m["command"]: m["when"] for m in pkg["contributes"]["menus"]["view/title"]}
+        menus = {m.get("command", m.get("submenu")): m["when"] for m in pkg["contributes"]["menus"]["view/title"]}
         titles = {c["command"]: c["title"] for c in pkg["contributes"]["commands"]}
         for command, title in (("talpyDen.playPeekaboo", "Play Peekaboo with Talpy"), ("talpyDen.runWithTalpy", "Run with Talpy")):
-            self.assertIn("config.talpyDen.playfulTalpy", menus[command])
+            self.assertIn("config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'", menus[command])
             self.assertEqual(titles[command], title)
         self.assertNotIn("talpyDen.playWithTalpy", menus)
         self.assertIn('case "playWithTalpy":', (ROOT / "vscode/webview/main.tsx").read_text())
@@ -1564,7 +1564,7 @@ class VsCodeDigTests(unittest.TestCase):
     def test_its_command_menu_entry_and_best(self):
         pkg = json.loads((ROOT / "vscode/package.json").read_text())
         titles = {c["command"]: c["title"] for c in pkg["contributes"]["commands"]}
-        menus = {m["command"]: m for m in pkg["contributes"]["menus"]["view/title"]}
+        menus = {m.get("command", m.get("submenu")): m for m in pkg["contributes"]["menus"]["view/title"]}
         self.assertEqual(titles["talpyDen.digWithTalpy"], "Dig with Talpy")
         self.assertEqual(menus["talpyDen.digWithTalpy"]["when"], menus["talpyDen.runWithTalpy"]["when"])
         ext = (ROOT / "vscode/src/extension.ts").read_text()   # (the command, to the window's session's play)

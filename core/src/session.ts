@@ -28,7 +28,7 @@ import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
 import { chatRefOf, duration, findChatRef, findPaneRow, type HiddenKind, recentRef } from "./shared/model";
-import type { ChatRef, GameName, ViewState } from "./shared/types";
+import { type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
 // What a window gives its session (ports.ts): its terminals, its own UI (Claude Code's panel, the doc tab, the
@@ -65,7 +65,8 @@ export interface SessionOptions {
 // - sendPlanFeedback: your comments on a plan's file, sent to Claude (file: its path; slug: its name);
 // - the app's tray menu's (the Plasma widget's right-click items): makeDefault, this computer's account of that folder
 //   (its chatProfile) made the default as the account switch makes it (the widget's Default Account: accounts.py
-//   --default); setPlayful, Playful Talpy on or off (the setting playfulTalpy, as the app's Turn On/Off Playful Talpy);
+//   --default); setTalpyLevel, how lively Talpy is (the setting talpyLevel; also the … menu's Playful, Quiet and Still
+//   Talpy, in VS Code and the app);
 //   openUsagePage, claude.ai's usage page in the browser (as the app's Open Usage Page on claude.ai).
 export type SessionCall =
   | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
@@ -75,7 +76,7 @@ export type SessionCall =
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
   | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
   | { call: "sendPlanFeedback"; file: string; slug: string }
-  | { call: "makeDefault"; profile: string } | { call: "setPlayful"; on: boolean } | { call: "openUsagePage" };
+  | { call: "makeDefault"; profile: string } | { call: "setTalpyLevel"; level: TalpyLevel } | { call: "openUsagePage" };
 
 // run: done once the call is (a call after dispose does nothing)
 export interface Session extends Disposable { run(call: SessionCall): Promise<void> }
@@ -344,8 +345,10 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           if (group && !group.defaultHere) await account.switchTo(group);
           return;
         }
-        case "setPlayful":
-          return host.settings.update("playfulTalpy", call.on === true);
+        case "setTalpyLevel":
+          // (a level it doesn't take: nothing; Playful Talpy's old commands are playful and quiet)
+          if (TALPY_LEVELS.includes(call.level)) await settings.setTalpyLevel(call.level);
+          return;
         case "openUsagePage":
           await host.openExternal(USAGE_PAGE);
           return;

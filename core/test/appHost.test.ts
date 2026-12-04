@@ -633,16 +633,24 @@ test("the pages are told the commands as the window's context and the settings s
     // a chat needs you, a chat is hidden: in the … menu and the palette
     const view = { status: { overall: "waiting" as const, count: 1, tail: "", warning: true, usageHigh: false, demo: false, lines: [], label: "" },
       badge: { waiting: 1, finished: 0 }, blink: { unseen: 0, finishes: 0, on: true }, context: { "talpyDen.needsYou": true, "talpyDen.hidden.chats": true }, planFiles: [], emptyChat: { folders: [] }, chats: [],
-      menu: { hidden: [{ kind: "chats" as const, count: 1 }], games: [], playful: null, accounts: [] } };
+      menu: { hidden: [{ kind: "chats" as const, count: 1 }], games: [], level: null, accounts: [] } };
     shell.setView(view);
     shell.setView(view);
     assert.equal(told().length, 1, "told once: the second view showed the same");
     assert.ok(told()[0].menu[0].some((i) => i.id === "talpyDen.nextChat"));
     assert.ok(ids(told()[0].palette).includes("talpyDen.showRemoved"));
-    // Playful Talpy off: Turn On Playful Talpy in the … menu
-    await settings.update("playfulTalpy", false);
+    // Talpy quiet (the window's context, as windowView.ts says it): the … menu's Talpy: Quiet, Quiet Talpy checked
+    // in it, and no games (only while he's playful)
+    shell.setView({ ...view, context: { ...view.context, "talpyDen.talpyLevel": "quiet" } });
     await turns();
-    assert.ok(told().at(-1)!.menu[0].some((i) => i.id === "talpyDen.playfulOn"));
+    const level = told().at(-1)!.menu[0].find((i) => i.id === "talpyDen.talpy.quiet");
+    assert.deepEqual([level?.title, level?.submenu?.map((i) => [i.title, i.checked])], ["Talpy: Quiet",
+      [["Playful Talpy", false], ["Quiet Talpy", true], ["Still Talpy", false]]]);
+    assert.ok(!told().at(-1)!.menu.flat().some((i) => i.id === "talpyDen.playPeekaboo"));
+    shell.setView({ ...view, context: { ...view.context, "talpyDen.talpyLevel": "playful" } });
+    await turns();
+    assert.deepEqual(told().at(-1)!.menu[0].map((i) => i.id).filter((id) => id.endsWith("Talpy") || id.endsWith("Peekaboo")),
+      ["talpyDen.digWithTalpy", "talpyDen.playPeekaboo", "talpyDen.runWithTalpy"]);
   } finally {
     dispose();
   }
@@ -724,18 +732,18 @@ test("a command that fails says so as VS Code does", async () => {
     host.runCommand = async () => {
       throw new Error("settings.json isn't JSON");
     };
-    shell.dashboard.say({ type: "appCommand", id: "talpyDen.playfulOff", palette: true });
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.talpyStill", palette: true });
     await turns();
     const box = shell.dashboard.last("message");
-    assert.deepEqual([box.level, box.text, box.modal, box.detail], ["error", "Command 'Talpy Den: Turn Off Playful Talpy' resulted in an error", true,
+    assert.deepEqual([box.level, box.text, box.modal, box.detail], ["error", "Command 'Talpy Den: Still Talpy' resulted in an error", true,
       "settings.json isn't JSON"]);
     shell.dashboard.say({ type: "dialogAnswer", id: box.id, index: null });
-    shell.dashboard.say({ type: "appCommand", id: "talpyDen.playfulOff" });
+    shell.dashboard.say({ type: "appCommand", id: "talpyDen.talpyStill" });
     await turns();
     const toast = shell.dashboard.last("message");
     assert.deepEqual([toast.level, toast.text, toast.modal], ["error", "settings.json isn't JSON", false]);
     // each failure one [error] line in the log, with the command and its message
-    const failed = "error: Command 'Talpy Den: Turn Off Playful Talpy' resulted in an error: settings.json isn't JSON";
+    const failed = "error: Command 'Talpy Den: Still Talpy' resulted in an error: settings.json isn't JSON";
     assert.deepEqual(shell.recorded.logs.filter((l) => l.startsWith("error: ")), [failed, failed]);
   } finally {
     dispose();

@@ -712,9 +712,15 @@ export interface ContainerNote {
   message: string;
 }
 
+// How lively Talpy is (talpyDen.talpyLevel): playful, his tricks, props, jokes, cookies and games; quiet, only what the
+// chats do, with calm moves (Playful Talpy off, before there were levels); still, no move and no frame at all, his
+// look alone following the chats (the pets cost nothing while nothing changes)
+export type TalpyLevel = "playful" | "quiet" | "still";
+export const TALPY_LEVELS: readonly TalpyLevel[] = ["playful", "quiet", "still"];
+
 export interface ViewSettings {
   showPet: boolean;
-  playful?: boolean; // Playful Talpy: tricks, props, jokes, cookies, games (off: only what the chats do)
+  talpyLevel?: TalpyLevel; // (none: playful)
   chatPets: number;
   recentChats: number;
   reopenIn: ReopenIn; // where recent chats reopen (the switch above them)

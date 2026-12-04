@@ -190,13 +190,18 @@
         "category": "Talpy Den"
       },
       {
-        "command": "talpyDen.playfulOn",
-        "title": "Turn On Playful Talpy",
+        "command": "talpyDen.talpyPlayful",
+        "title": "Playful Talpy",
         "category": "Talpy Den"
       },
       {
-        "command": "talpyDen.playfulOff",
-        "title": "Turn Off Playful Talpy",
+        "command": "talpyDen.talpyQuiet",
+        "title": "Quiet Talpy",
+        "category": "Talpy Den"
+      },
+      {
+        "command": "talpyDen.talpyStill",
+        "title": "Still Talpy",
         "category": "Talpy Den"
       },
       {
@@ -597,6 +602,20 @@
         "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       }
     ],
+    "submenus": [
+      {
+        "id": "talpyDen.talpy.playful",
+        "label": "Talpy: Playful"
+      },
+      {
+        "id": "talpyDen.talpy.quiet",
+        "label": "Talpy: Quiet"
+      },
+      {
+        "id": "talpyDen.talpy.still",
+        "label": "Talpy: Still"
+      }
+    ],
     "menus": {
       "view/title": [
         {
@@ -661,27 +680,32 @@
         },
         {
           "command": "talpyDen.playPeekaboo",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && config.talpyDen.playfulTalpy",
+          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
           "group": "1_view@7"
         },
         {
           "command": "talpyDen.runWithTalpy",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && config.talpyDen.playfulTalpy",
+          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
           "group": "1_view@7"
         },
         {
           "command": "talpyDen.digWithTalpy",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && config.talpyDen.playfulTalpy",
+          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
           "group": "1_view@7"
         },
         {
-          "command": "talpyDen.playfulOff",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && config.talpyDen.playfulTalpy",
+          "submenu": "talpyDen.talpy.playful",
+          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
           "group": "1_view@8"
         },
         {
-          "command": "talpyDen.playfulOn",
-          "when": "view == talpyDen.view && config.talpyDen.showPet && !config.talpyDen.playfulTalpy",
+          "submenu": "talpyDen.talpy.quiet",
+          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'quiet'",
+          "group": "1_view@8"
+        },
+        {
+          "submenu": "talpyDen.talpy.still",
+          "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'still'",
           "group": "1_view@8"
         },
         {
@@ -698,6 +722,48 @@
           "command": "talpyDen.switchAccount",
           "when": "view == talpyDen.view",
           "group": "3_accounts@3"
+        }
+      ],
+      "talpyDen.talpy.playful": [
+        {
+          "command": "talpyDen.talpyPlayful",
+          "group": "1_level@1"
+        },
+        {
+          "command": "talpyDen.talpyQuiet",
+          "group": "1_level@2"
+        },
+        {
+          "command": "talpyDen.talpyStill",
+          "group": "1_level@3"
+        }
+      ],
+      "talpyDen.talpy.quiet": [
+        {
+          "command": "talpyDen.talpyPlayful",
+          "group": "1_level@1"
+        },
+        {
+          "command": "talpyDen.talpyQuiet",
+          "group": "1_level@2"
+        },
+        {
+          "command": "talpyDen.talpyStill",
+          "group": "1_level@3"
+        }
+      ],
+      "talpyDen.talpy.still": [
+        {
+          "command": "talpyDen.talpyPlayful",
+          "group": "1_level@1"
+        },
+        {
+          "command": "talpyDen.talpyQuiet",
+          "group": "1_level@2"
+        },
+        {
+          "command": "talpyDen.talpyStill",
+          "group": "1_level@3"
         }
       ],
       "editor/title": [
@@ -1191,11 +1257,28 @@
               "markdownDescription": "Show Talpy, the animated pet.",
               "order": 1
             },
+            "talpyDen.talpyLevel": {
+              "type": "string",
+              "default": "playful",
+              "enum": [
+                "playful",
+                "quiet",
+                "still"
+              ],
+              "enumDescriptions": [
+                "His tricks and props, jokes, cookies and games.",
+                "Only what your chats do: his moods, his lamp and quiet moves (looking around, typing, thinking, sleeping).",
+                "No moves at all: only his look changes with your chats. No games, cookies or words."
+              ],
+              "markdownDescription": "How lively Talpy is. Playful: his tricks and props, jokes, cookies and games. Quiet: he only shows what your chats do, with his moods, his lamp and quiet moves. Still: no moves at all, only his look changes with your chats (no games, cookies or words), and he costs nothing while nothing changes. Notifications and the badge stay as they are.",
+              "order": 2
+            },
             "talpyDen.playfulTalpy": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Playful Talpy: his tricks and props, jokes, cookies and games. Off, he only shows what your chats do: his moods, his lamp and quiet moves (looking around, typing, thinking, sleeping). Notifications and the badge stay as they are.",
-              "order": 2
+              "markdownDescription": "Playful Talpy, before there were levels: off is Quiet in `#talpyDen.talpyLevel#`, which wins once it's set.",
+              "markdownDeprecationMessage": "Replaced by `#talpyDen.talpyLevel#`: on is Playful, off is Quiet.",
+              "order": 3
             },
             "talpyDen.chatPets": {
               "type": "integer",
@@ -1203,7 +1286,7 @@
               "minimum": 0,
               "maximum": 8,
               "markdownDescription": "Pets for each account's chats, one for each running chat, at most this many (0: only the big Talpy).",
-              "order": 3
+              "order": 4
             }
         }
       },

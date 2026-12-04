@@ -7,6 +7,8 @@
 // first button, VS Code's layout-sidebar-left, where VS Code has its side bar's toggle in its title bar's layout
 // controls; its key Ctrl+B, keys.mjs's "area", in the dashboard's window), Set Up Talpy Den Again…, Show Talpy Den
 // and Quit Talpy Den. Four stay VS Code's (VSCODE_ONLY).
+// - The … menu's submenus are VS Code's too (APP_SUBMENUS: package.json's contributes.submenus): Talpy's level, the
+//   one picked checked in the app (VS Code's label says it).
 // - when: the palette's clause (package.json's commandPalette entry; none: always shown, as VS Code's palette shows a
 //   command with none). menuWhen: the view menu's (view/title's, without its view == talpyDen.view: the dashboard is
 //   the view). Talpy Chat's have neither: they show with a chat window in front (VS Code's activeWebviewPanelId ==
@@ -19,7 +21,7 @@ import type { SessionCall } from "../session";
 import { CHAT_KEYS } from "../shared/pane";
 
 // What the app does itself for a command (VS Code's extension does these through VS Code), and the app's own
-export type AppAction = "openSettings" | "showLog" | "setUpUsageBars" | "removeUsageBars" | "openUsagePage" | "playfulOn" | "playfulOff"
+export type AppAction = "openSettings" | "showLog" | "setUpUsageBars" | "removeUsageBars" | "openUsagePage"
   | "setUpAgain" | "showDashboard" | "quit" | "switchView";
 
 export interface AppCommand {
@@ -32,6 +34,18 @@ export interface AppCommand {
   icon?: string; // a toolbar button's codicon, as package.json names it in its icon (a menu's item shows none)
   toolbar?: number; // its place in the toolbar (view/title's "navigation@n")
   menu?: string; // its group in the … menu, and its order in it (view/title's "1_view@6")
+}
+
+// One of VS Code's submenus in its view menu (package.json's contributes.submenus, put in view/title with its own when
+// and group), the app's … menu's too: its label, its view clause (without view == talpyDen.view) and its place, and
+// its commands, each with its group and order in it (package.json's menus.<id>); checkedWhen: the app's check on one
+// (VS Code's menus can't check an extension's item: its label says what's picked instead)
+export interface AppSubmenu {
+  id: string;
+  label: string;
+  menuWhen?: string;
+  menu: string;
+  items: { id: string; menu: string; checkedWhen?: string }[];
 }
 
 // The address VS Code's Open Usage Page on claude.ai opens
@@ -63,6 +77,12 @@ export const SESSION_COMMANDS: Record<string, SessionCall> = {
   "talpyDen.digWithTalpy": { call: "play", game: "dig" },
   "talpyDen.playPeekaboo": { call: "play", game: "peekaboo" },
   "talpyDen.playWithTalpy": { call: "play" },
+  "talpyDen.talpyPlayful": { call: "setTalpyLevel", level: "playful" },
+  "talpyDen.talpyQuiet": { call: "setTalpyLevel", level: "quiet" },
+  "talpyDen.talpyStill": { call: "setTalpyLevel", level: "still" },
+  // (Playful Talpy's, from before there were levels: a keybinding to them goes on working; not in package.json)
+  "talpyDen.playfulOn": { call: "setTalpyLevel", level: "playful" },
+  "talpyDen.playfulOff": { call: "setTalpyLevel", level: "quiet" },
   "talpyDen.toggleDemo": { call: "toggleDemo" },
   "talpyDen.answerPermissions": { call: "answerPermissions" },
   "talpyDen.liveMode": { call: "liveMode" },
@@ -82,7 +102,10 @@ type Extra = Pick<AppCommand, "when" | "menuWhen" | "icon" | "toolbar" | "menu">
 const den = (id: string, title: string, run: AppCommand["run"], extra: Extra = {}): AppCommand => ({ id, title, category: "Talpy Den", run, ...extra });
 const session = (id: string, title: string, extra: Extra = {}): AppCommand => den(id, title, SESSION_COMMANDS[id], extra);
 const app = (id: string, title: string, action: AppAction, extra: Extra = {}): AppCommand => den(id, title, { app: action }, extra);
-const PETS = "config.talpyDen.showPet && config.talpyDen.playfulTalpy";
+// (the games: with the pets shown and Talpy playful; the context key is how lively he is as the settings say it, an
+// old Playful Talpy's too: windowView.ts)
+const PLAYFUL = "config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'";
+const levelIs = (level: string) => `talpyDen.talpyLevel == '${level}'`;
 
 // Talpy Chat's, as package.json lists them (their titles there; their ids CHAT_KEYS')
 const CHAT_TITLES: Record<string, string> = {
@@ -132,11 +155,12 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menu: "2_usage@1" }),
   app("talpyDen.removeUsageBars", "Remove the Plan Usage Status-Line Snippet…", "removeUsageBars"),
   app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menu: "2_usage@2" }),
-  session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy", { menuWhen: PETS, menu: "1_view@7" }),
-  session("talpyDen.runWithTalpy", "Run with Talpy", { menuWhen: PETS, menu: "1_view@7" }),
-  session("talpyDen.digWithTalpy", "Dig with Talpy", { menuWhen: PETS, menu: "1_view@7" }),
-  app("talpyDen.playfulOn", "Turn On Playful Talpy", "playfulOn", { menuWhen: "config.talpyDen.showPet && !config.talpyDen.playfulTalpy", menu: "1_view@8" }),
-  app("talpyDen.playfulOff", "Turn Off Playful Talpy", "playfulOff", { menuWhen: PETS, menu: "1_view@8" }),
+  session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy", { menuWhen: PLAYFUL, menu: "1_view@7" }),
+  session("talpyDen.runWithTalpy", "Run with Talpy", { menuWhen: PLAYFUL, menu: "1_view@7" }),
+  session("talpyDen.digWithTalpy", "Dig with Talpy", { menuWhen: PLAYFUL, menu: "1_view@7" }),
+  session("talpyDen.talpyPlayful", "Playful Talpy"),
+  session("talpyDen.talpyQuiet", "Quiet Talpy"),
+  session("talpyDen.talpyStill", "Still Talpy"),
   app("talpyDen.openSettings", "Open Settings", "openSettings", { icon: "gear", toolbar: 4 }),
   session("talpyDen.toggleDemo", "Toggle Demo Data (for Screenshots)"),
   app("talpyDen.showLog", "Show Log", "showLog"),
@@ -156,6 +180,19 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   app("talpyDen.app.setUpAgain", "Set Up Talpy Den Again…", "setUpAgain"),
   app("talpyDen.app.showDashboard", "Show Talpy Den", "showDashboard"),
   app("talpyDen.app.quit", "Quit Talpy Den", "quit"),
+];
+
+// Talpy's level, picked in a submenu whose label says the one now: Playful, Quiet or Still Talpy
+const LEVEL_ITEMS = (["playful", "quiet", "still"] as const).map((level, i) => ({
+  id: `talpyDen.talpy${level[0].toUpperCase()}${level.slice(1)}`, menu: `1_level@${i + 1}`, checkedWhen: levelIs(level),
+}));
+
+// In package.json's order: Talpy's level (with the pets shown), one submenu for each level, the one shown by its clause
+export const APP_SUBMENUS: readonly AppSubmenu[] = [
+  ...(["Playful", "Quiet", "Still"] as const).map((word): AppSubmenu => ({
+    id: `talpyDen.talpy.${word.toLowerCase()}`, label: `Talpy: ${word}`, menuWhen: `config.talpyDen.showPet && ${levelIs(word.toLowerCase())}`,
+    menu: "1_view@8", items: LEVEL_ITEMS,
+  })),
 ];
 
 // ---------------------------------------------------------------- when
@@ -243,16 +280,35 @@ export function shownCommands(context: Record<string, unknown>, settings: HostSe
 const groupOf = (menu: string) => menu.split("@")[0];
 const orderOf = (menu: string) => Number(menu.split("@")[1] ?? 0);
 
+// An item of the … menu: a command (checked: the app's check on it, where its submenu has one), or a submenu (its id
+// and label) with its commands, its groups one after the other
+export interface MenuShown { id: string; title: string; command?: AppCommand; checked?: boolean; submenu?: MenuShown[] }
+
+// (VS Code's compareMenuItems: the groups by name, their items by order, then title)
+function inGroups<T extends { menu: string; title: string }>(items: T[]): T[][] {
+  const groups = [...new Set(items.map((i) => groupOf(i.menu)))].sort((a, b) => a.localeCompare(b));
+  return groups.map((g) => items.filter((i) => groupOf(i.menu) === g)
+    .sort((a, b) => orderOf(a.menu) - orderOf(b.menu) || a.title.localeCompare(b.title)));
+}
+
 // The dashboard's toolbar and its … menu, as VS Code's view title shows them: the buttons by their place; the menu's
-// groups by name, their commands by order, then title (VS Code's compareMenuItems), each shown by its view clause (a
-// group with none shown isn't drawn)
-export function viewTitle(context: Record<string, unknown>, settings: HostSettings): { toolbar: AppCommand[]; menu: AppCommand[][] } {
-  const shows = (c: AppCommand) => c.menuWhen === undefined || when(c.menuWhen, context, settings);
-  const toolbar = APP_COMMANDS.filter((c) => c.toolbar !== undefined && shows(c)).sort((a, b) => a.toolbar! - b.toolbar!);
-  const inMenu = APP_COMMANDS.filter((c) => c.menu !== undefined && shows(c));
-  const groups = [...new Set(inMenu.map((c) => groupOf(c.menu!)))].sort((a, b) => a.localeCompare(b));
-  const menu = groups.map((g) => inMenu.filter((c) => groupOf(c.menu!) === g)
-    .sort((a, b) => orderOf(a.menu!) - orderOf(b.menu!) || a.title.localeCompare(b.title)));
+// groups by name, their commands and submenus by order, then title (VS Code's compareMenuItems), each shown by its view
+// clause (a group with none shown isn't drawn, nor a submenu with no command)
+export function viewTitle(context: Record<string, unknown>, settings: HostSettings): { toolbar: AppCommand[]; menu: MenuShown[][] } {
+  const shows = (clause: string | undefined) => clause === undefined || when(clause, context, settings);
+  const toolbar = APP_COMMANDS.filter((c) => c.toolbar !== undefined && shows(c.menuWhen)).sort((a, b) => a.toolbar! - b.toolbar!);
+  const commands = APP_COMMANDS.filter((c) => c.menu !== undefined && shows(c.menuWhen))
+    .map((c) => ({ menu: c.menu!, title: c.title, shown: { id: c.id, title: c.title, command: c } as MenuShown }));
+  const submenus = APP_SUBMENUS.filter((m) => shows(m.menuWhen)).map((m) => {
+    const items = m.items.flatMap((i) => {
+      const command = commandOf(i.id);
+      return command ? [{ menu: i.menu, title: command.title, shown: {
+        id: command.id, title: command.title, command, ...(i.checkedWhen ? { checked: when(i.checkedWhen, context, settings) } : {}),
+      } as MenuShown }] : [];
+    });
+    return { menu: m.menu, title: m.label, shown: { id: m.id, title: m.label, submenu: inGroups(items).flat().map((i) => i.shown) } as MenuShown };
+  }).filter((m) => m.shown.submenu!.length > 0);
+  const menu = inGroups([...commands, ...submenus]).map((group) => group.map((i) => i.shown));
   return { toolbar, menu };
 }
 
@@ -308,7 +364,6 @@ export interface ActionPorts {
   openSettings(): Running;
   showLog(): Running;
   openExternal(url: string): Promise<boolean>;
-  setSetting(key: string, value: unknown): Promise<void>;
   setUpUsageBars(remove: boolean): Running;
   setUpAgain(): Running;
   showDashboard(): Running;
@@ -316,9 +371,8 @@ export interface ActionPorts {
   switchView(): Running; // the host's (AppHost.switchView)
 }
 
-// Each action as VS Code's extension does it: Open Usage Page opens claude.ai's usage page in the browser; Playful
-// Talpy on or off writes the setting (playfulTalpy), as VS Code's writes it to the user's settings. Each done when its
-// work is, failed as it fails (a settings file that can't be written: the command's error)
+// Each action as VS Code's extension does it: Open Usage Page opens claude.ai's usage page in the browser. Each done
+// when its work is, failed as it fails
 export function appActions(p: ActionPorts): Record<AppAction, () => Running> {
   return {
     openSettings: () => p.openSettings(),
@@ -326,8 +380,6 @@ export function appActions(p: ActionPorts): Record<AppAction, () => Running> {
     setUpUsageBars: () => p.setUpUsageBars(false),
     removeUsageBars: () => p.setUpUsageBars(true),
     openUsagePage: () => p.openExternal(USAGE_PAGE),
-    playfulOn: () => p.setSetting("playfulTalpy", true),
-    playfulOff: () => p.setSetting("playfulTalpy", false),
     setUpAgain: () => p.setUpAgain(),
     showDashboard: () => p.showDashboard(),
     quit: () => p.quit(),

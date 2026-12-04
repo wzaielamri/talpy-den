@@ -575,9 +575,9 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
-  // (an empty home, the pet and Playful Talpy on: the defaults; nothing hidden, nothing that needs you)
+  // (an empty home, the pet shown and Talpy playful: the defaults; nothing hidden, nothing that needs you)
   assert.deepEqual(items, [
-    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", "Turn Off Playful Talpy",
+    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", "Talpy: Playful",
     "Set Up Plan Usage Bars…", "Open Usage Page on claude.ai",
     "Claude Accounts…", "Add Claude Account…", "Default Claude Account…",
     "Command Palette...",

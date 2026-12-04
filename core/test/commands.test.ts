@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 import {
-  APP_COMMANDS, type AppAction, appActions, type AppCommand, commandFailed, commandName, commandOfCall, runAppCommand, SESSION_COMMANDS, shownCommands, viewTitle, VSCODE_ONLY, when,
+  APP_COMMANDS, APP_SUBMENUS, type AppAction, appActions, type AppCommand, commandFailed, commandName, commandOfCall, type MenuShown, runAppCommand,
+  SESSION_COMMANDS, shownCommands, viewTitle, VSCODE_ONLY, when,
 } from "../src/app/commands";
 import type { HostSettings } from "../src/host";
 import type { SessionCall } from "../src/session";
@@ -14,9 +15,10 @@ import { CHAT_KEYS } from "../src/shared/pane";
 import { repoPath } from "./support/repo";
 
 interface Contributed { command: string; title: string; category?: string; icon?: string }
-interface MenuEntry { command: string; when?: string; group?: string }
+interface MenuEntry { command?: string; submenu?: string; when?: string; group?: string }
 const manifest = () => JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8")) as {
-  contributes: { commands: Contributed[]; menus: { "view/title": MenuEntry[]; commandPalette: MenuEntry[] } };
+  contributes: { commands: Contributed[]; submenus: { id: string; label: string }[];
+                 menus: { "view/title": MenuEntry[]; commandPalette: MenuEntry[] } & Record<string, MenuEntry[]> };
 };
 
 // Settings as a test sets them (talpyDen.<key> without its section; unset: the fallback, as SettingsFile's default)
@@ -81,8 +83,7 @@ test("package.json's palette matches SESSION_COMMANDS, APP_COMMANDS and VSCODE_O
   const { contributes } = manifest();
   const app: Record<string, AppAction> = {
     "talpyDen.openSettings": "openSettings", "talpyDen.showLog": "showLog", "talpyDen.setupUsageBars": "setUpUsageBars",
-    "talpyDen.removeUsageBars": "removeUsageBars", "talpyDen.openUsagePage": "openUsagePage", "talpyDen.playfulOn": "playfulOn",
-    "talpyDen.playfulOff": "playfulOff",
+    "talpyDen.removeUsageBars": "removeUsageBars", "talpyDen.openUsagePage": "openUsagePage",
   };
   for (const c of contributes.commands) {
     if (c.command in VSCODE_ONLY) continue;
@@ -94,10 +95,15 @@ test("package.json's palette matches SESSION_COMMANDS, APP_COMMANDS and VSCODE_O
       assert.deepEqual(command.run, SESSION_COMMANDS[c.command], `${c.command}: its session call, as extension.ts runs it`);
     }
   }
-  // SESSION_COMMANDS (extension.ts registers its session commands from it): package.json's, and the games' old id
+  // SESSION_COMMANDS (extension.ts registers its session commands from it): package.json's, and the old ids of the
+  // games and of Playful Talpy on or off (a keybinding to them goes on working)
   const ids = new Set(contributes.commands.map((c) => c.command));
-  assert.deepEqual(Object.keys(SESSION_COMMANDS).filter((id) => !ids.has(id)), ["talpyDen.playWithTalpy"]);
+  assert.deepEqual(Object.keys(SESSION_COMMANDS).filter((id) => !ids.has(id)), ["talpyDen.playWithTalpy", "talpyDen.playfulOn", "talpyDen.playfulOff"]);
   assert.deepEqual(SESSION_COMMANDS["talpyDen.playWithTalpy"], { call: "play" });
+  assert.deepEqual(SESSION_COMMANDS["talpyDen.playfulOn"], { call: "setTalpyLevel", level: "playful" });
+  assert.deepEqual(SESSION_COMMANDS["talpyDen.playfulOff"], { call: "setTalpyLevel", level: "quiet" });
+  assert.deepEqual(["talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill"].map((id) => SESSION_COMMANDS[id]),
+    [{ call: "setTalpyLevel", level: "playful" }, { call: "setTalpyLevel", level: "quiet" }, { call: "setTalpyLevel", level: "still" }]);
   // Talpy Chat's: CHAT_KEYS's ids, as the chat tab's keys run them
   for (const [id, key] of Object.entries(CHAT_KEYS)) assert.deepEqual(SESSION_COMMANDS[id], { call: "chatKey", key });
   assert.deepEqual(SESSION_COMMANDS["talpyDen.talpyChatNeedsYou"], { call: "nextChat", needsYou: true });
@@ -112,7 +118,7 @@ test("package.json's palette matches SESSION_COMMANDS, APP_COMMANDS and VSCODE_O
 test("every APP_COMMANDS when parses with when()'s subset", () => {
   const { contributes } = manifest();
   const palette = new Map(contributes.menus.commandPalette.map((m) => [m.command, m.when]));
-  const viewTitles = new Map(contributes.menus["view/title"].map((m) => [m.command, m]));
+  const viewTitles = new Map(contributes.menus["view/title"].filter((m) => m.command).map((m) => [m.command, m]));
   for (const c of APP_COMMANDS) {
     for (const clause of [c.when, c.menuWhen]) if (clause !== undefined) assert.equal(typeof when(clause, {}, none), "boolean", `${c.id}: ${clause}`);
     // the palette's when, as package.json's commandPalette has it (Talpy Chat's: none, chatInFront decides)
@@ -133,18 +139,38 @@ test("every APP_COMMANDS when parses with when()'s subset", () => {
   }
 });
 
+// VS Code's submenus (Talpy's level) in the app's … menu: package.json's, with their labels, their view/title
+// clauses and places, and their commands, each with its group and order; the app's checks parse too
+test("the … menu's submenus are package.json's", () => {
+  const { contributes } = manifest();
+  assert.deepEqual(APP_SUBMENUS.map((m) => [m.id, m.label]), contributes.submenus.map((m) => [m.id, m.label]));
+  for (const m of APP_SUBMENUS) {
+    const entries = contributes.menus["view/title"].filter((e) => e.submenu === m.id);
+    assert.equal(entries.length, 1, m.id);
+    assert.deepEqual([m.menuWhen, m.menu], [entries[0].when?.replace(/^view == talpyDen\.view( && )?/, "") || undefined, entries[0].group], m.id);
+    assert.equal(typeof when(m.menuWhen ?? "a", {}, none), "boolean");
+    assert.deepEqual(m.items.map((i) => [i.id, i.menu]), contributes.menus[m.id].map((e) => [e.command, e.group]), m.id);
+    for (const i of m.items) {
+      assert.ok(APP_COMMANDS.some((c) => c.id === i.id), i.id);
+      if (i.checkedWhen !== undefined) assert.equal(typeof when(i.checkedWhen, {}, none), "boolean", i.id);
+    }
+  }
+  // (a submenu's command is in no view/title of its own, so the … menu has it once, in its submenu)
+  const inSubmenus = new Set(APP_SUBMENUS.flatMap((m) => m.items.map((i) => i.id)));
+  for (const id of inSubmenus) assert.equal(byId(id).menu, undefined, id);
+});
+
 test("when follows the context keys and settings as VS Code's menus do", () => {
   assert.equal(when("talpyDen.needsYou", { "talpyDen.needsYou": true }, none), true);
   assert.equal(when("talpyDen.needsYou", { "talpyDen.needsYou": false }, none), false);
   assert.equal(when("talpyDen.needsYou", {}, none), false, "a key not set: false");
   assert.equal(when("!talpyDen.needsYou", {}, none), true);
   assert.equal(when("talpyDen.hidden.chats", { "talpyDen.hidden.chats": true }, none), true);
-  const pets = "config.talpyDen.showPet && config.talpyDen.playfulTalpy";
-  assert.equal(when(pets, {}, settingsOf({ showPet: true, playfulTalpy: true })), true);
-  assert.equal(when(pets, {}, settingsOf({ showPet: true, playfulTalpy: false })), false);
-  assert.equal(when(pets, {}, settingsOf({ showPet: false, playfulTalpy: true })), false);
-  assert.equal(when("config.talpyDen.showPet && !config.talpyDen.playfulTalpy", {}, settingsOf({ showPet: true, playfulTalpy: false })), true);
-  assert.equal(when("config.talpyDen.showPet && !config.talpyDen.playfulTalpy", {}, settingsOf({ showPet: true, playfulTalpy: true })), false);
+  const playful = "config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'";
+  assert.equal(when(playful, { "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: true })), true);
+  assert.equal(when(playful, { "talpyDen.talpyLevel": "quiet" }, settingsOf({ showPet: true })), false);
+  assert.equal(when(playful, { "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: false })), false);
+  assert.equal(when(playful, {}, settingsOf({ showPet: true })), false, "no view yet: no level");
   // || under &&, as VS Code's parser binds them; == 'v' against a key's value
   assert.equal(when("a || b && c", { a: true }, none), true);
   assert.equal(when("a || b && c", { b: true }, none), false);
@@ -153,25 +179,32 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   // (loosely, as VS Code's ContextKeyEqualsExpr compares: a key's 1 is '1')
   assert.equal(when("count == '1'", { count: 1 }, none), true);
   assert.equal(when("count == '1'", { count: 2 }, none), false);
-  // the … menu as VS Code's view menu shows it, by the window's context and the settings
-  const menu = (context: Record<string, unknown>, settings: HostSettings) => viewTitle(context, settings).menu.map((group) => group.map((c) => c.title));
-  assert.deepEqual(menu({}, settingsOf({ showPet: true, playfulTalpy: false })), [
-    ["Turn On Playful Talpy"],
+  // the … menu as VS Code's view menu shows it, by the window's context and the settings: a submenu's label, then its
+  // commands (the app's check on a level's)
+  const title = (m: MenuShown): unknown => (m.submenu ? [m.title, m.submenu.map(title)] : m.checked === undefined ? m.title : `${m.checked ? "(•)" : "( )"} ${m.title}`);
+  const menu = (context: Record<string, unknown>, settings: HostSettings) => viewTitle(context, settings).menu.map((group) => group.map(title));
+  const levels = (picked: string) => ["Playful Talpy", "Quiet Talpy", "Still Talpy"].map((t) => `${t.startsWith(picked) ? "(•)" : "( )"} ${t}`);
+  assert.deepEqual(menu({ "talpyDen.talpyLevel": "quiet" }, settingsOf({ showPet: true })), [
+    [["Talpy: Quiet", levels("Quiet")]],
     ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"],
     ["Claude Accounts…", "Add Claude Account…", "Default Claude Account…"],
   ]);
-  assert.deepEqual(menu({ "talpyDen.needsYou": true, "talpyDen.hidden.chats": true, "talpyDen.hidden.projects": true }, settingsOf({ showPet: true, playfulTalpy: true }))[0], [
+  assert.deepEqual(menu({ "talpyDen.talpyLevel": "still" }, settingsOf({ showPet: true }))[0], [["Talpy: Still", levels("Still")]], "still: no games either");
+  assert.deepEqual(menu({ "talpyDen.needsYou": true, "talpyDen.hidden.chats": true, "talpyDen.hidden.projects": true, "talpyDen.talpyLevel": "playful" },
+    settingsOf({ showPet: true }))[0], [
     "Show Hidden Chats Again", "Show Hidden Projects Again", "Go to the Chat That Needs You",
-    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", "Turn Off Playful Talpy",
+    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", ["Talpy: Playful", levels("Playful")],
   ]);
-  assert.deepEqual(menu({}, settingsOf({ showPet: false, playfulTalpy: true }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"],
-    "no pet: no game and no playful switch (an empty group isn't drawn)");
+  assert.deepEqual(menu({ "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: false }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"],
+    "no pet: no games and no level (an empty group isn't drawn)");
   // the palette: a hidden kind's Show … Again only while something is hidden, as its commandPalette entry says; Go to
   // the Chat That Needs You and the games always, as VS Code's palette has them (no entry of theirs)
   const shown = (context: Record<string, unknown>) => shownCommands(context, settingsOf({ showPet: false }), false).map((c) => c.id);
   assert.ok(!shown({}).includes("talpyDen.showRemoved"));
   assert.ok(shown({ "talpyDen.hidden.chats": true }).includes("talpyDen.showRemoved"));
-  for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.playfulOn", "talpyDen.playfulOff"]) assert.ok(shown({}).includes(id), id);
+  for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill"]) {
+    assert.ok(shown({}).includes(id), id);
+  }
 });
 
 // Switch Dashboard and Chat Area first (VS Code's layout control for its side bar has VS Code's layout-sidebar-left: the
@@ -199,7 +232,7 @@ test("Talpy Chat's commands show only with a chat window in front", () => {
 test("a command runs its session call or its app action; the app's actions do what VS Code's commands do", async () => {
   const calls: SessionCall[] = [];
   const done: string[] = [];
-  const actions = Object.fromEntries((["openSettings", "showLog", "setUpUsageBars", "removeUsageBars", "openUsagePage", "playfulOn", "playfulOff",
+  const actions = Object.fromEntries((["openSettings", "showLog", "setUpUsageBars", "removeUsageBars", "openUsagePage",
     "setUpAgain", "showDashboard", "quit", "switchView"] as AppAction[]).map((a) => [a, () => void done.push(a)])) as Record<AppAction, () => void>;
   const run = async (c: SessionCall) => void calls.push(c);
   assert.equal(await runAppCommand("talpyDen.findChat", run, actions), true);
@@ -212,8 +245,8 @@ test("a command runs its session call or its app action; the app's actions do wh
   await assert.rejects(runAppCommand("talpyDen.refresh", async () => {
     throw new Error("the core went");
   }, actions), /the core went/);
-  await assert.rejects(runAppCommand("talpyDen.playfulOn", run, { ...actions, playfulOn: () => Promise.reject(new Error("settings.json isn't JSON")) }),
-    /isn't JSON/);
+  await assert.rejects(runAppCommand("talpyDen.showLog", run, { ...actions, showLog: () => Promise.reject(new Error("the log is gone")) }),
+    /the log is gone/);
   assert.equal(commandFailed(commandName(byId("talpyDen.refresh"))), "Command 'Talpy Den: Refresh' resulted in an error");
   // (the tray's items run session calls: each the command it is)
   assert.equal(commandOfCall({ call: "newChat" })?.id, "talpyDen.newChat");
@@ -222,14 +255,7 @@ test("a command runs its session call or its app action; the app's actions do wh
   assert.equal(commandOfCall({ call: "newChatHere" }), undefined);
   // what the app's host does for the actions VS Code's extension does itself
   const urls: string[] = [];
-  const written: [string, unknown][] = [];
   const asked: string[] = [];
-  const unwritable = appActions({
-    openSettings: () => undefined, showLog: () => undefined, openExternal: async () => true, setUpUsageBars: () => undefined,
-    setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined, switchView: () => undefined,
-    setSetting: () => Promise.reject(new Error("settings.json isn't JSON")),
-  });
-  await assert.rejects(Promise.resolve(unwritable.playfulOff()), /isn't JSON/, "Playful's setting not written: the action fails");
   const made = appActions({
     openSettings: () => void asked.push("settings"),
     showLog: () => void asked.push("log"),
@@ -237,7 +263,6 @@ test("a command runs its session call or its app action; the app's actions do wh
       urls.push(url);
       return true;
     },
-    setSetting: async (key, value) => void written.push([key, value]),
     setUpUsageBars: (remove) => void asked.push(remove ? "remove bars" : "bars"),
     setUpAgain: () => void asked.push("again"),
     showDashboard: () => void asked.push("dashboard"),
@@ -246,6 +271,5 @@ test("a command runs its session call or its app action; the app's actions do wh
   });
   for (const a of Object.keys(made) as AppAction[]) made[a]();
   assert.deepEqual(urls, ["https://claude.ai/settings/usage"]);
-  assert.deepEqual(written, [["playfulTalpy", true], ["playfulTalpy", false]]);
   assert.deepEqual(asked, ["settings", "log", "bars", "remove bars", "again", "dashboard", "quit", "switch"]);
 });

@@ -258,7 +258,6 @@ if (!app.requestSingleInstanceLock()) {
       openSettings,
       showLog: () => host.showLog(),
       openExternal: (url) => host.openExternal(url),
-      setSetting: (key, value) => host.settings.update(key, value),
       setUpUsageBars: usageBars,
       setUpAgain: () => setUp(true),
       showDashboard: () => dashboard.show(),

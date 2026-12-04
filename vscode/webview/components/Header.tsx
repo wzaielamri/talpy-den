@@ -39,6 +39,7 @@ export function Header(props: {
   unavailable: boolean; // no status, and the reason is known
   heroShown: boolean;
   containers?: boolean; // containers are in the hosts picker
+  still?: boolean; // Talpy still (talpyDen.talpyLevel): the icon's Talpy holds his look too
 }) {
   const visible = useViewVisible();
   const { tab, focus, colors } = useStore(uiState);
@@ -58,7 +59,7 @@ export function Header(props: {
         </div>
       ) : null}
       <header class="header">
-        <TalpyIcon state={overall} moving={visible} />
+        <TalpyIcon state={overall} moving={visible && !props.still} />
         {/* The app's name is the first tab: your chats now. The others: your projects (ProjectsView.tsx), the
             permissions you gave (PermsView.tsx), your last 7 days with Claude (WeekView.tsx) */}
         {/* (in a narrow sidebar the tabs not shown are icons, so the Focus button stays in sight) */}

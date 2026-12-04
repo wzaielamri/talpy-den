@@ -87,6 +87,9 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   const waiting = countStates(allGroups(state.status, state.hosts)).waiting;
   // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
   const context: Record<string, unknown> = { "talpyDen.needsYou": waiting > 0 };
+  // (how lively Talpy is, as the settings say it, an old Playful Talpy's too: the … menu's Talpy: Playful, Quiet or
+  // Still, and the games only while he's playful)
+  context["talpyDen.talpyLevel"] = state.settings.talpyLevel ?? "playful";
   // (Show Hidden … Again shows only when something of that kind is hidden here or on a host shown)
   for (const { kind, count } of hiddenCounts(state)) context[`talpyDen.hidden.${kind}`] = count > 0;
   // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
@@ -113,21 +116,21 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
 }
 
 // The rest of the tray's menu, the Plasma widget's right-click items (main.qml contextualActions): Show Hidden … Again
-// for each kind with some hidden; the games with the pets shown and Playful Talpy on, and Playful Talpy's check with the
-// pets shown (as VS Code's ⋯ menu offers them); and the Default Account radios, as the widget's defaultChoices: this
+// for each kind with some hidden; the games with the pets shown and Talpy playful, and Talpy's level with the pets
+// shown (as VS Code's ⋯ menu offers them); and the Default Account radios, as the widget's defaultChoices: this
 // computer's accounts, when accounts.py --default can point something at one (canDefault) and there are two or more,
 // each one logged in with a folder of its own, listed when more than one is (never the demo's made-up ones)
 export function trayMenu(state: ViewState): TrayMenuView {
   // (the settings the state was made with: nothing more read)
   const showPet = state.settings.showPet !== false;
-  const playful = state.settings.playful !== false;
+  const level = state.settings.talpyLevel ?? "playful";
   const status = state.status;
   const groups = !state.demo && status && status.canDefault === true && status.groups.length > 1 ? status.groups : [];
   const choices = groups.filter((g) => !g.loggedOut && g.chatProfile);
   return {
     hidden: hiddenCounts(state).filter((h) => h.count > 0),
-    games: showPet && playful ? [...GAMES] : [],
-    playful: showPet ? playful : null,
+    games: showPet && level === "playful" ? [...GAMES] : [],
+    level: showPet ? level : null,
     accounts: choices.length > 1 ? choices.map((g) => ({ profile: g.chatProfile, title: g.title, isDefault: g.defaultHere === true })) : [],
   };
 }

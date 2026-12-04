@@ -17,6 +17,11 @@
 // failed), wears its name and a calm version of its color, pops up out of the
 // ground when the chat shows up and digs away when it leaves the list, and
 // opens the chat when clicked (drag it for fun: it digs back to its spot).
+//
+// With Talpy still (talpyDen.talpyLevel) a pet doesn't move at all: it stands
+// in its mood's look (a chat that needs you: up, eyes wide, its lamp lit),
+// drawn once for each look, comes and goes without digging, says nothing and
+// can't be picked up; a chat's pet still opens its chat when clicked.
 
 import type { ChatRef, GameName as Games, Session } from "../../../core/src/shared/types";
 import { hostLabel, shownState, stateText } from "../../../core/src/shared/model";
@@ -150,6 +155,9 @@ export class Pet {
   private sleepyClicks = 0;
   private lastMood: string;
   private landing = false; // picked up, until it has landed and dug in: drawn live
+  private stillDrawn = ""; // (Talpy still: the look its picture shows, renderStill)
+  private stillOne: Talpy | null = null; // (and the Talpy posed for it: his own one is left as he was)
+  private readonly colors: ReturnType<typeof calmColors>;
 
   readonly talpy: Talpy;
   // Talpy on its view (a canvas), as a film (vendor/talpy/films.mjs): each
@@ -237,8 +245,9 @@ export class Pet {
     if (chat) this.takeChat(chat);
 
     const clock = stage.clock;
+    this.colors = this.lone ? LILAC : calmColors(PALETTE[colorIndex]);
     this.talpy = new Talpy({
-      colors: this.lone ? LILAC : calmColors(PALETTE[colorIndex]),
+      colors: this.colors,
       theme: stage.theme(),
       travels: this.lone && !reducedMotion(), // (no digging about, then)
       playful: world.playful,
@@ -399,7 +408,7 @@ export class Pet {
 
   // The timers that only run in some states (QML `running:` bindings)
   private updateTimers(): void {
-    const live = this.stage.live,
+    const live = this.stage.live && !world.still,
       mood = this.mood,
       working = mood === "working" || mood === "agents";
     this.lookTimer.setRunning(live && this.lone && this.stage.hovering && !this.held && !this.cookieOn && !this.play?.on && mood !== "done");
@@ -458,7 +467,9 @@ export class Pet {
     const mood = this.mood;
     if (mood === this.lastMood) return;
     this.talpy.setMood(mood);
-    if (this.play?.on && mood === "needs") {
+    if (world.still) {
+      // (no move: his new look, drawn once)
+    } else if (this.play?.on && mood === "needs") {
       this.stopGame(); // a chat needs you: it's over, and he says so
       this.talpy.react("sign");
     } else if (this.lastMood === "done" && mood !== "done" && !this.leaving && !this.play?.on) this.talpy.react("yawn"); // woken up by work (not over a game)
@@ -471,7 +482,7 @@ export class Pet {
       this.homeX = x;
       if (this.held || this.tugging || this.pushing || this.leaving) {
         // stays: in your hand (put down, it digs back), pushed down, or on its way out
-      } else if (!this.stage.shownOnce() || this.arriving) {
+      } else if (!this.stage.shownOnce() || this.arriving || world.still) {
         this.px = x; // not seen yet, or still underground: it's just there
       } else if (!this.lone) {
         this.digTo(x, true);
@@ -523,6 +534,7 @@ export class Pet {
   themeChanged(): void {
     this.talpy.setTheme(this.stage.theme());
     this.film.reset(); // (the pictures are drawn again)
+    this.stillDrawn = "";
     this.changed();
   }
 
@@ -547,12 +559,20 @@ export class Pet {
 
   // It digs up out of the ground
   private arrive(): void {
+    if (world.still) return; // (still: it's just there)
     this.arriving = true;
     this.talpy.react("arrive", () => (this.arriving = false));
   }
 
   // Its chat left the list: it waves and digs away
   private goAway(): void {
+    if (world.still) {
+      // (still: gone without a wave, once the stage's sync that left it out is over)
+      queueMicrotask(() => {
+        if (this.leaving && !this.destroyed) this.stage.removePet(this);
+      });
+      return;
+    }
     this.talpy.react("leave", (ok) => {
       if (ok && this.leaving && !this.destroyed) this.stage.removePet(this);
     });
@@ -567,7 +587,7 @@ export class Pet {
       this.travelTo = -1;
       return;
     }
-    if (reducedMotion()) {
+    if (reducedMotion() || world.still) {
       this.px = this.travelTo; // no digging: it's just there
       this.travelTo = -1;
       this.changed();
@@ -610,6 +630,7 @@ export class Pet {
 
   // Clicked: the hero gets petted, a chat's pet opens its chat
   private clicked(): void {
+    if (this.lone && world.still) return; // (still: he isn't one to pet)
     if (this.lone) {
       if (this.play?.on && this.play.hit()) return;
       this.petIt();
@@ -661,6 +682,7 @@ export class Pet {
   }
 
   private dance(): void {
+    if (world.still) return;
     // (a click soon after the last is a double click: the game's, as every click on him)
     if (this.play?.on) {
       this.play.hit();
@@ -866,6 +888,7 @@ export class Pet {
 
   // Something happened to its chat (or, for the hero, to an account)
   event(kind: string, text: string): void {
+    if (world.still) return; // (still: his look says it, no move and no words)
     if (this.held || this.tugging || this.pushing || this.leaving) return; // (a reaction now would stop it digging away)
     if (!this.stage.live || this.cookieOn || this.play?.on) {
       this.missed = { kind, text, at: Date.now() }; // (acted out when it shows, has its cookie, or the game's over)
@@ -1365,6 +1388,7 @@ export class Pet {
     g.addEventListener("pointermove", (e) => {
       if (!this.pressedAt) return;
       const p = (this.lastAt = this.stage.local(e));
+      if (world.still && !this.dragging) return; // (still: not one to pick up; a click is still a click)
       if (!this.dragging && Math.hypot(p.x - this.pressedAt.x, p.y - this.pressedAt.y) > this.stage.gu * 0.5) {
         this.dragging = true;
         // (down, within 45° of straight down, while it's in its burrow: pushed in; else pulled out)
@@ -1440,6 +1464,10 @@ export class Pet {
 
   // Called from the stage's animation frame (and once while it's hidden)
   render(): void {
+    if (world.still) {
+      this.renderStill();
+      return;
+    }
     const s = this.stage,
       box = s.box,
       ground = this.ground;
@@ -1521,24 +1549,8 @@ export class Pet {
 
   // Draws the sheets that need it; true if there were any
   private paintSheets(): boolean {
-    const s = this.stage,
-      f = this.film,
-      k = devicePixelRatio || 1,
-      w = Math.round(s.canvasW * k),
-      h = Math.round(s.canvasH * k);
-    if (this.view.width !== w || this.view.height !== h) {
-      // (also when the zoom changes: every picture is drawn again; a sheet
-      // not painted yet has no canvas)
-      for (const canvas of [this.view, ...this.canvases]) {
-        if (!canvas) continue;
-        canvas.width = w;
-        canvas.height = h;
-      }
-      this.view.style.width = `${s.canvasW}px`;
-      this.view.style.height = `${s.canvasH}px`;
-      this.paintHoles(w, h);
-      f.reset();
-    }
+    const f = this.film,
+      { w, h } = this.fit();
     let painted = false;
     for (const sheet of f.sheets) {
       if (!sheet.paint) continue;
@@ -1555,6 +1567,29 @@ export class Pet {
     return painted;
   }
 
+  // Its canvases at the stage's size and the screen's pixels: when they change
+  // (also the zoom), every picture is drawn again (a sheet not painted yet has
+  // no canvas)
+  private fit(): { w: number; h: number } {
+    const s = this.stage,
+      k = devicePixelRatio || 1,
+      w = Math.round(s.canvasW * k),
+      h = Math.round(s.canvasH * k);
+    if (this.view.width !== w || this.view.height !== h) {
+      for (const canvas of [this.view, ...this.canvases]) {
+        if (!canvas) continue;
+        canvas.width = w;
+        canvas.height = h;
+      }
+      this.view.style.width = `${s.canvasW}px`;
+      this.view.style.height = `${s.canvasH}px`;
+      this.paintHoles(w, h);
+      this.film.reset();
+      this.stillDrawn = "";
+    }
+    return { w, h };
+  }
+
   // A canvas of its own. One whose graphics were lost (the GPU reset, as after
   // a suspend) comes back blank: then everything is painted again, the open
   // hole's sheets too, as at a new size, so no picture copies a blank hole
@@ -1562,6 +1597,7 @@ export class Pet {
     const c = document.createElement("canvas");
     c.addEventListener("contextrestored", () => {
       this.view.width = 0;
+      this.stillDrawn = "";
       this.leftDrawn = "";
       this.drawn.cookieSize = "";
       this.changed();
@@ -1646,6 +1682,74 @@ export class Pet {
     } else {
       f.fx.paint = false;
     }
+  }
+
+  // How lively Talpy is changed (world.level): quiet or still, no game and no cookie (one out vanishes in a puff, and
+  // he digs in where he is; still: at once); still, whatever moved is where it ends, and he holds his mood's look
+  levelChanged(): void {
+    this.talpy.setPlayful(world.playful);
+    if (!world.playful) {
+      this.stopGame();
+      this.stopCookie();
+    }
+    if (world.still) this.holdStill();
+    else this.film.reset(); // (his pictures drawn again from where he is)
+    this.stillDrawn = "";
+    this.changed();
+  }
+
+  // Still from now on: no move goes on (a dig, a fall, a game's settling, a cookie's puff), nothing in your hand, a
+  // chat's pet on its spot, a leaving one gone
+  private holdStill(): void {
+    for (const t of [this.stride, this.faller, this.popper, this.liftSettler, this.turnSettler, this.fill]) t.stop();
+    if (this.held) this.talpy.setHeld(false);
+    this.held = this.landing = this.tugging = this.pushing = this.dragging = this.arriving = this.digging = false;
+    this.pressedAt = null;
+    this.travelTo = -1;
+    this.lift = 0;
+    this.pop = 1;
+    this.settleLift = this.settleTurn = 0;
+    this.leftHole.hidden = true;
+    if (this.game?.puff) this.game.tick(this.stage.clock.now() + 1000); // (the puff over at once)
+    if (!this.lone) this.px = this.homeX;
+    this.missed = null;
+    if (this.leaving) this.goAway();
+  }
+
+  // Talpy still: where it stands, and his mood's look, drawn once for each look (his mood, the size, the screen's
+  // pixels, the theme, which way he faces), by a Talpy of its own posed so (his own isn't ticked meanwhile, and
+  // carries on from where he was once he moves again): no film, nothing flying about
+  private renderStill(): void {
+    const s = this.stage,
+      ground = this.ground,
+      px = Math.round(this.px * 10) / 10;
+    this.put(this.sheets, "origin", "transformOrigin", `${s.canvasW / 2}px ${s.floorY - (s.box * 27) / 64}px`);
+    this.put(this.sheets, "sheets", "transform", `translate(${px - s.canvasW / 2}px, ${ground - s.floorY}px)`);
+    if (this.tag) {
+      this.put(this.tag, "tag", "transform", `translate(${px}px, ${ground + (s.box * 6) / 64}px) translateX(-50%)`);
+      this.put(this.tag, "tagWidth", "maxWidth", `${s.tagWidth}px`);
+    }
+    const gw = s.bodyWidth + LARGE,
+      gh = s.bodyHeight + LARGE;
+    this.put(this.grab, "grab", "transform", `translate(${px - gw / 2}px, ${ground - gh}px)`);
+    this.put(this.grab, "cursor", "cursor", this.lone ? "default" : "pointer");
+    // (what a game or a cookie left: hidden)
+    if (this.playHoles.length) this.renderPlayHoles();
+    if (this.gameCanvas) this.renderScored();
+    if (this.cookie) this.renderCookie();
+    const { w, h } = this.fit();
+    const look = `${this.mood},${w}x${h},${s.box},${this.talpy.facingLeft ? "L" : "R"}`;
+    if (look === this.stillDrawn) return;
+    const ctx = this.begin(this.view);
+    if (!ctx) return;
+    this.stillDrawn = look;
+    const still = this.stillOne ?? (this.stillOne = new Talpy({ colors: this.colors, brain: false }));
+    still.setTheme(s.theme());
+    still.facingLeft = this.talpy.facingLeft;
+    still.holeImage = this.talpy.holeImage;
+    still.setMood(this.mood);
+    still.pose(); // (his mood's look at once, eyes open: talpy.mjs pose)
+    still.draw(ctx, true);
   }
 
   destroy(): void {

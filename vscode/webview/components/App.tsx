@@ -92,9 +92,9 @@ export function App() {
   // pets changed color: repaint the bars next to their rows
   useStore(petColorsVersion);
   const scrolled = useScrolled();
-  // Playful Talpy on or off: the pets' tricks, props, jokes, cookies and games
-  const playful = state?.settings.playful !== false;
-  useEffect(() => pets.setPlayful(playful), [playful]);
+  // How lively Talpy is: playful (his tricks, props, jokes, cookies and games), quiet or still
+  const level = state?.settings.talpyLevel ?? "playful";
+  useEffect(() => pets.setLevel(level), [level]);
   const { tab, focus } = useStore(uiState);
   const week = tab === "week";
   const perms = tab === "perms";
@@ -158,6 +158,7 @@ export function App() {
             unavailable={!state.status && !!state.errorText}
             heroShown={state.settings.showPet}
             containers={state.settings.showContainers !== false}
+            still={level === "still"}
           />
           {state.settings.showPet ? (
             <Kept shown={chatsTab} state={state}>

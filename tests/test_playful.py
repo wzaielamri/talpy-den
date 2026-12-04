@@ -96,10 +96,18 @@ class HostTests(unittest.TestCase):
         props = pkg["contributes"]["configuration"]
         props = props if isinstance(props, dict) else {k: v for c in props for k, v in c["properties"].items()}
         props = props.get("properties", props)
+        # (its levels now: Playful, Quiet and Still; the old on/off stays, off read as Quiet)
+        self.assertEqual(props["talpyDen.talpyLevel"]["default"], "playful")
+        self.assertEqual(props["talpyDen.talpyLevel"]["enum"], ["playful", "quiet", "still"])
         self.assertEqual(props["talpyDen.playfulTalpy"]["default"], True)
-        menus = {m["command"]: m["when"] for m in pkg["contributes"]["menus"]["view/title"]}
-        self.assertIn("&& config.talpyDen.playfulTalpy", menus["talpyDen.playfulOff"])
-        self.assertIn("&& !config.talpyDen.playfulTalpy", menus["talpyDen.playfulOn"])
+        self.assertIn("markdownDeprecationMessage", props["talpyDen.playfulTalpy"])
+        # the view's menu: the level now, a submenu named by it, its levels in it
+        menus = pkg["contributes"]["menus"]
+        shown = {m["submenu"]: m["when"] for m in menus["view/title"] if "submenu" in m}
+        for level in ("playful", "quiet", "still"):
+            self.assertIn(f"talpyDen.talpyLevel == '{level}'", shown[f"talpyDen.talpy.{level}"])
+            self.assertEqual([m["command"] for m in menus[f"talpyDen.talpy.{level}"]],
+                             ["talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill"])
         pet = (ROOT / "vscode/webview/pets/pet.ts").read_text()
         self.assertIn("playful: world.playful", pet)
         self.assertIn("if (!world.playful) return \"\"", pet)

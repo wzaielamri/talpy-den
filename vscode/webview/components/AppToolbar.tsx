@@ -5,7 +5,7 @@
 // Open Settings); then More Actions... (VS Code's …), its menu VS Code's view menu: its groups in order, a line between
 // them, each command shown by its when, then the app's way to its command menu, Command Palette... (VS Code's gear
 // menu's words, with its key). A button or an item runs its command through the host (appCommand), as VS Code's view
-// title runs it. The menu's keys are VS Code's, and those it acts on are its own while it's open (util/popupKeys.ts:
+// title runs it; a submenu of VS Code's (Games, Talpy's level) opens beside it, the level picked checked. The menu's keys are VS Code's, and those it acts on are its own while it's open (util/popupKeys.ts:
 // they reach none of the page's listeners; the rest go on, Ctrl+Shift+P and Ctrl+, too): ↑ ↓ move round its items,
 // Home and End to the first and the last, Enter and Space run one, Escape or Tab (or a press elsewhere) closes it; the
 // keyboard then goes back where it was before it opened (the …), as VS Code gives it back, before the item runs. The
@@ -13,7 +13,7 @@
 // the window (its end at the …'s, else at the window's edge; what doesn't fit under it scrolls).
 
 import { useRef, useState } from "preact/hooks";
-import type { AppPageMessage } from "../../../core/src/shared/app";
+import type { AppCommandItem, AppPageMessage } from "../../../core/src/shared/app";
 import { bindingsOf } from "../../vendor/keys.mjs";
 import { commandsTold, openCommandMenu } from "../util/appCommands";
 import { appKeyOf, keyParts, titleAndKey } from "../util/commandMenu";
@@ -21,7 +21,7 @@ import { useActionBar } from "../util/actionBar";
 import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
-import { ContextMenu } from "./ContextMenu";
+import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { areaView } from "../area/areaStore";
 import { ViewSwitch } from "../area/ViewSwitch";
 import { titleBar } from "../util/shell";
@@ -46,6 +46,10 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
 
   if (!told) return null;
   const run = (id: string) => post({ type: "appCommand", id });
+  // (a submenu (Games, Talpy's level) runs nothing itself; a level's item is a radio, the one picked checked)
+  const entryOf = (c: AppCommandItem): MenuEntry => c.submenu
+    ? { id: c.id, label: c.title, submenu: c.submenu.map(entryOf), run: () => undefined }
+    : { id: c.id, label: c.title, ...(c.checked !== undefined ? { checked: c.checked, radio: true } : {}), run: () => run(c.id) };
   // Closed: the keyboard goes back where it was (ContextMenu gives it back; the … button's own press toggles it)
   const close = () => {
     setOpen(false);
@@ -71,7 +75,7 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
       </button>
       {open && more.current ? (
         <ContextMenu label={MORE_ACTIONS} at={{ under: more.current }} onClose={() => setOpen(false)}
-          groups={[...told.menu.map((group) => group.map((c) => ({ id: c.id, label: c.title, run: () => run(c.id) }))),
+          groups={[...told.menu.map((group) => group.map(entryOf)),
             [{ id: "", label: COMMAND_PALETTE, key: PALETTE_KEY, run: openCommandMenu }]]} />
       ) : null}
     </div>

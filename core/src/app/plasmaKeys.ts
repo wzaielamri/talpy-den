@@ -3,7 +3,7 @@
 // reads the widget's values through this; a test checks it covers every key of main.xml.
 
 export type PlasmaKey =
-  | { setting: string; convert?: "percentToScale" | "commas" | "paneFont" | "openChatsIn" }   // into the settings file
+  | { setting: string; convert?: "percentToScale" | "commas" | "paneFont" | "openChatsIn" | "playfulToLevel" }   // into the settings file
   | { state: string }                     // into the app's state, under VS Code's key
   | { not: string };                      // not the app's, and why
 
@@ -33,7 +33,7 @@ export const PLASMA_KEYS: Readonly<Record<string, PlasmaKey>> = {
   dictateLanguage: { setting: "dictateLanguage" },
   focusView: { not: "the page's own saved state, as in VS Code" },
   showPet: { setting: "showPet" },
-  playful: { setting: "playfulTalpy" },
+  playful: { setting: "talpyLevel", convert: "playfulToLevel" },
   chatPets: { setting: "chatPets" },
   showTokens: { not: "the token line, which the app doesn't have (the Recap tab shows the tokens)" },
   awayDigest: { setting: "awayDigest" },

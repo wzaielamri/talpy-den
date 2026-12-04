@@ -174,7 +174,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 
 | Setting | Default | |
 |---|---|---|
-| `talpyDen.showPet` / `playfulTalpy` / `chatPets` | `true` / `true` / `5` | Talpy; his tricks and props, jokes, cookies and games (off: he only shows what your chats do); pets per account (`0`: only the big Talpy) |
+| `talpyDen.showPet` / `talpyLevel` / `chatPets` | `true` / `playful` / `5` | Talpy; how lively he is: `playful` his tricks and props, jokes, cookies and games; `quiet` he only shows what your chats do (his moods, his lamp and quiet moves); `still` no moves at all, only his look follows your chats (no games, cookies or words), and the pets cost nothing while nothing changes (the old `playfulTalpy` off reads as `quiet` until this is set); pets per account (`0`: only the big Talpy) |
 
 ### Recap
 
@@ -230,7 +230,7 @@ All in the Command Palette under **Talpy Den:**; the view's title bar and **⋯*
 | Delete the Recap's Saved History… | | The Recap starts again from the chats Claude still has; your plan's windows that ended go too |
 | Old Chats | | Who deletes old chats (`talpyDen.oldChats`), what Talpy Den's next run would delete here, and each place's last run |
 | Send Feedback to Claude | | In a plan's preview: sends your comments and changes to the chat that made it |
-| Play Peekaboo with Talpy / Run with Talpy / Dig with Talpy / Turn On Playful Talpy / Turn Off Playful Talpy | | A game with the big Talpy (Talpy's Run and Deep Dig: not with reduced motion); Playful Talpy (his tricks and props, jokes, cookies and games) on or off (`talpyDen.playfulTalpy`) |
+| Play Peekaboo with Talpy / Run with Talpy / Dig with Talpy / Playful Talpy / Quiet Talpy / Still Talpy | | A game with the big Talpy (Talpy's Run and Deep Dig: not with reduced motion; in the view's **⋯** menu while Talpy is shown and playful); how lively Talpy is (`talpyDen.talpyLevel`: the **⋯** menu's **Talpy: Playful** (or Quiet, Still) lists the three) |
 | Refresh | | Checks the chats and the plan usage again; on the Recap, Permissions or Projects tab it reads that tab again too (they have no button of their own for it), and the Recap once more when the plan usage it fetched has come in |
 | Open Usage Page on claude.ai, Open Settings, Show Log, Toggle Demo Data | | |
 
