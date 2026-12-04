@@ -8980,7 +8980,7 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
         env["PATH"] = folder_bin + os.pathsep + env.get("PATH", "")
     version = claude_version(claude, env.get("PATH"))
     if version and version_key(version) < BG_FROM:
-        return False, claude_too_old(version), None
+        return False, claude_too_old(version, claude), None
     argv = [*prefix, claude, "--bg", *(["--resume", resume] if resume else []), *options,
             *([prompt_arg(prompt)] if prompt is not None else [])]
     try:
@@ -11681,11 +11681,11 @@ def refresh_usage(home, cache_root, due, now_ms, every_ms):
     """Have Claude Code fetch the plan usage of the profiles due
     (usage_refresh_profile's), each unless another check did in the last
     every_ms: the profiles it was started for. Nothing without a claude
-    command."""
+    command (looked for as the status check does: cached_find_claude)."""
     if not due:
         return []
-    claude = find_claude(home)
-    if claude == "claude":  # (not found)
+    claude = cached_find_claude(home, cache_root, now_ms / 1000)
+    if claude is None:
         return []
     folder = cache_root / USAGE_CHECK_DIR
     private_dir(folder)
@@ -14576,6 +14576,9 @@ def claude_version(claude, path=None):
     real = os.path.realpath(found)
     if VERSION_NAME.fullmatch(os.path.basename(real)):
         return os.path.basename(real)
+    bundled = bundled_version(real)
+    if bundled:
+        return bundled
     folder = os.path.dirname(real)
     for _ in range(3):  # (cli.js in the package's folder, or a bin/ under it)
         package = read_json(Path(folder) / "package.json")
@@ -14586,27 +14589,96 @@ def claude_version(claude, path=None):
     return None
 
 
-def claude_too_old(version):
-    """Why a background start isn't made with a claude of version (older than BG_FROM)."""
+def claude_too_old(version, claude=None):
+    """Why a background start isn't made with a claude of version (older than BG_FROM); claude: its path (the Claude
+    Code extension's own is updated with the extension)."""
     import socket
     here = socket.gethostname().split(".")[0] or "this computer"
+    if claude and bundled_version(os.path.realpath(claude)):
+        return (f"The claude that comes with the Claude Code extension on {here} is {version}: Talpy Den's background "
+                f"chats need {'.'.join(map(str, BG_FROM))} or newer (an older one starts a copy of the chat at each "
+                "message, and the newest models refuse it). Update the extension there, or install Claude Code's "
+                f"claude command ({CLAUDE_INSTALL_PAGE}), then send it again")
     return (f"Claude Code on {here} is {version}: Talpy Den's background chats need {'.'.join(map(str, BG_FROM))} "
             "or newer (an older one starts a copy of the chat at each message, and the newest models refuse it). "
             "Run `claude update` there, then send it again")
 
 
-def find_claude(home, ask_shell=False):
+# The claude that comes with VS Code's Claude Code extension, the one its panel runs: each installed version is a
+# folder anthropic.claude-code-<version>-<platform> in VS Code's extensions folder (a VS Code server's on an SSH host or
+# in a container), with Claude Code's own native command in resources/native-binary (2.1.336). Talpy Den runs it when
+# there's no claude command (PATH, the usual places, the login shell's): background chats, new chats in Talpy Chat,
+# Keep going and the usage numbers then work with the extension alone. The newest version for this machine's platform
+CLAUDE_INSTALL_PAGE = "https://code.claude.com/docs/en/setup"
+BUNDLED_CLAUDE = ("resources", "native-binary", "claude.exe" if os.name == "nt" else "claude")
+EXTENSION_VERSION = re.compile(r"anthropic\.claude-code-(\d+\.\d+\.\d+)(?:-([a-z0-9]+-[a-z0-9]+))?\Z", re.IGNORECASE)
+
+
+def extension_folders(home):
+    """Every extensions folder of VS Code's apps here: the desktop apps' and their servers'."""
+    return vscode_extension_folders(home) + [home / server / "extensions" for server in VSCODE_SERVERS.values()]
+
+
+def own_platforms():
+    """This machine's names in VS Code's platform-specific extensions ("linux-x64", "alpine-x64", "darwin-arm64")."""
+    import platform
+    machine = platform.machine().lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "armv7l": "armhf"}.get(machine, machine)
+    systems = {"darwin": ("darwin",), "win32": ("win32",)}.get(sys.platform, ("linux", "alpine"))
+    return {f"{s}-{arch}" for s in systems}
+
+
+def bundled_claude(home):
+    """The path of the newest claude a Claude Code extension here comes with (BUNDLED_CLAUDE), or None. Only the
+    extensions folders' names are read, and the command's own file looked at."""
+    best, best_key, platforms = None, None, None
+    for folder in extension_folders(home):
+        try:
+            entries = list(os.scandir(str(folder)))
+        except OSError:
+            continue
+        for entry in entries:
+            m = EXTENSION_VERSION.match(entry.name)
+            if not m:
+                continue
+            if m.group(2):  # (a home shared by machines of other kinds: another's extension doesn't run here)
+                platforms = platforms or own_platforms()
+                if m.group(2).lower() not in platforms:
+                    continue
+            key = version_key(m.group(1))
+            if best_key is not None and key <= best_key:
+                continue
+            command = os.path.join(entry.path, *BUNDLED_CLAUDE)
+            if os.path.isfile(command) and os.access(command, os.X_OK):
+                best, best_key = command, key
+    return best
+
+
+def bundled_version(path):
+    """The version of the Claude Code extension whose claude path is (bundled_claude's layout), or None: path isn't
+    one."""
+    parts = Path(path).parts
+    if len(parts) < 5 or parts[-3:-1] != BUNDLED_CLAUDE[:2]:
+        return None
+    m = EXTENSION_VERSION.match(parts[-4])
+    return m.group(1) if m else None
+
+
+def find_claude(home, ask_shell=False, bundled=True):
     """Absolute path of the claude command, or "claude" if it isn't found.
 
     The desktop session and commands run over ssh don't read the shell
     startup files that usually put claude's folder on PATH. So after PATH
     come the usual install places and, with ask_shell (it starts your login
-    shell: only for a click, never for a status check), its PATH."""
+    shell: only for a click, never for a status check), its PATH; then (bundled)
+    the claude that comes with the Claude Code extension (bundled_claude)."""
     import shutil
     found = shutil.which("claude", path=os.pathsep.join([os.environ.get("PATH", ""), *claude_places(home)]))
     if not found and ask_shell:
         shell_path = login_shell_path(home)
         found = shutil.which("claude", path=shell_path) if shell_path else None
+    if not found and bundled:
+        found = bundled_claude(home)
     return found or "claude"
 
 
@@ -14617,23 +14689,39 @@ def cached_find_claude(home, cache_root, now):
     """find_claude for a status check: the claude command's path, or None.
     When it's on neither PATH nor the usual places, your login shell's PATH
     is asked at most once an hour (it starts your shell); a find is checked
-    again on every call (it may have been removed)."""
-    found = find_claude(home)
+    again on every call (it may have been removed). Without one, the Claude
+    Code extension's (bundled_claude), looked for again only when an
+    extensions folder changed (an extension installed, updated or removed:
+    a stat of each) or the one kept is gone."""
+    found = find_claude(home, bundled=False)
     if found != "claude":
         return found
     path = cache_root / "claude.json"
     saved = read_json(path)
-    if isinstance(saved, dict) and 0 <= now - (number(saved.get("at")) or 0) < CLAUDE_SHELL_CHECK_INTERVAL:
+    saved = saved if isinstance(saved, dict) else {}
+    kept = dict(saved)
+    if 0 <= now - (number(saved.get("at")) or 0) < CLAUDE_SHELL_CHECK_INTERVAL:
         found = saved.get("path")
-        return found if isinstance(found, str) and os.access(found, os.X_OK) else None
-    found = find_claude(home, ask_shell=True)
-    found = None if found == "claude" else found
-    try:
-        private_dir(cache_root)
-        write_json_atomic(path, {"at": now, "path": found})
-    except OSError:
-        pass
-    return found
+        found = found if isinstance(found, str) and os.access(found, os.X_OK) else None
+    else:
+        found = find_claude(home, ask_shell=True, bundled=False)
+        found = None if found == "claude" else found
+        kept.update(at=now, path=found)
+    bundled = None
+    if found is None:
+        stamp = [mtime(f) for f in extension_folders(home)]
+        bundled = saved.get("bundled")
+        if (saved.get("stamp") != stamp or bundled is not None
+                and not (isinstance(bundled, str) and os.access(bundled, os.X_OK))):
+            bundled = bundled_claude(home)
+            kept.update(stamp=stamp, bundled=bundled)
+    if kept != saved:
+        try:
+            private_dir(cache_root)
+            write_json_atomic(path, kept)
+        except OSError:
+            pass
+    return found or (bundled if isinstance(bundled, str) else None)
 
 
 def in_folder(folder, command):
@@ -15003,8 +15091,10 @@ def main(argv=None):
             claude = None
             try:
                 claude = cached_find_claude(home, cache_root, time.time())
-                # (and whether a hook given to one chat runs: Talpy Chat answers a background chat through it)
-                result["cli"] = {"installed": claude is not None, "hooks": not managed_hooks_only()}
+                # (and whether a hook given to one chat runs: Talpy Chat answers a background chat through it;
+                # bundled: it's the one that comes with the Claude Code extension, bundled_claude)
+                result["cli"] = {"installed": claude is not None, "hooks": not managed_hooks_only(),
+                                 "bundled": claude is not None and bundled_version(claude) is not None}
             except Exception as exc:
                 result["errors"].append(f"claude command: {exc}")
             result["homeId"] = home_id(home)
@@ -15053,7 +15143,8 @@ def main(argv=None):
                     result["errors"].append(f"chats that keep going: {exc}")
             if remote:
                 result["host"] = os.uname().nodename
-                add_remote_commands(result, home, config_dirs, claude)
+                # (none here: looked for once, by the check above)
+                add_remote_commands(result, home, config_dirs, claude or ("claude" if "cli" in result else None))
             try:  # (a widget updated since the hooks went on: their copies too, and their commands)
                 refresh_hooks(home)
                 upgrade_hook_settings(home, config_dirs)

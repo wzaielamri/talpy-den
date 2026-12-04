@@ -8,9 +8,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import {
+  bundledClaudeNote,
   canEndChat,
   canMoveToClaudeCode,
   claudeCodeHere,
+  claudeCommandHint,
   hasTurn,
   claudeCodeReopenHint,
   cliInstalled,
@@ -123,6 +125,23 @@ test("Talpy Chat is one more choice: a machine that answers, a new chat where a 
   assert.equal(talpyChatOff(here, undefined), null, "offered");
   assert.equal(talpyChatOff(here, "lab"), null, "offered on a host that answers");
   assert.equal(talpyChatOff({ cli: { installed: false } }, "lab"), null, "no claude command: the terminal's section says so");
+});
+
+test("greyed out for want of a claude command: what it brings and where to get it, on hover; the extension's claude says so", () => {
+  const none = { cli: { installed: false } };
+  assert.match(claudeCommandHint(), /^The claude command runs background chats, new chats in Talpy Chat, Keep going and the usage numbers: install Claude Code from https:\/\/code\.claude\.com\/docs\/en\/setup\.$/);
+  assert.match(claudeCommandHint("lab"), /: install Claude Code on lab from /);
+  assert.equal(talpyChatHint(none, undefined, true), `${terminalReopenHint(undefined, false)}\n${claudeCommandHint()}`);
+  assert.equal(talpyChatHint(none, "lab", false), `${terminalReopenHint("lab", false)}\n${claudeCommandHint("lab")}`);
+  assert.match(terminalReopenHint(undefined, false), /, on the login shell's PATH, nor in VS Code's Claude Code extension\.$/);
+  for (const place of [{ cli: { installed: true } }, { cli: { installed: true, bundled: true } }, { reach: "connect" as const }])
+    assert.ok(!talpyChatHint(place, "lab", true).includes(claudeCommandHint("lab")), JSON.stringify(place));
+  // the claude found is the Claude Code extension's: one quiet line for the switch's tooltips
+  assert.equal(bundledClaudeNote({ cli: { installed: true, bundled: true } }), "Using the claude that comes with the Claude Code extension.");
+  assert.equal(bundledClaudeNote({ cli: { installed: true, bundled: true } }, "lab"), "Using the claude that comes with the Claude Code extension on lab.");
+  assert.equal(bundledClaudeNote({ cli: { installed: true, bundled: false } }), "");
+  assert.equal(bundledClaudeNote({ cli: { installed: true } }), "", "an older backend");
+  assert.equal(bundledClaudeNote(null), "");
 });
 
 test("a host's place: answered, not yet, stopped, or sharing this computer's home", () => {

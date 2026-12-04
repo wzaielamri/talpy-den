@@ -39,6 +39,9 @@ export interface NewChatAccount {
   needsTask: string; // why only a task can start one there ("": a chat can start without one)
   limit: string; // "in 1h 5m, at 14:00": when its usage limit resets ("": it isn't at one), for a task that waits
   later: boolean; // a task can start there at a time you pick
+  // No claude command there: what it brings and how to get it, a tooltip only: on off's last line (which says there's
+  // no terminal) and on a Start that can't go for it (blocked)
+  cliHint?: string;
 }
 
 // A choice of the model, effort or permission mode: its value (claude's; "": Claude's own default), its words, and

@@ -1151,7 +1151,8 @@ def terminal_args(shell, cwd, script):
 # installed, and then on the PATH your login shell sets up.
 
 NO_CLAUDE = ("Can't find the claude command: it isn't on the desktop's PATH, in ~/.local/bin or npm's or nvm's "
-             "folders, nor on your login shell's PATH. Add its folder to PATH in ~/.profile, then log in again")
+             "folders, on your login shell's PATH, nor in VS Code's Claude Code extension. Add its folder to PATH in "
+             f"~/.profile, then log in again, or install Claude Code ({td.CLAUDE_INSTALL_PAGE})")
 
 
 def claude_path(home):

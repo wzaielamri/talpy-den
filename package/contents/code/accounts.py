@@ -85,7 +85,7 @@ import talpy_den as td  # noqa: E402
 
 REMOTE = False  # on an SSH host (--remote): VS Code there is its VS Code server, and no terminal opens there
 NO_CLAUDE = ("Can't find the claude command: it isn't on PATH, in ~/.local/bin or npm's or nvm's folders, "
-             "nor on your login shell's PATH")
+             f"on your login shell's PATH, nor in VS Code's Claude Code extension. Install Claude Code ({td.CLAUDE_INSTALL_PAGE})")
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,31}\Z")  # (what other profile tools allow too)
 SHARED_FILES = ("settings.json", "CLAUDE.md", "keybindings.json")

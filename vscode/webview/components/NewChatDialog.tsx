@@ -319,7 +319,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             ) : null}
             {a.blocked ? <div class="nc-note problem">{a.blocked}</div> : hint ? <div class="nc-hint">{hint}</div> : null}
             {note ? <div class="nc-note"><Icon name={I.terminal} />{note}</div> : null}
-            {a.off.map((line) => <div class="nc-hint" key={line}>{line}</div>)}
+            {a.off.map((line, i) => <div class="nc-hint" key={line} title={a.cliHint && i === a.off.length - 1 ? a.cliHint : undefined}>{line}</div>)}
           </div>
 
           {place !== "panel" && !a.blocked ? (
@@ -343,7 +343,8 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         <div class="nc-foot">
           <div class="nc-buttons">
             <span class="nc-wrap nc-split">
-              <button type="button" class={"btn nc-start" + (later.length ? " joined" : "")} disabled={!!problem} title={problem || undefined}
+              <button type="button" class={"btn nc-start" + (later.length ? " joined" : "")} disabled={!!problem}
+                title={(problem && a.cliHint && problem === a.blocked ? `${problem}\n${a.cliHint}` : problem) || undefined}
                 onClick={() => start("now")}>{WORDS.start}</button>
               {later.length ? (
                 <button type="button" class="btn nc-start-more" title={WORDS.startOther} aria-label={WORDS.startOther} disabled={!!problem} {...menuButton("later")}>

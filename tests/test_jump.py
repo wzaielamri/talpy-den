@@ -1202,6 +1202,55 @@ class FindClaudeTests(unittest.TestCase):
         self.assertEqual(td.cached_find_claude(self.home, cache, now + 3800), str(found))
         self.assertEqual(asked.read_text().count("x"), 2)
 
+    def extension(self, folder, name, command=True):
+        """A Claude Code extension's folder name in an extensions folder (under home), with its own claude (command)."""
+        path = self.home / folder / name / "resources/native-binary/claude"
+        if command:
+            self.exe(path)
+        else:
+            path.parent.mkdir(parents=True)
+        return path
+
+    def test_the_claude_code_extensions_own_when_theres_no_command(self):
+        self.extension(".vscode/extensions", "anthropic.claude-code-2.1.300-linux-x64")
+        self.extension(".vscode-insiders/extensions", "anthropic.claude-code-2.1.336")  # (no platform in its name)
+        self.extension(".vscode/extensions", "anthropic.claude-code-2.1.400-plan9-mips")  # another machine's
+        self.extension(".vscode/extensions", "anthropic.claude-code-2.1.401", command=False)  # being installed
+        self.extension(".vscode/extensions", "anthropic.claude-codex-9.9.9")   # another extension
+        newest = self.extension(".vscode-server/extensions", "anthropic.claude-code-2.1.337")  # a VS Code server's
+        self.assertEqual(td.find_claude(self.home), str(newest))
+        self.assertEqual(td.find_claude(self.home, bundled=False), "claude")
+        self.assertEqual(td.claude_version(str(newest)), "2.1.337")   # from its folder's name
+        self.assertEqual(td.bundled_version(str(newest)), "2.1.337")
+        self.assertIsNone(td.bundled_version(str(self.home / ".local/bin/claude")))
+        self.assertIn("comes with the Claude Code extension", td.claude_too_old("2.1.300", str(newest)))
+        self.assertIn("`claude update`", td.claude_too_old("2.1.300", str(self.home / ".local/bin/claude")))
+        installer = self.exe(self.home / ".local/bin/claude")   # a claude command comes first
+        self.assertEqual(td.find_claude(self.home), str(installer))
+
+    def test_status_checks_look_in_the_extension_when_its_folders_change(self):
+        cache = self.home / "cache"
+        scans = []
+        real = td.bundled_claude
+        now = 1000000.0
+        with mock.patch.object(td, "bundled_claude", lambda home: scans.append(1) or real(home)):
+            self.assertIsNone(td.cached_find_claude(self.home, cache, now))
+            self.assertIsNone(td.cached_find_claude(self.home, cache, now + 10))
+            self.assertEqual(len(scans), 1)   # nothing changed: not looked for again
+            first = self.extension(".vscode/extensions", "anthropic.claude-code-2.1.336")
+            self.assertEqual(td.cached_find_claude(self.home, cache, now + 20), str(first))   # a new folder: at once
+            self.assertEqual(td.cached_find_claude(self.home, cache, now + 30), str(first))
+            self.assertEqual(len(scans), 2)
+            newer = self.extension(".vscode/extensions", "anthropic.claude-code-2.1.340")   # an update
+            os.utime(self.home / ".vscode/extensions", ns=(1, 1))   # (whatever the clock's grain)
+            self.assertEqual(td.cached_find_claude(self.home, cache, now + 40), str(newer))
+            newer.unlink()   # gone, its folder's mtime the same: looked for again
+            self.assertEqual(td.cached_find_claude(self.home, cache, now + 50), str(first))
+            self.assertEqual(len(scans), 4)
+            installer = self.exe(self.home / ".local/bin/claude")   # a claude command: no look needed
+            self.assertEqual(td.cached_find_claude(self.home, cache, now + 60), str(installer))
+            self.assertEqual(len(scans), 4)
+
     def test_node_next_to_claude_goes_on_path(self):
         claude = self.exe(self.home / ".nvm/versions/node/v20.3.0/bin/claude")
         self.assertEqual(td.claude_words("claude"), "claude")

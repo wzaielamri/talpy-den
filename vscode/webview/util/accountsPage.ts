@@ -6,7 +6,7 @@
 // its words, its tooltip (the widget's) and whether it's off while an act runs. VS Code's page never shows it (its
 // Claude Accounts… is a quick pick), so its words are the app's.
 
-import { accountCan, accountLogin, accountMore, accountNameProblem, accountRuns, containerOf, hostLabel } from "../../../core/src/shared/model";
+import { accountCan, accountLogin, accountMore, accountNameProblem, accountRuns, claudeCommandHint, containerOf, hostLabel } from "../../../core/src/shared/model";
 import type { AccountAct, AccountInfo, AccountsOn, HostMessage, SettingChoice, WebviewMessage } from "../../../core/src/shared/types";
 import type { Shell } from "./shell";
 
@@ -40,7 +40,7 @@ export interface CardContext { accounts: readonly AccountInfo[]; linked: boolean
 export interface CardButton { id: AccountAct; label: string; enabled: boolean; tip: string }
 
 // (the widget's words where it has them; the app has no panel, and Plasma's popup is its view)
-const NO_CLAUDE = "Needs the claude command, which isn't found (on PATH, in ~/.local/bin, npm's or nvm's folders).";
+const NO_CLAUDE = "Needs the claude command, which isn't found (on PATH, in ~/.local/bin, npm's or nvm's folders, nor in VS Code's Claude Code extension).";
 const HIDE_TIP = "Leaves it out of the view and Continue on… (in VS Code, the Plasma widget and GNOME too); Talpy Den stops reading it, which " +
   "makes its checks quicker, and it shows again while one of its chats runs. Its chats, history and memories stay as they are.";
 
@@ -65,7 +65,7 @@ export function cardButtons(a: AccountInfo, ctx: CardContext): CardButton[] {
     ? { id: "logout", label: "Log out…", enabled: on(can.logout),
         tip: a.chats > 0 ? "Close its chats first: they'd lose the login." : "Claude deletes this account's login (claude auth logout)." }
     : { id: "login", label: "Log in…", enabled: on(can.login && ctx.canCheck),
-        tip: ctx.canCheck ? "Opens a terminal with Claude's own login (claude auth login): sign in in your browser with the account for this folder." : NO_CLAUDE };
+        tip: ctx.canCheck ? "Opens a terminal with Claude's own login (claude auth login): sign in in your browser with the account for this folder." : `${NO_CLAUDE}\n${claudeCommandHint()}` };
   const shown = ctx.accounts.filter((o) => !o.hidden).length;
   const hide: CardButton = a.hidden
     ? { id: "show", label: "Show", enabled: on(can.show), tip: "Lists it in the view again, with its usage and recent chats." }

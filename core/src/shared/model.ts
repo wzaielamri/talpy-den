@@ -281,7 +281,7 @@ export function talpyChatHint(place: TalpyPlace | null | undefined, host: string
   const there = host ? hostWhere(host) : "";
   if (why === "stopped") return `${hostLabel(host!)} is stopped: Talpy Chat opens its chats once it runs and answers.`;
   if (why === "connect") return `${hostLabel(host!)} hasn't answered its last check: Talpy Chat opens its chats once it does.`;
-  if (why === "cli") return terminalReopenHint(host, false);
+  if (why === "cli") return `${terminalReopenHint(host, false)}\n${claudeCommandHint(host)}`;
   if (why === "home")
     return `${hostLabel(host!)} shares this computer's home folder, so what its chats ask would be asked here too: Talpy Chat doesn't open its chats yet, so they open in a terminal or in VS Code.`;
   if (why === "hooks")
@@ -401,9 +401,24 @@ export function openHint(s: Pick<Session, "kind" | "entrypoint"> & { pid?: numbe
 // The recent chats' switch: what each half does, or why it's greyed out
 export function terminalReopenHint(host: string | undefined, cliHere: boolean): string {
   if (!cliHere)
-    return `Claude Code's claude command isn't installed ${host ? hostWhere(host) : "here"}: it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, nor on the login shell's PATH.`;
+    return `Claude Code's claude command isn't installed ${host ? hostWhere(host) : "here"}: it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, on the login shell's PATH, nor in VS Code's Claude Code extension.`;
   if (containerOf(host)) return `Reopens the chat in ${hostLabel(host!)} in a terminal (claude --resume, in the container).`;
   return host ? `Reopens the chat on ${host} in a terminal (ssh, claude --resume).` : "Reopens the chat in a terminal (claude --resume).";
+}
+
+// Claude Code's install page (the claude command)
+export const CLAUDE_INSTALL_PAGE = "https://code.claude.com/docs/en/setup";
+
+// One line where something is greyed out for want of a claude command (a tooltip only): what it brings, how to get it
+export function claudeCommandHint(host?: string): string {
+  return `The claude command runs background chats, new chats in Talpy Chat, Keep going and the usage numbers: install Claude Code${host ? ` ${hostWhere(host)}` : ""} from ${CLAUDE_INSTALL_PAGE}.`;
+}
+
+// Where the claude Talpy Den runs came from, when it's the one that comes with VS Code's Claude Code extension (there's
+// no claude command): a line for the switch's tooltips, "" otherwise
+export function bundledClaudeNote(place: Pick<Status, "cli"> | null | undefined, host?: string): string {
+  return place?.cli?.installed !== false && place?.cli?.bundled
+    ? `Using the claude that comes with the Claude Code extension${host ? ` ${hostWhere(host)}` : ""}.` : "";
 }
 
 // client: the window's (the app's Claude Code panel is VS Code's, on this computer: Plasma's words when it isn't there)

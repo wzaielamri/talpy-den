@@ -632,8 +632,9 @@ export interface Status {
   host?: string;
   claude?: string;
   // Whether the claude command is on this machine (missing when unsure); hooks: whether a hook
-  // given to one chat runs (false where managed settings let only their own run)
-  cli?: { installed: boolean; hooks?: boolean };
+  // given to one chat runs (false where managed settings let only their own run); bundled: the one found is the claude
+  // that comes with VS Code's Claude Code extension (there was no claude command; older backends leave it out)
+  cli?: { installed: boolean; hooks?: boolean; bundled?: boolean };
   // VS Code on this machine, the account a new chat in its Claude would be on (its label), and whether its Claude Code
   // extension is installed (claudeCode: anthropic.claude-code among its extensions); an SSH host's says nothing of it
   // (installed and claudeCode null). Older backends leave it out, and claudeCode too.

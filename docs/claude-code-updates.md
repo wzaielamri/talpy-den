@@ -1037,9 +1037,14 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   installer's link into `~/.local/share/claude/versions/<version>`), `~/.claude/local`, `~/.npm-global/bin`,
   `~/.bun/bin`, `~/bin`, `~/.volta/bin`, `~/.local/share/pnpm`, mise and asdf shims,
   `~/.nvm/versions/node/*/bin` (newest first), `/usr/local/bin` and Homebrew. For a click, it then tries the
-  login shell's PATH (`$SHELL -l -i -c env`). An npm install needs the node next to it on PATH.
+  login shell's PATH (`$SHELL -l -i -c env`). An npm install needs the node next to it on PATH. Without
+  any, the claude of VS Code's Claude Code extension: `<extensions>/anthropic.claude-code-<version>-<platform>/
+  resources/native-binary/claude` (`claude.exe` on Windows; checked on 2.1.336), the newest version for this
+  machine's platform, in VS Code's, Insiders', VSCodium's and their servers' extensions folders; its version is
+  the folder's (its package.json is `claude-code`, not npm's `@anthropic-ai/claude-code`).
   - Used in: talpy_den.py CLAUDE_PLACES, SYSTEM_PLACES, claude_places, find_claude, login_shell_path,
-    cached_find_claude, claude_words; jump.py claude_path, claude_in_terminal; accounts.py claude_path.
+    cached_find_claude, claude_words, bundled_claude, bundled_version, EXTENSION_VERSION, BUNDLED_CLAUDE;
+    jump.py claude_path, claude_in_terminal; accounts.py claude_path.
   - Check: after an update `readlink -f "$(type -P claude)"` should be the new version. Then:
 
     ```bash
@@ -1049,8 +1054,11 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     refresh from the desktop.
   - Test: FindClaudeTests.test_install_places_and_the_newest_nvm_node,
     test_the_login_shells_path_only_when_asked, test_status_checks_ask_the_login_shell_once_an_hour,
-    test_node_next_to_claude_goes_on_path, test_reopening_runs_it_by_its_full_path_or_says_what_to_do
-    (test_jump.py).
+    test_node_next_to_claude_goes_on_path, test_reopening_runs_it_by_its_full_path_or_says_what_to_do,
+    test_the_claude_code_extensions_own_when_theres_no_command,
+    test_status_checks_look_in_the_extension_when_its_folders_change (test_jump.py);
+    ActionTests.test_host_says_whether_claude_is_there (test_remote.py).
+    Check the layout after an extension update: `ls ~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary`.
 
 ## Transcripts
 
@@ -2556,7 +2564,8 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   reads a program on stdin in pieces of a few KB and refuses one that ends inside a multi-byte character. Long
   texts and the hook's code (TEXT_ARGS: `--text`, `--prompt`, `--note`, `--answers`, `--message`,
   `--hook-source`) go on stdin too, never on the command line. claude is found there without a login shell
-  (the install places), and commands run through `sh -c`. A container is reached through
+  (the install places; else the VS Code server's Claude Code extension's, `.vscode-server/extensions`, and the
+  answer's `cli.bundled` says so), and commands run through `sh -c`. A container is reached through
   `ENGINE exec -i [-u USER] NAME sh -c …` (over `ssh HOST` for a host's), as the container's own user (Dev
   Containers' `remoteUser`, or you in a Toolbox or Distrobox), never root from a label.
   - Used in: remote.py host_script, host_answer, PYTHON_CHECK, TEXT_ARGS, with_texts, run_on, exec_line,
@@ -2568,7 +2577,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
     ssh HOST 'command -v claude || ls ~/.local/bin/claude; claude --version; python3 --version; ls -d ~/.claude*/sessions'
     ```
 
-    Then `python3 -I $TD/remote.py --status HOST | jq '.result.cli'` (`installed` and `hooks` should be true).
+    Then `python3 -I $TD/remote.py --status HOST | jq '.result.cli'` (`installed` and `hooks` should be true; `bundled` true when it's the extension's).
     For a container: `docker exec NAME sh -c 'command -v claude; claude --version'`.
   - Breaks: host rows say claude is missing, or a host on Python 3.7 answers nothing; Open, Stop and new chats
     fail there.
