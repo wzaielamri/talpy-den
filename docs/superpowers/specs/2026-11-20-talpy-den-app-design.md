@@ -531,8 +531,8 @@ its own UI files. Its settings editor stays its settings page.
   gets a bridge object through `WebChannel` in place of `acquireVsCodeApi`.
 - The old popup and desktop dashboard (`package/contents/ui`) are removed in
   the thin widgets' release (release 5), not in 2.0. Until then the old widget
-  ships as it is, frozen: kept from breaking, no new features (owner,
-  2026-12-04; it was "switch at once, on release day" before).
+  is held: not published from 2.0 (the last is 1.24.x) and no work goes into
+  it (owner, 2026-12-04; it was "switch at once, on release day" before).
 
 ### GNOME
 
@@ -542,7 +542,7 @@ the window raiser that only the shell may do (bringing a chat's terminal to
 the front). It reaches the core through its D-Bus interface (Gio). Its popup's
 other parts are removed. On Fedora's GNOME, which shows no tray icons, it is
 the app's top-bar icon. Release 5 (thin widgets); until then the old extension
-ships as it is, frozen like the Plasma widget.
+is held like the Plasma widget (not published from 2.0, no work).
 
 ### Settings
 
@@ -708,8 +708,12 @@ shipped in 1.24.0, not for this list's 4.)
    to the old widget while it's being built.
 4. **The app for everyone (2.0)**: the app as rpm and deb on the GitHub
    release, with the VS Code extension (Marketplace and `.vsix`) as today. The
-   old Plasma widget and GNOME extension still ship as they are (`.plasmoid`,
-   GNOME zip), frozen: kept from breaking, no new features. In order:
+   old Plasma widget and GNOME extension are **held until release 5** (owner,
+   2026-12-04): no longer published (the last is 1.24.x, which keeps working
+   where it's installed: it carries its own copy of the backend), and no work
+   goes into them. A change for the app that breaks a test only the old
+   widgets need drops or skips that test; the backend's output only grows (no
+   field the old widgets read is renamed or removed). In order:
    1. **Fresh-machine check**: the app on a new user with no widget, no
       `install.sh` and no VS Code: the first-start setup (status line, hooks)
       asks, and everything runs from the app's own files. On Fedora KDE,
@@ -718,20 +722,30 @@ shipped in 1.24.0, not for this list's 4.)
    2. **The deb** with its AppArmor profile (`electron-builder`'s deb target,
       Ubuntu's dependency list).
    3. **The release workflow** builds the rpm and the deb next to the
-      `.plasmoid`, the GNOME zip and the `.vsix`, with their checksums; CI's
-      Ubuntu runner installs the deb with AppArmor's user-namespace
-      restriction left on and starts the app.
+      `.vsix`, with their checksums, and no longer the `.plasmoid` and the
+      GNOME zip; CI's Ubuntu runner installs the deb with AppArmor's
+      user-namespace restriction left on and starts the app.
    4. **An update check**, since there are no repositories yet: asked once on
       first start, off means never; it reads GitHub's releases list and sends
       nothing about the user (see "Privacy and security rules").
    5. **Before the release**: the newest stable Electron; the performance
       budgets measured on the owner's laptop.
-   6. **Docs**: the README leads with the app (rpm or deb, then VS Code), the
-      widgets as "also available"; `docs/privacy.md` gets the app's section;
-      the release page's install text names the rpm and the deb.
+   6. **Docs**: the README leads with the app (rpm or deb, then VS Code); the
+      widgets: coming back thin in 2.x, the app's tray icon in their place
+      until then, and where 1.24.x's widget is for anyone who wants it;
+      `docs/privacy.md` gets the app's section; the release page's install
+      text names the rpm and the deb.
    7. The owner's test round, then the tag.
 5. **Thin widgets (2.x)**, when the owner wants them; Plasma and GNOME may ship
-   in separate minor releases, Plasma first (the owner's daily desktop):
+   in separate minor releases, Plasma first (the owner's daily desktop). They
+   are thin views of the **app's** core and come in its packages: installing
+   the app makes them there to add, and widget and core are always the same
+   build. No widget for VS Code alone (owner's question, 2026-12-04): VS
+   Code's core runs only while a window is open, one per window, so a widget
+   on it would go blank whenever VS Code closes; VS Code has its own status
+   bar item and view. Kept small so both desktops are cheap to keep up: the
+   core works out the summary once, the D-Bus interface is the one contract,
+   and the desktop widget shows the app's own UI files.
    - the core's D-Bus interface (both widgets need it);
    - **Plasma**: the thin panel icon and the optional desktop widget; the
      shared modules `vscode/esbuild.mjs` and `gnome/build.sh` copy from
@@ -797,8 +811,10 @@ shipped in 1.24.0, not for this list's 4.)
   and VS Code as today. The app is Talpy Den's main product and is promoted
   over the widgets.
 - **The widgets later, thin.** The Plasma widget and the GNOME extension stay,
-  as lightweight add-ons of the app (release 5); until then they ship as they
-  are, frozen: kept from breaking, no new features.
+  as lightweight add-ons of the app (release 5), carried by its packages; no
+  widget for VS Code alone. Until then they're held: not published from 2.0
+  (the last is 1.24.x) and no work goes into them, to save the effort for
+  code release 5 deletes.
 - No switch on 2.0's release day: nothing is removed in 2.0.
 - The COPR and apt repositories after 2.0; until then the app's update check
   (asked once). Flathub to look into after 2.0. No AppImage.
@@ -858,11 +874,14 @@ file.
   it must ask, be undoable, and match what `install.sh` does today.
 - **GNOME's extension review** (extensions.gnome.org) for an extension that
   needs the app: it may have to ship only in the packages.
-- **Two full UIs until release 5**: the app and the old widgets side by side.
-  Only one of them notifies (the backend's election), but every change to the
-  backend must keep the old widgets working (19 Python test files read their
-  files); freezing them keeps that cost small, and release 5 shouldn't wait
-  long.
+- **Widget users held on 1.24.x until release 5**: an installed old widget
+  keeps working (its own copy of the backend; only one of it and the app
+  notifies, the backend's election) until a Claude Code change breaks that
+  copy, and it gets no fixes. The release notes point to the app; release 5
+  shouldn't wait long. The old widgets' code stays in the repository (release
+  5's parity check reads it, and VS Code's and GNOME's builds copy shared
+  modules from it) but isn't kept up: 19 Python test files read its files,
+  and the ones a change breaks are dropped or skipped.
 - **Updates without repositories**: an rpm or deb installed from the GitHub
   release learns of a new version only through the app's update check, which
   a user may turn off.
