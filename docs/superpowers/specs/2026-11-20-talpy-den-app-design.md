@@ -60,7 +60,9 @@ windows spread over several screens.
    the app.
 7. **Talpy Chat**: each chat in a window of its own, from the app.
 8. **Packages**: rpm (Fedora) and deb (Ubuntu) from repositories, so updates
-   come with the system's updates; later exe (Windows) and dmg (macOS).
+   come with the system's updates; later exe (Windows) and dmg (macOS). In
+   2.0 the rpm and deb are files on the GitHub release; the repositories come
+   later (see "Releases, in order").
 9. **Interfaces defined now, used later**: an agent adapter (Claude Code is the
    only one now), one client connection, and a platform layer (Linux now).
 
@@ -69,7 +71,8 @@ windows spread over several screens.
 - Talpy Den's own harness, agents other than Claude Code, the phone.
 - macOS and Windows builds (designed for, not built; see "Later").
 - Rust (see "Rust: what and when").
-- New features: the first release is the switch, at parity.
+- New features: 2.0 is the app at parity (built in releases 3 and 3b), shipped
+  to everyone; nothing new for it.
 
 ## Anti-goals
 
@@ -78,7 +81,8 @@ It would be a failure, even if it works, if:
 - VS Code users have to install the app to keep using Talpy Den.
 - Any promise in `docs/privacy.md` breaks: a network port, telemetry, data
   leaving the computer that doesn't leave today.
-- The owner loses something they use on release day (they switch at once).
+- The owner, or anyone, loses something they use: 2.0 removes nothing, and a
+  widget's old popup goes only once the app has everything it had.
 - It is heavier than today: CPU while idle or locked, a desktop widget that
   redraws the desktop for nothing, an app that draws while hidden.
 - There are still two UIs to keep in step.
@@ -301,9 +305,10 @@ One set of messages, reached two ways, both only by the user's own processes:
 
 ### Parity on release day
 
-The owner switches at once, so the app carries what each front end has today
-(the reviewer counted 54 Plasma settings, `package/contents/config/main.xml`,
-and 43 VS Code ones):
+The app carries what each front end has today (the reviewer counted 54 Plasma
+settings, `package/contents/config/main.xml`, and 43 VS Code ones). Built in
+releases 3 and 3b; the check is made again before an old popup is removed
+(release 5):
 
 - **From Plasma, into the core and the app**: phone notifications through KDE
   Connect (`phoneWhileAway`, `phoneFinished`, `phoneDevice`), the shortcuts
@@ -476,7 +481,7 @@ really fast and smooth"). These are measured in the release's final check:
   - The layout, which view is shown (dashboard, area, both) and each tile's
     full or card setting are the app's own window state.
 - **Timing per client:** VS Code gets the colours and the menu in 3b with the
-  app (same UI). Plasma shows the colours in release 4, when its list becomes
+  app (same UI). Plasma shows the colours in release 5, when its list becomes
   the thin one.
 - **The card:**
   - It is the real dashboard row component (its ⋯ menu and its one state
@@ -501,6 +506,12 @@ version in the extension), VS Code runs its own core, as when the app isn't
 installed. The backend's `--instance` election stays for good, as a guard
 against two cores notifying.
 
+Loading the app's UI files comes in release 5. Until then (as built in
+release 2) the core serves only a window of its own build: a VS Code of
+another build than the app's (the Marketplace updates the extension before
+the app is updated) runs its own core and its own UI files, as without the
+app, and the backend's election keeps the two from notifying twice.
+
 Without the app, nothing changes: VS Code runs the core inside itself and uses
 its own UI files. Its settings editor stays its settings page.
 
@@ -518,8 +529,10 @@ its own UI files. Its settings editor stays its settings page.
 - Both reach the core through its D-Bus interface, in plain QML (see "The
   connection"): the panel icon reads the summary; the desktop widget's page
   gets a bridge object through `WebChannel` in place of `acquireVsCodeApi`.
-- The old popup and desktop dashboard (`package/contents/ui`) are removed on
-  release day (owner's choice: switch at once).
+- The old popup and desktop dashboard (`package/contents/ui`) are removed in
+  the thin widgets' release (release 5), not in 2.0. Until then the old widget
+  ships as it is, frozen: kept from breaking, no new features (owner,
+  2026-12-04; it was "switch at once, on release day" before).
 
 ### GNOME
 
@@ -527,7 +540,9 @@ The extension keeps the top-bar icon, the badge and a short list (the chats
 that need you, a line per working chat), opens the app on a click, and keeps
 the window raiser that only the shell may do (bringing a chat's terminal to
 the front). It reaches the core through its D-Bus interface (Gio). Its popup's
-other parts are removed.
+other parts are removed. On Fedora's GNOME, which shows no tray icons, it is
+the app's top-bar icon. Release 5 (thin widgets); until then the old extension
+ships as it is, frozen like the Plasma widget.
 
 ### Settings
 
@@ -548,12 +563,13 @@ the app does them on first start, after asking, as `install.sh` asks.
   session bus.
 - No telemetry, no crash reports, no analytics. Electron's crash reporter off.
 - No remote content in the UI; a content security policy of local files.
-- Updates: rpm and deb come from the repositories, through the system's
-  updates; the app checks nothing by itself. Later packages outside a
-  repository (exe, dmg, and an AppImage if one comes back) ask once, on first
-  start, whether to look for new versions: that check
-  reads the GitHub releases list and sends nothing about the user, and
-  `docs/privacy.md` says so. Off means never.
+- Updates: packages outside a repository ask once, on first start, whether to
+  look for new versions: that check reads the GitHub releases list and sends
+  nothing about the user, and `docs/privacy.md` says so. Off means never. In
+  2.0 that's the rpm and the deb (files on the GitHub release; no
+  repositories yet), later the exe and dmg. Once the rpm and deb come from the
+  repositories, they update through the system's updates and check nothing by
+  themselves.
 - Everything `docs/privacy.md` lists stays true; it gets a section for the app.
 
 ### Performance budgets
@@ -613,16 +629,32 @@ a KWin script counting each window's repaints):
   release moves to the newest stable Electron, and a security fix in a
   supported one is a release of its own. The app never ships an Electron past
   its end of life.
-- Fedora: an rpm in a COPR repository. Ubuntu: a deb in Talpy Den's own apt
-  repository (or a PPA), with an AppArmor profile so Electron's sandbox works
-  on 24.04 and later (as Chrome and VS Code ship one). No AppImage for now:
-  rpm and deb with their repositories cover Fedora and Ubuntu, with updates
-  through the system (an AppImage would also have to run without Ubuntu's
-  sandbox).
-- The packages carry the app, the core's systemd user units and its D-Bus
-  service file, the Plasma widgets (plain QML), the GNOME extension, the
-  desktop file and the icons. The release workflow builds them with the VS
-  Code extension; nothing in them is compiled per distro.
+- **2.0**: the rpm (Fedora) and the deb (Ubuntu), the deb with an AppArmor
+  profile so Electron's sandbox works on 24.04 and later (as Chrome and VS
+  Code ship one), as files on the GitHub release. **Later**: the rpm in a COPR
+  repository and the deb in Talpy Den's own apt repository (or a PPA), so
+  they update through the system.
+- **No AppImage** (owner, 2026-11-21; weighed again 2026-12-04): Talpy Den is
+  several parts, not one program. An AppImage mounts itself at a new path each
+  run, so the core's systemd units can't point at it; it can't bring the
+  AppArmor profile Ubuntu 24.04 and later need for Electron's sandbox (it would
+  run with `--no-sandbox`); it updates outside the system and needs FUSE,
+  which current Ubuntu doesn't ship by default. Its one gain is reach (Arch,
+  openSUSE, Debian…): an extra later if someone asks, never the main package.
+- **Flathub: to look into after 2.0**, not instead of the rpm and deb. It
+  reaches the most Linux users, but its sandbox stands in the way of what
+  Talpy Den does: it runs `claude`, tmux, ssh and container tools, reads
+  `~/.claude`, raises terminals, and writes Claude Code's hooks and status
+  line, which run on the host and call Talpy Den's scripts. In a Flatpak
+  nearly all of it goes through `flatpak-spawn --host`, a permission
+  Flathub's reviewers question hard (granted to IDEs); and a Flatpak can't
+  bring the core's systemd units or the widgets (they would come from the KDE
+  Store and extensions.gnome.org).
+- The packages carry the app, the core's systemd user units, the desktop
+  file and the icons (the rpm today). With the thin widgets (release 5) they
+  carry the core's D-Bus service file, the Plasma widgets (plain QML) and the
+  GNOME extension too. The release workflow builds them with the VS Code
+  extension; nothing in them is compiled per distro.
 
 ### Rust: what and when
 
@@ -656,7 +688,13 @@ of the connection rule above.
 
 ## Releases, in order
 
-Each one is a working Talpy Den.
+Each one is a working Talpy Den. Releases 1 to 3 (and 3b) are shipped (in
+1.24.x). **The order after them changed on 2026-12-04 (owner):** the app is
+shipped first, as rpm and deb with VS Code, and promoted as Talpy Den's main
+product; the Plasma and GNOME widgets come later, as thin, lightweight add-ons.
+So the old release 4 ("the switch") is split: 2.0 removes nothing. (The
+code's comments say "release 4" for the week-of-use fix round of 2026-12-02,
+shipped in 1.24.0, not for this list's 4.)
 
 1. **Core package**: the host code moves from `vscode/src` into `core/` behind
    the host services interface; VS Code runs it in-process. Nothing changes for
@@ -668,13 +706,53 @@ Each one is a working Talpy Den.
    features (phone, shortcuts, Markdown app…), the one-time import, the
    first-start setup (status line, hooks); rpm for the owner's daily use, next
    to the old widget while it's being built.
-4. **The switch (2.0)**: the core's D-Bus interface, the thin Plasma panel
-   icon and desktop widget, the thin GNOME extension, VS Code loading the app's
-   UI files when connected, the deb with its AppArmor
-   profile, the COPR and apt repositories; the old QML popup, desktop
-   dashboard and GNOME popup removed, and their code deleted and their tests
-   moved or dropped in the same release (the separate clean-up release folded
-   in, owner, 2026-11-21); docs and `docs/privacy.md` for the app.
+4. **The app for everyone (2.0)**: the app as rpm and deb on the GitHub
+   release, with the VS Code extension (Marketplace and `.vsix`) as today. The
+   old Plasma widget and GNOME extension still ship as they are (`.plasmoid`,
+   GNOME zip), frozen: kept from breaking, no new features. In order:
+   1. **Fresh-machine check**: the app on a new user with no widget, no
+      `install.sh` and no VS Code: the first-start setup (status line, hooks)
+      asks, and everything runs from the app's own files. On Fedora KDE,
+      Fedora GNOME (no tray: the app must work from its launcher alone),
+      Ubuntu 26.04 and Ubuntu 24.04.
+   2. **The deb** with its AppArmor profile (`electron-builder`'s deb target,
+      Ubuntu's dependency list).
+   3. **The release workflow** builds the rpm and the deb next to the
+      `.plasmoid`, the GNOME zip and the `.vsix`, with their checksums; CI's
+      Ubuntu runner installs the deb with AppArmor's user-namespace
+      restriction left on and starts the app.
+   4. **An update check**, since there are no repositories yet: asked once on
+      first start, off means never; it reads GitHub's releases list and sends
+      nothing about the user (see "Privacy and security rules").
+   5. **Before the release**: the newest stable Electron; the performance
+      budgets measured on the owner's laptop.
+   6. **Docs**: the README leads with the app (rpm or deb, then VS Code), the
+      widgets as "also available"; `docs/privacy.md` gets the app's section;
+      the release page's install text names the rpm and the deb.
+   7. The owner's test round, then the tag.
+5. **Thin widgets (2.x)**, when the owner wants them; Plasma and GNOME may ship
+   in separate minor releases, Plasma first (the owner's daily desktop):
+   - the core's D-Bus interface (both widgets need it);
+   - **Plasma**: the thin panel icon and the optional desktop widget; the
+     shared modules `vscode/esbuild.mjs` and `gnome/build.sh` copy from
+     `package/contents/ui` (`talpy/*.mjs`, `icons`, `sides`, `codeview`,
+     `ansi`, `keys`, `find`, `bookmarks`, `newsince`, `quote`) move to a
+     shared place first; a parity check (anything only the old popup has
+     goes into the app first); then the old popup and desktop dashboard
+     removed, their code deleted and their tests moved or dropped in the same
+     release;
+   - **GNOME**: the thin extension (on Fedora's GNOME it's the app's top-bar
+     icon, as that GNOME shows no tray icons); the old popup removed the same
+     way;
+   - **VS Code loading the app's UI files** when connected. Not urgent: until
+     then a VS Code of another build than the app's core runs its own core
+     (`coreClient.ts`: the core serves only its own build), as without the
+     app;
+   - the packages then carry the thin widgets too (see "Packaging").
+6. **Later**: the COPR and apt repositories (they need the owner's accounts;
+   from then on the rpm and deb update through the system, and the update
+   check only matters for the downloaded files); Flathub looked into (see
+   "Packaging"); an AppImage only if someone asks.
 
 ## Testing
 
@@ -688,15 +766,19 @@ Each one is a working Talpy Den.
   (`tools/render_popup.sh`'s way) and the headless GNOME Shell run
   (`tools/gnome/shell.sh`, GNOME 50 and 51).
 - The app on each target: current Fedora (KDE, GNOME), Ubuntu 26.04, and
-  Ubuntu 24.04 (the app and its tray icon, the deb's AppArmor profile).
-- The performance budgets, measured on the owner's laptop before the switch.
+  Ubuntu 24.04 (the app and its tray icon, the deb's AppArmor profile), on a
+  fresh user with no widget, no `install.sh` and no VS Code (before 2.0).
+- The deb in CI: installed on the Ubuntu runner with AppArmor's
+  user-namespace restriction on, and the app started.
+- The performance budgets, measured on the owner's laptop before 2.0.
 
 ## Decided by the owner (2026-11-20)
 
 - One app, the same for all users; a change made once reaches every platform.
 - VS Code keeps working without the app, and uses the app's core when it's
   there.
-- Switch at once: the old popup goes on release day.
+- Switch at once: the old popup goes on release day. *(Changed 2026-12-04: see
+  below.)*
 - KDE panel icon: glyph, badge, usage %; a click opens the app; no popup.
 - The desktop dashboard stays as an optional widget.
 - Parity: everything identical to today's VS Code version.
@@ -708,6 +790,18 @@ Each one is a working Talpy Den.
   Rust later, piece by piece; nothing to Rust now.
 - Harness and other agents later; the agent adapter now, made so that Gemini
   CLI and the owner's own custom-endpoint agent are easy to add.
+
+## Decided by the owner (2026-12-04)
+
+- **The app first.** 2.0 ships the app as rpm and deb on the GitHub release,
+  and VS Code as today. The app is Talpy Den's main product and is promoted
+  over the widgets.
+- **The widgets later, thin.** The Plasma widget and the GNOME extension stay,
+  as lightweight add-ons of the app (release 5); until then they ship as they
+  are, frozen: kept from breaking, no new features.
+- No switch on 2.0's release day: nothing is removed in 2.0.
+- The COPR and apt repositories after 2.0; until then the app's update check
+  (asked once). Flathub to look into after 2.0. No AppImage.
 
 ## My calls (for the owner to check)
 
@@ -737,7 +831,7 @@ Each one is a working Talpy Den.
   AppImage for now (owner, 2026-11-21).
 - `electron-builder`; Electron's crash reporter off.
 - The performance budgets' numbers.
-- The order of the releases.
+- The order of the releases (after release 3: the owner's, 2026-12-04).
 
 ## Left to the builder
 
@@ -764,3 +858,11 @@ file.
   it must ask, be undoable, and match what `install.sh` does today.
 - **GNOME's extension review** (extensions.gnome.org) for an extension that
   needs the app: it may have to ship only in the packages.
+- **Two full UIs until release 5**: the app and the old widgets side by side.
+  Only one of them notifies (the backend's election), but every change to the
+  backend must keep the old widgets working (19 Python test files read their
+  files); freezing them keeps that cost small, and release 5 shouldn't wait
+  long.
+- **Updates without repositories**: an rpm or deb installed from the GitHub
+  release learns of a new version only through the app's update check, which
+  a user may turn off.
