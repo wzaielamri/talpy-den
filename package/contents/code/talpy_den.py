@@ -1340,18 +1340,22 @@ def parked_row(profile, home, ctx, d, job, roster):
 
 def without_taken_over(rows):
     """An account's rows without the background records (no process) whose
-    conversation another background job took on after they last changed:
+    conversation another background job took on after they started:
     resumed under the id it went on in after a /clear, it's a job of its
     own (claude --bg --resume finds a job by the id's first 8 characters
-    only), and the old record stays as it was, "blocked" say, though
-    nothing of it runs or will."""
+    only), and the old record stays, "blocked" say, though nothing of it
+    runs or will. Its updatedAt says nothing here: Claude Code writes a new
+    one for much that isn't news (the service's sweeps, a respawn), so an
+    old record whose updatedAt came after the other job started stayed
+    listed beside it, both rows the one conversation. Its createdAt (its
+    process's start, for a row with one) isn't rewritten."""
     started = {}
     for s in rows:
         if s.get("jobId") and s.get("startedAt"):
             cid = chat_id(s)
             started[cid] = max(started.get(cid, 0), s["startedAt"])
     return [s for s in rows if s["pid"] is not None or not s.get("jobId")
-            or started.get(chat_id(s), 0) <= (s["since"] or s.get("startedAt") or 0)]
+            or started.get(chat_id(s), 0) <= (s.get("startedAt") or s["since"] or 0)]
 
 
 def waiting_since(s):

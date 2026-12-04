@@ -480,8 +480,8 @@ class ClearedJobTests(World):
         # (the process writing it started as the job's first id: Claude's session_id)
         path = self.transcript("work", self.R, [user("r-u", self.now - 3000, self.R, "is it standalone?"),
                                                 reply("r-a", self.now - 2990, self.R, "the new reply", session_id=self.J)])
-        return self.job("work", self.J, age=age, state="blocked", tempo="blocked", needs="login required — run /login",
-                        resumeSessionId=self.R, linkScanPath=str(path), **kw)
+        return self.job("work", self.J, age=age, state="blocked", tempo="blocked",
+                        needs=kw.pop("needs", "login required — run /login"), resumeSessionId=self.R, linkScanPath=str(path), **kw)
 
     def ids(self, r=None):
         return [s["sessionId"] for g in (r or self.collect())["groups"] for s in g["sessions"]]
@@ -500,11 +500,26 @@ class ClearedJobTests(World):
         os.remove(self.dir("work") / "sessions" / "77.json")
         self.assertEqual(self.ids(), [self.R])
 
-    def test_one_started_before_the_record_last_changed_doesnt_take_its_place(self):
+    def test_an_old_record_claude_wrote_again_stays_off_the_list(self):
+        # (the record of the job that went on in R after a /clear, written again after R was resumed as a job
+        # of its own: a sweep of Claude Code's service gives it a new updatedAt, nothing else changes; it
+        # was listed beside R's own job, both rows R's conversation and its since, the old one waiting for a login)
+        self.cleared(age=600, needs="login required — run /login · API Error: 403 Attention Required! | Cloudflare")
+        self.job("work", self.R, age=200, state="blocked", tempo="blocked", needs="Which venue?",
+                 createdAt=iso(self.now - 300))
+        path = self.dir("work") / "jobs" / self.J[:8] / "state.json"
+        rec = json.loads(path.read_text())
+        path.write_text(json.dumps({**rec, "updatedAt": iso(self.now - 10)}))
+        r = self.collect()
+        self.assertEqual(self.ids(r), [self.R])
+        s = self.row(r, self.R)
+        self.assertEqual((s["chatId"], s["state"], s["detail"]), (self.R, "waiting", "Which venue?"))
+
+    def test_a_job_started_before_the_records_own_doesnt_take_its_place(self):
+        # (R's own job, from before the one that went on in R: that one's record is the chat's, R's the old one)
         self.cleared(age=60)
-        self.job("work", self.R, age=600, state="done", createdAt=iso(self.now - 900))
-        self.live("work", "77", self.R, kind="bg", jobId=self.R[:8])
-        self.assertEqual(sorted(self.ids()), sorted([self.J, self.R]))
+        self.job("work", self.R, age=600, state="blocked", tempo="blocked", needs="Which file?", createdAt=iso(self.now - 900))
+        self.assertEqual(self.ids(), [self.J])
 
     def test_one_waiting_for_you_with_nothing_running_stays_hidden_until_it_runs_again(self):
         self.job("work", "B", age=600, state="blocked", tempo="blocked", needs="Which file?")
