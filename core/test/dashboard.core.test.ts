@@ -134,6 +134,25 @@ test("the app offers Claude Code panels only where VS Code's Claude Code extensi
   }
 });
 
+test("on Windows no check runs, and the platform note says why", async () => {
+  const { editor, notifier } = setup();
+  const ran: string[] = [];
+  const backend = new Proxy({}, { get: (_t, name: string) => async () => (ran.push(name), { status: undefined }) }) as unknown as Backend;
+  const dash = new Dashboard(new FakeHost(), editor, backend, notifier);
+  dash.platform = "win32";
+  try {
+    await dash.start();
+    await dash.refresh();
+    await dash.pollHost("lab");
+    await settle();
+    assert.deepEqual(ran, [], "no Python run: no check failing every few seconds");
+    assert.match(dash.state().platformNote, /^Talpy Den doesn't run on Windows yet/);
+    assert.equal(dash.state().errorText, "");
+  } finally {
+    dash.dispose();
+  }
+});
+
 test("an unfocused window polls at the working interval", async () => {
   const { fake, editor, notifier } = setup();
   mock.timers.enable({ apis: ["setTimeout"] });

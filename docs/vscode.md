@@ -91,7 +91,7 @@ Each chat shows its model and reasoning effort (*Opus 5.5 · max*, from the stat
 
 - VS Code 1.90 or newer.
 - Python 3.7+ on this computer (`python3`, or set `talpyDen.pythonPath`) and on every SSH host you pick.
-- Linux on this computer for its running chats to show (they are found through `/proc`); SSH hosts work from macOS too. VS Code installed as a package (`.deb`, `.rpm`, Arch's): a Flatpak VS Code runs extensions in a sandbox that can't see Claude's chats.
+- Linux on this computer for its running chats to show (they are found through `/proc`); SSH hosts work from macOS too. Not Windows yet: there the view says so and checks nothing. VS Code installed as a package (`.deb`, `.rpm`, Arch's): a Flatpak VS Code runs extensions in a sandbox that can't see Claude's chats.
 - Claude Code. A plain `~/.claude` is all it needs; more profiles (`~/.claude-*`, `$CLAUDE_CONFIG_DIR`, `talpyDen.extraConfigDirs`) are picked up as well. `claude` is found on PATH, in `~/.local/bin` and npm's, bun's, Volta's, pnpm's and nvm's folders, or on your login shell's PATH.
 - For plan usage bars: `jq`, and the status-line snippet (next section).
 

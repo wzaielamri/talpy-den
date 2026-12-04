@@ -102,6 +102,7 @@ export class Dashboard implements Disposable {
   private tracker = new TransitionTracker();
   private disposables: Disposable[] = [];
   private disposed = false;
+  platform: string = process.platform; // (the computer's: "win32" runs no check; a test's own)
   private windowHost: string | undefined;
   private claudeCodeAvailable = false;
   private claudeCodeCheckedAt = 0;
@@ -290,6 +291,9 @@ export class Dashboard implements Disposable {
 
   async start(): Promise<void> {
     if (this.disposed) return;
+    // (Windows: its checks need Linux or macOS (talpy_den.py takes fcntl, POSIX files and processes), so none
+    // runs, and the platform note says why, never a failing check every few seconds)
+    if (this.platform === "win32") return this.emit();
     void this.checkClaudeCode();
     void this.syncRecapHistory();
     void this.syncOldChats();
@@ -657,7 +661,7 @@ export class Dashboard implements Disposable {
   async refresh(changed = false, paced = false): Promise<void> {
     // (asked for a reason while a check runs: once it's done, a check of its own; the pace's own: dropped)
     if (this.localBusy && (changed || !paced)) this.again = true;
-    if (this.localBusy || this.demo || this.disposed) return;
+    if (this.localBusy || this.demo || this.disposed || this.platform === "win32") return;
     const notBefore = paced ? 0 : Date.now();
     // Claude Code starts alongside this extension and can register its commands
     // after the first check, with no event for it: look again until it's there
@@ -810,7 +814,7 @@ export class Dashboard implements Disposable {
 
   async pollHost(host: string, changed = false): Promise<void> {
     if (this.hostBusy.has(host) && changed) this.hostAgain.add(host);
-    if (this.hostBusy.has(host) || this.demo || this.disposed) return;
+    if (this.hostBusy.has(host) || this.demo || this.disposed || this.platform === "win32") return;
     const h = this.hosts.get(host);
     if (!h) return;
     this.hostBusy.add(host);
@@ -1587,10 +1591,10 @@ export class Dashboard implements Disposable {
       settings: this.settings.viewSettings(),
       demo: false,
       platformNote:
-        process.platform === "linux"
+        this.platform === "linux"
           ? ""
-          : process.platform === "win32"
-            ? "Talpy Den needs Linux or macOS: its status script doesn't run on Windows, so nothing shows here."
+          : this.platform === "win32"
+            ? "Talpy Den doesn't run on Windows yet: its checks need Linux or macOS, so nothing is checked and nothing shows here."
             : "Running chats on this computer are only detected on Linux for now; SSH hosts still work.",
       claudeCode: this.claudeCodeInfo(),
       actionError: this.actionError,

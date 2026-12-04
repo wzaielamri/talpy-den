@@ -4,6 +4,9 @@
 
 ### Better
 
+- **On Windows, the view says Talpy Den doesn't run there yet.** Its
+  checks need Linux or macOS; each one failed (*No module named 'fcntl'*),
+  again every few seconds. Now none runs.
 - **Talpy Chat no longer makes a new chat each time you send.** An old
   Claude Code (before 2.1.310) copied the chat at each message: Talpy Den
   now asks you to run `claude update` there. A chat Claude woke as a copy

@@ -46,7 +46,7 @@ and run `code --install-extension talpy-den-<version>.vsix` (or Extensions
 view → **⋯** → **Install from VSIX…**); a downloaded extension doesn't update
 by itself, so install a newer release the same way.
 
-**Needs** Linux, VS Code 1.90 or newer, Python 3.7+ and Claude Code; for the
+**Needs** Linux (not Windows yet), VS Code 1.90 or newer, Python 3.7+ and Claude Code; for the
 plan usage bars, `jq` and a small status-line snippet (**Talpy Den: Set Up
 Plan Usage Bars…** adds it). An SSH host needs key-based login (or **Log in…**
 where it wants a password) and `python3`; nothing is installed there.
