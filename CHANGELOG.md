@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Plasma widget and the GNOME extension stay at 1.24.1:** releases no longer carry their `.plasmoid` and `.zip`, and CI no longer checks them. They come back as thin add-ons of the Talpy Den app; an installed 1.24.1 keeps working as it is.
+
 ## 1.24.1 (2026-12-03)
 
 ### Highlights

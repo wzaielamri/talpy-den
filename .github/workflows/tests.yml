@@ -50,71 +50,10 @@ jobs:
       - name: The status script on a host with no Claude
         run: python3 -I package/contents/code/talpy_den.py --remote --done-hours 24 --recent 5 | tail -1 | python3 -c "import json,sys; d=json.loads(sys.stdin.read().split('@@talpy-den@@',1)[1]); assert d['ok'], d"
 
-  # The GNOME Shell extension: its logic (plain gjs, no shell needed) and
-  # that it builds (schema compiles, zip packs)
-  gnome:
-    name: GNOME extension
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install gjs
-        run: sudo apt-get update && sudo apt-get install -y gjs libglib2.0-bin
-      - name: Logic tests
-        run: gjs -m gnome/tests/test_logic.js
-      - name: Build the extension
-        run: |
-          gnome/build.sh
-          python3 -m zipfile -l gnome/build/talpy-den@wzaielamri.github.io.shell-extension.zip | grep -E 'metadata.json|schemas/gschemas.compiled|code/talpy_den.py'
-      # GNOME Shell 43/44 (Debian 12): install.sh builds this converted copy
-      # there, and port43.py stops on any API it can't convert
-      - name: Build the extension for GNOME Shell 43/44
-        run: |
-          gnome/build.sh --gnome43 "$RUNNER_TEMP/gnome43"
-          python3 -m zipfile -l "$RUNNER_TEMP/gnome43/talpy-den@wzaielamri.github.io.shell-extension.zip" | grep -E 'compat43.js|compat43prefs.js|metadata.json'
-          for f in $(find "$RUNNER_TEMP/gnome43/talpy-den@wzaielamri.github.io" -name '*.js'); do
-            gjs -c "new Function(new TextDecoder().decode(imports.gi.GLib.file_get_contents('$f')[1]))" || { echo "doesn't parse: $f"; exit 1; }
-          done
-
-  # The Plasma widget (package/): its QML passes Qt 6's qmllint (a syntax
-  # error in any file or function, an id twice in one file: Plasma wouldn't
-  # load it), its JavaScript modules parse, and its metadata and config
-  # schema are well-formed. Plasma's own QML modules aren't here: what needs
-  # them is only a warning. (Its Python is the tests above.)
-  plasma:
-    name: Plasma widget
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version: 22
-      - name: Install Qt 6's qmllint (with PySide6)
-        run: pip install "PySide6-Essentials==6.12.0"
-      - name: QML
-        run: |
-          # (the binary itself: the pyside6-qmllint wrapper exits 0 whatever it finds)
-          qmllint="$(python -c 'import os, PySide6; print(os.path.join(os.path.dirname(PySide6.__file__), "qmllint"))')"
-          "$qmllint" --version
-          mapfile -d '' files < <(find package/contents/ui -name '*.qml' -print0 | sort -z)
-          if "$qmllint" "${files[@]}" > qmllint.log 2>&1; then
-            echo "${#files[@]} files, no errors ($(grep -c '^Warning' qmllint.log) warnings: mostly Plasma's modules, not installed here)"
-          else
-            grep -A2 -E '^Error|\[syntax' qmllint.log || tail -50 qmllint.log
-            exit 1
-          fi
-      - name: JavaScript modules
-        run: find package/contents/ui -name '*.mjs' -print0 | xargs -0 -n1 node --check
-      - name: Metadata and config schema
-        run: |
-          python -m json.tool package/metadata.json > /dev/null
-          python -c "import sys, xml.dom.minidom; [xml.dom.minidom.parse(f) for f in sys.argv[1:]]" package/contents/config/main.xml
+  # (No job for the Plasma widget or the GNOME extension: they're held after
+  # 1.24.1, not published and not kept up, until they come back as thin
+  # add-ons of the app; docs/superpowers/specs/2026-11-20-talpy-den-app-design.md,
+  # "Releases, in order")
 
   # The core (core/): type check (it also fails on a vscode or electron
   # import), its tests; no VS Code, no vendor/ folder

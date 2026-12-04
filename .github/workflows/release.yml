@@ -2,10 +2,12 @@ name: release
 
 # Push a tag like v1.16.0 (the version in package/metadata.json,
 # gnome/extension/metadata.json, vscode/package.json, CHANGELOG.md and
-# vscode/CHANGELOG.md) and this builds the Plasma widget (.plasmoid), the GNOME
-# extension (.zip) and the VS Code extension (.vsix) and publishes them as one
-# GitHub release, with that version's CHANGELOG entries as its notes, and then
-# the same .vsix on the Visual Studio Marketplace. For a tag that has no
+# vscode/CHANGELOG.md) and this builds the VS Code extension (.vsix) and
+# publishes it as a GitHub release, with that version's CHANGELOG entries as its
+# notes, and then the same .vsix on the Visual Studio Marketplace. (Up to 1.24.1
+# it built the Plasma widget's .plasmoid and the GNOME extension's .zip too:
+# they're held, not published, until they come back as thin add-ons of the
+# app.) For a tag that has no
 # release yet, run it by hand (Actions → release → Run workflow) with that tag,
 # chosen under "Use workflow from" too: the Marketplace takes only a run of a
 # v* tag (a run of a branch makes the GitHub release, and its Marketplace job
@@ -83,9 +85,6 @@ jobs:
       - name: Build
         run: |
           mkdir dist
-          (cd package && python3 -m zipfile -c "../dist/talpy-den-$VERSION.plasmoid" metadata.json contents)
-          gnome/build.sh
-          cp gnome/build/talpy-den@wzaielamri.github.io.shell-extension.zip dist/
           (cd vscode && npm run package)
           mv "vscode/talpy-den-$VERSION.vsix" dist/
           mkdir vsix
@@ -105,11 +104,11 @@ jobs:
               echo "## Highlights"
               highlights CHANGELOG.md
               echo
-              echo "**Every change:** [CHANGELOG.md]($url/CHANGELOG.md) (Plasma, GNOME and VS Code) and [vscode/CHANGELOG.md]($url/vscode/CHANGELOG.md) (VS Code's own list)."
+              echo "**Every change:** [CHANGELOG.md]($url/CHANGELOG.md) (all of Talpy Den) and [vscode/CHANGELOG.md]($url/vscode/CHANGELOG.md) (VS Code's own list)."
             } > notes.md
           else
             {
-              echo "## KDE Plasma and GNOME"
+              echo "## Talpy Den"
               entry CHANGELOG.md
               echo
               echo "## VS Code"
@@ -151,15 +150,9 @@ jobs:
 
           ## Install
 
-          **KDE Plasma or GNOME, easiest:** download the source code below, unpack it and run \`./install.sh\`. It installs the Plasma widget or, in a GNOME session, the GNOME extension, and adds the status-line snippet that plan usage needs. On GNOME, log out and back in afterwards.
-
-          **Only the widget:**
-          - KDE Plasma 6: \`kpackagetool6 -t Plasma/Applet -i talpy-den-$VERSION.plasmoid\` (\`-u\` to update), then add *Talpy Den* to your panel.
-          - GNOME Shell 49 or 50: \`gnome-extensions install --force talpy-den@wzaielamri.github.io.shell-extension.zip\`, log out and back in, then \`gnome-extensions enable talpy-den@wzaielamri.github.io\`.
-
-          This way plan usage stays empty until you add \`statusline-snippet.sh\` to your status line (see the README).
-
           **VS Code:** download \`talpy-den-$VERSION.vsix\` below, then in VS Code open the Extensions view, **⋯** → **Install from VSIX…** (or run \`code --install-extension talpy-den-$VERSION.vsix\`). It needs Python 3.7+; [its README](https://github.com/wzaielamri/talpy-den/blob/$TAG/vscode/README.md) explains SSH hosts and the plan usage bars.
+
+          **KDE Plasma and GNOME:** the Plasma widget and the GNOME extension stay at [1.24.1](https://github.com/wzaielamri/talpy-den/releases/tag/v1.24.1) for now; they come back as thin add-ons of the Talpy Den app.
           NOTES
       - name: The release's files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

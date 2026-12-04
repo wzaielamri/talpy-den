@@ -45,9 +45,10 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn(f"blob/v{version}/CHANGELOG.md", notes)
             self.assertNotIn("### Every change", notes)
         else:
-            self.assertTrue(notes.startswith("## KDE Plasma and GNOME\n"))
+            self.assertTrue(notes.startswith("## Talpy Den\n"))
         self.assertIn("## Install", notes)
         self.assertIn(f"talpy-den-{version}.vsix", notes)
+        self.assertNotIn(".plasmoid", notes)  # (the widgets are held after 1.24.1: the release has no file of theirs)
 
     def test_short_notes_keep_both_lists_long_ones_link_and_cut_after_an_entry(self):
         head = "# Changelog\n\n## 9.9.9 (2030-01-01)\n\n"

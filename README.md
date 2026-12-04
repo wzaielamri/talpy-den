@@ -50,7 +50,7 @@ The widget is also on [opendesktop.org](https://www.opendesktop.org/p/2380946/).
 
 **VS Code:** install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) (or search for **Talpy Den** in the Extensions view). Or download `talpy-den-<version>.vsix` from the [latest release](https://github.com/wzaielamri/talpy-den/releases/latest), then `code --install-extension talpy-den-<version>.vsix`. It needs Python 3.7+ and works on its own or next to Talpy Den on Plasma or GNOME, also in Remote-SSH windows: see [In VS Code](docs/vscode.md). Optionally, `./install.sh --core` (Node 18+) runs Talpy Den's core once for all your VS Code windows, as a background service, instead of one in each window: [Talpy Den's core](docs/install.md#talpy-dens-core-for-vs-code-optional).
 
-Each release also has the Plasma widget as a `.plasmoid` and the GNOME extension as a `.zip`. To update: `git pull && ./install.sh` (VS Code from the Marketplace updates by itself; a downloaded `.vsix` needs the newer release's).
+Releases up to [1.24.1](https://github.com/wzaielamri/talpy-den/releases/tag/v1.24.1) also have the Plasma widget as a `.plasmoid` and the GNOME extension as a `.zip`; later ones don't, as the widget and the extension stay at 1.24.1 until they come back as thin add-ons of the Talpy Den app. To update: `git pull && ./install.sh` (VS Code from the Marketplace updates by itself; a downloaded `.vsix` needs the newer release's).
 
 ## Documentation
 
