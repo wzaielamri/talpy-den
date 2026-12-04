@@ -4,6 +4,12 @@
 
 ### Better
 
+- **Talpy Chat goes back as far as a chat goes.** A bookmark further back
+  than the newest 2000 steps said *Too far back* and a click only copied it,
+  and **Show earlier** stopped there. Now such a bookmark opens the part of
+  the chat around it (quick in a chat of any size), and **Show earlier** goes
+  on into the part before the newest 2000; its end has **Show later** and
+  **Back to latest**.
 - **The token line under an account's plan usage is gone.** It (*Tokens
   today 36.5M (236.4k out) · 7 days 3.6B (11.4M out)*) and the last days it
   unfolded said again what the **Recap** tab shows: today's and the week's
