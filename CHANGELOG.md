@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.24.2 (2026-12-04)
+
+### Highlights
+
+- **Talpy Chat no longer makes a new chat each time you send:** an old Claude Code (before 2.1.310) is asked to update instead of copying the chat at each message, a chat Claude woke as a copy goes on as that copy, a new chat is never started twice, and a chat last open in VS Code's Claude Code panel asks before it goes on in the background.
+- **A network block isn't a login problem:** a chat a Cloudflare 403 stopped (a VPN or network the API refused) says **Network blocked** instead of *Needs input · login required*, and Keep going tries it again; one whose Claude Code is too old for its model says **Needs a Claude update**.
+- **The Recap's currency always applies, in euros by default,** also where the day's exchange rate can't be downloaded.
+- **Talpy Chat goes back as far as a chat goes:** a bookmark at any distance opens the part of the chat around it, and Show earlier goes on past the newest 2000 steps.
+
+### Every change
 
 - **A chat that a network block stopped no longer says it needs a login.** When the firewall in front of Anthropic's API refused the network a chat's request came from (a VPN, a proxy, a hosting network: *API Error: 403 Attention Required! | Cloudflare*), Claude Code filed it as a login problem, and the row waited as *Needs input · login required — run /login*, though logging in can't help. It's now a stop of its own, **Network blocked**: *Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login.* It isn't counted as needing you, and **Keep going** tries it again after a pause, as for an API error. A chat whose Claude Code is too old for its model (*version 2.1.280 or newer is required*) is likewise **Needs a Claude update**, with *update it (claude update)*, and isn't retried. *Not logged in*, *Invalid API key* and an expired token are the login stop they are. App and VS Code.
 - **Two chats that need you no longer swap places in the list.** Two background chats with no process left, both *Needs input*, were ordered by the time Claude's background service last rewrote their records, which it does every few seconds, so they kept trading places. They're now ordered by when each chat itself last moved on; a live question keeps its own time.

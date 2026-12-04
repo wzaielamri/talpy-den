@@ -1,42 +1,45 @@
 # Changelog
 
-## Unreleased
+## 1.24.2
 
-### Better
+### Fixed
 
-- **A network block isn't a login problem.** A chat a Cloudflare 403
-  stopped (*Attention Required!*: a VPN or network the API refused) said
-  *Needs input · login required*; it's now **Network blocked**, not
-  counted as needing you, and **Keep going** tries it again. One whose
-  Claude Code is too old for its model says **Needs a Claude update**.
-- **Two chats that need you no longer swap places** every few seconds
-  when Claude's background service rewrites their records.
-- **On Windows, the view says Talpy Den doesn't run there yet.** Its
-  checks need Linux or macOS; each one failed (*No module named 'fcntl'*),
-  again every few seconds. Now none runs.
 - **Talpy Chat no longer makes a new chat each time you send.** An old
   Claude Code (before 2.1.310) copied the chat at each message: Talpy Den
   now asks you to run `claude update` there. A chat Claude woke as a copy
   goes on as that copy, a new chat a slow host confirmed late isn't
   started twice, and a chat last open in Claude Code's panel asks first:
   **Open in its Claude Code panel**, or go on in the background.
-- **An SSH host's button by its name says Disconnect.** It had a struck-out
-  eye (*Stop showing*); it stops reading the host and now closes the
-  connection to it too. A container's is a Disconnect as well.
+- **A network block isn't a login problem.** A chat a Cloudflare 403
+  stopped (*Attention Required!*: a VPN or network the API refused) said
+  *Needs input · login required*; it's now **Network blocked**, not
+  counted as needing you, and **Keep going** tries it again. One whose
+  Claude Code is too old for its model says **Needs a Claude update**.
 - **The Recap's currency always applies, euros by default.** Where
   ecb.europa.eu can't be reached (an SSH host, a firewall), the Recap
   stayed in dollars; it now uses the last rate it fetched, else the one
   of the day this version was made, and says so. `talpyDen.recapCurrency`
   is `EUR` unless you pick another.
-- **The right-click menu hides the selection's buttons.** *Reply to
-  this* and *Explain this*, which the menu has too, hide while it's open and
-  come back if it closes with the selection still there.
+- **Two chats that need you no longer swap places** every few seconds
+  when Claude's background service rewrites their records.
+- **On Windows, the view says Talpy Den doesn't run there yet.** Its
+  checks need Linux or macOS; each one failed (*No module named 'fcntl'*),
+  again every few seconds. Now none runs.
+
+### Better
+
 - **Talpy Chat goes back as far as a chat goes.** A bookmark further back
   than the newest 2000 steps said *Too far back* and a click only copied it,
   and **Show earlier** stopped there. Now such a bookmark opens the part of
   the chat around it (quick in a chat of any size), and **Show earlier** goes
   on into the part before the newest 2000; its end has **Show later** and
   **Back to latest**.
+- **An SSH host's button by its name says Disconnect.** It had a struck-out
+  eye (*Stop showing*); it stops reading the host and now closes the
+  connection to it too. A container's is a Disconnect as well.
+- **The right-click menu hides the selection's buttons.** *Reply to
+  this* and *Explain this*, which the menu has too, hide while it's open and
+  come back if it closes with the selection still there.
 - **The token line under an account's plan usage is gone.** It (*Tokens
   today 36.5M (236.4k out) · 7 days 3.6B (11.4M out)*) and the last days it
   unfolded said again what the **Recap** tab shows: today's and the week's
