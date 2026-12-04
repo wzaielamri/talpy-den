@@ -4,6 +4,12 @@
 
 ### Better
 
+- **Talpy Chat no longer makes a new chat each time you send.** An old
+  Claude Code (before 2.1.310) copied the chat at each message: Talpy Den
+  now asks you to run `claude update` there. A chat Claude woke as a copy
+  goes on as that copy, a new chat a slow host confirmed late isn't
+  started twice, and a chat last open in Claude Code's panel asks first:
+  **Open in its Claude Code panel**, or go on in the background.
 - **An SSH host's button by its name says Disconnect.** It had a struck-out
   eye (*Stop showing*); it stops reading the host and now closes the
   connection to it too. A container's is a Disconnect as well.
