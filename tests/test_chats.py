@@ -517,6 +517,58 @@ class ClearedJobTests(World):
         self.assertNotIn("B", td.load_dismissed(self.cache))
 
 
+class WaitingOrderTests(World):
+    """The chats that need you come first, the one asking longest first. A
+    background job with no process needs you by its record, which Claude
+    Code rewrites (a new updatedAt) for much that isn't news: its colour,
+    folder, tasks in flight, the service's sweeps. Its row goes by when the
+    chat asked (its transcript's newest entry), so two such rows don't swap
+    places at each check."""
+
+    A, B = "aaaaaaaa-mesh", "bbbbbbbb-disp"
+
+    def asking(self, sid, asked):
+        self.transcript("work", sid, [user(sid + "-u", self.now - asked - 100, sid, "go"),
+                                      reply(sid + "-a", self.now - asked, sid, "Which mesh should I fix first?")])
+        self.job("work", sid, age=asked, state="blocked", tempo="blocked", needs="Which mesh should I fix first?")
+
+    def rewrite(self, sid, age):
+        path = self.dir("work") / "jobs" / sid[:8] / "state.json"
+        rec = json.loads(path.read_text())
+        rec["updatedAt"] = iso(self.now - age)
+        path.write_text(json.dumps(rec))
+
+    def waiting(self):
+        return [(s["sessionId"], s["since"]) for g in self.collect()["groups"] for s in g["sessions"] if s["state"] == "waiting"]
+
+    def test_a_rewritten_job_record_doesnt_move_its_row(self):
+        self.asking(self.A, 3000)
+        self.asking(self.B, 2000)
+        first = [(self.A, td.to_ms(iso(self.now - 3000))), (self.B, td.to_ms(iso(self.now - 2000)))]
+        self.assertEqual(self.waiting(), first)
+        self.rewrite(self.A, 10)
+        self.assertEqual(self.waiting(), first)
+        self.rewrite(self.B, 5)
+        self.assertEqual(self.waiting(), first)
+
+    def test_news_in_a_waiting_chat_moves_it(self):
+        self.asking(self.A, 3000)
+        self.asking(self.B, 2000)
+        self.append("work", self.A, [user(self.A + "-u2", self.now - 10, self.A, "the left one"),
+                                     reply(self.A + "-a2", self.now - 5, self.A, "And the right one?")])
+        self.assertEqual(self.waiting(), [(self.B, td.to_ms(iso(self.now - 2000))), (self.A, td.to_ms(iso(self.now - 5)))])
+
+    def test_a_prompt_its_process_shows_keeps_its_status_time(self):
+        self.asking(self.A, 3000)
+        at = int((self.now - 100) * 1000)
+        self.live("work", "71", self.A, kind="bg", jobId=self.A[:8], status="waiting", waitingFor="Bash", statusUpdatedAt=at)
+        self.assertEqual(self.waiting(), [(self.A, at)])
+        # (a job with no transcript: its record's time)
+        os.remove(self.dir("work") / "sessions" / "71.json")
+        os.remove(self.dir("work") / "projects" / PROJECT / f"{self.A}.jsonl")
+        self.assertEqual(self.waiting(), [(self.A, td.to_ms(iso(self.now - 3000)))])
+
+
 class LinkCacheTests(World):
     def test_incremental_scan(self):
         path = self.transcript("personal", "T", [user("u1", self.now, "T"), reply("a1", self.now, "T")])

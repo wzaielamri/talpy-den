@@ -377,18 +377,20 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Other job fields.** `createdAt` and `updatedAt` (ISO or epoch), `name`, `displayIntent`, `intent` (the
   row's name), `cwd`, `sessionId`, and `linkScanPath` (there when the job had a transcript, so a finished job
   whose transcript is gone is hidden). `updatedAt` also picks the newest copy of a record written through a
-  switched link.
+  switched link. Claude Code writes a new `updatedAt` at every write of the record, also for what isn't news
+  (its colour, folder, `inFlight`, a scan of its links, the service's sweeps, a respawn), so a job that waits
+  for you goes by its transcript's newest entry among the chats that need you, not by `updatedAt`.
   - Used in: talpy_den.py parked_row, parked_job_state, newest_job_records, read_job, note_moved,
-    add_remote_commands, attach_command.
+    add_remote_commands, attach_command, waiting_since.
   - Check:
 
     ```bash
     jq '{createdAt,updatedAt,name,displayIntent,intent,cwd,sessionId,linkScanPath}' $C/jobs/*/state.json | head -40
     ```
-  - Breaks: finished jobs are never listed or never dropped, rows lose their names, and a stale copy of a
-    record wins.
+  - Breaks: finished jobs are never listed or never dropped, rows lose their names, a stale copy of a
+    record wins, and two jobs that need you swap places at each check.
   - Test: SessionTests.test_parked_and_finished_jobs_listed (test_talpy_den.py),
-    LiveAttributionTests.test_job_in_two_profiles_listed_once (test_chats.py).
+    LiveAttributionTests.test_job_in_two_profiles_listed_once, WaitingOrderTests (test_chats.py).
 - [ ] **A job's conversation after /clear.** `/clear` in a background chat keeps its job (and its short id):
   Claude writes the new conversation's id to `resumeSessionId` and its transcript to `linkScanPath` together
   (both at once whenever the session changes), and reads the job as `resumeSessionId ?? sessionId` from then

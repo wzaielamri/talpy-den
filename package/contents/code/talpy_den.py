@@ -1354,6 +1354,23 @@ def without_taken_over(rows):
             or started.get(chat_id(s), 0) <= (s["since"] or s.get("startedAt") or 0)]
 
 
+def waiting_since(s):
+    """When a waiting row's chat began to wait, which places it among the
+    chats that need you (the one asking longest first). A background job
+    that needs you says so in its record (no waitingFor: no prompt its
+    process shows), and Claude Code rewrites that record for much that isn't
+    news (its colour, its folder, its tasks in flight, a scan of its links,
+    the service's sweeps, a respawn), each time with a new updatedAt: two
+    such rows swapped places at every check. The newest entry of its
+    transcript's main thread (its peek's "at") moves only when the chat says
+    something new. A prompt its process shows (waitingFor) keeps its status
+    time, and a row with no transcript its record's."""
+    at = (s.get("peek") or {}).get("at")
+    if s["state"] != "waiting" or s.get("waitingFor") or not s.get("jobId") or not at:
+        return s["since"]
+    return at
+
+
 def finish_row(row, job, job_id, profile, ctx, alive):
     """Which conversation the row shows, whether it's shared, its status-line
     snapshot and its subagents."""
@@ -13536,6 +13553,9 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
                 dismissed_rows += 1
             else:
                 forget.update(ids)  # it runs again: it comes back (and is forgotten)
+                # (a background job's since is when it asked, not its record's newest write: only now, after
+                # newest_job, without_taken_over and place_chats, which go by the record's own time)
+                s["since"] = waiting_since(s)
                 shown.append(s)
         # The chats that need you first (the one asking longest first), the
         # others in the order they started, the newest last: a row (and its
