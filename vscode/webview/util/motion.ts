@@ -11,28 +11,34 @@ import { reducedMotion } from "../pets/motion";
 const SLIDE: KeyframeAnimationOptions = { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
 const APPEAR: KeyframeAnimationOptions = { duration: 380, easing: "cubic-bezier(0.5, 1, 0.89, 1)" };
 
-// The rows: the container's children with data-flip="their key"; the
-// container is their offsetParent (position: relative), so where a row is
-// doesn't count what it's sliding by
+// The rows: the container's children with data-flip="their key" (one key a
+// row: two of one key and the first slid from where the second is at every
+// render: GroupSection's listKeys); the container is their offsetParent
+// (position: relative), so where a row is doesn't count what it's sliding by
 export function useFlip(ref: RefObject<HTMLElement>): void {
   const spots = useRef<Map<string, number> | null>(null);
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box || !box.offsetParent) return; // (hidden, another tab showing: where they were stays)
     const was = spots.current;
-    const now = new Map<string, number>();
-    const still = !was || reducedMotion() || document.hidden;
-    for (const row of Array.from(box.children) as HTMLElement[]) {
-      const key = row.dataset.flip;
-      if (!key) continue;
-      const y = row.offsetTop;
-      now.set(key, y);
-      if (still) continue;
-      const from = was.get(key);
-      if (from === undefined) row.animate([{ opacity: 0, transform: "translateX(-10px)" }, { opacity: 1, transform: "none" }], APPEAR);
-      else if (Math.abs(from - y) >= 1) row.animate([{ transform: `translateY(${from - y}px)` }, { transform: "none" }], SLIDE);
-    }
-    spots.current = now;
+    const rows = (Array.from(box.children) as HTMLElement[]).filter((row) => row.dataset.flip);
+    const tops = rows.map((row) => [row.dataset.flip!, row.offsetTop] as const);
+    if (was && !reducedMotion() && !document.hidden)
+      slides(was, tops).forEach((by, i) => {
+        if (by === "new") rows[i].animate([{ opacity: 0, transform: "translateX(-10px)" }, { opacity: 1, transform: "none" }], APPEAR);
+        else if (by !== null) rows[i].animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], SLIDE);
+      });
+    spots.current = new Map(tops);
+  });
+}
+
+// What each row of a list does at a render, of the rows' keys and tops in order and where each key was at the last
+// one (was): "new" (it fades in), how far from its place it starts its slide (px, below it when positive: where it
+// was), or null (it stays)
+export function slides(was: ReadonlyMap<string, number>, tops: readonly (readonly [string, number])[]): ("new" | number | null)[] {
+  return tops.map(([key, y]) => {
+    const from = was.get(key);
+    return from === undefined ? "new" : Math.abs(from - y) >= 1 ? from - y : null;
   });
 }
 
