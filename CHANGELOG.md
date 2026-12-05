@@ -12,6 +12,8 @@
 - **VS Code: a chat in an editor tab too,** beside your code, split or in a window of its own, with the side bar still where a click opens it.
 - **Talpy Chat no longer scrolls up to an empty view while Claude works,** and its header says a chat's subagents once, on their line.
 - **Times on the 24-hour clock,** 14:05 rather than 2:05 PM, and dates day first (Sat 5 Dec); a new *Clock* setting picks the 12-hour clock instead.
+- **The app as an rpm and a deb:** each release has both, for Fedora and for Ubuntu 24.04 or later, with their checksums.
+- **The app can tell you about new versions,** if you say yes at its first start.
 
 ### Every change
 
@@ -33,6 +35,10 @@
 - **A chat's subagents are said once in Talpy Chat (the app and VS Code).** Its header has no *Agents 68/69* tag any more: the line under it says the same and more (the bar, what the running one does), unfolds them as the tag did, and its tooltip says how many are done, running, stopped and failed. The dashboard's rows keep their tag.
 - **The tags read in one order in the header and on the rows (the app and VS Code):** what a chat is first (where it runs, shared, its permission mode, such as *Auto mode*), then what a click does (*Remote Control*, its agents, its plan, …): Remote Control and the mode swapped places, so the tags you can click are side by side.
 - **Go on in Talpy Chat.** A chat last open in VS Code's Claude panel, that isn't open now, asks how to go on: **Open in its Claude Code panel**, or **Go on in Talpy Chat** (it said *Send, go on in the background*); its tooltip says the panel can open it again once it's stopped.
+- **A deb for Ubuntu 24.04 or later (the app).** Each release now has the app's deb beside its rpm, and a `SHA256SUMS` file. The deb brings an AppArmor profile, so the app's sandbox works on Ubuntu.
+- **New versions, if you want to hear of them (the app).** The first start asks *Look for new versions of Talpy Den?*; with Yes, the app asks GitHub for its latest release once a day and says when a newer one is out, with a button to its page. It sends nothing about you; the setting *Look for new versions* changes it.
+- **Turn on Remote Control works the first time too (the app and VS Code).** The first time in a Claude profile, Claude Code asks *Enable Remote Control?* first, and that question stayed open in the chat, waiting in its terminal. Talpy Den now answers it with your click.
+- **The app runs on Electron 45.6.1,** with Chromium's latest security fixes.
 
 ## 1.24.2 (2026-12-04)
 

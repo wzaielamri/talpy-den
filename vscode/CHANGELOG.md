@@ -57,6 +57,9 @@
   *Reading your chats…* (Recap, Projects, Permissions) jumped and stood
   still while the page was busy; it now turns as VS Code's own spinners
   do, and keeps turning while the page works.
+- **Turn on Remote Control works the first time too.** In a Claude
+  profile's first use, Claude Code's *Enable Remote Control?* stayed
+  open in the chat's terminal; Talpy Den now answers it with your click.
 
 ## 1.24.2
 
