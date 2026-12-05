@@ -17,7 +17,8 @@
     "build": "node esbuild.mjs",
     "test": "node esbuild.mjs && node esbuild.mjs --tests && node --test --test-concurrency=1 \"out/test/**/*.test.js\"",
     "start": "node esbuild.mjs && electron .",
-    "rpm": "node esbuild.mjs --production && electron-builder --linux rpm"
+    "rpm": "node esbuild.mjs --production && electron-builder --linux rpm",
+    "deb": "node esbuild.mjs --production && electron-builder --linux deb"
   },
   "devDependencies": {
     "@types/node": "^24.9.0",

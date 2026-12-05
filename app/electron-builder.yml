@@ -90,3 +90,42 @@ rpm:
     - "755"
     - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
     - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service
+# The deb (`npm run deb`: release/talpy-den_<version>_amd64.deb), for Ubuntu 24.04 and later: the rpm's files in the
+# rpm's places (dpkg owns every folder it unpacks, so a removal leaves none of /opt/talpy-den), and resources/
+# apparmor-profile, which every fpm package of electron-builder's carries (its apparmor-profile.tpl: userns for
+# /opt/talpy-den/talpy-den, unconfined otherwise, as Chrome's and VS Code's profiles). test/deb.test.ts checks the
+# scripts and, given TALPY_DEN_DEB, the built deb; docs/development.md has its container build and install checks.
+deb:
+  # electron-builder's after-install script, then the core's service restarted where it runs on an upgrade or a
+  # reinstall: electron-builder's makes /usr/bin/talpy-den and loads the AppArmor profile Electron's sandbox needs
+  # where unprivileged user namespaces are restricted (Ubuntu 24.04 and later), when AppArmor takes it
+  afterInstall: build/deb-after-install.tpl
+  # electron-builder's after-remove script, split: its link part on a remove, its profile part on a purge, nothing on
+  # an upgrade or a reinstall (dpkg runs the old package's postrm "upgrade" before the new one's postinst)
+  afterRemove: build/deb-after-remove.tpl
+  # the control file's Section and its short description (the Description's first line, empty without it)
+  packageCategory: utils
+  synopsis: Every Claude Code chat you have running, at a glance
+  # (depends replaces electron-builder's own list, so it names those too, and the two libraries Electron links that
+  # it leaves out, libasound.so.2 and libgbm.so.1: ldd in a bare ubuntu container. Ubuntu 24.04's t64 libraries
+  # provide the names without t64, so one list fits 24.04 and later; but liboss4-salsa-asound2 provides libasound2
+  # too, without the ALSA symbols Electron needs ("undefined symbol: snd_device_name_get_hint"), and apt took it on a
+  # bare 24.04: so ALSA's own library first, by its t64 name)
+  depends:
+    - python3
+    - libglib2.0-bin
+    - systemd
+    - "libasound2t64 | libasound2"
+    - libgbm1
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+  fpm:
+    - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
+    - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service
