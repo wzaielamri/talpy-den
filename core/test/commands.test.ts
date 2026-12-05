@@ -64,7 +64,7 @@ test("every command VS Code's palette shows is in the app, with its title and ca
   assert.equal(byId("talpyDen.toggleDemo").title.startsWith("Toggle Demo Data"), true);
   assert.equal(byId("talpyDen.answerPermissions").title, "Answer Permission Prompts from Talpy Den…");
   assert.equal(byId("talpyDen.switchAccount").title, "Default Claude Account…");
-  assert.equal(byId("talpyDen.switchAccount").menu, "3_accounts@3");
+  assert.equal(byId("talpyDen.switchAccount").menu, undefined, "in the Accounts submenu");
   // the app's own, after VS Code's: each "talpyDen.app.<name>", doing its AppAction
   const own = APP_COMMANDS.filter((c) => c.id.startsWith("talpyDen.app."));
   assert.deepEqual(own.map((c) => [c.id, c.category, c.title, c.run]), [
@@ -187,7 +187,7 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "quiet" }, settingsOf({ showPet: true })), [
     [["Talpy: Quiet", levels("Quiet")]],
     ["Open Usage Page on claude.ai"],
-    ["Claude Accounts…", "Add Claude Account…", "Default Claude Account…"],
+    [["Accounts", ["Claude Accounts…", "Add Claude Account…", "Default Claude Account…"]]],
   ]);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "still" }, settingsOf({ showPet: true }))[0], [["Talpy: Still", levels("Still")]], "still: no games either");
   assert.deepEqual(menu({ "talpyDen.needsYou": true, "talpyDen.hidden.chats": true, "talpyDen.hidden.projects": true, "talpyDen.talpyLevel": "playful" },

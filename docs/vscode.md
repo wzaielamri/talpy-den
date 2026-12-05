@@ -223,7 +223,7 @@ All in the Command Palette under **Talpy Den:**; the view's title bar and **⋯*
 | Show Hidden Chats Again, … Plans …, … Memories …, Show Hidden Projects Again | | Brings back what you hid, kind by kind (each only while something of that kind is hidden) |
 | Answer Permission Prompts from Talpy Den… | | Turns the permission hook on or off |
 | Live Mode… | | Turns the live hook on or off |
-| Claude Accounts… / Add Claude Account… / Default Claude Account… | | The accounts of this computer or an SSH host (see *Accounts* above) |
+| Claude Accounts… / Add Claude Account… / Default Claude Account… | | The accounts of this computer or an SSH host (see *Accounts* above); in the view's ⋯ menu under **Accounts** |
 | Set Up Plan Usage Bars… / Remove the Plan Usage Status-Line Snippet… | | The status-line snippet (see *Plan usage bars*) |
 | Dictation Models… | | Downloads, deletes or picks a speech model, or removes faster-whisper |
 | Suggest Hidden Replies Again | | Your usual replies hidden with a chip's *Don't suggest this* are suggested again |

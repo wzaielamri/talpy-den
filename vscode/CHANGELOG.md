@@ -15,7 +15,8 @@
 
 ### Changed
 
-- **The games are under one Games submenu** in the view's ⋯ menu.
+- **The games are under one Games submenu** in the view's ⋯ menu, and the
+  accounts' three items under one **Accounts** submenu.
 - **Set Up Plan Usage Bars… only shows when it would help:** while an
   account has no plan usage numbers, or old ones while it works.
 - **Deep Dig is harder and never the same twice.** The way through moves

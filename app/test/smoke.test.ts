@@ -580,7 +580,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.deepEqual(items, [
     "Games", "Talpy: Playful",
     "Open Usage Page on claude.ai",
-    "Claude Accounts…", "Add Claude Account…", "Default Claude Account…",
+    "Accounts",
     "Command Palette...",
   ], items.join(" | "));
   assert.equal(await page.locator(".toolbar-menu [role=separator]").count(), 3, "a line between groups");

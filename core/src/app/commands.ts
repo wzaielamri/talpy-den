@@ -7,8 +7,8 @@
 // first button, VS Code's layout-sidebar-left, where VS Code has its side bar's toggle in its title bar's layout
 // controls; its key Ctrl+B, keys.mjs's "area", in the dashboard's window), Set Up Talpy Den Again…, Show Talpy Den
 // and Quit Talpy Den. Four stay VS Code's (VSCODE_ONLY).
-// - The … menu's submenus are VS Code's too (APP_SUBMENUS: package.json's contributes.submenus): Games, and Talpy's
-//   level, the one picked checked in the app (VS Code's label says it).
+// - The … menu's submenus are VS Code's too (APP_SUBMENUS: package.json's contributes.submenus): Games, Accounts, and
+//   Talpy's level, the one picked checked in the app (VS Code's label says it).
 // - when: the palette's clause (package.json's commandPalette entry; none: always shown, as VS Code's palette shows a
 //   command with none). menuWhen: the view menu's (view/title's, without its view == talpyDen.view: the dashboard is
 //   the view). Talpy Chat's have neither: they show with a chat window in front (VS Code's activeWebviewPanelId ==
@@ -169,11 +169,11 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.liveMode", "Live Mode…"),
   session("talpyDen.dictationModels", "Dictation Models…"),
   session("talpyDen.suggestHiddenReplies", "Suggest Hidden Replies Again"),
-  session("talpyDen.switchAccount", "Default Claude Account…", { menu: "3_accounts@3" }),
+  session("talpyDen.switchAccount", "Default Claude Account…"),
   session("talpyDen.forgetRecapHistory", "Delete the Recap's Saved History…"),
   session("talpyDen.oldChats", "Old Chats"),
-  session("talpyDen.accounts", "Claude Accounts…", { menu: "3_accounts@1" }),
-  session("talpyDen.addAccount", "Add Claude Account…", { menu: "3_accounts@2" }),
+  session("talpyDen.accounts", "Claude Accounts…"),
+  session("talpyDen.addAccount", "Add Claude Account…"),
   session("talpyDen.allowOldest", "Allow the Oldest Prompt"),
   session("talpyDen.denyOldest", "Deny the Oldest Prompt"),
   ...Object.entries(CHAT_TITLES).map(([id, title]): AppCommand => ({ id, title, category: "Talpy Chat", run: SESSION_COMMANDS[id] })),
@@ -194,6 +194,10 @@ export const APP_SUBMENUS: readonly AppSubmenu[] = [
   { id: "talpyDen.games", label: "Games", menuWhen: PLAYFUL, menu: "1_view@7",
     items: [{ id: "talpyDen.playPeekaboo", menu: "1_games@1" }, { id: "talpyDen.runWithTalpy", menu: "1_games@2" },
             { id: "talpyDen.digWithTalpy", menu: "1_games@3" }] },
+  // (the accounts' three under one, as Games: the owner's "why three things concerning accounts?")
+  { id: "talpyDen.accountsMenu", label: "Accounts", menu: "3_accounts@1",
+    items: [{ id: "talpyDen.accounts", menu: "1_accounts@1" }, { id: "talpyDen.addAccount", menu: "1_accounts@2" },
+            { id: "talpyDen.switchAccount", menu: "1_accounts@3" }] },
   ...(["Playful", "Quiet", "Still"] as const).map((word): AppSubmenu => ({
     id: `talpyDen.talpy.${word.toLowerCase()}`, label: `Talpy: ${word}`, menuWhen: `config.talpyDen.showPet && ${levelIs(word.toLowerCase())}`,
     menu: "1_view@8", items: LEVEL_ITEMS,

@@ -608,6 +608,10 @@
         "label": "Games"
       },
       {
+        "id": "talpyDen.accountsMenu",
+        "label": "Accounts"
+      },
+      {
         "id": "talpyDen.talpy.playful",
         "label": "Talpy: Playful"
       },
@@ -703,19 +707,23 @@
           "group": "1_view@8"
         },
         {
-          "command": "talpyDen.accounts",
+          "submenu": "talpyDen.accountsMenu",
           "when": "view == talpyDen.view",
           "group": "3_accounts@1"
+        }
+      ],
+      "talpyDen.accountsMenu": [
+        {
+          "command": "talpyDen.accounts",
+          "group": "1_accounts@1"
         },
         {
           "command": "talpyDen.addAccount",
-          "when": "view == talpyDen.view",
-          "group": "3_accounts@2"
+          "group": "1_accounts@2"
         },
         {
           "command": "talpyDen.switchAccount",
-          "when": "view == talpyDen.view",
-          "group": "3_accounts@3"
+          "group": "1_accounts@3"
         }
       ],
       "talpyDen.games": [
