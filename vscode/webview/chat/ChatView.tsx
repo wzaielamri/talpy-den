@@ -221,9 +221,33 @@ function EditMenu({ at, room, marked, explain, onDo }: {
 function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { list: { current: HTMLDivElement | null }; itemOf: (key: string) => PaneItem | undefined;
                     copied: string; onCopy: (it: PaneItem) => void; marked: (key: string) => boolean; onMark: (it: PaneItem) => void;
                     hovered: { current: string } }) {
-  const [on, setOn] = useState<{ key: string; top: number; right: number } | null>(null);
+  const [on, setOn] = useState("");   // (the key of the message it's on)
   const [selecting, setSelecting] = useState(false);
-  hovered.current = on?.key ?? "";
+  hovered.current = on;
+  const box = useRef<HTMLDivElement>(null);
+  const rowOf = useRef<HTMLElement | null>(null);   // (the message's row, as the pointer found it)
+  // Its box on its message's top right corner, as the list is laid out now: placed again each time the view is drawn
+  // (before the view follows the list's end), so it goes with its message as the rows above change, the oldest leaving
+  // the read at the top as a turn's steps come in. A box left where the message was is past the list's end once enough
+  // went: the list counts it, and following the end scrolled there, to nothing. Its row gone: no bar
+  const place = () => {
+    const el = list.current, at = box.current;
+    if (!el || !at || !on) return;
+    let row = rowOf.current;
+    if (!row || row.parentElement !== el || row.dataset.key !== on)
+      row = rowOf.current = el.querySelector<HTMLElement>(`:scope > [data-key="${CSS.escape(on)}"]`);
+    if (!row) {
+      at.style.top = "0";   // (gone with the next drawing, before it's painted)
+      setOn("");
+      return;
+    }
+    // (its bottom on the message's top: .pane-hoverbar is drawn above that)
+    at.style.top = `${row.offsetTop}px`;
+    at.style.right = `${el.clientWidth - row.offsetLeft - row.offsetWidth}px`;
+  };
+  useLayoutEffect(place);
+  const now = useRef({ on, place });   // (the pointer's handlers': this drawing's)
+  now.current = { on, place };
   useEffect(() => {
     const el = list.current;
     if (!el) return undefined;
@@ -231,12 +255,12 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { l
       const t = e.target as Element | null;
       if (!t || t === el || t.closest(".pane-hoverbar")) return;
       const row = t.closest<HTMLElement>(".pane-you[data-key], .pane-claude[data-key]:not(.pane-asked)");
-      // (its bottom on the message's top: .pane-hoverbar is drawn above that)
-      const next = row && row.parentElement === el
-        ? { key: row.dataset.key ?? "", top: row.offsetTop, right: el.clientWidth - row.offsetLeft - row.offsetWidth } : null;
-      setOn((was) => (was && next && was.key === next.key && was.top === next.top && was.right === next.right) || was === next ? was : next);
+      rowOf.current = row && row.parentElement === el ? row : null;
+      const key = rowOf.current?.dataset.key ?? "";
+      if (key && key === now.current.on) now.current.place();   // (the same message: where it is now)
+      else setOn(key);
     };
-    const out = () => setOn(null);
+    const out = () => setOn("");
     // (a selection dragged from the list: hidden once there is one, till the button is up; listened to only meanwhile)
     let release: (() => void) | null = null;
     const down = (e: PointerEvent) => {
@@ -268,13 +292,13 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered }: { l
       el.removeEventListener("pointerdown", down);
     };
   }, []);
-  const it = on ? itemOf(on.key) : undefined;
+  const it = on ? itemOf(on) : undefined;
   if (!on || !it || selecting) return null;
-  const done = copied === on.key;
+  const done = copied === on;
   const isMarked = marked(it.key);
   return (
-    // (its place a box of no height on the message's top, the bar on it: placed by layout, its text on whole pixels)
-    <div class="pane-hoverbar-at" style={{ top: `${on.top}px`, right: `${on.right}px` }}>
+    // (its place a box of no height on the message's top (place), the bar on it: placed by layout, its text on whole pixels)
+    <div class="pane-hoverbar-at" ref={box}>
     <div class="pane-hoverbar">
       {it.at ? <span class="pane-when">{timeText(it.at, Date.now())}</span> : null}
       {canBookmark(it) ? (

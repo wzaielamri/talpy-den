@@ -260,6 +260,42 @@ describe("a message's hover tools", () => {
     await page.locator(".pane-hoverbar .md-copy").click();
     assert.ok(await until(async () => (await page.locator(".pane-hoverbar .md-copy.copied").count()) === 1, 3000), "Copied");
   });
+
+  // (the read is the newest 120 items, steps counted: on the Chat tab, which shows none, a turn's steps take the oldest
+  // messages out at the top and add nothing below, while the pointer rests on a message near the bottom)
+  test("go with their message as the messages above it leave: the list stays at its end, never on empty room", skip, async () => {
+    await show("theme=dark");
+    const now = Date.now();
+    let messages = Array.from({ length: 60 }, (_, i) => ({ kind: i % 2 ? "claude" : "you", key: `j${i}`, at: now - 3_600_000 + i * 1000,
+      text: i % 2 ? `Reply ${i}: the parser reads each date's week again and checks it.\n\n- one\n- two` : `Message ${i}: look at the weeks once more.` }));
+    const steps: Record<string, unknown>[] = [];
+    const read = (items: unknown[]) => page.evaluate((its) => window.postMessage({ type: "conversation", answer: { ok: true, items: its, more: true, stamp: `j${its.length}-${Math.random()}` } }, "*"), items);
+    await read(messages);
+    assert.ok(await until(async () => (await page.locator('.pane-list > [data-key="j59"]').count()) === 1, 5000));
+    await awhile(200);
+    const list = await page.evaluate(() => document.querySelector(".pane-list")!.getBoundingClientRect().toJSON());
+    await page.mouse.move(list.left + 200, list.bottom - 60);
+    assert.ok(await until(async () => !!(await bar()), 2000), "its tools shown");
+    for (let n = 1; n <= 4; n++) {
+      for (let s = 0; s < 6; s++) steps.push({ kind: "tool", key: `js${steps.length}`, name: "Bash", line: `Bash: step ${steps.length}`, status: "ok", summary: "", at: now + steps.length });
+      messages = messages.slice(6);
+      await read([...messages, ...steps]);
+      assert.ok(await until(async () => (await page.locator('.pane-list > [data-key="j' + (6 * n - 1) + '"]').count()) === 0, 3000), `read ${n} drawn`);
+      await awhile(150);
+      const seen = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>(".pane-list")!, v = el.getBoundingClientRect();
+        const rows = [...el.querySelectorAll<HTMLElement>(":scope > .pane-you[data-key], :scope > .pane-claude[data-key]")];
+        const working = el.querySelector(".pane-working")!.getBoundingClientRect();
+        const b = el.querySelector(".pane-hoverbar")?.getBoundingClientRect();
+        return { inView: rows.filter((r) => { const x = r.getBoundingClientRect(); return x.bottom > v.top && x.top < v.bottom; }).length,
+                 working: working.top >= v.top && working.bottom <= v.bottom, past: el.scrollHeight - (working.bottom - v.top + el.scrollTop),
+                 onItsMessage: !b || rows.some((r) => Math.abs(b.bottom - r.getBoundingClientRect().top) < 6) };
+      });
+      assert.ok(seen.inView > 0 && seen.working, `read ${n}: messages and the working line in view (${JSON.stringify(seen)})`);
+      assert.ok(seen.past < 20, `read ${n}: the list ends where its content does, ${seen.past} px past the working line`);
+      assert.ok(seen.onItsMessage, `read ${n}: the tools on their message's top`);
+    }
+  });
 });
 
 // A chat in a colour: the page framed in it, round the whole page (Black on a dark theme and White on a light one
