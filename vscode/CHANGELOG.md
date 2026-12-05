@@ -4,6 +4,12 @@
 
 ### New
 
+- **A chat in an editor tab too.** Talpy Chat's view in the side bar
+  stays where a click opens a chat; **Open in Editor Tab** (the view's
+  title bar, a chat's ⋯ menu) puts one in a tab of its own: split it
+  beside your code, drag it to another group or into a window of its own,
+  keep several open. **Move to Side Bar** puts it back. It moves with its
+  reply box and its place, and nothing is read again.
 - **Talpy can be still.** Talpy has three levels: Playful, Quiet (what
   Playful Talpy off was) and Still: no moves, nothing drawn while nothing
   changes, his face still showing what your chats do. Pick it in the
@@ -38,6 +44,8 @@
 
 ### Fixed
 
+- **A message held a moment in a Talpy Chat tab is no longer lost** when
+  VS Code moves the tab into another window.
 - **Talpy Chat no longer scrolls up to an empty view while Claude
   works:** a message's time and Copy bar, left where the message was as
   older ones left the top, made the conversation's end look further down.
