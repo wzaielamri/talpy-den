@@ -183,7 +183,7 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   // commands (the app's check on a level's)
   const title = (m: MenuShown): unknown => (m.submenu ? [m.title, m.submenu.map(title)] : m.checked === undefined ? m.title : `${m.checked ? "(•)" : "( )"} ${m.title}`);
   const menu = (context: Record<string, unknown>, settings: HostSettings) => viewTitle(context, settings).menu.map((group) => group.map(title));
-  const levels = (picked: string) => ["Playful Talpy", "Quiet Talpy", "Still Talpy"].map((t) => `${t.startsWith(picked) ? "(•)" : "( )"} ${t}`);
+  const levels = (picked: string) => ["Playful", "Quiet", "Still"].map((l) => `${l === picked ? "(•)" : "( )"} Make Talpy ${l}`);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "quiet" }, settingsOf({ showPet: true })), [
     [["Talpy: Quiet", levels("Quiet")]],
     ["Open Usage Page on claude.ai"],

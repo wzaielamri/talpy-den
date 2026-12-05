@@ -686,8 +686,8 @@ for (const mode of MODES) {
     }
   });
 
-  // Talpy's level in the tray's More (Task 26, levels since): the setting talpyLevel, as the … menu's Playful, Quiet and
-  // Still Talpy write it; the window's view follows (the tray's menu: no games unless he's playful, the level checked;
+  // Talpy's level in the tray's More (Task 26, levels since): the setting talpyLevel, as the … menu's Make Talpy Playful,
+  // Quiet and Still write it; the window's view follows (the tray's menu: no games unless he's playful, the level checked;
   // the context key the menus show by)
   test(`${mode}: setTalpyLevel sets talpyLevel`, linuxOnly, async () => {
     const world = newWorld("app");

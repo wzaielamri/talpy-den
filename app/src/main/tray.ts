@@ -40,7 +40,7 @@
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
 //   Projects Again (n), each only while some are hidden (view.menu.hidden); then More, a submenu (the owner's answer to
 //   Q5: the widget lists these flat): Play Peekaboo with Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with
-//   the pets shown and Talpy playful), Talpy's level as radio items, Playful, Quiet and Still Talpy, the one now checked,
+//   the pets shown and Talpy playful), Talpy's level as radio items, Playful, Quiet and Still, the one now checked,
 //   under a heading of its own (view.menu.level: with the pets shown), and Open Usage Page on claude.ai, always (so More
 //   is never empty); then Default Account, the accounts as radio items, the default one
 //   checked (view.menu.accounts: when more than one can be the default), under a heading that's an item of its own
@@ -114,7 +114,7 @@ const NO_MENU: TrayMenuView = { hidden: [], games: [], level: null, accounts: []
 // The games' items, by VS Code's commands' titles (talpyDen.playPeekaboo, runWithTalpy, digWithTalpy)
 const GAME_TITLES: Readonly<Record<GameName, string>> = { peekaboo: "Play Peekaboo with Talpy", run: "Run with Talpy", dig: "Dig with Talpy" };
 // (VS Code's commands' words for Talpy's levels)
-const LEVEL_TITLES: Readonly<Record<TalpyLevel, string>> = { playful: "Playful Talpy", quiet: "Quiet Talpy", still: "Still Talpy" };
+const LEVEL_TITLES: Readonly<Record<TalpyLevel, string>> = { playful: "Playful", quiet: "Quiet", still: "Still" };
 
 // The colour the glyphs are drawn in for each (build/trayIcons.mjs COLOURS: Breeze's panel text, Breeze Dark's)
 const DRAWN: Readonly<Record<"light" | "dark", string>> = { light: "#232629", dark: "#fcfcfc" };

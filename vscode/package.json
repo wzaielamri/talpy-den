@@ -191,17 +191,17 @@
       },
       {
         "command": "talpyDen.talpyPlayful",
-        "title": "Playful Talpy",
+        "title": "Make Talpy Playful",
         "category": "Talpy Den"
       },
       {
         "command": "talpyDen.talpyQuiet",
-        "title": "Quiet Talpy",
+        "title": "Make Talpy Quiet",
         "category": "Talpy Den"
       },
       {
         "command": "talpyDen.talpyStill",
-        "title": "Still Talpy",
+        "title": "Make Talpy Still",
         "category": "Talpy Den"
       },
       {

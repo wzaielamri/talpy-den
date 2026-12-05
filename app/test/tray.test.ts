@@ -263,23 +263,23 @@ test("the menu has the widget's items in its order, each running its call; the g
   assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "-", "New Chat…", "Find a Chat…", "-",
     "Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
   const more = submenu(t.icon.menu!, "More");
-  assert.deepEqual(more.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "-", "Talpy", "Playful Talpy", "Quiet Talpy",
-    "Still Talpy", "-", "Open Usage Page on claude.ai"]);
+  assert.deepEqual(more.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "-", "Talpy", "Playful", "Quiet", "Still", "-",
+    "Open Usage Page on claude.ai"]);
   assert.equal(more.items[4].enabled, false, "Talpy: a heading");
   assert.deepEqual(more.items.slice(5, 8).map((i) => [i.type, i.checked]), [["radio", true], ["radio", false], ["radio", false]], "Playful checked");
   for (const label of ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)"]) t.icon.menu!.click(label);
-  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Still Talpy", "Open Usage Page on claude.ai"]) more.click(label);
+  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Still", "Open Usage Page on claude.ai"]) more.click(label);
   assert.deepEqual(t.ran, [{ call: "refresh" }, { call: "showHidden", kind: "chats" }, { call: "showHidden", kind: "projects" },
     { call: "play", game: "peekaboo" }, { call: "play", game: "run" }, { call: "play", game: "dig" }, { call: "setTalpyLevel", level: "still" },
     { call: "openUsagePage" }]);
   assert.deepEqual(t.labels, ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy",
-    "Still Talpy", "Open Usage Page on claude.ai"], "each with its label (a failure names it)");
+    "Still", "Open Usage Page on claude.ai"], "each with its label (a failure names it)");
   // (Talpy quiet: no games, Quiet checked, and a click on Playful makes him playful)
   t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], level: "quiet" } }));
   const off = submenu(t.icon.menu!, "More");
-  assert.deepEqual(off.labels(), ["Talpy", "Playful Talpy", "Quiet Talpy", "Still Talpy", "-", "Open Usage Page on claude.ai"]);
+  assert.deepEqual(off.labels(), ["Talpy", "Playful", "Quiet", "Still", "-", "Open Usage Page on claude.ai"]);
   assert.deepEqual(off.items.slice(1, 4).map((i) => i.checked), [false, true, false]);
-  off.click("Playful Talpy");
+  off.click("Playful");
   assert.deepEqual(t.ran.at(-1), { call: "setTalpyLevel", level: "playful" });
   // (made again only when the menu's items change: not for the same ones)
   const made = t.icon.menus;

@@ -607,7 +607,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await page.keyboard.press("ArrowUp");
   assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
   await page.keyboard.press("ArrowDown");
-  assert.equal(await keyboardOn(), "Dig with Talpy");
+  assert.equal(await keyboardOn(), "Games");
   await page.keyboard.press("End");
   assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
   await page.keyboard.press("Home");

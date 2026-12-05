@@ -158,9 +158,10 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy"),
   session("talpyDen.runWithTalpy", "Run with Talpy"),
   session("talpyDen.digWithTalpy", "Dig with Talpy"),
-  session("talpyDen.talpyPlayful", "Playful Talpy"),
-  session("talpyDen.talpyQuiet", "Quiet Talpy"),
-  session("talpyDen.talpyStill", "Still Talpy"),
+  // (Make Talpy …, not "Quiet Talpy": "quit" in the command menu would find that first, by its words, before Quit Talpy Den)
+  session("talpyDen.talpyPlayful", "Make Talpy Playful"),
+  session("talpyDen.talpyQuiet", "Make Talpy Quiet"),
+  session("talpyDen.talpyStill", "Make Talpy Still"),
   app("talpyDen.openSettings", "Open Settings", "openSettings", { icon: "gear", toolbar: 4 }),
   session("talpyDen.toggleDemo", "Toggle Demo Data (for Screenshots)"),
   app("talpyDen.showLog", "Show Log", "showLog"),
@@ -182,7 +183,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   app("talpyDen.app.quit", "Quit Talpy Den", "quit"),
 ];
 
-// Talpy's level, picked in a submenu whose label says the one now: Playful, Quiet or Still Talpy
+// Talpy's level, picked in a submenu whose label says the one now: Make Talpy Playful, Quiet or Still
 const LEVEL_ITEMS = (["playful", "quiet", "still"] as const).map((level, i) => ({
   id: `talpyDen.talpy${level[0].toUpperCase()}${level.slice(1)}`, menu: `1_level@${i + 1}`, checkedWhen: levelIs(level),
 }));

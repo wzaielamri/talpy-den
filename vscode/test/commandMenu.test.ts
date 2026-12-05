@@ -70,6 +70,12 @@ test("the letters that match are VS Code's: a part as typed, else each word's", 
   assert.deepEqual(row.matches, [{ start: 11, end: 13 }, { start: 15, end: 19 }]);
 });
 
+// (the levels are Make Talpy …: "Quiet Talpy" matched "quit" by its words, Qui-et T-alpy, and came first by its label)
+test("quit finds Quit Talpy Den first, not one of Talpy's levels", () => {
+  assert.equal(commandLabel(items[commandRows(items, "quit", [])[0].index]), "Talpy Den: Quit Talpy Den");
+  assert.ok(commandRows(items, "quiet", []).some((r) => items[r.index].id === "talpyDen.talpyQuiet"));
+});
+
 test("words that match only out of order: under similar commands, after the rest", () => {
   const rows = commandRows(items, "plans hidden", []);
   assert.deepEqual(rows.map((r) => [commandLabel(items[r.index]), r.heading, r.matches]), [
