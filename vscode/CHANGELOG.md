@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Talpy can be still.** Talpy has three levels: Playful, Quiet (what
+  Playful Talpy off was) and Still: no moves, nothing drawn while nothing
+  changes, his face still showing what your chats do. Pick it in the
+  view's ⋯ menu (**Talpy: Playful**) or the *Talpy level* setting.
+- **The Claude Code extension's claude, where there's no claude command.**
+  Background chats, new chats in Talpy Chat, Keep going and the usage
+  numbers now work with the Claude Code extension alone: Talpy Den runs
+  the `claude` it comes with (the Open in switch's tooltip says so).
+
+### Changed
+
+- **The games are under one Games submenu** in the view's ⋯ menu.
+- **Set Up Plan Usage Bars… only shows when it would help:** while an
+  account has no plan usage numbers, or old ones while it works.
+- **Deep Dig is harder and never the same twice.** The way through moves
+  right and left from row to row, rows come near and far apart, the ways
+  narrow deeper down, and roots are thicker with rounded ends.
+- **What a missing claude command keeps from you, on hover:** what's
+  greyed out for it says, in its tooltip, what the command brings and
+  where to install it.
+- **Go on in Talpy Chat:** a chat last open in Claude Code's panel asks
+  **Open in its Claude Code panel** or **Go on in Talpy Chat**.
+
+### Fixed
+
+- **Two rows of one chat are gone, and rows no longer jump.** A
+  background chat's old record no longer shows beside the chat it went on
+  in after a `/clear`, and two rows of one chat no longer look as if they
+  swap places.
+- **The loading circle turns smoothly again.** The spinner beside
+  *Reading your chats…* (Recap, Projects, Permissions) jumped and stood
+  still while the page was busy; it now turns as VS Code's own spinners
+  do, and keeps turning while the page works.
+
 ## 1.24.2
 
 ### New
