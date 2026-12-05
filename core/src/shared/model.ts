@@ -345,8 +345,17 @@ export function canShareRecent(status: Status | null | undefined): boolean {
   return shareAccounts(status).length >= 2;
 }
 
-export function shareTitle(host?: string): string {
-  return `Continue on another account…\nShare this chat with your other accounts${containerOf(host) ? ` in ${hostLabel(host!)}` : host ? ` on ${host}` : ""} and pick it up there, or keep it on one account only.`;
+// The chat's menu's one item for its machine's other accounts (Share… and Move to another account… were two):
+// share: a chat no Claude has open, which can also be shared with all of them, or kept on one only
+export function moveLabel(share: boolean): string {
+  return share ? "Share or move to another account…" : "Move to another account…";
+}
+
+export function moveTitle(ref: Pick<ChatRef, "host" | "pid" | "kind">, share: boolean): string {
+  const where = containerOf(ref.host) ? ` in ${hostLabel(ref.host!)}` : ref.host ? ` on ${ref.host}` : "";
+  const first = ref.pid == null ? "" : ref.kind === "bg" ? "this background chat is stopped first (claude stop), then " : "Claude here quits first (its terminal stays open), then ";
+  return `${moveLabel(share)}\nPick one of your other accounts${where}: ${first}the chat is shared with it and reopens there in a terminal.` +
+    (share ? "\nOr share it with all your accounts, or keep it on one account only." : "");
 }
 
 // Removing only hides a finished row, also one whose process is still there,

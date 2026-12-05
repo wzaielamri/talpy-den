@@ -42,6 +42,15 @@
 - **Go on in Talpy Chat:** a chat last open in Claude Code's panel asks
   **Open in its Claude Code panel** or **Go on in Talpy Chat**.
 
+- **Shared, Remote Control and Keeps going side by side:** a chat's tags
+  a click acts on come after where it runs and its mode, on its row and
+  in Talpy Chat's header. *Shared* opens Share or move to another
+  account…; *Keeps going* moved up from the row's bottom line, and the
+  header shows it too.
+- **One item for your other accounts:** *Share…* and *Move to another
+  account…* in a chat's ⋯ menu are one, **Share or move to another
+  account…**.
+
 ### Fixed
 
 - **A message held a moment in a Talpy Chat tab is no longer lost** when

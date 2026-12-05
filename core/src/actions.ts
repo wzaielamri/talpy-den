@@ -32,6 +32,7 @@ import {
   limitReset,
   canEndChat,
   canMoveToClaudeCode,
+  canShare,
   chatRefOf,
   claudeCodeHere,
   claudeCommandHint,
@@ -677,55 +678,9 @@ export class Actions {
 
   // ---------------------------------------------------------------- shared chats
 
-  // Share a chat with your other accounts, continue it on one, or keep it on
-  // one only, between the accounts of the chat's machine: this computer's
-  // (jump.py does it, through the widget's sharing.py) or its SSH host's
-  // (remote.py runs sharing.py there). The view offers this with two or more
-  // accounts there.
+  // Share… (the dashboard's older message): the chat's menu's one item for its machine's other accounts now
   async share(chat: ChatRef): Promise<void> {
-    if (this.demoOnly()) return;
-    const host = chat.host;
-    const accounts = shareAccounts(machineStatus(this.dash.state(), host));
-    const here = accounts.find((g) => g.profileKeys.includes(chat.profileDir));
-    type Item = PickItem & { kind2?: "continue" | "share" | "keeponly"; group?: Group };
-    const items: Item[] = [];
-    for (const g of accounts) {
-      if (g === here) continue;
-      items.push({ label: chat.shared ? `Continue on ${g.title}` : `Share and continue on ${g.title}`, kind2: "continue", group: g });
-    }
-    if (!chat.shared) items.push({ label: "Share with all accounts", kind2: "share" });
-    else {
-      items.push({ label: "", separator: true });
-      for (const g of accounts) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
-    }
-    const pick = await this.host.pick(items, { placeHolder: host ? `${chat.name} ${hostWhere(host)}` : chat.name });
-    if (!pick?.kind2) return;
-    if (pick.kind2 === "keeponly") {
-      const others = accounts.filter((g) => g !== pick.group).map((g) => g.title).join(", ");
-      const ok = await this.host.message(
-        "warning",
-        `Keep “${chat.name}” only on ${pick.group!.title}?`,
-        { modal: true, detail: `It leaves the chat lists of ${others || "the other accounts"}; the conversation stays on ${pick.group!.title}. It can't be open in Claude meanwhile.` },
-        `Keep Only on ${pick.group!.title}`,
-      );
-      if (ok !== `Keep Only on ${pick.group!.title}`) return;
-    }
-    const flag = { continue: "--continue", share: "--share", keeponly: "--unshare" }[pick.kind2];
-    // the account it goes to; for "all accounts", the one whose copy is shared
-    const profile = pick.group?.shareProfile || chat.profileDir || "";
-    const id = chat.chatId || chat.sessionId;
-    // Continuing it opens it like any chat: in VS Code's terminal (a host's
-    // through ssh), unless openIn says the desktop's (then jump.py or
-    // remote.py opens that itself)
-    const print = pick.kind2 === "continue" && this.settings.openIn() !== "system" ? ["--print-command"] : [];
-    const answer = host
-      ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : []), ...print])
-      : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...print, ...this.settings.configDirArgs()]);
-    if (this.report(answer, "Couldn't share it")) {
-      if (answer.command) await this.inTerminal(`${host ?? ""}|${id}|${pick.group?.shareProfile ?? ""}`, chat.name, answer.command, this.place(host), this.chatOn(host));
-      else if (pick.kind2 !== "continue") this.dash.setActionInfo(answer.message);
-    }
-    this.refresh(host);
+    return this.moveAccount(chat);
   }
 
   // ---------------------------------------------------------------- chats a usage limit stopped
@@ -748,25 +703,57 @@ export class Actions {
     this.refresh(host);
   }
 
-  // Move to another account… (the chat's menu): the hand-over above, to an account you pick among its machine's
-  // others (the chat's own left out): the one the hand-over would pick first (room left in the limit that stopped
-  // it, handoverTarget), each with its 5-hour use
+  // Share or move to another account… (the chat's menu, a Shared tag's click; Share… and Move to another account…
+  // were two items, and both moved it), between the accounts of the chat's machine: this computer's (jump.py does
+  // it, through the widget's sharing.py) or its SSH host's (remote.py runs sharing.py there). First the accounts to
+  // move it to, its own left out, the one the hand-over would pick first at the top (room left in the limit that
+  // stopped it, handoverTarget), each with its 5-hour use: the hand-over above (shared with it, reopened there; a
+  // running chat stopped first). Then, for a chat no Claude has open (canShare; a recent one), Share with all
+  // accounts, or, shared, Keep only on … (asked first)
   async moveAccount(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
-    const status = machineStatus(this.dash.state(), chat.host);
+    const host = chat.host;
+    const status = machineStatus(this.dash.state(), host);
     const accounts = shareAccounts(status);
     const others = accounts.filter((g) => !(g.profileKeys ?? []).includes(chat.profileDir));
-    if (!others.length) return this.fail(`${chat.name} has no other account to move to ${chat.host ? hostWhere(chat.host) : "on this computer"}.`);
+    if (!others.length) return this.fail(`${chat.name} has no other account to move to ${host ? hostWhere(host) : "on this computer"}.`);
     const row = status?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
     const first = row ? handoverTarget(row, accounts)?.shareProfile : undefined;
     const ordered = [...others.filter((g) => g.shareProfile === first), ...others.filter((g) => g.shareProfile !== first)];
-    type Item = PickItem & { shareProfile: string };
+    const shareToo = row ? canShare(row, status) : chat.pid == null;
+    type Item = PickItem & { kind2?: "move" | "share" | "keeponly"; group?: Group };
     const items: Item[] = ordered.map((g) => {
       const used = (g.limits ?? g.accountLimits)?.windows.find((w) => w.key === "five_hour")?.pct;
-      return { label: g.title, ...(used !== undefined ? { description: `${Math.round(used)}% used` } : {}), shareProfile: g.shareProfile! };
+      return { label: `Move to ${g.title}`, ...(used !== undefined ? { description: `${Math.round(used)}% used` } : {}), kind2: "move" as const, group: g };
     });
-    const picked = await this.host.pick(items, { placeHolder: `Move “${chat.name}” to which account?` });
-    if (picked) await this.handOver(chat, picked.shareProfile);
+    if (shareToo) {
+      items.push({ label: "", separator: true });
+      if (!chat.shared) items.push({ label: "Share with all accounts", kind2: "share" });
+      else for (const g of accounts) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
+    }
+    const where = host ? ` ${hostWhere(host)}` : "";
+    const pick = await this.host.pick(items, { placeHolder: shareToo ? `Move “${chat.name}”${where} to another account, or share it` : `Move “${chat.name}”${where} to which account?` });
+    if (!pick?.kind2) return;
+    if (pick.kind2 === "move") return this.handOver(chat, pick.group!.shareProfile!);
+    if (pick.kind2 === "keeponly") {
+      const rest = accounts.filter((g) => g !== pick.group).map((g) => g.title).join(", ");
+      const ok = await this.host.message(
+        "warning",
+        `Keep “${chat.name}” only on ${pick.group!.title}?`,
+        { modal: true, detail: `It leaves the chat lists of ${rest || "the other accounts"}; the conversation stays on ${pick.group!.title}. It can't be open in Claude meanwhile.` },
+        `Keep Only on ${pick.group!.title}`,
+      );
+      if (ok !== `Keep Only on ${pick.group!.title}`) return;
+    }
+    const flag = pick.kind2 === "share" ? "--share" : "--unshare";
+    // the account it stays on; for "all accounts", the one whose copy is shared
+    const profile = pick.group?.shareProfile || chat.profileDir || "";
+    const id = chat.chatId || chat.sessionId;
+    const answer = host
+      ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : [])])
+      : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...this.settings.configDirArgs()]);
+    if (this.report(answer, "Couldn't share it")) this.dash.setActionInfo(answer.message);
+    this.refresh(host);
   }
 
   // ---------------------------------------------------------------- plans

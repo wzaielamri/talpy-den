@@ -1,4 +1,6 @@
 import type { Tone } from "../../vendor/icons.mjs";
+import { keptTitle } from "../../../core/src/shared/model";
+import type { KeptChat, SharedInfo } from "../../../core/src/shared/types";
 import { I, Icon, T, type IconName } from "../util/icons";
 
 // Whether tests ran after a chat's last edit and how they went: its icon
@@ -35,4 +37,18 @@ export function Tag(props: {
       {props.text}
     </span>
   );
+}
+
+// A shared chat's tag (a dashboard row's, Talpy Chat's header's): title, what sharedTagTitle says of it. onClick: its
+// menu's Share or move to another account…, where the menu offers it (share: a chat no Claude has open, which that
+// list can also keep on one account); without it, the tag only says so
+export function SharedTag({ shared, title, share, onClick }: { shared: SharedInfo; title: string; share: boolean; onClick?: () => void }) {
+  return <Tag icon={I.share} text={shared.forkOf ? "Shared copy" : "Shared"} onClick={onClick}
+    title={title + (onClick ? `\n\nClick to move it to another account${share ? ", or keep it on one account only" : ""}.` : "")} />;
+}
+
+// A chat that keeps going after every usage limit (a row's, Talpy Chat's header's): a click switches it off
+export function KeptTag({ kept, onOff }: { kept: KeptChat; onOff: () => void }) {
+  return <Tag icon={I.keepGoing} text={"Keeps going" + (kept.error ? " (gave up)" : kept.note ? " (can't go on now)" : "")}
+    active={!kept.error} warning={!!kept.error || !!kept.note} title={keptTitle(kept)} onClick={onOff} />;
 }

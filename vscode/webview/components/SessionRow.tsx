@@ -9,7 +9,6 @@ import {
   hasPeek,
   hostLabel,
   keptChat,
-  keptTitle,
   machineStatus,
   modeHint,
   modeText,
@@ -51,7 +50,7 @@ import { words } from "../util/words";
 import { Elided } from "./Elided";
 import { IconButton } from "./IconButton";
 import { PeekPanel } from "./PeekPanel";
-import { Tag, TestsTag } from "./Tag";
+import { KeptTag, SharedTag, Tag, TestsTag } from "./Tag";
 
 // The color class of a chat's state; a failed chat stands out from done ones
 export function stateClass(state: string, reason: string): string {
@@ -183,17 +182,23 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           {isBackground(s) && attachedTag(s.attached) ? (
             <Tag text={attachedTag(s.attached)!.tag} title={attachedTag(s.attached)!.title} />
           ) : null}
-          {/* what it is first (where, shared, its mode), then what a click does (Remote Control, its agents, its plan…), in
-              Talpy Chat's header's order (ChatView.tsx) */}
-          {s.shared ? <Tag icon={I.share} text={s.shared.forkOf ? "Shared copy" : "Shared"} title={sharedTagTitle(s)} /> : null}
+          {/* what it is first (where, its mode), then what a click does (shared, Remote Control, Keeps going, its agents,
+              its plan…), in Talpy Chat's header's order (ChatView.tsx) */}
           {mode ? (
             <Tag text={mode} warning={s.peek?.mode === "bypassPermissions"} title={`Permission mode: ${mode}\n${modeHint(s.peek?.mode)}`} />
+          ) : null}
+          {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
+          {s.shared ? (
+            <SharedTag shared={s.shared} title={sharedTagTitle(s)} share={menu.facts.share}
+              onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />
           ) : null}
           {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
           {remoteControlPage(s.remoteControl) ? (
             <Tag icon={I.remoteControl} text={REMOTE_CONTROL_TAG} active title={REMOTE_CONTROL_TIP}
               onClick={() => post({ type: "openRemoteControl", chat })} />
           ) : null}
+          {/* it keeps going after every usage limit (a click switches that off) */}
+          {kept ? <KeptTag kept={kept} onOff={() => post({ type: "keepGoing", chat, on: false })} /> : null}
           {agents ? (
             <Tag
               text={`Agents ${agents.done}/${agents.total}`}
@@ -318,7 +323,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           )
         ) : null}
 
-        {goOn || goingOn || kept ? (
+        {/* (what can be done at a limit: Goes on at …, or the Keep going it offers; Keeps going is a tag above) */}
+        {goingOn || (goOn && !kept) ? (
           <div class="handover small">
             {goingOn ? (
               <IconButton
@@ -345,16 +351,6 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               >
                 <span class="btn-words">Keep going</span>
               </IconButton>
-            ) : null}
-            {kept ? (
-              <Tag
-                icon={I.keepGoing}
-                text={"Keeps going" + (kept.error ? " (gave up)" : kept.note ? " (can't go on now)" : "")}
-                active={!kept.error}
-                warning={!!kept.error || !!kept.note}
-                title={keptTitle(kept)}
-                onClick={() => post({ type: "keepGoing", chat, on: false })}
-              />
             ) : null}
           </div>
         ) : null}

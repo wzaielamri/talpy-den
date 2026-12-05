@@ -274,19 +274,42 @@ test("a switch's act says whether its action took; a failure says why", async ()
     { ok: false, message: "Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now." });
 });
 
-test("move to another account picks among the machine's other accounts, then hands over to the one picked", async () => {
+test("share or move to another account: the machine's other accounts to move it to, then sharing it; a pick hands over", async () => {
   const stopped = session({ stopped: limit });
   const personal = account("personal", 97, { sessions: [stopped] });
   const { fake, helpers, deps } = realActions(stateOf([personal, account("team", null), account("work", 10)]));
-  fake.answer.pick = (items) => items.find((i) => i.label === "team · Max");
+  fake.answer.pick = (items) => items.find((i) => i.label === "Move to team · Max");
   const chat = { key: stopped.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "chat", pid: null } as ChatRef;
   await runChatAct(deps, chat, { act: "moveAccount" });
   assert.equal(fake.recorded.picks.length, 1);
   const { items, options } = fake.recorded.picks[0];
-  assert.equal(options?.placeHolder, "Move “Fix it” to which account?");
-  // the chat's own account left out; the one the hand-over would pick (room left in the limit that stopped it) first
-  assert.deepEqual(items.map((i) => [i.label, i.description]), [["work · Max", "10% used"], ["team · Max", undefined]]);
+  assert.equal(options?.placeHolder, "Move “Fix it” to another account, or share it");
+  // the chat's own account left out; the one the hand-over would pick (room left in the limit that stopped it) first;
+  // then, a chat no Claude has open, sharing it with all of them (Share… was an item of its own)
+  assert.deepEqual(items.map((i) => [i.label, i.description, !!i.separator]),
+    [["Move to work · Max", "10% used", false], ["Move to team · Max", undefined, false], ["", undefined, true], ["Share with all accounts", undefined, false]]);
   assert.deepEqual(helpers, [["jump.py", ["--continue", "c1", "--profile", "team", "--print-command"]]]);
+  // the old Share… message goes there too: shared with all of them, nothing reopened
+  fake.answer.pick = (items) => items.find((i) => i.label === "Share with all accounts");
+  await runChatAct(deps, chat, { act: "share" });
+  assert.deepEqual(helpers[1], ["jump.py", ["--share", "c1", "--profile", ".claude-personal"]]);
+  // a shared one: kept on one account, asked first (no answer here: nothing unshared)
+  let offered: string[] = [];
+  fake.answer.pick = (items) => {
+    offered = items.map((i) => i.label);
+    return undefined;
+  };
+  await runChatAct(deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
+  assert.deepEqual(offered.slice(-3), ["Keep only on personal · Max…", "Keep only on team · Max…", "Keep only on work · Max…"]);
+  assert.equal(helpers.length, 2);
+  // running, idle in its terminal: the accounts alone, and Claude there quits first
+  const idle = session({ pid: 4242, state: "idle" });
+  const live = realActions(stateOf([account("personal", 97, { sessions: [idle] }), account("work", 10)]));
+  live.fake.answer.pick = (items) => items[0];
+  await runChatAct(live.deps, { ...chat, key: idle.key, pid: 4242 } as ChatRef, { act: "moveAccount" });
+  assert.deepEqual(live.fake.recorded.picks[0].items.map((i) => i.label), ["Move to work · Max"]);
+  assert.equal(live.fake.recorded.picks[0].options?.placeHolder, "Move “Fix it” to which account?");
+  assert.deepEqual(live.helpers, [["jump.py", ["--continue", "c1", "--profile", "work", "--end-first", "--print-command"]]]);
   // Escape: nothing moves
   const none = realActions(stateOf([personal, account("work", 10)]));
   await runChatAct(none.deps, chat, { act: "moveAccount" });

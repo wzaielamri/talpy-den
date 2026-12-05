@@ -828,3 +828,54 @@ describe("a spinner on the dashboard's page", () => {
     assert.equal(unseen, 0);
   });
 });
+
+// The tags a click acts on, side by side after what a chat is (where it runs, its mode): Shared (it opens Share or move
+// to another account…, the menu's one item for the other accounts), Remote Control and Keeps going (a click switches it
+// off), in a dashboard row's line and in Talpy Chat's header alike; Keeps going is no longer in the row's line of what can
+// be done at a limit. The harnesses' ?tags=1: a background chat (the header's: a chat) shared, Remote Control on and
+// keeping going. What each click posts is what the page tells its host (the harness's harness-post event)
+describe("the tags a click acts on", () => {
+  // (the page's posts from now on, as the host gets them)
+  const listen = () => page.evaluate(() => {
+    const w = window as unknown as { posted: unknown[] };
+    w.posted = [];
+    window.addEventListener("harness-post", (e) => void w.posted.push((e as CustomEvent).detail));
+  });
+  const posted = () => page.evaluate(() => (window as unknown as { posted: unknown[] }).posted);
+  // (a line's tags: their words, and whether each is a button)
+  const tagsOf = (line: string) => page.evaluate((sel) => [...document.querySelector(sel)!.querySelectorAll(".tag")]
+    .map((t) => `${t.textContent!.trim()}${t.tagName === "BUTTON" ? " (button)" : ""}`), line);
+
+  test("a dashboard row: Shared, Remote Control and Keeps going side by side, each a button; none at the limit's line", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=700&theme=dark&banner=0&tags=1`);
+    const row = page.locator(".session", { has: page.locator(".session-name", { hasText: "Nightly dependency check" }) }).first();
+    await row.waitFor({ timeout: 20000 });
+    await listen();
+    const tags = await row.locator(".session-line").first().evaluate((l) => [...l.querySelectorAll(".tag")]
+      .map((t) => `${t.textContent!.trim()}${t.tagName === "BUTTON" ? " (button)" : ""}`));
+    const at = tags.indexOf("Shared (button)");
+    assert.ok(at > 0, JSON.stringify(tags));
+    assert.deepEqual(tags.slice(at, at + 3), ["Shared (button)", "Remote Control (button)", "Keeps going (button)"], JSON.stringify(tags));
+    assert.equal(await row.locator(".handover").count(), 0, "nothing at a limit to do: no line for it");
+    assert.match((await row.locator(".tag", { hasText: "Shared" }).getAttribute("title"))!, /\n\nClick to move it to another account\.$/);
+    await row.locator(".tag", { hasText: "Shared" }).click();
+    await row.locator(".tag", { hasText: "Keeps going" }).click();
+    const sent = (await posted()) as { type: string; act?: unknown; on?: unknown }[];
+    assert.deepEqual(sent.filter((m) => m.type === "chatAct" || m.type === "keepGoing").map((m) => m.type === "chatAct" ? [m.type, m.act] : [m.type, m.on]),
+      [["chatAct", { act: "moveAccount" }], ["keepGoing", false]]);
+  });
+
+  test("Talpy Chat's header: the same tags in the same order, Shared and Keeps going acting as the row's do", skip, async () => {
+    await show("theme=dark&tags=1&rc=1");
+    await listen();
+    const tags = await tagsOf(".pane-folder");
+    const at = tags.indexOf("Shared (button)");
+    assert.ok(at > 0, JSON.stringify(tags));
+    assert.deepEqual(tags.slice(at - 1, at + 3), ["Auto mode", "Shared (button)", "Remote Control (button)", "Keeps going (button)"], JSON.stringify(tags));
+    await page.locator(".pane-folder .tag", { hasText: "Shared" }).click();
+    await page.locator(".pane-folder .tag", { hasText: "Keeps going" }).click();
+    const sent = (await posted()) as { type: string; act?: unknown }[];
+    assert.deepEqual(sent.filter((m) => m.type === "chatAct").map((m) => m.act), [{ act: "moveAccount" }, { act: "keepGoing", on: false }]);
+  });
+});

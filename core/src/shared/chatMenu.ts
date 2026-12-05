@@ -8,7 +8,7 @@
 
 import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         shareTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
+         moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
 
@@ -232,12 +232,10 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
       title: `Go on once, when the limit resets\nAt ${startText(f.goOnAt, now)}, a minute after the limit resets, the chat goes on in the background, telling Claude that the limit has reset.${ending} If it went on before then, nothing happens.\n\nThis happens once: to have it go on after every later limit too, choose Keep going after limits.` }] : []),
     ...(f.rename ? [{ id: "rename" as const, label: "Rename…", act: { act: "rename" as const },
       title: "Rename…\nThe name you give goes to the chat as /rename, once its turn is over: Claude Code keeps it, and every list shows it." }] : []),
-    ...(f.share ? [{ id: "share" as const, label: "Share…", act: { act: "share" as const }, title: shareTitle(ref.host) }] : []),
-    ...(f.moveAccount ? [{ id: "moveAccount" as const, label: "Move to another account…", act: { act: "moveAccount" as const },
-      title: "Move to another account…\n" + (ref.pid != null
-        ? ref.kind === "bg" ? "This background chat is stopped first (claude stop); then the chat is shared with the account you pick and reopens there in a terminal."
-          : "Claude here quits first (its terminal stays open); then the chat is shared with the account you pick and reopens there in a terminal."
-        : "The chat is shared with the account you pick and reopens there in a terminal.") }] : []),
+    // (one item, one list: the accounts to move it to, then, for a chat no Claude has open, sharing it with all or
+    // keeping it on one; Share… and Move to another account… were two items that both moved it)
+    ...(f.moveAccount || f.share ? [{ id: "moveAccount" as const, label: moveLabel(f.share), act: { act: "moveAccount" as const },
+      title: moveTitle(ref, f.share) }] : []),
     ...(f.moveToClaudeCode ? [{ id: "moveToClaudeCode" as const, label: "Move to a Claude Code panel…", act: { act: "moveToClaudeCode" as const },
       title: "Move to a Claude Code panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so." }] : []),
     ...(f.remote ? [{ id: "remoteControl" as const, label: f.remote === "on" ? "Turn off Remote Control" : "Turn on Remote Control",

@@ -46,7 +46,7 @@ import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { SideGrip, sideWidthCss } from "../components/SideGrip";
-import { Tag, TestsTag } from "../components/Tag";
+import { KeptTag, SharedTag, Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
 import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
 import { I, Icon, T } from "../util/icons";
@@ -3351,22 +3351,25 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {chat && chat.where === "background" && attachedTag(chat.attached) ? (
           <Tag {...(({ tag, title }) => ({ text: tag, title }))(attachedTag(chat.attached)!)} />
         ) : null}
-        {/* what its row in the list says of it too, what it is first (shared, its permission mode), then what a click does
-            (Remote Control, its plan, its context); its subagents: their line under the header (AgentStrip) says what the
-            row's Agents tag does, and more */}
-        {chat?.shared ? (
-          <Tag icon={I.share} text={chat.shared.forkOf ? "Shared copy" : "Shared"}
-            title={sharedTagTitle({ shared: chat.shared, profile: chat.profile } as Session)} />
-        ) : null}
+        {/* what its row in the list says of it too, what it is first (its permission mode), then what a click does
+            (shared, Remote Control, Keeps going, its plan, its context); its subagents: their line under the header
+            (AgentStrip) says what the row's Agents tag does, and more */}
         {chat && modeText(chat.mode) ? (
           <Tag text={modeText(chat.mode)} warning={chat.mode === "bypassPermissions"}
             title={`Permission mode: ${modeText(chat.mode)}\n${modeHint(chat.mode)}`} />
+        ) : null}
+        {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
+        {chat?.shared ? (
+          <SharedTag shared={chat.shared} title={sharedTagTitle({ shared: chat.shared, profile: chat.profile } as Session)} share={!!chat.menu?.share}
+            onClick={chat.menu?.moveAccount || chat.menu?.share ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
         ) : null}
         {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
         {chat?.remoteControl ? (
           <Tag icon={I.remoteControl} text={REMOTE_CONTROL_TAG} active title={REMOTE_CONTROL_TIP}
             onClick={() => post({ type: "openRemoteControl" })} />
         ) : null}
+        {/* it keeps going after every usage limit, as its row says (a click switches that off) */}
+        {chat?.menu?.kept ? <KeptTag kept={chat.menu.kept} onOff={() => post({ type: "chatAct", act: { act: "keepGoing", on: false } })} /> : null}
         {chat?.plan ? (
           <Tag icon={I.plan} text="Plan" title={`${chat.plan.title}\nThe plan this chat made. Click to read it.`} onClick={() => post({ type: "openPlan" })} />
         ) : null}

@@ -85,15 +85,27 @@ test("at a limit with nothing queued: Go on at …, and Keep going after limits 
   assert.deepEqual([line.goOnAt, line.keep], [resets + 60_000, "off"]);
 });
 
-test("a finished chat with two accounts: Share… and Move to another account…", () => {
+test("a finished chat with two accounts: one item, Share or move to another account…", () => {
+  // (Share… and Move to another account… were two items, and both moved it: one list now)
   const shares = view({ groups: [personal, work], canShare: true });
   const s = row({ pid: null, kind: "chat", state: "done" });
   const facts = chatMenuFacts({ session: s }, personal, undefined, shares);
   assert.deepEqual([facts.share, facts.moveAccount, facts.remove, facts.hide], [true, true, true, true]);
   const menu = chatMenu(facts, "row", "app", NOW);
-  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["tile", "window", "place"], ["rename", "share", "moveAccount"], ["hide", "delete"]]);
-  assert.deepEqual(labels(menu).slice(-5), ["Rename…", "Share…", "Move to another account…", "Hide this chat", "Delete this chat…"], "its words");
-  assert.match(item(menu, "share")!.title!, /^Continue on another account…\nShare this chat with your other accounts/);
+  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["tile", "window", "place"], ["rename", "moveAccount"], ["hide", "delete"]]);
+  assert.deepEqual(labels(menu).slice(-4), ["Rename…", "Share or move to another account…", "Hide this chat", "Delete this chat…"], "its words");
+  assert.deepEqual(item(menu, "moveAccount")!.act, { act: "moveAccount" });
+  assert.equal(item(menu, "moveAccount")!.title!, "Share or move to another account…\nPick one of your other accounts: the chat is shared with it and " +
+    "reopens there in a terminal.\nOr share it with all your accounts, or keep it on one account only.");
+  // running, idle in its terminal: Move alone (a chat Claude has open isn't shared or kept on one), Claude quitting first
+  const idle = chatMenu(chatMenuFacts({ session: row({}) }, personal, undefined, shares), "row", "app", NOW);
+  assert.equal(item(idle, "moveAccount")!.label, "Move to another account…");
+  assert.equal(item(idle, "moveAccount")!.title!, "Move to another account…\nPick one of your other accounts: Claude here quits first (its terminal " +
+    "stays open), then the chat is shared with it and reopens there in a terminal.");
+  // an SSH host's background chat: its host named, and the background chat stopped first
+  const lab = { ...shares, hosts: [{ name: "lab", result: shares.status }] } as unknown as ChatMenuView;
+  const bg = chatMenu(chatMenuFacts({ session: row({ kind: "bg" }) }, personal, "lab", lab), "row", "app", NOW);
+  assert.match(item(bg, "moveAccount")?.title ?? "", /accounts on lab: this background chat is stopped first \(claude stop\), then/);
   // one account: neither
   const alone = chatMenuFacts({ session: s }, personal, undefined, view({ canShare: true }));
   assert.deepEqual([alone.share, alone.moveAccount], [false, false]);
@@ -186,8 +198,9 @@ test("the header's menu has no Open in its own window; only the row's and the ca
 
 test("every action the row had is in its menu", () => {
   // the old row's buttons, by the act each is now: Open its window / Open in Talpy Chat, Move to a Claude Code panel…,
-  // Star, Keep going, Continue on another account… (share), Delete, Hide, Remote Control, Stop; its handover line's
-  // Continue on … (moveAccount) and Go on at …; a recent line's Reopen (place), Star, Continue on another account…, Delete
+  // Star, Keep going, Continue on another account… (Share or move to another account…: moveAccount), Delete, Hide, Remote
+  // Control, Stop; its handover line's Continue on … (moveAccount) and Go on at …; a recent line's Reopen (place), Star,
+  // Continue on another account… (moveAccount), Delete
   const shares = view({ groups: [personal, work], canShare: true });
   const code = { ...shares, claudeCode: { available: true, profileKey: ".claude" } };
   const at = (s: Session, v: ChatMenuView) => chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "vscode", NOW).flat().map((i) => i.id);
@@ -197,10 +210,10 @@ test("every action the row had is in its menu", () => {
     ...at(row({ pid: null, kind: "chat", state: "done" }), shares),
     ...at(row({ pid: null, kind: "chat", state: "done", stopped: limit(NOW + 3_600_000) }), shares),
   ]);
-  for (const was of ["window", "place", "moveToClaudeCode", "star", "keepGoing", "share", "delete", "hide", "remoteControl", "stop", "moveAccount", "goOn"])
+  for (const was of ["window", "place", "moveToClaudeCode", "star", "keepGoing", "delete", "hide", "remoteControl", "stop", "moveAccount", "goOn"])
     assert.ok(all.has(was), was);
   const line = new Set<string>(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "vscode", NOW).flat().map((i) => i.id));
-  for (const was of ["place", "star", "share", "delete"]) assert.ok(line.has(was), `a recent line's ${was}`);
+  for (const was of ["place", "star", "moveAccount", "delete"]) assert.ok(line.has(was), `a recent line's ${was}`);
   assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "app", NOW), "place")?.label,
                "Reopen this chat in a terminal (claude --resume)");
 });

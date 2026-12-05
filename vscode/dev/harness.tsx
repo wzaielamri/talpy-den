@@ -84,8 +84,19 @@ function sendState(): void {
   }
   // ?rc=1: the background chat running, its turn over, with Remote Control on (its tag, its switch on hover)
   const bg = groups.flatMap((g) => g.sessions).find((s) => s.kind === "bg");
-  if (params.get("rc") === "1" && bg)
+  if ((params.get("rc") === "1" || params.get("tags") === "1") && bg)
     Object.assign(bg, { pid: 4242, bgStop: true, remoteSwitch: true, remoteControl: "https://claude.ai/code/session_01DemoRemoteControl" });
+  // ?tags=1: that chat idle, shared between two accounts that can share (a second one, work, with no chats) and keeping
+  // going: its tags a click acts on side by side (Shared opens Share or move to another account…)
+  if (params.get("tags") === "1" && bg && state.status && groups[0]) {
+    const work = { ...groups[0], id: "demo-work", name: "work", title: "work · Max", profiles: ["work"], profileKeys: [".claude-work"], chatProfile: ".claude-work",
+                   shareProfile: "work", sessions: [], recent: [], projects: [], sharedHere: [] };
+    state.status.canShare = true;
+    state.status.groups = [{ ...groups[0], shareProfile: groups[0].profiles?.[0] ?? groups[0].id }, work];
+    Object.assign(bg, { state: "idle", chatId: bg.sessionId, shared: { profiles: [groups[0].profiles?.[0] ?? groups[0].id, "work"], openIn: null } });
+    state.status.keep = [...(state.status.keep ?? []),
+      { chat: bg.sessionId, profile: bg.profileDir, name: bg.name, since: Date.now(), wentOnAt: null, tries: 0, note: "", error: "" }];
+  }
   // ?stars=1: a chat at work, a recent chat and a plan starred, and an old chat and plan under Starred
   const first = groups[0];
   if (params.get("stars") === "1" && first) {

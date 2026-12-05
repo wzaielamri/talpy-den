@@ -73,7 +73,7 @@ const chat: PaneChat = {
   terminalApp: params.get("where") === "terminal" || params.get("route") === "terminal" ? "Konsole" : "",
   attached: params.get("where") === "background" ? { in: "terminal", app: "Konsole" } : null,
   profile: "work",
-  shared: params.get("shared") === "1" ? { profiles: ["work", "personal"], forkOf: null } as unknown as PaneChat["shared"] : null,
+  shared: params.get("shared") === "1" || params.get("tags") === "1" ? { profiles: ["work", "personal"], forkOf: null } as unknown as PaneChat["shared"] : null,
   mode: "auto",
   plan: { title: "Fix the week numbers" },
   // (?agents=0: none; ?agents=one: one of them runs)
@@ -106,6 +106,9 @@ const chat: PaneChat = {
     remoteCan: !ask, stop: "Interrupt or stop this chat…", working: !ask, hide: false, remove: false,
   },
 };
+// ?tags=1: shared (it can move to another account) and keeping going: the header's tags a click acts on
+if (params.get("tags") === "1")
+  Object.assign(chat.menu, { moveAccount: true, keep: "on", kept: { chat: "demo-chat", profile: ".claude", name: "Fix the date parser", since: now, wentOnAt: null, tries: 0, note: "", error: "" } });
 // ?wf=1: a workflow at work (Claude Code's Workflow tool: its line between the tasks' and the subagents'; with the
 // harness's tasks and subagents, the strip's three kinds of line); ?wf=all: with one that ended a
 // minute ago, one that failed and one stopped, both long ago (under "2 earlier workflows"); ?wf=open: the one at work

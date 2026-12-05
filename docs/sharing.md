@@ -6,6 +6,8 @@ With two or more Claude accounts on this computer (say `~/.claude` and `~/.claud
 - **Share with all accounts:** the chat shows up in every account's past chats.
 - **Keep only on personal…** (asks first): the chat becomes a normal chat of that account again; the others lose it.
 
+In VS Code and the app it's one item of the chat's ⋯ menu, **Share or move to another account…**, or a click on a shared chat's *Shared* tag: the accounts to move it to first (**Move to work**, each with its 5-hour use, the one with the most room first), then **Share with all accounts** or **Keep only on …**. A chat an idle Claude has open shows **Move to another account…**, the accounts alone: that Claude quits first.
+
 A chat a usage limit stopped gets **Continue on …** right under it, for the account with the most room left in that limit: the chat is shared with that account and reopens there in a terminal. If an idle Claude still has it open here, that one quits first (in a terminal as with ■, a background chat with `claude stop`); a chat in VS Code's Claude tab, close it there first.
 
 A chat's plan goes with it: sharing a chat also shares the plan it wrote, so it goes on with its plan on the other account. A plan can be shared on its own too (its share button under **Plans**): it's one file on each account, so a change shows on all of them; **Keep only on …** takes it off the others.

@@ -71,7 +71,7 @@ export function contextFullText(groups: Group[], petColor: (key: string) => stri
 }
 
 // (in core, as the chat menu reckons with them too: shared/chatMenu.ts)
-export { canHide, canRemove, canShare, canShareRecent, canStop, isBackground, openHint, shareTitle } from "../../../core/src/shared/model";
+export { canHide, canRemove, canShare, canShareRecent, canStop, isBackground, openHint } from "../../../core/src/shared/model";
 
 // Stop's tooltip, on a chat's row (while it works) and in its menu: what it does, as its label says (the row's words;
 // where Ctrl+C can be typed in is the client's)
