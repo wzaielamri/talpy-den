@@ -105,6 +105,7 @@ test("the deb's after-install is electron-builder's, then restarts a running cor
     "#!/bin/bash",
     "@@electron-builder@@",
     'if [ "$1" = configure ] && [ -n "$2" ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then',
+    "    export SYSTEMD_BUS_TIMEOUT=15s",
     "    policy=0",
     "    if [ -x /usr/sbin/policy-rc.d ]; then /usr/sbin/policy-rc.d talpy-den-core.service restart >/dev/null 2>&1 || policy=$?; fi",
     "    for unit in $(systemctl list-units --no-legend --plain 'user@*.service' 2>/dev/null); do",
@@ -252,6 +253,11 @@ test("the deb needs python3, gdbus, systemd and the libraries Electron links; on
   assert.deepEqual(depends.filter((d) => /t64$/.test(d)), []);
   assert.match(deb, /^ {2}synopsis: \S/m, "a short description");
   assert.match(deb, /^ {2}packageCategory: utils$/m, "a Section");
+  // no Recommends: electron-builder's default, libappindicator3-1, isn't in Ubuntu 24.04 or later, and Electron's tray
+  // speaks StatusNotifierItem over D-Bus itself
+  assert.match(deb, /^ {2}recommends: \[\]$/m, "recommends: []");
+  // the copyright file Debian's policy asks for (esbuild.mjs writes it from LICENSE, 0644)
+  assert.match(deb, /^ {4}- build\/doc\/copyright=\/usr\/share\/doc\/talpy-den\/copyright$/m);
 });
 
 // ---------------------------------------------------------------- a built deb
@@ -318,11 +324,14 @@ test("the deb carries the app, the core, its units and the AppArmor profile, in 
     "/usr/share/icons/hicolor/48x48/apps/talpy-den.png",
     `/usr/lib/systemd/user/${SOCKET}`,
     `/usr/lib/systemd/user/${SERVICE}`,
+    "/usr/share/doc/talpy-den/copyright",
   ]) {
     assert.ok(files.includes(file), `the deb has ${file}`);
   }
   // root's, and readable by every user (the app, its core and its units run as the user), whatever the checkout's modes
   assert.deepEqual(entries.filter((e) => e.owner !== "0/0" || !/^[-d]r..r..r..$/.test(e.mode)).map((e) => `${e.mode} ${e.owner} ${e.file}`), []);
+  // and writable by root alone: a checkout made with umask 002 must not give the group or everyone a root-run file
+  assert.deepEqual(entries.filter((e) => e.mode[5] === "w" || e.mode[8] === "w").map((e) => `${e.mode} ${e.file}`), []);
   // chrome-sandbox isn't setuid in the package: the postinst makes it so only where user namespaces don't work
   assert.equal(entries.find((e) => e.file === "/opt/talpy-den/chrome-sandbox")?.mode, "-rwxr-xr-x");
   // only the app's own places (and their parent folders), nothing under the widget's, GNOME Shell's or a home; no
@@ -374,6 +383,13 @@ test("its control fields: its name and the shared version, what it needs, and it
   const depends = field("Depends").split(",").map((d) => d.trim());
   for (const name of ["python3", "libglib2.0-bin", "systemd", "libasound2t64 | libasound2", "libgbm1"]) assert.ok(depends.includes(name), `Depends: ${name}`);
   assert.ok(field("Description").split("\n")[0].trim(), "a short description");
+  assert.equal(field("Recommends"), "", "no Recommends");
+  // its copyright file: Debian's machine-readable format, the MIT licence of LICENSE
+  const copyright = ok("sh", ["-c", 'dpkg-deb --fsys-tarfile "$1" | tar -xO ./usr/share/doc/talpy-den/copyright', "sh", DEB!]);
+  assert.match(copyright, /^Format: https:\/\/www\.debian\.org\/doc\/packaging-manuals\/copyright-format\/1\.0\/$/m);
+  assert.match(copyright, /^Files: \*$/m);
+  assert.match(copyright, /^License: MIT$/m);
+  assert.equal(copyright, read(path.join(APP, "build", "doc", "copyright")));
   assert.equal(path.basename(DEB!), `talpy-den_${version}_amd64.deb`);
   // its postinst and postrm are the templates as electron-builder fills them in, nothing else of the deb's own
   const dir = control(DEB!);

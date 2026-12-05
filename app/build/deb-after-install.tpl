@@ -80,6 +80,9 @@ fi
 # --- end of electron-builder's after-install.tpl ---
 
 if [ "$1" = configure ] && [ -n "$2" ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+    # (each call waits 15 s at most for an answer, as Fedora's systemd-update-helper's: a user manager that hangs
+    # doesn't hold dpkg for D-Bus's default timeout, one user after another)
+    export SYSTEMD_BUS_TIMEOUT=15s
     policy=0
     if [ -x /usr/sbin/policy-rc.d ]; then /usr/sbin/policy-rc.d talpy-den-core.service restart >/dev/null 2>&1 || policy=$?; fi
     for unit in $(systemctl list-units --no-legend --plain 'user@*.service' 2>/dev/null); do

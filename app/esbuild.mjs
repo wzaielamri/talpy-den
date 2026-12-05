@@ -11,15 +11,16 @@
 //   VS Code's theme as its webviews get it (vscode/webview/theme.css) and the app's pages (pages/*.html);
 // - dist/tray/: the tray's icons, as build/trayIcons.mjs drew them (build/tray, made anew: an icon gone from there
 //   doesn't stay);
-// - the rpm's files that aren't committed (electron-builder.yml takes them; build/systemd and build/icons are
-//   git-ignored), written by every build, so the tests read what the rpm gets: build/systemd/, the core's units from
+// - the rpm's files that aren't committed (electron-builder.yml takes them; build/systemd, build/icons and build/doc
+//   are git-ignored), written by every build, so the tests read what the rpm gets: build/systemd/, the core's units from
 //   release 2's (core/systemd: the socket unit as it is; the service's ExecStart naming the app's Electron and its
 //   core, /opt/talpy-den/talpy-den and /opt/talpy-den/resources/core, and Environment=ELECTRON_RUN_AS_NODE=1 under
 //   [Service]: test/rpm.test.ts checks nothing else differs), and build/icons/256x256.png, VS Code's icon
 //   (vscode/media/icon.png), with its smaller sizes (build/hicolor/<n>x<n>.png, committed: rsvg-convert -w <n> -h <n>
 //   ../vscode/media/icon.svg -o build/hicolor/<n>x<n>.png, made again when the icon changes), which electron-builder
 //   installs in hicolor as talpy-den.png, each in its size's folder (notification servers and panels take the size
-//   nearest theirs);
+//   nearest theirs); and build/doc/copyright, the deb's /usr/share/doc/talpy-den/copyright (Debian's machine-readable
+//   format, from LICENSE);
 // - dist/licenses/: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files (its
 //   main process, preload and core, and VS Code's page bundles: an esbuild pass over their entries as
 //   vscode/esbuild.mjs builds them, for its metafile) with its version, licence and licence text from its node_modules
@@ -112,6 +113,27 @@ function rpmFiles() {
     .replace(/^ExecStart=.*$/m, (line) => line.replace("@NODE@", INSTALLED_ELECTRON).replace("@CORE@", INSTALLED_CORE))
     .replace(/^\[Service\]$/m, "[Service]\nEnvironment=ELECTRON_RUN_AS_NODE=1");
   write(join(units, "talpy-den-core.service"), service);
+  // the deb's /usr/share/doc/talpy-den/copyright (Debian's machine-readable format): LICENSE's MIT licence
+  const license = readFileSync(join("..", "LICENSE"), "utf8").replace(/\r/g, "").trimEnd().split("\n");
+  const notice = license.find((l) => /^Copyright /.test(l));
+  if (license[0] !== "MIT License" || !notice) throw new Error("LICENSE: not the MIT licence with its Copyright line");
+  rmSync(join("build", "doc"), { recursive: true, force: true });
+  mkdirSync(join("build", "doc"), { recursive: true });
+  write(join("build", "doc", "copyright"), [
+    "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/",
+    "Upstream-Name: talpy-den",
+    "Source: https://github.com/wzaielamri/talpy-den",
+    "Comment: The packages bundled into the app, with their licences, are listed in",
+    " /opt/talpy-den/resources/licenses/THIRD-PARTY-NOTICES.txt; Electron's and Chromium's",
+    " licences are /opt/talpy-den/LICENSE.electron.txt and /opt/talpy-den/LICENSES.chromium.html.",
+    "",
+    "Files: *",
+    `Copyright: ${notice.replace(/^Copyright (\(c\) )?/, "")}`,
+    "License: MIT",
+    // (the licence's text after its Copyright line, each line indented, an empty one " .")
+    ...license.slice(license.indexOf(notice) + 1).join("\n").trim().split("\n").map((l) => (l.trim() ? ` ${l}` : " .")),
+    "",
+  ].join("\n"));
   rmSync(join("build", "icons"), { recursive: true, force: true });
   mkdirSync(join("build", "icons"), { recursive: true });
   write(join("build", "icons", "256x256.png"), readFileSync(join("..", "vscode", "media", "icon.png")));

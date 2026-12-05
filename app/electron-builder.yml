@@ -126,6 +126,11 @@ deb:
     - libatspi2.0-0
     - libuuid1
     - libsecret-1-0
+  # (no Recommends: electron-builder's default, libappindicator3-1, isn't in Ubuntu 24.04 or later, and Electron's tray
+  # speaks StatusNotifierItem over D-Bus itself)
+  recommends: []
+  # the units, and the copyright file Debian's policy asks for (build/doc, which esbuild.mjs writes from LICENSE)
   fpm:
     - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
     - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service
+    - build/doc/copyright=/usr/share/doc/talpy-den/copyright
