@@ -20,7 +20,7 @@ function bundle(): string {
     const { buildSync } = createRequire(__filename)("esbuild") as Any; // (not bundled into this test)
     bundled = buildSync({
       stdin: {
-        contents: 'export { Stage, setDarkAll, setPlayfulAll } from "./webview/pets/stage";\nexport { petFields, stageCallbacks } from "./webview/util/petStage";\n' +
+        contents: 'export { Stage, setDarkAll, setLevelAll } from "./webview/pets/stage";\nexport { petFields, stageCallbacks } from "./webview/util/petStage";\n' +
           'export { ACTIONS, MOODS } from "./vendor/talpy/actions.mjs";\nexport { Spring } from "./webview/pets/motion";\n' +
           'export { tick as beatTick } from "./webview/pets/beat";\n',
         resolveDir: repo,
@@ -189,7 +189,7 @@ function load() {
     Stage: exports.Stage as Any, petFields: exports.petFields as Any, ACTIONS: exports.ACTIONS as Any,
     MOODS: exports.MOODS as Any, stageCallbacks: exports.stageCallbacks as Any, resize, intersect, frames, posted,
     beatTick: exports.beatTick as (now: number) => void,
-    setDarkAll: exports.setDarkAll as Any, setPlayfulAll: exports.setPlayfulAll as Any, css, Spring: exports.Spring as Any, micro,
+    setDarkAll: exports.setDarkAll as Any, setLevelAll: exports.setLevelAll as Any, css, Spring: exports.Spring as Any, micro,
   };
 }
 
@@ -676,8 +676,8 @@ test("in Deep Dig his words go over his head, high up the stage, not at its floo
   stage.destroy();
 });
 
-// Playful Talpy off: no cookie, no joke bubbles; the pets' Talpys pick calm moves
-test("with Playful Talpy off the hero takes no cookie and tells no jokes", () => {
+// Talpy quiet: no cookie, no joke bubbles; the pets' Talpys pick calm moves
+test("with Talpy quiet the hero takes no cookie and tells no jokes", () => {
   const t = load();
   const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
@@ -686,12 +686,12 @@ test("with Playful Talpy off the hero takes no cookie and tells no jokes", () =>
     mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
-  t.setPlayfulAll(false);
+  t.setLevelAll("quiet");
   const hero = stage.pets[0];
   assert.equal(hero.talpy.playful, false);
   assert.equal(hero.placeCookie(40, 30), false);
   assert.equal(hero.petLine(), "");
-  t.setPlayfulAll(true);
+  t.setLevelAll("playful");
   assert.equal(hero.talpy.playful, true);
   assert.ok(hero.placeCookie(40, 30));
   stage.loop();
@@ -699,7 +699,7 @@ test("with Playful Talpy off the hero takes no cookie and tells no jokes", () =>
   // turned off with a cookie out: it vanishes in a puff where it was, and the
   // game ends once the puff has gone
   const { x, y } = hero.game.cookie;
-  t.setPlayfulAll(false);
+  t.setLevelAll("quiet");
   assert.equal(hero.game.cookie, null);
   assert.ok(hero.game.puff, "a puff where it was");
   assert.deepEqual([hero.game.puff.x, hero.game.puff.y], [x, y]);
@@ -712,6 +712,45 @@ test("with Playful Talpy off the hero takes no cookie and tells no jokes", () =>
   assert.equal(hero.game.on, false);
   stage.loop();
   assert.equal(hero.puff.hidden, true);
+  stage.destroy();
+});
+
+// Talpy still: a stage in view asks for no beat, it draws once for each change (his look follows his chat's state),
+// says nothing, takes no cookie; back on the beat at another level
+test("with Talpy still a stage in view asks for no beat and draws once for each change", () => {
+  const { stage, t, lay, show, give } = account();
+  const beat = (): void => { // (the page's next beat and its frame)
+    t.advance(40);
+    t.beatTick(t.now());
+    t.frame();
+  };
+  give([chat("p/1")]);
+  lay();
+  show();
+  beat();
+  assert.ok(stage.frame, "playful: on the beat");
+  t.setLevelAll("still");
+  const pet = stage.petFor("p/1");
+  const drawn = () => pet.view.drawn.length;
+  beat(); // (the change)
+  const before = drawn();
+  assert.ok(before > 0, "nothing drawn");
+  assert.equal(stage.frame, 0, "a wish for the next beat");
+  for (let i = 0; i < 20; i++) beat();
+  assert.equal(drawn(), before, "drawn again with nothing new");
+  assert.equal(pet.placeCookie(40, 30), false);
+  stage.say(pet, "hello");
+  assert.equal(stage.bubbleEl.hidden, true, "a bubble");
+  give([chat("p/1", "waiting")]);
+  beat();
+  assert.ok(drawn() > before, "his new look isn't drawn");
+  assert.equal(stage.frame, 0);
+  const after = drawn();
+  beat();
+  assert.equal(drawn(), after);
+  t.setLevelAll("quiet");
+  beat();
+  assert.ok(stage.frame, "not on the beat again");
   stage.destroy();
 });
 

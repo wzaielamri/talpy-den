@@ -18,7 +18,8 @@
 //   (GLANCE_MS), each step one picture set. Its timer runs only while it glances: the icon in a tray the desktop shows,
 //   the state working, the screen not locked (the app's LockWatch: nobody sees it then), and not while the icon blinks
 //   (the blink's rhythm wins, on the pose it's at, and the glance goes on after it); stopped, Talpy keeps the pose he's
-//   at, and the next state's pose takes over;
+//   at, and the next state's pose takes over. With Talpy still (the view's context talpyDen.talpyLevel "still") he
+//   never glances: the state's look, ahead at work;
 // - on it, as on the widget's panel icon (trayBadge.ts): a badge with the count of the chats that need you (red), else of
 //   those that finished since you last looked (green), the view's badge (the Activity Bar's in VS Code); and it blinks
 //   (every 450 ms, Talpy whole or a fifth) while a chat that began to need you hasn't been seen (view.blink.unseen: the
@@ -39,13 +40,15 @@
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
 //   Projects Again (n), each only while some are hidden (view.menu.hidden); then More, a submenu (the owner's answer to
-//   Q5: the widget lists these flat): Play Peekaboo with Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with
-//   the pets shown and Playful Talpy on), Playful Talpy as a check item (with the pets shown), and Open Usage Page on
-//   claude.ai, always (so More is never empty); then Default Account, the accounts as radio items, the default one
+//   Q5: the widget lists these flat): Games, a submenu of its own as in the dashboard's … menu, with Play Peekaboo with
+//   Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with the pets shown and Talpy playful), Talpy's level as
+//   radio items, Playful, Quiet and Still, the one now checked,
+//   under a heading of its own (view.menu.level: with the pets shown), and Open Usage Page on claude.ai, always (so More
+//   is never empty); then Default Account, the accounts as radio items, the default one
 //   checked (view.menu.accounts: when more than one can be the default), under a heading that's an item of its own
 //   (Electron's Linux menus send no separator's label); then Open Settings and Quit Talpy Den. VS Code's commands'
 //   words, each running what its command runs ({call: "nextChat"}, "newChat", "findChat", "refresh", "showHidden",
-//   "play", which shows the dashboard first; Playful Talpy {call: "setPlayful"}, the usage page {call:
+//   "play", which shows the dashboard first; a level {call: "setTalpyLevel"}, the usage page {call:
 //   "openUsagePage"}, an account {call: "makeDefault"}, which asks first as the app's Default Claude Account… does;
 //   Open Settings: the app's host's openSettings, which shows the dashboard with its settings). Electron marks a check
 //   or radio item as it's clicked, so the menu is made again from the view after one: it shows what the core says,
@@ -78,7 +81,7 @@ import { type TrayState, trayMenuIcons } from "../../../core/src/platform/linux/
 import type { StatusBarView, TrayChat, TrayMenuView, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
 import { HIDDEN_NOUNS } from "../../../core/src/shared/model";
-import type { ChatColor, GameName, Overall } from "../../../core/src/shared/types";
+import { type ChatColor, type GameName, type Overall, TALPY_LEVELS, type TalpyLevel } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
 import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withBadge } from "./trayBadge";
 
@@ -108,10 +111,12 @@ export function trayTip(status: StatusBarView): string {
 const PICTURES_MAX = 64; // (pictures kept: a look's poses, badges and dimmed ones are far fewer)
 
 // The menu's items with no view yet: none hidden, no pets known, no account to pick
-const NO_MENU: TrayMenuView = { hidden: [], games: [], playful: null, accounts: [] };
+const NO_MENU: TrayMenuView = { hidden: [], games: [], level: null, accounts: [] };
 
 // The games' items, by VS Code's commands' titles (talpyDen.playPeekaboo, runWithTalpy, digWithTalpy)
 const GAME_TITLES: Readonly<Record<GameName, string>> = { peekaboo: "Play Peekaboo with Talpy", run: "Run with Talpy", dig: "Dig with Talpy" };
+// (VS Code's commands' words for Talpy's levels)
+const LEVEL_TITLES: Readonly<Record<TalpyLevel, string>> = { playful: "Playful", quiet: "Quiet", still: "Still" };
 
 // The colour the glyphs are drawn in for each (build/trayIcons.mjs COLOURS: Breeze's panel text, Breeze Dark's)
 const DRAWN: Readonly<Record<"light" | "dark", string>> = { light: "#232629", dark: "#fcfcfc" };
@@ -121,6 +126,9 @@ export type TrayIconStyle = "plain" | "colored";
 export function trayIconOf(value: unknown): TrayIconStyle {
   return value === "plain" ? "plain" : "colored";
 }
+
+// Talpy still (talpyDen.talpyLevel, as the view's context says it): no glance
+const still = (view: WindowView | undefined): boolean => view?.context["talpyDen.talpyLevel"] === "still";
 
 // The glance while a chat works: its poses, in turn (build/trayIcons.mjs GLANCE: ahead, left, right), one each GLANCE_MS
 export const GLANCE = ["working", "working-glance-1", "working-glance-2"] as const;
@@ -233,7 +241,7 @@ export class AppTray implements WindowPort, Disposable {
     if (finishes > this.finishesBefore) this.pulses = PULSES + (this.dim ? 1 : 0);
     else if (!view.badge.finished && !view.blink?.unseen) this.pulses = 0;
     this.finishesBefore = finishes;
-    if (view.status.overall !== "working") this.glanceStep = 0; // (the next glance starts ahead)
+    if (view.status.overall !== "working" || still(view)) this.glanceStep = 0; // (the next glance starts ahead; still: ahead)
     this.shown = view;
     this.paint();
     this.blink();
@@ -310,7 +318,8 @@ export class AppTray implements WindowPort, Disposable {
   // The glance's timer, as it should be now: running while Talpy glances (a chat at work, the icon in a tray the desktop
   // shows, the screen not locked, no blink: its rhythm wins), else stopped, the pose kept
   private glance(): void {
-    const on = !this.disposed && !!this.tray && this.o.watcher.shown && this.shown?.status.overall === "working" && !this.o.lock?.locked && !this.blinkTimer;
+    const on = !this.disposed && !!this.tray && this.o.watcher.shown && this.shown?.status.overall === "working" && !still(this.shown)
+      && !this.o.lock?.locked && !this.blinkTimer;
     if (!on) {
       clearInterval(this.glanceTimer);
       this.glanceTimer = undefined;
@@ -482,11 +491,15 @@ export class AppTray implements WindowPort, Disposable {
       return { ...item(`${c.name.replace(/\s+/g, " ").trim()} — ${c.state}`, { call: "openChat", chat: c.ref }),
                label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
     };
-    // More: the games and Playful Talpy (with the pets shown), then the usage page, always
+    // More: the games (a Games submenu, as the … menu's) and Talpy's level (with the pets shown), then the usage page,
+    // always
+    const level = menu.level;
     const pets: MenuItemConstructorOptions[] = [
-      ...menu.games.map((game) => item(GAME_TITLES[game], { call: "play", game })),
-      ...(menu.playful === null ? [] : [{ label: "Playful Talpy", type: "checkbox" as const, checked: menu.playful,
-                                          click: marked("Playful Talpy", { call: "setPlayful", on: !menu.playful }) }]),
+      ...(menu.games.length ? [{ label: "Games", submenu: menu.games.map((game) => item(GAME_TITLES[game], { call: "play", game })) }] : []),
+      ...(level === null ? [] : [
+        ...(menu.games.length ? [separator] : []), { label: "Talpy", enabled: false },
+        ...TALPY_LEVELS.map((l) => ({ label: LEVEL_TITLES[l], type: "radio" as const, checked: l === level,
+                                      click: marked(LEVEL_TITLES[l], { call: "setTalpyLevel", level: l }) }))]),
     ];
     const more = [...pets, ...(pets.length ? [separator] : []), item("Open Usage Page on claude.ai", { call: "openUsagePage" })];
     // Default Account: a heading, then each account (its & doubled, as a chat's name), the default one checked

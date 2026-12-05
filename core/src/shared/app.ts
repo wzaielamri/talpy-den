@@ -58,7 +58,9 @@ export function isWindowPageMessage(m: unknown): m is WindowPageMessage {
 export interface TitleBarStart { focused: boolean; maximized: boolean }
 
 // A command as a page shows it: VS Code's id, title and category, and the codicon of its toolbar button
-export interface AppCommandItem { id: string; title: string; category: string; icon?: string }
+// (the … menu's: checked, a level's radio, the one picked; submenu: a submenu's commands, the submenu's id and label
+// its own, running nothing itself)
+export interface AppCommandItem { id: string; title: string; category: string; icon?: string; checked?: boolean; submenu?: AppCommandItem[] }
 
 // page -> host
 export type AppPageMessage = DialogPageMessage

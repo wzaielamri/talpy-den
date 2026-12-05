@@ -686,20 +686,23 @@ for (const mode of MODES) {
     }
   });
 
-  // Playful Talpy's check in the tray's More (Task 26): the setting, as the app's Turn On/Off Playful Talpy writes it;
-  // the window's view follows (the tray's menu: no games, the check off)
-  test(`${mode}: setPlayful sets playfulTalpy`, linuxOnly, async () => {
+  // Talpy's level in the tray's More (Task 26, levels since): the setting talpyLevel, as the … menu's Make Talpy Playful,
+  // Quiet and Still write it; the window's view follows (the tray's menu: no games unless he's playful, the level checked;
+  // the context key the menus show by)
+  test(`${mode}: setTalpyLevel sets talpyLevel`, linuxOnly, async () => {
     const world = newWorld("app");
     const session = started(world, sessions);
     try {
-      assert.ok(await until(() => world.fakes.window.shown.at(-1)?.menu.playful === true), "the pets and their games, as by default");
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)?.menu.level === "playful"), "the pets and their games, as by default");
       assert.deepEqual(world.fakes.window.shown.at(-1)!.menu.games, ["peekaboo", "run", "dig"]);
-      await session.run({ call: "setPlayful", on: false });
-      assert.deepEqual(world.fake.recorded.updates.map((u) => [u.section, u.key, u.value]), [["talpyDen", "playfulTalpy", false]]);
-      assert.ok(await until(() => world.fakes.window.shown.at(-1)!.menu.playful === false), "the tray's view follows");
-      assert.deepEqual(world.fakes.window.shown.at(-1)!.menu.games, []);
-      await session.run({ call: "setPlayful", on: true });
-      assert.equal(world.fake.values.get("playfulTalpy"), true);
+      await session.run({ call: "setTalpyLevel", level: "still" });
+      assert.deepEqual(world.fake.recorded.updates.map((u) => [u.section, u.key, u.value]), [["talpyDen", "talpyLevel", "still"]]);
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)!.menu.level === "still"), "the tray's view follows");
+      assert.deepEqual([world.fakes.window.shown.at(-1)!.menu.games, world.fakes.window.shown.at(-1)!.context["talpyDen.talpyLevel"]], [[], "still"]);
+      await session.run({ call: "setTalpyLevel", level: "quiet" });
+      assert.equal(world.fake.values.get("talpyLevel"), "quiet");
+      await session.run({ call: "setTalpyLevel", level: "loud" as never });
+      assert.equal(world.fake.values.get("talpyLevel"), "quiet", "a level it doesn't take: nothing written");
     } finally {
       await done();
     }

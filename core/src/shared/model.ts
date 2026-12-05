@@ -959,6 +959,21 @@ export function fetchingUsage(limits: Limits | null | undefined, now: number, fe
   return !!fetchAt && now - fetchAt < 70000 && (!limits || limits.updatedAt < fetchAt);
 }
 
+// Is Set Up Plan Usage Bars… worth offering (the view's ⋯ menu, the app's first start)? While one of a machine's
+// Claude plan accounts (logged in, its numbers shown here) has no plan usage, or numbers older than Fetch plan usage
+// older than (usageRefreshMinutes; its default when that's off) while one of its chats works: the status line's snippet
+// would have brought them up to date, and Claude Code's fetch hasn't. Not while a fetch is on its way
+export const USAGE_OLD_MINUTES = 5;
+export function usageBarsWanted(groups: readonly Group[], now: number, refreshMinutes: number): boolean {
+  const oldMs = (refreshMinutes > 0 ? refreshMinutes : USAGE_OLD_MINUTES) * 60000;
+  return groups.some((g) => {
+    if ((g.agent ?? CLAUDE_CODE.id) !== CLAUDE_CODE.id || !g.plan || g.loggedOut || g.limitsHidden) return false;
+    if (fetchingUsage(g.limits, now, g.usageFetchAt)) return false;
+    if (!g.limits || !g.limits.windows.length) return true;
+    return now - g.limits.updatedAt > oldMs && g.sessions.some((s) => s.state === "working");
+  });
+}
+
 export function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return "just now";

@@ -22,6 +22,26 @@ test("a setting changed through the host is read at once", () => {
   assert.equal(settings.notifyWaiting(), false);
 });
 
+// How lively Talpy is: Talpy level where it's set; else what Playful Talpy said before there were levels (off: quiet)
+test("talpyLevel: the level where it's set, else the old Playful Talpy's (on playful, off quiet)", async () => {
+  const { fake, settings } = make();
+  assert.equal(settings.talpyLevel(), "playful", "nothing set");
+  fake.set("playfulTalpy", false);
+  assert.equal(settings.talpyLevel(), "quiet");
+  assert.equal(settings.viewSettings().talpyLevel, "quiet");
+  fake.set("playfulTalpy", true);
+  assert.equal(settings.talpyLevel(), "playful");
+  fake.set("playfulTalpy", false);
+  fake.set("talpyLevel", "still");
+  assert.equal(settings.talpyLevel(), "still", "the level wins once it's set");
+  fake.set("talpyLevel", "playful");
+  assert.equal(settings.talpyLevel(), "playful", "playful set: an old off is past");
+  fake.set("talpyLevel", "loud");
+  assert.equal(settings.talpyLevel(), "playful", "a value it doesn't take: its default");
+  await settings.setTalpyLevel("quiet");
+  assert.equal(fake.values.get("talpyLevel"), "quiet");
+});
+
 test("chatFont: the terminal's font, else the editor's; editor: the editor's; ui: the host's own", () => {
   const { fake, settings } = make();
   assert.equal(settings.chatFont(), "var(--vscode-editor-font-family, monospace)", "none set: the editor's, as the page names it");

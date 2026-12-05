@@ -18,7 +18,7 @@ import type { AppCommandItem, AppHostMessage } from "../shared/app";
 import type { AppShell, AppTarget } from "./appShell";
 import type { SessionCall } from "../session";
 import {
-  type AppCommand, commandFailed, commandName, commandOf, commandOfCall, remember, type Running, shownCommands, viewTitle,
+  type AppCommand, commandFailed, commandName, commandOf, commandOfCall, type MenuShown, remember, type Running, shownCommands, viewTitle,
 } from "./commands";
 import type { StateFile } from "./stateFile";
 
@@ -26,6 +26,10 @@ const RECENT_COMMANDS = "app.recentCommands"; // (the state's key of the command
 
 // A command as a page shows it
 const itemOf = (c: AppCommand): AppCommandItem => ({ id: c.id, title: c.title, category: c.category, ...(c.icon ? { icon: c.icon } : {}) });
+// (an item of the … menu: its command's, its check where it has one; a submenu, its commands)
+const menuItemOf = (m: MenuShown): AppCommandItem => m.command
+  ? { ...itemOf(m.command), ...(m.checked !== undefined ? { checked: m.checked } : {}) }
+  : { id: m.id, title: m.title, category: "Talpy Den", submenu: (m.submenu ?? []).map(menuItemOf) };
 
 // An error's message, as VS Code's toErrorMessage gives it
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : typeof error === "string" ? error : "An unknown error occurred.");
@@ -130,7 +134,7 @@ export class AppCommands implements Disposable {
       inChat: shownCommands(context, this.o.settings, true).map(itemOf),
       recent: this.recent(),
       toolbar: toolbar.map(itemOf),
-      menu: menu.map((group) => group.map(itemOf)),
+      menu: menu.map((group) => group.map(menuItemOf)),
     };
   }
 }

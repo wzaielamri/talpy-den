@@ -257,6 +257,24 @@ test("the conversation's width follows talpyDen.chatWidth, and the ⋯'s Readabl
   }
 });
 
+// Talpy still (talpyDen.talpyLevel, an old Playful Talpy's too): the working line's Talpy holds still; each change said
+test("the page knows when Talpy is still, from its start and as the level changes", async () => {
+  const { fake, surfaces, panes } = setup();
+  try {
+    panes.open({ key: "s-1", chatId: "s-1", sessionId: "s-1", profileDir: ".claude", name: "x" } as ChatRef);
+    const surface = surfaces.opened[0];
+    assert.equal(surface.page.still, undefined, "playful: nothing said");
+    fake.set("talpyLevel", "still");
+    fake.set("talpyLevel", "quiet");
+    assert.deepEqual(surface.of("still").map((m) => m.on), [true, false]);
+    fake.set("talpyLevel", "still");
+    panes.open({ key: "s-2", chatId: "s-2", sessionId: "s-2", profileDir: ".claude", name: "y" } as ChatRef);
+    assert.equal(surfaces.opened[1].page.still, true, "the next chat's page starts with it");
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app", async () => {
   const made = (key: string, path: string, type: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path, made: { type, name: path, size: null, path } }) as PaneItem;

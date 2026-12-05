@@ -16,13 +16,16 @@
 //
 // Everything stops while a stage isn't shown: no beat, no timer, paused CSS
 // animations. What moves moves on the page's beat (beat.ts): 30 times a
-// second, every frame while you play with a pet.
+// second, every frame while you play with a pet. With Talpy still
+// (talpyDen.talpyLevel) nothing moves at all: a stage draws once when what it
+// shows changes (a chat's state, a pet that comes or goes, its size, the
+// theme), then has no beat until the next change.
 
 import { editorTab, isDark } from "../env";
 import { hostLabel, petKeyOf, plural } from "../../../core/src/shared/model";
 import type { TalpyTheme } from "../../vendor/talpy/talpy.mjs";
 import type { AccountInput, HeroInput, PetStage, StageCallbacks, StageChat } from "./api";
-import type { ChatRef, Counts, GameName, ScoredGame } from "../../../core/src/shared/types";
+import type { ChatRef, Counts, GameName, ScoredGame, TalpyLevel } from "../../../core/src/shared/types";
 import { PALETTE, allPetColors, freeColor, setPetColors } from "./colors";
 import { BOX, FLOOR } from "../../vendor/talpy/talpy.mjs";
 import { BEAT_MS, beatInterval, cancelBeat, nextBeat, screenFrame } from "./beat";
@@ -33,7 +36,9 @@ export const allStages = new Set<Stage>();
 
 export const world = {
   dark: isDark(),
-  playful: true, // Playful Talpy (setPlayfulAll)
+  level: "playful" as TalpyLevel, // how lively Talpy is (setLevelAll)
+  playful: true, // (playful: his tricks, props, jokes, cookies and games)
+  still: false, // (still: no move and no frame; his look alone follows the chats)
   playWanted: false, // Play with Talpy (playAll): the hero starts a game once his stage shows
   playName: "" as "" | GameName, // (which one; "" any)
   shownOnce: false, // pets have been on screen: from now on the hero digs its way up too
@@ -72,12 +77,18 @@ export function playAll(game?: GameName): void {
   }
 }
 
-// Playful Talpy on or off: every pet's Talpy picks from its calm moves, or all of them
-export function setPlayfulAll(on: boolean): void {
-  if (world.playful === on) return;
-  world.playful = on;
-  for (const s of allStages) s.playfulChanged();
+// How lively Talpy is: playful, every pet's Talpy picks from all his moves; quiet, from its calm moves; still, none
+// (each holds his mood's look, drawn once)
+export function setLevelAll(level: TalpyLevel): void {
+  if (world.level === level) return;
+  world.level = level;
+  world.playful = level === "playful";
+  world.still = level === "still";
+  for (const s of allStages) s.levelChanged();
 }
+
+// (less motion asked for, or Talpy still: the hero's light doesn't pulse, the stars don't twinkle)
+const calm = (): boolean => reducedMotion() || world.still;
 
 function pageVisible(): boolean {
   return document.visibilityState !== "hidden";
@@ -279,13 +290,16 @@ export class Stage implements PetStage, Animator {
     this.updateStars();
   }
 
-  playfulChanged(): void {
-    for (const p of this.pets) {
-      p.talpy.setPlayful(world.playful);
-      if (world.playful) continue;
-      p.stopGame();
-      p.stopCookie(); // (a cookie out vanishes in a puff, and he digs in where he is)
+  levelChanged(): void {
+    for (const p of [...this.pets]) p.levelChanged();
+    if (world.still) {
+      // (no words: one said goes at once)
+      this.bubbleTimer.stop();
+      this.bubbleOwner = null;
+      this.bubbleEl.hidden = true;
     }
+    this.updateStars();
+    this.invalidate();
   }
 
   update(input: HeroInput | AccountInput): void {
@@ -607,7 +621,7 @@ export class Stage implements PetStage, Animator {
     if (!this.starsEl) return;
     const night = this.heroInput?.mood === "done";
     this.starsEl.hidden = !night;
-    const twinkle = night && !reducedMotion();
+    const twinkle = night && !calm();
     if (twinkle && this.nightSince < 0) {
       this.nightSince = this.clock.now();
       this.renderLight();
@@ -629,7 +643,7 @@ export class Stage implements PetStage, Animator {
   private renderLight(): void {
     const now = this.clock.now();
     if (this.lightEl) {
-      const glow = reducedMotion() ? 0 : (1 - Math.cos((2 * Math.PI * (now - this.glowSince)) / 1800)) / 2;
+      const glow = calm() ? 0 : (1 - Math.cos((2 * Math.PI * (now - this.glowSince)) / 1800)) / 2;
       const value = this.glowSince < 0 ? "" : glow.toFixed(3);
       if (this.drawn.glow !== value) {
         this.drawn.glow = value;
@@ -666,7 +680,7 @@ export class Stage implements PetStage, Animator {
 
   // Speech bubble above whoever speaks, or beside it when there's no room above
   say(pet: Pet, text: string): void {
-    if (this.destroyed || !text) return;
+    if (this.destroyed || !text || world.still) return;
     this.bubbleOwner = pet;
     this.bubbleEl.textContent = text;
     this.bubbleEl.hidden = false;
@@ -724,7 +738,8 @@ export class Stage implements PetStage, Animator {
   // One loop per live stage with pets (they're always up to something), on
   // the page's beat; every frame while you play with one of them (a pet in
   // your hand, a game, a cookie), its pets told how far apart the ticks come
-  // then (their films count them)
+  // then (their films count them). With Talpy still, one tick for each change
+  // and no loop
   private readonly loop = (): void => {
     this.frame = 0;
     if (!this.live || this.destroyed) return;
@@ -740,7 +755,7 @@ export class Stage implements PetStage, Animator {
     const now = this.clock.now();
     for (const t of [...this.tweens]) t.step(now);
     this.render();
-    if ((this.tweens.size || this.pets.length || this.nightSince >= 0 || this.glowSince >= 0) && !this.frame) this.invalidate();
+    if (!world.still && (this.tweens.size || this.pets.length || this.nightSince >= 0 || this.glowSince >= 0) && !this.frame) this.invalidate();
   };
 
   private render(): void {

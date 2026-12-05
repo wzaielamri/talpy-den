@@ -1638,7 +1638,8 @@ console.log(JSON.stringify(out));""")
         stage = (ROOT.parent.parent / "vscode/webview/pets/stage.ts").read_text()
         self.assertRegex(pet, r"function onPlayfulChanged\(\) \{\n\s+if \(root\.playful\)\n\s+return\n\s+pet\.stopGame\(\)\n"
                               r"\s+if \(pet\.game\)\n\s+pet\.game\.stop\(\)")
-        self.assertRegex(stage, r"if \(world\.playful\) continue;\n\s+p\.stopGame\(\);\n\s+p\.stopCookie\(\);")
+        self.assertRegex(ts, r"if \(!world\.playful\) \{\n\s+this\.stopGame\(\);\n\s+this\.stopCookie\(\);")
+        self.assertIn("for (const p of [...this.pets]) p.levelChanged();", stage)
         self.assertIn("this.game?.stop();", ts)
         # the puff drawn where the game says, as it goes
         self.assertIn("T.drawPuff(ctx, p, flavour)", pet)
@@ -1966,9 +1967,10 @@ class SeveralCopiesTests(unittest.TestCase):
             self.assertIn(qml, pet)
         dig_ts = pet_ts[pet_ts.index("private digTo("):pet_ts.index('this.talpy.react(quick ? "scoot" : "dig"')]
         dig = pet[pet.index("function digTo("):pet.index('react(quick ? "scoot" : "dig"')]
-        self.assertIn("if (reducedMotion()) {", dig_ts)
+        self.assertIn("if (reducedMotion() || world.still) {", dig_ts)   # (Talpy still: just there too)
         self.assertIn("if (root.lessMotion) {", dig)
-        self.assertIn("night && !reducedMotion()", stage_ts)
+        self.assertIn("night && !calm()", stage_ts)
+        self.assertIn("const calm = (): boolean => reducedMotion() || world.still;", stage_ts)   # (Talpy still: calm too)
         self.assertIn("!root.lessMotion ? strip.twinkle(", strip)
         # as the setting changes, not only when the view opens (Plasma's binding,
         # GNOME's notify::enable-animations); and less motion doesn't draw them

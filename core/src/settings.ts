@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
-import type { ReopenIn, SshUsage, ViewSettings } from "./shared/types";
+import { type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
 
 // home: the home folder ~ stands for (a window's: homeOf its environment; none: this process's)
 export function expandHome(p: string, home = os.homedir()): string {
@@ -175,6 +175,22 @@ export class Settings {
     await this.values.update("newChatMode", mode, "global");
   }
 
+  // How lively Talpy is: Talpy level where it's set anywhere (a value it doesn't take: playful, its default), else what
+  // Playful Talpy said before there were levels (off: quiet, on: playful)
+  talpyLevel(): TalpyLevel {
+    const set = this.values.inspect("talpyLevel");
+    if (set && (set.global !== undefined || set.workspace !== undefined || set.workspaceFolder !== undefined)) {
+      const level = this.values.get<unknown>("talpyLevel", "playful");
+      return TALPY_LEVELS.includes(level as TalpyLevel) ? (level as TalpyLevel) : "playful";
+    }
+    return this.values.get<unknown>("playfulTalpy", true) === false ? "quiet" : "playful";
+  }
+
+  // (written where it's set: a workspace's own value would win over the user's)
+  async setTalpyLevel(level: TalpyLevel): Promise<void> {
+    await this.values.update("talpyLevel", level, this.whereSet("talpyLevel"));
+  }
+
   // Where a setting's value comes from: its folder's, its workspace's, else the user's
   private whereSet(key: string): SettingScope {
     const set = this.values.inspect(key);
@@ -184,7 +200,7 @@ export class Settings {
   viewSettings(): ViewSettings {
     return {
       showPet: this.values.get<boolean>("showPet", true),
-      playful: this.values.get<boolean>("playfulTalpy", true) !== false,
+      talpyLevel: this.talpyLevel(),
       chatPets: this.num("chatPets", 5, 0, 8),
       recentChats: this.recentChats(),
       reopenIn: this.reopenIn(),

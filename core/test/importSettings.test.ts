@@ -44,13 +44,32 @@ test("Plasma's values come over under the app's names", () => {
     assert.equal(s.chatFont, "ui");
     assert.equal(s.reopenIn, "claudeCode");
     assert.deepEqual(s.sshHosts, ["a@one", "b@two"]);
-    assert.equal(s.playfulTalpy, false);
+    assert.equal(s.talpyLevel, "quiet", "Playful Talpy off: quiet");
     assert.equal(s.recentChats, 9);
     assert.equal(r.plasma, 6);
     assert.equal(r.vscode, 0);
-    assert.deepEqual([...r.keys].sort(), ["chatFont", "chatTextScale", "playfulTalpy", "recentChats", "reopenIn", "sshHosts"]);
+    assert.deepEqual([...r.keys].sort(), ["chatFont", "chatTextScale", "recentChats", "reopenIn", "sshHosts", "talpyLevel"]);
     assert.deepEqual(Object.keys(s).sort(), [...r.keys].sort(), "nothing else written");
   } finally { w.done(); }
+});
+
+// Playful Talpy on or off, from before there were levels: Plasma's and VS Code's become Talpy level (on playful, off
+// quiet; Plasma's on is the app's default too: nothing written); VS Code's own Talpy level wins over its old Playful Talpy
+test("Playful Talpy on or off comes over as Talpy's level", () => {
+  for (const [plasma, vscode, level] of [
+    [true, undefined, undefined], [false, undefined, "quiet"], [undefined, '{"talpyDen.playfulTalpy": false}', "quiet"],
+    [undefined, '{"talpyDen.playfulTalpy": true}', "playful"],
+    [undefined, '{"talpyDen.playfulTalpy": false, "talpyDen.talpyLevel": "still"}', "still"],
+  ] as const) {
+    const w = world();
+    try {
+      if (plasma !== undefined) w.plasma({ playful: plasma });
+      if (vscode !== undefined) w.vscode(vscode);
+      w.run();
+      const s = fs.existsSync(settingsPath(w.env)) ? w.read(settingsPath(w.env)) : {};
+      assert.deepEqual([s.talpyLevel, s.playfulTalpy], [level, undefined], JSON.stringify([plasma, vscode]));
+    } finally { w.done(); }
+  }
 });
 
 test("the side questions' model and the games' bests go to the app's state", () => {

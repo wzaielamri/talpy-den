@@ -34,7 +34,8 @@ import { holdKeys } from "../util/popupKeys";
 
 // (dot: a colour's dot before its label, a chat's own (.chat-dot): its id for the edge Black and White get, its colour)
 // (submenu: its rows, shown beside it: an entry that has one runs nothing itself)
-export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string;
+// (radio: a check that's one of a few to pick from, Talpy's level: read as a radio)
+export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; radio?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string;
                              dot?: { id: string; color: string }; submenu?: MenuEntry[]; run(): void }
 export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
 // at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
@@ -290,7 +291,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     return (
       <button key={row.id || row.label} type="button" class={`action-item action-menu-item${row.checked ? " checked" : ""}`}
         {...(inSub ? { "data-sub-row": "" } : { "data-row": "" })} data-sub={opens ? row.id : undefined}
-        role={row.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={row.checked} disabled={row.disabled} title={row.title}
+        role={row.checked === undefined ? "menuitem" : row.radio ? "menuitemradio" : "menuitemcheckbox"} aria-checked={row.checked} disabled={row.disabled} title={row.title}
         aria-haspopup={opens ? "menu" : undefined} aria-expanded={opens ? sub === row.id : undefined}
         aria-controls={opens && sub === row.id ? `${idBase}-${row.id}` : undefined}
         onClick={() => (opens ? openSub(row.id) : choose(row.run, row.keepOpen))}>

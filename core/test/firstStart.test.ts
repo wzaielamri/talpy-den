@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps } from "../src/app/firstStart";
+import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { settingsOf } from "../src/settings";
@@ -314,6 +314,34 @@ test("the status line's change is shown before it's made, and nothing changes on
     "• Patched Claude Code's status line (each file backed up next to itself). Remove the Plan Usage Status-Line Snippet… takes the snippet out."));
   assert.equal((await firstStart(w.deps, true))?.statusLine, "already");
   assert.ok(w.last()?.detail?.split("\n").includes("• Status line already up to date. Remove the Plan Usage Status-Line Snippet… takes the snippet out."));
+});
+
+// Only while the usage bars are wanted (the window's context: an account with no plan usage or old numbers): with every
+// account's numbers coming in, the step is skipped unasked, nothing changed, and the first message doesn't list it; not
+// known yet (no status: the context doesn't say), asked as before
+test("the status line's step is skipped unasked while every account's plan usage comes in", async () => {
+  const w = world();
+  const before = snapshot(w.home);
+  let said: boolean | undefined = false;
+  w.deps.usageBarsWanted = () => said;
+  w.answer(setUpAnd());
+  assert.equal((await firstStart(w.deps))?.statusLine, "skipped");
+  assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
+  assert.equal(w.host.recorded.messages[0].options?.detail, FIRST_DETAIL.replace("• plan usage bars in Claude Code's status line\n", ""));
+  assert.deepEqual(snapshot(w.home), before, "nothing changed");
+  assert.equal(w.last()?.detail?.split("\n")[1], "• Plan usage comes in already, so the status line was left as it is. Should an account's bars " +
+    "stay empty, Set Up Plan Usage Bars… adds the snippet.");
+  for (const wanted of [true, undefined]) {
+    said = wanted;
+    w.host.recorded.messages.length = 0;
+    w.answer(setUpAnd({ [SET_UP_BARS]: undefined }));
+    await firstStart(w.deps, true);
+    assert.ok(w.texts().includes(SET_UP_BARS), String(wanted));
+    assert.equal(w.host.recorded.messages.find((m) => m.text === FIRST)?.options?.detail, FIRST_DETAIL, String(wanted));
+  }
+  // (the window's word: its context's key, when it has one)
+  assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.usageBarsWanted": false } }, { context: { "talpyDen.usageBarsWanted": true } }]
+    .map(usageBarsWantedIn), [undefined, undefined, false, true]);
 });
 
 // The status-line snippet is read only as its step needs it: one that can't be read fails that step alone

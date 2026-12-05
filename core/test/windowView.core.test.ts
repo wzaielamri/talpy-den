@@ -122,8 +122,8 @@ test("needsYou and hidden.<kind> follow the state", () => {
   const { settings } = windowSettings();
   const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context;
   assert.deepEqual(context(withStates(demoState(NOW), ["waiting", "working"])), {
-    "talpyDen.needsYou": true, "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false, "talpyDen.hidden.memories": false,
-    "talpyDen.hidden.projects": false, "talpyDen.planFolders": [],
+    "talpyDen.needsYou": true, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false,
+    "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": false, "talpyDen.planFolders": [],
   });
   const hidden = withStates(demoState(NOW), ["working"]);
   hidden.status!.dismissed = 2;
@@ -131,9 +131,36 @@ test("needsYou and hidden.<kind> follow the state", () => {
   host.result = { ...host.result!, groups: [], hiddenProjects: 1 };
   hidden.hosts = [host];
   assert.deepEqual(context(hidden), {
-    "talpyDen.needsYou": false, "talpyDen.hidden.chats": true, "talpyDen.hidden.plans": false, "talpyDen.hidden.memories": false,
-    "talpyDen.hidden.projects": true, "talpyDen.planFolders": [],
+    "talpyDen.needsYou": false, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": true, "talpyDen.hidden.plans": false,
+    "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": true, "talpyDen.planFolders": [],
   });
+});
+
+// Set Up Plan Usage Bars… in the view's menu (talpyDen.usageBarsWanted): said once the window's machine's status is
+// known, by usageBarsWanted at the status's time (an SSH host's in its window); not for the demo's made-up accounts
+test("usageBarsWanted says whether an account of the window's machine has no plan usage or old numbers", () => {
+  const { settings, fake } = windowSettings();
+  const real = (state: ViewState): ViewState => ({ ...state, demo: false });
+  const said = (state: ViewState, host?: string) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), [], host).context["talpyDen.usageBarsWanted"];
+  const state = real(withStates(demoState(NOW), ["working"]));
+  const status = state.status!;
+  const fresh = status.groups.map((g) => ({ ...g, plan: "Pro", loggedOut: false, limitsHidden: false, usageFetchAt: null,
+    limits: { updatedAt: status.generatedAt - 60_000, windows: [{ key: "five_hour", label: "5h", pct: 10, resetsAt: NOW, reset: false }] } }) as Group);
+  assert.equal(said({ ...state, status: { ...status, groups: fresh } }), false);
+  const none = fresh.map((g, i) => (i === 0 ? { ...g, limits: null } : g));
+  assert.equal(said({ ...state, status: { ...status, groups: none } }), true, "an account with none");
+  // old while a chat works: by the setting's minutes
+  const old = fresh.map((g) => ({ ...g, limits: { ...g.limits!, updatedAt: status.generatedAt - 8 * 60_000 } }));
+  assert.equal(said({ ...state, status: { ...status, groups: old } }), true, "8 minutes old while a chat works");
+  fake.set("usageRefreshMinutes", 10);
+  assert.equal(said({ ...state, status: { ...status, groups: old } }), false, "under the setting's 10");
+  fake.set("usageRefreshMinutes", undefined);
+  // not said before the status, nor for the demo
+  assert.equal("talpyDen.usageBarsWanted" in windowView({ ...state, status: null }, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context, false);
+  assert.equal(said({ ...state, demo: true, status: { ...status, groups: none } }), undefined);
+  // an SSH host's window: the host's accounts
+  const host = { name: "lab", result: { ...status, groups: none } } as unknown as ViewState["hosts"][number];
+  assert.equal(said({ ...state, status: { ...status, groups: fresh }, hosts: [host] }, "lab"), true);
 });
 
 // The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)
@@ -228,23 +255,24 @@ test("the tray's chats: the ones that need you, then those at work, ten at most,
 });
 
 // The tray's menu, the Plasma widget's right-click items (Task 26): Show Hidden … Again for each kind with some hidden
-// (here or on a host shown), the games with the pets shown and Playful Talpy on, Playful Talpy's check with the pets
-// shown, and the Default Account radios as the widget's defaultChoices (canDefault, two accounts or more, each logged in
+// (here or on a host shown), the games with the pets shown and Talpy playful, his level with the pets shown, and the Default Account radios as the widget's defaultChoices (canDefault, two accounts or more, each logged in
 // with a folder of its own; listed when more than one is), never the demo's
 test("the tray's menu: hidden counts, games with pets and playful, accounts only when more than one can be the default", () => {
   const { fake, settings } = windowSettings();
   const menu = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).menu;
   // the demo: nothing hidden, the pets and their games, no account to pick (made up)
-  assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] });
+  assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], level: "playful", accounts: [] });
   // (the pets' settings as the state has them, read when it was made: the settings aren't read again)
   const pets = (on: Partial<ViewState["settings"]>) => { const s = demoState(NOW); return { ...s, settings: { ...s.settings, ...on } }; };
-  assert.deepEqual([menu(pets({ playful: false })).games, menu(pets({ playful: false })).playful], [[], false], "Playful Talpy off: no games, its check off");
-  assert.deepEqual([menu(pets({ showPet: false })).games, menu(pets({ showPet: false })).playful], [[], null], "no pets: neither");
+  for (const level of ["quiet", "still"] as const) {
+    assert.deepEqual([menu(pets({ talpyLevel: level })).games, menu(pets({ talpyLevel: level })).level], [[], level], `${level}: no games`);
+  }
+  assert.deepEqual([menu(pets({ showPet: false })).games, menu(pets({ showPet: false })).level], [[], null], "no pets: neither");
   fake.values.set("showPet", false);
-  fake.values.set("playfulTalpy", false);
-  assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] }, "the state's, not the settings'");
-  fake.values.set("showPet", true);
-  fake.values.set("playfulTalpy", true);
+  fake.values.set("talpyLevel", "still");
+  assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], level: "playful", accounts: [] }, "the state's, not the settings'");
+  fake.values.delete("showPet");
+  fake.values.delete("talpyLevel");
   // what's hidden, here and on a host shown, in the kinds' order; none of a kind: not listed
   const hidden = withStates(demoState(NOW), ["working"]);
   Object.assign(hidden.status!, { dismissed: 2, hiddenMemories: 1 });

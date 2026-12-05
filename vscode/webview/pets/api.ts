@@ -3,7 +3,7 @@
 // stages: the hero (big Talpy with the headline and counts) and one stage per
 // account (a pet per chat). Ported from the widget's PetStrip.qml + Pet.qml.
 
-import type { ChatRef, Counts, GameName, ScoredGame, Session } from "../../../core/src/shared/types";
+import type { ChatRef, Counts, GameName, ScoredGame, Session, TalpyLevel } from "../../../core/src/shared/types";
 
 // A chat that may get a pet on its account's stage
 export interface StageChat {
@@ -60,8 +60,9 @@ export interface PetsModule {
   onColorsChanged(listener: () => void): () => void;
   // Light or dark theme changed (body.vscode-dark / vscode-light / vscode-high-contrast)
   setDark(dark: boolean): void;
-  // Playful Talpy (talpyDen.playfulTalpy): off, the pets only show what the chats do
-  setPlayful(on: boolean): void;
+  // How lively Talpy is (talpyDen.talpyLevel): playful; quiet, the pets only show what the chats do; still, nothing
+  // moves and nothing is drawn while nothing changes, a pet's look alone following its chat
+  setLevel(level: TalpyLevel): void;
   // Play with Talpy: a game with the hero (now, or once his stage shows), by
   // name or (none) either
   play(game?: GameName): void;

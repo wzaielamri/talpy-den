@@ -23,13 +23,14 @@ import { Markdown } from "../util/markdown";
 import { IconButton } from "./IconButton";
 import { TalpyIcon } from "./TalpyIcon";
 
-export function SidePanel({ items, wide, anchor, scope, shown, loaded, asked, draft, pick, pickOpen, setPickOpen, line, part, note, style,
+export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, asked, draft, pick, pickOpen, setPickOpen, line, part, note, style,
                             onAsk, onPick, onRemove, onRemoveAll, onAgain, onAskWhole, onCopy, onQuote, onCopyCode, onWhole, onShowPart, onFold, onClose }: {
   items: readonly ShownSide[];
   wide: boolean; // beside the chat, else over it under its tabs (anchor)
   anchor: { current: HTMLElement | null };
   scope: Pick<ViewScope, "point" | "onResize">; // its chat view's: placed in its root, again as that changes size
   shown: boolean; // the view in front (Talpy moves only then)
+  still?: boolean; // Talpy still (talpyDen.talpyLevel): he never moves
   loaded: boolean; // the chat was read: none listed means none
   asked: number; // questions asked here: each one goes to the list's end
   draft: { current: string }; // the box's words, kept while it's closed
@@ -167,7 +168,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, loaded, asked, dr
             </div>
           ) : state === "pending" ? (
             <div class="pane-item pane-working close" role="status">
-              <span class="pane-gutter"><TalpyIcon state="thinking" moving={shown} /></span>
+              <span class="pane-gutter"><TalpyIcon state="thinking" moving={shown && !still} /></span>
               <span class="grow">{SIDE_PENDING}</span>
             </div>
           ) : (
@@ -181,7 +182,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, loaded, asked, dr
         </div>
       );
     });
-  }, [items, copied, shown]);
+  }, [items, copied, shown, still]);
 
   return (
     <div ref={card} class={`pane-side ${wide ? "beside" : "over"}`} style={style} role="complementary" aria-label={SIDE_TITLE}>

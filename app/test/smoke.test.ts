@@ -575,10 +575,11 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
-  // (an empty home, the pet and Playful Talpy on: the defaults; nothing hidden, nothing that needs you)
+  // (an empty home, the pet shown and Talpy playful: the defaults; nothing hidden, nothing that needs you; no account
+  // whose plan usage is missing or old: no Set Up Plan Usage Bars…)
   assert.deepEqual(items, [
-    "Dig with Talpy", "Play Peekaboo with Talpy", "Run with Talpy", "Turn Off Playful Talpy",
-    "Set Up Plan Usage Bars…", "Open Usage Page on claude.ai",
+    "Games", "Talpy: Playful",
+    "Open Usage Page on claude.ai",
     "Claude Accounts…", "Add Claude Account…", "Default Claude Account…",
     "Command Palette...",
   ], items.join(" | "));
@@ -595,16 +596,23 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.equal(await keyboardOn(), "More Actions...", "the menu has the keyboard (its name is the …'s), no item");
   assert.equal(await page.locator(".toolbar-menu").evaluate((m) => m === document.activeElement), true);
   await page.keyboard.press("ArrowDown");
-  assert.equal(await keyboardOn(), "Dig with Talpy");
+  assert.equal(await keyboardOn(), "Games");
+  // (→ opens its submenu: the games; ← back to it)
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await page.locator(".toolbar-submenu .toolbar-menu-label").allInnerTexts(),
+    ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]);
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator(".toolbar-submenu").count(), 0);
+  assert.equal(await keyboardOn(), "Games");
   await page.keyboard.press("ArrowUp");
   assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
   await page.keyboard.press("ArrowDown");
-  assert.equal(await keyboardOn(), "Dig with Talpy");
+  assert.equal(await keyboardOn(), "Games");
   await page.keyboard.press("End");
   assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
   await page.keyboard.press("Home");
-  assert.equal(await keyboardOn(), "Dig with Talpy");
-  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+  assert.equal(await keyboardOn(), "Games");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");
   assert.equal(await keyboardOn(), "Open Usage Page on claude.ai");
   await page.keyboard.press("Enter");
   const ran = () => fs.readFileSync(world!.ranLog, "utf8");

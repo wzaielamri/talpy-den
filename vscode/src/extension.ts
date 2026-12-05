@@ -148,11 +148,6 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown) => session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined })),
     vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, host, settings)),
     vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, host, settings, true)),
-    // Playful Talpy on or off (the view's … menu shows the one that changes it)
-    vscode.commands.registerCommand("talpyDen.playfulOn", () =>
-      vscode.workspace.getConfiguration("talpyDen").update("playfulTalpy", true, vscode.ConfigurationTarget.Global)),
-    vscode.commands.registerCommand("talpyDen.playfulOff", () =>
-      vscode.workspace.getConfiguration("talpyDen").update("playfulTalpy", false, vscode.ConfigurationTarget.Global)),
     vscode.commands.registerCommand("talpyDen.openUsagePage", () =>
       vscode.env.openExternal(vscode.Uri.parse(USAGE_PAGE)),
     ),

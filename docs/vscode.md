@@ -102,7 +102,7 @@ Claude Code hands plan usage only to its status line. **Talpy Den: Set Up Plan U
 - a status line that runs a script reading its input (`input=$(cat)`) gets the snippet after that line, the way the repository's `install.sh` adds it (the two never add it twice);
 - a profile without a status line, or with another kind of command, gets a small wrapper as its status line, which keeps the copy and then shows what the status line showed before.
 
-It shows what it will change (and the diff, if you like), asks, and backs up every file it changes. **Remove the Plan Usage Status-Line Snippet** undoes it. The bars fill in after the next reply in each account's chats.
+It shows what it will change (and the diff, if you like), asks, and backs up every file it changes. **Remove the Plan Usage Status-Line Snippet** undoes it. The bars fill in after the next reply in each account's chats. The view's **⋯** menu (and the app's) offers it only while it would help: an account of the window's machine has no plan usage, or its numbers are older than `talpyDen.usageRefreshMinutes` (5 when that's `0`) while one of its chats works; the app's first start skips it unasked then. The Command Palette has both commands always.
 
 Claude's own VS Code panel runs no status line, and Claude Code updates its own copy of the usage only when `/usage` runs. So while a chat of an account works and its numbers are more than 5 minutes old, Talpy Den asks Claude Code for them (`claude -p /usage`, hooks off, no chat saved; no tokens), at most every 5 minutes per account. `talpyDen.usageRefreshMinutes` sets those minutes (`0`: never).
 
@@ -174,7 +174,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 
 | Setting | Default | |
 |---|---|---|
-| `talpyDen.showPet` / `playfulTalpy` / `chatPets` | `true` / `true` / `5` | Talpy; his tricks and props, jokes, cookies and games (off: he only shows what your chats do); pets per account (`0`: only the big Talpy) |
+| `talpyDen.showPet` / `talpyLevel` / `chatPets` | `true` / `playful` / `5` | Talpy; how lively he is: `playful` his tricks and props, jokes, cookies and games; `quiet` he only shows what your chats do (his moods, his lamp and quiet moves); `still` no moves at all, only his look follows your chats (no games, cookies or words), and the pets cost nothing while nothing changes (the old `playfulTalpy` off reads as `quiet` until this is set); pets per account (`0`: only the big Talpy) |
 
 ### Recap
 
@@ -230,7 +230,7 @@ All in the Command Palette under **Talpy Den:**; the view's title bar and **⋯*
 | Delete the Recap's Saved History… | | The Recap starts again from the chats Claude still has; your plan's windows that ended go too |
 | Old Chats | | Who deletes old chats (`talpyDen.oldChats`), what Talpy Den's next run would delete here, and each place's last run |
 | Send Feedback to Claude | | In a plan's preview: sends your comments and changes to the chat that made it |
-| Play Peekaboo with Talpy / Run with Talpy / Dig with Talpy / Turn On Playful Talpy / Turn Off Playful Talpy | | A game with the big Talpy (Talpy's Run and Deep Dig: not with reduced motion); Playful Talpy (his tricks and props, jokes, cookies and games) on or off (`talpyDen.playfulTalpy`) |
+| Play Peekaboo with Talpy / Run with Talpy / Dig with Talpy / Make Talpy Playful / Make Talpy Quiet / Make Talpy Still | | A game with the big Talpy (Talpy's Run and Deep Dig: not with reduced motion; the view's **⋯** menu has them under **Games** while Talpy is shown and playful); how lively Talpy is (`talpyDen.talpyLevel`: the **⋯** menu's **Talpy: Playful** (or Quiet, Still) lists the three) |
 | Refresh | | Checks the chats and the plan usage again; on the Recap, Permissions or Projects tab it reads that tab again too (they have no button of their own for it), and the Recap once more when the plan usage it fetched has come in |
 | Open Usage Page on claude.ai, Open Settings, Show Log, Toggle Demo Data | | |
 

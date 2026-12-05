@@ -10,7 +10,7 @@ import type { Event } from "./events";
 import type { ChatStartOptions } from "./settings";
 import type { HiddenKind } from "./shared/model";
 import type { ChatPage, PaneHostMessage, PaneMessage } from "./shared/pane";
-import type { Answers, AskShown, ChatColor, ChatRef, Decision, GameName, Group, HostMessage, Overall, PlanItem } from "./shared/types";
+import type { Answers, AskShown, ChatColor, ChatRef, Decision, GameName, Group, HostMessage, Overall, PlanItem, TalpyLevel } from "./shared/types";
 import type { Place } from "./terminal";
 
 export type { Place } from "./terminal";
@@ -214,13 +214,13 @@ export interface TrayChat {
 
 // The rest of the tray's menu (windowView.ts trayMenu): the Plasma widget's right-click items. hidden: the kinds with some
 // hidden, here or on a host shown, in HIDDEN_KINDS' order (Show Hidden Chats Again (3)…); games: the big Talpy's
-// (Peekaboo, Run, Dig) with the pets shown and Playful Talpy on, else none; playful: Playful Talpy's check (null: no
-// pets, no item); accounts: the Default Account radios, each account the widget's rule lets be the default, when
+// (Peekaboo, Run, Dig) with the pets shown and Talpy playful, else none; level: how lively Talpy is, the radios of
+// Playful, Quiet and Still (null: no pets, no item); accounts: the Default Account radios, each account the widget's rule lets be the default, when
 // more than one does (isDefault: the default now), else none
 export interface TrayMenuView {
   hidden: { kind: HiddenKind; count: number }[];
   games: GameName[];
-  playful: boolean | null;
+  level: TalpyLevel | null;
   accounts: { profile: string; title: string; isDefault: boolean }[];
 }
 

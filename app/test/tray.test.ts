@@ -39,16 +39,16 @@ function dashboard(): AppPages {
 }
 
 // The tray menu's rest with nothing in it (no pets, nothing hidden, one account)
-const NO_MENU: TrayMenuView = { hidden: [], games: [], playful: null, accounts: [] };
+const NO_MENU: TrayMenuView = { hidden: [], games: [], level: null, accounts: [] };
 
 // The window's view, as the core makes it: the status bar item's for state (an account named or none)
 function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[]; badge?: WindowView["badge"]; blink?: WindowView["blink"];
-                                     menu?: TrayMenuView } = {}): WindowView {
+                                     menu?: TrayMenuView; level?: string } = {}): WindowView {
   return {
     status: statusBarView(state, o.account ?? null, true),
     badge: o.badge ?? { waiting: 0, finished: 0 },
     blink: o.blink ?? { unseen: 0, finishes: 0, on: true },
-    context: { "talpyDen.needsYou": !!o.needsYou },
+    context: { "talpyDen.needsYou": !!o.needsYou, ...(o.level ? { "talpyDen.talpyLevel": o.level } : {}) },
     planFiles: [],
     emptyChat: { folders: [] },
     chats: o.chats ?? [],
@@ -252,39 +252,44 @@ test("the menu offers the chat that needs you only when one does", async () => {
   t.pages.dispose();
 });
 
-// Task 26: the Plasma widget's right-click items (main.qml contextualActions), in its order, but with the games, Playful
-// Talpy and the usage page under More (the owner's answer to Q5), each running what its command does: Refresh; Show
-// Hidden … Again (n) for each kind with some hidden; the games (play: the dashboard shown first); Playful Talpy, a check
-// item; Open Usage Page on claude.ai
-test("the menu has the widget's items in its order, each running its call; the games, Playful Talpy and the usage page under More", async () => {
+// Task 26: the Plasma widget's right-click items (main.qml contextualActions), in its order, but with the games, Talpy's
+// level and the usage page under More (the owner's answer to Q5), each running what its command does: Refresh; Show
+// Hidden … Again (n) for each kind with some hidden; the games in a Games submenu, as the … menu has them (play: the
+// dashboard shown first); Talpy's levels, radio items under a heading; Open Usage Page on claude.ai
+test("the menu has the widget's items in its order, each running its call; the games, Talpy's level and the usage page under More", async () => {
   const t = tray();
-  const menu: TrayMenuView = { hidden: [{ kind: "chats", count: 3 }, { kind: "projects", count: 1 }], games: ["peekaboo", "run", "dig"], playful: true, accounts: [] };
+  const menu: TrayMenuView = { hidden: [{ kind: "chats", count: 3 }, { kind: "projects", count: 1 }], games: ["peekaboo", "run", "dig"], level: "playful", accounts: [] };
   t.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats: [chat("Fix", "waiting")], menu }));
   assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "-", "New Chat…", "Find a Chat…", "-",
     "Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
   const more = submenu(t.icon.menu!, "More");
-  assert.deepEqual(more.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Playful Talpy", "-", "Open Usage Page on claude.ai"]);
-  assert.deepEqual([more.items[3].type, more.items[3].checked], ["checkbox", true], "Playful Talpy: a check item, on");
+  assert.deepEqual(more.labels(), ["Games", "-", "Talpy", "Playful", "Quiet", "Still", "-", "Open Usage Page on claude.ai"]);
+  const games = submenu(more, "Games");
+  assert.deepEqual(games.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]);
+  assert.equal(more.items[2].enabled, false, "Talpy: a heading");
+  assert.deepEqual(more.items.slice(3, 6).map((i) => [i.type, i.checked]), [["radio", true], ["radio", false], ["radio", false]], "Playful checked");
   for (const label of ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)"]) t.icon.menu!.click(label);
-  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Playful Talpy", "Open Usage Page on claude.ai"]) more.click(label);
+  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]) games.click(label);
+  for (const label of ["Still", "Open Usage Page on claude.ai"]) more.click(label);
   assert.deepEqual(t.ran, [{ call: "refresh" }, { call: "showHidden", kind: "chats" }, { call: "showHidden", kind: "projects" },
-    { call: "play", game: "peekaboo" }, { call: "play", game: "run" }, { call: "play", game: "dig" }, { call: "setPlayful", on: false }, { call: "openUsagePage" }]);
+    { call: "play", game: "peekaboo" }, { call: "play", game: "run" }, { call: "play", game: "dig" }, { call: "setTalpyLevel", level: "still" },
+    { call: "openUsagePage" }]);
   assert.deepEqual(t.labels, ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy",
-    "Playful Talpy", "Open Usage Page on claude.ai"], "each with its label (a failure names it)");
-  // (Playful Talpy off: no games, its check off, and a click turns it on)
-  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], playful: false } }));
+    "Still", "Open Usage Page on claude.ai"], "each with its label (a failure names it)");
+  // (Talpy quiet: no Games, Quiet checked, and a click on Playful makes him playful)
+  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], level: "quiet" } }));
   const off = submenu(t.icon.menu!, "More");
-  assert.deepEqual(off.labels(), ["Playful Talpy", "-", "Open Usage Page on claude.ai"]);
-  assert.equal(off.items[0].checked, false);
-  off.click("Playful Talpy");
-  assert.deepEqual(t.ran.at(-1), { call: "setPlayful", on: true });
+  assert.deepEqual(off.labels(), ["Talpy", "Playful", "Quiet", "Still", "-", "Open Usage Page on claude.ai"]);
+  assert.deepEqual(off.items.slice(1, 4).map((i) => i.checked), [false, true, false]);
+  off.click("Playful");
+  assert.deepEqual(t.ran.at(-1), { call: "setTalpyLevel", level: "playful" });
   // (made again only when the menu's items change: not for the same ones)
   const made = t.icon.menus;
   await turn(); // (the check's click: the menu made again, once)
   assert.equal(t.icon.menus, made + 1);
-  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], playful: false } }));
+  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], level: "quiet" } }));
   assert.equal(t.icon.menus, made + 1, "not while they stay");
-  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], playful: false, hidden: [{ kind: "chats", count: 4 }] } }));
+  t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], level: "quiet", hidden: [{ kind: "chats", count: 4 }] } }));
   assert.equal(t.icon.menus, made + 2, "a count changed");
   assert.deepEqual(t.icon.menu!.labels().filter((l) => l.startsWith("Show Hidden")), ["Show Hidden Chats Again (4)"]);
   t.tray.dispose();
@@ -333,8 +338,9 @@ test("with no pets: More holds only the usage page", () => {
   const t = tray();
   // (no view yet: no pets known)
   assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Open Usage Page on claude.ai"]);
-  t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, games: ["peekaboo", "run", "dig"], playful: true } }));
-  assert.equal(submenu(t.icon.menu!, "More").labels().length, 6);
+  t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, games: ["peekaboo", "run", "dig"], level: "playful" } }));
+  assert.deepEqual(submenu(t.icon.menu!, "More").labels().slice(0, 2), ["Games", "-"]);
+  assert.equal(submenu(t.icon.menu!, "More").labels().length, 8);
   t.tray.show(view(withStates("working"), { menu: NO_MENU }));
   assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Open Usage Page on claude.ai"]);
   t.icon.menu!.click("Refresh");
@@ -1075,6 +1081,31 @@ test("the icon's colour: Plain, the panel's text colour; Colored, the state's, t
 // The glance (the widget's working Talpy, slowly): while the overall state is working, a pose every 1.5 s (never faster
 // than one a second), ahead, left, right, one picture set a step; its timer only while it glances: not while the state
 // is another, the screen is locked or the desktop has no tray; back at work it starts ahead
+// Talpy still: the state's look, never a glance (ahead at work, the timer off); playful or quiet, as before
+test("with Talpy still the icon shows the state's look without glancing", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const t = tray();
+    const pose = () => path.basename(t.icon.image.path).replace(/-light\.png$/, "");
+    t.tray.show(view(withStates("working"), { level: "quiet" }));
+    mock.timers.tick(GLANCE_MS);
+    assert.equal(pose(), "working-glance-1", "quiet: he glances");
+    t.tray.show(view(withStates("working"), { level: "still" }));
+    assert.equal(pose(), "working", "still: ahead at once");
+    const still = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.equal(t.icon.images, still, "still: no glance");
+    t.tray.show(view(withStates("waiting", "working"), { level: "still" }));
+    assert.equal(pose(), "waiting", "the state's look");
+    t.tray.show(view(withStates("working"), { level: "playful" }));
+    mock.timers.tick(GLANCE_MS);
+    assert.equal(pose(), "working-glance-1", "playful: on again");
+    t.tray.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("Talpy glances while a chat works, a pose every 1.5 s, and holds still otherwise or while the screen is locked", () => {
   assert.ok(GLANCE_MS >= 1000 && GLANCE_MS <= 2000, `about 1.5 s, never faster than 1 a second: ${GLANCE_MS}`);
   mock.timers.enable({ apis: ["setInterval"] });

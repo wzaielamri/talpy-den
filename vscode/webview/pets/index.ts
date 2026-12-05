@@ -7,7 +7,7 @@
 
 import type { PetsModule } from "./api";
 import { onColorsChanged, petColor } from "./colors";
-import { Stage, allStages, playAll, setBestAll, setDarkAll, setPlayfulAll } from "./stage";
+import { Stage, allStages, playAll, setBestAll, setDarkAll, setLevelAll } from "./stage";
 
 export const pets: PetsModule = {
   createHeroStage: (el, cb) => new Stage(el, true, "hero", cb),
@@ -18,7 +18,7 @@ export const pets: PetsModule = {
   petColor,
   onColorsChanged,
   setDark: setDarkAll,
-  setPlayful: setPlayfulAll,
+  setLevel: setLevelAll,
   play: playAll,
   setBest: setBestAll,
 };
