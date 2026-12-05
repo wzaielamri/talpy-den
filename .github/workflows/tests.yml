@@ -132,6 +132,52 @@ jobs:
       - run: xvfb-run -a npm test
         working-directory: app
 
+  # The app's deb (app/: npm run deb), built and installed on Ubuntu as a user installs it, with AppArmor's
+  # restriction of unprivileged user namespaces left on: the deb's checks on what it built (deb.test.ts with
+  # TALPY_DEN_DEB), then apt installs it (its Depends resolved on each release) and tools/ci/deb-installed.sh starts the
+  # app: sandboxed (the deb's AppArmor profile lets Electron's sandbox make its user namespaces), connected to the deb's
+  # own core. On 24.04 and on the newest Ubuntu runner (ubuntu-latest), the two the deb is for
+  deb:
+    name: App's deb (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            vscode/package-lock.json
+            app/package-lock.json
+      - name: The tools (ar, binutils', for the deb; Xvfb to start the app), which the runner may lack
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq binutils xvfb xauth
+      - run: npm ci --ignore-scripts
+        working-directory: vscode
+      - name: Install, with Electron's binary (deb.test.ts compares the deb's fuses with it)
+        working-directory: app
+        run: npm ci --ignore-scripts && node node_modules/electron/install.js
+      - name: Build the deb
+        working-directory: app
+        run: npm run deb
+      - name: The deb's checks on what it built
+        working-directory: app
+        run: |
+          node esbuild.mjs --tests
+          deb=$(ls release/talpy-den_*_amd64.deb)
+          TALPY_DEN_DEB="$deb" node --test out/test/deb.test.js
+      - name: Install it
+        run: sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./app/release/talpy-den_*_amd64.deb
+      - name: The app as a user starts it, AppArmor's restriction on
+        run: tools/ci/deb-installed.sh
+
   public:
     name: Nothing private in the repository
     runs-on: ubuntu-latest

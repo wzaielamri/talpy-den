@@ -203,6 +203,7 @@ let unpacked: string | undefined;
 function payload(rpm: string): string {
   if (unpacked) return unpacked;
   const into = path.join(temp, "payload");
+  fs.rmSync(into, { recursive: true, force: true }); // (a try that failed: the next test's says why again)
   fs.mkdirSync(into);
   ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" ./opt/talpy-den/talpy-den "./opt/talpy-den/resources/licenses/*"',
     "sh", into, rpm]);
@@ -313,9 +314,18 @@ test("its Electron's fuses: Node for the core; no inspector, NODE_OPTIONS or fil
   assert.equal(others(packaged), others(stock));
 });
 
-test("it needs python3, glib2 and systemd", { skip: RPM ? false : NO_RPM }, () => {
+test("it needs python3, glib2 and systemd, and the libraries Electron links", { skip: RPM ? false : NO_RPM }, () => {
   const needs = ok("rpm", ["-qp", "--requires", RPM!]).split("\n").map((l) => l.trim());
-  for (const name of ["python3", "glib2", "systemd"]) assert.ok(needs.includes(name), `it requires ${name}`);
+  for (const name of ["python3", "glib2", "systemd", "gtk3", "nss", "mesa-libgbm", "alsa-lib"]) assert.ok(needs.includes(name), `it requires ${name}`);
+});
+
+// Built anywhere (the release's on Ubuntu, whose rpm 6 makes format 6 by default), it's in the format Fedora's own
+// rpmbuild makes: 4 (an rpm too old to know the tag RPMFORMAT reads only that one)
+test("its package format is Fedora's, 4", { skip: RPM ? false : NO_RPM }, () => {
+  assert.match(builderConfig().text, /^ {4}- --rpm-rpmbuild-define\n {4}- _rpmformat 4$/m);
+  const format = spawnSync("rpm", ["-qp", "--queryformat", "%{RPMFORMAT}", RPM!], { encoding: "utf8" });
+  if (format.status === 0) assert.equal(format.stdout, "4");
+  else assert.match(format.stderr, /unknown tag/i, format.stderr);
 });
 
 test("its version is the shared one", { skip: RPM ? false : NO_RPM }, () => {

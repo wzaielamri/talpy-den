@@ -48,6 +48,16 @@ For VS Code, [Talpy Den for VS Code](vscode.md) is an extension of its own, inst
 
 A hook that is already on is only brought up to date. `--yes` answers yes to every question, the hooks included.
 
+### The Talpy Den app on Fedora (an rpm)
+
+The Talpy Den app (its own dashboard and Talpy Chat windows, a tray icon and its core) comes as an rpm for Fedora, `talpy-den-<version>.x86_64.rpm`, on each [release](https://github.com/wzaielamri/talpy-den/releases) (to build it from the repository: `npm run rpm` in `app/`, see [Development](development.md)). Install it with dnf, which brings what it needs (python3, glib2, systemd and the libraries Electron uses):
+
+```bash
+sudo dnf install ./talpy-den-<version>.x86_64.rpm
+```
+
+It puts the app in `/opt/talpy-den`, the `talpy-den` command, its menu entry and icon, and Talpy Den's core as two systemd user units (the app's first start turns the core's socket on). It writes nothing in your home folder itself.
+
 ### The Talpy Den app on Ubuntu (a deb)
 
 The Talpy Den app (its own dashboard and Talpy Chat windows, a tray icon and its core; no Plasma or GNOME extension needed) comes as a deb for Ubuntu 24.04 and later, `talpy-den_<version>_amd64.deb` (to build it from the repository: `npm run deb` in `app/`, see [Development](development.md)). Install it with apt, which brings what it needs (python3, `gdbus`, systemd and the libraries Electron uses):
@@ -129,6 +139,8 @@ If the panel keeps showing the old version, restart Plasma's shell: `systemctl -
 
 The VS Code extension from the Marketplace updates by itself. One installed from a `.vsix` doesn't: install the `.vsix` of a newer [release](https://github.com/wzaielamri/talpy-den/releases/latest) the same way (`code --install-extension talpy-den-<version>.vsix`).
 
+The app's rpm: install the newer rpm the same way (`sudo dnf install ./talpy-den-<version>.x86_64.rpm`), then quit the app from its tray icon and start it again, as below for the deb. The upgrade marks the app's core for a restart in each running user manager, which systemd does as the install ends.
+
 The app's deb: install the newer deb the same way (`sudo apt install ./talpy-den_<version>_amd64.deb`), then quit the app from its tray icon and start it again. The app that was running is still the old build, and the new core takes only an app of its own build (till you start it again, the old app runs a core in its own process). The upgrade restarts the app's core where it runs, in each user's session, so the app you start again finds a core of its own build.
 
 When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.sh` upgrades it too, and restarts it: the VS Code windows connected to it connect again by themselves (a reply a Talpy Chat tab was holding a moment goes at once) (a window whose extension is of another build runs the core itself from then on, until you update it too and reload it). `./install.sh --core` upgrades only the core. A plain `./install.sh` never installs the core when it isn't there.
@@ -146,6 +158,8 @@ When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.s
 
    To remove only the core, run `./install.sh --uninstall --core`: it stops the service and removes its units and `~/.local/share/talpy-den/core`. The VS Code windows that used it run the core themselves from then on, at once.
 3. Optionally delete Talpy Den's cache, `rm -rf ~/.cache/talpy-den`, and its data, `rm -rf ~/.local/share/talpy-den`: the hooks' scripts and, if you set dictation up, its speech engine and models (about 600 MB, more with each bigger model). Keep both while the GNOME or VS Code extension still uses them.
+
+**The app's rpm**, as the deb's below: the core's units and Start at login first, as each user who used the app, then `sudo dnf remove talpy-den`, which takes away `/opt/talpy-den`, the `talpy-den` command, its menu entry, icon and units. The app's settings, state and cache stay in your home folder, as with the deb.
 
 **The app's deb**, in this order: as each user who used the app, `systemctl --user disable --now talpy-den-core.socket talpy-den-core.service`, and turn off the app's Start at login (while it's installed, its commands also undo what its first start turned on: Remove the Plan Usage Status-Line Snippet…, Answer Permission Prompts from Talpy Den…, Live Mode…); then `sudo apt remove talpy-den`, which takes away `/opt/talpy-den`, the `talpy-den` command, its menu entry, icon and units, or `sudo apt purge talpy-den`, which also removes its AppArmor profile. The app's settings, state and cache stay in your home folder (`talpy-den` in `~/.config`, `~/.local/state` and `~/.cache`).
 

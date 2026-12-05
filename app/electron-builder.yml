@@ -67,7 +67,9 @@ rpm:
   # electron-builder's after-remove script, run only on an erase: on an upgrade or a reinstall rpm runs the old
   # package's after the new one's after-install, and electron-builder's would remove /usr/bin/talpy-den
   afterRemove: build/rpm-after-remove.tpl
-  # (depends replaces electron-builder's own list, so it names those too)
+  # (depends replaces electron-builder's own list, so it names those too; and mesa-libgbm and alsa-lib, which Electron
+  # links and electron-builder's list leaves out: a Fedora desktop has them, a minimal install may not, as the deb's
+  # libgbm1 and libasound2t64)
   depends:
     - python3
     - glib2
@@ -80,6 +82,8 @@ rpm:
     - xdg-utils
     - at-spi2-core
     - libuuid
+    - mesa-libgbm
+    - alsa-lib
   fpm:
     # /opt/talpy-den and every folder below it are the rpm's own, 0755 whatever the build's umask, so an erase removes
     # them (fpm lists files alone otherwise; not --rpm-auto-add-directories, which would claim systemd's and hicolor's
@@ -88,6 +92,10 @@ rpm:
     - /opt/talpy-den
     - --rpm-defattrdir
     - "755"
+    # the package format Fedora's own rpmbuild makes, 4, wherever it's built: the release builds it on Ubuntu, whose
+    # rpm 6 makes its format 6 by default
+    - --rpm-rpmbuild-define
+    - _rpmformat 4
     - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
     - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service
 # The deb (`npm run deb`: release/talpy-den_<version>_amd64.deb), for Ubuntu 24.04 and later: the rpm's files in the

@@ -1,10 +1,12 @@
 name: release
 
 # Push a tag like v1.16.0 (the version in package/metadata.json,
-# gnome/extension/metadata.json, vscode/package.json, CHANGELOG.md and
-# vscode/CHANGELOG.md) and this builds the VS Code extension (.vsix) and
-# publishes it as a GitHub release, with that version's CHANGELOG entries as its
-# notes, and then the same .vsix on the Visual Studio Marketplace. (Up to 1.24.1
+# gnome/extension/metadata.json, vscode/package.json, app/package.json,
+# CHANGELOG.md and vscode/CHANGELOG.md) and this builds the VS Code extension
+# (.vsix) and the Talpy Den app as an rpm (Fedora) and a deb (Ubuntu 24.04 and
+# later), and publishes them as a GitHub release, with SHA256SUMS and that
+# version's CHANGELOG entries as its notes, and then the same .vsix on the
+# Visual Studio Marketplace. (Up to 1.24.1
 # it built the Plasma widget's .plasmoid and the GNOME extension's .zip too:
 # they're held, not published, until they come back as thin add-ons of the
 # app.) For a tag that has no
@@ -59,6 +61,7 @@ jobs:
           grep -qF "\"Version\": \"$v\"" package/metadata.json || { echo "package/metadata.json isn't $v"; exit 1; }
           grep -qF "\"version-name\": \"$v\"" gnome/extension/metadata.json || { echo "gnome/extension/metadata.json isn't $v"; exit 1; }
           [ "$(node -p "require('./vscode/package.json').version")" = "$v" ] || { echo "vscode/package.json isn't $v"; exit 1; }
+          [ "$(node -p "require('./app/package.json').version")" = "$v" ] || { echo "app/package.json isn't $v"; exit 1; }
           for log in CHANGELOG.md vscode/CHANGELOG.md; do
             awk -v head="## $v" '$0 == head || index($0, head " ") == 1 { found = 1 } END { exit !found }' "$log" \
               || { echo "$log has no $v entry"; exit 1; }
@@ -90,7 +93,28 @@ jobs:
           mkdir vsix
           unzip -q "dist/talpy-den-$VERSION.vsix" -d vsix
           python3 tools/check_public.py vsix
-          (cd dist && sha256sum -- * > SHA256SUMS)
+      # The app's rpm and deb (app/: npm run rpm, npm run deb; electron-builder fetches its fpm and Electron's zip as it
+      # builds; the rpm needs rpmbuild, Ubuntu's rpm package, the deb ar, binutils', and the rpm's checks rpm2cpio and
+      # cpio). Electron's binary in node_modules only for the packages' checks, which compare the packaged Electron's
+      # fuses with it
+      - name: The app's rpm and deb
+        working-directory: app
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rpm binutils cpio
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+          npm run rpm
+          npm run deb
+          # (what goes into them, the app's own files, as the .vsix's: dist/, made by --production for both; the
+          # licences' folder is the bundled packages' own texts, with their authors' addresses)
+          python3 ../tools/check_public.py dist/main.js dist/preload.js dist/core dist/ui
+          node esbuild.mjs --tests
+          TALPY_DEN_RPM="release/talpy-den-$VERSION.x86_64.rpm" TALPY_DEN_DEB="release/talpy-den_${VERSION}_amd64.deb" \
+            node --test out/test/rpm.test.js out/test/deb.test.js
+          mv "release/talpy-den-$VERSION.x86_64.rpm" "release/talpy-den_${VERSION}_amd64.deb" ../dist/
+      - name: The release's checksums
+        run: (cd dist && sha256sum -- * > SHA256SUMS)
       - name: Notes
         run: |
           # A CHANGELOG's entry for this version: the lines under its "## <version>" heading
@@ -149,6 +173,8 @@ jobs:
           sed 's/^          //' >> notes.md <<NOTES
 
           ## Install
+
+          **The Talpy Den app** (its own dashboard, Talpy Chat windows and tray icon): on Fedora, download \`talpy-den-$VERSION.x86_64.rpm\` below and run \`sudo dnf install ./talpy-den-$VERSION.x86_64.rpm\`; on Ubuntu 24.04 or later, download \`talpy-den_${VERSION}_amd64.deb\` and run \`sudo apt install ./talpy-den_${VERSION}_amd64.deb\`. Then start Talpy Den from your apps menu. [Installing](https://github.com/wzaielamri/talpy-den/blob/$TAG/docs/install.md) says more.
 
           **VS Code:** download \`talpy-den-$VERSION.vsix\` below, then in VS Code open the Extensions view, **⋯** → **Install from VSIX…** (or run \`code --install-extension talpy-den-$VERSION.vsix\`). It needs Python 3.7+; [its README](https://github.com/wzaielamri/talpy-den/blob/$TAG/vscode/README.md) explains SSH hosts and the plan usage bars.
 
