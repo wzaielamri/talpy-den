@@ -143,6 +143,8 @@ The app's rpm: install the newer rpm the same way (`sudo dnf install ./talpy-den
 
 The app's deb: install the newer deb the same way (`sudo apt install ./talpy-den_<version>_amd64.deb`), then quit the app from its tray icon and start it again. The app that was running is still the old build, and the new core takes only an app of its own build (till you start it again, the old app runs a core in its own process). The upgrade restarts the app's core where it runs, in each user's session, so the app you start again finds a core of its own build.
 
+The app's rpm and deb don't come from a repository yet, so nothing updates them by themselves. The app's first start asks whether to look for new versions: with Yes, once a day it asks GitHub for the latest release and tells you when a newer one is out, with a button to its release page. *Look for new versions* in its settings turns that on or off later; it sends nothing about you ([Privacy](privacy.md)).
+
 When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.sh` upgrades it too, and restarts it: the VS Code windows connected to it connect again by themselves (a reply a Talpy Chat tab was holding a moment goes at once) (a window whose extension is of another build runs the core itself from then on, until you update it too and reload it). `./install.sh --core` upgrades only the core. A plain `./install.sh` never installs the core when it isn't there.
 
 ## Uninstalling

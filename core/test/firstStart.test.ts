@@ -30,13 +30,15 @@ const FIRST_DETAIL =
   "• plan usage bars in Claude Code's status line\n" +
   "• answering Claude's permission prompts from Talpy Den too\n" +
   "• live mode: each step of your chats as it happens\n" +
-  "• starting Talpy Den when you log in\n\n" +
+  "• starting Talpy Den when you log in\n" +
+  "• looking for new versions of Talpy Den\n\n" +
   "Each can be undone: the last message says how.";
 const REPLACE = "Use the app's core in place of the one install.sh installed?";
 const SET_UP_BARS = "Set up plan usage bars? This changes Claude Code's status line:";
 const RELAY = "Answer Claude's permission prompts from Talpy Den too?";
 const LIVE = "Show each step of your chats as it happens (live mode)?";
 const LOGIN = "Start Talpy Den when you log in?";
+const UPDATES = "Look for new versions of Talpy Den?";
 const LAST = "Talpy Den is set up.";
 const CORE_ON = "Talpy Den's core runs as a service of yours, started by its socket. To turn it off: systemctl --user disable --now talpy-den-core.socket";
 
@@ -170,7 +172,7 @@ function snapshot(dir: string): Record<string, string> {
 
 // Each later question answered No, or as given
 const setUpAnd = (answers: Record<string, string | undefined> = {}) =>
-  ({ [FIRST]: "Set Up…", [REPLACE]: "No", [RELAY]: "No", [LIVE]: "No", [LOGIN]: "No", ...answers });
+  ({ [FIRST]: "Set Up…", [REPLACE]: "No", [RELAY]: "No", [LIVE]: "No", [LOGIN]: "No", [UPDATES]: "No", ...answers });
 
 test("the app's core socket is enabled and started", async () => {
   const w = world();
@@ -483,7 +485,7 @@ test("start at login writes the autostart entry, and the setting off removes it"
   assert.equal(fs.existsSync(entry), false);
   // (No leaves the setting at its default, off: unset, so the settings page marks nothing the user didn't set)
   assert.equal(w.host.settings.get("startAtLogin", undefined), undefined);
-  assert.deepEqual(w.host.recorded.updates.at(-1), { section: "talpyDen", key: "startAtLogin", value: undefined, scope: undefined });
+  assert.deepEqual(w.host.recorded.updates.filter((u) => u.key === "startAtLogin").at(-1), { section: "talpyDen", key: "startAtLogin", value: undefined, scope: undefined });
   assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den doesn't start when you log in: the setting Start at login turns it on."));
 
   // run from a checkout (electron .): not asked, nothing written
@@ -538,12 +540,12 @@ test("it runs once; again runs it again", async () => {
   const w = world();
   appUnitsIn(w);
   w.show(path.join(w.appUnits, "talpy-den-core.socket"), "disabled", "inactive");
-  w.answer(setUpAnd({ [SET_UP_BARS]: "Apply", [RELAY]: "Yes", [LIVE]: "Yes", [LOGIN]: "Yes" }));
+  w.answer(setUpAnd({ [SET_UP_BARS]: "Apply", [RELAY]: "Yes", [LIVE]: "Yes", [LOGIN]: "Yes", [UPDATES]: "Yes" }));
   const report = await firstStart(w.deps);
-  assert.deepEqual(report, { core: "done", statusLine: "done", relay: "done", live: "done", login: "done" });
+  assert.deepEqual(report, { core: "done", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
   assert.equal(w.deps.state.get("app.setUp", undefined), "test", "the version that ran it");
-  // the steps in install.sh's order, then the last message: what was done, and how to undo each
-  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Done.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, LAST]);
+  // the steps in install.sh's order (then the app's own), then the last message: what was done, and how to undo each
+  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Done.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
   const last = w.host.recorded.messages.at(-1)!;
   assert.deepEqual([last.level, last.options?.modal, last.actions], ["info", true, []]);
   assert.equal(last.options?.detail, [
@@ -552,6 +554,7 @@ test("it runs once; again runs it again", async () => {
     "• Permission prompts can be answered from Talpy Den. Answer Permission Prompts from Talpy Den… turns it off.",
     "• Live mode is on: chats show each step as it happens. Live Mode… turns it off.",
     "• Talpy Den starts when you log in. The setting Start at login turns it off.",
+    "• Talpy Den looks for new versions once a day, and tells you of one. To turn it off: the setting Look for new versions.",
   ].join("\n"));
 
   // once: nothing asked, nothing run
@@ -577,7 +580,7 @@ test("no systemctl: the core step says so and the rest goes on", async () => {
   const report = await firstStart(w.deps);
   assert.equal(report?.core, "unavailable");
   assert.equal(report?.relay, "done");
-  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Done.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, LAST]);
+  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Done.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
   const lines = w.last()?.detail?.split("\n") ?? [];
   assert.equal(lines[0], "• Talpy Den's core: there's no systemctl here, so the app runs the core itself.");
 
@@ -749,6 +752,58 @@ test("the login step writes the setting first: a setting that can't be written f
   assert.equal((await firstStart(w.deps))?.login, "failed");
   assert.equal(fs.existsSync(entry), false, "no entry with the setting off");
   assert.ok(w.last()?.detail?.split("\n").includes("• Start at login wasn't set: settings.json isn't JSON."), w.last()?.detail);
+});
+
+// 7. New versions (the update check, updateCheck.ts): the installed app's alone, asked; Yes sets the setting, No (and
+// Escape) leaves it unset, its default, off: never; on already, not asked; a setting that can't be written fails it
+test("new versions: asked; Yes turns the update check on, No leaves it off; on already, not asked", async () => {
+  const w = world();
+  w.answer(setUpAnd({ [UPDATES]: "Yes" }));
+  assert.equal((await firstStart(w.deps))?.updates, "done");
+  const asked = w.host.recorded.messages.find((m) => m.text === UPDATES);
+  assert.deepEqual([asked?.level, asked?.options?.modal, asked?.options?.detail, asked?.actions], ["info", true,
+    "Once a day, Talpy Den asks GitHub for its latest release, and tells you when a newer one is out. It sends nothing about you " +
+    "or this computer. With No it never looks; the setting Look for new versions changes it later.", ["Yes", "No"]]);
+  assert.equal(w.host.settings.get("updateCheck", undefined), true);
+  assert.equal(w.deps.settings.updateCheck(), true);
+  assert.equal(w.texts().indexOf(UPDATES), w.texts().indexOf(LOGIN) + 1, "after Start at login");
+
+  // on already: not asked, so Set Up Again's No can't turn it off
+  const asking = w.host.recorded.messages.length;
+  w.answer(setUpAnd({ [UPDATES]: "No" }));
+  assert.equal((await firstStart(w.deps, true))?.updates, "already");
+  assert.ok(!w.texts().slice(asking).includes(UPDATES), "not asked");
+  assert.equal(w.host.settings.get("updateCheck", undefined), true);
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den looks for new versions once a day (it did already). To turn it off: the setting Look for new versions."));
+
+  // No, and Escape: the setting unset (its default, off), so the settings page marks nothing the user didn't set
+  const no = world();
+  no.answer(setUpAnd());
+  assert.equal((await firstStart(no.deps))?.updates, "skipped");
+  assert.equal(no.host.settings.get("updateCheck", undefined), undefined);
+  assert.deepEqual(no.host.recorded.updates.at(-1), { section: "talpyDen", key: "updateCheck", value: undefined, scope: undefined });
+  assert.ok(no.last()?.detail?.split("\n").includes("• Talpy Den doesn't look for new versions: the setting Look for new versions turns it on."));
+  const escape = world();
+  escape.answer(setUpAnd({ [UPDATES]: undefined }));
+  assert.equal((await firstStart(escape.deps))?.updates, "skipped");
+  assert.equal(escape.host.settings.get("updateCheck", undefined), undefined);
+
+  // run from a checkout (electron .): not asked, nothing set
+  const checkout = world({ checkout: true });
+  checkout.answer(setUpAnd({ [UPDATES]: "Yes" }));
+  assert.equal((await firstStart(checkout.deps))?.updates, "unavailable");
+  assert.ok(!checkout.texts().includes(UPDATES));
+  assert.equal(checkout.host.settings.get("updateCheck", undefined), undefined);
+  assert.ok(checkout.last()?.detail?.split("\n").includes("• New versions: only the installed app looks for them (this one runs from a checkout)."));
+
+  // a setting that can't be written: failed, said
+  const unwritable = world();
+  (unwritable.host.settings as { update: (k: string, v: unknown) => Promise<void> }).update = async () => {
+    throw new Error("settings.json isn't JSON");
+  };
+  unwritable.answer(setUpAnd({ [UPDATES]: "Yes" }));
+  assert.equal((await firstStart(unwritable.deps))?.updates, "failed");
+  assert.ok(unwritable.last()?.detail?.split("\n").includes("• Looking for new versions wasn't set: settings.json isn't JSON."), unwritable.last()?.detail);
 });
 
 // A settings.json saved broken reads as the defaults (startAtLogin off): the entry stays till it's fixed, as the

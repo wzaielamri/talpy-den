@@ -2307,10 +2307,14 @@ describe("first start", skip, () => {
       assert.ok(asked.includes("Answer Claude's permission prompts from Talpy Den too?"), asked.join(" | "));
       assert.ok(asked.includes("Show each step of your chats as it happens (live mode)?"), asked.join(" | "));
       assert.ok(!asked.includes("Start Talpy Den when you log in?"), "not asked from a checkout");
+      assert.ok(!asked.includes("Look for new versions of Talpy Den?"), "not asked from a checkout");
       const lines = last.split("\n");
       assert.equal(lines[0], "• Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself.");
       assert.ok(lines.includes("• Skipped the permission hook: Answer Permission Prompts from Talpy Den… can turn it on."), last);
-      assert.equal(lines.at(-1), "• Start at login: only the installed app starts at login (this one runs from a checkout).");
+      assert.deepEqual(lines.slice(-2), [
+        "• Start at login: only the installed app starts at login (this one runs from a checkout).",
+        "• New versions: only the installed app looks for them (this one runs from a checkout).",
+      ]);
       assert.ok(fs.readFileSync(fresh.ranLog, "utf8").includes("systemctl --user show -p FragmentPath -p UnitFileState -p ActiveState talpy-den-core.socket"));
       assert.ok(await until(() => typeof setUp() === "string" && setUp() !== "", 10000), `set up: ${String(setUp())}`);
       assert.equal(fs.existsSync(path.join(fresh.env.XDG_CONFIG_HOME!, "autostart")), false, "no autostart entry from a checkout");

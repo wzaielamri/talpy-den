@@ -9,7 +9,7 @@ import * as zlib from "node:zlib";
 // A Web request as protocol.handle gives one (only its url is read)
 export interface StubRequest { url: string }
 type Handler = (request: StubRequest) => Response | Promise<Response>;
-type BeforeRequest = (details: { url: string }, callback: (response: { cancel?: boolean }) => void) => void;
+type BeforeRequest = (details: { url: string; method: string }, callback: (response: { cancel?: boolean }) => void) => void;
 
 // A session: its protocol handlers, its request filter and its permission handlers, as set
 export class StubSession {
@@ -19,6 +19,8 @@ export class StubSession {
   permissionCheck: ((contents: unknown, permission: string, origin: string, details: unknown) => boolean) | undefined;
   devicePermission: ((details: unknown) => boolean) | undefined;
   spellChecker = true;
+  userAgent: { agent: string; languages?: string } | undefined;
+  readonly fetched: { url: string; init?: RequestInit }[] = []; // (each fetch, as asked)
   readonly protocol = {
     handle: (scheme: string, handler: Handler) => {
       if (this.handlers.has(scheme)) throw new Error(`${scheme} is handled already`);
@@ -42,9 +44,13 @@ export class StubSession {
   setSpellCheckerEnabled(on: boolean): void {
     this.spellChecker = on;
   }
+  setUserAgent(agent: string, languages?: string): void {
+    this.userAgent = { agent, ...(languages === undefined ? {} : { languages }) };
+  }
 
   // What the session's handler for scheme answers for url
-  async fetch(url: string): Promise<Response> {
+  async fetch(url: string, init?: RequestInit): Promise<Response> {
+    this.fetched.push({ url, ...(init ? { init } : {}) });
     const scheme = url.slice(0, url.indexOf(":"));
     const handler = this.handlers.get(scheme);
     if (!handler) throw new Error(`no handler for ${scheme}:`);
@@ -52,9 +58,9 @@ export class StubSession {
   }
 
   // Whether the session lets a request to url go (its onBeforeRequest's answer)
-  allows(url: string): boolean {
+  allows(url: string, method = "GET"): boolean {
     let cancel: boolean | undefined;
-    this.beforeRequest?.({ url }, (response) => void (cancel = response.cancel));
+    this.beforeRequest?.({ url, method }, (response) => void (cancel = response.cancel));
     if (cancel === undefined) throw new Error("onBeforeRequest didn't answer");
     return !cancel;
   }
@@ -76,7 +82,16 @@ export class StubContents extends EventEmitter {
   }
 }
 
-export const session = { defaultSession: new StubSession() };
+// (a partition's session: made at its first ask, with the options it was made with; the same one after)
+const partitions = new Map<string, { session: StubSession; options?: unknown }>();
+export const session = {
+  defaultSession: new StubSession(),
+  partitions,
+  fromPartition(partition: string, options?: unknown): StubSession {
+    if (!partitions.has(partition)) partitions.set(partition, { session: new StubSession(), ...(options === undefined ? {} : { options }) });
+    return partitions.get(partition)!.session;
+  },
+};
 
 // The app: its paths, and quit() as Electron's begins it (before-quit, then each window closed: one kept open stops it);
 // window-all-closed as Electron emits it, when its last window is gone (BrowserWindow.destroy), not while it quits

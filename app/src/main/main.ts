@@ -15,9 +15,9 @@
 //    (the autostart entry's) on a desktop with a tray (core's startsHidden: with none, an app with no window and no
 //    icon would run unseen). Once the dashboard has first shown, the app's first start (core's firstStart: asked once,
 //    the steps install.sh takes); its core turned on, the session tries it again. The setting Start at login is
-//    followed (the autostart entry written or removed).
-// Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started and nothing
-// checks for updates (the rpm updates through the system).
+//    followed (the autostart entry written or removed), and Look for new versions (core's updateCheck.ts: off, the
+//    first start's question unanswered or No, nothing asks GitHub; on, once a day, through updates.ts's session).
+// Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started.
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
 // (the tray's) ends the session first (its connection closed), then the app, its windows with it. On a desktop with no
 // tray (core/src/app/trayHost.ts), closing the dashboard closes it, and the app quits so with its last window.
@@ -59,11 +59,12 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, usageBarsWantedIn } from "../../../core/src/app/firstStart";
+import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
+import { UpdateCheck } from "../../../core/src/app/updateCheck";
 import { picturesDir } from "../../../core/src/chatPanes";
 import type { KeptSession } from "../../../core/src/client/coreClient";
 import type { Disposable } from "../../../core/src/events";
@@ -80,6 +81,7 @@ import { AppChats, CHAT_TITLE_END } from "./chats";
 import { AppPages, DASHBOARD_TITLE, SecondStarts } from "./dashboard";
 import { AppTiles } from "./tiles";
 import { startKWin } from "./kwin";
+import { updatesFetch } from "./updates";
 import { Log, type LogLevel } from "./log";
 import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
@@ -272,10 +274,15 @@ if (!app.requestSingleInstanceLock()) {
       void setUp(false).catch(() => undefined); // (said in the log: appSetUp)
     });
     const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));
+    // (the update check, while the setting updateCheck is on, which the first start asks; the installed app's alone)
+    const updates = new UpdateCheck({
+      settings: host.settings, state: stateFile, host, fetch: updatesFetch(), installed: installedApp(process.execPath),
+      log: (level, m) => log.line(level, m),
+    });
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [shortcut, firstShown, startAtLogin, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
+    const made: Disposable[] = [shortcut, firstShown, startAtLogin, updates, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       kwin, trayWatch, panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

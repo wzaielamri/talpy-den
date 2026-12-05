@@ -28,7 +28,10 @@
 //    else asked: Yes sets the setting startAtLogin (off by default: it says whether the entry is there), then writes
 //    the autostart entry; No unsets the setting (its default, off), then removes the entry. A setting that can't be
 //    written fails the step. The app follows the setting from then on (followStartAtLogin).
-// 7. The last message: what each step did, and how to undo it (or do it later).
+// 7. New versions (the plan's update check: 2.0's packages have no repository), only for the installed app, as 6: on
+//    already (the setting updateCheck), not asked; else asked: Yes sets it, No unsets it (its default, off: off means
+//    never). A setting that can't be written fails the step. The app follows it from then on (updateCheck.ts).
+// 8. The last message: what each step did, and how to undo it (or do it later).
 // A step that fails says so at the end, and the rest goes on. The app quitting while it asks (quitting) ends it at
 // once: its dialogs end as dismissed, which is no answer; nothing more is changed, and app.setUp stays unset. A quit
 // while a step works ends it before its next question and before the next step, so nothing asks during the quit.
@@ -66,7 +69,7 @@ export interface SetupDeps {
 }
 
 export type StepResult = "done" | "already" | "skipped" | "unavailable" | "failed";
-export interface SetupReport { core: StepResult; statusLine: StepResult; relay: StepResult; live: StepResult; login: StepResult }
+export interface SetupReport { core: StepResult; statusLine: StepResult; relay: StepResult; live: StepResult; login: StepResult; updates: StepResult }
 
 const SET_UP_KEY = "app.setUp";
 const SOCKET = "talpy-den-core.socket";
@@ -104,7 +107,7 @@ const inside = (dir: string, file: string) => file.startsWith(dir.replace(/\/+$/
 // ---------------------------------------------------------------- start at login
 
 // The installed app's binary (/opt/talpy-den/talpy-den), not Electron run on a checkout
-const installedApp = (execPath: string) => path.basename(execPath) === EXECUTABLE;
+export const installedApp = (execPath: string): boolean => path.basename(execPath) === EXECUTABLE;
 
 export function autostartFile(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(configHome(env), "autostart", `${APP_ID}.desktop`);
@@ -219,7 +222,8 @@ function firstDetail(imported: SetupDeps["imported"], usageBars: boolean): strin
     (usageBars ? "• plan usage bars in Claude Code's status line\n" : "") +
     "• answering Claude's permission prompts from Talpy Den too\n" +
     "• live mode: each step of your chats as it happens\n" +
-    "• starting Talpy Den when you log in\n\n" +
+    "• starting Talpy Den when you log in\n" +
+    "• looking for new versions of Talpy Den\n\n" +
     "Each can be undone: the last message says how.";
 }
 
@@ -423,6 +427,30 @@ async function loginStep(d: SetupDeps): Promise<Step> {
     : { result: "skipped", line: "Talpy Den doesn't start when you log in: the setting Start at login turns it on." };
 }
 
+const UPDATES_SETTING = "the setting Look for new versions";
+
+async function updatesStep(d: SetupDeps): Promise<Step> {
+  if (!installedApp(d.execPath)) {
+    return { result: "unavailable", line: "New versions: only the installed app looks for them (this one runs from a checkout)." };
+  }
+  if (d.settings.updateCheck()) {
+    // (on already: not asked, as Start at login isn't)
+    return { result: "already", line: `Talpy Den looks for new versions once a day (it did already). To turn it off: ${UPDATES_SETTING}.` };
+  }
+  const yes = await ask(d, "info", "Look for new versions of Talpy Den?",
+    "Once a day, Talpy Den asks GitHub for its latest release, and tells you when a newer one is out. It sends nothing about " +
+    `you or this computer. With No it never looks; ${UPDATES_SETTING} changes it later.`);
+  try {
+    await d.host.settings.update("updateCheck", yes ? true : undefined);
+  } catch (error) {
+    d.host.log.warn(`First start: the setting Look for new versions wasn't written: ${(error as Error).message}`);
+    return { result: "failed", line: `Looking for new versions wasn't set: ${(error as Error).message}.` };
+  }
+  return yes
+    ? { result: "done", line: `Talpy Den looks for new versions once a day, and tells you of one. To turn it off: ${UPDATES_SETTING}.` }
+    : { result: "skipped", line: `Talpy Den doesn't look for new versions: ${UPDATES_SETTING} turns it on.` };
+}
+
 // A step that throws: failed, said, and the rest goes on
 async function step(d: SetupDeps, name: string, run: () => Promise<Step>): Promise<Step> {
   stopIfQuit(d); // (a quit during the step before: none begins)
@@ -473,20 +501,23 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
   if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) return null;
   const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, deps.usageBarsWanted?.() !== false) }, SET_UP, NOT_NOW);
   if (go !== SET_UP || deps.quitting?.aborted) return null;
-  let core: Step, statusLine: Step, relay: Step, live: Step, login: Step;
+  let core: Step, statusLine: Step, relay: Step, live: Step, login: Step, updates: Step;
   try {
     core = await step(deps, "Talpy Den's core", () => coreStep(deps));
     statusLine = await step(deps, "The status line", () => statusLineStep(deps));
     relay = await step(deps, "The permission hook", () => hookStep(deps, "relay"));
     live = await step(deps, "Live mode", () => hookStep(deps, "live"));
     login = await step(deps, "Start at login", () => loginStep(deps));
+    updates = await step(deps, "New versions", () => updatesStep(deps));
     stopIfQuit(deps);
   } catch (error) {
     if (!(error instanceof Ended)) throw error;
     host.log.info("First start: the app quit while it asked; it asks again at the next start");
     return null;
   }
-  const report: SetupReport = { core: core.result, statusLine: statusLine.result, relay: relay.result, live: live.result, login: login.result };
+  const report: SetupReport = {
+    core: core.result, statusLine: statusLine.result, relay: relay.result, live: live.result, login: login.result, updates: updates.result,
+  };
   host.log.info(`First start: ${Object.entries(report).map(([k, v]) => `${k} ${v}`).join(", ")}`);
   try {
     await state.update(SET_UP_KEY, BUILD.split("+")[0]);
@@ -495,6 +526,6 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
     host.log.warn(`First start: the state wasn't written (it asks again next time): ${(error as Error).message}`);
   }
   // (not waited for: the app goes on, its core tried again, while it's read)
-  void host.message("info", "Talpy Den is set up.", { modal: true, detail: [core, statusLine, relay, live, login].map((s) => `• ${s.line}`).join("\n") });
+  void host.message("info", "Talpy Den is set up.", { modal: true, detail: [core, statusLine, relay, live, login, updates].map((s) => `• ${s.line}`).join("\n") });
   return report;
 }
