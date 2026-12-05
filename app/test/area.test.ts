@@ -358,9 +358,11 @@ test("beside the chat area, the dashboard's narrow rules follow its own width", 
     probe.remove();
     return left === 8 * em + 6 ? "narrow" : left === 12 * em + 6 ? "wide" : `${left}px at ${em}px`;
   });
+  // (set by a ResizeObserver on #root, which the page calls at its next frame: a read that makes the layout, as a
+  // locator's box does, can come between the new width and the classes, so each read after a change waits for them)
   const classes = () => page.evaluate(() => ["dash-max-640", "dash-max-480"].filter((c) => document.documentElement.classList.contains(c)).join(" "));
   assert.ok((await windowSize()).width > 640, "a window wider than the rules' widths");
-  assert.equal(await classes(), "dash-max-640 dash-max-480");
+  assert.ok(await until(async () => (await classes()) === "dash-max-640 dash-max-480", 5000), await classes());
   assert.equal(await readout(), "narrow", "the dashboard is 440 wide");
   // the sash: hovered, after VS Code's delay, in sash.hoverBorder
   const sash = page.locator(".area-sash");
@@ -406,7 +408,7 @@ test("beside the chat area, the dashboard's narrow rules follow its own width", 
   const at = (await sash.boundingBox())!;
   await page.mouse.dblclick(at.x + at.width / 2, y);
   assert.ok(await until(async () => Math.round((await page.locator("#area").boundingBox())!.x) === 440, 5000));
-  assert.equal(await classes(), "dash-max-640 dash-max-480");
+  assert.ok(await until(async () => (await classes()) === "dash-max-640 dash-max-480", 5000), await classes());
   assert.equal(await readout(), "narrow");
   assert.ok(await until(() => (kept()["ui.area"] as { dashWidth: number }).dashWidth === 440, 5000));
   // the dashboard alone, made wider than the rules: wide, as the media rules were (both clients alike)
@@ -1235,6 +1237,9 @@ describe("the tree of splits", () => {
 
   const tooSmall = async () => {
     assert.ok(await until(async () => (await body()).width === 515, 5000), JSON.stringify(await body()));
+    // (and the tiles laid out again for it: they follow the body's width a frame later, its ResizeObserver's)
+    assert.ok(await until(async () => (await boxOf(LONG)).width === 515 && (await boxOf(SHORT)).width === 515, 5000),
+      JSON.stringify([await boxOf(LONG), await boxOf(SHORT)]));
     await recentShown();
     const area = await body();
     const places = [await boxOf(LONG), await boxOf(SHORT)];
