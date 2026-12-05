@@ -43,12 +43,12 @@ const NO_MENU: TrayMenuView = { hidden: [], games: [], level: null, accounts: []
 
 // The window's view, as the core makes it: the status bar item's for state (an account named or none)
 function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown | null; chats?: TrayChat[]; badge?: WindowView["badge"]; blink?: WindowView["blink"];
-                                     menu?: TrayMenuView } = {}): WindowView {
+                                     menu?: TrayMenuView; level?: string } = {}): WindowView {
   return {
     status: statusBarView(state, o.account ?? null, true),
     badge: o.badge ?? { waiting: 0, finished: 0 },
     blink: o.blink ?? { unseen: 0, finishes: 0, on: true },
-    context: { "talpyDen.needsYou": !!o.needsYou },
+    context: { "talpyDen.needsYou": !!o.needsYou, ...(o.level ? { "talpyDen.talpyLevel": o.level } : {}) },
     planFiles: [],
     emptyChat: { folders: [] },
     chats: o.chats ?? [],
@@ -1081,6 +1081,31 @@ test("the icon's colour: Plain, the panel's text colour; Colored, the state's, t
 // The glance (the widget's working Talpy, slowly): while the overall state is working, a pose every 1.5 s (never faster
 // than one a second), ahead, left, right, one picture set a step; its timer only while it glances: not while the state
 // is another, the screen is locked or the desktop has no tray; back at work it starts ahead
+// Talpy still: the state's look, never a glance (ahead at work, the timer off); playful or quiet, as before
+test("with Talpy still the icon shows the state's look without glancing", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const t = tray();
+    const pose = () => path.basename(t.icon.image.path).replace(/-light\.png$/, "");
+    t.tray.show(view(withStates("working"), { level: "quiet" }));
+    mock.timers.tick(GLANCE_MS);
+    assert.equal(pose(), "working-glance-1", "quiet: he glances");
+    t.tray.show(view(withStates("working"), { level: "still" }));
+    assert.equal(pose(), "working", "still: ahead at once");
+    const still = t.icon.images;
+    mock.timers.tick(GLANCE_MS * 10);
+    assert.equal(t.icon.images, still, "still: no glance");
+    t.tray.show(view(withStates("waiting", "working"), { level: "still" }));
+    assert.equal(pose(), "waiting", "the state's look");
+    t.tray.show(view(withStates("working"), { level: "playful" }));
+    mock.timers.tick(GLANCE_MS);
+    assert.equal(pose(), "working-glance-1", "playful: on again");
+    t.tray.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("Talpy glances while a chat works, a pose every 1.5 s, and holds still otherwise or while the screen is locked", () => {
   assert.ok(GLANCE_MS >= 1000 && GLANCE_MS <= 2000, `about 1.5 s, never faster than 1 a second: ${GLANCE_MS}`);
   mock.timers.enable({ apis: ["setInterval"] });

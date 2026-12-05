@@ -18,7 +18,8 @@
 //   (GLANCE_MS), each step one picture set. Its timer runs only while it glances: the icon in a tray the desktop shows,
 //   the state working, the screen not locked (the app's LockWatch: nobody sees it then), and not while the icon blinks
 //   (the blink's rhythm wins, on the pose it's at, and the glance goes on after it); stopped, Talpy keeps the pose he's
-//   at, and the next state's pose takes over;
+//   at, and the next state's pose takes over. With Talpy still (the view's context talpyDen.talpyLevel "still") he
+//   never glances: the state's look, ahead at work;
 // - on it, as on the widget's panel icon (trayBadge.ts): a badge with the count of the chats that need you (red), else of
 //   those that finished since you last looked (green), the view's badge (the Activity Bar's in VS Code); and it blinks
 //   (every 450 ms, Talpy whole or a fifth) while a chat that began to need you hasn't been seen (view.blink.unseen: the
@@ -125,6 +126,9 @@ export type TrayIconStyle = "plain" | "colored";
 export function trayIconOf(value: unknown): TrayIconStyle {
   return value === "plain" ? "plain" : "colored";
 }
+
+// Talpy still (talpyDen.talpyLevel, as the view's context says it): no glance
+const still = (view: WindowView | undefined): boolean => view?.context["talpyDen.talpyLevel"] === "still";
 
 // The glance while a chat works: its poses, in turn (build/trayIcons.mjs GLANCE: ahead, left, right), one each GLANCE_MS
 export const GLANCE = ["working", "working-glance-1", "working-glance-2"] as const;
@@ -237,7 +241,7 @@ export class AppTray implements WindowPort, Disposable {
     if (finishes > this.finishesBefore) this.pulses = PULSES + (this.dim ? 1 : 0);
     else if (!view.badge.finished && !view.blink?.unseen) this.pulses = 0;
     this.finishesBefore = finishes;
-    if (view.status.overall !== "working") this.glanceStep = 0; // (the next glance starts ahead)
+    if (view.status.overall !== "working" || still(view)) this.glanceStep = 0; // (the next glance starts ahead; still: ahead)
     this.shown = view;
     this.paint();
     this.blink();
@@ -314,7 +318,8 @@ export class AppTray implements WindowPort, Disposable {
   // The glance's timer, as it should be now: running while Talpy glances (a chat at work, the icon in a tray the desktop
   // shows, the screen not locked, no blink: its rhythm wins), else stopped, the pose kept
   private glance(): void {
-    const on = !this.disposed && !!this.tray && this.o.watcher.shown && this.shown?.status.overall === "working" && !this.o.lock?.locked && !this.blinkTimer;
+    const on = !this.disposed && !!this.tray && this.o.watcher.shown && this.shown?.status.overall === "working" && !still(this.shown)
+      && !this.o.lock?.locked && !this.blinkTimer;
     if (!on) {
       clearInterval(this.glanceTimer);
       this.glanceTimer = undefined;
