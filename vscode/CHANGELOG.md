@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.25.0
 
 ### New
 
@@ -18,6 +18,9 @@
   Background chats, new chats in Talpy Chat, Keep going and the usage
   numbers now work with the Claude Code extension alone: Talpy Den runs
   the `claude` it comes with (the Open in switch's tooltip says so).
+- **The Recap for one machine.** With an SSH host or container shown, a
+  row of buttons under the accounts' picks **All machines**, **This
+  computer** or one host, and goes with the account you pick.
 
 ### Changed
 
@@ -41,7 +44,6 @@
   where to install it.
 - **Go on in Talpy Chat:** a chat last open in Claude Code's panel asks
   **Open in its Claude Code panel** or **Go on in Talpy Chat**.
-
 - **Shared, Remote Control and Keeps going side by side:** a chat's tags
   a click acts on come after where it runs and its mode, on its row and
   in Talpy Chat's header. *Shared* opens Share or move to another
@@ -69,17 +71,6 @@
 - **Turn on Remote Control works the first time too.** In a Claude
   profile's first use, Claude Code's *Enable Remote Control?* stayed
   open in the chat's terminal; Talpy Den now answers it with your click.
-
-## 1.24.2
-
-### New
-
-- **The Recap for one machine.** With an SSH host or container shown, a
-  row of buttons under the accounts' picks **All machines**, **This
-  computer** or one host, and goes with the account you pick.
-
-### Fixed
-
 - **Talpy Chat no longer makes a new chat each time you send.** An old
   Claude Code (before 2.1.310) copied the chat at each message: Talpy Den
   now asks you to run `claude update` there. A chat Claude woke as a copy

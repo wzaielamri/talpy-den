@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.25.0 (2026-12-05)
 
 ### Highlights
 
+- **The app as an rpm and a deb:** each release has both, for Fedora and for Ubuntu 24.04 or later, with their checksums.
+- **The app can tell you about new versions,** if you say yes at its first start.
 - **Talpy can be still:** three levels now, *Playful*, *Quiet* and *Still*. Still, Talpy and the chats' pets don't move and nothing is drawn while nothing changes; his face still shows what your chats do (the app and VS Code).
 - **The Claude Code extension is enough:** without a `claude` command, Talpy Den runs the `claude` that comes with VS Code's Claude Code extension, so background chats, new chats in Talpy Chat, Keep going and the usage numbers work with the extension alone (here, on SSH hosts and in containers).
 - **Two rows of one chat are gone, and rows no longer jump:** a background chat's old record no longer shows beside the chat it went on in after a `/clear`, with that chat's conversation and an old *login required*.
@@ -12,8 +14,11 @@
 - **VS Code: a chat in an editor tab too,** beside your code, split or in a window of its own, with the side bar still where a click opens it.
 - **Talpy Chat no longer scrolls up to an empty view while Claude works,** and its header says a chat's subagents once, on their line.
 - **Times on the 24-hour clock,** 14:05 rather than 2:05 PM, and dates day first (Sat 5 Dec); a new *Clock* setting picks the 12-hour clock instead.
-- **The app as an rpm and a deb:** each release has both, for Fedora and for Ubuntu 24.04 or later, with their checksums.
-- **The app can tell you about new versions,** if you say yes at its first start.
+- **Talpy Chat no longer makes a new chat each time you send:** an old Claude Code (before 2.1.310) is asked to update instead of copying the chat at each message, a chat Claude woke as a copy goes on as that copy, a new chat is never started twice, and a chat last open in VS Code's Claude Code panel asks before it goes on in the background.
+- **A network block isn't a login problem:** a chat a Cloudflare 403 stopped (a VPN or network the API refused) says **Network blocked** instead of *Needs input · login required*, and Keep going tries it again; one whose Claude Code is too old for its model says **Needs a Claude update**.
+- **The Recap's currency always applies, in euros by default,** also where the day's exchange rate can't be downloaded.
+- **The Recap for one machine:** All machines, This computer or one SSH host or container, beside the accounts' row (the app and VS Code).
+- **Talpy Chat goes back as far as a chat goes:** a bookmark at any distance opens the part of the chat around it, and Show earlier goes on past the newest 2000 steps.
 
 ### Every change
 
@@ -41,19 +46,6 @@
 - **New versions, if you want to hear of them (the app).** The first start asks *Look for new versions of Talpy Den?*; with Yes, the app asks GitHub for its latest release once a day and says when a newer one is out, with a button to its page. It sends nothing about you; the setting *Look for new versions* changes it.
 - **Turn on Remote Control works the first time too (the app and VS Code).** The first time in a Claude profile, Claude Code asks *Enable Remote Control?* first, and that question stayed open in the chat, waiting in its terminal. Talpy Den now answers it with your click.
 - **The app runs on Electron 45.6.1,** with Chromium's latest security fixes.
-
-## 1.24.2 (2026-12-04)
-
-### Highlights
-
-- **Talpy Chat no longer makes a new chat each time you send:** an old Claude Code (before 2.1.310) is asked to update instead of copying the chat at each message, a chat Claude woke as a copy goes on as that copy, a new chat is never started twice, and a chat last open in VS Code's Claude Code panel asks before it goes on in the background.
-- **A network block isn't a login problem:** a chat a Cloudflare 403 stopped (a VPN or network the API refused) says **Network blocked** instead of *Needs input · login required*, and Keep going tries it again; one whose Claude Code is too old for its model says **Needs a Claude update**.
-- **The Recap's currency always applies, in euros by default,** also where the day's exchange rate can't be downloaded.
-- **The Recap for one machine:** All machines, This computer or one SSH host or container, beside the accounts' row (the app and VS Code).
-- **Talpy Chat goes back as far as a chat goes:** a bookmark at any distance opens the part of the chat around it, and Show earlier goes on past the newest 2000 steps.
-
-### Every change
-
 - **The Recap for one machine.** With an SSH host or container shown, a second row of buttons under the accounts' picks **All machines**, **This computer** or one host (*lab*), as the accounts' row picks an account, and the two go together (*work* on *lab*). A share of your plan's week (*≈ 28%*) stays the account's, against what every machine used, since the plan is the account's; a day's share is left out for one machine. App and VS Code.
 - **A chat that a network block stopped no longer says it needs a login.** When the firewall in front of Anthropic's API refused the network a chat's request came from (a VPN, a proxy, a hosting network: *API Error: 403 Attention Required! | Cloudflare*), Claude Code filed it as a login problem, and the row waited as *Needs input · login required — run /login*, though logging in can't help. It's now a stop of its own, **Network blocked**: *Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login.* It isn't counted as needing you, and **Keep going** tries it again after a pause, as for an API error. A chat whose Claude Code is too old for its model (*version 2.1.280 or newer is required*) is likewise **Needs a Claude update**, with *update it (claude update)*, and isn't retried. *Not logged in*, *Invalid API key* and an expired token are the login stop they are. App and VS Code.
 - **Two chats that need you no longer swap places in the list.** Two background chats with no process left, both *Needs input*, were ordered by the time Claude's background service last rewrote their records, which it does every few seconds, so they kept trading places. They're now ordered by when each chat itself last moved on; a live question keeps its own time.
