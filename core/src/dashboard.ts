@@ -117,6 +117,9 @@ export class Dashboard implements Disposable {
   // chat (its tab, or the chat itself). Unlike unseen, showing the view leaves them.
   private finishedUnopened = new Map<string, number>();
   lookingAt: (id: string) => boolean = () => false; // (a chat's tab shows it: ChatPanes)
+  // A chat can open in a tab of its own besides the window's place for chats (VS Code: Talpy Chat in the side bar; the
+  // session's, from its window's PaneSurfaces.place): the view's settings say so (ViewSettings.chatTabs)
+  chatTabs: () => boolean = () => false;
   private away: AwayWatch;
   private phone: Phone; // (while you're away: phone.ts, the app's session only)
   private digest: DigestCard | null = null;
@@ -1587,14 +1590,14 @@ export class Dashboard implements Disposable {
     const now = Date.now();
     if (this.demoPhase !== null) {
       const demo = demoState(now, this.demoPhase);
-      return withAgent({ ...demo, ...shareUsage(demo.status, demo.hosts, this.settings.sshUsage()), settings: this.settings.viewSettings(), actionError: this.actionError, actionInfo: this.actionInfo });
+      return withAgent({ ...demo, ...shareUsage(demo.status, demo.hosts, this.settings.sshUsage()), settings: this.viewSettings(), actionError: this.actionError, actionInfo: this.actionInfo });
     }
     // (an account's plan usage once: shareUsage; the notifications see each machine's own)
     const hosts = this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h);
     return withAgent({
       ...shareUsage(this.status, hosts, this.settings.sshUsage()),
       errorText: this.errorText,
-      settings: this.settings.viewSettings(),
+      settings: this.viewSettings(),
       demo: false,
       platformNote:
         this.platform === "linux"
@@ -1614,6 +1617,11 @@ export class Dashboard implements Disposable {
 
   emit(): void {
     if (!this.disposed) this.onStateEmitter.fire(this.state());
+  }
+
+  // (the settings' part of the view, and whether a chat can open in a tab of its own too: chatTabs)
+  private viewSettings(): ViewState["settings"] {
+    return { ...this.settings.viewSettings(), ...(this.chatTabs() ? { chatTabs: true } : {}) };
   }
 }
 

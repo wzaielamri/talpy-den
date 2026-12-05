@@ -205,11 +205,20 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // opens it, with that agent's panel open in that pane alone (its window's or its tile's, as open's place: the other,
   // if it has one, reads none of it; one made now, once its page is ready)
   openAgent(chat: ChatRef, agentId: string): void {
-    if (this.surfaces.openLater(() => this.openAgent(chat, agentId))) return;
     const key = this.keyOf(chat);
+    if (!this.panes.has(key) && this.surfaces.openLater(() => this.openAgent(chat, agentId))) return;
     const place = openPlace(undefined, this.opensIn(), this.panes.has(key), this.tilesHere);
     this.open(chat, "chat");
     (place === "window" ? this.panes : this.tiles).get(this.keyOf(chat))?.showAgent(agentId);
+  }
+
+  // Open in Editor Tab (VS Code's chat menu, with Talpy Chat in the side bar): its pane in a tab of its own, made now
+  // (nothing waits for the side bar's view); one open already is moved there from the side bar (the same pane: one read
+  // of its conversation, one queue of what you send; its page loads in the tab, the side bar's view left empty), or, in
+  // a tab already, brought up. Where there's a chat area (the app), as Open in its own window
+  openInTab(chat: ChatRef): void {
+    if (this.tilesHere) return this.open(chat, "chat", false);
+    this.opened(chat, "chat", false, true, "tab");
   }
 
   // Add to the chat area (the chat menu's; leaving: its own window closes once its tile is made, windowToTile), and a
@@ -247,21 +256,24 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return `${chat.host ?? ""}|${findPaneRow(this.dash.state(), chat.host ?? "", chatId).movedTo ?? chatId}`;
   }
 
-  // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false)
-  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true): boolean {
+  // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false; where "tab": in
+  // a tab of its own, one there moved to it, openInTab)
+  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true, where?: "tab"): boolean {
     if (tile && !this.tilesHere) tile = false;
-    // (the side bar's view is made first: chatPlace; a tile is in the dashboard's window, made already)
-    if (!tile && this.surfaces.openLater(() => this.open(chat, tab, false))) return false;
-    // (looked at: off the focus view's Finished lines; a restore, the page asking for a tile it keeps, isn't a look)
-    if (reveal) this.dash.opened(chat);
     const key = this.keyOf(chat);
     const place = tile ? this.tiles : this.panes;
     const pane = place.get(key);
+    // (the side bar's view is made first: chatPlace; a tab of its own, a chat open already (in a tab, say), or a tile in
+    // the dashboard's window, waits for nothing)
+    if (!tile && !pane && where !== "tab" && this.surfaces.openLater(() => this.open(chat, tab, false))) return false;
+    // (looked at: off the focus view's Finished lines; a restore, the page asking for a tile it keeps, isn't a look)
+    if (reveal) this.dash.opened(chat);
     if (pane) {
-      if (reveal) pane.reveal(tab);
+      if (where === "tab") pane.moveTo("tab");
+      else if (reveal) pane.reveal(tab);
       return false;
     }
-    const created = new Pane(this, chat, tab, null, tile);
+    const created = new Pane(this, chat, tab, null, tile, where);
     if (tab === "chat" && reveal) created.focusReply(); // (once its page is ready; a restore doesn't take the keyboard)
     place.set(key, created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
@@ -794,13 +806,15 @@ class Pane implements Disposable, ReadPlace {
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
 
-  // tile: in a tile of the app's chat area (its page says so: ChatPage.tile), not its window
+  // tile: in a tile of the app's chat area (its page says so: ChatPage.tile), not its window; where "tab": in a tab of its
+  // own, whatever the place for chats is (VS Code's Open in Editor Tab)
   constructor(
     private owner: ChatPanes,
     chat: ChatRef,
     tab: "chat" | "review",
     private fresh: Fresh | null = null,
     readonly tile = false,
+    where?: "tab",
   ) {
     this.chat = chat;
     this.host = chat.host ?? "";
@@ -815,8 +829,8 @@ class Pane implements Disposable, ReadPlace {
                              ...(readableColumn(services) ? { column: true } : {}),
                              ...(this.settings.talpyLevel() === "still" ? { still: true } : {}),
                              ...(this.settings.clock() === "12h" ? { hour12: true } : {}) };
-    // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else a tab of its own)
-    this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page);
+    // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else, or asked, a tab of its own)
+    this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page, where);
     this.shown = this.surface.visible;
     this.read = owner.readFor(this);
     this.disposables.push(
@@ -883,6 +897,14 @@ class Pane implements Disposable, ReadPlace {
       run();
     });
     this.disposables.push(watch);
+  }
+
+  // Moved to its host's other place (VS Code: a tab of its own, or Talpy Chat's view in the side bar): its surface's, which
+  // loads its page there again (its "ready" then: pageAgain); a host with no other place brings it up
+  moveTo(where: "tab" | "sideBar"): void {
+    if (this.disposed) return;
+    if (this.surface.moveTo) this.surface.moveTo(where);
+    else this.reveal("chat");
   }
 
   reveal(tab: "chat" | "review"): void {
@@ -992,6 +1014,27 @@ class Pane implements Disposable, ReadPlace {
   private post(m: PaneHostMessage): void {
     if (this.disposed) return;
     this.surface.post(m);
+  }
+
+  // Its page loaded again, the pane the same (VS Code moves a tab into another window by loading its page anew; Open in
+  // Editor Tab and Move to Side Bar load it in the other place): a message the old page held a moment goes once its moment
+  // is up, as when a tab closes (its undo went with that page); the new page is told how it shows and the settings it
+  // follows as they are now (it starts as the chat's first page did); in sight, its box gets the cursor (focusReply's
+  // rule: not while the chat asks you something). The rest comes as for any ready page: the chat, its last conversation
+  // (its read's, not read again: chatRead.ts placeReady)
+  private pageAgain(): void {
+    for (const h of this.held.values()) this.owner.sendHeld(this.chat, h.text, h.how, h.until);
+    this.held.clear();
+    const { host: services } = this.owner.ext;
+    this.post({ type: "visible", visible: this.surface.visible });
+    this.post({ type: "textSize", scale: chatTextScale(services) });
+    this.post({ type: "font", family: this.settings.chatFont() });
+    this.post({ type: "diffLayout", split: sideBySide(services) });
+    this.post({ type: "chatWidth", column: readableColumn(services) });
+    this.post({ type: "still", on: this.settings.talpyLevel() === "still" });
+    this.post({ type: "clock", hour12: this.settings.clock() === "12h" });
+    this.post({ type: "suggest", on: suggests(services) });
+    if (this.surface.visible) this.wantsFocus = true;
   }
 
   // The chat as the tab shows it, from the extension's state now
@@ -1325,6 +1368,7 @@ class Pane implements Disposable, ReadPlace {
     // follow, and the host's paste: VS Code's chatPane.ts)
     switch (m.type) {
       case "ready":
+        if (this.ready) this.pageAgain();
         this.ready = true;
         await this.pushChat();
         // (its chat's answer, if its other pane has one; read, if nothing showed it: chatRead.ts)

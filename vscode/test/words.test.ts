@@ -61,6 +61,9 @@ const ALLOWED: Record<string, string[]> = {
     // alone; clientWords.ts's CLIENT_WORDS.vscode.claude, which a page can't import)
     "=VS Code's Claude",
   ],
+  // (a chat's menu, VS Code's branch alone (client "vscode", with Talpy Chat in the side bar): a chat in a tab of its own;
+  // the app's chats have windows and tiles)
+  "core/src/shared/chatMenu.ts": ["Open in Editor Tab", "Talpy Chat in an editor tab of its own"],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
   "core/src/statusline.ts": ['Remove it with "Talpy Den: Remove the'],
   // (the command, as the app's command menu shows it too: Task 12)

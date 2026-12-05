@@ -309,6 +309,22 @@ for (const mode of MODES) {
     }
   });
 
+  // (VS Code's Open in Editor Tab in a chat's menu: while the window's chats open in its side bar, which the view says,
+  // and again as that changes)
+  test(`${mode}: the view says a chat can open in an editor tab too while the window's chats open in its side bar`, linuxOnly, async () => {
+    const world = newWorld();
+    world.fakes.chats.sideBar = true;
+    const page = world.fakes.pages.open({ ready: true });
+    started(world, sessions);
+    try {
+      assert.ok(await until(() => lastState(page.posts)?.settings.chatTabs === true), "in the side bar");
+      world.fakes.chats.sideBar = false;
+      assert.ok(await until(() => lastState(page.posts)?.settings.chatTabs === undefined), "tabs again: told at once");
+    } finally {
+      await done();
+    }
+  });
+
   // A chat's tab waits for news of its chat (pane.py --conversation … --wait 50: up to 50 s); the window's session
   // closing ends that wait at once, so a core that stays (the service) keeps no helper of a window that's gone
   test(`${mode}: dispose ends a chat's wait for news`, linuxOnly, async () => {

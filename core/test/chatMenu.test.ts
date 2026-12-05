@@ -137,6 +137,30 @@ test("VS Code: Open in Talpy Chat in place of Open in its own window", () => {
                    labels(chatMenu(facts, "row", "vscode", NOW)).filter((l) => l !== "Open in Talpy Chat"), "the rest the same (the chat area: the app's)");
 });
 
+// Open in Editor Tab: VS Code's, while its chats open in Talpy Chat's side bar view (the view's settings say so: chatTabs,
+// from the window's place), on a row and a card, after Open in Talpy Chat; not in Talpy Chat's own header (its view's
+// title bar has it), nor in the app, nor with chats in tabs already
+test("Open in Editor Tab: VS Code's, with Talpy Chat in the side bar, after Open in Talpy Chat", () => {
+  const tabs = view();
+  tabs.settings = { ...tabs.settings, chatTabs: true };
+  const facts = chatMenuFacts({ session: row() }, personal, undefined, tabs);
+  assert.equal(facts.tab, true);
+  const tab = item(chatMenu(facts, "row", "vscode", NOW), "tab");
+  assert.deepEqual([tab?.label, tab?.act], ["Open in Editor Tab", { act: "tab" }]);
+  assert.match(tab!.title!, /^Open in Editor Tab\n/);
+  const opens = ids(chatMenu(facts, "row", "vscode", NOW)).find((g) => g.includes("tab"));
+  assert.deepEqual(opens?.slice(0, 2), ["window", "tab"]);
+  const has = (f: typeof facts, where: "row" | "card" | "header", client: "app" | "vscode") => !!item(chatMenu(f, where, client, NOW), "tab");
+  assert.deepEqual([has(facts, "row", "vscode"), has(facts, "card", "vscode"), has(facts, "header", "vscode"), has(facts, "row", "app")],
+                   [true, true, false, false]);
+  // chats in tabs already (talpyDen.chatPlace tab, or no side bar): none
+  const none = chatMenuFacts({ session: row() }, personal, undefined, view());
+  assert.deepEqual([none.tab, has(none, "row", "vscode")], [false, false]);
+  // a recent chat's line too
+  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, tabs), "row", "vscode", NOW), "tab")?.label, "Open in Editor Tab");
+  assert.equal(isChatAct({ act: "tab" }), true);
+});
+
 // Add to the chat area (Task 19c): the app's only (VS Code has no chat area), first among where it opens, everywhere
 // but a tile's own frame and its card's row (Task 21: it's there already); a new chat has none, as it has no menu
 test("Add to the chat area: the app's, first where it opens, not in a tile's own menu", () => {

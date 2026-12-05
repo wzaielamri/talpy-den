@@ -2,15 +2,21 @@
 // chats, where no file opens over it (talpyDen.chatPlace: "sideBar", the
 // default; "tab": an editor tab for each chat, as it was. VS Code 1.106 and
 // later lets an extension put a view there: an older one opens tabs). The view holds one
-// chat at a time: the next one opened takes its place. A chat's page is
-// written for an editor tab (a webview panel), so the view is handed to it as
-// one (ViewSurface).
+// chat at a time: the next one opened takes its place; Open in Editor Tab moves
+// it to a tab of its own, Move to Side Bar back. A chat's page is written for an
+// editor tab (a webview panel), so the view is handed to it as one (ViewSurface).
 
 import * as vscode from "vscode";
 
 export const CHAT_VIEW = "talpyDen.chatView";
 // (the view shows only while this is set: an older VS Code, which has no such bar, would list it under Explorer)
 export const CHAT_VIEW_CONTEXT = "talpyDen.chatSideBar";
+// (set while the view shows a chat: its title bar's Open in Editor Tab)
+export const CHAT_VIEW_HAS_CHAT = "talpyDen.chatViewHasChat";
+// The title bars' commands: the view's chat to a tab of its own (Open in Editor Tab), the chat tab in front to the
+// view (Move to Side Bar)
+export const CHAT_TO_TAB = "talpyDen.chatOpenInEditor";
+export const CHAT_TO_SIDE = "talpyDen.chatMoveToSideBar";
 
 // VS Code has a secondary side bar for extensions' views (as the Claude Code extension checks it)
 export function sideBarSupported(version: string = vscode.version): boolean {
@@ -118,7 +124,7 @@ export function emptyHtml(starts: EmptyStarts): string {
 ${[...here, other].join("\n")}
 ${account}
 </div>
-<p>Or click a chat in Talpy Den's list: it opens here, one at a time.</p>
+<p>Or click a chat in Talpy Den's list: it opens here, one at a time. Open in Editor Tab, at the top, puts it in a tab of its own.</p>
 <p>For an editor tab for each chat instead, set <em>Talpy Den: Chat Place</em> to <em>tab</em> in the settings.</p>
 </body>
 </html>`;

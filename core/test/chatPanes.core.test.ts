@@ -163,6 +163,91 @@ test("opening a chat posts its first state to its surface", async () => {
   }
 });
 
+// VS Code's Open in Editor Tab (a chat's menu, with Talpy Chat in the side bar): a tab of its own at once, nothing waiting
+// for the side bar's view; a chat open already moves there (its surface's moveTo), the same pane, read once
+test("Open in Editor Tab: a tab of its own at once; one open already moves there, the same pane, nothing read again", async () => {
+  const items = [{ kind: "you", key: "k1", text: "Fix the parser" }] as unknown as PaneItem[];
+  const { surfaces, panes, state, backend } = setup(items);
+  const reads: string[][] = [];
+  const pane = backend.pane.bind(backend);
+  backend.pane = (async (args: string[], ...rest: unknown[]) => {
+    if (args[0] === "--conversation" && !args.includes("--wait")) reads.push(args);
+    return (pane as (...a: unknown[]) => unknown)(args, ...rest);
+  }) as typeof backend.pane;
+  const [first, second] = state.status!.groups.flatMap((g) => g.sessions).filter((s) => s.state !== "waiting");
+  surfaces.sideBar = true;
+  surfaces.openLaterNeeded = true; // (the side bar's view not made yet)
+  try {
+    panes.openInTab(chatRefOf(first));
+    assert.equal(surfaces.opened.length, 1, "at once, the view not waited for");
+    assert.deepEqual([surfaces.opened[0].where, surfaces.opened[0].visible], ["tab", true]);
+    panes.open(chatRefOf(first));
+    assert.deepEqual([surfaces.opened.length, surfaces.opened[0].revealed], [1, 1], "a click on it brings its tab up");
+    // one in the side bar: moved, not opened again
+    surfaces.ready();
+    panes.open(chatRefOf(second));
+    const side = surfaces.opened[1];
+    assert.equal(side.where, undefined);
+    side.say({ type: "ready" });
+    await until(() => side.of("conversation").length > 0, 2000);
+    const read = reads.length;
+    panes.openInTab(chatRefOf(second));
+    assert.deepEqual([surfaces.opened.length, side.moves, side.disposed], [2, ["tab"], false]);
+    // (its page in the tab says ready: the same pane, its conversation as it was read)
+    side.say({ type: "ready" });
+    await tick();
+    assert.equal(side.of("conversation").length, 2, "its conversation again");
+    assert.equal(reads.length, read, "not read again");
+    // in a tab already: moved again, its surface brings it up (VS Code's: there already)
+    panes.openInTab(chatRefOf(first));
+    assert.deepEqual([surfaces.opened.length, surfaces.opened[0].moves], [2, ["tab"]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A chat's page loaded again in the same pane: Talpy Chat moved it between the side bar and a tab, or VS Code moved its
+// tab into another window (which loads a webview's page anew): what the old page held a moment still goes, the new page
+// starts as the settings are now, with its last conversation (not read again) and the cursor in its box
+test("a page loaded again: what it held goes, the settings as they are now, its conversation without a read, the cursor in its box", async () => {
+  const items = [{ kind: "you", key: "k1", text: "Fix the parser" }] as unknown as PaneItem[];
+  const { fake, surfaces, panes, state, backend } = setup(items);
+  let reads = 0;
+  const pane = backend.pane.bind(backend);
+  backend.pane = (async (args: string[], ...rest: unknown[]) => {
+    if (args[0] === "--conversation" && !args.includes("--wait")) reads++;
+    return (pane as (...a: unknown[]) => unknown)(args, ...rest);
+  }) as typeof backend.pane;
+  const handed: string[] = [];
+  panes.sendHeld = (_chat, text) => void handed.push(text);
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await until(() => surface.of("conversation").length > 0, 2000);
+    assert.deepEqual([surface.of("textSize").length, handed], [0, []], "its first page: as it began");
+    surface.say({ type: "hold", id: 1, text: "and the docs", how: "auto" });
+    fake.values.set("chatTextScale", 1.3);
+    surface.posts = [];
+    const read = reads;
+    surface.say({ type: "ready" });
+    await tick();
+    assert.deepEqual(handed, ["and the docs"], "held by the old page: it goes once its moment is up");
+    assert.deepEqual(surface.of("textSize"), [{ type: "textSize", scale: 1.3 }]);
+    assert.deepEqual(surface.of("visible"), [{ type: "visible", visible: true }]);
+    assert.deepEqual(["font", "diffLayout", "chatWidth", "still", "suggest"].map((t) => surface.posts.filter((m) => m.type === t).length), [1, 1, 1, 1, 1]);
+    assert.deepEqual([surface.of("chat").length, surface.of("conversation").length, reads], [1, 1, read], "its conversation as read");
+    assert.deepEqual(surface.of("focusReply"), [{ type: "focusReply", asking: false }]);
+    // (once more: nothing held now, nothing handed again)
+    surface.say({ type: "ready" });
+    await tick();
+    assert.deepEqual(handed, ["and the docs"]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("a waiting chat you put aside shows as its row does (shown), its state kept for what it asks", async () => {
   const { surfaces, panes, state } = setup();
   const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state === "waiting")!;

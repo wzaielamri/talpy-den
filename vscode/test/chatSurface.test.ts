@@ -39,7 +39,7 @@ function fakeView() {
       cspSource: "vscode-webview:",
       asWebviewUri: (u: unknown) => u,
       postMessage: async (m: unknown) => (sent.push(m), true),
-      onDidReceiveMessage: (l: (m: unknown) => void) => ((receive = l), { dispose() {} }),
+      onDidReceiveMessage: (l: (m: unknown) => void) => ((receive = l), { dispose: () => void (receive === l && (receive = () => undefined)) }),
     },
     onDidChangeVisibility: (l: () => void) => (visibility.add(l), { dispose: () => void visibility.delete(l) }),
     onDidDispose: (l: () => void) => (closed.add(l), { dispose: () => void closed.delete(l) }),
@@ -184,6 +184,120 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     assert.equal(tabs(), before + 3);
   } finally {
     overrides.delete("chatPlace");
+    setVersion("1.90.0");
+    side.dispose();
+    panes.dispose();
+  }
+});
+
+// Open in Editor Tab (the view's title bar; a chat's menu, through the core) and Move to Side Bar (a tab's title bar):
+// the chat's surface moves, the same one, so the core's pane, its read and its queue stay; its page loads in the other
+// place where it was (what it last said of its box, its tab, its place), and the place it was in is let go: the view's
+// empty page, the tab closed. One place at a time: the side bar's chat, if another, closes as when a chat opens there
+test("Open in Editor Tab and Move to Side Bar move a chat between the view and a tab: the same pane, one place at a time, its page where it was", async () => {
+  const state = demoState(NOW);
+  const rows = state.status!.groups.flatMap((g) => g.sessions).filter((s) => s.state !== "waiting");
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+  };
+  const reads: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      if (args[0] === "--conversation" && !args.includes("--wait")) reads.push(args);
+      return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [{ kind: "you", key: "k1", text: "Fix the parser" }], more: false, stamp: "s1" };
+    },
+  };
+  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) };
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow);
+  const panes = new ChatPanes(host, backend as never, dash as never, surfaces, { canMoveToClaudeCode: () => false } as never,
+                              { find: async () => undefined } as never, new VsCodeEditor(host));
+  const handed: string[] = [];
+  panes.sendHeld = (_chat, text) => void handed.push(text);
+  setVersion("1.110.0");
+  const side = surfaces.sideBar();
+  const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
+  const command = (id: string) => recorded.commands.get(id)!();
+  const hasChat = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "setContext" && c.args[1] === "talpyDen.chatViewHasChat").at(-1)?.args[2];
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+  const configOf = (html: string) => JSON.parse(/window\.CLAUDE_CHAT = (.*?);<\/script>/.exec(html)![1].replace(/\\u003c/g, "<"));
+  const sentOf = (sent: unknown[], type: string) => sent.filter((m) => (m as { type: string }).type === type);
+  const made = fakeView();
+  provider.resolveWebviewView(made.view);
+  const before = recorded.panels.length;
+  try {
+    panes.open(chatRefOf(rows[0]));
+    assert.deepEqual([made.view.description, hasChat()], [rows[0].name, true]);
+    made.page({ type: "ready" });
+    await settle();
+    assert.equal(sentOf(made.sent, "conversation").length, 1);
+    // where its page is, as it says it (kept, never the core's), and a message it holds a moment
+    made.page({ type: "keep", place: { draft: "and the docs", tab: "steps", top: { key: "k1", at: 12 } } });
+    made.page({ type: "hold", id: 1, text: "wait for it", how: "auto" });
+
+    // Open in Editor Tab: a tab of its own with its page where it was; the view's empty page
+    await command("talpyDen.chatOpenInEditor");
+    assert.equal(recorded.panels.length, before + 1, "a tab of its own");
+    const tab = recorded.panels.at(-1)! as unknown as { webview: { html: string }; title: string } & (typeof recorded.panels)[number];
+    assert.deepEqual(configOf(tab.webview.html).kept, { draft: "and the docs", tab: "steps", top: { key: "k1", at: 12 } });
+    assert.equal(tab.title, rows[0].name);
+    assert.match(made.view.webview.html, /No chat here yet/);
+    assert.deepEqual([made.view.description, hasChat()], [undefined, false]);
+    // (VS Code shows a new tab at once, in front; the stub's starts hidden)
+    tab.activate(true);
+    await settle();
+    const read = reads.length;
+    // the same pane: its new page gets the conversation as read, and what the old one held goes on
+    tab.receive({ type: "ready" });
+    await settle();
+    assert.equal(sentOf(tab.sent, "conversation").length, 1, "its conversation");
+    assert.equal(reads.length, read, "not read again");
+    assert.deepEqual(handed, ["wait for it"]);
+    // one place at a time: the view's old page says nothing to it now; a click on it brings its tab up
+    const heard = tab.sent.length;
+    made.page({ type: "more" });
+    panes.open(chatRefOf(rows[0]));
+    await settle();
+    assert.equal(recorded.panels.length, before + 1);
+    assert.match(made.view.webview.html, /No chat here yet/);
+    assert.equal(reads.length, read, "the old page's Show earlier didn't reach it");
+    assert.equal(tab.sent.length, heard + 2, "brought up: its Chat tab and its box (tab:chat, focusReply)");
+
+    // another chat in the view meanwhile; Move to Side Bar puts the tab in front back there, in its place
+    panes.open(chatRefOf(rows[1]));
+    assert.equal(made.view.description, rows[1].name);
+    tab.receive({ type: "keep", place: { draft: "", tab: "chat", top: null } });
+    await command("talpyDen.chatMoveToSideBar");
+    assert.equal(tab.disposed, true, "its tab closed");
+    assert.deepEqual([made.view.description, hasChat(), recorded.panels.length], [rows[0].name, true, before + 1]);
+    assert.deepEqual(configOf(made.view.webview.html).kept, { draft: "", tab: "chat", top: null });
+    made.page({ type: "ready" });
+    await settle();
+    assert.equal(reads.length, read, "the same pane: nothing read again");
+    assert.equal(panes.key("allow"), false, "its keys: once its page in the view has the focus");
+    made.page({ type: "focus", on: true });
+    assert.equal(panes.key("allow"), true);
+
+    // the chat menu's Open in Editor Tab, through the core: moved again; a chat that isn't open: a tab at once
+    panes.openInTab(chatRefOf(rows[0]));
+    assert.equal(recorded.panels.length, before + 2);
+    assert.match(made.view.webview.html, /No chat here yet/);
+    panes.openInTab(chatRefOf(rows[1]));
+    assert.equal(recorded.panels.length, before + 3, "several chats in tabs");
+    assert.match(made.view.webview.html, /No chat here yet/, "the view left as it was");
+
+    // Move to Side Bar with the view gone: VS Code makes it first, then the chat moves there
+    const focusing = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "talpyDen.chatView.focus").length;
+    made.close();
+    const asked = focusing();
+    const second = recorded.panels.at(-1)!;
+    second.activate(true);
+    await command("talpyDen.chatMoveToSideBar");
+    assert.deepEqual([focusing(), second.disposed], [asked + 1, false], "it waits for the view");
+    const again = fakeView();
+    provider.resolveWebviewView(again.view);
+    assert.deepEqual([second.disposed, again.view.description], [true, rows[1].name]);
+  } finally {
     setVersion("1.90.0");
     side.dispose();
     panes.dispose();

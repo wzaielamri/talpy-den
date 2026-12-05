@@ -132,6 +132,15 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   };
   const dash = new Dashboard(host, editor, backend, notifier, options.lock);
   held.push(dash);
+  // (a chat's menu offers Open in Editor Tab while the window's chats open in its side bar, from the first state on:
+  // told again as that changes)
+  let chatTabs = surfaces.place.sideBar;
+  dash.chatTabs = () => surfaces.place.sideBar;
+  held.push(surfaces.onDidChangePlace(() => {
+    if (surfaces.place.sideBar === chatTabs) return;
+    chatTabs = surfaces.place.sideBar;
+    dash.emit();
+  }));
   // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)
   const account: AccountSwitch = new AccountSwitch(host, editor, dash, { add: () => accounts.add(), manage: () => accounts.manage() }, backend);
   held.push(account);

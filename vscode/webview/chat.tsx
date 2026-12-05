@@ -9,15 +9,34 @@ import { DialogLayer } from "./components/DialogLayer";
 import { render } from "preact";
 import type { AppHostMessage, AppPageMessage } from "../../core/src/shared/app";
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
+import { pageKeptOf } from "../../core/src/shared/pane";
 import { ChatView } from "./chat/ChatView";
-import { pageChannel } from "./chat/scope";
+import { type ChatChannel, pageChannel } from "./chat/scope";
 import { CommandMenu } from "./components/CommandMenu";
 import { followWindow } from "./components/WindowControls";
 import { commandsTold } from "./util/appCommands";
 import { shell, titleBar } from "./util/shell";
 
 const api = acquireVsCodeApi();
-const channel = pageChannel(api);
+const channel = shell === "vscode" ? keeping(pageChannel(api)) : pageChannel(api);
+
+// VS Code's page keeps where it is (its box, its tab, its place in the conversation) as it changes: in its webview's
+// state, which VS Code gives back to the page it loads anew (a tab moved into another window), and with its surface
+// (src/chatPane.ts), for the page a move to the side bar or a tab loads (its config's kept). It starts where it was. The
+// app's windows never load their page anew
+function keeping(page: ChatChannel): ChatChannel {
+  const state = api.getState() as { kept?: unknown } | undefined;
+  const kept = pageKeptOf(state?.kept) ?? pageKeptOf(window.CLAUDE_CHAT.kept);
+  if (kept) api.setState({ kept });
+  return {
+    ...page,
+    kept,
+    keep(place) {
+      api.setState({ kept: place });
+      api.postMessage({ type: "keep", place });
+    },
+  };
+}
 
 function start(): void {
   // (the app's window with no frame of the desktop's: Talpy Chat's bar is its title bar, chat/ChatView.tsx; the

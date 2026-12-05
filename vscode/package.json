@@ -425,6 +425,18 @@
         "category": "Talpy Chat"
       },
       {
+        "command": "talpyDen.chatOpenInEditor",
+        "title": "Open in Editor Tab",
+        "category": "Talpy Chat",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "talpyDen.chatMoveToSideBar",
+        "title": "Move to Side Bar",
+        "category": "Talpy Chat",
+        "icon": "$(layout-sidebar-right)"
+      },
+      {
         "command": "talpyDen.chat.keys",
         "title": "Keys",
         "category": "Talpy Chat"
@@ -627,6 +639,11 @@
     "menus": {
       "view/title": [
         {
+          "command": "talpyDen.chatOpenInEditor",
+          "when": "view == talpyDen.chatView && talpyDen.chatViewHasChat",
+          "group": "navigation"
+        },
+        {
           "command": "talpyDen.findChat",
           "when": "view == talpyDen.view",
           "group": "navigation@1"
@@ -784,6 +801,11 @@
       ],
       "editor/title": [
         {
+          "command": "talpyDen.chatMoveToSideBar",
+          "group": "navigation",
+          "when": "activeWebviewPanelId == 'talpyDen.chat' && talpyDen.chatSideBar"
+        },
+        {
           "command": "talpyDen.sendPlanFeedback",
           "group": "navigation",
           "when": "resourceScheme == file && (resourcePath =~ /\\/\\.claude[^/]*\\/plans\\/[^/]+\\.md$/ || resourceExtname == .md && resourceDirname in talpyDen.planFolders)"
@@ -804,6 +826,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "talpyDen.chatOpenInEditor",
+          "when": "talpyDen.chatViewHasChat"
+        },
+        {
+          "command": "talpyDen.chatMoveToSideBar",
+          "when": "activeWebviewPanelId == 'talpyDen.chat' && talpyDen.chatSideBar"
+        },
         {
           "command": "talpyDen.chat.sendNow",
           "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"

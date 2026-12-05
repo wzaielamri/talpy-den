@@ -422,7 +422,8 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 // chat area's (Task 19c: the chat in a tile of the dashboard's page, beside its own window if that's open too), else
 // not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
 // "column"), else not there (it fills the view); still: Talpy still (talpyDen.talpyLevel "still": his working line's
-// glyph shows his state without moving), else not there. Core/src/ports.ts's (PaneSurfaces.open)
+// glyph shows his state without moving), else not there; kept: where its page was as the chat moved to another place
+// (VS Code: Open in Editor Tab, Move to Side Bar), else not there. Core/src/ports.ts's (PaneSurfaces.open)
 export interface ChatPage {
   tab: "chat" | "review";
   local: boolean;
@@ -436,6 +437,30 @@ export interface ChatPage {
   column?: boolean;
   still?: boolean;
   hour12?: boolean; // times on the 12-hour clock (talpyDen.clock "12h"), else not there
+  kept?: PageKept;
+}
+
+// Where a chat's page is, as it last said (VS Code's: the page says it as it changes, "keep"; the window keeps it, and a
+// page that loads again starts there): what's in its box, the tab it shows (Chat or Steps), and the message at the top
+// of its list, so many pixels below the list's top (top), or null: at the list's end, following it
+export interface PageKept {
+  draft: string;
+  tab: "chat" | "steps";
+  top: { key: string; at: number } | null;
+}
+
+const KEPT_DRAFT_MAX = 100_000; // (as a message may be)
+
+// A page's PageKept as it said it (checked: a page's message), null when it isn't one
+export function pageKeptOf(v: unknown): PageKept | null {
+  if (!v || typeof v !== "object") return null;
+  const k = v as { draft?: unknown; tab?: unknown; top?: unknown };
+  if (typeof k.draft !== "string" || k.draft.length > KEPT_DRAFT_MAX || (k.tab !== "chat" && k.tab !== "steps")) return null;
+  if (k.top === null) return { draft: k.draft, tab: k.tab, top: null };
+  const top = k.top as { key?: unknown; at?: unknown } | undefined;
+  if (!top || typeof top !== "object" || typeof top.key !== "string" || !top.key || top.key.length > 200
+      || typeof top.at !== "number" || !Number.isFinite(top.at)) return null;
+  return { draft: k.draft, tab: k.tab, top: { key: top.key, at: top.at } };
 }
 
 // extension -> tab
@@ -572,6 +597,9 @@ export type PaneMessage =
   // (the app's: what's in its box, 150 ms after the last key, at once on a send or a clear, for the chat's other place:
   // its window, its tile. AppChats passes it on, never to the core: Task 19c)
   | { type: "draftChanged"; text: string }
+  // (VS Code's: where the page is now, as it changes: its box, its tab, its place in the conversation. Its surface keeps it,
+  // for the page it loads in another place: never the core's, chatPane.ts)
+  | { type: "keep"; place: PageKept }
   | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the chat's)
 
 // Talpy Chat's keys (keys.mjs): each a command (VS Code: package.json binds its key while a chat tab has the focus; the

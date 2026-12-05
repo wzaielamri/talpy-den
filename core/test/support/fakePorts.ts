@@ -5,7 +5,7 @@
 import type { Comparison } from "../../src/comparisons";
 import { Emitter } from "../../src/events";
 import type {
-  ChatPage, ChatPlace, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces, WindowPort,
+  ChatPage, ChatPlace, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces, WindowPort,
   WindowView,
 } from "../../src/ports";
 import type { SessionPorts } from "../../src/session";
@@ -141,8 +141,17 @@ export class FakeSurface implements PaneSurface {
   readonly onDidChangeView = this.changed.event;
   readonly onDidDispose = this.gone.event;
 
-  // shown: on screen as it opens (a tab: yes; the side bar's view: as that is)
-  constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true) {}
+  moves: ChatWhere[] = []; // (moveTo's, in order: VS Code moves it and loads its page there again)
+
+  // shown: on screen as it opens (a tab: yes; the side bar's view: as that is); where: as open was asked
+  constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true, readonly where?: "tab") {}
+
+  // (moved: shown there, as VS Code's surface is once moved)
+  moveTo(where: ChatWhere): void {
+    if (this.disposed) return;
+    this.moves.push(where);
+    this.visible = true;
+  }
 
   get visible(): boolean {
     return this.shown;
@@ -231,10 +240,10 @@ export class FakeSurfaces implements PaneSurfaces {
     this.placeChanged.fire(undefined);
   }
 
-  // (the side bar its place but not made yet: a tab of its own, as VS Code's ChatSurfaces falls back to)
-  open(key: string, title: string, page: ChatPage): PaneSurface {
-    const inSide = this.side && !this.later;
-    const surface = new FakeSurface(key, title, page, page.tile && !this.tilesShown ? false : inSide ? this.sideOn : true);
+  // (the side bar its place but not made yet, or a tab asked: a tab of its own, as VS Code's ChatSurfaces opens)
+  open(key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface {
+    const inSide = this.side && !this.later && where !== "tab";
+    const surface = new FakeSurface(key, title, page, page.tile && !this.tilesShown ? false : inSide ? this.sideOn : true, where);
     if (inSide) {
       this.inSide?.dispose();
       this.inSide = surface;

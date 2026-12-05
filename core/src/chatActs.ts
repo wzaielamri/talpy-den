@@ -73,6 +73,11 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
       o.panes.open(chat, "chat", false);
       break;
+    case "tab":
+      // (Open in Editor Tab, VS Code's: its pane in a tab of its own, one in the side bar moved there; a made-up chat has none)
+      if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
+      o.panes.openInTab(chat);
+      break;
     case "tile":
       // (Add to the chat area: its pane in a tile of the app's dashboard window, shown; its own window, if it's open,
       // closes once the tile is made; where there's no chat area, VS Code, it didn't take; a made-up chat has no pane)

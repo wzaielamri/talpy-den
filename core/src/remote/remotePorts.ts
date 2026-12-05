@@ -26,7 +26,7 @@
 
 import { type Disposable, Emitter, type Event } from "../events";
 import type {
-  ChatPage, ChatPlace, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces,
+  ChatPage, ChatPlace, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, Place, PlanComment, TerminalHandle, TerminalPort, ViewPage, ViewSurfaces,
   WindowPort,
 } from "../ports";
 import type { Comparison } from "../comparisons";
@@ -249,15 +249,15 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     return { ...this.where };
   }
 
-  open(key: string, title: string, page: ChatPage): PaneSurface {
+  open(key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface {
     const id = this.nextId++;
     // (as the window's starts: a tab shown and in front; the side bar's view as it is, not in front)
-    // (the side bar's view not made yet: the window opens a tab of its own)
+    // (the side bar's view not made yet, or a tab asked: the window opens a tab of its own)
     const { sideBar, sideShown, sideMade } = this.where;
-    const inSide = sideBar && sideMade;
+    const inSide = sideBar && sideMade && where !== "tab";
     const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), inSide ? sideShown : true, !inSide);
     this.surfaces.set(id, surface); // (before it's told: the window's first answers may come as it is)
-    tell(this.conn, "chats.open", { id, key, title, page });
+    tell(this.conn, "chats.open", { id, key, title, page, ...(where === "tab" ? { where } : {}) });
     return surface;
   }
 
@@ -331,6 +331,11 @@ class RemoteSurface implements PaneSurface {
   // (the window makes the address its page loads, for a file in the pictures folder only)
   resourceUri(path: string): string {
     return `${RESOURCE}${path}`;
+  }
+
+  // (the window moves it, and says how it shows then: surface.view)
+  moveTo(where: ChatWhere): void {
+    if (!this.disposed) tell(this.conn, "surface.move", { id: this.id, where });
   }
 
   dispose(): void {

@@ -733,6 +733,9 @@ export interface ViewSettings {
   recapRules?: boolean; // the Recap tab suggests rules for the permission prompts you answered
   clickOpensPane?: boolean; // a click on a chat opens its tab (else the chat itself)
   showContainers?: boolean; // containers are in the hosts picker (talpyDen.showContainers)
+  // VS Code's window with Talpy Chat in the side bar (talpyDen.chatPlace, VS Code 1.106 or later): a chat's menu offers
+  // Open in Editor Tab too (the window's place for chats: PaneSurfaces.place.sideBar); else not there
+  chatTabs?: boolean;
 }
 
 // Where chats open (the Open in switch): Talpy Chat (in the background, in its tab), a terminal, a Claude Code panel

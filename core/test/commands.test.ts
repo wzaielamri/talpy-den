@@ -1,6 +1,6 @@
 // The app's commands (core/src/app/commands.ts): VS Code's, read from vscode/package.json (its palette's commands, their
 // titles and categories, its view/title menu's groups, orders and when clauses, its buttons' icons), each running what
-// extension.ts runs for it; the app's own three; and why the four the app hasn't stay VS Code's.
+// extension.ts runs for it; the app's own three; and why the six the app hasn't stay VS Code's.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -59,6 +59,8 @@ test("every command VS Code's palette shows is in the app, with its title and ca
     "talpyDen.sendPlanFeedback": "plan comments stay VS Code's (spec)",
     "talpyDen.planComment.add": "plan comments stay VS Code's (spec)",
     "talpyDen.planComment.delete": "plan comments stay VS Code's (spec)",
+    "talpyDen.chatOpenInEditor": "the app's chats have windows of their own and tiles of the chat area",
+    "talpyDen.chatMoveToSideBar": "the app's chats have windows of their own and tiles of the chat area",
   });
   // the hints of the app's pages name these (Task 6): by these titles, in the command menu and the toolbar's … menu
   assert.equal(byId("talpyDen.toggleDemo").title.startsWith("Toggle Demo Data"), true);

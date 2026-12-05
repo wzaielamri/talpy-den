@@ -916,7 +916,7 @@ test("a dialog answer from a page never reaches the session", () => {
     openPlan: true, openAgentRun: true, moveToClaudeCode: true, chatAct: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, later: true, latest: true,
     sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, openPicture: true, made: true, openMade: true, saveMade: true, textSize: true,
     diffLayout: true, chatWidth: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
-    setOptions: true, replies: true, hideReply: true, dictate: true, draftChanged: true, agentOpen: true, agentClose: true, agentRelay: true,
+    setOptions: true, replies: true, hideReply: true, dictate: true, draftChanged: true, keep: true, agentOpen: true, agentClose: true, agentRelay: true,
   };
   for (const type of new Set([...Object.keys(webview), ...Object.keys(pane)])) {
     // (with the fields an app message has, too: its kind decides)

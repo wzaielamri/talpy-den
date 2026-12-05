@@ -21,7 +21,7 @@ import type {
   ChooseOptions, InputOptions, MessageLevel, MessageOptions, NoticeAnswer, NoticeRequest, PickButton, PickItem, PickOptions, QuickPickOptions, SaveOptions,
   SettingScope, WindowFolder,
 } from "../host";
-import type { ChatPage, ChatPlace, Place, PlanComment, WindowView } from "../ports";
+import type { ChatPage, ChatPlace, ChatWhere, Place, PlanComment, WindowView } from "../ports";
 import { CLOSING, type Connection } from "../protocol/connection";
 import type { SessionCall } from "../session";
 import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
@@ -124,14 +124,16 @@ export interface WindowEvents {
   "terminal.show": { handle: number };
   "terminal.sendText": { handle: number; text: string; addNewLine: boolean };
   "editor.clearPlanComments": { path: string };
-  // A chat's surface the core opened (id: the core's number for it), and what it does with it
-  "chats.open": { id: number; key: string; title: string; page: ChatPage };
+  // A chat's surface the core opened (id: the core's number for it; where "tab": a tab of its own, asked), and what it
+  // does with it (move: to the window's other place, PaneSurface.moveTo)
+  "chats.open": { id: number; key: string; title: string; page: ChatPage; where?: "tab" };
   // what waits for the place chats show in (id: the core's number for it): chats.ready once it's made
   "chats.openLater": { id: number };
   "surface.post": { id: number; message: PaneHostMessage };
   "surface.reveal": { id: number };
   "surface.dispose": { id: number };
   "surface.title": { id: number; title: string };
+  "surface.move": { id: number; where: ChatWhere };
   // A dashboard's page, by the window's id for it
   "page.post": { id: string; message: HostMessage };
   "window.show": { view: WindowView };

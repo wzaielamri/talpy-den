@@ -16,6 +16,7 @@ import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, t
 export type ChatAct =
   | { act: "color"; color: ChatColor | null } | { act: "star"; on: boolean } | { act: "keepGoing"; on: boolean } | { act: "notify"; on: boolean }
   | { act: "window" }        // Open in its own window (the app) / Open in Talpy Chat (VS Code): openPane
+  | { act: "tab" }           // Open in Editor Tab (VS Code's, with Talpy Chat in the side bar): its pane in a tab of its own
   | { act: "tile" }          // Add to the chat area (the app's: openPane in a tile, Task 19c)
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel)
   | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
@@ -24,7 +25,7 @@ export type ChatAct =
   | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide"];
+const PLAIN: readonly string[] = ["window", "tab", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide"];
 const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
@@ -55,6 +56,9 @@ export interface ChatMenuFacts {
   // it needs you ("needs": Mark as done, Snooze), or you put it aside ("done", "snooze": undone by Mark as needing me,
   // Unsnooze; the core's session.held); null: neither. Older facts leave it out
   hold?: "needs" | "done" | "snooze" | null;
+  // Open in Editor Tab: VS Code's window, with Talpy Chat in the side bar (talpyDen.chatPlace), so a chat can open in a
+  // tab of its own too (ViewSettings.chatTabs). Older facts leave it out
+  tab?: boolean;
 }
 
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
@@ -109,6 +113,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       hide: canHide(s),
       remove: canRemove(s),
       hold: s.held ? s.held.kind : s.state === "waiting" ? "needs" : null,
+      tab: view.settings.chatTabs === true,
     };
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where the switch above them says, when it can
@@ -133,6 +138,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
     remote: null, remoteCan: false,
     stop: null,
     working: false, hide: false, remove: true,
+    tab: view.settings.chatTabs === true,
   };
 }
 
@@ -215,6 +221,10 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     ...(where === "header" ? [] : [client === "app"
       ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, title: "Open in its own window\nTalpy Chat: its conversation as it goes, a box to reply, and what it changed." }
       : { id: "window" as const, label: "Open in Talpy Chat", act: { act: "window" as const }, title: "Open in Talpy Chat\nIts conversation as it goes, a box to reply, and what it changed." }]),
+    // (VS Code's, with Talpy Chat in the side bar: a tab of its own instead, one in the side bar moved there; not in Talpy
+    // Chat's own header, whose view has it in its title bar)
+    ...(client === "vscode" && f.tab && where !== "header" ? [{ id: "tab" as const, label: "Open in Editor Tab", act: { act: "tab" as const },
+      title: "Open in Editor Tab\nTalpy Chat in an editor tab of its own, beside your files: split it, drag it to another group or a window of its own, and keep several chats open so. One in the side bar moves there." }] : []),
     ...(f.place ? [{ id: "place" as const, label: f.place, act: { act: "place" as const } }] : []),
   ];
   const more: ChatMenuItem[] = [

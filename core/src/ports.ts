@@ -126,12 +126,24 @@ export interface PaneSurface {
   readonly onDidChangeView: Event<void>; // shown or hidden, or brought to the front or not (visible, active)
   readonly onDidDispose: Event<void>; // closed: by you, by the host (another chat takes its place), or dispose()
   dispose(): void;
+  // Moved to the host's other place for chats (VS Code: Open in Editor Tab, Move to Side Bar): "tab", a place of its own;
+  // "sideBar", the host's one place for chats (Talpy Chat's view in the side bar: the chat there closes, as when another
+  // opens there). The same surface: its page loads there again, as it was (it says "ready" again, and is sent what it
+  // shows again), and the place it was in is let go. There already, or no such place now: brought to the front. A host
+  // with no such places (the app: its windows) has none
+  moveTo?(where: ChatWhere): void;
 }
+
+// Where a chat's surface shows (PaneSurface.moveTo): a place of its own (VS Code: an editor tab), or the host's one
+// place for chats (VS Code: Talpy Chat's view in the side bar)
+export type ChatWhere = "tab" | "sideBar";
 
 // Where Talpy Chat's chats show (VS Code: chatPane.ts ChatSurfaces; an app: its windows)
 export interface PaneSurfaces {
-  // A chat's surface, its page loaded with page; key: the chat's "<host>|<chat id>" as it opens; title: its name
-  open(key: string, title: string, page: ChatPage): PaneSurface;
+  // A chat's surface, its page loaded with page; key: the chat's "<host>|<chat id>" as it opens; title: its name; where:
+  // "tab", a place of its own whatever the host's place for chats is (VS Code: the chat menu's Open in Editor Tab), none:
+  // that place
+  open(key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface;
   // Before a chat opens (ChatPanes' open and openNew): true when the host makes the place it shows in first
   // (VS Code: Talpy Chat's view in the side bar, made once it's shown), run going again once it has; false:
   // open it now

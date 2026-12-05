@@ -6,7 +6,7 @@
 // four of the app's own: Switch Dashboard and Chat Area (the dashboard's window's three views, Task 19b: the toolbar's
 // first button, VS Code's layout-sidebar-left, where VS Code has its side bar's toggle in its title bar's layout
 // controls; its key Ctrl+B, keys.mjs's "area", in the dashboard's window), Set Up Talpy Den Again…, Show Talpy Den
-// and Quit Talpy Den. Four stay VS Code's (VSCODE_ONLY).
+// and Quit Talpy Den. Six stay VS Code's (VSCODE_ONLY).
 // - The … menu's submenus are VS Code's too (APP_SUBMENUS: package.json's contributes.submenus): Games, Accounts, and
 //   Talpy's level, the one picked checked in the app (VS Code's label says it).
 // - when: the palette's clause (package.json's commandPalette entry; none: always shown, as VS Code's palette shows a
@@ -96,6 +96,8 @@ export const VSCODE_ONLY: Readonly<Record<string, string>> = {
   "talpyDen.sendPlanFeedback": "plan comments stay VS Code's (spec)",
   "talpyDen.planComment.add": "plan comments stay VS Code's (spec)",
   "talpyDen.planComment.delete": "plan comments stay VS Code's (spec)",
+  "talpyDen.chatOpenInEditor": "the app's chats have windows of their own and tiles of the chat area",
+  "talpyDen.chatMoveToSideBar": "the app's chats have windows of their own and tiles of the chat area",
 };
 
 type Extra = Pick<AppCommand, "when" | "menuWhen" | "icon" | "toolbar" | "menu">;

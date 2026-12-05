@@ -25,7 +25,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { AgentPanel } from "./AgentPanel";
-import { agentOf, type AgentConversation, type AgentRelayNote, type SendHow } from "../../../core/src/shared/pane";
+import { agentOf, type AgentConversation, type AgentRelayNote, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
@@ -64,8 +64,9 @@ import { reuseItems } from "./sameItems";
 declare global {
   interface Window {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
+    // (kept: where its page was, a chat moved to another place: read by chat.tsx, checked)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean };
+                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown };
   }
 }
 
@@ -722,7 +723,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [loadMissing, setLoadMissing] = useState(false); // (no transcript: it hasn't started yet, or it's gone: a note, not an error)
-  const [tab, setTab] = useState<Tab>(config.tab);
+  // (where its page was, VS Code's: a chat moved to the side bar or a tab, or its tab into another window, loads its page
+  // anew: it starts with its box, its tab and, once the conversation is drawn, its place as they were. top: undefined once
+  // used)
+  const kept = useMemo(() => (place === "page" ? channel.kept ?? null : null), []);
+  const keptTop = useRef<PageKept["top"] | undefined>(kept?.top);
+  const keptRow = useRef(""); // (the row it goes back to, till it's drawn)
+  const [tab, setTab] = useState<Tab>(kept?.tab ?? config.tab);
   // the strip under the header (its tasks' and its subagents' lines): what of it is unfolded, folded again for another chat
   const [stripOf, setStripOf] = useState<StripOpen & { chatId: string }>({ chatId: "", tasks: false, agents: false });
   const strip: StripOpen = chat && stripOf.chatId === chat.chatId ? stripOf : { tasks: false, agents: false };
@@ -746,7 +753,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const firstRead = useRef<{ at: number; last: string } | null>(null);
   const whole = (key: string, at: number | null | undefined) =>
     open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(kept?.draft ?? "");
   const [askHow, setAskHow] = useState<boolean | "panel">(false);   // (asked how it goes: true, a terminal that takes no text; "panel", a chat that isn't open, last open in VS Code's Claude panel)
   const [info, setInfo] = useState<{ ok: boolean; message: string } | null>(null);
   const [answering, setAnswering] = useState(0);
@@ -1488,6 +1495,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             if (keepPlace.current) follow.current = false;
             if (String(a.items?.at(-1)?.key ?? "") !== laterFrom.current) laterFrom.current = null;
           }
+          // (its page loaded anew: the first conversation drawn where it was, the row at its top back there, as Show
+          // earlier keeps one; at its end, following it, as any page starts)
+          if (keptTop.current !== undefined && a.items?.length) {
+            const top = keptTop.current;
+            keptTop.current = undefined;
+            if (top) {
+              keepPlace.current = top;
+              keptRow.current = top.key;
+              follow.current = false;
+            }
+          }
           setLoadError("");
           setTurn({ ended: a.ended ?? null, over: !!a.over, asks: a.asks ?? null, predicted: a.predicted ?? null });
           setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [] });
@@ -1658,6 +1676,24 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const t = window.setTimeout(say, 150);
     return () => window.clearTimeout(t);
   }, [text]);
+  // Where the page is (VS Code's: its channel keeps it, for a page loaded anew), 150 ms after the box, the tab or the list's
+  // scroll last changed: its box, its tab (Chat or Steps; the Review tab: Chat), the row at the list's top (none at its
+  // end, or on the Review tab: where it was on Chat or Steps last)
+  const keepTimer = useRef(0);
+  const keptNow = useRef({ text, tab, top: kept?.top ?? null });
+  keptNow.current = { ...keptNow.current, text, tab };
+  const keepSoon = () => {
+    if (!channel.keep || place !== "page") return;
+    window.clearTimeout(keepTimer.current);
+    keepTimer.current = window.setTimeout(() => {
+      const now = keptNow.current;
+      const el = list.current;
+      if (el && now.tab !== "review" && keptTop.current === undefined) now.top = follow.current ? null : placeIn(el);
+      channel.keep?.({ draft: now.text, tab: now.tab === "steps" ? "steps" : "chat", top: now.top });
+    }, 150);
+  };
+  useEffect(() => keepSoon(), [text, tab]);
+  useEffect(() => () => window.clearTimeout(keepTimer.current), []);
   const draftNow = useRef((_text: string) => {});
   draftNow.current = (given) => {
     if (typeof given !== "string") return;
@@ -2444,6 +2480,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!k || !el || !conversation) return;
     const row = firstRows(el).get(k.key);
     if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - k.at;
+  }, [steps]);
+  // (its page loaded anew, the row it was at not in what's drawn: at the list's end, following it, as a page starts)
+  useLayoutEffect(() => {
+    const key = keptRow.current, el = list.current;
+    keptRow.current = "";
+    if (!key || !el || !conversation || firstRows(el).has(key)) return;
+    follow.current = true;
+    el.scrollTop = el.scrollHeight;
   }, [steps]);
   // (New since …, seen on this tab: all of it in the list's view for NEW_SINCE_SEEN_MS with the list at rest,
   // the tab in front and the list done going where it goes, newsince.mjs newSinceLooking; a glimpse as it
@@ -3393,6 +3437,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 window.clearTimeout(markTimer.current);
                 markTimer.current = window.setTimeout(() => setMarkAgain((n) => n + 1), 120);
               }
+              keepSoon();
             }}
             onWheel={(e) => {
               if (!e.ctrlKey) {

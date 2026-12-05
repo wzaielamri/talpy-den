@@ -15,12 +15,16 @@
 //   (setFindMarks, clearFindMarks), and each view can have its find bar open.
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
+import type { PageKept, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import { createStore, type Store } from "../util/store";
 
 export interface ChatChannel {
   post(m: PaneMessage): void;
   listen(fn: (m: PaneHostMessage) => void): () => void;
+  // (VS Code's chat page: where the page was as it loaded, to start there, null: nowhere (core/src/shared/pane.ts
+  // PageKept); keep: where it is now, as it changes. A tile's, the app's: none)
+  readonly kept?: PageKept | null;
+  keep?(place: PageKept): void;
 }
 
 // The chat page's: what it posts goes to its host (VS Code's webview, the app's preload), what its host posts comes

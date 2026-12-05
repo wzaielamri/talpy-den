@@ -300,6 +300,32 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       assert.equal(chats.open("|def", "Write the docs", PAGE).visible, false);
     });
 
+    // (VS Code's Open in Editor Tab and Move to Side Bar: a chat opened in a tab when asked, whatever the place, and one
+    // moved to the other place, the same surface, as the window says it shows then)
+    test("chats: one opened in a tab when asked starts as a shown tab; one moved is the same surface, told as it shows", async () => {
+      const { ports, fakes, settle } = make((f) => {
+        f.chats.sideBar = true;
+        f.chats.sideShown = false;
+      });
+      const { chats } = ports;
+      const tab = chats.open("|abc", "Fix the parser", PAGE, "tab");
+      assert.equal(tab.visible, true, "a tab of its own, shown, the side bar hidden or not");
+      const side = chats.open("|def", "Write the docs", PAGE);
+      assert.equal(side.visible, false, "the side bar's, hidden with it");
+      let views = 0;
+      let gone = 0;
+      side.onDidChangeView(() => views++);
+      side.onDidDispose(() => gone++);
+      await settle();
+      assert.deepEqual(fakes.chats.opened.map((s) => s.where), ["tab", undefined]);
+      assert.equal(fakes.chats.opened[0].disposed, false, "a tab doesn't take the side bar's place");
+      side.moveTo?.("tab");
+      await settle();
+      assert.deepEqual(fakes.chats.opened[1].moves, ["tab"]);
+      assert.deepEqual([views, side.visible, gone], [1, true, 0], "the same surface, shown now");
+      assert.equal(fakes.chats.opened.length, 2, "nothing opened for it");
+    });
+
     test("pages: open, receive, visible, post, close", async () => {
       let first!: FakePage;
       const { ports, fakes, settle } = make((f) => { first = f.pages.open({ ready: true }); });

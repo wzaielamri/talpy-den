@@ -13,8 +13,8 @@
 //   the core told (terminal.closed); a show or text for an id it no longer holds does nothing.
 // - The editor: editor.changed whenever Claude Code's panel may have come or gone (onDidChangeClaudePanel), and
 //   when the panel's folder changed with its setting (claudeCode.environmentVariables, through the host).
-// - Chats: a surface the core opens is told as it is right after (surface.view), then each view change, what its
-//   page says, and its close. chats.state whenever openLater would answer otherwise or the place a chat opens in
+// - Chats: a surface the core opens (in a tab of its own when asked) is told as it is right after (surface.view), then
+//   each view change (a move to the window's other place, surface.move, too), what its page says, and its close. chats.state whenever openLater would answer otherwise or the place a chat opens in
 //   changed (made, shown or hidden: a chat that opens there then starts as it is); what waits for the place is
 //   told ready once it's made (chats.state first). Before a conversation is posted, each of its pictures' addresses
 //   (the one field the core fills with resourceUri) becomes the surface's own address of that file when it's one
@@ -124,11 +124,11 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     if (surface && message?.type === "picture" && typeof message.id === "string")
       surface.post({ type: "picture", id: message.id, path: "", error: PICTURE_TOO_BIG });
   };
-  const openSurface = ({ id, key, title, page }: WindowEvents["chats.open"]) => {
+  const openSurface = ({ id, key, title, page, where }: WindowEvents["chats.open"]) => {
     if (surfaces.has(id)) return;
     let surface: PaneSurface;
     try {
-      surface = ports.chats.open(key, title, page);
+      surface = ports.chats.open(key, title, page, where === "tab" ? "tab" : undefined);
     } catch (err) {
       send("surface.closed", { id }); // (it didn't open: the core's is closed, not left open with nothing behind it)
       throw err;
@@ -213,6 +213,10 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
       if (served) served.surface.post(withPictures(message, (file) => addressOf(file, pictures, served.surface)));
     }),
     hear(conn, "surface.reveal", ({ id }) => surfaces.get(id)?.surface.reveal()),
+    // (the window's place for it: its view as it is then is told, surface.view)
+    hear(conn, "surface.move", ({ id, where }) => {
+      if (where === "tab" || where === "sideBar") surfaces.get(id)?.surface.moveTo?.(where);
+    }),
     hear(conn, "surface.title", ({ id, title }) => {
       const served = surfaces.get(id);
       if (served) served.surface.title = title;
