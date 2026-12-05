@@ -1940,27 +1940,46 @@ describe("tiles nobody sees", () => {
   // was told of it, those meeting where (every one: null); and the tile's own element's changes meanwhile)
   const whileItChanges = async (to: "work" | "end", where: Rect | null) => {
     await dash.evaluate((id) => {
-      const w = window as unknown as { tileChanges: number; tileWatch?: MutationObserver };
+      const w = window as unknown as { tileChanges: number; tileSaid: string[]; tileWatch?: MutationObserver };
       w.tileWatch?.disconnect();
       w.tileChanges = 0;
-      w.tileWatch = new MutationObserver((all) => void (w.tileChanges += all.length));
+      w.tileSaid = [];
+      // (what changed, for a failure to say: the first few, each its kind and where)
+      const where = (n: Node) => {
+        const e = n instanceof Element ? n : n.parentElement;
+        return `${e?.tagName.toLowerCase() ?? "?"}${e?.className ? `.${String(e.className).trim().split(/\s+/).join(".")}` : ""}`;
+      };
+      w.tileWatch = new MutationObserver((all) => {
+        w.tileChanges += all.length;
+        for (const r of all.slice(0, Math.max(0, 6 - w.tileSaid.length))) {
+          w.tileSaid.push(`${r.type}${r.attributeName ? ` ${r.attributeName}` : ""} on ${where(r.target)}` +
+            (r.type === "characterData" ? ` (${JSON.stringify(r.target.textContent)})` : "") + ` at ${Math.round(performance.now())}`);
+        }
+      });
       w.tileWatch.observe(document.querySelector(`#area .area-tile[data-tile="|${id}"]`)!, { subtree: true, childList: true, attributes: true, characterData: true });
     }, LONG);
     await new Promise((done) => setTimeout(done, 100));
     const told = await app4.evaluate(() => (globalThis as unknown as Main).told.length);
     await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
+    // (counted from the chat's change on: what came before it isn't the chat's)
+    const changedAt = Math.round(await dash.evaluate(() => {
+      const w = window as unknown as { tileChanges: number; tileSaid: string[] };
+      w.tileChanges = 0;
+      w.tileSaid = [];
+      return performance.now();
+    }));
     uw![to](LONG);
     const state = to === "work" ? "working" : "idle";
     assert.ok(await until(() => app4.evaluate((_e, a) => (globalThis as unknown as Main).told.slice(a.told).some((t) => t.key === `|${a.id}` && t.state === a.state),
       { told, id: LONG, state }), 40000), `its tile told it's ${state}`);
     await new Promise((done) => setTimeout(done, 2000));
     const dirty = await app4.evaluate(() => (globalThis as unknown as Main).dirty.slice());
-    const changes = await dash.evaluate(() => {
-      const w = window as unknown as { tileChanges: number; tileWatch?: MutationObserver };
+    const { changes, said } = await dash.evaluate(() => {
+      const w = window as unknown as { tileChanges: number; tileSaid: string[]; tileWatch?: MutationObserver };
       w.tileWatch?.disconnect();
-      return w.tileChanges;
+      return { changes: w.tileChanges, said: w.tileSaid };
     });
-    return { paints: where ? dirty.filter((d) => meets(d, where)) : dirty, changes };
+    return { paints: where ? dirty.filter((d) => meets(d, where)) : dirty, changes, said, changedAt };
   };
 
   test("nothing is drawn by a tile nobody sees: the dashboard's view, another tile maximized, the window hidden or locked", { ...skip, timeout: 300000 }, async (t) => {
@@ -1972,8 +1991,12 @@ describe("tiles nobody sees", () => {
     // window counts: none
     await view("dashboard");
     await dash.waitForFunction(() => innerWidth === 440, undefined, { timeout: 10000 }).catch(() => undefined);
+    // (two frames drawn first: in the one after the switch, the area's size observer places the hidden area's tiles in
+    // 0 × 0, the long one's width and height its own element's 2 changes; under CI's Xvfb the window's resize held that
+    // frame back past the count's start)
+    await dash.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const dashboard = await whileItChanges("end", null);
-    assert.equal(dashboard.changes, 0, `the view "dashboard": the unseen tile changed ${dashboard.changes} times`);
+    assert.equal(dashboard.changes, 0, `the view "dashboard": the unseen tile changed ${dashboard.changes} times: ${JSON.stringify(dashboard)}`);
     await new Promise((done) => setTimeout(done, 1000));
     await app4.evaluate(() => void ((globalThis as unknown as Main).dirty.length = 0));
     await new Promise((done) => setTimeout(done, 2000));
