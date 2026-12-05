@@ -661,18 +661,23 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   commands (`immediate:!0`): typed into its prompt and Entered, it runs at once, also while Claude works (the
   turn goes on). The service's `reply` would paste it instead, and while Claude works a paste waits in Claude's
   queue till the turn ends. So Talpy Den attaches as Stop does and types it key by key, then Enter. Off, it
-  turns Remote Control on with nothing to answer, once the account has used it before (`remoteDialogSeen` in
-  its `.claude.json`). On, it opens Claude's dialog: the choices *Disconnect this session*, *Show QR code*
+  turns Remote Control on. The first time in a profile (`remoteDialogSeen` unset in its `.claude.json`) Claude
+  asks first, once its account check is done (a moment): *1. Enable Remote Control* (the mark on it) and
+  *2. Never mind*, Enter to confirm, Esc for Never mind (2.1.337). Talpy Den reads what the session shows till
+  the mark is on one of the two, or the session file names the link, within the switch's wait; then it
+  presses ↑ till the mark is on *Enable Remote Control* and Enter (the click on Turn on Remote Control is the
+  answer), Esc if it never gets there. It presses a key only while the mark is on one of them: a chat's answer
+  can have their words. On, it opens Claude's dialog: the choices *Disconnect this session*, *Show QR code*
   (not always there) and *Continue*, the mark `❯` on *Continue*, ↑/↓ to move, Enter to pick, Esc to close;
   Talpy Den presses ↑ till the last `❯` of what the session shows is on *Disconnect*, then Enter (Esc if it
   never gets there). Before it types, it reads Claude's prompt in the whole screen the attach draws first
   (`\x1b[2J`, then the prompt as `❯\xa0` followed by what's typed and the line under it, `─`): anything typed
   there would go out with the command, so it types nothing then. Not while a prompt or dialog of Claude's is open (the session's `status` `waiting`: a permission, a question): it replaces the prompt (`❯1. Yes … 4. No`), takes every key, and Enter answers it; a chat whose job is blocked on your reply has its prompt free.
   Checked live on 2.1.327: on and off mid-turn and idle, a typed "hello" left as it was, and typed into an open permission prompt the keys answered it ("1. Yes") and Remote Control stayed off.
-  - Used in: talpy_den.py remote_control_live, remote_control_through_attach, rc_prompt_empty, rc_marked, rc_read,
-    attach_session, RC_COMMAND, RC_MARK, RC_DISCONNECT, RC_CONTINUE, RC_TYPE_GAP; pane.py remote_control
+  - Used in: talpy_den.py remote_control_live, remote_control_through_attach, rc_prompt_empty, rc_marked, rc_asks, rc_read,
+    attach_session, RC_COMMAND, RC_MARK, RC_DISCONNECT, RC_CONTINUE, RC_ENABLE, RC_NEVER, RC_TYPE_GAP; pane.py remote_control
     (--remote-control).
-  - Check: `has 'Disconnect this session' 'Show QR code' 'bridge-disconnect-dialog'`, and that the
+  - Check: `has 'Disconnect this session' 'Show QR code' 'bridge-disconnect-dialog' 'Enable Remote Control' 'Never mind' 'remoteDialogSeen'`, and that the
     remote-control command is still `immediate` (`LC_ALL=C grep -a -o 'name:"remote-control",aliases:\["rc"\],get description[^}]*}[^}]*},isEnabled:[a-z]*,get isHidden(){[^}]*},immediate:!0' "$B"`).
     In a throwaway background chat asked for a long story, `python3 -I $TD/pane.py --remote-control $ID`
     while it writes should answer `ok` with a `link` (and the session stay `busy`), and

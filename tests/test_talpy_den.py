@@ -2893,12 +2893,21 @@ class FakeSession(FakeAttach):
     off, it connects ("connect" in picked); on, it opens Claude's dialog,
     its choices drawn with the mark (❯) on one, ↑ / ↓ move it (drawing the
     two lines that changed again), Enter picks the marked one, Esc closes it.
+    asks: off, the first time in a profile (Claude 2.1.337), Enter asks
+    first, ask_after s later (its account check): "1. Enable Remote
+    Control", "2. Never mind" (asks: these choices, if not those), the
+    mark on ask_at; Enable Remote Control connects.
     picked: what each Enter or Esc did."""
 
+    ASKS = ("Enable Remote Control", "Never mind")
+
     def __init__(self, test, profile, on=False, draft="", whole=True,
-                 choices=("Disconnect this session", "Show QR code", "Continue"), at=None):
+                 choices=("Disconnect this session", "Show QR code", "Continue"), at=None,
+                 asks=None, ask_at=0, ask_after=0.0):
         self.on, self.draft, self.whole, self.choices = on, draft, whole, list(choices)
         self.at, self.picked, self.dialog = len(choices) - 1 if at is None else at, [], False
+        self.asks = list(self.ASKS if asks is True else asks or ())
+        self.ask_at, self.ask_after = ask_at, ask_after
         super().__init__(test, profile, FakeAttach.takes_it, frame=self.screen())
 
     def screen(self):
@@ -2911,10 +2920,22 @@ class FakeSession(FakeAttach):
                 + "".join(f"\x1b[{40 + i};3H{'❯ ' if i == self.at else '  '}\x1b[1m{c}\x1b[22m" for i, c in enumerate(self.choices))
                 + "\x1b[45;1H↑/↓ to navigate · Enter to select · Esc to close").encode()
 
+    def question(self):
+        # (as 2.1.337 draws it: a panel under the prompt, its choices numbered, the mark on one)
+        return ("\x1b[38;1HRemote Control\x1b[39;3HTake this session with you and pick up right where you left off on any device."
+                + "".join(f"\x1b[{40 + i};3H{'❯' if i == self.at else ' '}\x1b[1C{i + 1}.\x1b[1C\x1b[1m{c}\x1b[22m"
+                          for i, c in enumerate(self.choices))
+                + "\x1b[43;1HEnter to confirm · Esc to cancel").encode()
+
     def key(self, conn, key):
         if not self.dialog:
             if key == b"\r":
-                if self.draft == "/remote-control" and not self.on:
+                if self.draft == "/remote-control" and not self.on and self.asks:
+                    time.sleep(self.ask_after)
+                    self.dialog, self.draft, self.choices, self.at = True, "", self.asks, self.ask_at
+                    self.asks = []   # (asked once)
+                    conn.sendall(self.question())
+                elif self.draft == "/remote-control" and not self.on:
                     self.on, self.draft = True, ""
                     self.picked.append("connect")
                 elif self.draft == "/remote-control":
@@ -2933,6 +2954,8 @@ class FakeSession(FakeAttach):
             self.dialog = False
             if choice.startswith("Disconnect"):
                 self.on = False
+            elif choice == "Enable Remote Control":
+                self.on = True
 
     def serve(self):
         while True:
@@ -3030,6 +3053,10 @@ class RemoteControlTests(Fixture):
         self.assertFalse(td.rc_marked("❯ Disconnect this session\x1b[22;3H❯ Continue".encode()), "the last mark counts")
         self.assertFalse(td.rc_marked(b""))
         self.assertFalse(td.rc_marked("❯ ".encode() + b"\xff\xfe"))
+        # (a numbered choice, as the question of the first time has them: its number doesn't count)
+        self.assertTrue(td.rc_marked("❯\x1b[1C1.\x1b[1C\x1b[1mEnable Remote Control\x1b[22m".encode(), "Enable Remote Control"))
+        self.assertFalse(td.rc_marked("  1. Enable Remote Control\x1b[41;3H❯ 2. Never mind".encode(), "Enable Remote Control"))
+        self.assertFalse(td.rc_marked("❯ 1. Enable".encode(), "Enable Remote Control"))
         # (Claude's prompt, as 2.1.327 draws its whole screen for an attach: "❯\xa0\r───" when it's empty)
         self.assertTrue(td.rc_prompt_empty("\x1b[2J\x1b[H❯ old\x1b[9;1H❯\xa0\x1b[7m \x1b[27m\r\x1b[1B────".encode()))
         self.assertFalse(td.rc_prompt_empty("\x1b[2J\x1b[H❯\xa0hello\r────".encode()))
@@ -3112,6 +3139,66 @@ class RemoteControlTests(Fixture):
         self.assertTrue(claude.done.wait(5))
         self.assertEqual(claude.picked, ["Continue"])
         self.assertTrue(claude.on)
+
+    def live(self, claude):
+        """find_chat_live answers the session as claude has it now: on or off."""
+        return mock.patch.object(td, "find_chat_live", side_effect=lambda *a, **k: (self.on if claude.on else self.entry, self.profile))
+
+    def test_the_first_time_in_a_profile_claudes_question_is_answered_with_enable(self):
+        # (it asks once its account check is done, here later than one read of what it shows: the click is the answer)
+        claude = FakeSession(self, self.profile, asks=True, ask_after=td.RC_FRAME_MAX + 0.5)
+        with self.live(claude):
+            self.assertEqual(td.remote_control_live(self.home, [], self.entry, self.profile, True),
+                             (True, "Remote Control is on", self.LINK))
+        self.assertTrue(claude.done.wait(5))
+        self.assertEqual(claude.picked, ["Enable Remote Control"])
+        self.assertEqual(claude.typed, [self.TYPED + b"\r"])
+        self.assertTrue(td.rc_asks(claude.question()))
+        self.assertFalse(td.rc_asks("\x1b[40;3H  Disconnect this session\x1b[41;3H❯ Continue".encode()),
+                         "the dialog of a chat that has it on isn't the question")
+        self.assertFalse(td.rc_asks("❯ /remote-control\x1b[2C\x1b[2mEnable Remote Control".encode()), "nor its words, the mark elsewhere")
+
+    def test_the_questions_words_in_what_the_chat_writes_get_no_key(self):
+        # (Claude's answer, streaming as it works, says them: no mark on them, so no ↑ or Esc goes into its prompt)
+        claude = FakeSession(self, self.profile)
+        claude.key = lambda conn, key: conn.sendall(
+            "\x1b[30;1H● Talpy Den answers \"1. Enable Remote Control\" (not \"2. Never mind\") for you.".encode()) if key == b"\r" else None
+        with self.looks(self.entry):
+            self.assertEqual(td.remote_control_live(self.home, [], self.entry, self.profile, True, wait=1),
+                             (True, "Remote Control is turning on", None))
+        self.assertTrue(claude.done.wait(5))
+        self.assertEqual(claude.typed, [self.TYPED])
+
+    def test_the_question_with_the_mark_on_never_mind_gets_it_moved_up_first(self):
+        claude = FakeSession(self, self.profile, asks=True, ask_at=1)
+        with self.live(claude):
+            self.assertEqual(td.remote_control_live(self.home, [], self.entry, self.profile, True),
+                             (True, "Remote Control is on", self.LINK))
+        self.assertTrue(claude.done.wait(5))
+        self.assertEqual(claude.picked, ["Enable Remote Control"])
+        self.assertEqual(claude.typed, [self.TYPED + b"\x1b[A\r"])
+
+    def test_a_question_where_enable_never_gets_the_mark_is_closed_with_esc(self):
+        # (nothing picked: Claude's Esc there is Never mind, and Remote Control stays off)
+        claude = FakeSession(self, self.profile, asks=("Never mind", "Enable Remote Control"))
+        with self.live(claude):
+            ok, message, link = td.remote_control_live(self.home, [], self.entry, self.profile, True)
+        self.assertEqual((ok, link), (False, None))
+        self.assertIn("didn't look as Talpy Den knows it: turn it on in a terminal", message)
+        self.assertTrue(claude.done.wait(5))
+        self.assertEqual(claude.picked, ["Esc"])
+        self.assertEqual(claude.typed, [self.TYPED + b"\x1b[A" * (td.RC_UPS + 1) + b"\x1b"])
+        self.assertFalse(claude.on)
+
+    def test_no_question_and_not_on_yet_waits_no_longer_than_the_wait(self):
+        # (Claude asks nothing and connects slowly: the wait is the whole call's, not one for the question and one more)
+        claude = FakeSession(self, self.profile)
+        claude.key = lambda conn, key: None
+        with self.looks(self.entry):
+            started = time.monotonic()
+            self.assertEqual(td.remote_control_live(self.home, [], self.entry, self.profile, True, wait=1.5),
+                             (True, "Remote Control is turning on", None))
+            self.assertLess(time.monotonic() - started, 1.5 + td.RC_FRAME_MAX + 0.5)
 
     def test_off_marks_disconnect_then_presses_enter(self):
         claude = FakeSession(self, self.profile, on=True)

@@ -10357,8 +10357,15 @@ def esc_through_attach(path, key, job_id, size):
 # again for the attach): something typed there would go out with the
 # command, so then it types nothing; nor when that screen shows one of its
 # agents (Claude's agent view, above: typed there, it goes to that agent).
-# - on: that's all (it connects, nothing to answer once you have used
-#   Remote Control before);
+# - on: it connects. The first time in a Claude profile (its config's
+#   remoteDialogSeen unset), Claude asks first, in a dialog of its own:
+#   "1. Enable Remote Control" (the mark on it) and "2. Never mind", once
+#   it has checked the account, which can take a moment (Claude 2.1.337).
+#   So Talpy Den reads what the session shows till that dialog is there or
+#   the chat is on (its session file), presses ↑ till the mark is on
+#   Enable Remote Control, then Enter; Esc if it never gets there. Your
+#   click on Turn on Remote Control is that answer: its tooltip says what
+#   the dialog does. Answered, Claude doesn't ask again in that profile;
 # - off: with it on, the command opens Claude's dialog instead:
 #   "Disconnect this session", "Show QR code" (not always), "Continue", the
 #   mark on Continue. Talpy Den presses ↑ till the mark is on "Disconnect
@@ -10380,10 +10387,12 @@ RC_LOOK = 0.15  # between looks at its session file
 RC_FRAME_QUIET = 0.15  # what the session shows after a key: read till it's this long quiet
 RC_FRAME_MAX = 1.0  # …or this long in all
 RC_TYPE_GAP = 0.02  # between the command's keys (typed, as a person does: not a paste)
-RC_UPS = 4  # ↑ pressed at most, looking for Disconnect
+RC_UPS = 4  # ↑ pressed at most, looking for Disconnect (or Enable Remote Control)
 RC_MARK = "❯"  # (❯: Claude's prompt, and the mark on a dialog's choice)
 RC_DISCONNECT = "Disconnect"
 RC_CONTINUE = "Continue"
+RC_ENABLE = "Enable Remote Control"  # (the first time in a profile: Claude's question, with "Never mind")
+RC_NEVER = "Never mind"
 ANSI_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 
 
@@ -10399,10 +10408,21 @@ def remote_control_link(entry):
 def rc_marked(shown, word=RC_DISCONNECT):
     """Is the mark on word (a dialog's choice) in what a session showed
     (bytes: the terminal's output)? Its last mark is the dialog's (the
-    screen is drawn top to bottom, a changed line again)."""
+    screen is drawn top to bottom, a changed line again). Spaces don't
+    count, nor a choice's number ("1. ")."""
     text = ANSI_CODES.sub("", shown.decode("utf-8", "replace"))
     at = text.rfind(RC_MARK)
-    return at >= 0 and re.sub(r"\s+", "", text[at + 1:at + 80]).startswith(word)
+    if at < 0:
+        return False
+    choice = re.sub(r"^\d+\.", "", re.sub(r"\s+", "", text[at + 1:at + 80]))
+    return choice.startswith(re.sub(r"\s+", "", word))
+
+
+def rc_asks(shown):
+    """Is the mark on a choice of Claude's question of the first time in a
+    profile (Enable Remote Control, Never mind) in what a session showed?
+    (Its mark, not the words alone: a chat's answer can have them.)"""
+    return rc_marked(shown, RC_ENABLE) or rc_marked(shown, RC_NEVER)
 
 
 def rc_prompt_empty(shown):
@@ -10476,10 +10496,14 @@ def rc_read(s, quiet=RC_FRAME_QUIET, most=RC_FRAME_MAX):
     return got
 
 
-def remote_control_through_attach(path, key, job_id, size, on):
-    """remote_control_live's keys (path: the service's socket): (ok, message)."""
+def remote_control_through_attach(path, key, job_id, size, on, turned=None, end=None):
+    """remote_control_live's keys (path: the service's socket): (ok, message).
+    on: Claude's question of the first time is waited for till end (a
+    time.monotonic(); else RC_WAIT from now) or till turned() says the chat
+    is on (or gone)."""
     import socket
-    unknown = "Claude's Remote Control dialog didn't look as Talpy Den knows it: turn it off in a terminal (claude attach, then /remote-control)"
+    unknown = ("Claude's Remote Control dialog didn't look as Talpy Den knows it: "
+               f"turn it {'on' if on else 'off'} in a terminal (claude attach, then /remote-control)")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             answer, shown = attach_session(s, path, key, job_id, size)
@@ -10514,7 +10538,25 @@ def remote_control_through_attach(path, key, job_id, size, on):
                     s.sendall(b"\r")
                     rc_read(s, most=BG_STOP_LINGER)
                     return True, "Remote Control is on"
-                return True, "Remote Control is turning on"
+                # (the first time in a profile Claude asks, once it has checked the account: a moment later)
+                end = time.monotonic() + RC_WAIT if end is None else end
+                while not rc_asks(shown) and time.monotonic() < end and not (turned and turned()):
+                    shown += rc_read(s)
+                if not rc_asks(shown):
+                    return True, "Remote Control is turning on"
+                # (a key only while the question shows: ↑ or Esc in the prompt would recall a message, or stop Claude)
+                for _ in range(RC_UPS + 1):
+                    if rc_marked(shown, RC_ENABLE):
+                        s.sendall(b"\r")
+                        rc_read(s, most=BG_STOP_LINGER)
+                        return True, "Remote Control is turning on"
+                    if not rc_asks(shown):
+                        return False, unknown
+                    s.sendall(b"\x1b[A")
+                    shown = rc_read(s)
+                s.sendall(b"\x1b")   # (Esc there is Never mind: nothing is turned on)
+                rc_read(s, most=BG_STOP_LINGER)
+                return False, unknown
             for _ in range(RC_UPS + 1):
                 if rc_marked(shown):
                     s.sendall(b"\r")
@@ -10570,10 +10612,18 @@ def remote_control_live(home, extra_dirs, entry, runs_on, on, profile_key=None, 
         return False, "Claude's background service can't be asked", link
     if not stop_turn(job_id):   # (one at a time a chat, as Stop)
         return False, "Talpy Den is at it already", link
-    ok, said = remote_control_through_attach(path, key, job_id, size, on)
+    end = time.monotonic() + wait
+
+    def turned():
+        found = find_chat_live(home, extra_dirs, sid, profile_key)
+        return found is None or remote_control_link(found[0]) is not None
+
+    ok, said = remote_control_through_attach(path, key, job_id, size, on, turned, end)
     if not ok:
         return False, said, link
-    now = rc_watch(home, extra_dirs, sid, profile_key, lambda e: (remote_control_link(e) is not None) == on, wait)
+    # (on: what's left of the wait, which Claude's question may have taken some of; off: the wait)
+    now = rc_watch(home, extra_dirs, sid, profile_key, lambda e: (remote_control_link(e) is not None) == on,
+                   max(0.0, end - time.monotonic()) if on else wait)
     page = remote_control_link(now) if now else None
     if on:
         return True, ("Remote Control is on" if page else "Remote Control is turning on"), page
