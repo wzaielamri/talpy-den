@@ -102,7 +102,19 @@ stop() {
   for p in $(app_processes | awk '{ print $1 }'); do kill -9 "$p" 2>/dev/null || true; done
   [ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null || true
   [ $lingered = 1 ] && sudo loginctl disable-linger "$user" || true
-  rm -rf "$home"
+  # (the app's container check runs podman with this home: what of it still runs, its pause process too, ended; then
+  # its rootless storage removed in its own user namespace, where the user's sub-ids are its own. An overlay check of
+  # its cut short leaves a work/work of mode 000 with files in it, which rm can't open: on ubuntu-24.04 that failed
+  # the job after every check had passed)
+  for p in $(pgrep -u "$uid" || true); do
+    grep -qzxF "HOME=$home" "/proc/$p/environ" 2>/dev/null && kill -9 "$p" 2>/dev/null || true
+  done
+  if [ -d "$home/.local/share/containers" ] && command -v podman >/dev/null; then
+    HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share \
+      podman unshare rm -rf "$home/.local/share/containers" 2>/dev/null || true
+  fi
+  chmod -R u+rwX "$home" 2>/dev/null || true
+  rm -rf "$home" || echo "::warning::the app's home ($home) wasn't removed whole"
 }
 trap stop EXIT
 log=$home/app.log
