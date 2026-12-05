@@ -183,12 +183,17 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           {isBackground(s) && attachedTag(s.attached) ? (
             <Tag text={attachedTag(s.attached)!.tag} title={attachedTag(s.attached)!.title} />
           ) : null}
+          {/* what it is first (where, shared, its mode), then what a click does (Remote Control, its agents, its plan…), in
+              Talpy Chat's header's order (ChatView.tsx) */}
+          {s.shared ? <Tag icon={I.share} text={s.shared.forkOf ? "Shared copy" : "Shared"} title={sharedTagTitle(s)} /> : null}
+          {mode ? (
+            <Tag text={mode} warning={s.peek?.mode === "bypassPermissions"} title={`Permission mode: ${mode}\n${modeHint(s.peek?.mode)}`} />
+          ) : null}
           {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
           {remoteControlPage(s.remoteControl) ? (
             <Tag icon={I.remoteControl} text={REMOTE_CONTROL_TAG} active title={REMOTE_CONTROL_TIP}
               onClick={() => post({ type: "openRemoteControl", chat })} />
           ) : null}
-          {s.shared ? <Tag icon={I.share} text={s.shared.forkOf ? "Shared copy" : "Shared"} title={sharedTagTitle(s)} /> : null}
           {agents ? (
             <Tag
               text={`Agents ${agents.done}/${agents.total}`}
@@ -209,9 +214,6 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               title={`${overlapText(s.overlaps)}\n\nTwo chats changing the same files can overwrite each other's work. Click to go to the other chat.`}
               onClick={() => post({ type: "openOverlap", chat })}
             />
-          ) : null}
-          {mode ? (
-            <Tag text={mode} warning={s.peek?.mode === "bypassPermissions"} title={`Permission mode: ${mode}\n${modeHint(s.peek?.mode)}`} />
           ) : null}
           {s.plan ? (
             <Tag

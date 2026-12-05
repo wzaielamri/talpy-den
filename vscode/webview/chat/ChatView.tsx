@@ -596,7 +596,9 @@ function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
   const now = Date.now();
   const doing = agentsNow(agents);
   const line = `Agents ${agents.done}/${agents.total} · ${doing.what}`;
-  const tip = open ? "Fold it" : "What each of its subagents is doing";
+  // (what the header's Agents tag said, before this line said it all: how many did what)
+  const tip = `Subagents: ${agents.done} done, ${agents.running} running, ${agents.stopped} stopped${agents.failed ? `, ${agents.failed} failed` : ""}\n` +
+    (open ? "Fold it" : "What each of its subagents is doing");
   // (unfolded: its tree, what's unfolded in it and its times as it shows them: drawn again when one of them changes)
   const tree = open ? [JSON.stringify(agents.tree), JSON.stringify(details), ...agents.tree.map((a) => agentStatusText(a, now) +
     (a.status === "running" ? (a.running ?? []).map((r) => (r.since ? ranFor(now - r.since) : "")).join(",") : ""))].join("|") : "";
@@ -619,7 +621,7 @@ function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
         </div>
       ) : null}
     </div>
-  ), [open, line, doing.doing, withKey, tree, host]);
+  ), [open, line, tip, doing.doing, withKey, tree, host]);
 }
 
 // Its workflows (Claude Code's Workflow tool), under its tasks' line, over its subagents': a line each for those running
@@ -3305,12 +3307,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {chat && chat.where === "background" && attachedTag(chat.attached) ? (
           <Tag {...(({ tag, title }) => ({ text: tag, title }))(attachedTag(chat.attached)!)} />
         ) : null}
-        {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
-        {chat?.remoteControl ? (
-          <Tag icon={I.remoteControl} text={REMOTE_CONTROL_TAG} active title={REMOTE_CONTROL_TIP}
-            onClick={() => post({ type: "openRemoteControl" })} />
-        ) : null}
-        {/* what its row in the list says of it too: shared, its permission mode, its plan, its subagents */}
+        {/* what its row in the list says of it too, what it is first (shared, its permission mode), then what a click does
+            (Remote Control, its plan, its context); its subagents: their line under the header (AgentStrip) says what the
+            row's Agents tag does, and more */}
         {chat?.shared ? (
           <Tag icon={I.share} text={chat.shared.forkOf ? "Shared copy" : "Shared"}
             title={sharedTagTitle({ shared: chat.shared, profile: chat.profile } as Session)} />
@@ -3319,14 +3318,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <Tag text={modeText(chat.mode)} warning={chat.mode === "bypassPermissions"}
             title={`Permission mode: ${modeText(chat.mode)}\n${modeHint(chat.mode)}`} />
         ) : null}
+        {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
+        {chat?.remoteControl ? (
+          <Tag icon={I.remoteControl} text={REMOTE_CONTROL_TAG} active title={REMOTE_CONTROL_TIP}
+            onClick={() => post({ type: "openRemoteControl" })} />
+        ) : null}
         {chat?.plan ? (
           <Tag icon={I.plan} text="Plan" title={`${chat.plan.title}\nThe plan this chat made. Click to read it.`} onClick={() => post({ type: "openPlan" })} />
-        ) : null}
-        {chat?.agents && chat.agents.total > 0 ? (
-          <Tag text={`Agents ${chat.agents.done}/${chat.agents.total}`} active={chat.agents.running > 0} pressed={strip.agents}
-            title={`Subagents\n${chat.agents.done} done, ${chat.agents.running} running, ${chat.agents.stopped} stopped` +
-              (chat.agents.failed ? `, ${chat.agents.failed} failed` : "") + `. Click to ${strip.agents ? "hide" : "show"} what each one is doing.`}
-            onClick={() => flipStrip("agents")} />
         ) : null}
         {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu}
           onOpen={(r) => {

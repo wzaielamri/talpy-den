@@ -15,6 +15,11 @@
 
 ### Changed
 
+- **Talpy Chat's header says a chat's subagents once:** no *Agents* tag
+  there any more, their line under it says it all (how many did what on
+  hover); the rows keep their tag. Tags read in one order in the header
+  and on the rows, what a chat is first, then what a click does: Remote
+  Control and the permission mode swapped places.
 - **Times on the 24-hour clock** (14:05, not 2:05 PM) and dates day
   first (Sat 5 Dec), whatever the system's language; the new *Clock*
   setting picks the 12-hour clock instead.
@@ -33,6 +38,9 @@
 
 ### Fixed
 
+- **Talpy Chat no longer scrolls up to an empty view while Claude
+  works:** a message's time and Copy bar, left where the message was as
+  older ones left the top, made the conversation's end look further down.
 - **Two rows of one chat are gone, and rows no longer jump.** A
   background chat's old record no longer shows beside the chat it went on
   in after a `/clear`, and two rows of one chat no longer look as if they

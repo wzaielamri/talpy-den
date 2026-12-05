@@ -367,7 +367,7 @@ describe("the strip under a chat's header", () => {
     }
   });
 
-  test("the subagents' line counts them beside a task list, one row high, and the header's Agents tag unfolds it", skip, async () => {
+  test("the subagents' line counts them beside a task list, one row high, and unfolds them (no tag in the header: the line says it)", skip, async () => {
     await show("theme=dark&tasks=1&agents=1&wf=1");
     assert.equal(await page.locator(".pane-tasks:not(.pane-agents) .pane-tasks-now").innerText(), "2/4 · Running the parser tests");
     assert.equal(await page.locator(".pane-agents .pane-tasks-now").innerText(), "Agents 2/4 · 2 running");
@@ -385,12 +385,13 @@ describe("the strip under a chat's header", () => {
     const folded = await geometry();
     assert.equal(folded.heights[0], folded.heights[1], `${folded.heights}`);
     assert.equal(folded.arrows[0], folded.arrows[1], `${folded.arrows}`);
-    // the header's tag unfolds this line, and only it; again: folds it
-    const tag = page.locator(".pane-folder button.tag[aria-pressed]");
-    await tag.click();
+    // no Agents tag in the header; the line's tooltip says how many did what
+    assert.equal(await page.locator(".pane-folder .tag", { hasText: /^Agents/ }).count(), 0, "no Agents tag in the header");
+    assert.match((await page.locator(agentsLine).getAttribute("title")) ?? "", /^Subagents: 2 done, 2 running, 0 stopped\n/);
+    // the line unfolds them, and only them; again: folds them
+    await page.locator(agentsLine).click();
     await page.locator(".pane-agents .pane-tasks-list .agents").waitFor({ timeout: 3000 });
     assert.equal(await page.locator(agentsLine).getAttribute("aria-expanded"), "true");
-    assert.equal(await tag.getAttribute("aria-pressed"), "true");
     assert.equal(await page.locator(".pane-agents .agent").first().getAttribute("class"), "agent ag-running", "the running ones first");
     assert.equal(await page.locator(".pane-tasks-items").count(), 0, "the tasks stay folded");
     // (its tree in as far as an unfolded workflow's)
@@ -399,13 +400,9 @@ describe("the strip under a chat's header", () => {
     const lefts = await page.evaluate(() => [".wf-run .pane-tasks-list", ".pane-agents .pane-tasks-list"]
       .map((s) => document.querySelector(s)!.getBoundingClientRect().left));
     assert.equal(lefts[0], lefts[1], `${lefts}`);
-    await tag.click();
+    await page.locator(agentsLine).click();
     assert.ok(await until(async () => (await page.locator(".pane-agents .agents").count()) === 0, 3000), "folded again");
     assert.equal(await page.locator(agentsLine).getAttribute("aria-expanded"), "false");
-    // its own line does the same, and the tag says so
-    await page.locator(agentsLine).click();
-    await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
-    assert.equal(await tag.getAttribute("aria-pressed"), "true");
   });
 
   test("its subagents: the newest first, the running ones before; past the 5 newest, Show N earlier agents", skip, async () => {

@@ -144,7 +144,7 @@ class VsCodeStripTests(unittest.TestCase):
         self.assertIn("I.folded", agents)
         self.assertRegex(agents, re.compile(r"\{open \? \(\s*<div class=\"pane-tasks-list\">\s*<AgentTree tree=\{agents\.tree\} earlier", re.S))
         # (drawn again only when what it shows changes: folded, its words)
-        self.assertIn("), [open, line, doing.doing, withKey, tree, host]);", agents)
+        self.assertIn("), [open, line, tip, doing.doing, withKey, tree, host]);", agents)
         self.assertIn('const tree = open ? [', agents)
 
     def test_each_line_unfolds_what_it_says_and_the_key_the_tasks_else_the_subagents(self):
@@ -152,7 +152,7 @@ class VsCodeStripTests(unittest.TestCase):
         tasks = strip[:strip.index("function AgentStrip(")]
         agents = strip[strip.index("function AgentStrip("):strip.index("function WorkflowStrip(")]
         self.assertIn('keyed(open ? "Fold it" : "Its tasks", "tasks")', tasks)
-        self.assertIn('const tip = open ? "Fold it" : "What each of its subagents is doing";', agents)
+        self.assertIn('(open ? "Fold it" : "What each of its subagents is doing");', agents)
         self.assertIn('title={withKey ? keyed(tip, "tasks") : tip}', agents)   # (the key's only where it unfolds them)
         self.assertIn('withKey={!chat.tasks}', CHAT)
         self.assertIn('onToggle={() => flipStrip("tasks")}', CHAT)
@@ -162,11 +162,26 @@ class VsCodeStripTests(unittest.TestCase):
         # (from what it is by then: a click and a key in one frame each count)
         self.assertIn("setStripOf((was) => {", CHAT[CHAT.index("const flipStrip = "):])
 
-    def test_the_headers_agents_tag_unfolds_its_subagents(self):
-        tag = CHAT[CHAT.index("<Tag text={`Agents ${chat.agents.done}/${chat.agents.total}`}"):]
-        tag = tag[:tag.index("/>")]
-        self.assertIn('onClick={() => flipStrip("agents")}', tag)
-        self.assertIn("pressed={strip.agents}", tag)
+    def test_the_header_and_the_row_put_their_tags_in_one_order(self):
+        # (what it is first: where, shared, its mode; then what a click does: Remote Control, its plan; as in each other)
+        row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
+        marks = {"row": (row, ["<Tag text={where.tag}", 'text={s.shared.forkOf ? "Shared copy"', "<Tag text={mode}",
+                               "text={REMOTE_CONTROL_TAG}", 'text="Plan"']),
+                 "header": (CHAT, ["whereTag(starting", 'text={chat.shared.forkOf ? "Shared copy"', "<Tag text={modeText(chat.mode)}",
+                                   "text={REMOTE_CONTROL_TAG}", 'text="Plan"'])}
+        for name, (text, order) in marks.items():
+            at = [text.index(m) for m in order]
+            self.assertEqual(at, sorted(at), name)
+        self.assertLess(row.index("text={REMOTE_CONTROL_TAG}"), row.index("text={`Agents ${agents.done}"))   # (the first click)
+
+    def test_talpy_chat_says_its_subagents_once_on_their_line(self):
+        # (the header has no Agents tag, the dashboard's row keeps its own: the line under the header says the count,
+        # the bar and what the running one does, unfolds them, and its tooltip says how many did what)
+        self.assertNotIn("<Tag text={`Agents ${chat.agents.done}/${chat.agents.total}`}", CHAT)
+        agents = self.strip()[self.strip().index("function AgentStrip("):]
+        self.assertIn("const tip = `Subagents: ${agents.done} done, ${agents.running} running, ${agents.stopped} stopped", agents)
+        row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
+        self.assertIn("Agents ", row)
 
     def test_a_dashboard_row_shows_its_workflows_then_its_subagents(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()

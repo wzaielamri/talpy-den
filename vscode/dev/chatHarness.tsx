@@ -209,10 +209,10 @@ const review: ReviewAnswer = {
   repos: ["/home/alice/projects/webapp"],
 };
 
-// ?tasks=open: the tasks unfolded (their line clicked); ?agents=open: its subagents unfolded (the header's Agents tag
-// clicked), the first running one's details too; both: both
+// ?tasks=open: the tasks unfolded (their line clicked); ?agents=open: its subagents unfolded (their line clicked), the
+// first running one's details too; both: both
 const unfold = [params.get("tasks") === "open" ? ".pane-tasks:not(.pane-agents) > .pane-tasks-line" : "",
-                params.get("agents") === "open" ? ".pane-folder button.tag[aria-pressed]" : ""].filter(Boolean);
+                params.get("agents") === "open" ? ".pane-agents > .pane-tasks-line" : ""].filter(Boolean);
 if (unfold.length)
   setTimeout(() => {
     for (const it of unfold) document.querySelector<HTMLButtonElement>(it)?.click();
