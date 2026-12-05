@@ -65,7 +65,7 @@ declare global {
   interface Window {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean };
+                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean };
   }
 }
 
@@ -1282,6 +1282,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // The conversation's width (talpyDen.chatWidth): the view's whole width, or a column of a reading width in its middle
   // (column); its ⋯'s Readable column sets it, for every chat
   const [column, setColumn] = useState(!!config.column);
+  // Talpy still (talpyDen.talpyLevel): the working line's Talpy shows his state without moving
+  const [still, setStill] = useState(!!config.still);
   const readable = (next: boolean) => {
     setColumn(next);
     post({ type: "chatWidth", column: next });
@@ -1343,6 +1345,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         window.setTimeout(() => (m.asking ? (focusedHere() as HTMLElement | null)?.blur() : reply.current?.focus()), 0);
       else if (m.type === "diffLayout") setSplit(m.split);
       else if (m.type === "chatWidth") setColumn(m.column);
+      else if (m.type === "still") setStill(m.on);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
         const p = pending.current[m.id];
@@ -3430,7 +3433,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             {!past && (chat?.state === "working" || starting) ? (
               <div class="pane-item pane-working">
                 <span class="pane-gutter">
-                  <TalpyIcon state="thinking" moving={shown} />
+                  <TalpyIcon state="thinking" moving={shown && !still} />
                 </span>
                 <span class="grow" title={stop.elsewhere || undefined}>{starting && chat?.state !== "working" ? "Starting"
                   : (!chat?.atWork || (chat.turnOver && !activity)) && soFar.shells.length ? shellsWaiting(soFar.shells.length)
@@ -3743,7 +3746,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         local={config.local} drafts={agentDrafts} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
         onClose={() => closeAgent()} onCopyCode={copyCode} onBig={setBig} post={post} />
     ) : sideShows ? (
-      <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} loaded={loaded} asked={askedCount} draft={sideDraft}
+      <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} still={still} loaded={loaded} asked={askedCount} draft={sideDraft}
         pick={sidePick} pickOpen={pickOpen} setPickOpen={setPickOpen} note={sideNote} style={textStyle}
         line={sideLine(sidePart, sides.list, sidePick, Date.now(), soFar.context?.used ?? 0)} part={!!sidePart}
         onAsk={(q) => askSide(q)} onPick={pickSide} onRemove={removeSide} onRemoveAll={removeAllSides} onAgain={againSide} onAskWhole={askWholeSide}

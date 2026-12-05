@@ -421,7 +421,8 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 // settings say, the side questions panel as kept (open, its pick, its width beside the chat), and whether it's a new chat (fresh); tile: the app's
 // chat area's (Task 19c: the chat in a tile of the dashboard's page, beside its own window if that's open too), else
 // not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
-// "column"), else not there (it fills the view). Core/src/ports.ts's (PaneSurfaces.open)
+// "column"), else not there (it fills the view); still: Talpy still (talpyDen.talpyLevel "still": his working line's
+// glyph shows his state without moving), else not there. Core/src/ports.ts's (PaneSurfaces.open)
 export interface ChatPage {
   tab: "chat" | "review";
   local: boolean;
@@ -433,6 +434,7 @@ export interface ChatPage {
   fresh: boolean;
   tile?: boolean;
   column?: boolean;
+  still?: boolean;
 }
 
 // extension -> tab
@@ -450,6 +452,7 @@ export type PaneHostMessage =
   | { type: "font"; family: string } // talpyDen.chatFont, as a CSS font-family ("": VS Code's own)
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide
   | { type: "chatWidth"; column: boolean } // talpyDen.chatWidth: a readable column (column), else the whole width
+  | { type: "still"; on: boolean } // talpyDen.talpyLevel "still": Talpy's glyph on the working line holds still
   | { type: "picked"; paths: string[] } // files picked to attach (+), attached as dropped ones
   | { type: "picture"; id: string; path: string; error: string } // a pasted picture, saved (path: where the chat opens it)
   | { type: "file"; id: string; path: string } // a file dropped on the tab: named in the reply (@path)

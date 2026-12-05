@@ -39,8 +39,9 @@
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
 //   Projects Again (n), each only while some are hidden (view.menu.hidden); then More, a submenu (the owner's answer to
-//   Q5: the widget lists these flat): Play Peekaboo with Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with
-//   the pets shown and Talpy playful), Talpy's level as radio items, Playful, Quiet and Still, the one now checked,
+//   Q5: the widget lists these flat): Games, a submenu of its own as in the dashboard's … menu, with Play Peekaboo with
+//   Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with the pets shown and Talpy playful), Talpy's level as
+//   radio items, Playful, Quiet and Still, the one now checked,
 //   under a heading of its own (view.menu.level: with the pets shown), and Open Usage Page on claude.ai, always (so More
 //   is never empty); then Default Account, the accounts as radio items, the default one
 //   checked (view.menu.accounts: when more than one can be the default), under a heading that's an item of its own
@@ -485,10 +486,11 @@ export class AppTray implements WindowPort, Disposable {
       return { ...item(`${c.name.replace(/\s+/g, " ").trim()} — ${c.state}`, { call: "openChat", chat: c.ref }),
                label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
     };
-    // More: the games and Talpy's level (with the pets shown), then the usage page, always
+    // More: the games (a Games submenu, as the … menu's) and Talpy's level (with the pets shown), then the usage page,
+    // always
     const level = menu.level;
     const pets: MenuItemConstructorOptions[] = [
-      ...menu.games.map((game) => item(GAME_TITLES[game], { call: "play", game })),
+      ...(menu.games.length ? [{ label: "Games", submenu: menu.games.map((game) => item(GAME_TITLES[game], { call: "play", game })) }] : []),
       ...(level === null ? [] : [
         ...(menu.games.length ? [separator] : []), { label: "Talpy", enabled: false },
         ...TALPY_LEVELS.map((l) => ({ label: LEVEL_TITLES[l], type: "radio" as const, checked: l === level,

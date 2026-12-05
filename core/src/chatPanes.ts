@@ -812,7 +812,8 @@ class Pane implements Disposable, ReadPlace {
     // fresh: a new chat's, which has none)
     const page: ChatPage = { tab, local: !this.host, scale: chatTextScale(services), split: sideBySide(services), font: this.settings.chatFont(),
                              suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh, ...(tile ? { tile: true } : {}),
-                             ...(readableColumn(services) ? { column: true } : {}) };
+                             ...(readableColumn(services) ? { column: true } : {}),
+                             ...(this.settings.talpyLevel() === "still" ? { still: true } : {}) };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else a tab of its own)
     this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page);
     this.shown = this.surface.visible;
@@ -855,6 +856,7 @@ class Pane implements Disposable, ReadPlace {
         if (keys.includes("chatFont")) this.post({ type: "font", family: this.settings.chatFont() });
         if (keys.includes("diffSideBySide")) this.post({ type: "diffLayout", split: sideBySide(services) });
         if (keys.includes("chatWidth")) this.post({ type: "chatWidth", column: readableColumn(services) });
+        if (keys.includes("talpyLevel") || keys.includes("playfulTalpy")) this.post({ type: "still", on: this.settings.talpyLevel() === "still" });
         if (keys.includes("suggestReplies")) {
           this.post({ type: "suggest", on: suggests(services) });
           // (read again, with or without how its turn ended)

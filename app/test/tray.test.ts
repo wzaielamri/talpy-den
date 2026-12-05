@@ -254,8 +254,8 @@ test("the menu offers the chat that needs you only when one does", async () => {
 
 // Task 26: the Plasma widget's right-click items (main.qml contextualActions), in its order, but with the games, Talpy's
 // level and the usage page under More (the owner's answer to Q5), each running what its command does: Refresh; Show
-// Hidden … Again (n) for each kind with some hidden; the games (play: the dashboard shown first); Talpy's levels, radio
-// items under a heading; Open Usage Page on claude.ai
+// Hidden … Again (n) for each kind with some hidden; the games in a Games submenu, as the … menu has them (play: the
+// dashboard shown first); Talpy's levels, radio items under a heading; Open Usage Page on claude.ai
 test("the menu has the widget's items in its order, each running its call; the games, Talpy's level and the usage page under More", async () => {
   const t = tray();
   const menu: TrayMenuView = { hidden: [{ kind: "chats", count: 3 }, { kind: "projects", count: 1 }], games: ["peekaboo", "run", "dig"], level: "playful", accounts: [] };
@@ -263,18 +263,20 @@ test("the menu has the widget's items in its order, each running its call; the g
   assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "-", "New Chat…", "Find a Chat…", "-",
     "Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
   const more = submenu(t.icon.menu!, "More");
-  assert.deepEqual(more.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "-", "Talpy", "Playful", "Quiet", "Still", "-",
-    "Open Usage Page on claude.ai"]);
-  assert.equal(more.items[4].enabled, false, "Talpy: a heading");
-  assert.deepEqual(more.items.slice(5, 8).map((i) => [i.type, i.checked]), [["radio", true], ["radio", false], ["radio", false]], "Playful checked");
+  assert.deepEqual(more.labels(), ["Games", "-", "Talpy", "Playful", "Quiet", "Still", "-", "Open Usage Page on claude.ai"]);
+  const games = submenu(more, "Games");
+  assert.deepEqual(games.labels(), ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]);
+  assert.equal(more.items[2].enabled, false, "Talpy: a heading");
+  assert.deepEqual(more.items.slice(3, 6).map((i) => [i.type, i.checked]), [["radio", true], ["radio", false], ["radio", false]], "Playful checked");
   for (const label of ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)"]) t.icon.menu!.click(label);
-  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy", "Still", "Open Usage Page on claude.ai"]) more.click(label);
+  for (const label of ["Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy"]) games.click(label);
+  for (const label of ["Still", "Open Usage Page on claude.ai"]) more.click(label);
   assert.deepEqual(t.ran, [{ call: "refresh" }, { call: "showHidden", kind: "chats" }, { call: "showHidden", kind: "projects" },
     { call: "play", game: "peekaboo" }, { call: "play", game: "run" }, { call: "play", game: "dig" }, { call: "setTalpyLevel", level: "still" },
     { call: "openUsagePage" }]);
   assert.deepEqual(t.labels, ["Refresh", "Show Hidden Chats Again (3)", "Show Hidden Projects Again (1)", "Play Peekaboo with Talpy", "Run with Talpy", "Dig with Talpy",
     "Still", "Open Usage Page on claude.ai"], "each with its label (a failure names it)");
-  // (Talpy quiet: no games, Quiet checked, and a click on Playful makes him playful)
+  // (Talpy quiet: no Games, Quiet checked, and a click on Playful makes him playful)
   t.tray.show(view(withStates("working"), { menu: { ...menu, games: [], level: "quiet" } }));
   const off = submenu(t.icon.menu!, "More");
   assert.deepEqual(off.labels(), ["Talpy", "Playful", "Quiet", "Still", "-", "Open Usage Page on claude.ai"]);
@@ -337,7 +339,8 @@ test("with no pets: More holds only the usage page", () => {
   // (no view yet: no pets known)
   assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Open Usage Page on claude.ai"]);
   t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, games: ["peekaboo", "run", "dig"], level: "playful" } }));
-  assert.equal(submenu(t.icon.menu!, "More").labels().length, 10);
+  assert.deepEqual(submenu(t.icon.menu!, "More").labels().slice(0, 2), ["Games", "-"]);
+  assert.equal(submenu(t.icon.menu!, "More").labels().length, 8);
   t.tray.show(view(withStates("working"), { menu: NO_MENU }));
   assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Open Usage Page on claude.ai"]);
   t.icon.menu!.click("Refresh");
