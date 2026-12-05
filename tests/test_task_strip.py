@@ -163,16 +163,19 @@ class VsCodeStripTests(unittest.TestCase):
         self.assertIn("setStripOf((was) => {", CHAT[CHAT.index("const flipStrip = "):])
 
     def test_the_header_and_the_row_put_their_tags_in_one_order(self):
-        # (what it is first: where, shared, its mode; then what a click does: Remote Control, its plan; as in each other)
+        # (what it is first: where, its mode; then those a click acts on, side by side: Shared, Remote Control, Keeps
+        # going, its plan; as in each other)
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
-        marks = {"row": (row, ["<Tag text={where.tag}", 'text={s.shared.forkOf ? "Shared copy"', "<Tag text={mode}",
-                               "text={REMOTE_CONTROL_TAG}", 'text="Plan"']),
-                 "header": (CHAT, ["whereTag(starting", 'text={chat.shared.forkOf ? "Shared copy"', "<Tag text={modeText(chat.mode)}",
-                                   "text={REMOTE_CONTROL_TAG}", 'text="Plan"'])}
+        marks = {"row": (row, ["<Tag text={where.tag}", "<Tag text={mode}", "<SharedTag shared={s.shared}",
+                               "text={REMOTE_CONTROL_TAG}", "<KeptTag kept={kept}", 'text="Plan"']),
+                 "header": (CHAT, ["whereTag(starting", "<Tag text={modeText(chat.mode)}", "<SharedTag shared={chat.shared}",
+                                   "text={REMOTE_CONTROL_TAG}", "<KeptTag kept={chat.menu.kept}", 'text="Plan"'])}
         for name, (text, order) in marks.items():
             at = [text.index(m) for m in order]
             self.assertEqual(at, sorted(at), name)
-        self.assertLess(row.index("text={REMOTE_CONTROL_TAG}"), row.index("text={`Agents ${agents.done}"))   # (the first click)
+        self.assertLess(row.index("<SharedTag shared={s.shared}"), row.index("text={`Agents ${agents.done}"))   # (the first click)
+        # (a fork of a shared chat says so on both)
+        self.assertIn('text={shared.forkOf ? "Shared copy" : "Shared"}', (ROOT / "vscode/webview/components/Tag.tsx").read_text())
 
     def test_talpy_chat_says_its_subagents_once_on_their_line(self):
         # (the header has no Agents tag, the dashboard's row keeps its own: the line under the header says the count,

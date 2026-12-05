@@ -241,8 +241,10 @@ class RowButtonsTests(unittest.TestCase):
         self.assertRegex(tag, r'row\.kept && row\.kept\.error \? i18nc\("[^"]+", "Keeps going \(gave up\)"\)')
         self.assertRegex(tag, r'row\.kept && row\.kept\.note \? i18nc\("[^"]+", "Keeps going \(can\'t go on now\)"\)')
         self.assertIn('warning: row.kept !== null && (!!row.kept.error || !!row.kept.note)', tag)
-        tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
-        self.assertIn('"Keeps going" + (kept.error ? " (gave up)" : kept.note ? " (can\'t go on now)" : "")', tsx)
+        # (VS Code's: the tag, KeptTag, on the row and in Talpy Chat's header)
+        tags = (repo / "vscode/webview/components/Tag.tsx").read_text()
+        self.assertIn('"Keeps going" + (kept.error ? " (gave up)" : kept.note ? " (can\'t go on now)" : "")', tags)
+        self.assertIn("<KeptTag kept={kept}", (repo / "vscode/webview/components/SessionRow.tsx").read_text())
 
     def test_a_lines_name_stops_where_its_hover_buttons_start(self):
         # A line's end (CoveredEnd) is at least as wide as its buttons while they show, so the
@@ -254,8 +256,9 @@ class RowButtonsTests(unittest.TestCase):
             self.assertRegex((UI / name).read_text(), r"covered: \w+Buttons\.covering", name)
 
     def test_a_kept_chat_shows_its_tag_with_nothing_else_to_say(self):
-        # A kept chat at work with no step or tasks (yet): its Keeps going still shows, as in VS Code,
-        # whose line with it shows whenever the chat is kept, goes on later or can (handover || goOn || goingOn || kept)
+        # A kept chat at work with no step or tasks (yet): its Keeps going still shows, as in VS Code, where it's a tag
+        # beside the chat's name (the tags' line, always drawn) and the line under it shows whenever the chat goes on
+        # later or can
         repo = UI.parent.parent.parent
         row = (UI / "SessionRow.qml").read_text()
         end = row.index("implicitHeight: stepRow.implicitHeight")
@@ -264,8 +267,10 @@ class RowButtonsTests(unittest.TestCase):
                      "row.handover !== null", "row.goOnAt > 0"):
             self.assertIn(part, visible)
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
-        # (VS Code's: its Continue on… is its ⋯ menu's Move to another account… since Task 17b, so it shows with the rest)
-        self.assertIn("{goOn || goingOn || kept ? (", tsx)
+        # (VS Code's: its Continue on… is its ⋯ menu's Share or move to another account… since Task 17b, so it shows
+        # with the rest; a kept chat's go-on is its tag's to say)
+        self.assertIn("{goingOn || (goOn && !kept) ? (", tsx)
+        self.assertIn("{kept ? <KeptTag kept={kept}", tsx)
         # and at the line's right end in both, as Plasma's step line puts them after its text
         css = (repo / "vscode/webview/styles.css").read_text()
         rule = css[css.index(".handover {"):]
