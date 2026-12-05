@@ -5835,15 +5835,19 @@ def queue_entry(profile, folder, prompt, start_at, host="", account="", plan=Non
 
 def start_time(at_ms, now=None):
     """When a queued task starts, in words: "at 14:30" today, "tomorrow at
-    09:00", else its day ("on Fri 24 Oct at 09:00")."""
+    09:00", else its day ("on Fri 24 Oct at 09:00"); on the 12-hour clock
+    where the app or VS Code says so (TALPY_DEN_CLOCK=12h: "at 2:30 PM")."""
     at = datetime.fromtimestamp(at_ms / 1000)
     days = (at.date() - datetime.fromtimestamp(time.time() if now is None else now).date()).days
-    clock = at.strftime("%H:%M")
+    if os.environ.get("TALPY_DEN_CLOCK") == "12h":
+        clock = f"{at.hour % 12 or 12}:{at.minute:02d} {'AM' if at.hour < 12 else 'PM'}"
+    else:
+        clock = at.strftime("%H:%M")
     if days <= 0:
         return f"at {clock}"
     if days == 1:
         return f"tomorrow at {clock}"
-    return f"on {at.strftime('%a %d %b')} at {clock}"
+    return f"on {at.strftime('%a')} {at.day} {at.strftime('%b')} at {clock}"
 
 
 def queued_tasks(cache_root, now_ms):

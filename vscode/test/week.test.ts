@@ -303,7 +303,7 @@ test("a plan window's fill, from its start to its reset", () => {
   assert.equal(line, "M0.0,13.8 L40.0,8.1 L60.0,8.1"); // (the point before the window's start left out; level up to now)
   assert.equal(area, "M0.0,20 L0.0,13.8 L40.0,8.1 L60.0,8.1 L60.0,20 Z");
   assert.deepEqual(fillPaths({ ...w, points: [] }, NOW, 100, 20), { line: "", area: "" });
-  assert.equal(planText(w, NOW), `60% · resets ${new Date(NOW + 2 * HOUR).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+  assert.equal(planText(w, NOW), `60% · resets ${clockText(NOW + 2 * HOUR)}`);
   // one past its reset (week.py: plan_windows) says so, as on the Chats tab
   assert.equal(planText({ ...w, pct: 0, resetsAt: null, reset: true, points: [] }, NOW), "0% · reset");
 });

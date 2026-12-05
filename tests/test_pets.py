@@ -2346,7 +2346,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("new items`} below, since you scrolled up. Click to go back to the latest.", shared)
         for words in ('i18n("Today")', 'i18n("Yesterday")', '"ddd d MMM"'):
             self.assertIn(words, pane)
-        for words in ('"Today"', '"Yesterday"', 'weekday: "short", day: "numeric", month: "short"'):
+        for words in ('"Today"', '"Yesterday"', 'dateText(at, true)'):   # (as Plasma's "ddd d MMM": Sat 5 Dec)
             self.assertIn(words, shared)
 
     def test_keys_take_no_shortcut_and_the_list_is_made_only_when_shown(self):
@@ -2421,7 +2421,7 @@ class NewChatTests(unittest.TestCase):
             self.assertNotIn(key, code)
         memo = chat[chat.index("  const steps = useMemo("):]
         memo = memo[:memo.index("\n  // ")]
-        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs]", memo)
+        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12]", memo)
         rows = (webview / "chat/ItemRow.tsx").read_text()   # (a row: drawn again only when its item or its view changed)
         self.assertNotRegex(rows, r"(?i)bookmark|ribbon")
         self.assertIn("ribbonCss(", chat)

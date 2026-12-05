@@ -1062,19 +1062,21 @@ class QueueTests(TaskFixture):
         self.assertEqual(self.queue("--requeue", "gone0000", "--at", str(later)), {"ok": True, "message": ""})
         # a weekly limit can reset days later: the day is said too
         answer = self.queue("--requeue", task["id"], "--at", str(at + 3 * 86400_000))
-        self.assertRegex(answer["message"], r"^It waits for the usage limit: it starts on \w{3} \d\d \w{3} at \d\d:\d\d$")
+        self.assertRegex(answer["message"], r"^It waits for the usage limit: it starts on \w{3} \d{1,2} \w{3} at \d\d:\d\d$")
 
     def test_a_task_at_a_time_you_pick(self):
         at = int((time.time() + 3 * 86400) * 1000)  # (48 hours after midnight can be tomorrow, when the clocks go back)
         answer = self.queue("--queue", ".claude-work", "--cwd", str(self.folder), "--at", str(at), "--prompt", "nightly check",
                             "--scheduled")
         self.assertTrue(answer["ok"], answer)
-        self.assertRegex(answer["message"], r"^Queued: it starts on \w{3} \d\d \w{3} at \d\d:\d\d$")
+        self.assertRegex(answer["message"], r"^Queued: it starts on \w{3} \d{1,2} \w{3} at \d\d:\d\d$")
         (task,) = td.queued_tasks(self.cache_root(), int(time.time() * 1000))
         self.assertEqual((task["scheduled"], task["chat"], task["due"]), (True, None, False))
         self.assertTrue(td.queued_tasks(self.cache_root(), at)[0]["due"])  # it starts like the others then
         now = time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))  # (noon: an hour later is today)
         self.assertEqual(jump.start_time(int((now + 3600) * 1000), now), "at 13:00")
+        with mock.patch.dict(os.environ, {"TALPY_DEN_CLOCK": "12h"}):  # (the Clock setting's 12-hour clock)
+            self.assertEqual(jump.start_time(int((now + 3600) * 1000), now), "at 1:00 PM")
         self.assertTrue(jump.start_time(int((now + 86400) * 1000), now).startswith("tomorrow at "))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.queue("--new-chat", ".claude-work", "--cwd", str(self.folder), "--prompt", "x", "--scheduled")

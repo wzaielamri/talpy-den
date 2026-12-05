@@ -964,6 +964,20 @@
               "default": true,
               "markdownDescription": "Show the 5-hour plan usage next to the status bar item.",
               "order": 3
+            },
+            "talpyDen.clock": {
+              "type": "string",
+              "default": "24h",
+              "enum": [
+                "24h",
+                "12h"
+              ],
+              "enumItemLabels": [
+                "24-hour (14:05)",
+                "12-hour (2:05 PM)"
+              ],
+              "markdownDescription": "How times read: on the 24-hour clock (14:05) or the 12-hour one (2:05 PM). Dates read day first either way (Sat 5 Dec).",
+              "order": 4
             }
         }
       },

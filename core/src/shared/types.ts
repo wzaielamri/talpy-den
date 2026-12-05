@@ -719,8 +719,12 @@ export interface ContainerNote {
 export type TalpyLevel = "playful" | "quiet" | "still";
 export const TALPY_LEVELS: readonly TalpyLevel[] = ["playful", "quiet", "still"];
 
+// How times read (talpyDen.clock): on the 24-hour clock ("14:05") or the 12-hour one ("2:05 PM")
+export type Clock = "24h" | "12h";
+
 export interface ViewSettings {
   showPet: boolean;
+  clock?: Clock; // (none: 24h)
   talpyLevel?: TalpyLevel; // (none: playful)
   chatPets: number;
   recentChats: number;

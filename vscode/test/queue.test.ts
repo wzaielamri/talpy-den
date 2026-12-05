@@ -90,6 +90,11 @@ test("a task can start later, at a day and time you pick", () => {
   assert.equal(laterAt(0, "9:30", noon), 0); // passed
   assert.equal(laterAt(0, "25:00", noon), 0);
   assert.equal(laterAt(0, "soon", noon), 0);
+  // (the 12-hour clock's times too, whatever the Clock setting says)
+  assert.equal(laterAt(0, "2:30 PM", noon), new Date(2026, 9, 21, 14, 30).getTime());
+  assert.equal(laterAt(1, "9am", noon), new Date(2026, 9, 22, 9, 0).getTime());
+  assert.equal(laterAt(1, "12:15 a.m.", noon), new Date(2026, 9, 22, 0, 15).getTime());
+  assert.equal(laterAt(0, "13 PM", noon), 0);
   assert.match(startText(new Date(2026, 9, 21, 14, 30).getTime(), noon.getTime()), /^\d\d:\d\d|^\d{1,2}:\d\d/);
   assert.match(startText(new Date(2026, 9, 22, 9, 0).getTime(), noon.getTime()), /^tomorrow /);
   assert.ok(!startText(new Date(2026, 9, 24, 9, 0).getTime(), noon.getTime()).startsWith("tomorrow"));

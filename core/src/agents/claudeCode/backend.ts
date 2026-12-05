@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isComparison, type Comparison } from "../../comparisons";
 import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
-import { hostLabel, shellQuote } from "../../shared/model";
+import { hostLabel, onHour12, shellQuote } from "../../shared/model";
 import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
 import type { WorkerPool } from "./worker";
 
@@ -516,7 +516,9 @@ export class Backend {
 
   private async json(argv: string[], timeoutMs: number, input?: string, signal?: AbortSignal): Promise<Record<string, any> | null> {
     const [name, ...args] = argv;
-    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input, env: this.env, signal });
+    // (the Clock setting's 12-hour clock: the times in a helper's words, "it starts at 2:30 PM")
+    const env = onHour12() ? { ...this.env, TALPY_DEN_CLOCK: "12h" } : this.env;
+    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input, env, signal });
     if (r.spawnError || r.timedOut) return { ok: false, message: r.timedOut ? "timed out" : r.spawnError!.message };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");

@@ -136,6 +136,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 | Setting | Default | |
 |---|---|---|
 | `talpyDen.recentChats`, `keepDoneHours`, `showUsageInStatusBar` | | What the view shows: recent chats per account, how long finished background chats stay, the 5-hour usage in the status bar |
+| `talpyDen.clock` | `24h` | How times read: the 24-hour clock (14:05) or the 12-hour one (`12h`: 2:05 PM). Dates read day first either way (Sat 5 Dec) |
 
 ### Chats
 

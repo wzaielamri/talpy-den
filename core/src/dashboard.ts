@@ -25,7 +25,7 @@ import type { Notifier } from "./notify";
 import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, containerDetail, containerOf, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
@@ -169,6 +169,7 @@ export class Dashboard implements Disposable {
     private lock?: LockState,
   ) {
     this.settings = settingsOf(host);
+    setClock(this.settings.clock()); // (the host's times: its notifications, menus and words)
     this.watchAs = watchName(host.environment.sessionId);
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
@@ -214,6 +215,7 @@ export class Dashboard implements Disposable {
       { dispose: () => clearTimeout(this.usageTimer) },
       // (the talpyDen keys that changed: oldChats isn't oldChatsDays)
       host.settings.onDidChange((keys) => {
+        if (keys.includes("clock")) setClock(this.settings.clock());
         if (keys.includes("recapHistory")) void this.setRecapHistory(this.settings.recapHistory());
         if (keys.includes("oldChats") || keys.includes("oldChatsDays")) this.oldChatsChanged(keys.includes("oldChats"));
         this.settingsChanged();
@@ -1458,7 +1460,7 @@ export class Dashboard implements Disposable {
       void this.host.message("warning", "Talpy Den: couldn't ask about old chats.");
       return;
     }
-    const when = (ms: number) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const when = (ms: number) => `${dateText(ms)} ${clockText(ms)}`;
     const pick = await this.host.message("info",
       now.mode === "talpy" ? "Talpy Den deletes old chats, keeping what you starred" : "Claude Code deletes old chats",
       { modal: true, detail: oldChatsDetail(now, when) }, "Settings");

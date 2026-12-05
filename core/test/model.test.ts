@@ -5,6 +5,7 @@ import { CHAT_COLORS, type ChatMark, type Group, type HostState, type RecentChat
 import {
   chatMark,
   clockText,
+  dateText,
   colorLeft,
   colorName,
   colorShown,
@@ -51,6 +52,7 @@ import {
   petKeyOf,
   planUsageText,
   resetText,
+  setClock,
   shareAccounts,
   shareUsage,
   shellQuote,
@@ -591,4 +593,23 @@ test("the Focus view's heading: as before with no filter; under one, it names th
   assert.equal(focusNeedsText(1, 0, ["red"]), "1 red chat needs you");
   assert.equal(focusNeedsText(2, 3, ["red"]), "2 red chats need you · 3 others do");
   assert.equal(focusNeedsText(1, 1, ["red", "green", "white"]), "1 red, green or white chat needs you · 1 other does");
+});
+
+test("times are on the 24-hour clock and dates day first, whatever the system's language", () => {
+  const at = new Date(2026, 11, 5, 14, 5).getTime();
+  assert.equal(clockText(at), "14:05");
+  assert.equal(clockText(new Date(2026, 11, 5, 9, 0).getTime()), "09:00");
+  assert.equal(clockText(new Date(2026, 11, 5, 0, 30).getTime()), "00:30");
+  assert.equal(dateText(at), "5 Dec");
+  assert.equal(dateText(at, true), "Sat 5 Dec");
+  // the Clock setting's 12-hour clock (dates stay day first)
+  setClock("12h");
+  try {
+    assert.deepEqual([at, new Date(2026, 11, 5, 9, 0).getTime(), new Date(2026, 11, 5, 0, 30).getTime(), new Date(2026, 11, 5, 12, 0).getTime()]
+      .map(clockText), ["2:05 PM", "9:00 AM", "12:30 AM", "12:00 PM"]);
+    assert.equal(dateText(at, true), "Sat 5 Dec");
+  } finally {
+    setClock("24h");
+  }
+  assert.equal(clockText(at), "14:05");
 });

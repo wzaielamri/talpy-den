@@ -15,6 +15,9 @@
 
 ### Changed
 
+- **Times on the 24-hour clock** (14:05, not 2:05 PM) and dates day
+  first (Sat 5 Dec), whatever the system's language; the new *Clock*
+  setting picks the 12-hour clock instead.
 - **The games are under one Games submenu** in the view's ⋯ menu, and the
   accounts' three items under one **Accounts** submenu.
 - **Set Up Plan Usage Bars… only shows when it would help:** while an

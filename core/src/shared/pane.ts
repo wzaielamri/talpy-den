@@ -3,7 +3,7 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { afterTurnWaits, clockText, duration, formatTokens, hostLabel } from "./model";
+import { afterTurnWaits, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
 import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
@@ -435,6 +435,7 @@ export interface ChatPage {
   tile?: boolean;
   column?: boolean;
   still?: boolean;
+  hour12?: boolean; // times on the 12-hour clock (talpyDen.clock "12h"), else not there
 }
 
 // extension -> tab
@@ -453,6 +454,7 @@ export type PaneHostMessage =
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide
   | { type: "chatWidth"; column: boolean } // talpyDen.chatWidth: a readable column (column), else the whole width
   | { type: "still"; on: boolean } // talpyDen.talpyLevel "still": Talpy's glyph on the working line holds still
+  | { type: "clock"; hour12: boolean } // talpyDen.clock: times on the 12-hour clock, or the 24-hour one
   | { type: "picked"; paths: string[] } // files picked to attach (+), attached as dropped ones
   | { type: "picture"; id: string; path: string; error: string } // a pasted picture, saved (path: where the chat opens it)
   | { type: "file"; id: string; path: string } // a file dropped on the tab: named in the reply (@path)
@@ -1314,8 +1316,7 @@ export function dayLabel(at: number, now: number): string {
   const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000);
   if (days <= 0) return "Today";   // (a host's clock a little ahead: today too)
   if (days === 1) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short",
-                                    ...(d.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}) });
+  return dateText(at, true) + (d.getFullYear() !== new Date(now).getFullYear() ? ` ${d.getFullYear()}` : "");
 }
 export function timeText(at: number, now: number): string {
   return dayStart(at) >= dayStart(now) ? clockText(at) : `${dayLabel(at, now)} ${clockText(at)}`;

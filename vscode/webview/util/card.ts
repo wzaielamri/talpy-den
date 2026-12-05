@@ -5,6 +5,7 @@
 // fixed colors: it's a picture, not part of the theme.
 
 import { BOX, LILAC, Talpy } from "../../vendor/talpy/talpy.mjs";
+import { dateText } from "../../../core/src/shared/model";
 import type { WeekRecap } from "../../../core/src/shared/types";
 
 export const CARD_W = 1200;
@@ -20,7 +21,7 @@ function count(n: number): string {
 }
 
 function dates(r: WeekRecap): string {
-  const f = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { day: "numeric", month: "short" });
+  const f = (d: string) => dateText(new Date(`${d}T12:00:00`).getTime());
   return r.from === r.to ? f(r.from) : `${f(r.from)} – ${f(r.to)}`;
 }
 

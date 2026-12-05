@@ -1499,9 +1499,9 @@ test("times: a line before each new day (none before the first; Today, Yesterday
   assert.equal(dayLabel(at(4, 23, 59), now), "Yesterday");
   assert.equal(dayLabel(at(5, 15, 5), now), "Today");   // (a host's clock a little ahead)
   const nov3 = new Date(2026, 10, 3, 9);
-  assert.equal(dayLabel(nov3.getTime(), now), nov3.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }));
+  assert.equal(dayLabel(nov3.getTime(), now), "Tue 3 Nov");
   assert.doesNotMatch(dayLabel(nov3.getTime(), now), /2026/);
-  assert.match(dayLabel(at(31, 9, 0, 11, 2025), now), /2025/);
+  assert.equal(dayLabel(at(31, 9, 0, 11, 2025), now), "Wed 31 Dec 2025");
   assert.equal(timeText(at(5, 9, 30), now), clockText(at(5, 9, 30)));
   assert.equal(timeText(at(4, 22), now), `Yesterday ${clockText(at(4, 22))}`);
   assert.equal(timeText(nov3.getTime(), now), `${dayLabel(nov3.getTime(), now)} ${clockText(nov3.getTime())}`);

@@ -8,6 +8,7 @@ import {
   highUsageText,
   maxFiveHour,
   overallState,
+  setClock,
   stateText,
   thisWindowFirst,
 } from "../../../core/src/shared/model";
@@ -89,6 +90,7 @@ class Kept extends Component<{ shown: boolean; state: ViewState; children: Compo
 // list scrolls), then this computer's accounts, then each SSH host's.
 export function App() {
   const state = useStore(viewState);
+  setClock(state?.settings.clock); // (before anything below reads a time)
   // pets changed color: repaint the bars next to their rows
   useStore(petColorsVersion);
   const scrolled = useScrolled();

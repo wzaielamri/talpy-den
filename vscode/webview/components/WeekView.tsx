@@ -1,7 +1,7 @@
 import { drawCard } from "../util/card";
 import { Fragment, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { hostLabel, plural } from "../../../core/src/shared/model";
+import { clockText, hostLabel, plural } from "../../../core/src/shared/model";
 import type { LimitAccount, LimitHistory, WeekChat, WeekDay, WeekPlanWindow, WeekRecap, WeekSpan, WeekTip, WeekTipChat } from "../../../core/src/shared/types";
 import {
   currencyOf,
@@ -795,7 +795,7 @@ function Lanes({ recap }: { recap: WeekRecap }) {
     </>
   );
   const along = (a: number, b: number) => `max(1.5px, ${((b - a) / span) * 100}%)`;
-  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = clockText;
   const paused = lanes.some((l) => l.parts.some((p) => p[2] === "p"));
   const limits = day?.limits ?? [];
   // (only what's drawn: you and the limits on the day's row, a pause on a chat's)

@@ -40,7 +40,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, clockText, modeHint, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, clockText, modeHint, setClock, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -65,7 +65,7 @@ declare global {
   interface Window {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean };
+                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean };
   }
 }
 
@@ -1284,6 +1284,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [column, setColumn] = useState(!!config.column);
   // Talpy still (talpyDen.talpyLevel): the working line's Talpy shows his state without moving
   const [still, setStill] = useState(!!config.still);
+  // The clock (talpyDen.clock): 12-hour, or 24-hour, set before anything below reads a time
+  const [hour12, setHour12] = useState(!!config.hour12);
+  setClock(hour12 ? "12h" : "24h");
   const readable = (next: boolean) => {
     setColumn(next);
     post({ type: "chatWidth", column: next });
@@ -1346,6 +1349,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "diffLayout") setSplit(m.split);
       else if (m.type === "chatWidth") setColumn(m.column);
       else if (m.type === "still") setStill(m.on);
+      else if (m.type === "clock") setHour12(m.hour12);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
         const p = pending.current[m.id];
@@ -2404,7 +2408,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       out.push(item);
     });
     return out;
-  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs]);
+  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12]);
   // (Show earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
   // it; from there, with the list no longer at its top, Chromium's scroll anchoring keeps it there as the rows' heights
   // settle: a picture decoded, a diff laid out side by side. Before a bookmark's jump, which goes where it goes)

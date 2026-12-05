@@ -9,6 +9,7 @@
 - **Two rows of one chat are gone, and rows no longer jump:** a background chat's old record no longer shows beside the chat it went on in after a `/clear`, with that chat's conversation and an old *login required*.
 - **Deep Dig is harder and never the same twice:** the way through moves right and left from row to row, rows come near and far apart, the ways narrow as he digs deeper, and roots are thicker with rounded ends.
 - **The loading circle turns smoothly again,** and a busy page no longer stops it (Recap, Projects, Permissions).
+- **Times on the 24-hour clock,** 14:05 rather than 2:05 PM, and dates day first (Sat 5 Dec); a new *Clock* setting picks the 12-hour clock instead.
 
 ### Every change
 
@@ -23,6 +24,7 @@
 - **Two rows of one chat no longer jump in the list (the app and VS Code).** Rows slide to their new places by their chat, so two rows of one chat moved the first from where the second is at every update: it looked as if they swapped places. Each row now slides by a key of its own.
 - **Deep Dig is harder and never the same twice.** The way through each row was anywhere within reach of the last, so it often stayed put several rows in a row. Now it always moves, at least most of its width, back the way it came as often as not, and the earth before the next row is what that move needs or more, so rows come near and far apart; down to 500 m the ways narrow (from 1.6–2.4 of Talpy's width to 1.3–1.8) and the moves get longer. Every way is still reachable in time. Roots are thicker (as thick as a beetle) and end round, not in a thin point.
 - **The loading circle turns smoothly again (the app and VS Code).** Since 1.24.0 the spinner beside *Reading your chats…* (Recap, Projects, Permissions; a host being checked, a rule being written) jumped an eighth of a turn four times a second, turned by the page itself, and stood still whenever the page was busy. It now turns as VS Code's own spinners do, in small steps (20 a second) on the graphics side, so a busy page doesn't stop it; it draws only when it moves, nothing while nobody sees the page, and stays still with less motion asked for.
+- **Times on the 24-hour clock, with a Clock setting (the app and VS Code).** Times read as the system's language would have them, so an English system showed 2:05 PM and Dec 5 in Talpy Chat's day lines and hover times, the Recap's hours, a usage limit's reset, the old chats' dates and New Chat…'s *After the limit resets*. Now they're on the 24-hour clock (14:05) and dates read day first (Sat 5 Dec), as the rest of the view already did. The new *Clock* setting (General) picks the 12-hour clock (2:05 PM) instead, everywhere, a queued task's *Queued: it starts at…* too; *Start it later* takes a time either way (14:30, 2:30 PM, 2pm).
 - **Go on in Talpy Chat.** A chat last open in VS Code's Claude panel, that isn't open now, asks how to go on: **Open in its Claude Code panel**, or **Go on in Talpy Chat** (it said *Send, go on in the background*); its tooltip says the panel can open it again once it's stopped.
 
 ## 1.24.2 (2026-12-04)

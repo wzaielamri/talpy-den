@@ -1309,8 +1309,25 @@ export function chatNameNow(status: Pick<Status, "groups"> | null | undefined, c
   return "";
 }
 
+// Times on the clock the settings say (talpyDen.clock: 24-hour, its default, "14:05", or 12-hour, "2:05 PM") and dates
+// day first ("Sat 5 Dec"), whatever the system's language would give (an English one: "Dec 5, 2:05 PM"). Each page
+// sets the clock before it draws: the host (the dashboard, from the settings), the dashboard's view (its settings), a
+// chat's view (its page, then a "clock" message)
+const two = (n: number) => String(n).padStart(2, "0");
+let hour12 = false;
+export function setClock(clock: string | undefined): void {
+  hour12 = clock === "12h";
+}
+export const onHour12 = (): boolean => hour12;
 export function clockText(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const d = new Date(ms);
+  const h = d.getHours();
+  return hour12 ? `${h % 12 || 12}:${two(d.getMinutes())} ${h < 12 ? "AM" : "PM"}` : `${two(h)}:${two(d.getMinutes())}`;
+}
+/** "5 Dec", or with the weekday "Fri 5 Dec" */
+export function dateText(ms: number, weekday = false): string {
+  const d = new Date(ms);
+  return `${weekday ? WEEKDAYS[d.getDay()] + " " : ""}${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
 /** A chat Claude moved to the background under a new id (its row's movedFrom), in a line, or "". */
@@ -1322,7 +1339,7 @@ export function movedText(s: Pick<Session, "movedFrom">): string {
 }
 
 function dayText(d: Date): string {
-  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  return dateText(d.getTime(), true);
 }
 
 // The days a task can start on later: today and the next six
@@ -1335,9 +1352,11 @@ export function laterDays(now: Date): string[] {
 // When a task picked for later starts (ms): `day` days after now's date, at
 // `clock` ("9", "930", "9:30", "14:30"); 0 for no time, or one that has passed
 export function laterAt(day: number, clock: string, now: Date): number {
-  const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(clock.trim());
-  if (!m || +m[1] > 23 || +(m[2] ?? 0) > 59) return 0;
-  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, +m[1], +(m[2] ?? 0)).getTime();
+  // (14:30, 1430 or 14; on the 12-hour clock 2:30 PM, 2:30pm, 2 p.m.)
+  const m = /^(\d{1,2})(?::?(\d{2}))?(?:\s*([ap])\.?\s*m\.?)?$/i.exec(clock.trim());
+  if (!m || +(m[2] ?? 0) > 59 || (m[3] ? +m[1] < 1 || +m[1] > 12 : +m[1] > 23)) return 0;
+  const hour = m[3] ? (+m[1] % 12) + (m[3].toLowerCase() === "p" ? 12 : 0) : +m[1];
+  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, hour, +(m[2] ?? 0)).getTime();
   return at > now.getTime() ? at : 0;
 }
 
@@ -1765,7 +1784,7 @@ export function forecastWarning(w: LimitWindow, now: number): string {
 export function forecastTitle(w: LimitWindow, now: number): string {
   const f = w.forecast;
   if (!f || w.reset) return "";
-  const when = (ms: number) => (ms - now > 20 * 3600000 ? `${new Date(ms).toLocaleDateString([], { weekday: "short" })} ${clockText(ms)}` : clockText(ms));
+  const when = (ms: number) => (ms - now > 20 * 3600000 ? `${WEEKDAYS[new Date(ms).getDay()]} ${clockText(ms)}` : clockText(ms));
   const lines = [f.basis === "hour" ? `Your pace over the last hour: ${f.rate.toFixed(1)}% an hour.` : `Your pace in this window so far: ${f.rate.toFixed(1)}% an hour.`];
   if (f.fullAt !== null && w.resetsAt) lines.push(`At this pace it runs out at ${when(f.fullAt)}, ${duration(w.resetsAt - f.fullAt)} before it resets.`);
   else if (w.pct < 100) lines.push(`At this pace: about ${Math.round(f.atReset)}% when it resets (the faded part of the bar).`);
@@ -2028,9 +2047,7 @@ export function agentRunTitle(host?: string): string {
 }
 
 function clock(ms: number, now: number): string {
-  const d = new Date(ms);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return now - ms < 20 * 3600000 ? time : `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
+  return now - ms < 20 * 3600000 ? clockText(ms) : `${dateText(ms, true)} ${clockText(ms)}`;
 }
 
 export function recapTitle(st: ChatStats, now: number): string {

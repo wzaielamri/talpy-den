@@ -25,6 +25,7 @@ import { cacheDir, chatOptionArgsOf, type ChatStartOptions, type Settings, setti
 import {
   ago,
   allGroups,
+  clockText,
   duration,
   laterAt,
   laterDays,
@@ -1289,7 +1290,7 @@ export class Actions {
       // The account is at a usage limit: the task can wait until it resets
       const reset = limitReset(group, Date.now());
       if (reset && (trusted.length || !host)) {
-        const at = new Date(reset.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const at = clockText(reset.at);
         items.push({ label: `After the limit resets (in ${duration(reset.at - Date.now())}, at ${at})`, separator: true });
         for (const f of trusted) items.push({ label: label(f), description: "waits for the limit, then starts in the background", start: "queue", folder: f, ...check(f) });
         if (!host) items.push({ label: "$(folder-opened) Choose folder…", description: "one Claude trusts already", start: "queue", choose: "dialog" });
@@ -1369,7 +1370,7 @@ export class Actions {
     if (!o.talpy && o.talpyOff) off.push(`Talpy Chat isn't offered: ${o.talpyOff.why}`);
     if (!o.cli) off.push(`No terminal: there's no claude command ${host ? hostWhere(host) : "on this computer"}`);
     const reset = limitReset(group, Date.now());
-    const at = reset ? new Date(reset.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const at = reset ? clockText(reset.at) : "";
     return {
       label: group.title,
       where: host ? hostWhere(host) : "",
@@ -1473,11 +1474,14 @@ export class Actions {
       if (!day) return;
       const next = new Date();
       next.setHours(next.getHours() + 1, 0, 0, 0);
+      const nine = new Date(next);
+      nine.setHours(9, 0, 0, 0);
+      const e = `e.g. ${clockText(new Date(2026, 0, 1, 14, 30).getTime())}`; // (on the Clock setting's clock)
       const clock = await this.host.input({
         title: `Start it later: ${day.label}, at…`,
-        prompt: `The time it starts, e.g. 14:30. It starts in the background then (or as soon as ${wordsFor(this.host).starters} runs again).`,
-        value: day.day === 0 && next.getDate() === new Date().getDate() ? `${String(next.getHours()).padStart(2, "0")}:00` : "09:00",
-        validateInput: (v) => (laterAt(day.day, v, new Date()) ? null : "A time still to come, e.g. 14:30"),
+        prompt: `The time it starts, ${e}. It starts in the background then (or as soon as ${wordsFor(this.host).starters} runs again).`,
+        value: clockText((day.day === 0 && next.getDate() === new Date().getDate() ? next : nine).getTime()),
+        validateInput: (v) => (laterAt(day.day, v, new Date()) ? null : `A time still to come, ${e}`),
       });
       if (!clock) return;
       let folder: string;

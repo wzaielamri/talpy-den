@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
-import { type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
+import { type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
 
 // home: the home folder ~ stands for (a window's: homeOf its environment; none: this process's)
 export function expandHome(p: string, home = os.homedir()): string {
@@ -197,9 +197,15 @@ export class Settings {
     return set?.workspaceFolder !== undefined ? "workspaceFolder" : set?.workspace !== undefined ? "workspace" : "global";
   }
 
+  // How times read: 24h, its default, or 12h (a value it doesn't take: 24h)
+  clock(): Clock {
+    return this.values.get<unknown>("clock", "24h") === "12h" ? "12h" : "24h";
+  }
+
   viewSettings(): ViewSettings {
     return {
       showPet: this.values.get<boolean>("showPet", true),
+      clock: this.clock(),
       talpyLevel: this.talpyLevel(),
       chatPets: this.num("chatPets", 5, 0, 8),
       recentChats: this.recentChats(),
