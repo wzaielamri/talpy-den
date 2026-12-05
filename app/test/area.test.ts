@@ -252,6 +252,40 @@ test("a right-click on the area's ground, its bar or the dashboard's empty space
   }
 });
 
+// Beside the area the dashboard's … menu and its submenus draw over the area: the toolbar is in the dashboard's sticky
+// top bar, a layer of its own (z-index 2 in the page), so what of them went past the dashboard's edge was under the
+// area (35): a submenu beside the … menu, and at a narrow dashboard the … menu's own right side (the owner's, 2026-12-05)
+test("beside the area the dashboard's … menu and its submenus draw over it", skip, async () => {
+  for (let i = 0; i < 3 && (await view()) !== "both"; i++) await page.keyboard.press("Control+B");
+  assert.ok(await until(async () => (await view()) === "both", 10000), await view());
+  // (each menu shown: whether what's drawn at its right edge, near its top, is the menu)
+  const onTop = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".toolbar-menu")].map((m) => {
+    const r = m.getBoundingClientRect();
+    return { past: Math.round(r.right - document.body.getBoundingClientRect().right), seen: !!document.elementFromPoint(r.right - 4, r.top + 14)?.closest(".toolbar-menu") };
+  }));
+  const more = page.locator('#root button[aria-label^="More Actions"]').first();
+  const kept = await page.evaluate(() => document.documentElement.style.getPropertyValue("--dash-w")); // (the page's own)
+  try {
+    await more.click();
+    await page.locator(".toolbar-menu [data-sub]").first().hover();
+    await page.locator(".toolbar-submenu").waitFor({ timeout: 5000 });
+    const wide = await onTop();
+    assert.ok(wide[1].past > 0, JSON.stringify(wide));                 // (the submenu: beside the menu, past the dashboard)
+    assert.deepEqual(wide.map((m) => m.seen), [true, true], JSON.stringify(wide));
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => document.documentElement.style.setProperty("--dash-w", "290px"));
+    await more.click();
+    await page.locator(".toolbar-menu").waitFor({ timeout: 5000 });
+    const narrow = await onTop();
+    assert.ok(narrow[0].past > 0, JSON.stringify(narrow));               // (the … menu wider than the dashboard)
+    assert.deepEqual(narrow.map((m) => m.seen), [true], JSON.stringify(narrow));
+  } finally {
+    await page.keyboard.press("Escape");
+    await page.evaluate((w) => w ? document.documentElement.style.setProperty("--dash-w", w) : document.documentElement.style.removeProperty("--dash-w"), kept);
+  }
+});
+
 // VS Code 1.147's modern UI floats its parts as cards on a 4 px gutter (its workbench's floating-panels): beside the
 // area the dashboard is its side bar's card, the area its editor part's, the gutter between them the shell's ground
 // (modernUI.shellBackground; modernUI.inactiveShellBackground while the window has no focus, as its title bar part sets

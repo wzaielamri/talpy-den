@@ -9599,6 +9599,16 @@ html.area-both body {
   background: var(--td-bg);
 }
 
+/* (the dashboard's top bar over the area: its sticky place makes it a layer
+   of its own, z-index 2 in the page, so the menus it opens (the … and its
+   Games, Accounts and Talpy submenus) were only as high as it, under the
+   area's 35, and what of them went past the dashboard's edge was hidden; a
+   row's menus, in no such layer, always drew over the area. The bar itself
+   stays inside the dashboard, short of the sash in the gutter) */
+html.area-both .top {
+  z-index: 36;
+}
+
 /* (a switch to the dashboard alone, while the window still has the area's
    size: the dashboard kept as wide as it was drawn till the window shrinks to
    it, area/layout.ts; the strip it leaves the shell's ground, as the gutter
