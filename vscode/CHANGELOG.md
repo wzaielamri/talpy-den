@@ -15,6 +15,11 @@
 - The hosts picker leaves out a place with no containers.
 - Clearer wording in the chat menu's tooltips, Stop, Hide, Delete and the Shared tag.
 
+### Fixed
+
+- A chat moved to another account no longer shows the steps it had on the old
+  account once every step is done.
+
 ## 1.25.0
 
 ### New

@@ -4016,6 +4016,17 @@ class TaskProgressTests(Fixture):
         (self.home / ".claude-work/tasks/busy").mkdir(parents=True)
         self.assertIsNone(self.tasks())
 
+    def test_only_the_folder_written_last(self):
+        # (a chat moved from personal to work: personal's folder keeps the list it had there)
+        old = self.home / ".claude-personal/tasks/busy"
+        write(old / "5.json", {"id": "5", "subject": "From before the move", "status": "pending"})
+        os.utime(old, (1000, 1000))
+        self.task("busy", 1, "After the move", "in_progress")
+        self.assertEqual([i["subject"] for i in self.tasks()["items"]], ["After the move"])
+        # every task done: Claude empties the folder, and the old account's list isn't the chat's
+        (self.home / ".claude-work/tasks/busy/1.json").unlink()
+        self.assertIsNone(self.tasks())
+
 
 def usage_line(msg_id, ts, output, cwd, model="claude-opus-5-5", tool=None):
     """One block of a reply, with its usage (repeated on every block of the reply)."""

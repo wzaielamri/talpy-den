@@ -9,6 +9,7 @@
 - **The Instructions line:** an account's CLAUDE.md shows as *Instructions*, drawn like the folds above it, with ✎ on hover.
 - **The hosts picker** leaves out a place with no containers, instead of a line to tick for nothing.
 - **Clearer wording** in the first-start setup, the chat menu's tooltips, Stop, Hide and Delete, and the Shared tag.
+- **A moved chat's steps:** once every step of a chat moved to another account is done, its row no longer shows the steps it had on the old account.
 
 ## 1.25.0 (2026-12-05)
 

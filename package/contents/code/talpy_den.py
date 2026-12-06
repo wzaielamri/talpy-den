@@ -3365,27 +3365,44 @@ def task_progress(profiles, ids):
     """A chat's task list (Claude's TaskCreate/TaskUpdate keep it as
     <cfg>/tasks/<session id>/<n>.json), or None: {"done", "total", "current"
     (what it's on, e.g. "Running the tests"), "items": [{"subject", "status"}]},
-    status being pending, in_progress or completed."""
+    status being pending, in_progress or completed.
+
+    Only the folder written last counts: a chat moved or shared to another
+    account keeps its old account's folder with the list it had there, and
+    Claude empties a folder once every task in it is done; the stale list
+    of the other account isn't the chat's (seen 2026-12-06: a moved chat's
+    finished list showed as the old account's "1/3")."""
+    newest, when = None, None
     for sid in dict.fromkeys(i for i in ids if valid_id(i)):
         for p in profiles:
+            folder = p.path / "tasks" / sid
             try:
-                files = sorted((p.path / "tasks" / sid).glob("*.json"))
+                # (the folder's own time changes as a task file is added or
+                # removed; .highwatermark as a task is made)
+                t = max([folder.stat().st_mtime] + [f.stat().st_mtime for f in folder.glob(".highwatermark")])
             except OSError:
                 continue
-            tasks = [t for t in map(read_json, files)
-                     if isinstance(t, dict) and isinstance(t.get("subject"), str) and t.get("status") != "deleted"]
-            if not tasks:
-                continue
-            tasks.sort(key=task_number)
-            current = next((t for t in tasks if t.get("status") == "in_progress"), None)
-            return {
-                "done": sum(t.get("status") == "completed" for t in tasks),
-                "total": len(tasks),
-                "current": clean_text((current.get("activeForm") or current["subject"]) if current else "", 120),
-                "items": [{"subject": clean_text(t["subject"], 120), "status": str(t.get("status") or "pending")}
-                          for t in tasks[:TASKS_LISTED]],
-            }
-    return None
+            if when is None or t > when:
+                newest, when = folder, t
+    if newest is None:
+        return None
+    try:
+        files = sorted(newest.glob("*.json"))
+    except OSError:
+        return None
+    tasks = [t for t in map(read_json, files)
+             if isinstance(t, dict) and isinstance(t.get("subject"), str) and t.get("status") != "deleted"]
+    if not tasks:
+        return None
+    tasks.sort(key=task_number)
+    current = next((t for t in tasks if t.get("status") == "in_progress"), None)
+    return {
+        "done": sum(t.get("status") == "completed" for t in tasks),
+        "total": len(tasks),
+        "current": clean_text((current.get("activeForm") or current["subject"]) if current else "", 120),
+        "items": [{"subject": clean_text(t["subject"], 120), "status": str(t.get("status") or "pending")}
+                  for t in tasks[:TASKS_LISTED]],
+    }
 
 
 def own_folders(profiles):
