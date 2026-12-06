@@ -10,7 +10,8 @@ import {
   hostLabel,
   keptChat,
   machineStatus,
-  modeHint,
+  modeSwitch,
+  modeTagTitle,
   modeText,
   overlapText,
   liveMatch,
@@ -185,7 +186,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           {/* what it is first (where, its mode), then what a click does (shared, Remote Control, Keeps going, its agents,
               its plan…), in Talpy Chat's header's order (ChatView.tsx) */}
           {mode ? (
-            <Tag text={mode} warning={s.peek?.mode === "bypassPermissions"} title={`Permission mode: ${mode}\n${modeHint(s.peek?.mode)}`} />
+            <Tag text={mode} warning={s.peek?.mode === "bypassPermissions"} title={modeTagTitle(s.peek?.mode, modeSwitch(s))}
+              onClick={modeSwitch(s) ? () => post({ type: "chatAct", chat, act: { act: "pickMode" } }) : undefined} />
           ) : null}
           {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
           {s.shared ? (

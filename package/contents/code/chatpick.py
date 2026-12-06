@@ -1,5 +1,6 @@
 """A chat's own model and effort, picked in Talpy Chat (/model and /effort,
-its picker), for pane.py --set-options: for that chat alone. Claude's own
+its picker), and its permission mode, picked from its mode tag (set_mode),
+for pane.py --set-options: for that chat alone. Claude's own
 /model and /effort save what you pick as your default for every new chat
 (into your settings.json, whatever the chat was started with); this never
 writes your settings:
@@ -87,9 +88,10 @@ def options_now(home, profile, chat_id, ultracode=False, record=False):
     return {"model": model, "effort": effort, "ultracode": bool(ultracode) and "effort" not in picked, "next": bool(picked)}
 
 
-def write_flags(state_path, chat_id, model, effort):
-    """Its job's saved options with the model and effort in place of its
-    own (in one go, its file's mode kept): whether they're there now."""
+def write_flags(state_path, chat_id, model, effort, mode=None):
+    """Its job's saved options with the model, effort and permission mode in
+    place of its own (in one go, its file's mode kept): whether they're
+    there now."""
     import shutil
     job = td.read_json(state_path)
     flags = job.get("respawnFlags") if isinstance(job, dict) and job.get("sessionId") == chat_id else None
@@ -98,7 +100,7 @@ def write_flags(state_path, chat_id, model, effort):
     tmp = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(dict(job, respawnFlags=td.replace_options(flags, model, effort)), f)
+            json.dump(dict(job, respawnFlags=td.replace_options(flags, model, effort, mode)), f)
         shutil.copymode(state_path, tmp)
         os.replace(tmp, state_path)
     except OSError:
@@ -211,3 +213,63 @@ def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wai
     else:
         td.keep_picked(home, chat_id, model, effort)
     return {"ok": True, "how": "next", "message": f"{said} for this chat, from your next message"}
+
+
+def set_mode(home, extra_dirs, profile_key, chat_id, mode, wait=td.END_WAIT):
+    """Set a chat's permission mode (its mode tag's pick): {"ok", "message",
+    "how": "now" (it has it now) | "next" (from your next message) |
+    "terminal" (not from here), "mode"}. Never your settings:
+    - a background chat that runs: Shift+Tab pressed in it till Claude says
+      the mode (talpy_den.mode_live), also while it works; not while it asks
+      you something;
+    - one at rest with a background job of its own: what Claude wakes it with
+      (its job's respawnFlags) gets the mode;
+    - one with no job (it last ran in a terminal, closed now): kept for its
+      next wake from here (talpy_den.keep_picked, go_on_with);
+    - not here: one open in a terminal or VS Code's Claude panel, where
+      Shift+Tab changes it.
+    One wake of a chat at a time (talpy_den.wake_lock); a chat Claude moved to
+    the background under a new id gets it there (as set_options)."""
+    mode = "default" if mode == "manual" else (mode or "").strip()
+    if mode not in td.PERMISSION_MODES:
+        return {"ok": False, "message": f"Not a permission mode: {mode or '(none)'}"}
+    if not td.valid_id(chat_id):
+        return {"ok": False, "message": f"Not a chat: {chat_id}"}
+    profiles = td.discover_profiles(home, extra_dirs)
+    profile = next((p for p in profiles if td.matches_profile(p, profile_key)), None)
+    if profile is None or td.transcript_path(profile, chat_id) is None:
+        return {"ok": False, "message": "That chat isn't on this account any more"}
+    now_id = td.continuation(home, extra_dirs, profile.key, chat_id)
+    if now_id != chat_id:
+        chat_id = now_id
+        profile = next((p for p in [profile] + profiles if td.transcript_path(p, chat_id) is not None), profile)
+    with td.wake_lock(home, chat_id) as waited:
+        if waited:
+            td.wake_settle(home, extra_dirs, chat_id)
+        answer = set_mode_now(home, profiles, profile, chat_id, mode, wait)
+    return dict(answer, mode=mode)
+
+
+def set_mode_now(home, profiles, profile, chat_id, mode, wait):
+    """set_mode's change, under its lock."""
+    title = td.MODE_TITLES[mode]
+    for entry, runs_on, _holder in td.live_entries_all(profiles):
+        if entry.get("sessionId") != chat_id or entry.get("kind") not in td.SESSION_KINDS or entry.get("spare"):
+            continue
+        if entry.get("kind") != "bg" or not td.valid_id(entry.get("jobId") or "") or entry.get("parkedJobId"):
+            where = "VS Code's Claude panel" if entry.get("entrypoint") == "claude-vscode" else "a terminal"
+            return {"ok": False, "how": "terminal", "message": f"It runs in {where}: Shift+Tab there changes its mode"}
+        ok, message = td.mode_live(entry, runs_on, mode)
+        return {"ok": ok, "how": "now" if ok else "", "message": message}
+    if mode not in td.GO_ON_MODES:   # (bypass permissions: Claude starts a background chat in it only when allowed)
+        return {"ok": False, "message": "Claude wakes a background chat in bypass permissions only when it was started "
+                                        "with it: start it in a terminal (claude --dangerously-skip-permissions)"}
+    # at rest: its own job's saved options, else kept for its next wake from here
+    state_path = profile.path / "jobs" / chat_id[:8] / "state.json"
+    record = td.read_json(state_path)
+    if isinstance(record, dict) and record.get("sessionId") == chat_id:
+        if not let_go(profiles, profile, chat_id, chat_id[:8], wait) or not write_flags(state_path, chat_id, None, None, mode):
+            return {"ok": False, "message": "Couldn't change its saved options: try again in a moment"}
+    else:
+        td.keep_picked(home, chat_id, mode=mode)
+    return {"ok": True, "how": "next", "message": f"Switches to {title.lower()} with its next message"}

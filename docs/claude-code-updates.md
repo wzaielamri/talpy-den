@@ -1484,9 +1484,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Breaks: rows and Talpy Chat are titled with the first prompt or an old name, and a /rename in a long chat
     doesn't show.
   - Test: RecentChatTests.test_name_precedence, test_names_cached_until_the_file_grows (test_chats.py).
-- [ ] **Permission mode records.** Each mode change writes `{"type":"permission-mode","permissionMode":…}`,
-  and your user entries carry `permissionMode` too (VS Code's panel only on its first prompt). The newest
-  wins. A separate `{"type":"mode","mode":"normal"}` record exists in 2.1.318 and isn't read.
+- [ ] **Permission mode records.** Claude writes `{"type":"permission-mode","permissionMode":…}` with its
+  session's other metadata (at a prompt, a reply's end; 2.1.337: not at once on Shift+Tab), and your user entries
+  carry `permissionMode` too (VS Code's panel only on its first prompt). The newest wins; a background chat's job
+  options win over both (next item). A separate `{"type":"mode","mode":"normal"}` record exists in 2.1.318 and isn't read.
   - Used in: talpy_den.py names_mode, mode_of, fold_mode, scan_mode, scan_named, peek_from, go_on_with.
   - Check: in a throwaway chat, Shift+Tab into plan mode and back, then:
 
@@ -1498,6 +1499,21 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: ModeTests.test_named_once_then_kept (test_talpy_den.py); PeekTests.test_permission_mode_and_slug,
     ContinueAfterResetTests.test_it_goes_on_in_its_own_permission_mode,
     test_a_panel_chat_goes_on_in_the_mode_its_first_prompt_named (test_tasks.py).
+- [ ] **Shift+Tab's modes and the line under the prompt.** Shift+Tab goes Manual → Accept edits → Plan →
+  Bypass permissions (only where allowed) → Auto (only where offered) → Manual; Don't ask → Manual (2.1.337's
+  `Avt`). Claude redraws its line under the prompt at once (`⏸ manual mode on`, `⏵⏵ accept edits on`, `⏸ plan
+  mode on`, `⏵⏵ auto mode on`, `⏵⏵ bypass permissions on`, `⏵⏵ don't ask on`) and rewrites the job's
+  `respawnFlags` `--permission-mode` (state.json).
+  - Used in: talpy_den.py MODE_KEY, MODE_LINE, mode_on_screen, mode_through_attach, mode_live, job_mode
+    (the row's tag); chatpick.py set_mode.
+  - Check: with a throwaway background chat (`claude --bg --model haiku …` in a trusted folder),
+    `pane.py --set-options <id> --profile <cfg> --permission-mode plan`, then `auto`, `default`, and
+    `bypassPermissions` (refused: "so its mode is as it was"); after each,
+    `python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["respawnFlags"])' <cfg>/jobs/<id8>/state.json`.
+  - Breaks: the tag's click says it can't see the mode, or stops at the wrong one; the tag lags till your next
+    message.
+  - Test: PermissionModeTests, ModeTests.test_a_jobs_saved_mode, test_claudes_mode_line_read_as_it_redraws_it,
+    SessionTests.test_a_background_chats_mode_is_its_jobs (test_talpy_den.py); ChatPickTests (test_pane.py).
 - [ ] **Ultracode shows only as attachments.** Ultracode is visible only as
   `{"type":"attachment","attachment":{"type":"ultra_effort_enter"|"ultra_effort_exit"}}`. One is written with
   the first prompt after a change, then only every few prompts, and ultracode isn't in the status line.

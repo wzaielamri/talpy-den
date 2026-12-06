@@ -75,6 +75,7 @@ const chat: PaneChat = {
   profile: "work",
   shared: params.get("shared") === "1" || params.get("tags") === "1" ? { profiles: ["work", "personal"], forkOf: null } as unknown as PaneChat["shared"] : null,
   mode: "auto",
+  modeSwitch: false,
   plan: { title: "Fix the week numbers" },
   // (?agents=0: none; ?agents=one: one of them runs)
   agents: params.get("agents") === "0" ? null : {

@@ -21,11 +21,12 @@ export type ChatAct =
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel)
   | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
   | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" }
+  | { act: "pickMode" }      // its mode tag's click (a background chat's: modeSwitch): which permission mode, then that
   // a chat that needs you put aside (Mark as done; Snooze, for how long: SNOOZES), or needing you again ("none")
   | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "tab", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide"];
+const PLAIN: readonly string[] = ["window", "tab", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide", "pickMode"];
 const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)

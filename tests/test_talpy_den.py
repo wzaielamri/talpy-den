@@ -181,6 +181,22 @@ class SessionTests(Fixture):
         none = self.group(self.collect(with_tokens=False, keep_done_hours=0), "work")
         self.assertNotIn("finished", {s["sessionId"] for s in none["sessions"]})
 
+    def test_a_background_chats_mode_is_its_jobs(self):
+        # (Claude rewrites its job's options as its mode changes, Shift+Tab in it say; its transcript names it only
+        # with your next message)
+        w = self.home / ".claude-work"
+        sid = "5e6f7a8b-1111-4222-8333-944455556666"
+        write(w / f"projects/-w-db/{sid}.jsonl", json.dumps(
+            {"type": "user", "permissionMode": "auto", "origin": {"kind": "human"}, "sessionId": sid, "cwd": "/w/db",
+             "timestamp": iso(self.now - 60), "message": {"role": "user", "content": "Which DB?"}}) + "\n")
+        job = {"state": "blocked", "tempo": "blocked", "needs": "Which DB should I use?", "cwd": "/w/db", "sessionId": sid,
+               "updatedAt": iso(self.now - 60), "respawnFlags": ["--model", "haiku", "--permission-mode", "plan"]}
+        write(w / f"jobs/{sid[:8]}/state.json", job)
+        row = lambda: next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == sid)
+        self.assertEqual(row()["peek"]["mode"], "plan")
+        write(w / f"jobs/{sid[:8]}/state.json", dict(job, respawnFlags=["--model", "haiku"]))
+        self.assertEqual(row()["peek"]["mode"], "auto", "none saved: its transcript's")
+
     def test_finished_history_alone_is_not_running(self):
         for f in (self.home / ".claude-work/sessions").glob("*.json"):
             f.unlink()
@@ -2981,7 +2997,7 @@ class FakeSession(FakeAttach):
                         if not chunk:
                             break
                         typed += chunk
-                        for key in __import__('re').findall(rb"\x1b\[[AB]|\r|\x1b|[^\x1b\r]", chunk):
+                        for key in __import__('re').findall(rb"\x1b\[[ABZ]|\r|\x1b|[^\x1b\r]", chunk):
                             self.key(conn, key)
                 except OSError:
                     pass
@@ -3277,6 +3293,123 @@ class RemoteControlTests(Fixture):
         (self.profile.path / "daemon/control.key").unlink()
         self.assertEqual(td.remote_control_live(self.home, [], self.entry, self.profile, True),
                          (False, "Claude's background service can't be asked", None))
+
+
+class FakeModeSession(FakeSession):
+    """A background session as Talpy Den's mode tag sees it through an
+    attach (Claude 2.1.337, as checked live): its whole screen first, in a
+    frame of its own, Claude's line under the prompt saying its mode ("⏸
+    manual mode on", "⏵⏵ auto mode on"…); Shift+Tab goes to the next mode
+    of its round (Don't ask to Manual), and Claude redraws only that line,
+    from the top left (ESC[H, then down to it, the rest of it erased).
+    foot: the lines under the prompt in place of the mode's; still: it takes
+    no notice of a press. presses: how many it got."""
+
+    LINES = {"default": "⏸ manual mode on", "acceptEdits": "⏵⏵ accept edits on (shift+tab to cycle)",
+             "plan": "⏸ plan mode on (shift+tab to cycle)", "auto": "⏵⏵ auto mode on (shift+tab to cycle)",
+             "bypassPermissions": "⏵⏵ bypass permissions on (shift+tab to cycle)", "dontAsk": "⏵⏵ don't ask on"}
+
+    def __init__(self, test, profile, mode="default", cycle=("default", "acceptEdits", "plan", "auto"), foot=None,
+                 still=False):
+        self.mode, self.cycle, self.foot, self.still, self.presses = mode, list(cycle), foot, still, 0
+        FakeAttach.__init__(self, test, profile, FakeAttach.takes_it, frame=self.screen())
+
+    def screen(self):
+        prompt = f"\x1b[44;1H{'─' * 40}\x1b[1B\r❯\xa0\x1b[7m \x1b[27m\r\x1b[1B{'─' * 40}"
+        foot = self.foot if self.foot is not None else f"\x1b[47;3H{self.LINES[self.mode]} · ← 1 agent"
+        return ("\x1b[?2026h\x1b[2J\x1b[H✻ Working…" + prompt + foot + "\x1b[?2026l").encode()
+
+    def key(self, conn, key):
+        if key != td.MODE_KEY:
+            return
+        self.presses += 1
+        if self.still:
+            return
+        at = self.cycle.index(self.mode) if self.mode in self.cycle else -1
+        self.mode = self.cycle[(at + 1) % len(self.cycle)]
+        conn.sendall(f"\x1b[?2026h\x1b[H\r\x1b[2C\x1b[46B{self.LINES[self.mode]} · ← 1 agent\x1b[K\x1b[50;1H\x1b[47;3H"
+                     "\x1b[?2026l".encode())
+
+
+class PermissionModeTests(Fixture):
+    """A background chat's permission mode, picked from its mode tag: Claude
+    has no request for it, so Talpy Den presses Shift+Tab in the live
+    session through a moment's attach, as you would in its terminal, and
+    reads Claude's line under the prompt after each press till it says the
+    mode picked (Claude Code 2.1.337, checked live: Manual, Accept edits,
+    Plan, Bypass permissions where allowed, Auto where offered, Manual)."""
+
+    def setUp(self):
+        super().setUp()
+        self.profile = next(p for p in td.discover_profiles(self.home) if p.label == "work")
+        self.entry = session("bgmode", kind="bg", status="busy", jobId="job7", version="2.1.337")
+        for p in (mock.patch.object(td, "tty_size", side_effect=lambda pid: (120, 50) if pid == PID else None),
+                  mock.patch.object(td, "cache_dir", return_value=self.cache),
+                  mock.patch.object(td, "MODE_WAIT", 0.5)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_shift_tab_till_claude_says_the_mode_also_while_it_works(self):
+        claude = FakeModeSession(self, self.profile)
+        self.assertEqual(td.mode_live(self.entry, self.profile, "auto"), (True, "Switched to auto mode"))
+        self.assertEqual((claude.mode, claude.presses), ("auto", 3))
+        self.assertTrue(claude.done.wait(5))
+        self.assertEqual(claude.typed, [td.MODE_KEY * 3])
+        self.assertEqual(claude.requests[0]["cols"], 120)   # (at its terminal's size: one attached isn't resized)
+
+    def test_in_that_mode_already_nothing_is_pressed(self):
+        claude = FakeModeSession(self, self.profile, mode="plan")
+        self.assertEqual(td.mode_live(self.entry, self.profile, "plan"), (True, "It's in plan mode already"))
+        self.assertTrue(claude.done.wait(5))
+        self.assertEqual(claude.typed, [b""])
+
+    def test_a_mode_claude_doesnt_offer_leaves_it_as_it_was(self):
+        # (round once: back where it began; bypass permissions only in a chat started with it allowed)
+        claude = FakeModeSession(self, self.profile, mode="auto")
+        ok, said = td.mode_live(self.entry, self.profile, "bypassPermissions")
+        self.assertFalse(ok)
+        self.assertEqual(said, td.MODE_NOT_OFFERED["bypassPermissions"] + ", so its mode is as it was")
+        self.assertEqual((claude.mode, claude.presses), ("auto", 4))
+        # one in Don't ask (not in the round): it says where it is now
+        claude = FakeModeSession(self, self.profile, mode="dontAsk", cycle=("default", "acceptEdits", "plan"))
+        self.assertEqual(td.mode_live(self.entry, self.profile, "auto"),
+                         (False, td.MODE_NOT_OFFERED["auto"] + ". It's in manual mode now"))
+        self.assertEqual(claude.mode, "default")
+
+    def test_a_press_claude_takes_no_notice_of_ends_it(self):
+        claude = FakeModeSession(self, self.profile, still=True)
+        ok, said = td.mode_live(self.entry, self.profile, "plan")
+        self.assertFalse(ok)
+        self.assertTrue(said.startswith("Its mode didn't change from manual mode"), said)
+        self.assertEqual(claude.presses, 1)
+
+    def test_nothing_is_pressed_where_shift_tab_would_go_elsewhere(self):
+        # its prompt or dialog open: no attach at all
+        claude = FakeModeSession(self, self.profile)
+        asks = dict(self.entry, status="waiting", waitingFor="permission prompt")
+        self.assertEqual(td.mode_live(asks, self.profile, "auto"), (False, "It waits for your answer to its prompt: answer it first"))
+        self.assertEqual(claude.requests, [])
+        # a terminal's, or one of a Claude Code it wasn't checked on
+        self.assertFalse(td.mode_live(dict(self.entry, kind="interactive"), self.profile, "auto")[0])
+        self.assertIn("2.3.0", td.mode_live(dict(self.entry, version="2.3.0"), self.profile, "auto")[1])
+        self.assertEqual(claude.requests, [])
+        # one of its agents shown, its lists open, no mode under its prompt: attached, nothing pressed
+        for foot, words in ((FOOT_AGENT, "shows one of its agents"), (FOOT_LIST, "list open"),
+                            ("\x1b[47;3H? for shortcuts", "can't see its mode")):
+            claude = FakeModeSession(self, self.profile, foot=foot)
+            ok, said = td.mode_live(self.entry, self.profile, "auto")
+            self.assertFalse(ok)
+            self.assertIn(words, said)
+            self.assertTrue(claude.done.wait(5))
+            self.assertEqual((claude.typed, claude.presses), ([b""], 0))
+
+    def test_one_at_a_time_a_chat(self):
+        FakeModeSession(self, self.profile)
+        self.assertTrue(td.stop_turn("mode:job7"))
+        self.assertEqual(td.mode_live(self.entry, self.profile, "auto"), (False, "Talpy Den is changing its mode already"))
+        td.stop_turn("mode:job7", forget=True)
+        self.assertTrue(td.mode_live(self.entry, self.profile, "auto")[0])
+        self.assertTrue(td.stop_turn("mode:job7"), "let go once done")
 
 
 class TtySizeTests(unittest.TestCase):
@@ -4407,6 +4540,28 @@ class ModeTests(unittest.TestCase):
             with open(path, "a") as f:   # (changed later on: the newest one)
                 f.write(json.dumps({"type": "permission-mode", "permissionMode": "plan"}) + "\n")
             self.assertEqual(td.ChatCache(Path(d) / "chats.json").edits(path)["mode"], "plan")
+
+    def test_a_jobs_saved_mode(self):
+        # (Claude rewrites it as the mode changes: Shift+Tab in the chat, checked live on 2.1.337)
+        self.assertEqual(td.job_mode({"respawnFlags": ["--model", "haiku", "--permission-mode", "acceptEdits"]}), "acceptEdits")
+        self.assertEqual(td.job_mode({"respawnFlags": ["--permission-mode=manual"]}), "default")
+        for job in ({"respawnFlags": ["--model", "haiku"]}, {"respawnFlags": ["--permission-mode", "sideways"]}, None, {}):
+            self.assertIsNone(td.job_mode(job))
+
+    def test_claudes_mode_line_read_as_it_redraws_it(self):
+        # (its whole screen for the attach, then only what changed, each change from the top left: ESC[H)
+        frame = ("\x1b[?2026h\x1b[2J\x1b[H✻ Working…\x1b[44;1H" + "─" * 30 + "\x1b[1B\r❯\xa0\r\x1b[1B" + "─" * 30
+                 + "\x1b[47;3H⏵⏵ accept edits on (shift+tab to cycle) · ← 1 agent\x1b[?2026l").encode()
+        screen = td.attach_screen(frame)
+        self.assertEqual(td.mode_on_screen(screen), "acceptEdits")
+        # a shorter line drawn over it: the rest erased (ESC[K)
+        change = "\x1b[?2026h\x1b[H\r\x1b[2C\x1b[46B⏸ manual mode on · ← 1 agent\x1b[K\x1b[?2026l".encode()
+        self.assertEqual(td.attach_screen(frame + change), screen, "the frame alone, as before")
+        after = td.attach_screen(frame + change, after=True)
+        self.assertEqual(after.splitlines()[46], "  ⏸ manual mode on · ← 1 agent")
+        self.assertEqual(td.mode_on_screen(after), "default")
+        # its words in the chat above its prompt aren't its line
+        self.assertIsNone(td.mode_on_screen("I turned ⏵⏵ auto mode on for you\n" + "─" * 30 + "\n❯\n" + "─" * 30 + "\n  ? for shortcuts"))
 
 
 class TerminalTests(unittest.TestCase):

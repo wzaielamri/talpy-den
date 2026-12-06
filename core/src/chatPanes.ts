@@ -31,7 +31,7 @@ import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, Te
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -1094,6 +1094,7 @@ class Pane implements Disposable, ReadPlace {
       profile: session?.profile ?? "",
       shared: session?.shared ?? null,
       mode: session?.peek?.mode ?? "",
+      modeSwitch: modeSwitch(session),
       plan: session?.plan ? { title: session.plan.title } : null,
       agents: session?.agents ?? null,
       workflows: session?.workflows ?? null,

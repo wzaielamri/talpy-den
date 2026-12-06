@@ -97,6 +97,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "moveAccount" }, "moveAccount", [chat]],
     [{ act: "moveToClaudeCode" }, "moveToClaudeCode", [chat]],
     [{ act: "remoteControl", on: true }, "remoteControl", [chat, true]],
+    [{ act: "pickMode" }, "pickMode", [chat]],
     [{ act: "stop" }, "stop", [chat]],
     [{ act: "hide" }, "dismiss", [chat]],
   ];
@@ -339,6 +340,41 @@ test("a move turns Remote Control off first; one that won't go off moves all the
   plain.fake.answer.pick = (items) => items[0];
   await runChatAct(plain.deps, chat, { act: "moveAccount" });
   assert.deepEqual(plain.helpers, [moved]);
+});
+
+test("a background chat's mode tag picks its permission mode: Shift+Tab's modes, then pane.py by its id", async () => {
+  const bg = session({ kind: "bg", pid: 4242, state: "working", jobId: "j1", bgStop: true, peek: { mode: "auto" } as Session["peek"] });
+  const chat = { key: bg.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "bg", pid: 4242 } as ChatRef;
+  const set = (mode: string, host?: string) => ["pane.py", ["--set-options", "c1", "--permission-mode", mode, "--profile", ".claude-personal", ...(host ? ["--host", host] : [])]];
+  const { fake, helpers, deps } = realActions(stateOf([account("personal", 40, { sessions: [bg] })]), [{ ok: true, message: "Switched to plan mode" }]);
+  fake.answer.pick = (items) => items.find((i) => i.label === "Plan mode");
+  assert.deepEqual(await runChatAct(deps, chat, { act: "pickMode" }), { ok: true, message: "" });
+  const pick = fake.recorded.picks[0];
+  // (not bypass permissions: Claude offers it only in a chat started with it allowed)
+  assert.deepEqual(pick.items.map((i) => [i.label, i.description]), [["Manual mode", ""], ["Accept edits", ""], ["Plan mode", ""], ["Auto mode", "now"]]);
+  assert.equal(pick.options?.title, "Permission mode of “Fix it”");
+  assert.deepEqual(helpers, [set("plan")]);
+  // the mode it's in, or Escape: nothing runs
+  const same = realActions(stateOf([account("personal", 40, { sessions: [bg] })]));
+  same.fake.answer.pick = (items) => items.find((i) => i.description === "now");
+  await runChatAct(same.deps, chat, { act: "pickMode" });
+  same.fake.answer.pick = () => undefined;
+  await runChatAct(same.deps, chat, { act: "pickMode" });
+  assert.deepEqual(same.helpers, []);
+  // one at rest (no process): from its next message; an SSH host's goes there; what went wrong is said
+  const parked = session({ kind: "bg", pid: null, state: "waiting", jobId: "j1" });
+  const rest = realActions(stateOf([account("personal", 40, { sessions: [parked] })]), [{ ok: false, message: "Couldn't change its saved options" }]);
+  rest.fake.answer.pick = (items) => items[0];
+  const said = await runChatAct(rest.deps, { ...chat, pid: null, host: undefined }, { act: "pickMode" });
+  assert.equal(rest.fake.recorded.picks[0].options?.placeHolder, "from its next message");
+  assert.deepEqual(said, { ok: false, message: "Permission mode: Couldn't change its saved options" });
+  assert.deepEqual(rest.errors, ["Permission mode: Couldn't change its saved options"]);
+  assert.deepEqual(rest.helpers, [set("default")]);
+  // a terminal's: Shift+Tab there, nothing asked or run
+  const term = session({ kind: "chat", pid: 4242, state: "idle" });
+  const there = realActions(stateOf([account("personal", 40, { sessions: [term] })]));
+  assert.equal((await runChatAct(there.deps, { ...chat, kind: "chat" }, { act: "pickMode" })).ok, false);
+  assert.deepEqual([there.fake.recorded.picks.length, there.helpers.length], [0, 0]);
 });
 
 test("a renamed chat (its name changed in the state) opens, resumes, queues and stars by its id, as before", async () => {

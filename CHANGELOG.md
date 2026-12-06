@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A chat's permission mode from its tag:** a background chat's mode tag (on its row and in Talpy Chat's header) is a click: pick Manual, Accept edits, Plan or Auto. A running chat switches at once, also while Claude works (Talpy Den presses Shift+Tab in it, as you would in its terminal); one at rest switches with its next message.
+- **The mode tag is current:** a background chat's tag shows a mode change at once, also one made in its terminal, instead of after your next message.
+- **Tags with an icon** (Send, Shared, Remote Control, Keeps going, Open in) are as high as the others and line up with them.
+
 ## 1.26.1 (2026-12-06)
 
 - **Keep only on … unshares a chat that moved to another folder:** a shared chat that later moved into another folder (a worktree) is filed there on that account, and Keep only on looked for its other copies in one folder only, so it said the chat was a normal chat again while it stayed shared. It now finds each account's copy wherever it is, and so does Delete.

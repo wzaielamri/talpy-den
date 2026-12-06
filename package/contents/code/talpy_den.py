@@ -1404,6 +1404,11 @@ def finish_row(row, job, job_id, profile, ctx, alive):
                 row["peek"] = dict(row["peek"], mode=rec["mode"])
             if rec.get("ultra") and not row["peek"].get("ultracode"):
                 row["peek"] = dict(row["peek"], ultracode=True)
+        # (a background chat's mode as it is now: its job's options, which Claude rewrites as it changes, Shift+Tab
+        # in it say; its transcript names it only with your next message)
+        saved = job_mode(job) if row["kind"] == "bg" and row["peek"] else None
+        if saved and saved != row["peek"].get("mode"):
+            row["peek"] = dict(row["peek"], mode=saved)
         peek = row["peek"] or {}
         if row.get("workingOn") and row["workingOn"] == clean_text(peek.get("prompt"), WORKING_ON_CHARS):
             # (a message you sent while it works is its job's detail at first: your words, not Claude's)
@@ -9133,11 +9138,12 @@ def last_model(path):
         nbytes *= 4
 
 
-def replace_options(flags, model=None, effort=None):
-    """claude's options (a job's respawnFlags) with the model and effort
-    given in place of the ones they name (None: as they are; "": none, so
-    Claude's default)."""
-    drop = ({"--model", "-m"} if model is not None else set()) | ({"--effort"} if effort is not None else set())
+def replace_options(flags, model=None, effort=None, mode=None):
+    """claude's options (a job's respawnFlags) with the model, effort and
+    permission mode given in place of the ones they name (None: as they
+    are; "": none, so Claude's default)."""
+    drop = ({"--model", "-m"} if model is not None else set()) | ({"--effort"} if effort is not None else set()) \
+        | ({"--permission-mode"} if mode is not None else set())
     out, i = [], 0
     while i < len(flags):
         name = flags[i].partition("=")[0] if isinstance(flags[i], str) else ""
@@ -9146,26 +9152,29 @@ def replace_options(flags, model=None, effort=None):
             continue
         out.append(flags[i])
         i += 1
-    return out + chat_options(model or None, effort or None)
+    return out + chat_options(model or None, effort or None, mode or None)
 
 
-# A model or effort picked in Talpy Chat for a chat with no background job of
-# its own (it last ran in a terminal, now closed: chatpick.py): its next wake
-# from here goes on with them (go_on_with), and its job has them from then on
+# A model, effort or permission mode picked in Talpy Chat (a mode: from its
+# tag) for a chat with no background job of its own (it last ran in a
+# terminal, now closed: chatpick.py): its next wake from here goes on with
+# them (go_on_with), and its job has them from then on
 PICKED_FILE = "chat-options.json"
+PICKED_KEYS = ("model", "effort", "mode")
 
 
 def picked_options(home, chat_id):
-    """{"model"?, "effort"?} picked in Talpy Chat for a chat's next wake, or {}."""
+    """{"model"?, "effort"?, "mode"?} picked for a chat's next wake, or {}."""
     data = read_json(state_dir(cache_dir(home)) / PICKED_FILE)
     got = data.get(chat_id) if isinstance(data, dict) else None
-    return {k: v for k, v in got.items() if k in ("model", "effort") and isinstance(v, str)} \
+    return {k: v for k, v in got.items() if k in PICKED_KEYS and isinstance(v, str)} \
         if isinstance(got, dict) else {}
 
 
-def keep_picked(home, chat_id, model=None, effort=None, drop=False):
-    """Keep a chat's picked model and effort (None: as they are; "": Claude's
-    default) for its next wake, or drop them (it woke with them)."""
+def keep_picked(home, chat_id, model=None, effort=None, drop=False, mode=None):
+    """Keep a chat's picked model, effort and permission mode (None: as they
+    are; "": Claude's default) for its next wake, or drop them (it woke with
+    them)."""
     path = state_dir(cache_dir(home)) / PICKED_FILE
     data = read_json(path)
     data = data if isinstance(data, dict) else {}
@@ -9175,7 +9184,7 @@ def keep_picked(home, chat_id, model=None, effort=None, drop=False):
         data.pop(chat_id)
     else:
         now = dict(data[chat_id]) if isinstance(data.get(chat_id), dict) else {}
-        now.update({k: v for k, v in (("model", model), ("effort", effort)) if v is not None})
+        now.update({k: v for k, v in (("model", model), ("effort", effort), ("mode", mode)) if v is not None})
         data[chat_id] = dict(now, at=int(time.time() * 1000))
     write_json_atomic(path, data, private=True)
 
@@ -9422,12 +9431,14 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     flags = saved_flags(record.get("respawnFlags")) if own_job else {}
     mode = flags.get("mode") or mode
     model, effort = flags.get("model") or guess_model, flags.get("effort") or guess_effort
-    # (a model or effort you picked in Talpy Chat for it while it had no job of its own: "" is Claude's default)
+    # (a model, effort or mode you picked for it while it had no job of its own: "" is Claude's default)
     picked = picked_options(home, chat_id)
     if "model" in picked:
         model = picked["model"] or None
     if "effort" in picked:
         effort = picked["effort"] or None
+    if picked.get("mode"):
+        mode = picked["mode"]
     wakes = own_job and settled
     if settings is None and own_job and not wakes:
         settings = hook_settings(record.get("respawnFlags"))   # (a copy of a chat Talpy Chat hooked keeps the hook)
@@ -10100,18 +10111,20 @@ def whole_frame(shown):
     return at >= 0 and shown.find(FRAME_END.encode(), at) >= 0
 
 
-def attach_screen(shown):
+def attach_screen(shown, after=False):
     """The screen a background session drew again as it was attached to
     (shown: the terminal's output, bytes), as text, a line a row: its last
     whole frame (whole_frame), drawn with the cursor moves Claude uses (CR,
-    LF, ESC[n A B C D G, ESC[r;c H), colours and the rest left out. None when
-    it isn't all there."""
+    LF, ESC[n A B C D G, ESC[r;c H) and its erases (ESC[n K, ESC[n J),
+    colours and the rest left out. None when it isn't all there. after: with
+    what it changed since, as it drew it (Claude redraws only what changed,
+    each change from the top left: ESC[H)."""
     raw = shown.decode("utf-8", "replace")
     at = raw.rfind(FRAME_CLEAR)
     end = raw.find(FRAME_END, at) if at >= 0 else -1
     if at < 0 or end < 0:
         return None
-    part, rows, r, c, pos = raw[at:end], {}, 0, 0, 0
+    part, rows, r, c, pos = raw[at:len(raw) if after else end], {}, 0, 0, 0
     for m in ANSI_CODES.finditer(part + "\x1b[m"):
         for ch in part[pos:m.start()]:
             if ch == "\r":
@@ -10138,6 +10151,14 @@ def attach_screen(shown):
                 c = n - 1
             else:
                 r, c = n - 1, ((nums[1] if len(nums) > 1 else 0) or 1) - 1
+        elif code.startswith("\x1b[") and code[-1] in "KJ" and "?" not in code:
+            how = int(code[2:-1]) if code[2:-1].isdigit() else 0
+            line = rows.get(r, {})
+            for col in [col for col in line if (col >= c if how == 0 else col <= c if how == 1 else True)]:
+                del line[col]
+            if code[-1] == "J":   # (and the rows under it, above it, or all)
+                for row in [row for row in rows if (row > r if how == 0 else row < r if how == 1 else True)]:
+                    rows[row] = {}
     return "\n".join("".join(row.get(i, " ") for i in range(max(row) + 1)) if row else ""
                      for row in (rows.get(i, {}) for i in range(max(rows) + 1 if rows else 0)))
 
@@ -10645,6 +10666,152 @@ def remote_control_live(home, extra_dirs, entry, runs_on, on, profile_key=None, 
     if on:
         return True, ("Remote Control is on" if page else "Remote Control is turning on"), page
     return (True, "Remote Control is off", None) if page is None else (False, "Remote Control is still on", page)
+
+
+# ---------------------------------------------------------------- Permission mode in a background chat
+#
+# A click on a background chat's mode tag picks its permission mode. Claude
+# Code has no request that sets a running session's mode from outside (its
+# SDK's set_permission_mode is for claude -p; the background service has
+# none, nor a slash command). In its terminal Shift+Tab goes to the next
+# mode: Manual, Accept edits, Plan, Bypass permissions (only in a session
+# started with it allowed: --dangerously-skip-permissions,
+# --allow-dangerously-skip-permissions), Auto (only where Claude offers auto
+# mode), then Manual again; Don't ask goes to Manual and isn't in the round
+# (Claude Code 2.1.337's cycle). Talpy Den presses Shift+Tab in a live
+# background session as you would, through a moment's attach (as Stop
+# does), and reads Claude's line under the prompt after each press ("⏸
+# manual mode on", "⏵⏵ accept edits on", "⏸ plan mode on", "⏵⏵ auto mode
+# on"…: Claude redraws that line at once) till it says the mode picked.
+# Back at a mode it went through, the one picked isn't one Claude offers in
+# the chat: it stops there. Claude takes Shift+Tab at once, also while it
+# works, and goes through the modes between, a moment each, as with your
+# presses. Claude saves the new mode in its job's options at once
+# (respawnFlags' --permission-mode: a row reads it there, job_mode); its
+# transcript names it with your next message. Nothing is pressed while a
+# prompt or dialog of Claude's is open (the session's status waiting:
+# Shift+Tab is one of its keys there), nor while the screen shows one of its
+# agents or its lists have the keys (above), nor where Claude's line says no
+# mode. One at a time a chat. Undocumented, as Stop: only on the Claude Code
+# versions it was checked on (bg_stop_known).
+
+MODE_KEY = b"\x1b[Z"  # Shift+Tab, as a terminal sends it
+MODE_WAIT = 1.5  # seconds for Claude to say the next mode after a press
+MODE_ROUND = 6  # presses at most: once round Claude's modes (5 at most), and back
+MODE_WORDS = {"manual mode": "default", "accept edits": "acceptEdits", "plan mode": "plan", "auto mode": "auto",
+              "bypass permissions": "bypassPermissions", "don't ask": "dontAsk"}
+MODE_LINE = re.compile(r"(?:^|\s)(?:⏸|⏵⏵)\s*(" + "|".join(map(re.escape, MODE_WORDS)) + r") on\b")
+MODE_TITLES = {"default": "Manual mode", "acceptEdits": "Accept edits", "plan": "Plan mode", "auto": "Auto mode",
+               "bypassPermissions": "Bypass permissions", "dontAsk": "Don't ask"}
+LIVE_MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions")  # (Shift+Tab's round)
+MODE_NOT_OFFERED = {
+    "auto": "Claude doesn't offer auto mode in this chat (Shift+Tab skips it)",
+    "bypassPermissions": ("Claude offers bypass permissions only in a chat started with it allowed "
+                          "(--dangerously-skip-permissions or --allow-dangerously-skip-permissions)"),
+}
+
+
+def mode_on_screen(screen):
+    """The permission mode Claude's line under a chat's prompt says ("⏸
+    manual mode on", "⏵⏵ auto mode on"…), or None."""
+    for line in reversed(screen_foot(screen)[1]):
+        m = MODE_LINE.search(line)
+        if m:
+            return MODE_WORDS[m.group(1)]
+    return None
+
+
+def job_mode(job):
+    """The permission mode a background job's saved options name
+    (respawnFlags' --permission-mode: Claude rewrites it as the mode
+    changes), or None."""
+    mode = saved_flags(job.get("respawnFlags")).get("mode") if isinstance(job, dict) else None
+    mode = "default" if mode == "manual" else mode
+    return mode if mode in PERMISSION_MODES else None
+
+
+def mode_through_attach(path, key, job_id, size, want):
+    """mode_live's presses (path: the service's socket): (ok, message)."""
+    import socket
+    title = MODE_TITLES[want]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            answer, shown = attach_session(s, path, key, job_id, size)
+            if answer is None:
+                return False, shown
+            worker = answer.get("workerCliVersion")
+            if worker and not bg_stop_known(worker):
+                return False, (f"Talpy Den can't change the mode of a background chat of Claude Code {worker} yet: "
+                               "open it in a terminal (claude attach) and press Shift+Tab there")
+            if answer.get("booting"):
+                return False, "It's starting: try again in a moment"
+            shown = read_frame(s, shown, BG_STOP_FRAME_WAIT)
+            screen = attach_screen(shown)
+            if screen is not None and agent_view_on_screen(screen):
+                return False, ("Its terminal shows one of its agents: switch it back to the main chat (claude attach), "
+                               "then change its mode")
+            if screen is not None and foot_focused(screen):
+                return False, "Its terminal has its agents or tasks list open: close it there (claude attach, then Esc) first"
+            now = mode_on_screen(screen) if screen is not None else None
+            if now is None:
+                return False, "Talpy Den can't see its mode: open it in a terminal (claude attach) and press Shift+Tab there"
+            if now == want:
+                return True, f"It's in {title.lower()} already"
+            start, seen = now, {now}
+            for _ in range(MODE_ROUND):
+                if now == want:
+                    rc_read(s, most=BG_STOP_LINGER)
+                    return True, f"Switched to {title.lower()}"
+                s.sendall(MODE_KEY)
+                end, was = time.monotonic() + MODE_WAIT, now
+                while now == was and time.monotonic() < end:
+                    got = rc_read(s, quiet=0.05, most=max(0.01, end - time.monotonic()))
+                    if got:
+                        shown += got
+                        now = mode_on_screen(attach_screen(shown, after=True) or "") or now
+                if now == was:
+                    return False, (f"Its mode didn't change from {MODE_TITLES.get(now, now).lower()}: open it in a "
+                                   "terminal (claude attach) and press Shift+Tab there")
+                if now in seen:   # (round, and not there: back where it began, or at a mode it went through)
+                    rc_read(s, most=BG_STOP_LINGER)
+                    said = MODE_NOT_OFFERED.get(want, f"Claude doesn't offer {title.lower()} in this chat")
+                    return False, f"{said}, so its mode is as it was" if now == start \
+                        else f"{said}. It's in {MODE_TITLES[now].lower()} now"
+                seen.add(now)
+            return False, f"Its mode didn't get to {title.lower()}: it's in {MODE_TITLES.get(now, now).lower()} now"
+    except OSError:
+        return False, "Claude's background service didn't answer"
+
+
+def mode_live(entry, runs_on, want):
+    """Set a live background session's permission mode (entry: its session
+    file's, runs_on: the profile it runs on), as described above: (ok, message)."""
+    job_id, version = entry.get("jobId"), entry.get("version")
+    if want not in LIVE_MODES:
+        return False, f"Shift+Tab doesn't switch a running chat to {MODE_TITLES.get(want, want).lower()}"
+    if entry.get("kind") != "bg" or not valid_id(job_id):
+        return False, "In its terminal, Shift+Tab changes its mode"
+    if not bg_stop_known(version):
+        which = f"Claude Code {version}" if isinstance(version, str) and version else "this Claude Code"
+        return False, (f"Talpy Den can't change the mode of a background chat of {which} yet: "
+                       "open it in a terminal (claude attach) and press Shift+Tab there")
+    if entry.get("status") == "waiting":   # (a prompt or dialog of Claude's is open: Shift+Tab is one of its keys)
+        return False, ("A dialog of Claude's is open in it: close it first (claude attach)" if entry.get("waitingFor") == "dialog open"
+                       else "It waits for your answer to its prompt: answer it first")
+    size = tty_size(entry.get("pid"))
+    if size is None:
+        return False, ("Talpy Den can't read the size of its terminal (a terminal that shows it would be resized): "
+                       "open it in a terminal (claude attach) and press Shift+Tab there")
+    key, path = daemon_key(runs_on), daemon_socket(runs_on)
+    if not key or path is None:
+        return False, "Claude's background service can't be asked"
+    lock = f"mode:{job_id}"
+    if not stop_turn(lock):   # (one at a time a chat)
+        return False, "Talpy Den is changing its mode already"
+    try:
+        return mode_through_attach(path, key, job_id, size, want)
+    finally:
+        stop_turn(lock, forget=True)
 
 
 def live_background(profiles, chat_id):

@@ -103,6 +103,8 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       break;
     case "remoteControl":
       return outcome(await o.actions.remoteControl(chat, act.on));
+    case "pickMode":
+      return outcome(await o.actions.pickMode(chat));
     case "stop":
       await o.actions.stop(chat);
       break;

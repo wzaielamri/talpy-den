@@ -497,10 +497,12 @@ button:focus-visible {
   border-radius: 2px;
 }
 
+/* (its baseline is its text's, also with an icon first: a row that lines up by baseline, as a recent chat's or a plan's,
+   has a tag with an icon where it has a plain one, not raised by the icon's bottom edge) */
 .tag {
   display: inline-flex;
   flex: none;
-  align-items: center;
+  align-items: baseline;
   padding: 0 5px;
   border: 1px solid var(--td-tag-border);
   border-radius: 4px;
@@ -527,10 +529,16 @@ button:focus-visible {
   opacity: 1;
 }
 
-/* An icon in a tag: as big as the buttons' (16 px), the tag as high as a button's icon */
+/* An icon in a tag: as high as the tag's line of text, so a tag with one is as high as a plain tag beside it */
 .tag.with-icon {
   gap: 3px;
   padding: 0 4px 0 2px;
+}
+
+.tag > .icon {
+  align-self: center;
+  width: 1.45em;
+  height: 1.45em;
 }
 
 .tag.warning .icon:not([class*="tone-"]) {

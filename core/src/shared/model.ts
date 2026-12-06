@@ -1597,6 +1597,22 @@ export function modeHint(mode: string | null | undefined): string {
   }
 }
 
+// Talpy Den changes a chat's permission mode from its tag (pane.py --set-options --permission-mode): a background
+// chat's, one that runs on a Claude Code it knows (bgStop: Shift+Tab pressed in it) or one at rest (from its next
+// message). A terminal's or VS Code's Claude panel's: Shift+Tab there
+export function modeSwitch(s: { kind?: string; pid?: number | null; bgStop?: boolean } | null | undefined): boolean {
+  return !!s && s.kind === "bg" && (s.pid == null || !!s.bgStop);
+}
+
+// The modes its tag offers: Shift+Tab's round, without bypass permissions (Claude offers it only in a chat started
+// with it allowed)
+export const MODE_PICKS = ["default", "acceptEdits", "plan", "auto"] as const;
+
+// Its mode tag's tooltip (a row's, Talpy Chat's header's); canSwitch: a click picks another (modeSwitch)
+export function modeTagTitle(mode: string | null | undefined, canSwitch: boolean): string {
+  return `Permission mode: ${modeText(mode)}\n${modeHint(mode)}` + (canSwitch ? "\nClick to change it." : "");
+}
+
 // ---------------------------------------------------------------- plans
 
 // One of an account's plans, found by its key, as the extension knows it now

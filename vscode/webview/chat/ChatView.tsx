@@ -40,7 +40,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, clockText, modeHint, setClock, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, clockText, modeTagTitle, setClock, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -3355,8 +3355,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             (shared, Remote Control, Keeps going, its plan, its context); its subagents: their line under the header
             (AgentStrip) says what the row's Agents tag does, and more */}
         {chat && modeText(chat.mode) ? (
-          <Tag text={modeText(chat.mode)} warning={chat.mode === "bypassPermissions"}
-            title={`Permission mode: ${modeText(chat.mode)}\n${modeHint(chat.mode)}`} />
+          <Tag text={modeText(chat.mode)} warning={chat.mode === "bypassPermissions"} title={modeTagTitle(chat.mode, !!chat.modeSwitch)}
+            onClick={chat.modeSwitch ? () => post({ type: "chatAct", act: { act: "pickMode" } }) : undefined} />
         ) : null}
         {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
         {chat?.shared ? (

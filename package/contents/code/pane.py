@@ -136,6 +136,11 @@ its permission prompt and its review.
         idle stopped and woken again with them; one with no job kept for its
         next wake from here. {"ok", "message", "how": "now"|"next"|"terminal",
         "model", "effort"}
+  --set-options CHAT --profile P --permission-mode MODE
+        the chat's permission mode, picked from its mode tag (chatpick.set_mode):
+        a running background chat gets it at once (Shift+Tab pressed in it
+        till Claude says it), one at rest from its next message; one in a
+        terminal or VS Code's Claude panel not. {"ok", "message", "how", "mode"}
   --made CHAT --path PATH [--step ID] [--profile P] [--as-file]
         a picture, a plan or a page the chat made, as Talpy Chat shows it
         unfolded (made.py show: only one its transcript names, capped): a
@@ -3533,6 +3538,9 @@ def main(argv=None):
             result = {"ok": ok, "message": said}
         elif action == "--remote-control":
             result = remote_control(home, config_dirs, profile, target, session, on=not off)
+        elif action == "--set-options" and mode is not None:   # (its mode tag's pick: never with a model or effort)
+            import chatpick
+            result = chatpick.set_mode(home, config_dirs, profile, target, mode)
         elif action == "--set-options":
             import chatpick   # (a module of its own, as replies.py: compiled once and kept)
             prefix = []

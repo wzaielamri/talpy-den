@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- A background chat's **permission mode** tag is a click: Manual, Accept edits, Plan or Auto,
+  at once in a running chat (also while Claude works), else from its next message.
+
+### Fixed
+
+- A background chat's mode tag shows a mode change at once, not after your next message.
+- Tags with an icon (Send, Shared, Remote Control) are as high as the others and line up with them.
+
 ## 1.26.1
 
 ### Fixed

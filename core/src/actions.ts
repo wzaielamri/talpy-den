@@ -50,6 +50,9 @@ import {
   type HiddenKind,
   keptChat,
   machineStatus,
+  MODE_PICKS,
+  modeSwitch,
+  modeText,
   nextChatIndex,
   opensInTalpyChat,
   reopensInClaudeCode,
@@ -1688,6 +1691,41 @@ export class Actions {
       return answer.ok ? answer : { ok: false, message: `Remote Control: ${answer.message}` };
     } finally {
       this.rcAsked.delete(key);
+      this.refresh(chat.host);
+    }
+  }
+
+  // A background chat's permission mode, picked from its mode tag (modeSwitch): pane.py --set-options
+  // --permission-mode (here, on an SSH host or in a container). One that runs has it at once (Talpy Den presses
+  // Shift+Tab in it till Claude says it, also while it works); one at rest from its next message. Bypass permissions
+  // isn't offered (Claude offers it only in a chat started with it allowed). One at a time a chat: a second pick
+  // while the first is on its way does nothing
+  private modeAsked = new Set<string>();
+  async pickMode(chat: ChatRef): Promise<ActResult> {
+    if (this.demoOnly()) return NOT_DONE;
+    const row = machineStatus(this.dash.state(), chat.host)?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
+    if (!modeSwitch(row ?? chat)) return this.outcome({ ok: false, message: "in its terminal, Shift+Tab changes it" }, "Permission mode");
+    const now = row?.peek?.mode ?? "";
+    const items = MODES.filter(([value]) => (MODE_PICKS as readonly string[]).includes(value))
+      .map(([value, , detail]) => ({ label: modeText(value), value, detail, description: value === now ? "now" : "" }));   // (as its tag says them)
+    const running = (row ?? chat).pid != null;
+    const pick = await this.host.pick(items, {
+      title: `Permission mode of “${chat.name}”`,
+      placeHolder: running ? "it changes at once, also while Claude works (Shift+Tab in the chat)" : "from its next message",
+    });
+    if (!pick || pick.value === now) return DONE;
+    const id = chat.chatId || chat.sessionId;
+    const key = `${chat.host ?? ""}|${chat.profileDir}|${id}`;
+    if (this.modeAsked.has(key)) return DONE;
+    this.modeAsked.add(key);
+    try {
+      const r = await this.backend.pane(["--set-options", id, "--permission-mode", pick.value, ...(chat.profileDir ? ["--profile", chat.profileDir] : []),
+        ...(chat.host ? ["--host", chat.host] : this.settings.configDirArgs())], chat.host ? 60000 : 30000);
+      const answer = { ok: !!r.ok, message: String(r.message ?? (r.ok ? "" : "That didn't work")) };
+      if (answer.ok && answer.message) this.dash.setActionInfo(`${chat.name}: ${answer.message}`);
+      return this.outcome(answer, "Permission mode");
+    } finally {
+      this.modeAsked.delete(key);
       this.refresh(chat.host);
     }
   }

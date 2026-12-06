@@ -314,6 +314,7 @@ export interface PaneChat {
   profile: string;
   shared: Session["shared"];
   mode: string;
+  modeSwitch: boolean; // a click on its mode tag picks another (modeSwitch: a background chat's)
   plan: { title: string } | null;
   agents: Session["agents"];
   workflows?: Session["workflows"]; // its workflow runs (a line each under the header, beside its subagents' and tasks')

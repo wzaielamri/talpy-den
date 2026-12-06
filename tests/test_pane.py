@@ -2954,6 +2954,38 @@ class ChatPickTests(SendFixture):
         options = self.cli("--conversation", SID, "--profile", ".claude-work")["options"]
         self.assertEqual((options["effort"], options["next"]), ("medium", True))
 
+    def test_its_mode_tag_picks_its_permission_mode(self):
+        # at rest with a job of its own: what Claude wakes it with gets it, never your settings
+        write(self.state, {"sessionId": SID, "respawnFlags": ["--permission-mode", "auto", "--model", "haiku"]})
+        answer = self.cli("--set-options", SID, "--profile", ".claude-work", "--permission-mode", "plan")
+        self.assertEqual(answer, {"ok": True, "how": "next", "mode": "plan", "message": "Switches to plan mode with its next message"})
+        self.assertEqual(self.flags(), ["--model", "haiku", "--permission-mode", "plan"])
+        mode = lambda m: self.pick.set_mode(self.home, [], ".claude-work", SID, m, wait=1)
+        self.assertFalse(mode("bypassPermissions")["ok"])   # (Claude wakes a background chat in it only when started so)
+        self.assertEqual(mode("sideways")["message"], "Not a permission mode: sideways")
+        self.assertEqual(self.flags(), ["--model", "haiku", "--permission-mode", "plan"])
+        # running in the background: Shift+Tab in it (talpy_den.mode_live), also while it works
+        self.live(kind="bg", status="busy", jobId=SID[:8])
+        with mock.patch.object(td, "mode_live", return_value=(True, "Switched to manual mode")) as live:
+            self.assertEqual(mode("manual"), {"ok": True, "how": "now", "mode": "default", "message": "Switched to manual mode"})
+        self.assertEqual(live.call_args[0][2], "default")
+        # in a terminal or VS Code's Claude panel: Shift+Tab there
+        self.live(kind="interactive", status="idle")
+        self.assertEqual(mode("auto"), {"ok": False, "how": "terminal", "mode": "auto",
+                                        "message": "It runs in a terminal: Shift+Tab there changes its mode"})
+        self.live(kind="interactive", status="idle", entrypoint="claude-vscode")
+        self.assertIn("VS Code's Claude panel", mode("auto")["message"])
+        # no job of its own: kept for its next wake from here, which goes on in it
+        (self.home / ".claude-work/sessions/30.json").unlink()
+        self.state.unlink()
+        self.assertEqual(mode("acceptEdits")["how"], "next")
+        self.assertEqual(td.picked_options(self.home, SID), {"mode": "acceptEdits"})
+        self.assertEqual(self.send()["how"], "background")
+        argv = self.calls()[-1]
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "acceptEdits")
+        self.assertEqual(td.picked_options(self.home, SID), {})
+        self.assertEqual(json.loads(self.settings.read_text()), {"model": "opus"})
+
     def test_a_chat_with_no_job_of_its_own_wakes_with_them_from_here(self):
         # (it last ran in a terminal, closed now: kept for its next wake from Talpy Chat or a go-on)
         answer = self.set(model="haiku", effort="max")
