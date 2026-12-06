@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.26.1 (2026-12-06)
 
 - **Keep only on … unshares a chat that moved to another folder:** a shared chat that later moved into another folder (a worktree) is filed there on that account, and Keep only on looked for its other copies in one folder only, so it said the chat was a normal chat again while it stayed shared. It now finds each account's copy wherever it is, and so does Delete.
 - **Keep only on … while the chat runs there:** keeping a shared chat only on the account that has it open no longer waits for you to exit it; it goes on there with the same file. A chat open on an account that would lose it is still refused.
