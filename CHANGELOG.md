@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.26.3 (2026-12-06)
 
 - **The app: a click opens a chat in the chat area:** by default a click on a chat shows it in the dashboard's window, in place of the chat you were in last there (one with text you haven't sent keeps its place: the new one opens beside it), instead of in a window of its own. **Open chats in** (Settings, App) has three choices now: the chat area, the chat area side by side, and their own window.
 - **The app: where a chat opens, from its menu:** a chat's ⋯ menu (or a right-click) has **Open in the chat area**, **Open side by side** (was *Add to the chat area*) and **Open in its own window**, the one a click does marked *Click*; a dashboard row's menu also has **Click opens in ▸**, which sets what a click does.

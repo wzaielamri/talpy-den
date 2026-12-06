@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.26.3
+
+- No changes in the extension. This release changes the Talpy Den app: a click on a chat
+  opens it in the app's chat area, and a chat's menu offers where it opens.
+
 ## 1.26.2
 
 ### New
