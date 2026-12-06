@@ -43,6 +43,7 @@ const ALLOWED: Record<string, string[]> = {
   "core/src/chatPanes.ts": [
     "its chat's VS Code link", // (a chat in VS Code's Claude Code panel: its link)
     "it was last open in VS Code's Claude panel", // (a chat that isn't open, last open there: a held reply asks first)
+    "its chat is open in VS Code's Claude panel", // (a chat open there, which takes no message from outside: a held reply can't go)
   ],
   "core/src/shared/model.ts": [
     "nor in VS Code's Claude Code extension", // (where claude was looked for, as actions.ts says)

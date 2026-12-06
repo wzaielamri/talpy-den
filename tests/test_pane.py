@@ -1923,15 +1923,27 @@ class SendTests(SendFixture):
             self.assertEqual(went_on.call_args[1]["prefix"], [])
 
     def test_vscode(self):
+        # open in VS Code's Claude panel, which takes no message from outside (Claude Code's link puts a prompt in only
+        # for a chat no tab has: else "Session is already open. Your prompt was not applied"): its link only shows it,
+        # the message goes to the clipboard
         self.live(entrypoint="claude-vscode")
         answer = self.send(text="also: README & a+b 100%20")
-        self.assertEqual(answer["how"], "vscode")
+        self.assertEqual((answer["how"], answer["paste"], answer["message"]), ("vscode", True, pane.IN_PANEL))
         base, query = answer["link"].split("?", 1)
         self.assertEqual(base, "vscode://anthropic.claude-code/open")
         # VS Code decodes the query once, the extension's URLSearchParams again
         from urllib.parse import parse_qs, unquote
+        self.assertEqual(parse_qs(unquote(query)), {"session": [SID]})
+        query = pane.vscode_prompt_link(SID, "also: README & a+b 100%20").split("?", 1)[1]
         self.assertEqual(parse_qs(unquote(query)), {"session": [SID], "prompt": ["also: README & a+b 100%20"]})
         self.assertEqual(self.calls(), [])
+        # copied here, but not on an SSH host, nor for a caller that copies it (the app's, VS Code's: --no-copy)
+        for extra, copies in (((), 1), (("--remote",), 0), (("--no-copy",), 0)):
+            with mock.patch.object(pane, "copy_to_clipboard", return_value=True) as copy:
+                answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "  hi  ", *extra)
+            self.assertEqual((answer["how"], copy.call_count), ("vscode", copies), extra)
+            if copies:
+                copy.assert_called_once_with("hi")
 
     def test_tmux(self):
         self.live(tmux="main:1.%3")
@@ -2013,6 +2025,11 @@ class SendTests(SendFixture):
         with mock.patch("remote.host_answer", return_value=good):
             answer = self.cli("--send", SID, "--session", other, "--host", "lab", "--text", "x")
         self.assertEqual(answer["link"], good["link"])
+        # (open in the host's VS Code panel: the link without the message, which is pasted)
+        for link in (pane.vscode_prompt_link(SID, "and the docs"), pane.vscode_open_link(SID)):
+            with mock.patch("remote.host_answer", return_value={"ok": True, "how": "vscode", "paste": True, "link": link}):
+                answer = self.cli("--send", SID, "--host", "lab", "--text", "and the docs")
+            self.assertEqual(answer["link"], pane.vscode_open_link(SID))
 
     def test_a_long_text_comes_in_a_file_of_its_own(self):
         # (one command-line argument holds 128 KiB at most: VS Code hands over a long reply in a file)
@@ -3868,10 +3885,16 @@ class TypeInTests(SendFixture):
                          ("copy", "It's in the clipboard. It's asking you something: answer that first, then paste it there", 0))
 
     def test_vscode_and_the_clipboard(self):
+        # (open in VS Code's Claude panel, which takes no text from outside: its link shows it, the text is pasted)
         self.live(entrypoint="claude-vscode")
-        answer = self.cli("--type-in", SID, "--text", "/model fable")
-        self.assertEqual(answer["how"], "vscode")
-        self.assertTrue(answer["link"].endswith("&prompt=%252Fmodel+fable"), answer)
+        with mock.patch.object(pane, "copy_to_clipboard", return_value=True) as copied:
+            answer = self.cli("--type-in", SID, "--text", "/model fable")
+        self.assertEqual((answer["how"], answer["paste"], answer["link"], answer["message"]),
+                         ("vscode", True, pane.vscode_open_link(SID), pane.IN_PANEL_TYPED))
+        copied.assert_called_once_with("/model fable")
+        with mock.patch.object(pane, "copy_to_clipboard") as copied:
+            self.assertEqual(self.cli("--type-in", SID, "--text", "/model fable", "--no-copy")["how"], "vscode")
+        self.assertEqual(copied.call_count, 0)
         # a background chat, one in a terminal, one that isn't running: the clipboard
         (self.home / ".claude-work/sessions/30.json").unlink()
         with mock.patch.object(pane, "copy_to_clipboard", return_value=True) as copied:

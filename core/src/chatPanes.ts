@@ -423,6 +423,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (!r.ok) return said(r.trustAsk ? "Claude doesn't trust its folder yet, and nothing can ask now" : "the backend didn't send it");
     if (r.how === "ask") return said(r.panel ? "it was last open in VS Code's Claude panel, and its tab is gone"
       : "its terminal takes no text from outside, and its tab is gone");
+    // (open in Claude Code's panel, which takes no message from outside: it needs pasting, and there's no clipboard now)
+    if (r.how === "vscode" && r.paste) return said("its chat is open in VS Code's Claude panel, which can't take a message from outside");
     if (r.how === "vscode") {
       // (this computer's chat in Claude Code's panel: the link opens in the VS Code window that runs it, jump.py's
       // way, which needs no window here; an SSH host's would need this one)
@@ -527,6 +529,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (r.ok && typeof r.chat === "string" && CHAT_ID.test(r.chat) && r.chat !== chatId)
       for (const place of [this.panes, this.tiles]) place.get(`${host}|${chatId}`)?.goOnWith(r.chat);
     if (r.ok && r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
+      // (your message in the clipboard: one open in the panel takes it only so, one it opens if a tab still had it)
+      await this.host.clipboard.write(text);
       // (this computer's chat: in the VS Code window that runs it, raised first, not the one used last)
       if (host) await this.host.openExternal(r.link);
       else {
@@ -547,7 +551,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     // (enter goes as auto: the copy is the host's clipboard, also in a remote window)
-    const args = ["--send", chatId, "--how", how === "enter" ? "auto" : how, ...(sid ? ["--session", sid] : []),
+    const args = ["--send", chatId, "--how", how === "enter" ? "auto" : how, "--no-copy", ...(sid ? ["--session", sid] : []),
                   ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(afterTurn ? ["--after-turn", "--name", chat.name || ""] : []),
                   ...(suggests(this.host) ? ["--suggest"] : []),   // (a chat it wakes predicts your reply: pane.py PREDICT_ENV)
                   ...(host ? ["--host", host] : this.settings.configDirArgs())];
@@ -576,6 +580,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       undefined, { "--text": text });
     if (!r.ok) return { ok: false, message: String(r.message ?? "That didn't work") };
     if (r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
+      await this.host.clipboard.write(text);   // (open in the panel, which takes no text from outside: pasted there)
       if (host) await this.host.openExternal(r.link);
       else {
         const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...this.settings.configDirArgs()]);

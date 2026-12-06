@@ -110,8 +110,30 @@ test("a chat that isn't open, last open in VS Code's Claude panel: asked first, 
     await say({ type: "send", text: "hi", how: "panel", afterTurn: false }, 2);
     assert.equal(sends[1][sends[1].indexOf("--how") + 1], "panel");
     assert.deepEqual(linked.map((a) => a.slice(0, 2)), [["--vscode-link", row.sessionId]]);
+    // (copied too, here and not by pane.py: in case VS Code still had the chat open, where Claude Code takes no prompt)
+    assert.equal(await fake.clipboard.read(), "hi");
+    assert.ok(sends.every((a) => a.includes("--no-copy")));
     await say({ type: "send", text: "hi", how: "background", afterTurn: false }, 3);
     assert.equal(sends[2][sends[2].indexOf("--how") + 1], "background");
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("a chat open in VS Code's Claude panel, which takes no message from outside: the message copied, the chat shown", async () => {
+  const link = (sid: string) => `vscode://anthropic.claude-code/open?session=${sid}`;
+  const { fake, surfaces, panes, row, linked, say } = sendSetup((args) =>
+    ({ ok: true, how: "vscode", paste: true, link: link(args[1]), message: "The chat is open in VS Code's Claude panel" }));
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    await say({ type: "send", text: "and the docs", how: "auto", afterTurn: false }, 1);
+    assert.equal(await fake.clipboard.read(), "and the docs");
+    assert.deepEqual(linked.map((a) => a.slice(0, 3)), [["--vscode-link", row.sessionId, link(row.chatId || row.sessionId)]]);
+    assert.deepEqual(surface.of("result").filter((m) => m.kind === "send").map((m) => [m.ok, m.message]),
+      [[true, "The chat is open in VS Code's Claude panel"]]);
   } finally {
     panes.dispose();
   }

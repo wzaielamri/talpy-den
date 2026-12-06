@@ -93,11 +93,13 @@ its permission prompt and its review.
         Copy's text of a reply (or a prompt of yours) the conversation shows
         cut at TEXT_CHARS: all of it, from the transcript (replies.whole_text).
         {"ok", "text"}
-  --send CHAT --profile P --text T [--session ID] [--how auto|background|copy|enter] [--after-turn] [--name N]
-         [--if-turn-over]
+  --send CHAT --profile P --text T [--session ID] [--how auto|background|copy|enter|panel] [--after-turn] [--name N]
+         [--if-turn-over] [--no-copy]
         your message to the chat, the way it can take one (send) (or
         --text-file F: a long one in F, a text-*.txt of the cache folder,
-        removed once read); typed into its tmux pane; put in the input of its VS Code tab; or
+        removed once read); typed into its tmux pane; for one open in VS Code's Claude panel, which
+        takes none, the clipboard and the chat's link ("how": "vscode", "paste"; --no-copy: the caller
+        copies it); or
         Claude goes on with it in the background (claude --bg --resume),
         after a background session that has it stops (never one that runs
         something in the background: that would end it). A chat in a terminal
@@ -145,8 +147,9 @@ its permission prompt and its review.
   --type-in CHAT --text T [--session ID] [--profile P] [--no-copy]
         a command that needs Claude's own panel (commands.py), put in the
         chat's own prompt for you to press Enter there: typed into its tmux
-        pane (not sent), its VS Code panel's input (link), else the clipboard
-        ("how": "typed", "vscode" or "copy"; --no-copy: the caller copies it);
+        pane (not sent), else the clipboard (one open in VS Code's Claude panel:
+        with its link, "paste") ("how": "typed", "vscode" or "copy"; --no-copy:
+        the caller copies it);
         the caller opens its terminal
   --answer REQUEST --decision allow|always|deny|answer|approve|approve-edits|keep [--note T] [--answers JSON]
         answer a permission request the hook relayed (permission_hook.py);
@@ -1871,6 +1874,25 @@ def vscode_prompt_link(session_id, text):
     return "vscode://anthropic.claude-code/open?" + urlencode({"session": session_id, "prompt": text}).replace("%", "%25")
 
 
+def vscode_open_link(session_id):
+    """The chat's link without a message, encoded as vscode_prompt_link:
+    Claude Code shows the chat (its tab raised, or reopened)."""
+    from urllib.parse import urlencode
+    return "vscode://anthropic.claude-code/open?" + urlencode({"session": session_id}).replace("%", "%25")
+
+
+# A chat open in VS Code's Claude panel takes no message from outside: Claude Code's link puts its prompt in only for a
+# chat that no tab, side bar or tab it would restore has (2.1.337: else it shows the chat and says "Session is already
+# open. Your prompt was not applied — enter it manually."). So the link only shows it ("paste": its text is copied, by
+# the caller with --no-copy); one not open opens with the message, copied too in case a tab still had it
+IN_PANEL = ("The chat is open in VS Code's Claude panel, which can't take a message from Talpy Den. "
+            "Your message is in the clipboard: paste it there and press Enter.")
+IN_PANEL_TYPED = ("The chat is open in VS Code's Claude panel, which can't take text from Talpy Den. "
+                  "It's in the clipboard: paste it there and press Enter.")
+TO_PANEL = ("The chat opens in VS Code's Claude panel with your message in its input: press Enter there. "
+            "If VS Code already had the chat open, paste the message from the clipboard.")
+
+
 def host_vscode_link(answer, ids, text):
     """An SSH host's answer to --send that the chat is in VS Code: its link
     made here from what was asked (the chat's id the host found it by, of
@@ -1878,7 +1900,8 @@ def host_vscode_link(answer, ids, text):
     would be opened on this computer. No link when no id is a chat's."""
     if answer.get("how") != "vscode":
         return answer
-    links = [vscode_prompt_link(i, (text or "").strip()) for i in ids if td.valid_id(i or "")]
+    links = [vscode_open_link(i) if answer.get("paste") else vscode_prompt_link(i, (text or "").strip())
+             for i in ids if td.valid_id(i or "")]
     if links:
         answer["link"] = answer.get("link") if answer.get("link") in links else links[0]
     else:
@@ -2025,8 +2048,7 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         ok, message = tmux_type(entry, text)
         return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message}
     if route == "vscode":
-        return {"ok": True, "how": "vscode", "link": vscode_prompt_link(entry["sessionId"], text),
-                "message": "Your message is in the chat's input in VS Code: press Enter there"}
+        return {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True, "message": IN_PANEL}
     if route == "terminal" and how != "background":
         return {"ok": True, "how": "ask", "message": "Its terminal takes no text from outside: send it, and the chat "
                 "goes on in the background, or copy it and open its tab"}
@@ -2034,8 +2056,7 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
     # opening it again (Claude refuses: "That session is running in the background"), so it asks; how "panel" puts it
     # in the panel's input, where the chat reopens)
     if entry is None and how == "panel":
-        return {"ok": True, "how": "vscode", "link": vscode_prompt_link(chat_id, text),
-                "message": "Your message is in the chat's input in VS Code's Claude panel: press Enter there"}
+        return {"ok": True, "how": "vscode", "link": vscode_prompt_link(chat_id, text), "message": TO_PANEL}
     if entry is None and how in ("auto", "enter") and td.last_writer(path) == "claude-vscode":
         return {"ok": True, "how": "ask", "panel": True, "message": "It was last open in VS Code's Claude panel: open "
                 "it there with your message, or go on in Talpy Chat: it goes on here in the background (the panel "
@@ -2141,8 +2162,10 @@ def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=
         if ok:
             return {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"}
     if entry is not None and entry.get("entrypoint") == "claude-vscode":
-        return {"ok": True, "how": "vscode", "link": vscode_prompt_link(entry["sessionId"], text),
-                "message": "It's in the chat's input in VS Code: press Enter there"}
+        if copy:
+            copy_to_clipboard(text)
+        return {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,
+                "message": IN_PANEL_TYPED}
     copied = copy and copy_to_clipboard(text)
     first = "It's asking you something: answer that first, then paste it there" if asks else "Paste it into its terminal"
     return {"ok": True, "how": "copy", "copied": copied, "text": "" if copied else text,
@@ -3496,6 +3519,8 @@ def main(argv=None):
             else:
                 result = send(home, config_dirs, profile, target, text, session, how, scoped=not remote,
                               hook_source=source, predict=suggest, if_turn_over=if_turn_over)
+                if result.get("how") == "vscode" and not (remote or no_copy):   # (IN_PANEL, TO_PANEL)
+                    copy_to_clipboard((text or "").strip())
                 if how == "enter" and result.get("how") == "ask" and not remote:  # (on a host: copied here, above)
                     result = copy_answer((text or "").strip(), ENTER_COPIES)
         elif action == "--start":

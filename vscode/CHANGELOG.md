@@ -17,6 +17,9 @@
 
 ### Fixed
 
+- A reply to a chat open in Claude Code's panel goes to the clipboard, and the
+  chat is shown, to paste it there: Claude Code takes no message from outside
+  for an open chat ("Your prompt was not applied").
 - A chat moved to another account no longer shows the steps it had on the old
   account once every step is done.
 
