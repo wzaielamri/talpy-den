@@ -27,6 +27,7 @@ import type { TileHostMessage } from "../../core/src/shared/area";
 import { AREA_VIEWS, type AreaView, nextView, validArea, withView } from "../../core/src/shared/area";
 import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
+import { zoomOf } from "../../core/src/shared/pane";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
 import { ViewMenu } from "./area/ViewSwitch";
@@ -60,6 +61,8 @@ const held = new HeldView({
   state: (state) => {
     liveViews.set(state.live ?? {});
     followMovedRows(state);
+    // (Zoom: VS Code's view, its text; the app zooms its windows itself)
+    if (shell === "vscode") document.documentElement.style.setProperty("--td-zoom", String(zoomOf(state.settings.zoom)));
     viewState.set(state);
   },
   live: (live) => liveViews.set(live),
@@ -414,6 +417,20 @@ function start(): void {
       if (e.isComposing || e.defaultPrevented) return;
       // (Ctrl+W, Ctrl+Tab: the tile with the keyboard's; in the dashboard's part, nothing of the tiles')
       if (tileKeys(e)) return e.preventDefault();
+      // (the dashboard's part, not a tile's, whose Talpy Chat has its own: Ctrl+F finds a chat, Ctrl+= Ctrl+- Ctrl+0 zoom)
+      if (e.ctrlKey && !e.altKey && !e.metaKey && focusedTile() === null) {
+        const zoom = e.key === "=" || e.key === "+" ? 1 : e.key === "-" ? -1 : e.key === "0" ? 0 : null;
+        if (zoom !== null) {
+          e.preventDefault();
+          post({ type: "zoom", step: zoom });
+          return;
+        }
+        if (!e.shiftKey && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          if (!e.repeat) post({ type: "findChat" });
+          return;
+        }
+      }
       if (!AREA_KEYS.some((b) => bindingMatches(b, e, MAC))) return;
       e.preventDefault();
       if (!e.repeat) switchView();

@@ -770,10 +770,17 @@ describe("tiles", () => {
     assert.deepEqual(tw!.answers().map((a) => [a.chat, (a.decision as { behavior?: string }).behavior]), [[LONG, "allow"]], "only that tile's chat");
   });
 
-  test("a key in the dashboard reaches no tile", skip, async () => {
+  test("a key in the dashboard reaches no tile; its Ctrl+F finds a chat", skip, async () => {
     const answers = tw!.answers().length;
     await rowOf("Bench short chat").locator("button.session-name").focus(); // (the keyboard in the dashboard: its row)
-    for (const key of ["Control+f", "Alt+y", "Alt+n", "Control+Shift+b"]) await dash.keyboard.press(key);
+    // Ctrl+F: the dashboard's own Find a Chat, not a tile's find bar
+    await dash.keyboard.press("Control+f");
+    const find = dash.locator(".quick-input", { has: dash.locator(".quick-input-title", { hasText: "Find a Chat" }) });
+    await find.waitFor({ timeout: 10000 });
+    await dash.keyboard.press("Escape");
+    assert.ok(await until(async () => (await find.count()) === 0, 5000), "Escape: gone");
+    await rowOf("Bench short chat").locator("button.session-name").focus();
+    for (const key of ["Alt+y", "Alt+n", "Control+Shift+b"]) await dash.keyboard.press(key);
     await new Promise((done) => setTimeout(done, 1500));
     for (const id of [SHORT, LONG]) {
       assert.equal(await tile(id).locator(".pane-find").count(), 0, `no find bar in ${id}`);

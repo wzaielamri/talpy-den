@@ -883,6 +883,19 @@ export function withoutPicture(text: string, path: string): string {
   return text.split(token + " ").join("").split(token).join("");
 }
 
+// Zoom (talpyDen.zoom): the app's windows' (Electron's zoom: text and controls), VS Code's dashboard's text; its
+// steps for Ctrl+= and Ctrl+- (Ctrl+0: 1), as a browser's
+export const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+export function zoomOf(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(2, Math.max(0.8, value)) : 1;
+}
+export function zoomStep(value: unknown, step: -1 | 0 | 1): number {
+  if (step === 0) return 1;
+  const now = zoomOf(value);
+  const next = step > 0 ? ZOOMS.find((z) => z > now + 0.001) : [...ZOOMS].reverse().find((z) => z < now - 0.001);
+  return next ?? now;
+}
+
 // The tab's text size, times VS Code's font size (talpyDen.chatTextScale)
 export const TEXT_SCALES = [0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
 export function textScale(value: unknown): number {

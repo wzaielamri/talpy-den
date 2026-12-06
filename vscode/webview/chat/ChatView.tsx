@@ -3360,7 +3360,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         ) : null}
         {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
         {chat?.shared ? (
-          <SharedTag shared={chat.shared} title={sharedTagTitle({ shared: chat.shared, profile: chat.profile } as Session)} share={!!chat.menu?.share}
+          <SharedTag shared={chat.shared} title={sharedTagTitle({ shared: chat.shared, profile: chat.profile } as Session)} share={!!chat.menu?.share} why={chat.menu?.moveWhy}
             onClick={chat.menu?.moveAccount || chat.menu?.share ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
         ) : null}
         {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}

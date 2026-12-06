@@ -32,7 +32,7 @@ export async function setUpUsageBars(
     if (jq.spawnError) {
       void host.message(
         "error",
-        "The usage bars need jq (it reads the status line's input). Install it (e.g. `sudo apt install jq`, `sudo dnf install jq`, `brew install jq`) and run this again.",
+        "Plan usage bars require jq, which reads the status line's input. Install it (for example, sudo dnf install jq or sudo apt install jq), then try again.",
       );
       return "unavailable";
     }
@@ -53,12 +53,12 @@ export async function setUpUsageBars(
   const detail =
     changes.map((c) => `• ${c.why}\n   ${c.file.replace(homeOf(env), "~")}`).join("\n") +
     (notes.length ? "\n\n" + notes.join("\n") : "") +
-    "\n\nEach changed file is backed up next to itself (.bak.<time>).";
+    "\n\nA backup of each changed file is saved next to it (.bak.<time>).";
   const actions = o.showChanges ? ["Apply", "Show Changes"] : ["Apply"];
   for (;;) {
     const choice = await host.message(
       "info",
-      remove ? "Remove the plan-usage snippet from Claude Code's status line?" : "Set up plan usage bars? This changes Claude Code's status line:",
+      remove ? "Remove the plan usage snippet from Claude Code's status line?" : "Add plan usage bars to Claude Code's status line?",
       { modal: true, detail },
       ...actions,
     );
@@ -77,6 +77,6 @@ export async function setUpUsageBars(
     void host.message("error", noLinks(`Couldn't change the files: ${(e as Error).message}`));
     return "failed";
   }
-  void host.message("info", remove ? "Removed. Usage bars stop updating." : "Done. Usage bars fill in after the next reply in each account's chats.");
+  void host.message("info", remove ? "The plan usage snippet was removed. Usage bars no longer update." : "Plan usage bars are set up. They fill in after the next reply in each account's chats.");
   return "done";
 }

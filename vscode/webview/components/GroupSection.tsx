@@ -179,17 +179,21 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
           <span class="shared-where small muted">
             {p.copy ? `copy on ${p.profile}` : `on ${p.profile}`} · {stateText(p, now)}
           </span>
+          {/* (unshared from here: kept only on the account it's used on, asked first; not while a Claude has it open) */}
+          {p.copy ? null : (
+            <div class="row-actions">
+              <IconButton icon={I.moveTo} label={`Keep only on ${p.profile}…`} disabled={p.state !== "done"}
+                title={`Keep only on ${p.profile}…\n` + (p.state === "done" ? "Removes it from the other accounts, this one included." : `Available when the chat is closed on ${p.profile}.`)}
+                onClick={() => post({ type: "keepOnly", chat: sharedRef(p, host), profile: p.profile })} />
+            </div>
+          )}
         </div>
       ))}
 
       <RecentChats group={g} />
       {filtered ? null : <StarredPlans group={g} />}
-      {/* its CLAUDE.md: your instructions for every chat on it (read it, or edit it) */}
-      {!filtered && g.instructions?.length ? (
-        <ul class="recent-list instructions">
-          {g.instructions.map((m) => <MemoryLine key={m.key} memory={m} group={g} />)}
-        </ul>
-      ) : null}
+      {/* its CLAUDE.md: your instructions for every chat on it (read it, or edit it), a line as its folds' headings */}
+      {!filtered ? (g.instructions ?? []).map((m) => <MemoryLine key={m.key} memory={m} group={g} />) : null}
     </section>
   );
 }

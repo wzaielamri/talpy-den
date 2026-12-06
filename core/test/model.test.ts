@@ -516,8 +516,8 @@ test("containers: ids, labels, the picker's lines and sections", async () => {
   assert.deepEqual(places[0].items.map((i) => [i.id, i.picked]), [["podman:web", true], ["podman:old", false], ["podman:gone", true]]);
   assert.deepEqual(places[0].notes, ["Docker isn't running."]);
   assert.deepEqual(places[2].items.map((i) => i.label), ["x"]); // (not connected: only the one you picked, to unpick it)
-  assert.equal(containerPlaces([], [], {}, [], [], 30, now)[0].empty, "No containers active in the last 30 days");
-  assert.equal(containerPlaces([], [], {}, [], [], 0, now)[0].empty, "No running containers");
+  assert.equal(containerPlaces([], [], {}, [], [], 30, now)[0].empty, "none active in the last 30 days");
+  assert.equal(containerPlaces([], [], {}, [], [], 0, now)[0].empty, "none running");
 });
 
 // A chat's colour and Notify me (jump.py --mark): this computer's status lists them all, an SSH host's chat's too

@@ -135,8 +135,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // (an SSH host's and a container's too: kept here, they go on from here over ssh)
   const kept = keptChat(view.status, s.chatId || s.sessionId, host);
   const ending =
-    (s.pid === null ? "" : s.kind === "bg" ? " This background chat is stopped first (claude stop)." : " Claude here quits first (its terminal stays open).") +
-    " It goes on in the permission mode it had.";
+    (s.pid === null ? "" : s.kind === "bg" ? " The background chat is stopped first." : " Claude quits in its terminal first; the terminal stays open.") +
+    " It continues in the same permission mode.";
   const resetsAt = s.stopped?.kind === "limit" && !s.stopped.over && s.stopped.resetsAt ? s.stopped.resetsAt : 0;
   // a click on its name opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
@@ -189,7 +189,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           ) : null}
           {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
           {s.shared ? (
-            <SharedTag shared={s.shared} title={sharedTagTitle(s)} share={menu.facts.share}
+            <SharedTag shared={s.shared} title={sharedTagTitle(s)} share={menu.facts.share} why={menu.facts.moveWhy}
               onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />
           ) : null}
           {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
@@ -346,7 +346,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
                 icon={I.keepGoing}
                 class="text-btn"
                 label="Keep going"
-                title={`Keep going after every usage limit: at ${startText(goOn, now)}, a minute after the limit resets, the chat goes on in the background, and again after every later limit that stops it, until you switch Keep going off.${ending}`}
+                title={`Keep going after limits\nContinues the chat in the background at ${startText(goOn, now)}, a minute after the limit resets, and after every later limit, until you turn this off.${ending}`}
                 onClick={() => post({ type: "queueContinue", chat, keep: true })}
               >
                 <span class="btn-words">Keep going</span>

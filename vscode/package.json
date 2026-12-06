@@ -989,11 +989,19 @@
               "markdownDescription": "Keep finished background chats listed for this many hours (0 = drop them right away).",
               "order": 2
             },
+            "talpyDen.zoom": {
+              "type": "number",
+              "default": 1,
+              "minimum": 0.8,
+              "maximum": 2,
+              "markdownDescription": "The size of Talpy Den's text in its views, as a factor (1 is 100%). VS Code's own zoom (**View: Zoom In**) changes everything; in the Talpy Den app, this zooms its windows.",
+              "order": 3
+            },
             "talpyDen.showUsageInStatusBar": {
               "type": "boolean",
               "default": true,
               "markdownDescription": "Show the 5-hour plan usage next to the status bar item.",
-              "order": 3
+              "order": 4
             },
             "talpyDen.clock": {
               "type": "string",
@@ -1007,7 +1015,7 @@
                 "12-hour (2:05 PM)"
               ],
               "markdownDescription": "How times read: on the 24-hour clock (14:05) or the 12-hour one (2:05 PM). Dates read day first either way (Sat 5 Dec).",
-              "order": 4
+              "order": 5
             }
         }
       },

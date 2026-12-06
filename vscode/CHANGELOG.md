@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Zoom** (talpyDen.zoom): the size of Talpy Den's text in its views.
+- **Keep only on …** on the line of a chat shared with an account but used on another, on hover.
+
+### Changed
+
+- A chat that can't move to another account yet keeps **Move to another account…**
+  in its menu, greyed, with the reason; a move turns its Remote Control off first.
+- An account's CLAUDE.md line reads **Instructions**, drawn like the folds above it.
+- The hosts picker leaves out a place with no containers.
+- Clearer wording in the chat menu's tooltips, Stop, Hide, Delete and the Shared tag.
+
 ## 1.25.0
 
 ### New

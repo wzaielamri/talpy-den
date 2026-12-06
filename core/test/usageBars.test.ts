@@ -15,11 +15,11 @@ import { repoPath } from "./support/repo";
 
 const SNIPPET = fs.readFileSync(repoPath("statusline-snippet.sh"), "utf8");
 const SCRIPT = '#!/usr/bin/env bash\ninput=$(cat)\necho "$(jq -r .model.display_name <<<"$input")"\n';
-const SET_UP = "Set up plan usage bars? This changes Claude Code's status line:";
-const BACKED_UP = "\n\nEach changed file is backed up next to itself (.bak.<time>).";
-const DONE = "Done. Usage bars fill in after the next reply in each account's chats.";
+const SET_UP = "Add plan usage bars to Claude Code's status line?";
+const BACKED_UP = "\n\nA backup of each changed file is saved next to it (.bak.<time>).";
+const DONE = "Plan usage bars are set up. They fill in after the next reply in each account's chats.";
 const NEEDS_JQ =
-  "The usage bars need jq (it reads the status line's input). Install it (e.g. `sudo apt install jq`, `sudo dnf install jq`, `brew install jq`) and run this again.";
+  "Plan usage bars require jq, which reads the status line's input. Install it (for example, sudo dnf install jq or sudo apt install jq), then try again.";
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -133,12 +133,12 @@ test("remove takes the snippet out, with a backup", async () => {
   host.recorded.messages = [];
   await setUpUsageBars(host, SNIPPET, settingsOf(host), { remove: true });
   const [asked, done] = host.recorded.messages;
-  assert.equal(asked.text, "Remove the plan-usage snippet from Claude Code's status line?");
+  assert.equal(asked.text, "Remove the plan usage snippet from Claude Code's status line?");
   assert.equal(asked.options?.modal, true);
   assert.equal(asked.options?.detail,
     `• ~/.claude: no status line again\n   ~/.claude/settings.json\n` +
     `• ~/.claude-work: snippet removed from its status line\n   ~/.claude-work/statusline.sh` + BACKED_UP);
-  assert.deepEqual([done.level, done.text, done.options], ["info", "Removed. Usage bars stop updating.", undefined]);
+  assert.deepEqual([done.level, done.text, done.options], ["info", "The plan usage snippet was removed. Usage bars no longer update.", undefined]);
   assert.equal(fs.readFileSync(script, "utf8"), SCRIPT);
   const backups = fs.readdirSync(path.dirname(script)).filter((f) => f.startsWith("statusline.sh.bak."));
   assert.ok(backups.some((f) => fs.readFileSync(path.join(path.dirname(script), f), "utf8") === patched), "the patched script, backed up");

@@ -351,11 +351,19 @@ export function moveLabel(share: boolean): string {
   return share ? "Share or move to another account…" : "Move to another account…";
 }
 
-export function moveTitle(ref: Pick<ChatRef, "host" | "pid" | "kind">, share: boolean): string {
-  const where = containerOf(ref.host) ? ` in ${hostLabel(ref.host!)}` : ref.host ? ` on ${ref.host}` : "";
-  const first = ref.pid == null ? "" : ref.kind === "bg" ? "this background chat is stopped first (claude stop), then " : "Claude here quits first (its terminal stays open), then ";
-  return `${moveLabel(share)}\nPick one of your other accounts${where}: ${first}the chat is shared with it and reopens there in a terminal.` +
-    (share ? "\nOr share it with all your accounts, or keep it on one account only." : "");
+// remote: its Remote Control is on (the move turns it off first: Actions.handOver)
+export function moveTitle(ref: Pick<ChatRef, "pid" | "kind">, share: boolean, remote = false): string {
+  const what = ref.pid == null ? "Reopens the chat on another account" : ref.kind === "bg" ? "Stops the chat and reopens it on another account"
+    : "Quits Claude here and reopens the chat on another account";
+  return what + (share ? ", or shares it with all accounts" : "") + (remote ? "\nTurns off Remote Control first" : "");
+}
+
+// Why a running chat can't move to another account now (movable refuses it): its menu's item greyed with this as its
+// tooltip, and its Shared tag's tooltip
+export function cantMoveWhy(s: Pick<Session, "pid" | "entrypoint" | "state">): string {
+  if (s.pid != null && s.entrypoint === "claude-vscode") return "Close its Claude Code tab first";
+  if (s.state === "waiting") return "Available after you answer the chat";
+  return "Available when the chat is idle";
 }
 
 // Removing only hides a finished row, also one whose process is still there,
@@ -645,7 +653,8 @@ export function containerDetail(id: string, info: ContainerInfo | null | undefin
 
 // The hosts picker's container sections: this computer's, then each
 // connected SSH host's (and a host's whose container you picked); a picked
-// container that isn't listed is still there, to unpick it
+// container that isn't listed is still there, to unpick it. empty: what a
+// place with nothing in it says (the picker leaves such a place out)
 export function containerPlaces(
   here: ContainerInfo[],
   notes: ContainerNote[],
@@ -655,7 +664,7 @@ export function containerPlaces(
   days: number,
   now: number,
 ): { host: string; title: string; items: { id: string; label: string; description: string; picked: boolean }[]; notes: string[]; empty: string }[] {
-  const none = days > 0 ? plural(days, "No containers active in the last day", "No containers active in the last %1 days") : "No running containers";
+  const none = days > 0 ? plural(days, "none active in the last day", "none active in the last %1 days") : "none running";
   const pickedOf = (host: string) => picked.filter((id) => containerOf(id)?.host === host);
   const hosts = connected.concat(
     picked.map((id) => containerOf(id)?.host ?? "").filter((h, i, all) => h && all.indexOf(h) === i && !connected.includes(h)),

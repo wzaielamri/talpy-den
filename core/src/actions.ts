@@ -694,6 +694,13 @@ export class Actions {
     const host = chat.host;
     const id = chat.chatId || chat.sessionId;
     const endFirst = chat.pid != null ? ["--end-first"] : [];
+    // Remote Control off first, as its switch turns it off, so its claude.ai/code session ends rather than drops with the
+    // process (the row as it is now: on since the menu opened, say). One that won't go off ends with the process all the same
+    const row = machineStatus(this.dash.state(), host)?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
+    if (endFirst.length && row?.pid != null && row.remoteControl && row.remoteSwitch) {
+      const off = await this.remoteControl(chatRefOf(row, host), false, false);
+      if (!off.ok) this.host.log.warn(`Move to another account: ${off.message}`);
+    }
     const print = this.settings.openIn() !== "system" ? ["--print-command"] : [];
     const answer = host
       ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, ...print])
@@ -732,22 +739,39 @@ export class Actions {
       else for (const g of accounts) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
     }
     const where = host ? ` ${hostWhere(host)}` : "";
-    const pick = await this.host.pick(items, { placeHolder: shareToo ? `Move “${chat.name}”${where} to another account, or share it` : `Move “${chat.name}”${where} to which account?` });
+    const rc = row?.pid != null && row.remoteControl && row.remoteSwitch ? " (turns off Remote Control)" : "";
+    const pick = await this.host.pick(items, { placeHolder: (shareToo ? `Move or share “${chat.name}”${where}` : `Move “${chat.name}”${where} to which account?`) + rc });
     if (!pick?.kind2) return;
     if (pick.kind2 === "move") return this.handOver(chat, pick.group!.shareProfile!);
-    if (pick.kind2 === "keeponly") {
-      const rest = accounts.filter((g) => g !== pick.group).map((g) => g.title).join(", ");
-      const ok = await this.host.message(
-        "warning",
-        `Keep “${chat.name}” only on ${pick.group!.title}?`,
-        { modal: true, detail: `It leaves the chat lists of ${rest || "the other accounts"}; the conversation stays on ${pick.group!.title}. It can't be open in Claude meanwhile.` },
-        `Keep Only on ${pick.group!.title}`,
-      );
-      if (ok !== `Keep Only on ${pick.group!.title}`) return;
-    }
-    const flag = pick.kind2 === "share" ? "--share" : "--unshare";
-    // the account it stays on; for "all accounts", the one whose copy is shared
-    const profile = pick.group?.shareProfile || chat.profileDir || "";
+    if (pick.kind2 === "keeponly") return this.keepOnlyOn(chat, pick.group!, accounts);
+    // shared with all accounts, from the copy of the account it's on
+    await this.sharing(chat, "--share", chat.profileDir || "");
+  }
+
+  // A shared chat kept only on one account of its machine (profile: that account's shareProfile or one of its
+  // profiles), the others losing it, asked first: a shared-here line's Keep only on … (a chat shared with this account,
+  // used on another)
+  async keepOnly(chat: ChatRef, profile: string): Promise<void> {
+    if (this.demoOnly()) return;
+    const accounts = shareAccounts(machineStatus(this.dash.state(), chat.host));
+    const group = accounts.find((g) => g.shareProfile === profile) ?? accounts.find((g) => g.profiles.includes(profile));
+    if (!group) return this.fail(`${chat.name}: no account ${profile} to keep it on.`);
+    return this.keepOnlyOn(chat, group, accounts);
+  }
+
+  private async keepOnlyOn(chat: ChatRef, group: Group, accounts: Group[]): Promise<void> {
+    const rest = accounts.filter((g) => g !== group).map((g) => g.title).join(", ");
+    const keep = `Keep Only on ${group.title}`;
+    const ok = await this.host.message("warning", `Keep “${chat.name}” only on ${group.title}?`,
+      { modal: true, detail: `Removes it from ${rest || "the other accounts"}.` }, keep);
+    if (ok !== keep) return;
+    await this.sharing(chat, "--unshare", group.shareProfile || "");
+  }
+
+  // jump.py's (remote.py's, on an SSH host) --share or --unshare of a chat: profile, the account it stays on, or for
+  // --share the one whose copy is shared
+  private async sharing(chat: ChatRef, flag: "--share" | "--unshare", profile: string): Promise<void> {
+    const host = chat.host;
     const id = chat.chatId || chat.sessionId;
     const answer = host
       ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : [])])
@@ -1971,12 +1995,15 @@ export class Actions {
       if (containers) {
         const places = containerPlaces(this.dash.containersHere, this.dash.containerNotes, this.dash.hostContainers,
           this.dash.connectedHosts(), [...chosen], this.settings.containerDays(), Date.now());
+        // (a place with no container to pick isn't listed, a line would only have a checkbox to tick for nothing; one
+        // whose engine had a problem says so: in its heading, or as its lines when it has nothing else)
         for (const place of places) {
-          items.push({ label: place.title, separator: true });
+          if (!place.items.length && !place.notes.length) continue;
+          items.push({ label: place.items.length ? [place.title, ...place.notes].join(" · ") : place.title, separator: true });
           for (const c of place.items) {
             items.push({ label: c.label, icon: "package", description: [c.description, c.id === current ? "this window's container" : ""].filter(Boolean).join(" · "), host: c.id });
           }
-          for (const note of [...place.notes, ...(place.empty ? [place.empty] : [])]) items.push({ label: note, description: "" });
+          if (!place.items.length) for (const note of place.notes) items.push({ label: note, description: "" });
         }
       }
       qp.items = items;

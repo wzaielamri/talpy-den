@@ -26,21 +26,21 @@ const SHOW = "--user show -p FragmentPath -p UnitFileState -p ActiveState talpy-
 
 const FIRST = "Set up Talpy Den";
 const FIRST_DETAIL =
-  "Talpy Den's core runs as a service of yours, started by its socket (talpy-den-core.socket). Then, each asked first:\n" +
-  "• plan usage bars in Claude Code's status line\n" +
-  "• answering Claude's permission prompts from Talpy Den too\n" +
-  "• live mode: each step of your chats as it happens\n" +
-  "• starting Talpy Den when you log in\n" +
-  "• looking for new versions of Talpy Den\n\n" +
-  "Each can be undone: the last message says how.";
-const REPLACE = "Use the app's core in place of the one install.sh installed?";
-const SET_UP_BARS = "Set up plan usage bars? This changes Claude Code's status line:";
-const RELAY = "Answer Claude's permission prompts from Talpy Den too?";
-const LIVE = "Show each step of your chats as it happens (live mode)?";
+  "Setup enables the Talpy Den background service (talpy-den-core.socket), then asks you about each of these:\n" +
+  "• Plan usage bars in Claude Code's status line\n" +
+  "• Answering Claude's permission prompts from Talpy Den\n" +
+  "• Live mode, which shows each step of your chats as it happens\n" +
+  "• Starting Talpy Den when you log in\n" +
+  "• Checking for new versions\n\n" +
+  "You can change any of these later. The summary at the end shows how.";
+const REPLACE = "Replace the background service installed by install.sh?";
+const SET_UP_BARS = "Add plan usage bars to Claude Code's status line?";
+const RELAY = "Answer Claude's permission prompts from Talpy Den?";
+const LIVE = "Turn on live mode?";
 const LOGIN = "Start Talpy Den when you log in?";
-const UPDATES = "Look for new versions of Talpy Den?";
-const LAST = "Talpy Den is set up.";
-const CORE_ON = "Talpy Den's core runs as a service of yours, started by its socket. To turn it off: systemctl --user disable --now talpy-den-core.socket";
+const UPDATES = "Check for new versions of Talpy Den?";
+const LAST = "Setup complete";
+const CORE_ON = "The background service is enabled. To disable it, run: systemctl --user disable --now talpy-den-core.socket";
 
 interface World {
   deps: SetupDeps;
@@ -192,7 +192,7 @@ test("the app's core socket is enabled and started", async () => {
   assert.equal(again?.core, "already");
   assert.deepEqual(w.systemctl().slice(2), [SHOW]);
   assert.ok(w.last()?.detail?.split("\n").includes(
-    "• Talpy Den's core runs as a service of yours, started by its socket (it did already). To turn it off: systemctl --user disable --now talpy-den-core.socket"));
+    "• The background service was already enabled. To disable it, run: systemctl --user disable --now talpy-den-core.socket"));
 
   // enabled but not listening (not started in this session yet): started, not reported already
   w.show(path.join(w.appUnits, "talpy-den-core.socket"), "enabled", "inactive");
@@ -207,7 +207,7 @@ test("the app's core socket is enabled and started", async () => {
   assert.equal(refused?.core, "failed");
   assert.equal(refused?.login, "skipped", "the rest went on");
   assert.equal(w.last()?.detail?.split("\n")[0],
-    "• Talpy Den's core wasn't turned on: systemctl --user enable --now talpy-den-core.socket failed, so the app runs the core itself.");
+    "• The background service couldn't be enabled (systemctl --user enable --now talpy-den-core.socket failed). Talpy Den runs it inside the app instead.");
   assert.ok(w.host.recorded.logs.includes(
     "warn First start: systemctl --user enable --now talpy-den-core.socket failed (exit 1): Failed to enable talpy-den-core.socket: Unit talpy-den-core.socket is masked."),
     w.host.recorded.logs.join("\n"));
@@ -253,12 +253,12 @@ test("a core install.sh installed is replaced only on yes, as install.sh --unins
   const asked = w.host.recorded.messages.find((m) => m.text === REPLACE);
   assert.deepEqual([asked?.level, asked?.options?.modal, asked?.actions], ["warning", true, ["Yes", "No"]]);
   assert.equal(asked?.options?.detail,
-    "The one install.sh installed is removed as ./install.sh --uninstall --core removes it: its units in ~/.config/systemd/user " +
-    "and its files in ~/.local/share/talpy-den/core. Then the app's core service is turned on.");
+    "This removes its units from ~/.config/systemd/user and its files from ~/.local/share/talpy-den/core, as " +
+    "./install.sh --uninstall --core does, then enables the app's own service.");
   assert.deepEqual(w.systemctl(), [SHOW]);
   assert.deepEqual(snapshot(path.join(w.home, ".config", "systemd")), { "user/talpy-den-core.service": "# install.sh's talpy-den-core.service\n", "user/talpy-den-core.socket": "# install.sh's talpy-den-core.socket\n" });
   assert.equal(fs.readFileSync(path.join(core, "talpy-den-core.js"), "utf8"), before[".local/share/talpy-den/core/talpy-den-core.js"]);
-  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den's core: the one install.sh installed stays (./install.sh --uninstall --core removes it)."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• The background service installed by install.sh was kept. To remove it, run: ./install.sh --uninstall --core"));
 
   // Yes: removed as install.sh --uninstall --core does (a daemon-reload that fails goes on, as there), then the app's
   // own turned on
@@ -276,7 +276,7 @@ test("a core install.sh installed is replaced only on yes, as install.sh --unins
   assert.equal(fs.existsSync(core), false);
   assert.equal(fs.readFileSync(path.join(w.home, ".local", "share", "talpy-den", "statusline.sh"), "utf8"), "# the wrapper\n");
   // (VS Code's windows lost install.sh's core with it, and run their own till they're reloaded: said)
-  assert.ok(w.last()?.detail?.split("\n").includes(`• ${CORE_ON}. VS Code windows open now use it once reloaded.`), w.last()?.detail);
+  assert.ok(w.last()?.detail?.split("\n").includes("• The background service is enabled. Open VS Code windows use it after a reload. To disable it, run: systemctl --user disable --now talpy-den-core.socket"), w.last()?.detail);
 
   // install.sh's, with no core of the app's to put in its place (the app run from a checkout): not asked
   const plain = world();
@@ -286,7 +286,7 @@ test("a core install.sh installed is replaced only on yes, as install.sh --unins
   assert.equal((await firstStart(plain.deps))?.core, "unavailable");
   assert.ok(!plain.texts().includes(REPLACE));
   assert.deepEqual(plain.systemctl(), [SHOW]);
-  assert.ok(plain.last()?.detail?.split("\n").includes("• Talpy Den's core: the one install.sh installed runs it (the app has none of its own)."));
+  assert.ok(plain.last()?.detail?.split("\n").includes("• The background service installed by install.sh is in use."));
 });
 
 test("the status line's change is shown before it's made, and nothing changes on no", async () => {
@@ -303,9 +303,9 @@ test("the status line's change is shown before it's made, and nothing changes on
     "• the wrapper script\n   ~/.local/share/talpy-den/statusline.sh\n" +
     "• ~/.claude: a status line that only saves the usage (shows nothing)\n   ~/.claude/settings.json\n" +
     "• ~/.claude-work: snippet added to its status-line script\n   ~/.claude-work/statusline.sh\n\n" +
-    "Each changed file is backed up next to itself (.bak.<time>).");
+    "A backup of each changed file is saved next to it (.bak.<time>).");
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
-  assert.ok(w.last()?.detail?.split("\n").includes("• Skipped the status line: plan-usage bars stay empty until Set Up Plan Usage Bars… adds the snippet."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars were not added. To add them later, choose Set Up Plan Usage Bars…"));
 
   // Apply: changed, each file backed up; and set up already the next time
   w.answer(setUpAnd({ [SET_UP_BARS]: "Apply" }));
@@ -313,9 +313,9 @@ test("the status line's change is shown before it's made, and nothing changes on
   assert.ok(fs.readFileSync(script, "utf8").includes(MARK_START));
   assert.ok(fs.readdirSync(path.dirname(script)).some((f) => f.startsWith("statusline.sh.bak.")));
   assert.ok(w.last()?.detail?.split("\n").includes(
-    "• Patched Claude Code's status line (each file backed up next to itself). Remove the Plan Usage Status-Line Snippet… takes the snippet out."));
+    "• Plan usage bars were added to Claude Code's status line, with a backup of each changed file. To remove them, choose Remove the Plan Usage Status-Line Snippet…"));
   assert.equal((await firstStart(w.deps, true))?.statusLine, "already");
-  assert.ok(w.last()?.detail?.split("\n").includes("• Status line already up to date. Remove the Plan Usage Status-Line Snippet… takes the snippet out."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars are already in Claude Code's status line. To remove them, choose Remove the Plan Usage Status-Line Snippet…"));
 });
 
 // Only while the usage bars are wanted (the window's context: an account with no plan usage or old numbers): with every
@@ -329,10 +329,10 @@ test("the status line's step is skipped unasked while every account's plan usage
   w.answer(setUpAnd());
   assert.equal((await firstStart(w.deps))?.statusLine, "skipped");
   assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
-  assert.equal(w.host.recorded.messages[0].options?.detail, FIRST_DETAIL.replace("• plan usage bars in Claude Code's status line\n", ""));
+  assert.equal(w.host.recorded.messages[0].options?.detail, FIRST_DETAIL.replace("• Plan usage bars in Claude Code's status line\n", ""));
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
-  assert.equal(w.last()?.detail?.split("\n")[1], "• Plan usage comes in already, so the status line was left as it is. Should an account's bars " +
-    "stay empty, Set Up Plan Usage Bars… adds the snippet.");
+  assert.equal(w.last()?.detail?.split("\n")[1], "• Plan usage is already available, so the status line was not changed. If an account's bars " +
+    "stay empty, choose Set Up Plan Usage Bars…");
   for (const wanted of [true, undefined]) {
     said = wanted;
     w.host.recorded.messages.length = 0;
@@ -357,7 +357,7 @@ test("a status-line snippet that can't be read fails the status line's step alon
   assert.deepEqual([report?.statusLine, report?.relay], ["failed", "done"], "the rest went on");
   assert.ok(w.texts().includes(LOGIN));
   assert.equal(w.last()?.detail?.split("\n")[1],
-    "• The status line wasn't changed: the app's status-line snippet couldn't be read " +
+    "• The status line was not changed: the status-line snippet couldn't be read " +
     "(ENOENT: no such file or directory, open '/opt/talpy-den/resources/core/statusline-snippet.sh').");
 });
 
@@ -367,16 +367,16 @@ test("the hooks are asked as install.sh asks, skipped when already on", async ()
   const report = await firstStart(w.deps);
   assert.deepEqual([report?.relay, report?.live], ["done", "skipped"]);
   for (const [text, detail] of [
-    [RELAY, "Adds a hook to each Claude profile's settings.json; Answer Permission Prompts from Talpy Den… turns it off."],
-    [LIVE, "Adds a hook to each Claude profile's settings.json that Claude doesn't wait for; Live Mode… turns it off."],
+    [RELAY, "You can still answer them in Claude as well. This adds a hook to settings.json in each Claude profile. To turn it off later, choose Answer Permission Prompts from Talpy Den…"],
+    [LIVE, "Live mode shows each step of your chats as it happens. This adds a hook to settings.json in each Claude profile; Claude doesn't wait for it. To turn it off later, choose Live Mode…"],
   ]) {
     const asked = w.host.recorded.messages.find((m) => m.text === text);
     assert.deepEqual([asked?.level, asked?.options?.modal, asked?.options?.detail, asked?.actions], ["info", true, detail, ["Yes", "No"]]);
   }
   assert.deepEqual(w.pane(), ["--relay status", "--relay on", "--live status"]);
   const lines = w.last()?.detail?.split("\n") ?? [];
-  assert.ok(lines.includes("• Permission prompts can be answered from Talpy Den. Answer Permission Prompts from Talpy Den… turns it off."), lines.join("\n"));
-  assert.ok(lines.includes("• Skipped live mode: Live Mode… can turn it on."), lines.join("\n"));
+  assert.ok(lines.includes("• Permission prompts can be answered from Talpy Den. To turn this off, choose Answer Permission Prompts from Talpy Den…"), lines.join("\n"));
+  assert.ok(lines.includes("• Live mode is off. To turn it on, choose Live Mode…"), lines.join("\n"));
 
   // both on: not asked; each one's copy brought up to date (on again), as install.sh does
   w.hook("live", true);
@@ -387,15 +387,15 @@ test("the hooks are asked as install.sh asks, skipped when already on", async ()
   assert.ok(!w.texts().slice(asked).includes(RELAY) && !w.texts().slice(asked).includes(LIVE), "not asked");
   assert.deepEqual(w.pane().slice(3), ["--relay status", "--relay on", "--live status", "--live on"]);
   const now = w.last()?.detail?.split("\n") ?? [];
-  assert.ok(now.includes("• Permission prompts can be answered from Talpy Den (the hook is up to date). Answer Permission Prompts from Talpy Den… turns it off."), now.join("\n"));
-  assert.ok(now.includes("• Live mode is on: chats show each step as it happens (the hook is up to date). Live Mode… turns it off."), now.join("\n"));
+  assert.ok(now.includes("• Permission prompts can be answered from Talpy Den; its hook is up to date. To turn this off, choose Answer Permission Prompts from Talpy Den…"), now.join("\n"));
+  assert.ok(now.includes("• Live mode is on; its hook is up to date. To turn it off, choose Live Mode…"), now.join("\n"));
 
   // pane.py refusing: failed, said with its message
   w.hook("live", false);
   w.hookFails("live");
   w.answer(setUpAnd({ [LIVE]: "Yes" }));
   assert.equal((await firstStart(w.deps, true))?.live, "failed");
-  assert.ok(w.last()?.detail?.split("\n").includes("• Live mode wasn't changed: the hook could not be written."), w.last()?.detail);
+  assert.ok(w.last()?.detail?.split("\n").includes("• Live mode was not changed: the hook could not be written."), w.last()?.detail);
 });
 
 // A step that throws (here a setting of the wrong type, which the app's own settings file refuses: a host may not):
@@ -407,9 +407,9 @@ test("a step that throws is failed, and the rest goes on", async () => {
   const report = await firstStart(w.deps);
   assert.deepEqual([report?.relay, report?.live, report?.login], ["failed", "failed", "done"]);
   const lines = w.last()?.detail?.split("\n") ?? [];
-  assert.match(lines[2], /^• The permission hook: .*map is not a function\.$/);
+  assert.match(lines[2], /^• Permission prompts: .*map is not a function\.$/);
   assert.match(lines[3], /^• Live mode: .*map is not a function\.$/);
-  assert.ok(w.host.recorded.logs.some((l) => /^warn First start: The permission hook: .*map is not a function$/.test(l)), w.host.recorded.logs.join("\n"));
+  assert.ok(w.host.recorded.logs.some((l) => /^warn First start: Permission prompts: .*map is not a function$/.test(l)), w.host.recorded.logs.join("\n"));
 });
 
 test("start at login writes the autostart entry, and the setting off removes it", async () => {
@@ -420,11 +420,11 @@ test("start at login writes the autostart entry, and the setting off removes it"
   assert.equal(report?.login, "done");
   const asked = w.host.recorded.messages.find((m) => m.text === LOGIN);
   assert.deepEqual([asked?.options?.modal, asked?.options?.detail, asked?.actions],
-    [true, "It starts in the tray (on a desktop with no tray, with its window). The setting Start at login turns it off.", ["Yes", "No"]]);
+    [true, "It starts in the tray, or with its window on desktops without a tray. You can change this with the Start at login setting.", ["Yes", "No"]]);
   assert.equal(fs.readFileSync(entry, "utf8"), autostartEntry(w.deps.execPath));
   assert.equal(fs.statSync(entry).mode & 0o777, 0o644);
   assert.equal(w.host.settings.get("startAtLogin", undefined), true);
-  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den starts when you log in. The setting Start at login turns it off."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den will start when you log in. You can change this with the Start at login setting."));
   assert.equal(autostartEntry("/opt/talpy-den/talpy-den"), [
     "[Desktop Entry]",
     "Type=Application",
@@ -475,7 +475,7 @@ test("start at login writes the autostart entry, and the setting off removes it"
   assert.ok(!w.texts().slice(asking).includes(LOGIN), "not asked");
   assert.equal(fs.readFileSync(entry, "utf8"), autostartEntry(w.deps.execPath));
   assert.equal(w.host.settings.get("startAtLogin", undefined), true);
-  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den starts when you log in (it did already). The setting Start at login turns it off."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den already starts when you log in. You can change this with the Start at login setting."));
 
   // the setting off with its entry still there (written by hand, or by an app the setting wasn't followed in): asked;
   // No: the setting off, and no entry
@@ -486,7 +486,7 @@ test("start at login writes the autostart entry, and the setting off removes it"
   // (No leaves the setting at its default, off: unset, so the settings page marks nothing the user didn't set)
   assert.equal(w.host.settings.get("startAtLogin", undefined), undefined);
   assert.deepEqual(w.host.recorded.updates.filter((u) => u.key === "startAtLogin").at(-1), { section: "talpyDen", key: "startAtLogin", value: undefined, scope: undefined });
-  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den doesn't start when you log in: the setting Start at login turns it on."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den won't start when you log in. You can change this with the Start at login setting."));
 
   // run from a checkout (electron .): not asked, nothing written
   const checkout = world({ checkout: true });
@@ -494,7 +494,7 @@ test("start at login writes the autostart entry, and the setting off removes it"
   assert.equal((await firstStart(checkout.deps))?.login, "unavailable");
   assert.ok(!checkout.texts().includes(LOGIN));
   assert.equal(fs.existsSync(path.join(checkout.home, ".config", "autostart")), false);
-  assert.ok(checkout.last()?.detail?.split("\n").includes("• Start at login: only the installed app starts at login (this one runs from a checkout)."));
+  assert.ok(checkout.last()?.detail?.split("\n").includes("• Start at login is available only in the installed app (this one runs from a source checkout)."));
   const checkoutFollows = followStartAtLogin(checkout.host.settings, checkout.deps.env, checkout.deps.execPath, () => undefined);
   try {
     checkout.host.set("startAtLogin", true);
@@ -512,7 +512,7 @@ test("Not Now changes nothing and asks again next time", async () => {
   w.answer({ [FIRST]: "Not Now" });
   assert.equal(await firstStart(w.deps), null);
   assert.deepEqual(w.host.recorded.messages.map((m) => [m.level, m.text, m.options, m.actions]), [
-    ["info", FIRST, { modal: true, detail: `Settings brought over: 12 from the Plasma widget, 3 from VS Code.\n\n${FIRST_DETAIL}` }, ["Set Up…", "Not Now"]],
+    ["info", FIRST, { modal: true, detail: `Imported 12 settings from the Plasma widget and 3 settings from VS Code.\n\n${FIRST_DETAIL}` }, ["Set Up…", "Not Now"]],
   ]);
   assert.deepEqual(w.systemctl(), []);
   assert.deepEqual(w.pane(), []);
@@ -533,7 +533,7 @@ test("Not Now changes nothing and asks again next time", async () => {
   const one = world({ imported: { plasma: 0, vscode: 4 } });
   one.answer({});
   await firstStart(one.deps);
-  assert.equal(one.host.recorded.messages[0].options?.detail, `Settings brought over: 4 from VS Code.\n\n${FIRST_DETAIL}`);
+  assert.equal(one.host.recorded.messages[0].options?.detail, `Imported 4 settings from VS Code.\n\n${FIRST_DETAIL}`);
 });
 
 test("it runs once; again runs it again", async () => {
@@ -545,16 +545,16 @@ test("it runs once; again runs it again", async () => {
   assert.deepEqual(report, { core: "done", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
   assert.equal(w.deps.state.get("app.setUp", undefined), "test", "the version that ran it");
   // the steps in install.sh's order (then the app's own), then the last message: what was done, and how to undo each
-  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Done.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
+  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Plan usage bars are set up.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
   const last = w.host.recorded.messages.at(-1)!;
   assert.deepEqual([last.level, last.options?.modal, last.actions], ["info", true, []]);
   assert.equal(last.options?.detail, [
     `• ${CORE_ON}`,
-    "• Patched Claude Code's status line (each file backed up next to itself). Remove the Plan Usage Status-Line Snippet… takes the snippet out.",
-    "• Permission prompts can be answered from Talpy Den. Answer Permission Prompts from Talpy Den… turns it off.",
-    "• Live mode is on: chats show each step as it happens. Live Mode… turns it off.",
-    "• Talpy Den starts when you log in. The setting Start at login turns it off.",
-    "• Talpy Den looks for new versions once a day, and tells you of one. To turn it off: the setting Look for new versions.",
+    "• Plan usage bars were added to Claude Code's status line, with a backup of each changed file. To remove them, choose Remove the Plan Usage Status-Line Snippet…",
+    "• Permission prompts can be answered from Talpy Den. To turn this off, choose Answer Permission Prompts from Talpy Den…",
+    "• Live mode is on. To turn it off, choose Live Mode…",
+    "• Talpy Den will start when you log in. You can change this with the Start at login setting.",
+    "• Talpy Den will check for new versions once a day. You can change this with the Look for new versions setting.",
   ].join("\n"));
 
   // once: nothing asked, nothing run
@@ -580,16 +580,16 @@ test("no systemctl: the core step says so and the rest goes on", async () => {
   const report = await firstStart(w.deps);
   assert.equal(report?.core, "unavailable");
   assert.equal(report?.relay, "done");
-  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Done.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
+  assert.deepEqual(w.texts().filter((t) => !t.startsWith("Plan usage bars are set up.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
   const lines = w.last()?.detail?.split("\n") ?? [];
-  assert.equal(lines[0], "• Talpy Den's core: there's no systemctl here, so the app runs the core itself.");
+  assert.equal(lines[0], "• The background service is unavailable (systemctl not found). Talpy Den runs it inside the app instead.");
 
   // no unit at all, the app run from a checkout: the same, said as such
   const checkout = world({ checkout: true });
   checkout.answer(setUpAnd());
   assert.equal((await firstStart(checkout.deps))?.core, "unavailable");
   assert.deepEqual(checkout.systemctl(), [SHOW]);
-  assert.equal(checkout.last()?.detail?.split("\n")[0], "• Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself.");
+  assert.equal(checkout.last()?.detail?.split("\n")[0], "• No background service is installed (this app runs from a source checkout), so Talpy Den runs it inside the app.");
 
   // no unit the user manager sees, the installed app (its units just installed): what to do
   const installed = world();
@@ -597,8 +597,8 @@ test("no systemctl: the core step says so and the rest goes on", async () => {
   installed.answer(setUpAnd());
   assert.equal((await firstStart(installed.deps))?.core, "unavailable");
   assert.equal(installed.last()?.detail?.split("\n")[0],
-    "• Talpy Den's core: systemd doesn't see the app's core service yet, so the app runs the core itself. Once you've " +
-    "logged out and back in (or run systemctl --user daemon-reload), Set Up Talpy Den Again… turns it on.");
+    "• systemd hasn't loaded the background service yet, so Talpy Den runs it inside the app for now. After you log out and " +
+    "back in (or run systemctl --user daemon-reload), choose Set Up Talpy Den Again… to enable it.");
 
   // another one (neither the app's nor install.sh's): left as it is
   const other = world();
@@ -607,7 +607,7 @@ test("no systemctl: the core step says so and the rest goes on", async () => {
   other.answer(setUpAnd());
   assert.equal((await firstStart(other.deps))?.core, "unavailable");
   assert.deepEqual(other.systemctl(), [SHOW]);
-  assert.equal(other.last()?.detail?.split("\n")[0], "• Talpy Den's core: another service of it is installed (/etc/systemd/user/talpy-den-core.socket), left as it is.");
+  assert.equal(other.last()?.detail?.split("\n")[0], "• Another Talpy Den service is installed (/etc/systemd/user/talpy-den-core.socket). It was left unchanged.");
 
   // a systemctl whose user manager doesn't answer (no session bus, no manager): as no systemctl, said plainly
   const unanswered = world();
@@ -616,7 +616,7 @@ test("no systemctl: the core step says so and the rest goes on", async () => {
   unanswered.answer(setUpAnd({ [RELAY]: "Yes" }));
   const report2 = await firstStart(unanswered.deps);
   assert.deepEqual([report2?.core, report2?.relay], ["unavailable", "done"]);
-  assert.equal(unanswered.last()?.detail?.split("\n")[0], "• Talpy Den's core: systemd's user manager doesn't answer here, so the app runs the core itself.");
+  assert.equal(unanswered.last()?.detail?.split("\n")[0], "• The background service is unavailable (the systemd user manager isn't responding). Talpy Den runs it inside the app instead.");
   assert.ok(unanswered.host.recorded.logs.some((l) => l.startsWith("warn First start: systemctl --user show")), unanswered.host.recorded.logs.join("\n"));
 });
 
@@ -751,7 +751,7 @@ test("the login step writes the setting first: a setting that can't be written f
   w.answer(setUpAnd({ [LOGIN]: "Yes" }));
   assert.equal((await firstStart(w.deps))?.login, "failed");
   assert.equal(fs.existsSync(entry), false, "no entry with the setting off");
-  assert.ok(w.last()?.detail?.split("\n").includes("• Start at login wasn't set: settings.json isn't JSON."), w.last()?.detail);
+  assert.ok(w.last()?.detail?.split("\n").includes("• Start at login couldn't be set: settings.json isn't JSON."), w.last()?.detail);
 });
 
 // 7. New versions (the update check, updateCheck.ts): the installed app's alone, asked; Yes sets the setting, No (and
@@ -762,8 +762,8 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   assert.equal((await firstStart(w.deps))?.updates, "done");
   const asked = w.host.recorded.messages.find((m) => m.text === UPDATES);
   assert.deepEqual([asked?.level, asked?.options?.modal, asked?.options?.detail, asked?.actions], ["info", true,
-    "Once a day, Talpy Den asks GitHub for its latest release, and tells you when a newer one is out. It sends nothing about you " +
-    "or this computer. With No it never looks; the setting Look for new versions changes it later.", ["Yes", "No"]]);
+    "Once a day, Talpy Den asks GitHub for its latest release and tells you when a newer one is available. No information about you " +
+    "or this computer is sent. You can change this with the Look for new versions setting.", ["Yes", "No"]]);
   assert.equal(w.host.settings.get("updateCheck", undefined), true);
   assert.equal(w.deps.settings.updateCheck(), true);
   assert.equal(w.texts().indexOf(UPDATES), w.texts().indexOf(LOGIN) + 1, "after Start at login");
@@ -774,7 +774,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   assert.equal((await firstStart(w.deps, true))?.updates, "already");
   assert.ok(!w.texts().slice(asking).includes(UPDATES), "not asked");
   assert.equal(w.host.settings.get("updateCheck", undefined), true);
-  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den looks for new versions once a day (it did already). To turn it off: the setting Look for new versions."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den already checks for new versions once a day. You can change this with the Look for new versions setting."));
 
   // No, and Escape: the setting unset (its default, off), so the settings page marks nothing the user didn't set
   const no = world();
@@ -782,7 +782,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   assert.equal((await firstStart(no.deps))?.updates, "skipped");
   assert.equal(no.host.settings.get("updateCheck", undefined), undefined);
   assert.deepEqual(no.host.recorded.updates.at(-1), { section: "talpyDen", key: "updateCheck", value: undefined, scope: undefined });
-  assert.ok(no.last()?.detail?.split("\n").includes("• Talpy Den doesn't look for new versions: the setting Look for new versions turns it on."));
+  assert.ok(no.last()?.detail?.split("\n").includes("• Talpy Den won't check for new versions. You can change this with the Look for new versions setting."));
   const escape = world();
   escape.answer(setUpAnd({ [UPDATES]: undefined }));
   assert.equal((await firstStart(escape.deps))?.updates, "skipped");
@@ -794,7 +794,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   assert.equal((await firstStart(checkout.deps))?.updates, "unavailable");
   assert.ok(!checkout.texts().includes(UPDATES));
   assert.equal(checkout.host.settings.get("updateCheck", undefined), undefined);
-  assert.ok(checkout.last()?.detail?.split("\n").includes("• New versions: only the installed app looks for them (this one runs from a checkout)."));
+  assert.ok(checkout.last()?.detail?.split("\n").includes("• Checking for new versions is available only in the installed app (this one runs from a source checkout)."));
 
   // a setting that can't be written: failed, said
   const unwritable = world();
@@ -803,7 +803,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   };
   unwritable.answer(setUpAnd({ [UPDATES]: "Yes" }));
   assert.equal((await firstStart(unwritable.deps))?.updates, "failed");
-  assert.ok(unwritable.last()?.detail?.split("\n").includes("• Looking for new versions wasn't set: settings.json isn't JSON."), unwritable.last()?.detail);
+  assert.ok(unwritable.last()?.detail?.split("\n").includes("• Checking for new versions couldn't be set: settings.json isn't JSON."), unwritable.last()?.detail);
 });
 
 // A settings.json saved broken reads as the defaults (startAtLogin off): the entry stays till it's fixed, as the

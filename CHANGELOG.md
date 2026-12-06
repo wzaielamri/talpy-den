@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Zoom:** a new Zoom setting sizes the app's windows (Ctrl+= and Ctrl+- on the dashboard change it, Ctrl+0 resets it) and the text of the VS Code views.
+- **Ctrl+F on the dashboard** finds a chat, in the app.
+- **Moving a chat to another account:** a chat that can't move yet (working, waiting for you, open in a Claude Code tab) keeps its menu item, greyed, with the reason; its Shared tag says so too. A move turns the chat's Remote Control off first.
+- **Keep only on … from the shared line:** a chat shared with this account but used on another has a button on hover to keep it on that account only.
+- **The Instructions line:** an account's CLAUDE.md shows as *Instructions*, drawn like the folds above it, with ✎ on hover.
+- **The hosts picker** leaves out a place with no containers, instead of a line to tick for nothing.
+- **Clearer wording** in the first-start setup, the chat menu's tooltips, Stop, Hide and Delete, and the Shared tag.
+
 ## 1.25.0 (2026-12-05)
 
 ### Highlights

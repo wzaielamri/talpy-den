@@ -19,7 +19,7 @@ import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
 import { chatRefOf, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
-import { answersOf, askShownOf } from "./shared/pane";
+import { answersOf, askShownOf, zoomStep } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
 import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, WebviewMessage } from "./shared/types";
 import { isDecision } from "./shared/types";
@@ -428,6 +428,13 @@ export class DashboardPages implements Disposable {
       }
       case "share":
         if (chat) void this.actions.share(chat);
+        break;
+      case "zoom":
+        if (m.step === 1 || m.step === -1 || m.step === 0)
+          void Promise.resolve(this.host.settings.update("zoom", zoomStep(this.host.settings.get<unknown>("zoom", undefined), m.step), "global")).catch(() => undefined);
+        break;
+      case "keepOnly":
+        if (chat && typeof m.profile === "string" && m.profile) void this.actions.keepOnly(chat, m.profile);
         break;
       case "compareChanges":
         if (chat) void this.actions.compareChanges(chat, m.turn === true);

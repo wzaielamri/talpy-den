@@ -144,7 +144,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
         <Tag
           icon={I.keepGoing}
           text=""
-          title={`Keep going after every usage limit\nClick to have it go on by itself in the background at ${startText(goOn, view.now)}, a minute after the limit resets, in the permission mode it had, and again after every later limit that stops it, until you switch Keep going off.`}
+          title={`Keep going after limits\nContinues the chat in the background at ${startText(goOn, view.now)}, a minute after the limit resets, and after every later limit, until you turn this off. It continues in the same permission mode.`}
           onClick={() => post({ type: "queueContinue", chat, keep: true })}
         />
       ) : null}
@@ -161,7 +161,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
       {folder ? <Elided text={folder} class="recent-folder small muted" title={c.cwd} /> : <span class="recent-folder" title={c.cwd} />}
       {/* starred: its ★ right before the time (every line keeps its room, so the times line up); hidden while its buttons show */}
       {c.starred ? (
-        <button type="button" class="star-mark" tabIndex={-1} title="A starred chat stays listed under its account's ★ Starred chats, however old it is. Click to unstar it." onClick={() => post({ type: "star", chat, on: false })}>
+        <button type="button" class="star-mark" tabIndex={-1} title="Starred: kept under ★ Starred chats, however old it gets. Click to unstar it." onClick={() => post({ type: "star", chat, on: false })}>
           <Icon name={I.starred} tone={T.starred} />
         </button>
       ) : <span class="star-mark" aria-hidden="true" />}

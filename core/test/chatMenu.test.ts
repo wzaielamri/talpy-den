@@ -73,7 +73,7 @@ test("at a limit with nothing queued: Go on at …, and Keep going after limits 
   const menu = chatMenu(facts, "row", "app", NOW);
   assert.equal(item(menu, "goOn")?.label, `Go on at ${startText(resets + 60_000, NOW)}`);
   assert.deepEqual(item(menu, "goOn")?.act, { act: "goOn" });
-  assert.match(item(menu, "goOn")!.title!, /^Go on once, when the limit resets\n/);
+  assert.match(item(menu, "goOn")!.title!, /^Continue once when the limit resets\n/);
   assert.deepEqual([item(menu, "keepGoing")?.on, item(menu, "keepGoing")?.act], [false, { act: "keepGoing", on: true }]);
   // its go-on queued: no Go on at (the row says Goes on at …), and nothing to keep going from
   const queued = view({ queue: [{ id: "q1", host: "", profile: ".claude", account: "personal", folder: "/w/app", folderShort: "~/app", prompt: "", plan: null,
@@ -95,17 +95,17 @@ test("a finished chat with two accounts: one item, Share or move to another acco
   assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["tile", "window", "place"], ["rename", "moveAccount"], ["hide", "delete"]]);
   assert.deepEqual(labels(menu).slice(-4), ["Rename…", "Share or move to another account…", "Hide this chat", "Delete this chat…"], "its words");
   assert.deepEqual(item(menu, "moveAccount")!.act, { act: "moveAccount" });
-  assert.equal(item(menu, "moveAccount")!.title!, "Share or move to another account…\nPick one of your other accounts: the chat is shared with it and " +
-    "reopens there in a terminal.\nOr share it with all your accounts, or keep it on one account only.");
+  assert.equal(item(menu, "moveAccount")!.title!, "Reopens the chat on another account, or shares it with all accounts");
   // running, idle in its terminal: Move alone (a chat Claude has open isn't shared or kept on one), Claude quitting first
   const idle = chatMenu(chatMenuFacts({ session: row({}) }, personal, undefined, shares), "row", "app", NOW);
   assert.equal(item(idle, "moveAccount")!.label, "Move to another account…");
-  assert.equal(item(idle, "moveAccount")!.title!, "Move to another account…\nPick one of your other accounts: Claude here quits first (its terminal " +
-    "stays open), then the chat is shared with it and reopens there in a terminal.");
-  // an SSH host's background chat: its host named, and the background chat stopped first
+  assert.equal(item(idle, "moveAccount")!.title!, "Quits Claude here and reopens the chat on another account");
+  // an SSH host's background chat: stopped first; with Remote Control on, that goes off first
   const lab = { ...shares, hosts: [{ name: "lab", result: shares.status }] } as unknown as ChatMenuView;
   const bg = chatMenu(chatMenuFacts({ session: row({ kind: "bg" }) }, personal, "lab", lab), "row", "app", NOW);
-  assert.match(item(bg, "moveAccount")?.title ?? "", /accounts on lab: this background chat is stopped first \(claude stop\), then/);
+  assert.equal(item(bg, "moveAccount")?.title, "Stops the chat and reopens it on another account");
+  const rc = chatMenu(chatMenuFacts({ session: row({ kind: "bg", remoteSwitch: true, remoteControl: "https://claude.ai/code/session_1" }) }, personal, "lab", lab), "row", "app", NOW);
+  assert.equal(item(rc, "moveAccount")?.title, "Stops the chat and reopens it on another account\nTurns off Remote Control first");
   // one account: neither
   const alone = chatMenuFacts({ session: s }, personal, undefined, view({ canShare: true }));
   assert.deepEqual([alone.share, alone.moveAccount], [false, false]);
@@ -114,15 +114,28 @@ test("a finished chat with two accounts: one item, Share or move to another acco
   assert.deepEqual([line.share, line.moveAccount, line.remove, line.hide, line.stop], [true, true, true, false, null]);
 });
 
-test("Move to another account isn't offered for a waiting chat, nor one in a Claude Code panel", () => {
+test("Move to another account isn't offered for a waiting chat, nor one in a Claude Code panel: greyed, with why", () => {
   const shares = view({ groups: [personal, work], canShare: true });
-  const can = (p: Partial<Session>) => chatMenuFacts({ session: row(p) }, personal, undefined, shares).moveAccount;
+  const facts = (p: Partial<Session>) => chatMenuFacts({ session: row(p) }, personal, undefined, shares);
+  const can = (p: Partial<Session>) => facts(p).moveAccount;
   assert.equal(can({}), true, "idle in its terminal: Claude there quits first");
   assert.equal(can({ state: "waiting" }), false, "it waits for you");
   assert.equal(can({ state: "working" }), false, "it's at work");
   assert.equal(can({ entrypoint: "claude-vscode" }), false, "in a Claude Code panel");
   assert.equal(can({ sessionId: "s2" }), false, "its session goes on another chat");
   assert.equal(can({ pid: null, kind: "chat", state: "done" }), true, "no process");
+  // the item stays, greyed, its tooltip why
+  const greyed = (p: Partial<Session>) => {
+    const it = item(chatMenu(facts(p), "row", "app", NOW), "moveAccount");
+    return it && [it.label, it.disabled, it.title, it.act];
+  };
+  assert.deepEqual(greyed({ state: "working" }), ["Move to another account…", true, "Available when the chat is idle", undefined]);
+  assert.deepEqual(greyed({ state: "waiting" }), ["Move to another account…", true, "Available after you answer the chat", undefined]);
+  assert.deepEqual(greyed({ entrypoint: "claude-vscode" }), ["Move to another account…", true, "Close its Claude Code tab first", undefined]);
+  assert.equal(greyed({})?.[1], undefined, "idle: it can move");
+  assert.deepEqual([facts({}).moveWhy, facts({ pid: null, kind: "chat", state: "done" }).moveWhy], [null, null]);
+  // one account: not there at all
+  assert.equal(item(chatMenu(chatMenuFacts({ session: row({ state: "working" }) }, personal, undefined, view({ canShare: true })), "row", "app", NOW), "moveAccount"), undefined);
 });
 
 test("Remote Control is shown disabled with why while it can't switch", () => {
@@ -253,11 +266,11 @@ test("Reset to default is always there, as VS Code's; with no colour it does not
 test("Keep going after limits says what the row's switch and Keep going said", () => {
   const title = (s: Session, v = view()) => item(chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "app", NOW), "keepGoing")?.title;
   // at work: the row's switch, Claude here quitting first then
-  assert.equal(title(row({ state: "working" })), "Keep going after every usage limit\nWhen a usage limit stops this chat, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one, until you switch Keep going off. Claude here quits first then (its terminal stays open).");
+  assert.equal(title(row({ state: "working" })), "Keep going after limits\nWhen a usage limit stops this chat, it continues in the background a minute after the limit resets, in the same permission mode, until you turn this off. Claude quits in its terminal first; the terminal stays open.");
   // at a limit: the row's Keep going beside Go on at
   const resets = NOW + 3_600_000;
   assert.equal(title(row({ pid: null, kind: "chat", state: "done", stopped: limit(resets) })),
-    `Keep going after every usage limit: at ${startText(resets + 60_000, NOW)}, a minute after the limit resets, the chat goes on in the background, and again after every later limit that stops it, until you switch Keep going off. It goes on in the permission mode it had.`);
+    `Keep going after limits\nContinues the chat in the background at ${startText(resets + 60_000, NOW)}, a minute after the limit resets, and after every later limit, until you turn this off. It continues in the same permission mode.`);
   // on: what keptTitle says, its error or note, and that a go-on queued already stays
   const kept: KeptChat = { chat: "c1", profile: ".claude", name: "Fix the parser", since: NOW, wentOnAt: null, tries: 5, note: "", error: "Gave up after 5 tries: it didn't go on" };
   const on = title(row({ state: "working" }), view({ keep: [kept] }));

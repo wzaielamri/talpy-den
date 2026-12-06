@@ -213,32 +213,33 @@ async function ask(d: SetupDeps, level: "info" | "warning", text: string, detail
 
 // The first message's detail: what follows, after what the import brought over
 function firstDetail(imported: SetupDeps["imported"], usageBars: boolean): string {
+  const settings = (n: number) => `${n} ${n === 1 ? "setting" : "settings"}`;
   const brought = [
-    ...(imported?.plasma ? [`${imported.plasma} from the Plasma widget`] : []),
-    ...(imported?.vscode ? [`${imported.vscode} from VS Code`] : []),
+    ...(imported?.plasma ? [`${settings(imported.plasma)} from the Plasma widget`] : []),
+    ...(imported?.vscode ? [`${settings(imported.vscode)} from VS Code`] : []),
   ];
-  return (brought.length ? `Settings brought over: ${brought.join(", ")}.\n\n` : "") +
-    `Talpy Den's core runs as a service of yours, started by its socket (${SOCKET}). Then, each asked first:\n` +
-    (usageBars ? "• plan usage bars in Claude Code's status line\n" : "") +
-    "• answering Claude's permission prompts from Talpy Den too\n" +
-    "• live mode: each step of your chats as it happens\n" +
-    "• starting Talpy Den when you log in\n" +
-    "• looking for new versions of Talpy Den\n\n" +
-    "Each can be undone: the last message says how.";
+  return (brought.length ? `Imported ${brought.join(" and ")}.\n\n` : "") +
+    `Setup enables the Talpy Den background service (${SOCKET}), then asks you about each of these:\n` +
+    (usageBars ? "• Plan usage bars in Claude Code's status line\n" : "") +
+    "• Answering Claude's permission prompts from Talpy Den\n" +
+    "• Live mode, which shows each step of your chats as it happens\n" +
+    "• Starting Talpy Den when you log in\n" +
+    "• Checking for new versions\n\n" +
+    "You can change any of these later. The summary at the end shows how.";
 }
 
 // replaced: install.sh's core was stopped under VS Code's windows, which run a core of their own till they're reloaded
 const coreOn = (already: boolean, replaced = false): Step => ({
   result: already ? "already" : "done",
-  line: `Talpy Den's core runs as a service of yours, started by its socket${already ? " (it did already)" : ""}. To turn it off: ${TURN_OFF_CORE}` +
-    (replaced ? ". VS Code windows open now use it once reloaded." : ""),
+  line: `The background service ${already ? "was already" : "is"} enabled.` + (replaced ? " Open VS Code windows use it after a reload." : "") +
+    ` To disable it, run: ${TURN_OFF_CORE}`,
 });
 
 async function coreStep(d: SetupDeps): Promise<Step> {
   const systemctl = (...args: string[]) => runProcess("systemctl", ["--user", ...args], { timeoutMs: 30000, env: d.env });
   const failed = (args: string[]): Step => ({
     result: "failed",
-    line: `Talpy Den's core wasn't turned on: systemctl --user ${args.join(" ")} failed, so the app runs the core itself.`,
+    line: `The background service couldn't be enabled (systemctl --user ${args.join(" ")} failed). Talpy Den runs it inside the app instead.`,
   });
   // (said in the log, with systemctl's last line)
   const failure = (args: string[], r: Awaited<ReturnType<typeof systemctl>>): Step => {
@@ -256,10 +257,10 @@ async function coreStep(d: SetupDeps): Promise<Step> {
   };
   const show = ["show", "-p", "FragmentPath", "-p", "UnitFileState", "-p", "ActiveState", SOCKET];
   const shown = await systemctl(...show);
-  if (shown.spawnError?.code === "ENOENT") return { result: "unavailable", line: "Talpy Den's core: there's no systemctl here, so the app runs the core itself." };
+  if (shown.spawnError?.code === "ENOENT") return { result: "unavailable", line: "The background service is unavailable (systemctl not found). Talpy Den runs it inside the app instead." };
   if (shown.code !== 0) {
     failure(show, shown); // (said in the log)
-    return { result: "unavailable", line: "Talpy Den's core: systemd's user manager doesn't answer here, so the app runs the core itself." };
+    return { result: "unavailable", line: "The background service is unavailable (the systemd user manager isn't responding). Talpy Den runs it inside the app instead." };
   }
   const props = new Map(shown.stdout.split("\n").map((l) => l.trim()).filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   const fragment = props.get("FragmentPath") ?? "";
@@ -277,12 +278,12 @@ async function coreStep(d: SetupDeps): Promise<Step> {
 
   if (inside(userUnits(d.env), fragment)) {
     if (!fs.existsSync(path.join(d.appUnits, SOCKET))) {
-      return { result: "unavailable", line: "Talpy Den's core: the one install.sh installed runs it (the app has none of its own)." };
+      return { result: "unavailable", line: "The background service installed by install.sh is in use." };
     }
-    const yes = await ask(d, "warning", "Use the app's core in place of the one install.sh installed?",
-      `The one install.sh installed is removed as ./install.sh --uninstall --core removes it: its units in ${tilde(userUnits(d.env), d.env)} ` +
-      `and its files in ${tilde(userCore(d.env), d.env)}. Then the app's core service is turned on.`);
-    if (!yes) return { result: "skipped", line: "Talpy Den's core: the one install.sh installed stays (./install.sh --uninstall --core removes it)." };
+    const yes = await ask(d, "warning", "Replace the background service installed by install.sh?",
+      `This removes its units from ${tilde(userUnits(d.env), d.env)} and its files from ${tilde(userCore(d.env), d.env)}, as ` +
+      "./install.sh --uninstall --core does, then enables the app's own service.");
+    if (!yes) return { result: "skipped", line: "The background service installed by install.sh was kept. To remove it, run: ./install.sh --uninstall --core" };
     // (as install.sh's uninstall_core: a disable that fails goes on, the files go all the same)
     await systemctl("disable", "--now", SOCKET, SERVICE);
     for (const unit of [SOCKET, SERVICE]) await fs.promises.rm(path.join(userUnits(d.env), unit), { force: true });
@@ -298,23 +299,23 @@ async function coreStep(d: SetupDeps): Promise<Step> {
     // (the rpm's units are there, but the user manager reads them only at a daemon-reload or the next login)
     return {
       result: "unavailable",
-      line: "Talpy Den's core: systemd doesn't see the app's core service yet, so the app runs the core itself. Once you've logged out " +
-        "and back in (or run systemctl --user daemon-reload), Set Up Talpy Den Again… turns it on.",
+      line: "systemd hasn't loaded the background service yet, so Talpy Den runs it inside the app for now. After you log out and " +
+        "back in (or run systemctl --user daemon-reload), choose Set Up Talpy Den Again… to enable it.",
     };
   }
   if (!fragment) {
-    return { result: "unavailable", line: "Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself." };
+    return { result: "unavailable", line: "No background service is installed (this app runs from a source checkout), so Talpy Den runs it inside the app." };
   }
-  return { result: "unavailable", line: `Talpy Den's core: another service of it is installed (${tilde(fragment, d.env)}), left as it is.` };
+  return { result: "unavailable", line: `Another Talpy Den service is installed (${tilde(fragment, d.env)}). It was left unchanged.` };
 }
 
-const UNDO_BARS = "Remove the Plan Usage Status-Line Snippet… takes the snippet out.";
+const UNDO_BARS = "To remove them, choose Remove the Plan Usage Status-Line Snippet…";
 const STATUS_LINE: Record<StepResult, string> = {
-  done: `Patched Claude Code's status line (each file backed up next to itself). ${UNDO_BARS}`,
-  already: `Status line already up to date. ${UNDO_BARS}`,
-  skipped: "Skipped the status line: plan-usage bars stay empty until Set Up Plan Usage Bars… adds the snippet.",
-  unavailable: "Skipped the status line: the snippet needs jq. Once it's installed, Set Up Plan Usage Bars… adds it.",
-  failed: "The status line wasn't changed (the message before said why): Set Up Plan Usage Bars… tries again.",
+  done: `Plan usage bars were added to Claude Code's status line, with a backup of each changed file. ${UNDO_BARS}`,
+  already: `Plan usage bars are already in Claude Code's status line. ${UNDO_BARS}`,
+  skipped: "Plan usage bars were not added. To add them later, choose Set Up Plan Usage Bars…",
+  unavailable: "Plan usage bars were not added because jq isn't installed. After installing it, choose Set Up Plan Usage Bars…",
+  failed: "The status line was not changed. To try again, choose Set Up Plan Usage Bars…",
 };
 
 // The window's word on the usage bars (its view's context, windowView.ts): undefined while it hasn't said (no status yet)
@@ -324,8 +325,8 @@ export function usageBarsWantedIn(view: { context: Record<string, unknown> } | u
 }
 
 // (every account's plan usage comes in already: the step not asked)
-const BARS_NOT_WANTED = "Plan usage comes in already, so the status line was left as it is. Should an account's bars stay empty, " +
-  "Set Up Plan Usage Bars… adds the snippet.";
+const BARS_NOT_WANTED = "Plan usage is already available, so the status line was not changed. If an account's bars stay empty, " +
+  "choose Set Up Plan Usage Bars…";
 
 async function statusLineStep(d: SetupDeps): Promise<Step> {
   if (d.usageBarsWanted?.() === false) return { result: "skipped", line: BARS_NOT_WANTED };
@@ -345,7 +346,7 @@ async function statusLineStep(d: SetupDeps): Promise<Step> {
   } catch (error) {
     if (unreadable === undefined) throw error;
     d.host.log.warn(`First start: the status-line snippet couldn't be read: ${unreadable}`);
-    return { result: "failed", line: `The status line wasn't changed: the app's status-line snippet couldn't be read (${unreadable}).` };
+    return { result: "failed", line: `The status line was not changed: the status-line snippet couldn't be read (${unreadable}).` };
   }
   stopIfQuit(d); // (its question dismissed by the quit: no answer)
   return { result, line: STATUS_LINE[result] };
@@ -354,18 +355,20 @@ async function statusLineStep(d: SetupDeps): Promise<Step> {
 // The hooks' words: install.sh's question, and what it says after (its settings' name for each: the app's command)
 const HOOKS = {
   relay: {
-    question: "Answer Claude's permission prompts from Talpy Den too?",
-    detail: "Adds a hook to each Claude profile's settings.json; Answer Permission Prompts from Talpy Den… turns it off.",
-    on: (upToDate: string) => `Permission prompts can be answered from Talpy Den${upToDate}. Answer Permission Prompts from Talpy Den… turns it off.`,
-    skipped: "Skipped the permission hook: Answer Permission Prompts from Talpy Den… can turn it on.",
-    failed: "The permission hook wasn't changed",
+    question: "Answer Claude's permission prompts from Talpy Den?",
+    detail: "You can still answer them in Claude as well. This adds a hook to settings.json in each Claude profile. " +
+      "To turn it off later, choose Answer Permission Prompts from Talpy Den…",
+    on: (upToDate: string) => `Permission prompts can be answered from Talpy Den${upToDate}. To turn this off, choose Answer Permission Prompts from Talpy Den…`,
+    skipped: "Permission prompts are answered in Claude only. To change this, choose Answer Permission Prompts from Talpy Den…",
+    failed: "The permission hook was not changed",
   },
   live: {
-    question: "Show each step of your chats as it happens (live mode)?",
-    detail: "Adds a hook to each Claude profile's settings.json that Claude doesn't wait for; Live Mode… turns it off.",
-    on: (upToDate: string) => `Live mode is on: chats show each step as it happens${upToDate}. Live Mode… turns it off.`,
-    skipped: "Skipped live mode: Live Mode… can turn it on.",
-    failed: "Live mode wasn't changed",
+    question: "Turn on live mode?",
+    detail: "Live mode shows each step of your chats as it happens. This adds a hook to settings.json in each Claude profile; " +
+      "Claude doesn't wait for it. To turn it off later, choose Live Mode…",
+    on: (upToDate: string) => `Live mode is on${upToDate}. To turn it off, choose Live Mode…`,
+    skipped: "Live mode is off. To turn it on, choose Live Mode…",
+    failed: "Live mode was not changed",
   },
 };
 
@@ -384,16 +387,18 @@ async function hookStep(d: SetupDeps, kind: "relay" | "live"): Promise<Step> {
   if ("result" in status) return status;
   if (status.on) {
     const again = await pane("on"); // (its copy brought up to date)
-    return "result" in again ? again : { result: "already", line: words.on(" (the hook is up to date)") };
+    return "result" in again ? again : { result: "already", line: words.on("; its hook is up to date") };
   }
   if (!(await ask(d, "info", words.question, words.detail))) return { result: "skipped", line: words.skipped };
   const on = await pane("on");
   return "result" in on ? on : { result: "done", line: words.on("") };
 }
 
+const LOGIN_SETTING = "You can change this with the Start at login setting.";
+
 async function loginStep(d: SetupDeps): Promise<Step> {
   if (!installedApp(d.execPath)) {
-    return { result: "unavailable", line: "Start at login: only the installed app starts at login (this one runs from a checkout)." };
+    return { result: "unavailable", line: "Start at login is available only in the installed app (this one runs from a source checkout)." };
   }
   if (d.settings.startAtLogin() && fs.existsSync(autostartFile(d.env))) {
     // (on already: not asked, so a No at Set Up Talpy Den Again… can't turn off what you turned on; its entry written
@@ -402,53 +407,53 @@ async function loginStep(d: SetupDeps): Promise<Step> {
       await setStartAtLogin(d.env, true, d.execPath);
     } catch (error) {
       d.host.log.warn(`First start: the autostart entry: ${(error as Error).message}`);
-      return { result: "failed", line: `Start at login wasn't set: ${(error as Error).message}.` };
+      return { result: "failed", line: `Start at login couldn't be set: ${(error as Error).message}.` };
     }
-    return { result: "already", line: "Talpy Den starts when you log in (it did already). The setting Start at login turns it off." };
+    return { result: "already", line: `Talpy Den already starts when you log in. ${LOGIN_SETTING}` };
   }
   const yes = await ask(d, "info", "Start Talpy Den when you log in?",
-    "It starts in the tray (on a desktop with no tray, with its window). The setting Start at login turns it off.");
+    `It starts in the tray, or with its window on desktops without a tray. ${LOGIN_SETTING}`);
   // the setting first (No: unset, its default), then the entry it says, so the two can't disagree: a setting that
   // can't be written fails the step and leaves the entry as it was
   try {
     await d.host.settings.update("startAtLogin", yes ? true : undefined);
   } catch (error) {
     d.host.log.warn(`First start: the setting Start at login wasn't written: ${(error as Error).message}`);
-    return { result: "failed", line: `Start at login wasn't set: ${(error as Error).message}.` };
+    return { result: "failed", line: `Start at login couldn't be set: ${(error as Error).message}.` };
   }
   try {
     await setStartAtLogin(d.env, yes, d.execPath);
   } catch (error) {
     d.host.log.warn(`First start: the autostart entry: ${(error as Error).message}`);
-    return { result: "failed", line: `Start at login wasn't set: ${(error as Error).message}.` };
+    return { result: "failed", line: `Start at login couldn't be set: ${(error as Error).message}.` };
   }
   return yes
-    ? { result: "done", line: "Talpy Den starts when you log in. The setting Start at login turns it off." }
-    : { result: "skipped", line: "Talpy Den doesn't start when you log in: the setting Start at login turns it on." };
+    ? { result: "done", line: `Talpy Den will start when you log in. ${LOGIN_SETTING}` }
+    : { result: "skipped", line: `Talpy Den won't start when you log in. ${LOGIN_SETTING}` };
 }
 
-const UPDATES_SETTING = "the setting Look for new versions";
+const UPDATES_SETTING = "You can change this with the Look for new versions setting.";
 
 async function updatesStep(d: SetupDeps): Promise<Step> {
   if (!installedApp(d.execPath)) {
-    return { result: "unavailable", line: "New versions: only the installed app looks for them (this one runs from a checkout)." };
+    return { result: "unavailable", line: "Checking for new versions is available only in the installed app (this one runs from a source checkout)." };
   }
   if (d.settings.updateCheck()) {
     // (on already: not asked, as Start at login isn't)
-    return { result: "already", line: `Talpy Den looks for new versions once a day (it did already). To turn it off: ${UPDATES_SETTING}.` };
+    return { result: "already", line: `Talpy Den already checks for new versions once a day. ${UPDATES_SETTING}` };
   }
-  const yes = await ask(d, "info", "Look for new versions of Talpy Den?",
-    "Once a day, Talpy Den asks GitHub for its latest release, and tells you when a newer one is out. It sends nothing about " +
-    `you or this computer. With No it never looks; ${UPDATES_SETTING} changes it later.`);
+  const yes = await ask(d, "info", "Check for new versions of Talpy Den?",
+    "Once a day, Talpy Den asks GitHub for its latest release and tells you when a newer one is available. No information about " +
+    `you or this computer is sent. ${UPDATES_SETTING}`);
   try {
     await d.host.settings.update("updateCheck", yes ? true : undefined);
   } catch (error) {
     d.host.log.warn(`First start: the setting Look for new versions wasn't written: ${(error as Error).message}`);
-    return { result: "failed", line: `Looking for new versions wasn't set: ${(error as Error).message}.` };
+    return { result: "failed", line: `Checking for new versions couldn't be set: ${(error as Error).message}.` };
   }
   return yes
-    ? { result: "done", line: `Talpy Den looks for new versions once a day, and tells you of one. To turn it off: ${UPDATES_SETTING}.` }
-    : { result: "skipped", line: `Talpy Den doesn't look for new versions: ${UPDATES_SETTING} turns it on.` };
+    ? { result: "done", line: `Talpy Den will check for new versions once a day. ${UPDATES_SETTING}` }
+    : { result: "skipped", line: `Talpy Den won't check for new versions. ${UPDATES_SETTING}` };
 }
 
 // A step that throws: failed, said, and the rest goes on
@@ -503,12 +508,12 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
   if (go !== SET_UP || deps.quitting?.aborted) return null;
   let core: Step, statusLine: Step, relay: Step, live: Step, login: Step, updates: Step;
   try {
-    core = await step(deps, "Talpy Den's core", () => coreStep(deps));
-    statusLine = await step(deps, "The status line", () => statusLineStep(deps));
-    relay = await step(deps, "The permission hook", () => hookStep(deps, "relay"));
+    core = await step(deps, "Background service", () => coreStep(deps));
+    statusLine = await step(deps, "Plan usage bars", () => statusLineStep(deps));
+    relay = await step(deps, "Permission prompts", () => hookStep(deps, "relay"));
     live = await step(deps, "Live mode", () => hookStep(deps, "live"));
     login = await step(deps, "Start at login", () => loginStep(deps));
-    updates = await step(deps, "New versions", () => updatesStep(deps));
+    updates = await step(deps, "Checking for new versions", () => updatesStep(deps));
     stopIfQuit(deps);
   } catch (error) {
     if (!(error instanceof Ended)) throw error;
@@ -526,6 +531,6 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
     host.log.warn(`First start: the state wasn't written (it asks again next time): ${(error as Error).message}`);
   }
   // (not waited for: the app goes on, its core tried again, while it's read)
-  void host.message("info", "Talpy Den is set up.", { modal: true, detail: [core, statusLine, relay, live, login, updates].map((s) => `• ${s.line}`).join("\n") });
+  void host.message("info", "Setup complete", { modal: true, detail: [core, statusLine, relay, live, login, updates].map((s) => `• ${s.line}`).join("\n") });
   return report;
 }

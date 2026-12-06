@@ -81,6 +81,15 @@ export function setAppTheme(theme: PageTheme): void {
   for (const retheme of [...themed]) retheme();
 }
 
+// The app's zoom (talpyDen.zoom, main.ts follows it), for every open window and each one made after
+let appZoom = 1;
+const zoomed = new Set<() => void>();
+export function setAppZoom(zoom: number): void {
+  if (zoom === appZoom) return;
+  appZoom = zoom;
+  for (const rezoom of [...zoomed]) rezoom();
+}
+
 // titleBar: the window draws its own title bar (no frame of the desktop's), its page started with how it is then
 export function makeWindow(o: { page: PageName; title: string; bounds: WindowBounds; config: unknown | (() => unknown); state: unknown;
                                  titleBar?: () => TitleBarStart }): BrowserWindow {
@@ -114,6 +123,13 @@ export function makeWindow(o: { page: PageName; title: string; bounds: WindowBou
   };
   themed.add(theme);
   win.once("closed", () => themed.delete(theme));
+  // (as each page loads, and as the setting changes)
+  const zoom = () => {
+    if (!contents.isDestroyed()) contents.setZoomFactor(appZoom);
+  };
+  contents.on("did-finish-load", zoom);
+  zoomed.add(zoom);
+  win.once("closed", () => zoomed.delete(zoom));
   void win.loadURL(`${PAGES}${o.page}.html`).catch(() => undefined); // (a load that fails: did-fail-load; the window stays)
   return win;
 }

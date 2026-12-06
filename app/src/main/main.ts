@@ -77,6 +77,7 @@ import { TrayWatch } from "../../../core/src/platform/linux/trayWatch";
 import type { SessionCall } from "../../../core/src/session";
 import { cacheDir, settingsOf } from "../../../core/src/settings";
 import { setUpUsageBars } from "../../../core/src/usageBars";
+import { zoomOf } from "../../../core/src/shared/pane";
 import { AppChats, CHAT_TITLE_END } from "./chats";
 import { AppPages, DASHBOARD_TITLE, SecondStarts } from "./dashboard";
 import { AppTiles } from "./tiles";
@@ -90,7 +91,7 @@ import { ElectronShell } from "./shell";
 import { AppShortcut, shortcutPress } from "./shortcut";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
 import { AppTray, quitApp, startOrExit, trayIconOf } from "./tray";
-import { OFFSCREEN, onWayland, setAppTheme, useTheme } from "./windows";
+import { OFFSCREEN, onWayland, setAppTheme, setAppZoom, useTheme } from "./windows";
 
 // ---------------------------------------------------------------- 1. before anything
 
@@ -150,9 +151,16 @@ if (!app.requestSingleInstanceLock()) {
     const titleBar = () => titleBarOf(settingsFile.get<unknown>("titleBar", "own"));
     setTitleBarStyle(titleBar());
     const themeChanged = themes.onDidChange((theme) => setAppTheme(theme));
+    // (every window's zoom, as the Zoom setting says, before any window; then each change of it)
+    const zoom = () => setAppZoom(zoomOf(settingsFile.get<unknown>("zoom", undefined)));
+    zoom();
+    const zoomChanged = settingsFile.onDidChange((keys) => {
+      if (keys.includes("zoom")) zoom();
+    });
     app.once("will-quit", () => {
       nativeTheme.off("updated", desktopChanged);
       modeChanged.dispose();
+      zoomChanged.dispose();
       themeChanged.dispose();
       themes.dispose();
     });

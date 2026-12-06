@@ -41,10 +41,11 @@ export function Tag(props: {
 
 // A shared chat's tag (a dashboard row's, Talpy Chat's header's): title, what sharedTagTitle says of it. onClick: its
 // menu's Share or move to another account…, where the menu offers it (share: a chat no Claude has open, which that
-// list can also keep on one account); without it, the tag only says so
-export function SharedTag({ shared, title, share, onClick }: { shared: SharedInfo; title: string; share: boolean; onClick?: () => void }) {
-  return <Tag icon={I.share} text={shared.forkOf ? "Shared copy" : "Shared"} onClick={onClick}
-    title={title + (onClick ? `\n\nClick to move it to another account${share ? ", or keep it on one account only" : ""}.` : "")} />;
+// list can also keep on one account); without it, why it can't move now (the menu's moveWhy), if it could later
+export function SharedTag({ shared, title, share, why, onClick }: { shared: SharedInfo; title: string; share: boolean; why?: string | null; onClick?: () => void }) {
+  const more = onClick ? (share ? "Click to move or share it." : "Click to move it to another account.")
+    : why ? `Move to another account: ${why.charAt(0).toLowerCase()}${why.slice(1)}.` : "";
+  return <Tag icon={I.share} text={shared.forkOf ? "Shared copy" : "Shared"} onClick={onClick} title={title + (more ? `\n${more}` : "")} />;
 }
 
 // A chat that keeps going after every usage limit (a row's, Talpy Chat's header's): a click switches it off

@@ -78,46 +78,33 @@ export { canHide, canRemove, canShare, canShareRecent, canStop, isBackground, op
 export function stopTitle(c: Pick<ChatRef, "kind" | "pid" | "state" | "entrypoint" | "bgStop">): string {
   if (canEndChat(c))
     return c.entrypoint === "claude-vscode"
-      ? "Stop this chat…\nAsks first; its Claude Code panel shows it as interrupted and goes on with your next message."
+      ? "Stop this chat…\nAsks first. The Claude Code panel shows it as interrupted and continues with your next message."
       : hasTurn(c)
-        ? `Interrupt or stop this chat…\nAsks first. Interrupting is like Ctrl+C or the stop button of a Claude Code panel (${words(shell).interruptWhere}): its subagents stop too and the chat stays open. Stopping cuts off the current step, Claude quits and its terminal stays open.`
-        : "Stop this chat…\nAsks first; Claude quits and its terminal stays open. The chat is kept and shows under Recent chats.";
+        ? `Interrupt or stop this chat…\nAsks first. Interrupt works like Ctrl+C (${words(shell).interruptWhere}): the current step and its subagents stop, and the chat stays open. Stop ends the step and quits Claude; the terminal stays open.`
+        : "Stop this chat…\nAsks first. Claude quits and the terminal stays open; the chat stays under Recent chats.";
   return hasTurn(c) && c.bgStop
-    ? "Interrupt or stop this background chat…\nAsks first. Interrupting is like Esc in its terminal: the current step and its subagents stop, and the chat stays and takes your next message. Stopping ends its process; the conversation is kept and claude attach resumes it."
-    : "Stop this background chat…\nAsks first; the conversation is kept and claude attach resumes it.";
+    ? "Interrupt or stop this background chat…\nAsks first. Interrupt works like Esc: the current step and its subagents stop, and the chat waits for your next message. Stop ends its process; the conversation is kept, and claude attach resumes it."
+    : "Stop this background chat…\nAsks first. The conversation is kept, and claude attach resumes it.";
 }
 
 export function sharedTagTitle(s: Session): string {
   const info = s.shared;
   if (!info) return "";
-  const profiles = (info.profiles ?? []).join(" + ");
-  const stopped = info.stoppedCopies?.length
-    ? `\nIts background chat on ${info.stoppedCopies.join(", ")} was stopped; ${info.stoppedCopies.join(", ")} shows a link to this ${info.forkOf ? "copy" : "chat"}.`
-    : "";
-  if (info.forkOf)
-    return (
-      `Copy of a shared chat\nA copy of a chat shared between the ${profiles} profiles: Claude forked it into a chat of its own on ${s.profile}, so new messages here are only on ${s.profile}.` +
-      (info.movedHere ? "\nThe shared chat continued here, so it isn't listed itself." : "") +
-      stopped
-    );
-  return (
-    `Shared chat\nThis chat is shared between the ${profiles} profiles: it continues on whichever account you open it with. Only one Claude can have it open at a time.` +
-    (s.kind === "chat" ? `\nListed here because it was used on ${s.profile} last.` : "") +
-    (info.openIn ? `\nOpen in ${info.openIn} right now.` : "") +
-    stopped
-  );
+  const stopped = info.stoppedCopies?.length ? `\nIts background chat on ${info.stoppedCopies.join(", ")} was stopped.` : "";
+  if (info.forkOf) return `Copy of a shared chat\nForked on ${s.profile}: new messages are saved on ${s.profile} only.` + stopped;
+  return `Shared with ${(info.profiles ?? []).join(", ")}\nIt continues on whichever account opens it. Only one can have it open at a time.` +
+    (info.openIn ? `\nOpen in ${info.openIn}.` : "") + stopped;
 }
 
 // Hide's tooltip, after its name: nothing is deleted, and what brings it back
 export function hideHint(kind: HiddenKind, host?: string): string {
-  const back = host ? `The eye button next to ${hostLabel(host)}'s name brings it back.`
-    : `Show Hidden ${HIDDEN_NOUNS[kind][2]} Again (the view's ⋯ menu) brings it back.`;
-  return "Only hides it here; nothing is deleted. " + (kind === "chats" ? "It comes back if the chat runs again. " : "") + back;
+  const back = host ? `the eye button next to ${hostLabel(host)}` : `Show Hidden ${HIDDEN_NOUNS[kind][2]} Again in the ⋯ menu`;
+  return "Hides it here; nothing is deleted. " + (kind === "chats" ? `It returns if the chat runs again, or with ${back}.` : `To show it again, use ${back}.`);
 }
 
 // Delete…'s tooltip, after its name (as Plasma's)
 export function deleteHint(kind: "chat" | "plan" | "memory"): string {
-  return kind === "chat" ? "Moves it to the Trash, on every account it's shared with, with its subagents and checkpoints; the Recap keeps its numbers. It asks first."
-    : kind === "plan" ? "Moves its file to the Trash, on every account it's on. It asks first."
-    : "Moves its file to the Trash and takes its line out of MEMORY.md: Claude stops reading it in new chats in its folder. It asks first.";
+  return kind === "chat" ? "Asks first. Moves the chat, its subagents and checkpoints to the Trash on every account it's shared with; the Recap keeps its numbers."
+    : kind === "plan" ? "Asks first. Moves the plan's file to the Trash on every account it's on."
+    : "Asks first. Moves the memory's file to the Trash and removes its line from MEMORY.md, so Claude no longer reads it.";
 }

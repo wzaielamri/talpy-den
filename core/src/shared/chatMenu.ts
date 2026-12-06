@@ -8,7 +8,7 @@
 
 import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
+         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
 
@@ -59,6 +59,9 @@ export interface ChatMenuFacts {
   // Open in Editor Tab: VS Code's window, with Talpy Chat in the side bar (talpyDen.chatPlace), so a chat can open in a
   // tab of its own too (ViewSettings.chatTabs). Older facts leave it out
   tab?: boolean;
+  // a running chat that could move to another account, but not now (working, waiting, in a Claude Code panel): why, its
+  // item shown greyed. Older facts leave it out
+  moveWhy?: string | null;
 }
 
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
@@ -105,6 +108,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       rename: !!s.chatId && !(isBackground(s) && !!s.jobId && !s.jobSessionId),
       share: canShare(s, status),
       moveAccount: movable(s, accounts),
+      moveWhy: !!s.chatId && accounts.length >= 2 && !movable(s, accounts) && !canShare(s, status) && s.pid != null ? cantMoveWhy(s) : null,
       moveToClaudeCode: canMoveToClaudeCode(s, codeHere),
       remote: s.remoteSwitch && s.pid != null ? (s.remoteControl ? "on" : "off") : null,
       remoteCan: remoteSwitchCan(s),
@@ -181,19 +185,19 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
   if (f.fresh) return [];
   const ref = f.ref;
   // what a go-on does first, as the row's buttons said it
-  const ending = (ref.pid == null ? "" : ref.kind === "bg" ? " This background chat is stopped first (claude stop)." : " Claude here quits first (its terminal stays open).")
-    + " It goes on in the permission mode it had.";
+  const ending = (ref.pid == null ? "" : ref.kind === "bg" ? " The background chat is stopped first." : " Claude quits in its terminal first; the terminal stays open.")
+    + " It continues in the same permission mode.";
   const palette: ChatMenuItem[] = [
     ...CHAT_COLORS.map((color): ChatMenuItem => ({ id: "color", label: colorName(color), on: f.color === color, act: { act: "color", color } })),
     // (always there, as VS Code's picker has it: with no colour given it does nothing)
     { id: "color", label: RESET_COLOR, ...(f.color !== null ? { act: { act: "color", color: null } as const } : {}) },
   ];
   // a chat that needs you: put aside (Mark as done, Snooze), or, put aside, needing you again
-  const later = "It stops counting as needing you (the badge, notifications, Focus) until it changes: it goes on, or asks something new.";
   const aside: ChatMenuItem[] = f.hold === "needs" ? [
-    { id: "hold", label: "Mark as done", act: { act: "hold", hold: "done" }, title: `Mark as done\nIt shows as done. ${later}` },
+    { id: "hold", label: "Mark as done", act: { act: "hold", hold: "done" },
+      title: "Mark as done\nIt no longer counts as needing you (badge, notifications, Focus) until it continues or asks something new." },
     { id: "snooze", label: "Snooze", items: snoozeItems(now),
-      title: `Snooze\nIt shows as snoozed till the time you pick. ${later.replace(" until it changes:", " until then, or until it changes:")}` },
+      title: "Snooze\nIt no longer counts as needing you until the time you pick, or until it continues or asks something new." },
   ] : f.hold === "done" ? [
     { id: "hold", label: "Mark as needing me", act: { act: "hold", hold: "none" }, title: "Mark as needing me\nYou marked it done: it counts as needing you again." },
   ] : f.hold === "snooze" ? [
@@ -201,43 +205,44 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
   ] : [];
   const switches: ChatMenuItem[] = [
     { id: "star", label: "Star", toggle: true, on: f.starred, act: { act: "star", on: !f.starred },
-      title: f.starred ? "Unstar this chat\nA starred chat stays listed under its account's ★ Starred chats, however old it is."
-        : "Star this chat\nOnce it isn't listed here any more, a starred chat stays under ★ Starred chats, however old it is." },
+      title: f.starred ? "Unstar this chat\nRemoves it from ★ Starred chats."
+        : "Star this chat\nKeeps it under ★ Starred chats, however old it gets." },
     ...(f.keep === "none" ? [] : [{
       id: "keepGoing" as const, label: "Keep going after limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },
       // (the row's words: its switch's, its Keep going's at a limit)
       title: f.keep === "on" && f.kept ? keptTitle(f.kept)
-        : f.goOnAt !== null ? `Keep going after every usage limit: at ${startText(f.goOnAt, now)}, a minute after the limit resets, the chat goes on in the background, and again after every later limit that stops it, until you switch Keep going off.${ending}`
-        : "Keep going after every usage limit\nWhen a usage limit stops this chat, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one, until you switch Keep going off. Claude here quits first then (its terminal stays open).",
+        : f.goOnAt !== null ? `Keep going after limits\nContinues the chat in the background at ${startText(f.goOnAt, now)}, a minute after the limit resets, and after every later limit, until you turn this off.${ending}`
+        : "Keep going after limits\nWhen a usage limit stops this chat, it continues in the background a minute after the limit resets, in the same permission mode, until you turn this off. Claude quits in its terminal first; the terminal stays open.",
     }]),
     { id: "notify", label: "Notify me for this chat", toggle: true, on: f.notify, act: { act: "notify", on: !f.notify },
-      title: "Notify me for this chat\nOn, it notifies as your settings say. Off, it never notifies (waiting for you, done, usage limits), whatever they say; it still counts in the badge." },
+      title: "Notify me for this chat\nWhen off, this chat sends no notifications, whatever your settings say. It still counts in the badge." },
   ];
   const opens: ChatMenuItem[] = [
     // (the app's chat area: in a tile of the dashboard's window, beside its own window if that's open too; not in the
     // tile's own menu, nor in its card's row, which are in it)
     ...(client === "app" && where !== "tile" && where !== "card" ? [{ id: "tile" as const, label: "Add to the chat area", act: { act: "tile" as const },
-      title: "Add to the chat area\nTalpy Chat in the dashboard's window, beside the dashboard: its conversation as it goes and a box to reply. Its own window, if it's open, closes: the tile keeps what's in its box." }] : []),
+      title: "Add to the chat area\nShows the chat beside the dashboard, in the same window. Its own window closes, keeping any text you typed." }] : []),
     ...(where === "header" ? [] : [client === "app"
-      ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, title: "Open in its own window\nTalpy Chat: its conversation as it goes, a box to reply, and what it changed." }
-      : { id: "window" as const, label: "Open in Talpy Chat", act: { act: "window" as const }, title: "Open in Talpy Chat\nIts conversation as it goes, a box to reply, and what it changed." }]),
+      ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, title: "Open in its own window\nOpens the chat in Talpy Chat: the conversation, a reply box and its changes." }
+      : { id: "window" as const, label: "Open in Talpy Chat", act: { act: "window" as const }, title: "Open in Talpy Chat\nThe conversation, a reply box and its changes." }]),
     // (VS Code's, with Talpy Chat in the side bar: a tab of its own instead, one in the side bar moved there; not in Talpy
     // Chat's own header, whose view has it in its title bar)
     ...(client === "vscode" && f.tab && where !== "header" ? [{ id: "tab" as const, label: "Open in Editor Tab", act: { act: "tab" as const },
-      title: "Open in Editor Tab\nTalpy Chat in an editor tab of its own, beside your files: split it, drag it to another group or a window of its own, and keep several chats open so. One in the side bar moves there." }] : []),
+      title: "Open in Editor Tab\nOpens Talpy Chat in an editor tab, so you can split it, move it or keep several chats open. If it's in the side bar, it moves to the tab." }] : []),
     ...(f.place ? [{ id: "place" as const, label: f.place, act: { act: "place" as const } }] : []),
   ];
   const more: ChatMenuItem[] = [
     ...(f.goOnAt !== null ? [{ id: "goOn" as const, label: `Go on at ${startText(f.goOnAt, now)}`, act: { act: "goOn" as const },
-      title: `Go on once, when the limit resets\nAt ${startText(f.goOnAt, now)}, a minute after the limit resets, the chat goes on in the background, telling Claude that the limit has reset.${ending} If it went on before then, nothing happens.\n\nThis happens once: to have it go on after every later limit too, choose Keep going after limits.` }] : []),
+      title: `Continue once when the limit resets\nAt ${startText(f.goOnAt, now)}, a minute after the reset, the chat continues in the background.${ending} Nothing happens if it continued before then. To continue after every limit, choose Keep going after limits.` }] : []),
     ...(f.rename ? [{ id: "rename" as const, label: "Rename…", act: { act: "rename" as const },
-      title: "Rename…\nThe name you give goes to the chat as /rename, once its turn is over: Claude Code keeps it, and every list shows it." }] : []),
+      title: "Rename…\nRenames the chat with /rename once its turn ends. Claude Code and every list use the new name." }] : []),
     // (one item, one list: the accounts to move it to, then, for a chat no Claude has open, sharing it with all or
     // keeping it on one; Share… and Move to another account… were two items that both moved it)
     ...(f.moveAccount || f.share ? [{ id: "moveAccount" as const, label: moveLabel(f.share), act: { act: "moveAccount" as const },
-      title: moveTitle(ref, f.share) }] : []),
+      title: moveTitle(ref, f.share, f.remote === "on") }]
+      : f.moveWhy ? [{ id: "moveAccount" as const, label: moveLabel(false), disabled: true, title: f.moveWhy }] : []),
     ...(f.moveToClaudeCode ? [{ id: "moveToClaudeCode" as const, label: "Move to a Claude Code panel…", act: { act: "moveToClaudeCode" as const },
-      title: "Move to a Claude Code panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so." }] : []),
+      title: "Move to a Claude Code panel…\nQuits Claude in its terminal (the terminal stays open) and reopens the chat in a Claude Code panel. Asks first if the chat is working or waiting for you." }] : []),
     ...(f.remote ? [{ id: "remoteControl" as const, label: f.remote === "on" ? "Turn off Remote Control" : "Turn on Remote Control",
       act: { act: "remoteControl" as const, on: f.remote !== "on" }, disabled: !f.remoteCan, title: remoteSwitchTitle(f.remote === "on", f.remoteCan) }] : []),
   ];

@@ -2296,7 +2296,7 @@ describe("first start", skip, () => {
       for (let i = 0; i < 10; i++) {
         await box.waitFor({ timeout: 60000 });
         const text = await box.locator(".dialog-message").innerText();
-        if (text === "Talpy Den is set up.") {
+        if (text === "Setup complete") {
           last = await box.locator(".dialog-message-detail").innerText();
           break;
         }
@@ -2304,16 +2304,16 @@ describe("first start", skip, () => {
         await dash.keyboard.press("Escape");
         assert.ok(await until(async () => (await box.count()) === 0 || (await box.locator(".dialog-message").innerText()) !== text, 10000), `${text}: answered`);
       }
-      assert.ok(asked.includes("Answer Claude's permission prompts from Talpy Den too?"), asked.join(" | "));
-      assert.ok(asked.includes("Show each step of your chats as it happens (live mode)?"), asked.join(" | "));
+      assert.ok(asked.includes("Answer Claude's permission prompts from Talpy Den?"), asked.join(" | "));
+      assert.ok(asked.includes("Turn on live mode?"), asked.join(" | "));
       assert.ok(!asked.includes("Start Talpy Den when you log in?"), "not asked from a checkout");
-      assert.ok(!asked.includes("Look for new versions of Talpy Den?"), "not asked from a checkout");
+      assert.ok(!asked.includes("Check for new versions of Talpy Den?"), "not asked from a checkout");
       const lines = last.split("\n");
-      assert.equal(lines[0], "• Talpy Den's core: no service of it is installed (the app runs from a checkout), so the app runs the core itself.");
-      assert.ok(lines.includes("• Skipped the permission hook: Answer Permission Prompts from Talpy Den… can turn it on."), last);
+      assert.equal(lines[0], "• No background service is installed (this app runs from a source checkout), so Talpy Den runs it inside the app.");
+      assert.ok(lines.includes("• Permission prompts are answered in Claude only. To change this, choose Answer Permission Prompts from Talpy Den…"), last);
       assert.deepEqual(lines.slice(-2), [
-        "• Start at login: only the installed app starts at login (this one runs from a checkout).",
-        "• New versions: only the installed app looks for them (this one runs from a checkout).",
+        "• Start at login is available only in the installed app (this one runs from a source checkout).",
+        "• Checking for new versions is available only in the installed app (this one runs from a source checkout).",
       ]);
       assert.ok(fs.readFileSync(fresh.ranLog, "utf8").includes("systemctl --user show -p FragmentPath -p UnitFileState -p ActiveState talpy-den-core.socket"));
       assert.ok(await until(() => typeof setUp() === "string" && setUp() !== "", 10000), `set up: ${String(setUp())}`);

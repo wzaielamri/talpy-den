@@ -50,7 +50,8 @@ body {
   color: var(--vscode-foreground);
   background: transparent;
   font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size, 13px);
+  /* (--td-zoom: the Zoom setting, VS Code's views' text; the app zooms its windows) */
+  font-size: calc(var(--vscode-font-size, 13px) * var(--td-zoom, 1));
   line-height: 1.4;
   overflow-x: hidden;
 }
@@ -1934,13 +1935,24 @@ button.wf-phase-line:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Shared chats in use on another account: a line pointing there */
+/* Shared chats in use on another account: a line pointing there (its Keep only on … on hover) */
 .shared-line {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
   padding: 2px 0 2px 3px;
+}
+
+.shared-line > .row-actions {
+  top: 1px;
+}
+
+.shared-line:hover > .row-actions,
+.shared-line:has(:focus-visible) > .row-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .shared-glyph {
@@ -2137,10 +2149,21 @@ button.wf-phase-line:hover {
   background: var(--td-hover);
 }
 
-/* An account's CLAUDE.md: its own line, under its lists */
-.recent-list.instructions {
-  margin-top: 4px;
-  padding-left: 0;
+/* An account's CLAUDE.md: its own line under its lists, drawn as their fold headings (★ Starred plans), ✎ on hover */
+.instructions-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.instructions-line > .row-actions {
+  top: 0;
+}
+
+.instructions-line:hover > .row-actions,
+.instructions-line:has(:focus-visible) > .row-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* ---------------------------------------------------------------------------

@@ -858,7 +858,7 @@ describe("the tags a click acts on", () => {
     assert.ok(at > 0, JSON.stringify(tags));
     assert.deepEqual(tags.slice(at, at + 3), ["Shared (button)", "Remote Control (button)", "Keeps going (button)"], JSON.stringify(tags));
     assert.equal(await row.locator(".handover").count(), 0, "nothing at a limit to do: no line for it");
-    assert.match((await row.locator(".tag", { hasText: "Shared" }).getAttribute("title"))!, /\n\nClick to move it to another account\.$/);
+    assert.match((await row.locator(".tag", { hasText: "Shared" }).getAttribute("title"))!, /\nClick to move it to another account\.$/);
     await row.locator(".tag", { hasText: "Shared" }).click();
     await row.locator(".tag", { hasText: "Keeps going" }).click();
     const sent = (await posted()) as { type: string; act?: unknown; on?: unknown }[];

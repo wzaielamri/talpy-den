@@ -732,6 +732,7 @@ export interface ViewSettings {
   recapCurrency?: string; // the Recap tab's amounts: "USD", "EUR", …
   recapRules?: boolean; // the Recap tab suggests rules for the permission prompts you answered
   clickOpensPane?: boolean; // a click on a chat opens its tab (else the chat itself)
+  zoom?: number; // talpyDen.zoom (none: 1): VS Code's views' text; the app's windows' zoom is the app's (windows.ts setAppZoom)
   showContainers?: boolean; // containers are in the hosts picker (talpyDen.showContainers)
   // VS Code's window with Talpy Chat in the side bar (talpyDen.chatPlace, VS Code 1.106 or later): a chat's menu offers
   // Open in Editor Tab too (the window's place for chats: PaneSurfaces.place.sideBar); else not there
@@ -1301,6 +1302,8 @@ export type WebviewMessage =
   | ({ type: "moveDescribe"; key: string } & MoveTarget) // what Move to project… would do, for the question (key: the line's or the card's)
   | ({ type: "movePlan"; keepThere: boolean; ifExists?: "keep" | "replace" } & MoveTarget) // (the question was answered: Move, Keep both, Replace)
   | { type: "share"; chat: ChatRef }
+  | { type: "keepOnly"; chat: ChatRef; profile: string } // a shared-here line's Keep only on …: the account it's used on
+  | { type: "zoom"; step: -1 | 0 | 1 } // the app's dashboard's Ctrl+=, Ctrl+- and Ctrl+0: talpyDen.zoom a step
   | { type: "compareChanges"; chat: ChatRef; turn: boolean }
   | { type: "openAgentRun"; chat: ChatRef; agentId: string }
   | { type: "openAgentChat"; chat: ChatRef; agentId: string } // a subagent's Open its chat: its chat's Talpy Chat, its agent panel open

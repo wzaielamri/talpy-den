@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
+import { zoomOf } from "./shared/pane";
 import { type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
 
 // home: the home folder ~ stands for (a window's: homeOf its environment; none: this process's)
@@ -217,6 +218,7 @@ export class Settings {
       recapRules: this.recapRules(),
       clickOpensPane: this.clickOpensPane(),
       showContainers: this.showContainers(),
+      zoom: zoomOf(this.values.get<unknown>("zoom", undefined)),
     };
   }
 

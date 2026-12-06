@@ -3027,7 +3027,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         for name, text in files.items():
             self.assertFalse("until a turn of it ends by itself" in text, name)
             self.assertFalse("until it's done" in text, name)
-            self.assertTrue("until you switch Keep going off" in text or "until you switch it off" in text, name)
+            self.assertTrue("until you switch Keep going off" in text or "until you switch it off" in text or "until you turn this off" in text, name)
         row, tsx = files["package/contents/ui/SessionRow.qml"], files["vscode/webview/components/SessionRow.tsx"]
         for snippet in ("visible: row.kept !== null || root.canKeepGoing(row.session, row.remoteHost)\n"
                         "                        checked: row.kept !== null",
@@ -3039,7 +3039,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         # (VS Code's: the row's switch and Go on at… are its ⋯ menu's since Task 17b, shared/chatMenu.ts)
         menu = (top / "core/src/shared/chatMenu.ts").read_text()
         for snippet in ('id: "keepGoing" as const, label: "Keep going after limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },',
-                        "`Go on once, when the limit resets\\n", "until you switch Keep going off"):
+                        "`Continue once when the limit resets\\n", "until you turn this off"):
             self.assertTrue(snippet in menu, snippet[:60])
 
     def test_plasma_checks_an_unseen_host_with_only_idle_kept_chats_less_often(self):

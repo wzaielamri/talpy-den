@@ -32,6 +32,26 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
   // (in a project: only the part of its folder below the project's)
   const folder = account ? "every folder" : project !== undefined ? folderIn(m.folder, project, m.folderShort) : m.folderShort || m.folder;
   const askKey = `memory|${host ?? ""}|${group.id}|${m.key}`; // (Delete?'s line)
+  if (account && project === undefined) {
+    // (an account's own line, under its folds: drawn as their headings are, ★ Starred plans, its ✎ on hover)
+    const shared = /shared/.test(m.description ?? "");
+    return (
+      <div class={"recent instructions-line" + (elsewhere ? " unavailable" : "")} {...wake}>
+        <button type="button" class="recent-toggle small" aria-disabled={elsewhere}
+          title={"Instructions (CLAUDE.md)\nClaude reads these in every new chat on this account." + (shared ? "\nShared with your other accounts." : "") +
+            (away ? `\n\n${fill(words(shell).memoryOnHost, hostLabel(host))}` : "\n\nClick to read them.")}
+          onClick={() => !elsewhere && post(ref())}>
+          <Icon name={memoryIcon(m.type)} />
+          {shared ? "Instructions · shared" : "Instructions"}
+        </button>
+        {woken && !elsewhere ? (
+          <div class="row-actions">
+            <IconButton icon={I.edit} label="Edit instructions" title={`Edit instructions\nOpens CLAUDE.md ${edits}.`} onClick={() => post(ref(true))} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <>
     <li class={"recent-item" + (elsewhere ? " unavailable" : "")} {...wake}>
