@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.26.0 (2026-12-06)
+
+### Highlights
+
+- **Zoom:** make Talpy Den larger or smaller. In the app, Ctrl+= and Ctrl+- on the dashboard zoom its windows and Ctrl+0 resets them; in VS Code, the *Zoom* setting sizes the views' text.
+- **Ctrl+F on the dashboard** opens Find a Chat, in the app.
+- **Moving a chat to another account:** a chat that can't move yet keeps its menu item, greyed, with the reason; a move turns the chat's Remote Control off first; and the line of a chat used on another account offers *Keep only on …* on hover.
+- **Replies to a chat open in VS Code's Claude panel** go to the clipboard, with the chat shown, to paste there: Claude Code takes no message from outside for an open chat.
+- **Clearer wording** in the first-start setup and the chat menus, and an account's CLAUDE.md line now reads *Instructions*.
+
+### Every change
 
 - **Zoom:** a new Zoom setting sizes the app's windows (Ctrl+= and Ctrl+- on the dashboard change it, Ctrl+0 resets it) and the text of the VS Code views.
 - **Ctrl+F on the dashboard** finds a chat, in the app.
