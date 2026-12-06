@@ -179,11 +179,11 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
           <span class="shared-where small muted">
             {p.copy ? `copy on ${p.profile}` : `on ${p.profile}`} · {stateText(p, now)}
           </span>
-          {/* (unshared from here: kept only on the account it's used on, asked first; not while a Claude has it open) */}
+          {/* (unshared from here: kept only on the account it's used on, asked first; also while it runs there, where it goes on) */}
           {p.copy ? null : (
             <div class="row-actions">
-              <IconButton icon={I.moveTo} label={`Keep only on ${p.profile}…`} disabled={p.state !== "done"}
-                title={`Keep only on ${p.profile}…\n` + (p.state === "done" ? "Removes it from the other accounts, this one included." : `Available when the chat is closed on ${p.profile}.`)}
+              <IconButton icon={I.moveTo} label={`Keep only on ${p.profile}…`}
+                title={`Keep only on ${p.profile}…\nRemoves it from the other accounts, this one included.`}
                 onClick={() => post({ type: "keepOnly", chat: sharedRef(p, host), profile: p.profile })} />
             </div>
           )}

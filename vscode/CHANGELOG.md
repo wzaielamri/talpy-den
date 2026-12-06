@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Keep only on …** unshares a chat that moved into another folder (a worktree)
+  after it was shared, instead of saying so while it stayed shared.
+- **Keep only on …** works while the chat runs on the account it stays on.
+
 ## 1.26.0
 
 ### New

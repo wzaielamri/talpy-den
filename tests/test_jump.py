@@ -1411,7 +1411,7 @@ class SharedChatActionTests(unittest.TestCase):
         write(self.home / ".claude/sessions/50.json",
               {"pid": os.getpid(), "procStart": td.proc_start_time(os.getpid()), "sessionId": self.CHAT,
                "kind": "interactive", "status": "idle"})
-        for action, args in ((jump.continue_on, (".claude-work",)), (jump.share, ()), (jump.unshare, (".claude",))):
+        for action, args in ((jump.continue_on, (".claude-work",)), (jump.share, ()), (jump.unshare, (".claude-work",))):
             (ok, msg), opened = self.run_action(action, *args)
             self.assertFalse(ok)
             self.assertIn("open on main", msg)
@@ -1437,6 +1437,72 @@ class SharedChatActionTests(unittest.TestCase):
         self.assert_own(".claude-work")
         self.assert_gone(".claude")
         self.assertFalse(self.store.exists())
+
+    def moved_on_work(self):
+        """Shared, then moved into a worktree on work: Claude moved work's transcript and folder link to that project's
+        folder, the same file still linked to main's. Where they are now."""
+        self.run_action(jump.share)
+        moved = self.home / ".claude-work/projects/-repos-app--claude-worktrees-fix"
+        moved.mkdir(parents=True)
+        os.rename(self.part(".claude-work", "chat"), moved / f"{self.CHAT}.jsonl")
+        os.rename(self.part(".claude-work", "folder"), moved / self.CHAT)
+        return moved
+
+    def test_keep_only_finds_a_copy_filed_under_another_project_folder(self):
+        moved = self.moved_on_work()
+        (ok, msg), _ = self.run_action(jump.unshare, ".claude")
+        self.assertEqual((ok, msg), (True, "This chat is now a normal chat of main again. Removed from work."))
+        self.assert_own(".claude")
+        for gone in (moved / f"{self.CHAT}.jsonl", moved / self.CHAT, self.part(".claude-work", "history")):
+            self.assertFalse(os.path.lexists(gone), gone)
+        self.assertFalse(self.store.exists())
+
+    def test_keep_only_on_the_account_whose_copy_moved(self):
+        moved = self.moved_on_work()
+        (ok, msg), _ = self.run_action(jump.unshare, ".claude-work")
+        self.assertEqual((ok, msg), (True, "This chat is now a normal chat of work again. Removed from main."))
+        self.assert_gone(".claude")
+        self.assertEqual(os.stat(moved / f"{self.CHAT}.jsonl").st_nlink, 1)
+        self.assertFalse((moved / self.CHAT).is_symlink())   # (its folders back, where its copy is)
+        self.assertEqual((moved / self.CHAT / "subagents/agent-1.jsonl").read_text(), "{}\n")
+        self.assertEqual((self.part(".claude-work", "history") / "abc@v1").read_text(), "old text\n")
+        self.assertFalse(self.store.exists())
+
+    def test_delete_takes_a_copy_filed_under_another_project_folder(self):
+        moved = self.moved_on_work()
+        profiles = td.discover_profiles(self.home, [])
+        labels, paths, _ = jump.sharing.chat_to_delete(profiles, self.CHAT, ".claude", jump.sharing.store_root(self.home))
+        self.assertEqual(sorted(labels), ["main", "work"])
+        for there in (moved / f"{self.CHAT}.jsonl", moved / self.CHAT, self.part(".claude", "chat"), self.part(".claude", "folder")):
+            self.assertIn(there, [Path(p) for p in paths])
+
+    def test_keep_only_on_the_account_it_runs_on(self):
+        # (it goes on there with the same file; its folders stay in the store, its links to them as they were)
+        self.run_action(jump.share)
+        write(self.home / ".claude-work/sessions/50.json",
+              {"pid": os.getpid(), "procStart": td.proc_start_time(os.getpid()), "sessionId": self.CHAT,
+               "kind": "interactive", "status": "busy"})
+        (ok, msg), _ = self.run_action(jump.unshare, ".claude")
+        self.assertEqual((ok, msg), (False, "It's open on work. Exit it there first."))
+        self.assert_linked(".claude")
+        (ok, msg), _ = self.run_action(jump.unshare, ".claude-work")
+        self.assertEqual((ok, msg), (True, "This chat is now a normal chat of work again. Removed from main."))
+        self.assert_gone(".claude")
+        self.assertEqual(os.stat(self.part(".claude-work", "chat")).st_nlink, 1)
+        self.assertEqual(Path(os.readlink(self.part(".claude-work", "folder"))), self.store / self.CHAT)
+        self.assertEqual((self.part(".claude-work", "folder") / "subagents/agent-1.jsonl").read_text(), "{}\n")
+        # (closed later: shared again, it finds its folders in the store)
+        (self.home / ".claude-work/sessions/50.json").unlink()
+        (ok, msg), _ = self.run_action(jump.share)
+        self.assertEqual((ok, msg), (True, "Chat shared: it's now on main, work."))
+        self.assert_linked(".claude")
+
+    def test_keep_only_says_when_its_transcript_is_still_linked_elsewhere(self):
+        self.run_action(jump.share)
+        os.link(self.part(".claude", "chat"), self.home / "elsewhere.jsonl")   # (a folder Talpy Den doesn't read)
+        (ok, msg), _ = self.run_action(jump.unshare, ".claude")
+        self.assertTrue(ok)
+        self.assertTrue(msg.endswith(" Its transcript is still linked from a folder Talpy Den doesn't read, which keeps it there."), msg)
 
     def test_unshare_needs_a_shared_chat_and_a_profile(self):
         (ok, msg), _ = self.run_action(jump.unshare, ".claude")

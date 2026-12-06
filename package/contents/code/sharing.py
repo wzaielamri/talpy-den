@@ -63,7 +63,10 @@ def store_root(home):
 
 
 def in_profile(profile, key, chat_id, part):
-    """Where a part of the chat is in a profile (its real folder)."""
+    """Where a part of the chat is in a profile (its real folder). key: the
+    project folder, or project_keys' for each account its own."""
+    if callable(key):
+        key = key(profile)
     if part == TRANSCRIPT:
         return profile.real / "projects" / key / f"{chat_id}.jsonl"
     if part == FOLDER:
@@ -152,20 +155,40 @@ def copies(profiles, chat_id):
     return groups
 
 
-def store_paths(sharers, key, chat_id, root):
+def project_keys(chat, key):
+    """Each account's project folder for the chat (in_profile's key): where
+    its own copy is, else key. Claude moves a chat's transcript and folder to
+    another project folder when the chat moves (into a worktree, say), and the
+    file stays the one the other accounts link to: accounts that share a chat
+    may each file it under a different project folder (seen 2026-12-06: Keep
+    only on looked in the kept account's folder alone, found no other copy and
+    left it shared)."""
+    keys = {p.real: path.parent.name for p, path in chat}
+    return lambda p: keys.get(p.real, key)
+
+
+def odd_key(chat):
+    """A project folder of the chat's copies that isn't one (None if all are)."""
+    return next((path.parent.name for _, path in chat
+                 if not PROJECT_KEY.match(path.parent.name) or path.parent.name in (".", "..")), None)
+
+
+def store_paths(sharers, key, chat_id, root, keys=None):
     """{part: where it is in the store}. A chat shared before keeps its folders
     where the profiles' symlinks point (maybe another tool's store); the rest
-    goes to <root>/<project>."""
+    goes to <root>/<project> (key). keys: each sharer's project folder
+    (project_keys)."""
+    keys = keys or key
     ours = root / key
     paths = {part: in_store(ours, chat_id, part) for part in PARTS}
     for part in FOLDERS:
-        link = next((in_profile(p, key, chat_id, part) for p in sharers
-                     if in_profile(p, key, chat_id, part).is_symlink()), None)
+        link = next((in_profile(p, keys, chat_id, part) for p in sharers
+                     if in_profile(p, keys, chat_id, part).is_symlink()), None)
         if link is not None:
             paths[part] = target(link)
     # that store's own link to the transcript sits next to the chat's folder
     beside = paths[FOLDER].parent / f"{chat_id}.jsonl"
-    if paths[FOLDER].parent != ours and beside.is_file() and same(beside, in_profile(sharers[0], key, chat_id, TRANSCRIPT)):
+    if paths[FOLDER].parent != ours and beside.is_file() and same(beside, in_profile(sharers[0], keys, chat_id, TRANSCRIPT)):
         paths[TRANSCRIPT] = beside
     return paths
 
@@ -212,14 +235,16 @@ def share(profiles, chat_id, into, root, source=None):
         chat = groups[0]
     path = chat[0][1]
     key = path.parent.name
-    if not PROJECT_KEY.match(key) or key in (".", ".."):
-        return False, f"Unexpected project folder {key}; left the chat as it is"
+    odd = odd_key(chat)
+    if odd is not None:
+        return False, f"Unexpected project folder {odd}; left the chat as it is"
+    keys = project_keys(chat, key)
     sharers = [p for p, _ in chat]
     have = {p.real for p in sharers}
-    store = store_paths(sharers, key, chat_id, root)
+    store = store_paths(sharers, key, chat_id, root, keys)
     # Checked first, so nothing is left half-done
     apart = elsewhere(path, [("the shared-chat folder", store[TRANSCRIPT])] +
-                      [(q.label, in_profile(q, key, chat_id, TRANSCRIPT)) for q in into if q.real not in have])
+                      [(q.label, in_profile(q, keys, chat_id, TRANSCRIPT)) for q in into if q.real not in have])
     if apart:
         return False, (f"Can't share it: {', '.join(apart)} {'is' if len(apart) == 1 else 'are'} on another disk or "
                        f"partition than this chat, and a shared chat is one file linked into each account. "
@@ -228,7 +253,7 @@ def share(profiles, chat_id, into, root, source=None):
         return False, f"{store[TRANSCRIPT]} is a different chat with the same id; left everything as it is"
     for part in FOLDERS:  # also checked before anything changes
         there = store[part]
-        heres = [in_profile(p, key, chat_id, part) for p in sharers]
+        heres = [in_profile(p, keys, chat_id, part) for p in sharers]
         linked = any(here.is_symlink() and target(here) == there for here in heres)
         stray = there.is_dir() and any(there.iterdir()) or present(there) and not there.is_dir()
         if not linked and stray and any(here.is_dir() and not here.is_symlink() for here in heres):
@@ -243,9 +268,9 @@ def share(profiles, chat_id, into, root, source=None):
         for part in FOLDERS:
             there = store[part]
             linked = any(here.is_symlink() and target(here) == there
-                         for here in (in_profile(p, key, chat_id, part) for p in sharers))
+                         for here in (in_profile(p, keys, chat_id, part) for p in sharers))
             for p in sharers:
-                here = in_profile(p, key, chat_id, part)
+                here = in_profile(p, keys, chat_id, part)
                 if here.is_symlink():
                     if target(here) == there and not there.exists():
                         there.mkdir(parents=True)  # its store folder went missing
@@ -266,7 +291,7 @@ def share(profiles, chat_id, into, root, source=None):
         for q in into:
             if q.real in have:
                 continue
-            plan = [(in_profile(q, key, chat_id, part), path if part == TRANSCRIPT else store[part]) for part in PARTS]
+            plan = [(in_profile(q, keys, chat_id, part), path if part == TRANSCRIPT else store[part]) for part in PARTS]
             if any(present(link) and not same(link, stored) for link, stored in plan):
                 skipped.append(q.label)  # a chat of its own with this id
                 continue
@@ -291,10 +316,13 @@ def share(profiles, chat_id, into, root, source=None):
     return True, message
 
 
-def keep_only(profiles, chat_id, keep, root):
+def keep_only(profiles, chat_id, keep, root, running=False):
     """Make a shared chat a normal chat of `keep` again: it keeps the
     transcript and gets the chat's folders back; the other profiles lose it.
-    (ok, message)."""
+    running: keep's Claude has it open: its folders stay in the store, its
+    links to them as they are (Claude may write in them; moving them would
+    leave a moment with no folder there), which a later share or delete
+    takes as it finds them. (ok, message)."""
     groups = copies(profiles, chat_id)
     mine = next((g for g in groups if any(p.real == keep.real for p, _ in g)), None)
     if mine is None and len(groups) > 1:
@@ -304,29 +332,31 @@ def keep_only(profiles, chat_id, keep, root):
         return False, "That chat has no transcript on this computer"
     path = chat[0][1]
     key = path.parent.name
-    if not PROJECT_KEY.match(key) or key in (".", ".."):
-        return False, f"Unexpected project folder {key}; left the chat as it is"
+    odd = odd_key(chat)
+    if odd is not None:
+        return False, f"Unexpected project folder {odd}; left the chat as it is"
+    keys = project_keys(chat, key)
     sharers = sorted((p for p, _ in chat), key=lambda p: p.real != keep.real)  # keep's own links first
     entries = {entry(t) for _, t in chat}
     shared = len(entries) > 1 or links(path) > 1 or any(
-        in_profile(p, key, chat_id, part).is_symlink() for p in sharers for part in FOLDERS)
+        in_profile(p, keys, chat_id, part).is_symlink() for p in sharers for part in FOLDERS)
     if not shared:
         if any(len({entry(t) for _, t in g}) > 1 for g in groups):
             return False, f"{keep.label} has its own, different copy of this chat; left everything as it is"
         return False, "This chat isn't shared"
-    kept = in_profile(keep, key, chat_id, TRANSCRIPT)
+    kept = in_profile(keep, keys, chat_id, TRANSCRIPT)
     if not present(kept) and elsewhere(path, [(keep.label, kept)]):
         return False, (f"Can't keep it only on {keep.label}: its folder is on another disk or partition than this "
                        f"chat, and the chat would have to be copied there. Left everything as it is")
-    store = store_paths(sharers, key, chat_id, root)
+    store = store_paths(sharers, key, chat_id, root, keys)
     own_dirs = [p.real for p in profiles]
     moved = {}  # part: where its folder was
     removed = []
     old_umask = os.umask(0o077)
     try:
-        # keep gets the chat's folders back
-        for part in FOLDERS:
-            here = in_profile(keep, key, chat_id, part)
+        # keep gets the chat's folders back (not while its Claude has the chat open)
+        for part in (() if running else FOLDERS):
+            here = in_profile(keep, keys, chat_id, part)
             if here.is_symlink():
                 was = target(here)
                 os.unlink(str(here))
@@ -349,12 +379,12 @@ def keep_only(profiles, chat_id, keep, root):
             if q.real == keep.real:
                 continue
             gone = False
-            t = in_profile(q, key, chat_id, TRANSCRIPT)
+            t = in_profile(q, keys, chat_id, TRANSCRIPT)
             if not t.is_symlink() and t.is_file() and same(t, kept) and entry(t) != entry(kept):
                 os.unlink(str(t))
                 gone = True
             for part in FOLDERS:
-                link = in_profile(q, key, chat_id, part)
+                link = in_profile(q, keys, chat_id, part)
                 if link.is_symlink() and target(link) in (moved.get(part), store[part]):
                     os.unlink(str(link))
                     gone = True
@@ -378,6 +408,8 @@ def keep_only(profiles, chat_id, keep, root):
     message = f"This chat is now a normal chat of {keep.label} again."
     if removed:
         message += f" Removed from {', '.join(removed)}."
+    if links(kept) > 1:   # (an account Talpy Den doesn't read, a hidden one, another tool's copy)
+        message += " Its transcript is still linked from a folder Talpy Den doesn't read, which keeps it there."
     return True, message
 
 
@@ -840,10 +872,11 @@ def keep_only_on(profiles, chat_id, name, root):
     keep = named(profiles, name)
     if keep is None:
         return False, f"No Claude profile called {name}"
+    # (open on keep itself: it goes on there with the same file; on another account, that one would lose it)
     busy = open_in(profiles, chat_id)
-    if busy:
+    if busy and busy != keep.label:
         return False, f"It's open on {busy}. Exit it there first."
-    return keep_only(profiles, chat_id, keep, root)
+    return keep_only(profiles, chat_id, keep, root, running=bool(busy))
 
 
 def plan_sharing(profiles, slug, name, share_it, to=None, home=None):
@@ -956,17 +989,19 @@ def chat_to_delete(profiles, chat_id, name, root):
         chat = groups[0]
     path = chat[0][1]
     key = path.parent.name
-    if not PROJECT_KEY.match(key) or key in (".", ".."):
-        return None, f"Unexpected project folder {key}; left the chat as it is", None
+    odd = odd_key(chat)
+    if odd is not None:
+        return None, f"Unexpected project folder {odd}; left the chat as it is", None
+    keys = project_keys(chat, key)
     sharers = [p for p, _ in chat]
-    pairs = list(chat) + [(p, in_profile(p, key, chat_id, part)) for p in sharers for part in FOLDERS]
+    pairs = list(chat) + [(p, in_profile(p, keys, chat_id, part)) for p in sharers for part in FOLDERS]
     # (its finished background chat's folder too: else its record stays listed, with nothing to show)
     pairs += [(None, d) for _, d, _ in chat_jobs(sharers, chat_id)]
-    store = store_paths(sharers, key, chat_id, root)
+    store = store_paths(sharers, key, chat_id, root, keys)
     if store[TRANSCRIPT].is_file() and same(store[TRANSCRIPT], path):
         pairs.append((None, store[TRANSCRIPT]))  # (the store's own link to it)
     for part in FOLDERS:  # (what the profiles' links point to)
-        if any(in_profile(p, key, chat_id, part).is_symlink() for p in sharers) and store[part].is_dir():
+        if any(in_profile(p, keys, chat_id, part).is_symlink() for p in sharers) and store[part].is_dir():
             pairs.append((None, store[part]))
     labels, paths = gather(pairs)
     return labels, paths, path
