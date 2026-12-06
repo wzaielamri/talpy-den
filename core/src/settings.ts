@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { HostServices, HostSettings, SettingScope } from "./host";
 import { zoomOf } from "./shared/pane";
-import { type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
+import { type ChatsOpenIn, type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
 
 // home: the home folder ~ stands for (a window's: homeOf its environment; none: this process's)
 export function expandHome(p: string, home = os.homedir()): string {
@@ -69,6 +69,11 @@ export class Settings {
   }
   includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
   clickOpensPane(): boolean { return this.values.get<boolean>("clickOpensPane", true) !== false; }
+  // The app's Open chats in: the chat area in full (the default), side by side ("area"), or a window of its own
+  chatOpensIn(): ChatsOpenIn {
+    const v = this.values.get<unknown>("chatOpensIn", "full");
+    return v === "area" || v === "window" ? v : "full";
+  }
   showPet(): boolean { return this.values.get<boolean>("showPet", true) !== false; }
   // Where Talpy Chat shows: its view in the secondary side bar (one chat at a time; the default), or an editor tab for each chat
   chatPlace(): "tab" | "sideBar" { return this.values.get<string>("chatPlace", "sideBar") === "tab" ? "tab" : "sideBar"; }
@@ -217,6 +222,7 @@ export class Settings {
       recapCurrency: this.recapCurrency(),
       recapRules: this.recapRules(),
       clickOpensPane: this.clickOpensPane(),
+      ...(this.host.environment.client === "app" ? { chatOpensIn: this.chatOpensIn() } : {}),
       showContainers: this.showContainers(),
       zoom: zoomOf(this.values.get<unknown>("zoom", undefined)),
     };
@@ -259,6 +265,11 @@ export class Settings {
   // Written where it's set: a workspace's own value would win over the user's
   async setReopenIn(where: ReopenIn): Promise<void> {
     await this.values.update("reopenIn", where, this.whereSet("reopenIn"));
+  }
+
+  // (the app's: a chat menu's Click opens in, as Settings' Open chats in)
+  async setChatOpensIn(where: ChatsOpenIn): Promise<void> {
+    await this.values.update("chatOpensIn", where, this.whereSet("chatOpensIn"));
   }
 }
 

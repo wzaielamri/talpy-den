@@ -211,7 +211,7 @@ function nodeAt(node: AreaNode, path: readonly number[]): AreaNode {
   return path.reduce((n, i) => ("tile" in n ? n : n.children[i]), node);
 }
 
-// A chat put in the area (Add to the chat area): an empty area takes it whole; else the active tile (none: the last in
+// A chat put in the area beside the others (Open side by side; Open chats in "area"): an empty area takes it whole; else the active tile (none: the last in
 // reading order) splits to the right, as a drop on a tile's right edge splits it (splitAt: VS Code's splitSizing
 // "auto"). Its chat as a tile keeps it (keptChat). It's the active tile then, the area shown whole (none maximized);
 // the tile split expanded, the new one is expanded in its turn (VS Code's addGroup). A chat already in it: the area as
@@ -225,6 +225,21 @@ export function addTile(a: AreaState, chat: ChatRef, size: AreaSize): { area: Ar
   if (all.some((t) => t.key === key)) return { area: a };
   const target = a.active !== null && all.some((t) => t.key === a.active) ? a.active : all[all.length - 1].key;
   return addedBeside(a, target, "right", tile, size);
+}
+
+// A chat Open chats in shows in full (the app's default; a chat menu's Open in the chat area), as VS Code opens a file in
+// the editor group you were in last: an empty area takes it whole; else it takes the place of the chat of the tile you
+// see whole (the maximized one), or else the active one (none: the last in reading order), as a drop on that tile's
+// centre (dropChat), that chat leaving the area. A tile whose box has text you haven't sent (keeps: the page's drafts)
+// keeps its chat: the new one goes beside it, as addTile (no room: refused with AREA_FULL). A chat already in it: the
+// area as it is (revealing it is the page's)
+export function fullTile(a: AreaState, chat: ChatRef, size: AreaSize, keeps: (key: string) => boolean = () => false): { area: AreaState; refused?: string } {
+  const all = tilesOf(a);
+  if (!a.root || all.some((t) => t.key === tileKey(chat))) return addTile(a, chat, size);
+  const has = (key: string | null): key is string => key !== null && all.some((t) => t.key === key);
+  const target = has(a.maximized) ? a.maximized : has(a.active) ? a.active : all[all.length - 1].key;
+  if (keeps(target)) return addTile(a, chat, size);
+  return dropChat(a, chat, { tile: target, edge: "center" }, size);
 }
 
 // added (a new tile) put on edge of the tile target, as VS Code's EditorPart.addGroup puts a group: its grid's addView
@@ -798,7 +813,7 @@ export function rowOf(state: ViewState, key: string): { session: Session; group:
 }
 
 // The app's main process (AppTiles) to the dashboard's page: a tile's chat opened (its page's config, as a chat
-// window's: ChatPage, tile), what its Pane posts to it, brought up (Add to the chat area again, a notification), closed
+// window's: ChatPage, tile), what its Pane posts to it, brought up (opened there again, a notification), closed
 // (the core closed its pane: the session went), and the app's session lost (the core gone: what the page asked of it
 // and hasn't had won't come)
 export type TileHostMessage =

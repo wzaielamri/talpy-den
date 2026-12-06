@@ -716,6 +716,7 @@ test("rename and the pane's completions read the commands the same way", async (
 // The app's panes over FakeSurfaces; backend: what pane.py was asked, each answer ok
 const tileSetup = (client: "app" | "vscode" = "app") => {
   const fake = new FakeHost({ client });
+  fake.set("chatOpensIn", "window"); // (a click's own window, as these tests have it: the chat area is the app's default)
   const surfaces = new FakeSurfaces();
   const asked: string[][] = [];
   const backend = {
@@ -931,14 +932,14 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
   const [a, b, c] = rows.map((s) => chatRefOf(s));
   const group = state.status!.groups[0];
   try {
-    // Their own window (the default): as before
+    // Their own window: as before the chat area
     panes.open(a);
     assert.deepEqual(surfaces.opened.map((s) => s.page.tile), [undefined]);
     fake.set("chatOpensIn", "area");
     // the chat area: a tile, made and shown (the dashboard's window in front, the area showing it)
     panes.open(b);
     const tileB = surfaces.opened[1];
-    assert.deepEqual([tileB.page.tile, tileB.revealed], [true, 1]);
+    assert.deepEqual([tileB.page.tile, tileB.page.full, tileB.revealed], [true, undefined, 1], "beside the others");
     panes.open(b, "review");
     assert.deepEqual([surfaces.opened.length, tileB.revealed], [2, 2], "in a tile already: brought up there");
     // one with a window of its own: that window, brought up; nothing closes
@@ -950,7 +951,7 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
     // New Chat…: in a tile, shown
     panes.openNew(group, { path: "/tmp/x", short: "x" });
     const fresh = surfaces.opened[3];
-    assert.deepEqual([fresh.page.tile, fresh.page.fresh, fresh.revealed], [true, true, 1]);
+    assert.deepEqual([fresh.page.tile, fresh.page.full, fresh.page.fresh, fresh.revealed], [true, undefined, true, 1]);
     fake.set("chatOpensIn", "window");
     panes.openNew(group, { path: "/tmp/x", short: "x" });
     assert.deepEqual([surfaces.opened[4].page.tile, surfaces.opened[4].page.fresh], [undefined, true], "its own window, as before");
@@ -966,6 +967,50 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
     assert.deepEqual(vscode.surfaces.opened.map((s) => s.page.tile), [undefined, undefined]);
   } finally {
     vscode.panes.dispose();
+  }
+});
+
+// (2026-12-06, the owner: "the default should be open full like vscode and right click offer the other options") The
+// app's default: a click shows the chat in the chat area, in place of the one you were in last (its page says full: the
+// page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open in the chat area and
+// Open side by side say which, and close its own window once the tile's shown; Click opens in sets the setting
+test("Open chats in, by default: the chat area in full; the menu's Open in the chat area and Open side by side", async () => {
+  const { surfaces, panes, state, fake } = tileSetup();
+  fake.set("chatOpensIn", undefined); // (the default)
+  surfaces.tilesShown = false;
+  const rows = state.status!.groups.flatMap((g) => g.sessions);
+  const [a, b, c] = rows.map((s) => chatRefOf(s));
+  const group = state.status!.groups[0];
+  try {
+    panes.open(a);
+    const tileA = surfaces.opened[0];
+    assert.deepEqual([tileA.page.tile, tileA.page.full, tileA.revealed], [true, true, 1], "a tile in full, shown");
+    panes.open(a);
+    assert.deepEqual([surfaces.opened.length, tileA.revealed], [1, 2], "in a tile already: brought up there");
+    // one with a window of its own: that window, brought up
+    panes.open(b, "chat", false);
+    panes.open(b);
+    const windowB = surfaces.opened[1];
+    assert.deepEqual([surfaces.opened.length, windowB.page.tile, windowB.revealed], [2, undefined, 1]);
+    // New Chat…: in full too
+    panes.openNew(group, { path: "/tmp/x", short: "x" });
+    assert.deepEqual([surfaces.opened[2].page.tile, surfaces.opened[2].page.full, surfaces.opened[2].page.fresh], [true, true, true]);
+    // the menu: Open side by side beside the others; Open in the chat area in full, its own window closing once shown
+    panes.showTile(c);
+    assert.deepEqual([surfaces.opened[3].page.tile, surfaces.opened[3].page.full], [true, undefined], "Open side by side");
+    panes.showTile(b, "chat", true, true);
+    const tileB = surfaces.opened[4];
+    assert.deepEqual([tileB.page.tile, tileB.page.full, windowB.disposed], [true, true, false], "Open in the chat area");
+    tileB.visible = true; // (the page put it in its layout and shows it)
+    assert.equal(windowB.disposed, true, "its own window closed once its tile showed");
+    // Click opens in: the setting, as Settings sets it
+    await panes.setOpensIn("area");
+    panes.openNew(group, { path: "/tmp/y", short: "y" });
+    assert.deepEqual([surfaces.opened[5].page.tile, surfaces.opened[5].page.full], [true, undefined], "side by side now");
+    await panes.setOpensIn("window");
+    assert.equal(fake.values.get("chatOpensIn"), "window");
+  } finally {
+    panes.dispose();
   }
 });
 
@@ -1028,6 +1073,7 @@ test("a host's tab: its watcher is told its chat, and it reads it when that was 
 // window and a tile both
 test("a tile of a host's chat is told to its host's watcher, once beside its window", async () => {
   const fake = new FakeHost({ client: "app" });
+  fake.set("chatOpensIn", "window"); // (a click's own window: the tile is asked beside it)
   const surfaces = new FakeSurfaces();
   const backend = {
     pane: async () => ({ ok: true, items: [], more: false, stamp: "s1" }),
@@ -1113,6 +1159,7 @@ test("a host's tab reads for what was written at most once per gap, and the last
 // already gets that answer, with no read of its own
 test("a chat in a tile and in its window is read once for both, while either shows", async () => {
   const fake = new FakeHost({ client: "app" });
+  fake.set("chatOpensIn", "window"); // (a click's own window: the tile is asked beside it)
   const surfaces = new FakeSurfaces();
   const asked: string[][] = [];
   const backend = {
@@ -1203,6 +1250,7 @@ test("a chat in a tile and in its window is read once for both, while either sho
 // the longest); what a chat did meanwhile (--away) is asked only for a place that shows it
 const twoPlaces = () => {
   const fake = new FakeHost({ client: "app" });
+  fake.set("chatOpensIn", "window"); // (a click's own window: the tile is asked beside it)
   const surfaces = new FakeSurfaces();
   const asked: string[][] = [];
   const backend = {
@@ -1297,6 +1345,7 @@ test("Show earlier is read for both places; Latest in one leaves the other's his
 // ends it. sliced: what --slice answers (args: its own)
 const pastPlaces = (sliced: (args: string[]) => Promise<Record<string, unknown>> | Record<string, unknown>) => {
   const fake = new FakeHost({ client: "app" });
+  fake.set("chatOpensIn", "window"); // (a click's own window: the tile is asked beside it)
   const surfaces = new FakeSurfaces();
   const asked: string[][] = [];
   const backend = {

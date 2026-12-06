@@ -51,7 +51,7 @@ test("a working chat: Stop and Keep going after limits in the menu", () => {
   assert.deepEqual([keep?.label, keep?.toggle, keep?.on, keep?.act], ["Keep going after limits", true, false, { act: "keepGoing", on: true }]);
   // the palette first (VS Code's eight colours, then Reset to default), the switches, where it opens, the rest
   assert.deepEqual(menu[0].map((i) => i.label), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Reset to default"]);
-  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["tile", "window", "place"], ["rename"], ["stop"]]);
+  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["full", "tile", "window", "place"], ["rename"], ["stop"]]);
   assert.equal(item(menu, "place")?.label, "Switch to the terminal running this chat");
   // one that keeps going: its switch is on, and a click switches it off
   const kept = view({ keep: [{ chat: "c1", profile: ".claude", name: "Fix the parser", since: NOW, wentOnAt: null, tries: 0, note: "", error: "" }] });
@@ -92,7 +92,7 @@ test("a finished chat with two accounts: one item, Share or move to another acco
   const facts = chatMenuFacts({ session: s }, personal, undefined, shares);
   assert.deepEqual([facts.share, facts.moveAccount, facts.remove, facts.hide], [true, true, true, true]);
   const menu = chatMenu(facts, "row", "app", NOW);
-  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["tile", "window", "place"], ["rename", "moveAccount"], ["hide", "delete"]]);
+  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["full", "tile", "window", "place"], ["rename", "moveAccount"], ["hide", "delete"]]);
   assert.deepEqual(labels(menu).slice(-4), ["Rename…", "Share or move to another account…", "Hide this chat", "Delete this chat…"], "its words");
   assert.deepEqual(item(menu, "moveAccount")!.act, { act: "moveAccount" });
   assert.equal(item(menu, "moveAccount")!.title!, "Reopens the chat on another account, or shares it with all accounts");
@@ -158,7 +158,7 @@ test("VS Code: Open in Talpy Chat in place of Open in its own window", () => {
   const vscode = item(chatMenu(facts, "row", "vscode", NOW), "window");
   assert.deepEqual([app?.label, app?.act], ["Open in its own window", { act: "window" }]);
   assert.deepEqual([vscode?.label, vscode?.act], ["Open in Talpy Chat", { act: "window" }]);
-  assert.deepEqual(labels(chatMenu(facts, "row", "app", NOW)).filter((l) => l !== "Open in its own window" && l !== "Add to the chat area"),
+  assert.deepEqual(labels(chatMenu(facts, "row", "app", NOW)).filter((l) => !["Open in its own window", "Open in the chat area", "Open side by side"].includes(l)),
                    labels(chatMenu(facts, "row", "vscode", NOW)).filter((l) => l !== "Open in Talpy Chat"), "the rest the same (the chat area: the app's)");
 });
 
@@ -188,17 +188,57 @@ test("Open in Editor Tab: VS Code's, with Talpy Chat in the side bar, after Open
 
 // Add to the chat area (Task 19c): the app's only (VS Code has no chat area), first among where it opens, everywhere
 // but a tile's own frame and its card's row (Task 21: it's there already); a new chat has none, as it has no menu
-test("Add to the chat area: the app's, first where it opens, not in a tile's own menu", () => {
+test("Open in the chat area, Open side by side: the app's, first where it opens, not in a tile's own menu", () => {
   const facts = chatMenuFacts({ session: row() }, personal, undefined, view());
+  const full = item(chatMenu(facts, "row", "app", NOW), "full");
   const tile = item(chatMenu(facts, "row", "app", NOW), "tile");
-  assert.deepEqual([tile?.label, tile?.act], ["Add to the chat area", { act: "tile" }]);
-  assert.match(tile!.title!, /^Add to the chat area\n/);
-  const has = (where: "row" | "card" | "tile" | "header", client: "app" | "vscode") => !!item(chatMenu(facts, where, client, NOW), "tile");
-  assert.deepEqual([has("row", "app"), has("card", "app"), has("header", "app"), has("tile", "app")], [true, false, true, false]);
-  assert.deepEqual([has("row", "vscode"), has("card", "vscode"), has("header", "vscode"), has("tile", "vscode")], [false, false, false, false]);
-  assert.deepEqual(ids(chatMenu(facts, "header", "app", NOW))[2], ["tile", "place"], "a chat window's header: it, then where it runs");
+  assert.deepEqual([full?.label, full?.act, tile?.label, tile?.act], ["Open in the chat area", { act: "full" }, "Open side by side", { act: "tile" }]);
+  assert.match(full!.title!, /^Open in the chat area\n.*in place of the chat you were in last there/);
+  assert.match(tile!.title!, /^Open side by side\n.*beside the chats already there/);
+  for (const id of ["full", "tile"] as const) {
+    const has = (where: "row" | "card" | "tile" | "header", client: "app" | "vscode") => !!item(chatMenu(facts, where, client, NOW), id);
+    assert.deepEqual([has("row", "app"), has("card", "app"), has("header", "app"), has("tile", "app")], [true, false, true, false], id);
+    assert.deepEqual([has("row", "vscode"), has("card", "vscode"), has("header", "vscode"), has("tile", "vscode")], [false, false, false, false], id);
+  }
+  assert.deepEqual(ids(chatMenu(facts, "header", "app", NOW))[2], ["full", "tile", "place"], "a chat window's header: they, then where it runs");
   // a recent chat's line too
-  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, view()), "row", "app", NOW), "tile")?.label, "Add to the chat area");
+  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, view()), "row", "app", NOW), "full")?.label, "Open in the chat area");
+});
+
+// (2026-12-06, the owner: "doesnt it make sense for user to see that option directly when right clicking? so in case
+// they miss it?") Where a click opens a chat (the app's Open chats in) shows in its menu: that item says Click at its
+// right, and a row's Click opens in picks it, as Settings does
+test("the app's menu says where a click opens the chat, and a row's Click opens in picks it", () => {
+  const appView = (chatOpensIn: "full" | "area" | "window", clickOpensPane = true) => {
+    const v = view();
+    return { ...v, settings: { ...v.settings, chatOpensIn, clickOpensPane } };
+  };
+  const keyed = (menu: ChatMenuItem[][]) => menu.flat().filter((i) => i.key).map((i) => [i.id, i.key]);
+  const facts = (where: "full" | "area" | "window", clicks = true) => chatMenuFacts({ session: row() }, personal, undefined, appView(where, clicks));
+  assert.deepEqual(keyed(chatMenu(facts("full"), "row", "app", NOW)), [["full", "Click"]]);
+  assert.deepEqual(keyed(chatMenu(facts("area"), "row", "app", NOW)), [["tile", "Click"]]);
+  assert.deepEqual(keyed(chatMenu(facts("window"), "row", "app", NOW)), [["window", "Click"]]);
+  assert.deepEqual(keyed(chatMenu(facts("full", false), "row", "app", NOW)), [], "a click opens the chat itself: none");
+  // Click opens in: on a row (a recent chat's line too), after the places, the three as radios, the one set checked
+  const menu = chatMenu(facts("area"), "row", "app", NOW);
+  assert.deepEqual(menu.find((g) => g.some((i) => i.id === "full"))!.map((i) => i.id), ["full", "tile", "window", "place", "clickOpensIn"]);
+  const sub = item(menu, "clickOpensIn")!;
+  assert.equal(sub.label, "Click opens in");
+  assert.deepEqual(sub.items!.map((i) => [i.label, i.radio, i.on, i.act]), [
+    ["The chat area", true, false, { act: "clickOpens", where: "full" }],
+    ["The chat area, side by side", true, true, { act: "clickOpens", where: "area" }],
+    ["Its own window", true, false, { act: "clickOpens", where: "window" }],
+  ]);
+  assert.match(sub.items![0].title!, /Settings: App, Open chats in\.$/);
+  const recentFacts = chatMenuFacts({ recent: recent() }, personal, undefined, appView("full"));
+  assert.equal(item(chatMenu(recentFacts, "row", "app", NOW), "clickOpensIn")?.items?.[0].on, true);
+  for (const where of ["card", "tile", "header"] as const)
+    assert.equal(item(chatMenu(facts("full"), where, "app", NOW), "clickOpensIn"), undefined, `not in the ${where}'s menu`);
+  assert.equal(item(chatMenu(facts("full", false), "row", "app", NOW), "clickOpensIn"), undefined, "a click opens the chat itself");
+  // VS Code: no chat area, nothing of it (its facts say nothing of Open chats in)
+  const code = chatMenuFacts({ session: row() }, personal, undefined, view());
+  assert.equal(code.click, undefined);
+  assert.deepEqual([keyed(chatMenu(code, "row", "vscode", NOW)), item(chatMenu(code, "row", "vscode", NOW), "clickOpensIn")], [[], undefined]);
 });
 
 test("the header's menu has no Open in its own window; only the row's and the card's have Delete this chat…", () => {
@@ -236,7 +276,7 @@ test("a fresh chat's menu is empty", () => {
   assert.deepEqual(chatMenu({ ...bareMenuFacts(ref, view().status), fresh: true }, "header", "app", NOW), []);
   // a chat no list shows: its colour, star and Notify me, and where it opens
   const bare = chatMenu(bareMenuFacts({ ...ref, chatId: "gone", sessionId: "gone", kind: "chat", openCommand: "claude --resume gone" }, view().status), "header", "app", NOW);
-  assert.deepEqual(ids(bare).slice(1), [["star", "notify"], ["tile", "place"]]);
+  assert.deepEqual(ids(bare).slice(1), [["star", "notify"], ["full", "tile", "place"]]);
 });
 
 test("two chats with one name keep their own colour, star and menu", () => {
@@ -282,9 +322,10 @@ test("Keep going after limits says what the row's switch and Keep going said", (
 test("isChatAct takes only the menu's acts, each with what it needs", () => {
   for (const ok of [{ act: "color", color: "red" }, { act: "color", color: null }, { act: "star", on: true }, { act: "keepGoing", on: false },
                     { act: "notify", on: false }, { act: "window" }, { act: "place" }, { act: "goOn" }, { act: "rename" }, { act: "share" },
-                    { act: "moveAccount" }, { act: "moveToClaudeCode" }, { act: "remoteControl", on: true }, { act: "stop" }, { act: "hide" }, { act: "tile" }])
+                    { act: "moveAccount" }, { act: "moveToClaudeCode" }, { act: "remoteControl", on: true }, { act: "stop" }, { act: "hide" }, { act: "tile" }, { act: "full" },
+                    { act: "clickOpens", where: "full" }, { act: "clickOpens", where: "area" }, { act: "clickOpens", where: "window" }])
     assert.equal(isChatAct(ok), true, JSON.stringify(ok));
   for (const bad of [null, "star", {}, { act: "color", color: "purple" }, { act: "color" }, { act: "star" }, { act: "notify", on: "off" },
-                     { act: "delete" }, { act: "tiles" }, { act: "__proto__" }])
+                     { act: "delete" }, { act: "tiles" }, { act: "__proto__" }, { act: "clickOpens" }, { act: "clickOpens", where: "tab" }])
     assert.equal(isChatAct(bad), false, JSON.stringify(bad));
 });

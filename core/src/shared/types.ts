@@ -737,7 +737,15 @@ export interface ViewSettings {
   // VS Code's window with Talpy Chat in the side bar (talpyDen.chatPlace, VS Code 1.106 or later): a chat's menu offers
   // Open in Editor Tab too (the window's place for chats: PaneSurfaces.place.sideBar); else not there
   chatTabs?: boolean;
+  // The app's Open chats in (talpyDen.chatOpensIn): where Talpy Chat opens a chat you click; the app's alone, else not there
+  chatOpensIn?: ChatsOpenIn;
 }
+
+// The app's Open chats in: "full", the chat area, in place of the chat of the tile you were in last (its default, as VS
+// Code opens a file in the editor group you were in); "area", the chat area, beside the chats there (side by side);
+// "window", a window of its own
+export type ChatsOpenIn = "full" | "area" | "window";
+export const CHATS_OPEN_IN: readonly ChatsOpenIn[] = ["full", "area", "window"];
 
 // Where chats open (the Open in switch): Talpy Chat (in the background, in its tab), a terminal, a Claude Code panel
 export type ReopenIn = "talpyChat" | "terminal" | "claudeCode";

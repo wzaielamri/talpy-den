@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activate, AREA_FULL, AREA_VIEWS, addTile, areaMinWidth, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, rowOf, sashDragged, sashDraggedOn, sashes, sashRange, setCard, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
+import { activate, AREA_FULL, AREA_VIEWS, addTile, areaMinWidth, fullTile, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, rowOf, sashDragged, sashDraggedOn, sashes, sashRange, setCard, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import type { ChatRef } from "../src/shared/types";
@@ -87,6 +87,40 @@ function near(got: number[], want: number[]): void {
 function sizesAt(a: AreaState, path: number[]): number[] {
   return (path.reduce<AreaNode>((n, i) => (n as Extract<AreaNode, { split: string }>).children[i], a.root!) as Extract<AreaNode, { split: string }>).sizes;
 }
+
+// (2026-12-06) The app's default for a click (Open chats in: the chat area), as VS Code opens a file in the editor group
+// you were in: in place of the chat of the tile you see whole or were in last, never beside it, so a click never runs
+// out of room; a tile with text you haven't sent keeps its chat
+test("fullTile: an empty area takes it whole; then it takes the place of the active tile's chat; one with a draft keeps it", () => {
+  const size = { width: 1200, height: 800 };
+  const [a, b, c, d] = [chat("s-a"), chat("s-b"), chat("s-c"), chat("s-d")];
+  const one = fullTile(area(null, { maximized: null }), a, size);
+  assert.deepEqual([one.area.root, one.area.active, one.refused], [keptTile(a), tileKey(a), undefined], "the whole area");
+  // the one tile's chat replaced: still one tile, the whole area
+  const two = fullTile(one.area, b, size);
+  assert.deepEqual([two.area.root, two.area.active], [keptTile(b), tileKey(b)]);
+  // side by side tiles (a | b): the active one's chat replaced, the layout kept
+  const pair = area({ split: "row", sizes: [0.3, 0.7], children: [keptTile(a), keptTile(b)] }, { active: tileKey(a) });
+  const swapped = fullTile(pair, c, size);
+  assert.deepEqual(swapped.area.root, { split: "row", sizes: [0.3, 0.7], children: [keptTile(c), keptTile(b)] });
+  assert.equal(swapped.area.active, tileKey(c));
+  // none active: the last in reading order; a maximized one: that one, still maximized
+  assert.deepEqual(tilesOf(fullTile({ ...pair, active: null }, c, size).area).map((x) => x.key), [tileKey(a), tileKey(c)]);
+  const max = fullTile({ ...pair, maximized: tileKey(b), active: tileKey(a) }, c, size);
+  assert.deepEqual([tilesOf(max.area).map((x) => x.key), max.area.maximized], [[tileKey(a), tileKey(c)], tileKey(c)]);
+  // a chat already there: the area as it is
+  assert.equal(fullTile(pair, chat("s-b", { name: "renamed" }), size).area, pair);
+  // the active tile has text you haven't sent: it keeps its chat, the new one beside it (as addTile), or no room
+  const even = area({ split: "row", sizes: [0.5, 0.5], children: [keptTile(a), keptTile(b)] }, { active: tileKey(a) });
+  const kept = fullTile(even, d, size, (key) => key === tileKey(a));
+  assert.deepEqual(tilesOf(kept.area).map((x) => x.key), [tileKey(a), tileKey(d), tileKey(b)]);
+  assert.equal(fullTile(pair, d, size, (key) => key === tileKey(a)).refused, AREA_FULL, "a, 360 wide, has no room for two");
+  // many clicks, one after another: never out of room
+  let many = one.area;
+  for (let i = 0; i < 12; i++) many = fullTile(many, chat(`s-${i}`), { width: 500, height: 400 }).area;
+  assert.deepEqual(tilesOf(many).map((x) => x.key), [tileKey(chat("s-11"))]);
+  assert.ok(validArea(many));
+});
 
 test("addTile: an empty area takes it whole; then the active tile splits to the right; no room: refused with AREA_FULL", () => {
   const size = { width: 1200, height: 800 };

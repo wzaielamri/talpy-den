@@ -30,7 +30,7 @@ type Test = {
 before(async () => {
   if ("skip" in shown) return;
   // (a turn of a few seconds counts: notifyDoneMinSeconds 0)
-  world = await makeWorld(shown.kind, { chats: true, tray: true, notifications: true, settings: { notifyDoneMinSeconds: 0 }, live: [{ id: TURN, state: "working" }] });
+  world = await makeWorld(shown.kind, { chats: true, tray: true, notifications: true, settings: { notifyDoneMinSeconds: 0, chatOpensIn: "window" }, live: [{ id: TURN, state: "working" }] });
 }, { timeout: 120000 });
 
 after(async () => {

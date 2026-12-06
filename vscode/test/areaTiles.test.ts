@@ -208,6 +208,32 @@ test("in the dashboard alone Add measures the area as beside the dashboard, and 
   }
 });
 
+// (2026-12-06) Open chats in's default, the chat area: a chat whose page says full takes the place of the chat of the tile
+// you were in last, that tile closed (its surface told), so clicks never run out of room; a tile with text you haven't
+// sent keeps its chat, the new one beside it
+test("a full tile takes the place of the active tile's chat; one with text you haven't sent keeps its place", () => {
+  const told: TilePageMessage[] = [];
+  tilesTalkTo((m) => told.push(m), () => undefined);
+  areaSizeIs({ width: 1200, height: 800 });
+  const FULL = { ...PAGE, full: true } as ChatPage;
+  const [F, G, H] = [chat("s-f"), chat("s-g"), chat("s-h")];
+  changeArea({ ...EMPTY_AREA, view: "dashboard", root: null, active: null });
+  gotNewestState({ status: { groups: [] }, hosts: [] } as unknown as ViewState);
+  gotTileMessage({ type: "tileOpen", key: tileKey(F), title: F.name, page: FULL });
+  assert.deepEqual([tilesOf(areaLayout.get()).map((t) => t.key), areaLayout.get().view], [[tileKey(F)], "both"], "the area, beside the dashboard");
+  gotTileMessage({ type: "tileOpen", key: tileKey(G), title: G.name, page: FULL });
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(G)], "in F's place, the whole area");
+  assert.ok(told.some((m) => m.type === "tileClose" && m.key === tileKey(F)), "F's surface closed");
+  assert.equal(openTiles.get().has(tileKey(F)), false);
+  // G has text you haven't sent: H opens beside it
+  gotTileMessage({ type: "tile", key: tileKey(G), m: { type: "draftChanged", text: "half a thought" } });
+  gotTileMessage({ type: "tileOpen", key: tileKey(H), title: H.name, page: FULL });
+  assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(G), tileKey(H)]);
+  assert.ok(!told.some((m) => m.type === "tileClose" && m.key === tileKey(G)), "G stays");
+  closeTileByYou(tileKey(H));
+  closeTileByYou(tileKey(G));
+});
+
 // 4a Minor 4: a tile asked for (dropped, or restored) and closed before its open came isn't put back by that open: the
 // open is answered with its surface closed
 test("a tile closed while its open is on its way doesn't come back", () => {

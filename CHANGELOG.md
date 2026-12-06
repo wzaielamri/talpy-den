@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The app: a click opens a chat in the chat area:** by default a click on a chat shows it in the dashboard's window, in place of the chat you were in last there (one with text you haven't sent keeps its place: the new one opens beside it), instead of in a window of its own. **Open chats in** (Settings, App) has three choices now: the chat area, the chat area side by side, and their own window.
+- **The app: where a chat opens, from its menu:** a chat's ⋯ menu (or a right-click) has **Open in the chat area**, **Open side by side** (was *Add to the chat area*) and **Open in its own window**, the one a click does marked *Click*; a dashboard row's menu also has **Click opens in ▸**, which sets what a click does.
+
 ## 1.26.2 (2026-12-06)
 
 - **A chat's permission mode from its tag:** a background chat's mode tag (on its row and in Talpy Chat's header) is a click: pick Manual, Accept edits, Plan or Auto. A running chat switches at once, also while Claude works (Talpy Den presses Shift+Tab in it, as you would in its terminal); one at rest switches with its next message.

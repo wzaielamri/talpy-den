@@ -435,6 +435,7 @@ export interface ChatPage {
   side: { open: boolean; pick: SidePick; width?: number };
   fresh: boolean;
   tile?: boolean;
+  full?: boolean; // (a tile's: made now, it takes the place of the chat of the tile you were in last, area.ts fullTile; else beside the others)
   column?: boolean;
   still?: boolean;
   hour12?: boolean; // times on the 12-hour clock (talpyDen.clock "12h"), else not there

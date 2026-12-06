@@ -10,23 +10,25 @@ import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canS
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
          cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
-import { CHAT_COLORS, type ChatColor, type ChatRef, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
+import { CHAT_COLORS, CHATS_OPEN_IN, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
 
 // What the menu does to its chat (the page's chatAct, for its chat; Talpy Chat's, for its own)
 export type ChatAct =
   | { act: "color"; color: ChatColor | null } | { act: "star"; on: boolean } | { act: "keepGoing"; on: boolean } | { act: "notify"; on: boolean }
   | { act: "window" }        // Open in its own window (the app) / Open in Talpy Chat (VS Code): openPane
   | { act: "tab" }           // Open in Editor Tab (VS Code's, with Talpy Chat in the side bar): its pane in a tab of its own
-  | { act: "tile" }          // Add to the chat area (the app's: openPane in a tile, Task 19c)
+  | { act: "tile" }          // Open side by side (the app's: openPane in a tile beside the area's others, Task 19c)
+  | { act: "full" }          // Open in the chat area (the app's: in a tile, in place of the chat of the one you were in last)
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel)
   | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
   | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" }
   | { act: "pickMode" }      // its mode tag's click (a background chat's: modeSwitch): which permission mode, then that
+  | { act: "clickOpens"; where: ChatsOpenIn } // Click opens in (the app's): Open chats in, set from the menu, for every chat
   // a chat that needs you put aside (Mark as done; Snooze, for how long: SNOOZES), or needing you again ("none")
   | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "tab", "tile", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide", "pickMode"];
+const PLAIN: readonly string[] = ["window", "tab", "tile", "full", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide", "pickMode"];
 const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
@@ -36,6 +38,7 @@ export function isChatAct(v: unknown): v is ChatAct {
   if (typeof a.act !== "string") return false;
   if (a.act === "color") return a.color === null || (typeof a.color === "string" && (CHAT_COLORS as readonly string[]).includes(a.color));
   if (a.act === "hold") return typeof a.hold === "string" && HOLDS.includes(a.hold);
+  if (a.act === "clickOpens") return typeof (v as { where?: unknown }).where === "string" && (CHATS_OPEN_IN as readonly string[]).includes((v as { where: string }).where);
   if (SWITCHES.includes(a.act)) return typeof a.on === "boolean";
   return PLAIN.includes(a.act);
 }
@@ -63,6 +66,9 @@ export interface ChatMenuFacts {
   // a running chat that could move to another account, but not now (working, waiting, in a Claude Code panel): why, its
   // item shown greyed. Older facts leave it out
   moveWhy?: string | null;
+  // the app's: where a click on it opens it (Open chats in: its item says Click, and Click opens in has it checked);
+  // null: a click opens the chat itself (Click opens pane off). Older facts, and VS Code's, leave it out
+  click?: ChatsOpenIn | null;
 }
 
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
@@ -79,6 +85,12 @@ function stopLabel(s: Pick<Session, "kind" | "pid" | "state" | "entrypoint" | "b
 function movable(s: Pick<Session, "chatId" | "sessionId" | "pid" | "entrypoint" | "state">, accounts: Group[]): boolean {
   if (!s.chatId || accounts.length < 2) return false;
   return s.pid == null || (s.entrypoint !== "claude-vscode" && s.state === "idle" && s.sessionId === s.chatId);
+}
+
+// (the app's: where a click on a chat opens it, as Open chats in says; none with Click opens pane off; VS Code's: not there)
+function clickFact(view: ChatMenuView): Pick<ChatMenuFacts, "click"> {
+  const where = view.settings.chatOpensIn;
+  return where ? { click: view.settings.clickOpensPane !== false ? where : null } : {};
 }
 
 // A chat's menu, from its row (a running or finished chat's, or one of its account's recent or starred chats) on group,
@@ -119,6 +131,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       remove: canRemove(s),
       hold: s.held ? s.held.kind : s.state === "waiting" ? "needs" : null,
       tab: view.settings.chatTabs === true,
+      ...clickFact(view),
     };
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where the switch above them says, when it can
@@ -144,6 +157,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
     stop: null,
     working: false, hide: false, remove: true,
     tab: view.settings.chatTabs === true,
+    ...clickFact(view),
   };
 }
 
@@ -162,8 +176,22 @@ export function bareMenuFacts(ref: ChatRef, status: Status | null): ChatMenuFact
 // An item of the menu: its act (none: the page's own, Delete this chat…, asked on the row), its words and its tooltip
 // (the row button's it replaces, where there was one), a switch's state (toggle, on), and whether it's greyed out
 // (items: a submenu's, Snooze's, which has no act of its own)
-export interface ChatMenuItem { id: ChatAct["act"] | "delete" | "snooze"; label: string; title?: string; toggle?: boolean; on?: boolean; disabled?: boolean; act?: ChatAct;
-                                items?: ChatMenuItem[] }
+// (key: the words at its right, as a shortcut's: Click, on the place a click opens a chat in; radio: one of a few to pick
+// from, on: the one picked)
+export interface ChatMenuItem { id: ChatAct["act"] | "delete" | "snooze" | "clickOpensIn"; label: string; title?: string; toggle?: boolean; on?: boolean; disabled?: boolean; act?: ChatAct;
+                                items?: ChatMenuItem[]; key?: string; radio?: boolean }
+
+// Click opens in's submenu (the app's): Open chats in's three, the one set checked
+const CLICK_LABELS: Record<ChatsOpenIn, string> = { full: "The chat area", area: "The chat area, side by side", window: "Its own window" };
+const CLICK_TITLES: Record<ChatsOpenIn, string> = {
+  full: "A click on a chat shows it in the chat area, in place of the chat you were in last there.",
+  area: "A click on a chat shows it in the chat area, beside the chats already there.",
+  window: "A click on a chat opens it in a window of its own.",
+};
+function clickItems(now: ChatsOpenIn): ChatMenuItem[] {
+  return CHATS_OPEN_IN.map((where) => ({ id: "clickOpens" as const, label: CLICK_LABELS[where], radio: true, on: where === now,
+    act: { act: "clickOpens" as const, where }, title: `${CLICK_LABELS[where]}\n${CLICK_TITLES[where]} Settings: App, Open chats in.` }));
+}
 
 // Snooze's submenu: how long, each its own act (snoozeUntil); tomorrow's time as this computer's clock says it
 function snoozeItems(now: number): ChatMenuItem[] {
@@ -178,7 +206,8 @@ const RESET_COLOR = "Reset to default";
 
 // The menu's groups, in order, a line between them (a group with nothing in it isn't there): the palette (VS Code's
 // eight colours, CHAT_COLORS, then Reset to default), a chat that needs you put aside (Mark as done, Snooze and its
-// submenu) or back (Mark as needing me, Unsnooze), the switches, where it opens (the app: Add to the chat area first),
+// submenu) or back (Mark as needing me, Unsnooze), the switches, where it opens (the app: Open in the chat area, Open
+// side by side, Open in its own window, the one a click does saying Click, then Click opens in on a row),
 // what else can be done, then Stop,
 // Hide and Delete. client: which window it's in (the app: a chat has its own window; VS Code: Talpy Chat's tab);
 // now: for Go on at …'s time
@@ -218,19 +247,28 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     { id: "notify", label: "Notify me for this chat", toggle: true, on: f.notify, act: { act: "notify", on: !f.notify },
       title: "Notify me for this chat\nWhen off, this chat sends no notifications, whatever your settings say. It still counts in the badge." },
   ];
+  // (the app's: the place a click opens it in says Click at its right, as a shortcut would)
+  const click = (place: ChatsOpenIn) => (f.click === place ? { key: "Click" } : {});
   const opens: ChatMenuItem[] = [
-    // (the app's chat area: in a tile of the dashboard's window, beside its own window if that's open too; not in the
-    // tile's own menu, nor in its card's row, which are in it)
-    ...(client === "app" && where !== "tile" && where !== "card" ? [{ id: "tile" as const, label: "Add to the chat area", act: { act: "tile" as const },
-      title: "Add to the chat area\nShows the chat beside the dashboard, in the same window. Its own window closes, keeping any text you typed." }] : []),
+    // (the app's chat area: in a tile of the dashboard's window, in place of the chat of the one you were in last, or
+    // beside the others; not in the tile's own menu, nor in its card's row, which are in it)
+    ...(client === "app" && where !== "tile" && where !== "card" ? [
+      { id: "full" as const, label: "Open in the chat area", act: { act: "full" as const }, ...click("full"),
+        title: "Open in the chat area\nShows the chat in the dashboard's window, in place of the chat you were in last there. A chat with text you haven't sent keeps its place: this one opens beside it. Its own window closes, keeping any text you typed." },
+      { id: "tile" as const, label: "Open side by side", act: { act: "tile" as const }, ...click("area"),
+        title: "Open side by side\nShows the chat in the dashboard's window, beside the chats already there. Its own window closes, keeping any text you typed." },
+    ] : []),
     ...(where === "header" ? [] : [client === "app"
-      ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, title: "Open in its own window\nOpens the chat in Talpy Chat: the conversation, a reply box and its changes." }
+      ? { id: "window" as const, label: "Open in its own window", act: { act: "window" as const }, ...click("window"), title: "Open in its own window\nOpens the chat in Talpy Chat: the conversation, a reply box and its changes." }
       : { id: "window" as const, label: "Open in Talpy Chat", act: { act: "window" as const }, title: "Open in Talpy Chat\nThe conversation, a reply box and its changes." }]),
     // (VS Code's, with Talpy Chat in the side bar: a tab of its own instead, one in the side bar moved there; not in Talpy
     // Chat's own header, whose view has it in its title bar)
     ...(client === "vscode" && f.tab && where !== "header" ? [{ id: "tab" as const, label: "Open in Editor Tab", act: { act: "tab" as const },
       title: "Open in Editor Tab\nOpens Talpy Chat in an editor tab, so you can split it, move it or keep several chats open. If it's in the side bar, it moves to the tab." }] : []),
     ...(f.place ? [{ id: "place" as const, label: f.place, act: { act: "place" as const } }] : []),
+    // (the app's, on a dashboard row: where a click opens chats, picked here as in Settings, so it isn't missed)
+    ...(client === "app" && where === "row" && f.click ? [{ id: "clickOpensIn" as const, label: "Click opens in", items: clickItems(f.click),
+      title: "Click opens in\nWhere a click on a chat opens it. Settings: App, Open chats in." }] : []),
   ];
   const more: ChatMenuItem[] = [
     ...(f.goOnAt !== null ? [{ id: "goOn" as const, label: `Go on at ${startText(f.goOnAt, now)}`, act: { act: "goOn" as const },

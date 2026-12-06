@@ -22,7 +22,7 @@
 // - Each surface is in the page it was told to (tileOpen): a page loaded again (a reload, the renderer gone) or gone
 //   (the window closed for real) closes the surfaces that were in it, telling the page nothing: the new page asks for
 //   its tiles from the layout it keeps. A tile opened while the window has no page (the app started hidden, the window
-//   closed for real where there's no tray: Add to the chat area from a chat's window) has the window made, and is the
+//   closed for real where there's no tray: Open side by side from a chat's window) has the window made, and is the
 //   next page's: what it's told waits for that page, tileOpen first.
 
 import { type Disposable, Emitter } from "../../../core/src/events";

@@ -207,9 +207,12 @@ function OpenChatMenu({ open }: { open: Open }) {
   const groups = chatMenu(facts, p.where, shell).map((group): (MenuEntry | MenuPalette)[] => {
     const swatches = group.filter((i) => i.act?.act === "color" && i.act.color);
     // (Snooze's submenu: each how long, an entry of its own)
+    // (Click opens in's submenu: each place, a radio of its own; the place a click opens a chat in: Click, at its right)
     const entry = (item: ChatMenuItem): MenuEntry => ({
-      id: item.id === "color" ? "color-none" : item.act?.act === "hold" ? `hold-${item.act.hold}` : item.id, label: item.label, title: title(item),
-      disabled: item.disabled, ...(item.toggle ? { checked: !!item.on, keepOpen: true } : {}),
+      id: item.id === "color" ? "color-none" : item.act?.act === "hold" ? `hold-${item.act.hold}` : item.act?.act === "clickOpens" ? `clickOpens-${item.act.where}` : item.id,
+      label: item.label, title: title(item),
+      disabled: item.disabled, ...(item.toggle ? { checked: !!item.on, keepOpen: true } : {}), ...(item.radio ? { checked: !!item.on, radio: true } : {}),
+      ...(item.key ? { key: item.key } : {}),
       ...(item.items ? { submenu: item.items.map(entry) } : {}), run: run(item),
     });
     const rows: (MenuEntry | MenuPalette)[] = group.filter((i) => !swatches.includes(i)).map(entry);
