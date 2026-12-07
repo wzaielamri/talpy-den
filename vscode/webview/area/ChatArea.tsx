@@ -58,8 +58,8 @@ import { dashMax, dashWidthIn } from "./layout";
 import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, tileRenderId, toggleExpand, toggleMaximize } from "./tiles";
 import { ViewSwitch } from "./ViewSwitch";
 
-// What an empty area says (the spec's "drag a chat into the area"; Open in the chat area and Open side by side are its menu items)
-export const EMPTY_LINE = "Drag a chat here, or choose Open in the chat area in its ⋯ menu.";
+// What an empty area says (the spec's "drag a chat into the area"; Open in ▸ Chat area is its menu item)
+export const EMPTY_LINE = "Drag a chat here, or choose Open in > Chat area in its ⋯ menu.";
 
 // VS Code 1.147's sash: workbench.sash.size's default (4, 20 on a touch device: VS Code's own setting's default, in
 // its configuration registry), its hover size (the sash contribution's clamp of it to 1–8: 4, the whole sash), and

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The app: one Open in menu:** a chat's ⋯ menu (or a right-click) has a single **Open in ▸** with **Chat area**, **Chat area, side by side** and **Its own window**, the default one marked *Default*, then **Change default…**, which opens Settings at *Open chats in*, in place of three open items, a *Click* mark and *Click opens in*.
+
 ## 1.26.3 (2026-12-06)
 
 - **The app: a click opens a chat in the chat area:** by default a click on a chat shows it in the dashboard's window, in place of the chat you were in last there (one with text you haven't sent keeps its place: the new one opens beside it), instead of in a window of its own. **Open chats in** (Settings, App) has three choices now: the chat area, the chat area side by side, and their own window.

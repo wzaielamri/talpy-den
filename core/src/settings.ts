@@ -266,11 +266,6 @@ export class Settings {
   async setReopenIn(where: ReopenIn): Promise<void> {
     await this.values.update("reopenIn", where, this.whereSet("reopenIn"));
   }
-
-  // (the app's: a chat menu's Click opens in, as Settings' Open chats in)
-  async setChatOpensIn(where: ChatsOpenIn): Promise<void> {
-    await this.values.update("chatOpensIn", where, this.whereSet("chatOpensIn"));
-  }
 }
 
 // One Settings for each host (whoever hosts the core: VS Code's activate, a test's setup)

@@ -932,7 +932,7 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
   const [a, b, c] = rows.map((s) => chatRefOf(s));
   const group = state.status!.groups[0];
   try {
-    // Their own window: as before the chat area
+    // Its own window: as before the chat area
     panes.open(a);
     assert.deepEqual(surfaces.opened.map((s) => s.page.tile), [undefined]);
     fake.set("chatOpensIn", "area");
@@ -972,9 +972,10 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
 
 // (2026-12-06, the owner: "the default should be open full like vscode and right click offer the other options") The
 // app's default: a click shows the chat in the chat area, in place of the one you were in last (its page says full: the
-// page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open in the chat area and
-// Open side by side say which, and close its own window once the tile's shown; Click opens in sets the setting
-test("Open chats in, by default: the chat area in full; the menu's Open in the chat area and Open side by side", async () => {
+// page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open in ▸ Chat area and
+// Chat area, side by side say which, and close its own window once the tile's shown; its Change default… opens Settings
+// there, and what's set there is followed
+test("Open chats in, by default: the chat area in full; the menu's Open in ▸ Chat area, side by side, Change default…", async () => {
   const { surfaces, panes, state, fake } = tileSetup();
   fake.set("chatOpensIn", undefined); // (the default)
   surfaces.tilesShown = false;
@@ -995,20 +996,20 @@ test("Open chats in, by default: the chat area in full; the menu's Open in the c
     // New Chat…: in full too
     panes.openNew(group, { path: "/tmp/x", short: "x" });
     assert.deepEqual([surfaces.opened[2].page.tile, surfaces.opened[2].page.full, surfaces.opened[2].page.fresh], [true, true, true]);
-    // the menu: Open side by side beside the others; Open in the chat area in full, its own window closing once shown
+    // the menu's Open in: Chat area, side by side beside the others; Chat area in full, its own window closing once shown
     panes.showTile(c);
-    assert.deepEqual([surfaces.opened[3].page.tile, surfaces.opened[3].page.full], [true, undefined], "Open side by side");
+    assert.deepEqual([surfaces.opened[3].page.tile, surfaces.opened[3].page.full], [true, undefined], "Chat area, side by side");
     panes.showTile(b, "chat", true, true);
     const tileB = surfaces.opened[4];
-    assert.deepEqual([tileB.page.tile, tileB.page.full, windowB.disposed], [true, true, false], "Open in the chat area");
+    assert.deepEqual([tileB.page.tile, tileB.page.full, windowB.disposed], [true, true, false], "Chat area");
     tileB.visible = true; // (the page put it in its layout and shows it)
     assert.equal(windowB.disposed, true, "its own window closed once its tile showed");
-    // Click opens in: the setting, as Settings sets it
-    await panes.setOpensIn("area");
+    // Change default…: Settings, at Open chats in; set there to side by side, followed
+    await panes.showOpensInSetting();
+    assert.deepEqual(fake.recorded.settingsOpened, ["talpyDen.chatOpensIn"]);
+    fake.set("chatOpensIn", "area");
     panes.openNew(group, { path: "/tmp/y", short: "y" });
     assert.deepEqual([surfaces.opened[5].page.tile, surfaces.opened[5].page.full], [true, undefined], "side by side now");
-    await panes.setOpensIn("window");
-    assert.equal(fake.values.get("chatOpensIn"), "window");
   } finally {
     panes.dispose();
   }

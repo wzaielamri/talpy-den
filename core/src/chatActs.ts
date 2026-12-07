@@ -80,16 +80,16 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       break;
     case "tile":
     case "full":
-      // (Open side by side, and Open in the chat area: its pane in a tile of the app's dashboard window, shown, beside the
+      // (Open in ▸ Chat area, side by side, and Chat area: its pane in a tile of the app's dashboard window, shown, beside the
       // others or in place of the chat of the one you were in last; its own window, if it's open, closes once the tile is
       // made; where there's no chat area, VS Code, it didn't take; a made-up chat has no pane)
       if (!o.panes?.tilesHere) return { ok: false, message: "" };
       if (!o.actions.demoOnly()) o.panes.showTile(chat, "chat", true, act.act === "full");
       break;
-    case "clickOpens":
-      // (Click opens in: Open chats in set, for every chat, as Settings sets it; the app's alone)
+    case "defaultSetting":
+      // (Open in ▸ Change default…: Settings, at Open chats in, its one place; the app's alone)
       if (!o.panes?.tilesHere) return { ok: false, message: "" };
-      await o.panes.setOpensIn(act.where);
+      await o.panes.showOpensInSetting();
       break;
     case "place":
       await o.actions.open(chat);

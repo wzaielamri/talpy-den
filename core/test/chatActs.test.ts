@@ -76,7 +76,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve());
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
   const panes = { open: record("panes.open"), openInTab: record("panes.openInTab"), showTile: record("panes.showTile"), rename: record("panes.rename"),
-                  setOpensIn: record("panes.setOpensIn"), tilesHere: true } as unknown as ChatPanes;
+                  showOpensInSetting: record("panes.showOpensInSetting"), tilesHere: true } as unknown as ChatPanes;
   const { dash } = dashOf(stateOf([account("personal", 40)]));
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab", pid: 7 } as ChatRef;
@@ -89,9 +89,9 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "keepGoing", on: false }, "keepGoing", [chat, false]],
     [{ act: "window" }, "panes.open", [chat, "chat", false]], // (its own window, whatever Open chats in says)
     [{ act: "tab" }, "panes.openInTab", [chat]], // (VS Code's Open in Editor Tab)
-    [{ act: "tile" }, "panes.showTile", [chat, "chat", true, false]], // (Open side by side: beside the others)
-    [{ act: "full" }, "panes.showTile", [chat, "chat", true, true]], // (Open in the chat area: in place of the one you were in)
-    [{ act: "clickOpens", where: "area" }, "panes.setOpensIn", ["area"]], // (Click opens in: Open chats in, for every chat)
+    [{ act: "tile" }, "panes.showTile", [chat, "chat", true, false]], // (Open in ▸ Chat area, side by side: beside the others)
+    [{ act: "full" }, "panes.showTile", [chat, "chat", true, true]], // (Open in ▸ Chat area: in place of the one you were in)
+    [{ act: "defaultSetting" }, "panes.showOpensInSetting", []], // (Open in ▸ Change default…: Settings at Open chats in)
     [{ act: "place" }, "open", [chat]],
     [{ act: "goOn" }, "queueContinue", [chat, false]],
     [{ act: "rename" }, "panes.rename", [chat]],
@@ -118,7 +118,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   // the chat area's acts where there's none (VS Code): nothing, and it says it didn't take
   calls.length = 0;
   const noArea: ChatActDeps = { ...deps, panes: { ...panes, tilesHere: false } as unknown as ChatPanes };
-  for (const act of [{ act: "tile" }, { act: "full" }, { act: "clickOpens", where: "full" }] as ChatAct[])
+  for (const act of [{ act: "tile" }, { act: "full" }, { act: "defaultSetting" }] as ChatAct[])
     assert.deepEqual(await runChatAct(noArea, chat, act), { ok: false, message: "" }, JSON.stringify(act));
   assert.deepEqual(calls, []);
 });

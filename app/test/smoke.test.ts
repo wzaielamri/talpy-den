@@ -1602,10 +1602,10 @@ describe("Talpy Chat's windows", skip, () => {
   const line = () => dash.locator("li.recent-item", { has: dash.locator("button.recent-name", { hasText: "Bench short chat" }) });
   const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
   const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
-  // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Open in the chat
-  // area and Open side by side, Task 19c; Click opens in, 2026-12-06)
-  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in the chat area", "Open side by side", "Open in its own window",
-    "Reopen this chat in a terminal (claude --resume)", "Click opens in", "Rename…", "Delete this chat…"];
+  // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Open in ▸, its
+  // places, Task 19c, and Change default…, 2026-12-07)
+  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in", "Reopen this chat in a terminal (claude --resume)", "Rename…",
+    "Delete this chat…"];
   const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
   // The menu at a point or at a row, as VS Code's context view places it (util/menuPlace.ts: noe and U2e): below it where
   // it fits, else above it, else pushed in from the window's bottom; its left at the anchor's where it fits, else its
@@ -1738,7 +1738,8 @@ describe("Talpy Chat's windows", skip, () => {
     await line().getByRole("button", { name: "More Actions...", exact: true }).click();
     await chatMenuOn(dash).waitFor({ timeout: 10000 });
     const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
-    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in its own window" }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in", exact: true }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Its own window" }).click();
     chat = await opened;
     const head = chat.locator(".pane-head");
     const more = head.getByRole("button", { name: "More Actions...", exact: true });
@@ -1755,8 +1756,8 @@ describe("Talpy Chat's windows", skip, () => {
     await open.waitFor({ timeout: 10000 });
     // (the chat's own items; then the view's: the tools its bar's width hides, if any, and Readable column)
     const labels = await menuLabels(chat);
-    // (not Click opens in: a dashboard row's alone)
-    const own = MENU.filter((l) => l !== "Open in its own window" && l !== "Delete this chat…" && l !== "Click opens in");
+    // (Open in ▸ without Its own window: it's in it)
+    const own = MENU.filter((l) => l !== "Delete this chat…");
     assert.deepEqual(labels.slice(0, own.length), own);
     assert.equal(labels[labels.length - 1], "Readable column", labels.join(" | "));
     // Star there: the dashboard's line follows, and back
@@ -1847,7 +1848,8 @@ describe("Talpy Chat's windows", skip, () => {
     await (await lineMore()).click();
     await chatMenuOn(dash).waitFor({ timeout: 10000 });
     const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
-    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in its own window" }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in", exact: true }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Its own window" }).click();
     chat = await opened;
     const head = chat.locator(".pane-head");
     const bar = chat.locator(".chat-bar.colored[data-bar-color=red]");

@@ -420,6 +420,27 @@ test("a submenu opens beside its entry, by the pointer and by the keys, and clos
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await gone();
+  // no room on either side (a window as narrow as the menu): over the menu, but under its entry, which stays uncovered
+  // (level with it, a click on the entry ran the submenu's first row)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(260, 700));
+  await page.waitForFunction(() => innerWidth === 260);
+  try {
+    await openSnooze({ x: 10, y: 120 });
+    const entry = menu().first().locator("button[data-sub=snooze]");
+    await entry.hover();
+    await sub().waitFor({ timeout: 5000 });
+    const [e3, s3] = [(await entry.boundingBox())!, (await sub().boundingBox())!];
+    assert.ok(s3.y >= e3.y + e3.height - 1, `under its entry: ${JSON.stringify([e3, s3])}`);
+    await entry.click();
+    assert.equal(await sub().count(), 1, "a click on the entry keeps its submenu, nothing run");
+    assert.deepEqual((await seen()).ran, ["change", "3h"]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await gone();
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 700));
+    await page.waitForFunction(() => innerWidth === 900);
+  }
 });
 
 // 4b Minor 6: rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu

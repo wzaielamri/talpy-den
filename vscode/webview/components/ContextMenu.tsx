@@ -35,8 +35,9 @@ import { holdKeys } from "../util/popupKeys";
 // (dot: a colour's dot before its label, a chat's own (.chat-dot): its id for the edge Black and White get, its colour)
 // (submenu: its rows, shown beside it: an entry that has one runs nothing itself)
 // (radio: a check that's one of a few to pick from, Talpy's level: read as a radio)
+// (line: a line above it, in a submenu, as a menu's groups have between them)
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; radio?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string;
-                             dot?: { id: string; color: string }; submenu?: MenuEntry[]; run(): void }
+                             dot?: { id: string; color: string }; submenu?: MenuEntry[]; line?: boolean; run(): void }
 export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
 // at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
 // lists open theirs at the focused row
@@ -65,7 +66,9 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   };
 
   // A submenu open: beside the menu, to its right where it fits, else to its left, its first row level with its entry
-  // (its padding and border above it), inside the window; its first row with the keyboard when a key opened it
+  // (its padding and border above it), inside the window; its first row with the keyboard when a key opened it. A
+  // window too narrow for it on either side (a 440 px dashboard): over the menu, under its entry (else above it), so
+  // the entry the pointer is on stays uncovered (level with it, a click on the entry hit the submenu's first row)
   useLayoutEffect(() => {
     const menu = box.current;
     const list = subBox.current;
@@ -74,9 +77,11 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     const room = { width: window.innerWidth, height: window.innerHeight };
     list.style.maxHeight = `${menuRoom(room.height)}px`;
     const [m, at, size] = [menu.getBoundingClientRect(), entry.getBoundingClientRect(), list.getBoundingClientRect()];
+    const beside = m.right + size.width <= room.width || m.left - size.width >= 0;
     const left = m.right + size.width <= room.width ? m.right : Math.max(0, m.left - size.width);
     const lead = list.clientTop + (list.firstElementChild ? (list.firstElementChild as HTMLElement).offsetTop : 0);
-    const top = Math.max(0, Math.min(at.top - lead, room.height - size.height));
+    const level = beside ? at.top - lead : at.bottom + size.height <= room.height ? at.bottom : at.top - size.height;
+    const top = Math.max(0, Math.min(level, room.height - size.height));
     list.style.left = `${left}px`;
     list.style.top = `${top}px`;
     if (subFirst.current) {
@@ -276,7 +281,10 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
           [entry(row, false), sub === row.id ? (
             <div key={`sub-${row.id}`} ref={subBox} id={`${idBase}-${row.id}`} class="monaco-menu toolbar-menu toolbar-submenu" role="menu"
               aria-label={row.label} tabIndex={-1}>
-              {row.submenu.map((r) => entry(r, true))}
+              {row.submenu.flatMap((r) => [
+                ...(r.line ? [<div key={`line-${r.id}`} class="action-label separator toolbar-menu-separator" role="separator" />] : []),
+                entry(r, true),
+              ])}
             </div>
           ) : null]
         ) : entry(row, false)),

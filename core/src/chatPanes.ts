@@ -238,9 +238,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return this.settings.chatOpensIn();
   }
 
-  // A chat menu's Click opens in (the app's): Open chats in set, as Settings sets it
-  async setOpensIn(where: ChatsOpenIn): Promise<void> {
-    await this.settings.setChatOpensIn(where);
+  // A chat menu's Open in ▸ Change default… (the app's): Settings, at Open chats in (its row searched for and
+  // highlighted), the one place it's set
+  async showOpensInSetting(): Promise<void> {
+    await this.host.openSettings("talpyDen.chatOpensIn");
   }
 
   // A chat put in the chat area (Open in the chat area, Open side by side, a drop): its own window, if it has one, closes
