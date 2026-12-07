@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.26.4
+
+### Fixed
+
+- A chat menu's **Snooze** submenu in a narrow view, with no room beside the menu, opens under
+  its entry instead of over it, so a click on Snooze can no longer land on For 1 hour.
+
 ## 1.26.3
 
 - No changes in the extension. This release changes the Talpy Den app: a click on a chat

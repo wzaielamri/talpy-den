@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.26.4 (2026-12-07)
 
 - **The app: one Open in menu:** a chat's ⋯ menu (or a right-click) has a single **Open in ▸** with **Chat area**, **Chat area, side by side** and **Its own window**, the default one marked *Default*, then **Change default…**, which opens Settings at *Open chats in*, in place of three open items, a *Click* mark and *Click opens in*.
+- **Submenus in a narrow window** (Open in, Snooze), with no room beside the menu, open under their entry instead of over it, so a click on the entry no longer runs the submenu's first item.
 
 ## 1.26.3 (2026-12-06)
 
