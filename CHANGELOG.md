@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.26.5 (2026-12-07)
 
 - **Menus no longer cut their widest line:** at some zoom levels and fonts a menu's longest item lost its last letters to an ellipsis (*Chat ar…*, *(claude --resum…*) though there was room. Menus now keep a pixel to spare.
 - **The empty chat area** says plainly how to open a chat there: *Click a chat to open it here, or drag it here.* (or, with chats opening in their own window, *Drag a chat here to open it, or right-click a chat and choose Open in.*)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.26.5
+
+### Fixed
+
+- A chat menu's widest item no longer loses its last letters to an ellipsis at some zoom levels
+  and fonts though there is room: menus keep a pixel to spare.
+
 ## 1.26.4
 
 ### Fixed
