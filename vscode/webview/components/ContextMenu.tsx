@@ -43,6 +43,17 @@ export interface MenuPalette { label?: string; palette: { id: string; label: str
 // lists open theirs at the focused row
 export type MenuAt = { x: number; y: number } | { under: HTMLElement } | { row: HTMLElement };
 
+// A menu's width (the menu's or a submenu's, its height capped already): its widest row's, read at the window's top left
+// (where it was, the room to the window's edge could squeeze it), then a pixel more. Sized to the pixel, the widest row
+// lost a fraction of one to rounding at some zooms and fonts, and its label showed an ellipsis: "Chat ar…", "(claude
+// --resum…" (2026-12-07, the owner's screenshots; the CI image's font at 110 %)
+function roomy(menu: HTMLElement): void {
+  menu.style.width = "";
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  menu.style.width = `${Math.ceil(menu.getBoundingClientRect().width) + 1}px`;
+}
+
 const ROW = "[data-row]"; // (an entry, or a palette row: the keyboard's stops, ↑ ↓)
 const SUB_ROW = "[data-sub-row]"; // (a submenu's entries)
 const STOP = "button:not(:disabled)"; // (what takes the keyboard in a row)
@@ -76,6 +87,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     if (!menu || !list || !entry) return;
     const room = { width: window.innerWidth, height: window.innerHeight };
     list.style.maxHeight = `${menuRoom(room.height)}px`;
+    roomy(list);
     const [m, at, size] = [menu.getBoundingClientRect(), entry.getBoundingClientRect(), list.getBoundingClientRect()];
     const beside = m.right + size.width <= room.width || m.left - size.width >= 0;
     const left = m.right + size.width <= room.width ? m.right : Math.max(0, m.left - size.width);
@@ -106,6 +118,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     const at = props.current.at;
     const room = { width: window.innerWidth, height: window.innerHeight };
     menu.style.maxHeight = `${menuRoom(room.height)}px`;
+    roomy(menu);
     const rect = menu.getBoundingClientRect();
     const size = { width: Math.min(rect.width, room.width), height: Math.min(rect.height, room.height) };
     const spot = "under" in at ? placeUnder(at.under.getBoundingClientRect(), size, room)

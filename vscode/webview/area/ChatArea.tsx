@@ -50,6 +50,7 @@ import { ChatView } from "../chat/ChatView";
 import { GoneNote } from "../components/GoneNote";
 import { titleBar } from "../util/shell";
 import { useStore } from "../util/store";
+import { viewState } from "../util/stores";
 import { areaLayout, changeArea, drawArea } from "./areaStore";
 import { CardRow } from "./CardRow";
 import { dropShown } from "./drag";
@@ -58,8 +59,18 @@ import { dashMax, dashWidthIn } from "./layout";
 import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, tileRenderId, toggleExpand, toggleMaximize } from "./tiles";
 import { ViewSwitch } from "./ViewSwitch";
 
-// What an empty area says (the spec's "drag a chat into the area"; Open in ▸ Chat area is its menu item)
-export const EMPTY_LINE = "Drag a chat here, or choose Open in > Chat area in its ⋯ menu.";
+// What an empty area says (the spec's "drag a chat into the area"), in words, no menu's glyphs (2026-12-07, the owner:
+// "make it professional"): a click shows a chat here, where Open chats in says so (the chat area, in full or side by
+// side, and a click on a chat opening its pane: clickOpensPane), else the chat menu's Open in does
+export const EMPTY_LINE_CLICK = "Click a chat to open it here, or drag it here.";
+export const EMPTY_LINE = "Drag a chat here to open it, or right-click a chat and choose Open in.";
+
+// (its own component: the state it reads changes often, and only this line follows it, only while the area is empty)
+function EmptyLine() {
+  const settings = useStore(viewState)?.settings;
+  const clickHere = settings?.chatOpensIn !== undefined && settings.chatOpensIn !== "window" && settings.clickOpensPane !== false;
+  return <p class="area-empty-line">{clickHere ? EMPTY_LINE_CLICK : EMPTY_LINE}</p>;
+}
 
 // VS Code 1.147's sash: workbench.sash.size's default (4, 20 on a touch device: VS Code's own setting's default, in
 // its configuration registry), its hover size (the sash contribution's clamp of it to 1–8: 4, the whole sash), and
@@ -419,7 +430,7 @@ export function ChatArea({ onDashWidth }: { onDashWidth(width: number | null): v
       <div class="area-body" ref={body}>
         {area.root === null ? (
           <div class="area-empty">
-            <p class="area-empty-line">{EMPTY_LINE}</p>
+            <EmptyLine />
           </div>
         ) : inDrawnOrder(all).map((t) => (
           <TileMemo key={tileRenderId(t.key)} tile={t} at={places.get(t.key)} open={open.get(t.key)} maximized={area.maximized === t.key} alone={all.length < 2}

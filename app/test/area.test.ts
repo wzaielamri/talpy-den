@@ -70,7 +70,8 @@ const sizeIs = (width: number, height: number) => until(async () => {
 // (the view switch shown: the dashboard's toolbar's while it's alone, else the chat area's bar's: area/ViewSwitch.tsx)
 const viewButton = (name: "Dashboard" | "Dashboard and chats" | "Chats") => page.locator(".view-switch:visible").getByRole("button", { name, exact: true });
 const kept = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>;
-const EMPTY_LINE = "Drag a chat here, or choose Open in > Chat area in its ⋯ menu.";
+const EMPTY_LINE = "Drag a chat here to open it, or right-click a chat and choose Open in."; // (its chats open in their own window)
+const EMPTY_LINE_CLICK = "Click a chat to open it here, or drag it here."; // (Open chats in: the chat area, the default)
 // The area's inside, where its tiles are (its body's, inside the card's 1 px edge beside the dashboard), in a page
 const insideOf = (p: Page) => p.evaluate(() => {
   const el = document.querySelector<HTMLElement>("#area .area-body")!;
@@ -2185,6 +2186,48 @@ describe("a click opens a chat in the chat area", () => {
       }
     };
     assert.ok(await until(() => written().chatOpensIn === "window", 10000), JSON.stringify(written()));
+  });
+
+  // (2026-12-07, the owner's screenshots: "Chat ar…" beside Default, "there is enough space"; the empty area's line with
+  // its ⋯ and >: "make it professional") At 110 % (the CI image's font cut both there, a menu sized to the pixel losing a
+  // fraction of one to rounding) no label of the menu nor of Open in is cut; the empty area says what a click does
+  test("at 110 % no label of the menu or of Open in is cut; the empty area says how to open a chat there", skip, async () => {
+    await dash.getByRole("button", { name: "Back", exact: true }).click(); // (from the settings page: the dashboard)
+    const cut = () => dash.evaluate(() => [...document.querySelectorAll<HTMLElement>(".toolbar-menu-label")].filter((l) => {
+      const probe = document.createElement("span"); // (the label's words at their own width, to the fraction of a pixel)
+      probe.textContent = l.textContent;
+      probe.style.cssText = "position: fixed; left: 0; top: 0; white-space: nowrap; visibility: hidden";
+      l.appendChild(probe);
+      const words = probe.getBoundingClientRect().width;
+      probe.remove();
+      const s = getComputedStyle(l);
+      return words > l.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 0.01;
+    }).map((l) => l.textContent));
+    const zoom = (z: number) => app5.evaluate(({ BrowserWindow }, f) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.webContents.setZoomFactor(f), z);
+    await zoom(1.1);
+    try {
+      await nameOf("Bench short chat").click({ button: "right" });
+      const openIn = dash.getByRole("menuitem", { name: "Open in", exact: true });
+      await openIn.waitFor({ timeout: 5000 });
+      await openIn.hover();
+      await dash.locator(".toolbar-submenu").waitFor({ timeout: 5000 });
+      assert.deepEqual(await cut(), []);
+      await dash.keyboard.press("Escape");
+      await dash.keyboard.press("Escape");
+      await dash.locator(".toolbar-menu").first().waitFor({ state: "detached", timeout: 5000 });
+    } finally {
+      await zoom(1);
+    }
+    // its tiles closed: the empty area, its chats opening in their own window (the test before set so): drag or Open in;
+    // the chat area set again (settings.json), at once: a click
+    for (const id of [LONG, SHORT])
+      await dash.locator(`#area .area-tile[data-tile="|${id}"] .area-frame`).getByRole("button", { name: "Close", exact: true }).click();
+    const empty = dash.locator("#area .area-empty");
+    await empty.waitFor({ timeout: 10000 });
+    assert.equal((await empty.innerText()).trim(), EMPTY_LINE);
+    const settingsFile = path.join(ow!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json");
+    fs.writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(settingsFile, "utf8")), chatOpensIn: "full" }, null, 2));
+    assert.ok(await until(async () => (await empty.innerText()).trim() === EMPTY_LINE_CLICK, 10000), await empty.innerText());
   });
 });
 
