@@ -710,6 +710,9 @@ def last_writer(path):
 
 
 JOB_RECORD_WAIT_S = 2.0
+# (the copy Claude makes of a chat open in VS Code's Claude panel: Talpy Chat must follow it, or your next message
+# copies the chat again; found at once as a rule)
+PANEL_COPY_WAIT_S = 10.0
 
 
 def job_chat(profile, job, wait=JOB_RECORD_WAIT_S):
@@ -9317,7 +9320,7 @@ def wake_settle(home, extra_dirs, chat_id, wait=WAKE_WAIT):
 
 
 def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", claude=None, prefix=(),
-                  wait=None, force=False, ends_at=None, settings=None):
+                  wait=None, force=False, ends_at=None, settings=None, branch=False):
     """Go on with a chat a usage limit stopped, now that the limit has reset
     (a queued one: jump.py --start-queued; here or on an SSH host,
     --continue-chat): in the background on its account, with text (else
@@ -9341,6 +9344,11 @@ def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", 
     already: written into the job's saved options when it's woken (any
     option given would start a copy), else given. None given, a copy Claude
     makes of it gets the hook its job saved (hook_settings).
+    branch: a chat open in VS Code's Claude panel goes on as a copy. The
+    panel takes no message from outside and isn't ended here, so claude
+    --bg --resume makes Claude branch the chat, as it does for any chat
+    another process has open; the panel keeps the original, and the copy
+    is answer["chat"].
     One wake of a chat at a time (wake_lock): one that came while another
     woke it waits for that one's session (wake_settle), and takes the
     message in there or leaves it at work."""
@@ -9348,11 +9356,11 @@ def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", 
         if waited:
             wake_settle(home, extra_dirs, chat_id)
         return go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, prefix, wait, force,
-                          ends_at, settings)
+                          ends_at, settings, branch)
 
 
 def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, prefix, wait, force, ends_at,
-               settings):
+               settings, branch=False):
     """continue_chat's go-on, under its lock."""
     profiles = discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if matches_profile(p, profile_key)), None)
@@ -9390,7 +9398,10 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
         if ok:
             return {"ok": True, "message": f"Went on in its background chat on {runs_on.label} ({entry['jobId']})",
                     "id": entry["jobId"]}
-    busy = background_work(profiles, chat_id) if limited and ends_at is not None else None
+    # (branch: open in VS Code's Claude panel, which keeps it; Claude goes on with a copy)
+    in_panel = branch and any(e.get("sessionId") == chat_id and e.get("entrypoint") == "claude-vscode"
+                              for e, _, _ in live_entries_all(profiles))
+    busy = background_work(profiles, chat_id) if limited and ends_at is not None and not in_panel else None
     if busy is not None:
         entry, runs_on, commands = busy
         if time.time() * 1000 < ends_at:
@@ -9399,7 +9410,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
         ok, message = end_background_work(home, entry, runs_on, claude)
         if not ok:
             return {"ok": False, "message": f"Couldn't end its background commands: {message}"}
-    else:
+    elif not in_panel:
         ok, message = end_for_handover(home, profiles, chat_id, claude)
         if not ok:
             return {"ok": False, "message": message}
@@ -9412,7 +9423,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     services = [profile] + ([live[1]] if live and live[1] is not profile else [])
     held = lambda: any(e.get("sessionId") == chat_id for e, _, _ in live_entries_all(profiles)) \
         or daemon_holds(services, sorted(shorts))
-    deadline = time.time() + (END_WAIT if wait is None else wait)
+    deadline = time.time() + (0 if in_panel else END_WAIT if wait is None else wait)   # (the panel never lets go)
     holding = held()
     while holding and time.time() < deadline:
         time.sleep(0.2)
@@ -9461,7 +9472,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
         if job and not chat_id.startswith(job):
             # (a job that isn't the chat's own: Claude's copy, whose record names the copy's chat, waited for when
             # Claude said it started one; Talpy Chat goes on with that one)
-            copy = job_chat(profile, job, JOB_RECORD_WAIT_S if said else 0)
+            copy = job_chat(profile, job, PANEL_COPY_WAIT_S if in_panel else JOB_RECORD_WAIT_S if said else 0)
             copied_to = copy if copy and copy != chat_id else None
         if job and (said or copied_to):
             # (still held after the wait, or its job ended a moment too late: the latter's copy runs

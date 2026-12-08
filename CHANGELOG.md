@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Continue a chat that's open in VS Code's Claude panel, from Talpy Chat:** the panel takes no message from outside, so **Continue here as a copy** has Claude go on with a copy of the chat in the background, as a resume in a terminal does, and Talpy Chat follows the copy; the panel keeps the original. **Copy and open its panel** (and Enter, and *Send when this turn ends*) still put your message in the clipboard and show the chat there. In a folder used only in VS Code, Claude's folder-trust question comes first, as for any background chat.
+- **README:** a short Quick start: install, run, and what the dashboard shows.
+
 ## 1.26.5 (2026-12-07)
 
 - **Menus no longer cut their widest line:** at some zoom levels and fonts a menu's longest item lost its last letters to an ellipsis (*Chat ar…*, *(claude --resum…*) though there was room. Menus now keep a pixel to spare.

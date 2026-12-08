@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Talpy Chat continues a chat that's open in VS Code's Claude panel: **Continue here as a copy**
+  has Claude go on with a copy of it in the background, and Talpy Chat follows the copy; the panel
+  keeps the original. **Copy and open its panel** (Enter and *Send when this turn ends* too) put your
+  message in the clipboard for the panel, as before.
+
 ## 1.26.5
 
 ### Fixed

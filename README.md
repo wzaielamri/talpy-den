@@ -22,6 +22,22 @@ And Talpy, a pet that acts out what each chat is doing.
 > [!NOTE]
 > An independent project: not affiliated with or endorsed by Anthropic, and written with AI assistance. See [About this project](#about-this-project).
 
+## Quick start
+
+1. **Install** the package for your system from the [latest release](https://github.com/wzaielamri/talpy-den/releases/latest):
+
+   ```bash
+   # Fedora
+   sudo dnf install ./talpy-den-*.x86_64.rpm
+   # Ubuntu 24.04 or later
+   sudo apt install ./talpy-den_*_amd64.deb
+   ```
+
+2. **Run** `talpy-den`, or start **Talpy Den** from your apps menu.
+3. **See your chats:** after a few first-start questions, the dashboard lists the Claude Code chats running on this computer: which work, which need you, and how much of your plan is left.
+
+Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) instead. [Get it](#get-it) has the details.
+
 ## What it does
 
 - **Every chat in one place:** terminal chats, background chats and VS Code's Claude tabs, on this computer, your SSH hosts and your Docker or Podman containers, per Claude account: which need you (and for what), which work (and on what), which are done, and each account's plan usage with where your pace leads.

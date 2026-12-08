@@ -1945,6 +1945,49 @@ class SendTests(SendFixture):
             if copies:
                 copy.assert_called_once_with("hi")
 
+    def test_vscode_goes_on_here_as_a_copy(self):
+        # how background: Claude branches the chat the panel has open (claude --bg --resume while another process holds
+        # it), as a resume in a terminal does; Talpy Chat goes on with the copy (answer["chat"]), the panel keeps the
+        # original, never stopped, and nothing waits for the panel to let go of it
+        copy = "1a2b3c4d-0000-4000-8000-00000000c0b1"
+        write(self.home / ".claude-work/jobs/1a2b3c4d/state.json", {"sessionId": copy})
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            began = time.time()
+            answer = self.send("background")
+            took = time.time() - began
+        self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"]),
+                         (True, "background", copy, "Sent: it goes on here as a copy (1a2b3c4d). "
+                                                    "Its Claude Code panel keeps the original."), answer)
+        stopped.assert_not_called()
+        self.assertLess(took, td.END_WAIT / 2)
+        self.assertEqual(self.calls()[-1][:3], ["--bg", "--resume", SID])
+        self.assertEqual(self.calls()[-1][-1], "and the docs")
+        # the copy's record late (a slow start): still said as a copy, and waited for longer than a wake's
+        (self.home / ".claude-work/jobs/1a2b3c4d/state.json").unlink()
+        self.assertGreater(td.PANEL_COPY_WAIT_S, td.JOB_RECORD_WAIT_S)
+        with mock.patch.object(td, "PANEL_COPY_WAIT_S", 0.2):
+            answer = self.send("background")
+        self.assertEqual((answer["ok"], answer.get("chat"), answer["message"]),
+                         (True, None, "Sent: it goes on here as a copy (1a2b3c4d). "
+                                      "Its Claude Code panel keeps the original."), answer)
+        # every other way pastes into the panel, as before
+        for how in ("auto", "enter", "panel"):
+            answer = self.send(how)
+            self.assertEqual((answer["how"], answer.get("paste")), ("vscode", True), how)
+        self.assertEqual(len(self.calls()), 2)
+        # at work: not now (the copy would miss the turn's end); one for when the turn ends is tried again later
+        self.live(entrypoint="claude-vscode", status="busy")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            answer = self.send("background")
+            self.assertEqual((answer["ok"], answer.get("refused")), (False, None))
+            self.assertIn("send it when this turn ends", answer["message"])
+            queued = pane.send(self.home, [], ".claude-work", SID, "and the docs", None, "background",
+                               str(self.bin / "claude"), if_turn_over=True)
+        self.assertEqual((queued["ok"], queued.get("refused") or queued.get("turnRuns")), (False, True), queued)
+        stopped.assert_not_called()
+        self.assertEqual(len(self.calls()), 2)
+
     def test_tmux(self):
         self.live(tmux="main:1.%3")
         with mock.patch.object(pane, "tmux_type", return_value=(True, "")) as typed:

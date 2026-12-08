@@ -1914,21 +1914,25 @@ def host_vscode_link(answer, ids, text):
     return answer
 
 
-def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped=True, hook=None):
+def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped=True, hook=None, branch=False):
     """claude --bg --resume with your message. scoped: in a systemd scope of
     its own (jump.scope_prefix), as the widget's go-ons and tasks start: run
     from the widget, Claude's background service would be in plasmashell's
     group of processes, and a restart of plasmashell (by hand, after an update,
     a crash) would end it, and every background chat it runs, mid-turn. Not on
     an SSH host (--remote). hook: the permission hook it goes on with
-    (chat_hook: a background chat has no terminal to ask in)."""
+    (chat_hook: a background chat has no terminal to ask in). branch: open in
+    VS Code's Claude panel, it goes on as a copy (td.continue_chat)."""
     prefix = []
     if scoped:
         import jump
         prefix = jump.scope_prefix("claude")
     answer = td.continue_chat(home, extra_dirs, profile.key, chat_id, text=text, claude=claude, prefix=prefix,
-                              force=True, settings=hook)
-    if answer.get("ok"):
+                              force=True, settings=hook, branch=branch)
+    if answer.get("ok") and branch:   # (a copy, also one whose record came too late to follow: answer["chat"])
+        answer["message"] = (f"Sent: it goes on here as a copy ({answer['id']}). "
+                             "Its Claude Code panel keeps the original.")
+    elif answer.get("ok"):
         # (as a copy: Claude's new chat, which Talpy Chat goes on with, answer["chat"])
         answer["message"] = "Sent: the chat goes on with it in the background" + (
             f", as a copy ({answer['id']})" if answer.get("chat") else f" ({answer['id']})" if answer.get("id") else "")
@@ -2052,8 +2056,15 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "message": "It's asking you something: answer that first"}
         ok, message = tmux_type(entry, text)
         return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message}
-    if route == "vscode":
+    # (open in VS Code's Claude panel, which takes no message from outside: pasted there, or with how background
+    # Claude goes on with a copy of it here, the panel keeps the original, and it's never stopped for it; only
+    # once Claude's idle, so the copy has the whole turn)
+    if route == "vscode" and how != "background":
         return {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True, "message": IN_PANEL}
+    if route == "vscode" and state != "idle":
+        if if_turn_over:
+            return {"ok": False, "refused": True, "message": "It's at work in VS Code's Claude panel: it's tried again later"}
+        return {"ok": False, "message": "It's at work in VS Code's Claude panel: send it when this turn ends"}
     if route == "terminal" and how != "background":
         return {"ok": True, "how": "ask", "message": "Its terminal takes no text from outside: send it, and the chat "
                 "goes on in the background, or copy it and open its tab"}
@@ -2098,7 +2109,7 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         ok, message = td.stop_background(runs_on, job_id, td.read_job([runs_on], job_id), home, claude)
         if not ok:
             return {"ok": False, "message": message}
-    elif entry is not None:
+    elif entry is not None and route != "vscode":
         if state != "idle":
             return {"ok": False, "message": "It's at work: send it when this turn ends"}
         ok, message = td.stop_chat(entry)
@@ -2106,7 +2117,8 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "message": message}
     hook = chat_hook_of(home, next((p for p in profiles if td.matches_profile(p, profile_key)), profile), hook_source,
                         predict, hooked)
-    answer = go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped, hook["settings"])
+    answer = go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped, hook["settings"],
+                                 branch=route == "vscode")
     answer["how"] = "background"
     if hooked and answer.get("ok"):
         answer.update(hooked=hook["hooked"], **({"hookWhy": hook["why"]} if hook["why"] else {}))

@@ -1189,7 +1189,7 @@ export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: s
     case "vscodeTerminal":
       return "Typed into its terminal in this window.";
     case "vscode":
-      return `Goes into the chat's input in its Claude Code panel: press Enter there.${where}`;
+      return `Its Claude Code panel takes no text from outside: continue it here as a copy (the panel keeps the original), or copy your message and open the panel.${where}`;
     case "terminal":
       return `Its terminal takes no text from outside: send it, and Claude there quits and the chat goes on in the background, or copy it and open its terminal.${where}`;
     default:
