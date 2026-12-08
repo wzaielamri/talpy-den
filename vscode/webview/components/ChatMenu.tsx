@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { chatMenu, type ChatAct, type ChatMenuFacts, type ChatMenuItem, type ChatMenuWhere } from "../../../core/src/shared/chatMenu";
 import { colorName, colorVar } from "../../../core/src/shared/model";
 import type { ChatColor } from "../../../core/src/shared/types";
-import { deleteHint, hideHint, stopTitle } from "../util/chat";
+import { deleteHint, hideHint, NOT_RUNNING_HIDE, stopTitle } from "../util/chat";
 import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { shell } from "../util/shell";
@@ -203,7 +203,7 @@ function OpenChatMenu({ open }: { open: Open }) {
   };
   // (the tooltips that say where you are: the page's words)
   const title = (item: ChatMenuItem) => item.title ?? (item.id === "stop" ? stopTitle(ref)
-    : item.id === "hide" ? `Hide this chat\n${hideHint("chats", ref.host)}` : item.id === "delete" ? `Delete this chat…\n${deleteHint("chat")}` : undefined);
+    : item.id === "hide" ? `Hide this chat\n${facts.notRunning ? NOT_RUNNING_HIDE : hideHint("chats", ref.host)}` : item.id === "delete" ? `Delete this chat…\n${deleteHint("chat")}` : undefined);
   const groups = chatMenu(facts, p.where, shell).map((group): (MenuEntry | MenuPalette)[] => {
     const swatches = group.filter((i) => i.act?.act === "color" && i.act.color);
     // (Snooze's submenu: each how long, an entry of its own)

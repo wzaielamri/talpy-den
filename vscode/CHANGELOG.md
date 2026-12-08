@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- A chat open in Talpy Chat that Claude isn't running has a row of its own, tagged **Not running**,
+  and leaves Recent chats and Starred chats while it's open; closing it in Talpy Chat puts it back.
+  Hiding or deleting a chat closes its Talpy Chat too (its tab, or the side bar's view).
+
 ## 1.27.1
 
 ### New

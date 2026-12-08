@@ -179,7 +179,7 @@ export interface CoreEvents {
   "chats.ready": { id: number };
   // a chat's surface: shown or in front or not (each change, and once right after it opened), what its page said,
   // closed by the user or the host
-  "surface.view": { id: number; visible: boolean; active: boolean };
+  "surface.view": { id: number; visible: boolean; active: boolean; side?: boolean };
   "surface.receive": { id: number; message: PaneMessage };
   "surface.closed": { id: number };
   // a dashboard's page: opened (one open at the hello is in its pages), what it said, shown or hidden, closed

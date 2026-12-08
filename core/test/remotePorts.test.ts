@@ -262,6 +262,19 @@ test("a chat the core opens starts as the window's does where it opens, before t
   assert.deepEqual(at(ports.chats.open("|ghi", "Read the logs", PAGE)), [true, true]);
 });
 
+// (VS Code's side bar holds one chat: ChatPanes lists the newest there only, the one it replaces closing a moment later)
+test("a chat the core opens in the side bar says so at once, and as the window moves it", async () => {
+  const { ports, fakes, settle } = connect({ prepare: (f) => (f.chats.sideBar = true) });
+  const side = ports.chats.open("|abc", "Fix the parser", PAGE);
+  const tab = ports.chats.open("|def", "Write the docs", PAGE, "tab");
+  assert.deepEqual([side.inSideBar, tab.inSideBar], [true, false], "as the window's start");
+  await settle();
+  assert.deepEqual([side.inSideBar, tab.inSideBar], [true, false], "as the window says");
+  side.moveTo!("tab");
+  await settle();
+  assert.deepEqual([fakes.chats.opened[0].moves, side.inSideBar], [["tab"], false]);
+});
+
 test("a page opened or a panel changed between the snapshot and the welcome still arrives", async () => {
   const fakes = fakePorts();
   const [win, core] = connectionPair();

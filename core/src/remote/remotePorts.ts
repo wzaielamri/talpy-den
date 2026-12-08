@@ -235,7 +235,7 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
           this.placeMade = false;
         }
       }),
-      hearCore(conn, "surface.view", ({ id, visible, active }) => this.surfaces.get(id)?.toldView(visible, active)),
+      hearCore(conn, "surface.view", ({ id, visible, active, side }) => this.surfaces.get(id)?.toldView(visible, active, side === true)),
       hearCore(conn, "surface.receive", ({ id, message }) => this.surfaces.get(id)?.toldReceive(message)),
       hearCore(conn, "surface.closed", ({ id }) => this.surfaces.get(id)?.end(false)),
     ];
@@ -255,7 +255,7 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     // (the side bar's view not made yet, or a tab asked: the window opens a tab of its own)
     const { sideBar, sideShown, sideMade } = this.where;
     const inSide = sideBar && sideMade && where !== "tab";
-    const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), inSide ? sideShown : true, !inSide);
+    const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), inSide ? sideShown : true, !inSide, inSide);
     this.surfaces.set(id, surface); // (before it's told: the window's first answers may come as it is)
     tell(this.conn, "chats.open", { id, key, title, page, ...(where === "tab" ? { where } : {}) });
     return surface;
@@ -300,14 +300,17 @@ class RemoteSurface implements PaneSurface {
   readonly onDidChangeView: Event<void> = this.viewChanged.event;
   readonly onDidDispose: Event<void> = this.gone.event;
 
-  // shown, front: as the window's starts where it opens (RemoteSurfaces.open), till the window's surface.view
+  // shown, front, side: as the window's starts where it opens (RemoteSurfaces.open), till the window's surface.view
   constructor(private readonly id: number, title: string, private readonly conn: Connection, private readonly forget: () => void,
-              private shown: boolean, private front: boolean) {
+              private shown: boolean, private front: boolean, private side: boolean) {
     this.name = title;
   }
 
   get visible(): boolean {
     return this.shown;
+  }
+  get inSideBar(): boolean {
+    return this.side;
   }
   get active(): boolean {
     return this.front;
@@ -343,10 +346,11 @@ class RemoteSurface implements PaneSurface {
   }
 
   // What the window tells
-  toldView(visible: boolean, active: boolean): void {
-    if (this.disposed || (visible === this.shown && active === this.front)) return;
+  toldView(visible: boolean, active: boolean, side: boolean): void {
+    if (this.disposed || (visible === this.shown && active === this.front && side === this.side)) return;
     this.shown = visible === true;
     this.front = active === true;
+    this.side = side;
     this.viewChanged.fire(undefined);
   }
   toldReceive(message: PaneMessage): void {

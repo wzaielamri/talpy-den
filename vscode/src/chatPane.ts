@@ -317,6 +317,9 @@ class ChatSurface implements PaneSurface {
   get visible(): boolean {
     return !this.ended && this.panel.visible;
   }
+  get inSideBar(): boolean {
+    return !this.ended && this.panel instanceof ViewSurface;
+  }
   get active(): boolean {
     if (this.ended) return false;
     return this.panel instanceof ViewSurface ? this.panel.active : this.panel.active && !this.sideFocused();

@@ -99,12 +99,16 @@ export function sharedTagTitle(s: Session): string {
 // Hide's tooltip, after its name: nothing is deleted, and what brings it back
 export function hideHint(kind: HiddenKind, host?: string): string {
   const back = host ? `the eye button next to ${hostLabel(host)}` : `Show Hidden ${HIDDEN_NOUNS[kind][2]} Again in the ⋯ menu`;
-  return "Hides it here; nothing is deleted. " + (kind === "chats" ? `It returns if the chat runs again, or with ${back}.` : `To show it again, use ${back}.`);
+  return kind === "chats" ? `Hides it here and closes it in Talpy Chat; nothing is deleted. It returns if the chat runs again, or with ${back}.`
+    : `Hides it here; nothing is deleted. To show it again, use ${back}.`;
 }
+
+// Hide's tooltip on a chat listed because Talpy Chat has it open (Not running: model.ts openRows)
+export const NOT_RUNNING_HIDE = "Closes it in Talpy Chat, which takes it off this list: it's in Recent chats again. Nothing is deleted.";
 
 // Delete…'s tooltip, after its name (as Plasma's)
 export function deleteHint(kind: "chat" | "plan" | "memory"): string {
-  return kind === "chat" ? "Asks first. Moves the chat, its subagents and checkpoints to the Trash on every account it's shared with; the Recap keeps its numbers."
+  return kind === "chat" ? "Asks first. Moves the chat, its subagents and checkpoints to the Trash on every account it's shared with, and closes it in Talpy Chat; the Recap keeps its numbers."
     : kind === "plan" ? "Asks first. Moves the plan's file to the Trash on every account it's on."
     : "Asks first. Moves the memory's file to the Trash and removes its line from MEMORY.md, so Claude no longer reads it.";
 }

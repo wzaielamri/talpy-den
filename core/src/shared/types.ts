@@ -365,6 +365,9 @@ export interface Session {
   permission?: PermissionAsk | null; // what it asks while it waits for a permission
   live?: LiveView | null; // what it does now, step by step (live mode)
   workingOn?: string; // a working background chat: what it's on, in Claude's own words (older backends leave it out)
+  // not a chat Claude runs: listed because Talpy Chat has it open (model.ts openRows, the dashboard page's; never the
+  // backend's), "Not running", till its Talpy Chat closes or Claude runs it again
+  notRunning?: boolean;
 }
 
 // "tmux": typed into its pane; "vscode": its Claude Code panel's input;
@@ -783,6 +786,19 @@ export interface ViewState {
   now: number;
   live?: Record<string, LiveView>; // this computer's running chats by session id (live mode), newest
   finished?: string[]; // the chats that finished a turn you haven't opened yet (petKeyOf), newest first
+  open?: OpenChat[]; // the chats Talpy Chat has open in this window (its windows, tabs, side bar, tiles): each is listed
+}
+
+// A chat Talpy Chat has open (ChatPanes): the dashboard lists it, a row of its own when Claude doesn't run it
+// (model.ts openRows). key: that row's, when no Recent or Starred line has it ("<profile>/<chat id>/open")
+export interface OpenChat {
+  host: string; // "" for this computer
+  chatId: string;
+  key: string;
+  name: string;
+  cwd: string;
+  cwdShort: string;
+  profileDir: string;
 }
 
 export type PetEventKind = "waiting" | "done" | "failed" | "stopped" | "limit" | "reset" | "oops";
@@ -1413,6 +1429,7 @@ export type GameName = "peekaboo" | ScoredGame;
 // extension -> webview
 export type HostMessage =
   | { type: "state"; state: ViewState }
+  | { type: "closeTile"; key: string } // (the app's: Hide or Delete closed the chat: its tile in the chat area too, "<host>|<chat id>")
   | { type: "showTab"; tab: "chats" | "week" | "perms" } // (the Monday recap's Open the Recap)
   | { type: "readAgain"; recap?: boolean } // (Refresh: the Recap, Permissions or Projects tab shown reads again; recap: only the Recap, as the plan usage Refresh fetched came in)
   | { type: "petEvent"; kind: PetEventKind; text: string; key: string }

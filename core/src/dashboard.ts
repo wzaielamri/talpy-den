@@ -28,7 +28,7 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
-import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
+import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -117,6 +117,8 @@ export class Dashboard implements Disposable {
   // chat (its tab, or the chat itself). Unlike unseen, showing the view leaves them.
   private finishedUnopened = new Map<string, number>();
   lookingAt: (id: string) => boolean = () => false; // (a chat's tab shows it: ChatPanes)
+  // The chats Talpy Chat has open in this window (ChatPanes: setOpenChats), for the page: each is listed (model.ts openRows)
+  private openChats: OpenChat[] = [];
   // A chat can open in a tab of its own besides the window's place for chats (VS Code: Talpy Chat in the side bar; the
   // session's, from its window's PaneSurfaces.place): the view's settings say so (ViewSettings.chatTabs)
   chatTabs: () => boolean = () => false;
@@ -1549,6 +1551,24 @@ export class Dashboard implements Disposable {
     return found;
   }
 
+  // The chats Talpy Chat has open (ChatPanes, as they open, close and follow their chat to a new id): the page told, once
+  // they changed
+  setOpenChats(open: OpenChat[]): void {
+    const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}`;
+    if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
+    this.openChats = open;
+    this.emit();
+  }
+
+  // A chat Talpy Chat has open, by the key of the row the page made of it (openRows: "…/open", when no list has it), as
+  // its Talpy Chat knows it: what a Not running row's buttons name
+  openChat(host: unknown, key: unknown): ChatRef | null {
+    if (typeof key !== "string" || !key || (host !== undefined && host !== null && typeof host !== "string")) return null;
+    const o = this.openChats.find((x) => x.key === key && x.host === ((host as string) || ""));
+    return o ? { key: o.key, sessionId: o.chatId, chatId: o.chatId, profileDir: o.profileDir, name: o.name, cwd: o.cwd, kind: "chat", pid: null,
+                 ...(o.host ? { host: o.host } : {}) } : null;
+  }
+
   // A chat a click names that the status doesn't list: one of an account's
   // recent chats a bigger check listed, or one of the Projects tab's (this
   // computer's, or the host's shown it's on)
@@ -1612,6 +1632,7 @@ export class Dashboard implements Disposable {
       now,
       live: this.liveViews,
       finished: this.finishedNow(this.status, hosts),
+      ...(this.openChats.length ? { open: this.openChats } : {}),
     });
   }
 

@@ -55,6 +55,8 @@ export class DashboardPages implements Disposable {
   set panes(panes: ChatPanes | undefined) {
     this.chatPanes = panes;
     if (panes) panes.starred = (host) => this.projectsChanged(host);
+    // (Hide or Delete closed a chat that has a tile in the app's chat area: the page closes it, as you would)
+    if (panes) panes.closedTile = (key) => this.broadcast({ type: "closeTile", key });
   }
   private readonly settings: Settings; // (this window's)
   private pages = new Set<ViewPage>(); // the pages open, in the order they came
@@ -204,8 +206,9 @@ export class DashboardPages implements Disposable {
   private chatOf(m: { chat?: unknown }): ChatRef | null {
     const ref = m.chat && typeof m.chat === "object" ? (m.chat as { host?: unknown; key?: unknown }) : null;
     const state = this.dash.state();
-    // (else one of a bigger check's recent chats, or of the Projects tab's)
-    return ref ? findChatRef(state.status, state.hosts, ref.host, ref.key) ?? this.dash.moreChat(ref.host, ref.key) : null;
+    // (else one of a bigger check's recent chats, or of the Projects tab's, or one Talpy Chat has open that no list has:
+    // its Not running row's, model.ts openRows)
+    return ref ? findChatRef(state.status, state.hosts, ref.host, ref.key) ?? this.dash.moreChat(ref.host, ref.key) ?? this.dash.openChat(ref.host, ref.key) : null;
   }
 
   // A tile's chat by its id and host (a tile is that, never its row's key, which changes as the chat runs and ends:
@@ -388,7 +391,11 @@ export class DashboardPages implements Disposable {
       case "delete": {
         // (the line asked first)
         const what = this.deleteTarget(m, chat);
-        if (what) void this.actions.delete(what.kind, what.id, what.profileDir, what.host).then(() => this.projectsChanged(what.host));
+        // (a chat deleted: its Talpy Chat closes too, as Hide's does)
+        if (what) void this.actions.delete(what.kind, what.id, what.profileDir, what.host).then((ok) => {
+          if (ok && what.kind === "chat" && chat) this.panes?.close(chat);
+          this.projectsChanged(what.host);
+        });
         break;
       }
       case "deleteDescribe": {

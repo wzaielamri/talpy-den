@@ -142,6 +142,7 @@ export class FakeSurface implements PaneSurface {
   readonly onDidDispose = this.gone.event;
 
   moves: ChatWhere[] = []; // (moveTo's, in order: VS Code moves it and loads its page there again)
+  side = false; // (in the side bar's view: FakeSurfaces.open, moveTo)
 
   // shown: on screen as it opens (a tab: yes; the side bar's view: as that is); where: as open was asked
   constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true, readonly where?: "tab") {}
@@ -150,7 +151,11 @@ export class FakeSurface implements PaneSurface {
   moveTo(where: ChatWhere): void {
     if (this.disposed) return;
     this.moves.push(where);
+    this.side = where === "sideBar";
     this.visible = true;
+  }
+  get inSideBar(): boolean {
+    return !this.disposed && this.side;
   }
 
   get visible(): boolean {
@@ -203,6 +208,9 @@ export class FakeSurfaces implements PaneSurfaces {
   private side = false;
   private sideOn = true;
   private inSide: FakeSurface | undefined; // (the chat the side bar shows)
+  // (set: the chat a new one replaces in the side bar is handed to it, to close later, as a window across the
+  // connection tells its close a moment after the open; else it closes at once, in open)
+  closesSideLater: ((was: FakeSurface | undefined) => void) | undefined;
   private placeChanged = new Emitter<void>();
   readonly onDidChangePlace = this.placeChanged.event;
 
@@ -245,8 +253,10 @@ export class FakeSurfaces implements PaneSurfaces {
     const inSide = this.side && !this.later && where !== "tab";
     const surface = new FakeSurface(key, title, page, page.tile && !this.tilesShown ? false : inSide ? this.sideOn : true, where);
     if (inSide) {
-      this.inSide?.dispose();
+      if (this.closesSideLater) this.closesSideLater(this.inSide);
+      else this.inSide?.dispose();
       this.inSide = surface;
+      surface.side = true;
     }
     this.opened.push(surface);
     return surface;

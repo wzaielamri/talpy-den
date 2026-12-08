@@ -17,6 +17,8 @@ import {
   liveMatch,
   peekLine,
   movedText,
+  NOT_RUNNING_TIP,
+  NOT_RUNNING_WHERE,
   petKeyOf,
   queuedChat,
   opensInTalpyChat,
@@ -110,7 +112,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const workflows = workflowTag(s.workflows);
   const showWorkflows = !!workflows && !!ui.workflows[rowKey];
   // where it runs, in the chat tab's words (whereTag)
-  const where = whereTag(chatWhere(s, false), s.terminalApp ?? "");
+  // (Talpy Chat, for one listed because it has it open: Claude doesn't run it, model.ts openRows)
+  const where = s.notRunning ? NOT_RUNNING_WHERE : whereTag(chatWhere(s, false), s.terminalApp ?? "");
   const line = peekLine(s, liveMatch(s, useLiveView(s.sessionId, !host && !!s.pid)));
   const canPeek = hasPeek(s);
   const showPeek = canPeek && !!ui.peek[rowKey];
@@ -155,14 +158,15 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // (an unfolded agent's Open its chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
-    <RowShell tone={`${stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
+    <RowShell tone={`${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: stopTitle(chat), onClick: () => post({ type: "stop", chat }) } : null}>
         <div class="session-line">
           <button
             type="button"
             class="link session-name"
-            title={paneFirst ? "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed" : openHint(s, host, reopenInCode, inTalpy)}
+            title={paneFirst ? (s.notRunning ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
+              : openHint(s, host, reopenInCode, inTalpy)}
             onClick={() => post({ type: "open", chat })}
           >
             {s.name}
@@ -266,7 +270,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             />
           ) : null}
           {toReview && tests ? <TestsTag tests={tests} /> : null}
-          <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle}>
+          <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle + (s.notRunning ? `\n${NOT_RUNNING_TIP}` : "")}>
             {stateText(s, now)}
           </span>
         </div>

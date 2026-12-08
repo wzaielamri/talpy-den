@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
-import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
+import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -374,9 +374,10 @@ export function canRemove(s: Session): boolean {
 
 // Hide: a finished row, and one no process runs that a usage limit or an
 // expired login stopped, or that waits for you (talpy_den.row_over: it had no
-// button that took it off the list; it comes back once it runs again)
+// button that took it off the list; it comes back once it runs again); one
+// Talpy Chat has open that Claude doesn't run (openRows: Hide closes it there)
 export function canHide(s: Session): boolean {
-  return canRemove(s) || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
+  return canRemove(s) || !!s.notRunning || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
 }
 
 // Background jobs with a running process (`claude stop`; a host's come with
@@ -929,7 +930,7 @@ export function resetText(w: LimitWindow, now: number): string {
   return `resets in ${w.resetsAt - now < 60000 ? "<1m" : duration(w.resetsAt - now)}`;
 }
 
-export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { stopped?: Stop | null; held?: ChatHold | null }, now: number): string {
+export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { stopped?: Stop | null; held?: ChatHold | null; notRunning?: boolean }, now: number): string {
   if (s.held) return heldText(s.held, now); // (you put it aside)
   const since = s.since ? ` · ${duration(now - s.since)}` : "";
   const reason = s.reason ? ` · ${s.reason}` : "";
@@ -942,6 +943,7 @@ export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { sto
       ? `Limit · resets in ${s.stopped.resetsAt - now < 60000 ? "<1m" : duration(s.stopped.resetsAt - now)}`
       : "Hit a usage limit";
   }
+  if (s.notRunning) return NOT_RUNNING + since;
   switch (s.state) {
     case "waiting":
       return "Needs input" + reason;
@@ -1714,6 +1716,73 @@ export function pageSizeOf(recentChats: number): number {
 }
 
 // An account's recent chats as a check that listed more has them: asked, how many it was asked for
+// ---------------------------------------------------------------- chats Talpy Chat has open
+//
+// The dashboard lists every chat Talpy Chat has open (its windows, its tabs and side bar in VS Code, the app's tiles:
+// ViewState.open), as VS Code's Open Editors lists every editor open: one Claude runs has its row; one it doesn't has a
+// row of its own, "Not running", which goes when its Talpy Chat closes (back to Recent chats), or when Claude runs it
+// again (its own row in its place). Hide and Delete close its Talpy Chat too. The page's, never the core's state: the
+// badge, the notifications and Talpy Chat's own lookups see only the chats Claude runs
+
+export const NOT_RUNNING = "Not running";
+// (its state's tooltip, and its place tag's: where it's open)
+export const NOT_RUNNING_TIP = "Claude isn't running this chat. It's listed while Talpy Chat has it open: your next message there continues it in the background. Closing it in Talpy Chat takes it off this list.";
+export const NOT_RUNNING_WHERE = { tag: "Talpy Chat", title: `Open in Talpy Chat\n${NOT_RUNNING_TIP}` };
+
+// The chats Talpy Chat has open on host (an SSH host or a container; none: this computer) that no row of groups (its
+// machine's accounts) lists, each with the account that lists it: the one whose Recent or ★ Starred chats have it,
+// else the one of its profile (none: an account not shown, it isn't listed)
+function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Group[], host: string | undefined): { o: OpenChat; g: Group; line: RecentChat | undefined }[] {
+  const out: { o: OpenChat; g: Group; line: RecentChat | undefined }[] = [];
+  const lineIn = (g: Group, id: string) => (g.recent ?? []).find((c) => c.sessionId === id) ?? (g.starred ?? []).find((c) => c.sessionId === id);
+  for (const o of open ?? []) {
+    if ((o.host || "") !== (host || "") || out.some((x) => x.o.chatId === o.chatId)) continue;
+    const id = o.chatId;
+    if (groups.some((g) => (g.sessions ?? []).some((s) => s.chatId === id || s.sessionId === id || s.movedFrom?.id === id))) continue;
+    const g = groups.find((x) => !!lineIn(x, id)) ?? groups.find((x) => x.chatProfile === o.profileDir || (x.profileKeys ?? []).includes(o.profileDir));
+    if (g) out.push({ o, g, line: lineIn(g, id) });
+  }
+  return out;
+}
+
+// group's rows for the chats Talpy Chat has open that Claude doesn't run (openUnlisted), after its own: made from its
+// Recent or Starred line (its key, so the core knows it by that), else from what Talpy Chat knows of it (its key
+// "…/open", OpenChat's)
+export function openRows(open: readonly OpenChat[] | undefined, groups: readonly Group[], group: Group, host: string | undefined): Session[] {
+  return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(({ o, line: c }) => ({
+    key: c?.key ?? o.key, profileDir: c?.profileDir ?? o.profileDir, sessionId: o.chatId, chatId: o.chatId,
+    ...(c?.starred ? { starred: true } : {}),
+    pid: null, name: c?.name || o.name || o.chatId.slice(0, 8), cwd: c?.cwd ?? o.cwd, cwdShort: c?.cwdShort ?? o.cwdShort,
+    profile: c?.profile ?? "", kind: "chat", entrypoint: "", state: "idle", reason: "", waitingFor: "", detail: "",
+    since: c?.lastActive ?? null, startedAt: null, context: null, model: null, costUsd: null, agents: null, shared: null,
+    jobId: null, jobSessionId: null, stopped: c?.stopped ?? null, changes: c?.changes ?? null, review: c?.review ?? null,
+    openCommand: c?.openCommand ?? null, notRunning: true,
+  }));
+}
+
+// The ids of host's chats Talpy Chat has open that a row of their own lists (openRows), to leave out of Recent chats
+// and ★ Starred chats: each chat listed once
+export function openListed(open: readonly OpenChat[] | undefined, groups: readonly Group[], host: string | undefined): Set<string> {
+  return new Set(openUnlisted(open, groups, host).map((x) => x.o.chatId));
+}
+
+// An account's Recent chats, what a bigger check listed of them (more) and its ★ Starred chats, without the ones listed
+// above (openListed); its count one less for each it had
+export function withoutListed(group: Pick<Group, "recent" | "recentCount" | "starred">, more: RecentMore | null | undefined, listed: ReadonlySet<string>):
+    { group: Pick<Group, "recent" | "recentCount" | "starred">; more: RecentMore | null | undefined } {
+  if (!listed.size) return { group, more };
+  const keep = (c: RecentChat) => !listed.has(c.sessionId);
+  const recent = group.recent ?? [];
+  const extra = more ? more.recent.filter((c) => !recent.some((r) => r.sessionId === c.sessionId)) : [];
+  const gone = [...recent, ...extra].filter((c) => !keep(c)).length;
+  return {
+    group: { ...group, recent: recent.filter(keep), ...(group.recentCount !== undefined ? { recentCount: Math.max(0, group.recentCount - gone) } : {}),
+             ...(group.starred ? { starred: group.starred.filter(keep) } : {}) },
+    // (a bigger check that listed fewer than it was asked for has them all: asked for as many fewer as it lists)
+    more: more ? { recent: more.recent.filter(keep), asked: Math.max(0, more.asked - more.recent.filter((c) => !keep(c)).length) } : more,
+  };
+}
+
 export interface RecentMore {
   recent: RecentChat[];
   asked: number;

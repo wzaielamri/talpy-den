@@ -500,6 +500,11 @@ function tileMoved(from: string, to: string, chat: PaneChat): "moved" | "closed"
   return "moved";
 }
 
+// Hide or Delete closed its chat (the core's closeTile, "<host>|<chat id>"): its tile closes, as if you had closed it
+export function closeChatTile(key: string): void {
+  if (tilesOf(areaLayout.get()).some((t) => t.key === key)) closeTileByYou(key);
+}
+
 // You closed a tile (its Close, Ctrl+W): closed here; the keyboard to the area's active one then (the one last active
 // before it, if it was the active one), as VS Code's doRemoveEmptyGroup focuses its active group when one closes
 export function closeTileByYou(key: string): void {

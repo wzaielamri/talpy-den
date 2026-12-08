@@ -638,11 +638,14 @@ export class Actions {
       : { ok: false, question: "", message: ask.message || "It can't be deleted." };
   }
 
-  async delete(kind: "chat" | "plan" | "memory", id: string, profileDir: string, host?: string): Promise<void> {
-    if (this.demoOnly()) return;
+  // (true: it's deleted)
+  async delete(kind: "chat" | "plan" | "memory", id: string, profileDir: string, host?: string): Promise<boolean> {
+    if (this.demoOnly()) return false;
     const answer = await this.deleteRun(kind, id, profileDir, host, false);
-    if (this.report(answer, "Couldn't delete it")) this.dash.setActionInfo(answer.message || "Moved to the Trash");
+    const ok = this.report(answer, "Couldn't delete it");
+    if (ok) this.dash.setActionInfo(answer.message || "Moved to the Trash");
     this.refresh(host);
+    return ok;
   }
 
   // Move a plan into a project's own plans folder, or back to its account

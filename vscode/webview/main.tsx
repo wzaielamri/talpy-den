@@ -31,7 +31,7 @@ import { zoomOf } from "../../core/src/shared/pane";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
 import { ViewMenu } from "./area/ViewSwitch";
-import { bothSizeIs, chatActAnswered, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
+import { bothSizeIs, chatActAnswered, closeChatTile, focusedTile, followTiles, gotTileMessage, tileKeys, tilesOnState, tilesTalkTo } from "./area/tiles";
 import { drawnWidth, SWITCH_WAIT_MS, type Switching, switchLanded, viewLayout } from "./area/layout";
 import { App } from "./components/App";
 import { gotDeleteAsk } from "./components/DeleteAsk";
@@ -345,6 +345,10 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "tileClose":
     case "tileSessionLost":
       if (shell === "app") gotTileMessage(msg);
+      break;
+    case "closeTile":
+      // (Hide or Delete closed its chat: its tile too)
+      if (shell === "app" && typeof msg.key === "string") closeChatTile(msg.key);
       break;
   }
 });

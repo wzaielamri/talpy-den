@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Actions, paneAsked } from "./actions";
+import { type Actions, paneAsked, tildeFolder } from "./actions";
 import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
@@ -34,7 +34,7 @@ import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
-import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
+import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
 
@@ -280,7 +280,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       else if (reveal) pane.reveal(tab);
       return false;
     }
-    const created = new Pane(this, chat, tab, null, tile, where, tile && full);
+    const created = this.making(() => new Pane(this, chat, tab, null, tile, where, tile && full));
     if (tab === "chat" && reveal) created.focusReply(); // (once its page is ready; a restore doesn't take the keyboard)
     place.set(key, created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
@@ -301,7 +301,49 @@ export class ChatPanes implements Disposable, ChatPanesPort {
         if (chat && !chats.get(p.host)?.includes(chat)) chats.set(p.host, [...(chats.get(p.host) ?? []), chat]);
       }
     this.dash.setPaneHosts?.(hosts, chats);
+    this.openChanged();
   }
+
+  // The chats Talpy Chat has open here, for the dashboard, which lists each (model.ts openRows): told as they open, close
+  // and follow their chat to a new id; a chat in a window and in a tile once
+  // The side bar's view holds one chat (VS Code): of those whose surface says it's there, the newest; the one before it
+  // closes as the new one opens there, at once in this process, a moment later across the connection (the window says so
+  // then): it isn't listed meanwhile, so both tell the same. Not while a pane's surface is made (the chat it replaces
+  // closes then, in this process: what's open is told once it's in place), nor as the window closes.
+  openChanged(): void {
+    if (this.makingPane || this.ending) return;
+    const panes = [...this.all()];
+    const side = Math.max(0, ...panes.filter((p) => p.inSideBar).map((p) => p.made));
+    const open: OpenChat[] = [];
+    for (const p of panes) {
+      const o = p.inSideBar && p.made < side ? null : p.openChat;
+      if (o && !open.some((x) => x.host === o.host && x.chatId === o.chatId)) open.push(o);
+    }
+    this.dash.setOpenChats?.(open);
+  }
+  private makingPane = 0;
+  private ending = false;
+  private making(make: () => Pane): Pane {
+    this.makingPane++;
+    try {
+      return make();
+    } finally {
+      this.makingPane--;
+    }
+  }
+
+  // Hide and Delete (a chat's menu, its row's Delete…): its Talpy Chat closes, its window or its tab (VS Code's side bar
+  // too), and its tile in the chat area, which the dashboard's page closes as you would (closedTile): what the dashboard
+  // lists and what's open stay one
+  close(chat: ChatRef): void {
+    const key = this.keyOf(chat);
+    this.panes.get(key)?.dispose();
+    if (this.tiles.has(key)) this.closedTile(key);
+  }
+
+  // (a tile of the chat area to close, by its "<host>|<chat id>": DashboardPages sets it as the panes are given to it,
+  // and tells the dashboard's pages)
+  closedTile: (key: string) => void = () => undefined;
 
   // A new chat in a tab of its own, for that account and folder, with nothing started yet: your first
   // message there starts it in the background (pane.py --start, with the permission hook for it
@@ -319,7 +361,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const fresh: Fresh = { profile: group.chatProfile, account: group.title, cwd: folder.path, short: folder.short,
                            plan: plan ? { slug: plan.slug, profileDir: plan.profileDir, title: plan.title } : null,
                            task: task || (plan ? "Implement this plan." : ""), ...(draft ? { draft } : {}), ...(options ? { options: { ...options } } : {}) };
-    const created = new Pane(this, chat, "chat", fresh, tile, undefined, tile && this.opensIn() === "full");
+    const created = this.making(() => new Pane(this, chat, "chat", fresh, tile, undefined, tile && this.opensIn() === "full"));
     const place = tile ? this.tiles : this.panes;
     place.set(`${host}|${id}`, created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
@@ -727,6 +769,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // with it, as the window's own process took it along in release 1. Cut off while the window lives: it's sent at
   // once (sendWithoutWindow), done once each is on its way or couldn't go
   dispose(end: SessionEnd = "window closed"): Promise<void> {
+    this.ending = true; // (what's open isn't told any more)
     for (const p of this.all()) p.dispose();
     this.panes.clear();
     this.tiles.clear();
@@ -783,6 +826,7 @@ function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
 }
 // (how long a chat that changed files rests before its review is compared ahead: Pane.reviewAhead)
 const REVIEW_AHEAD_MS = 1500;
+let panesMade = 0;
 // (a picture Claude made or read, as pane.py made.py PICTURES names one)
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a path in the home folder as ~/…, as a line under the box says it)
@@ -793,6 +837,7 @@ function tildePath(file: string, env: Readonly<NodeJS.ProcessEnv>): string {
 
 class Pane implements Disposable, ReadPlace {
   private surface: PaneSurface;
+  readonly made = ++panesMade; // (the order the panes were made in: ChatPanes.openChanged)
   readonly host: string;   // (its chat's SSH host or container, "" for this computer)
   private chatId: string;
   private chat: ChatRef;
@@ -853,7 +898,9 @@ class Pane implements Disposable, ReadPlace {
       // shown again: the conversation at once if nobody saw the chat meanwhile (its other pane, seen, read it for both);
       // focus moving between editors changes nothing
       this.surface.onDidChangeView(() => {
-        if (this.disposed || this.surface.visible === this.shown) return;
+        if (this.disposed) return;
+        this.owner.openChanged(); // (moved out of the side bar's view, or into it: openChanged)
+        if (this.surface.visible === this.shown) return;
         this.shown = this.surface.visible;
         if (this.host) this.owner.watchesChanged();   // (an SSH host's chat shown: its host watched, or not)
         this.post({ type: "visible", visible: this.shown });
@@ -1137,6 +1184,7 @@ class Pane implements Disposable, ReadPlace {
     this.chatId = to;
     if ((this.chat.chatId || this.chat.sessionId) !== to) this.chat = { ...this.chat, chatId: to, sessionId: to }; // (its row may come a check later)
     if (this.host) this.owner.watchesChanged();   // (its host's watcher watches the new id)
+    else this.owner.openChanged();
     this.rejoin();
     void this.load();
   }
@@ -1150,6 +1198,20 @@ class Pane implements Disposable, ReadPlace {
   // (its chat's id now: Claude may move it to a new one, a new chat gets one as it starts)
   get chatIdNow(): string {
     return this.chatId;
+  }
+
+  // What the dashboard lists of it while it's open (ViewState.open): its chat now, as it knows it; none for a new chat
+  // that hasn't started (nothing to list yet)
+  get openChat(): OpenChat | null {
+    if (this.fresh || this.disposed) return null;
+    const cwd = this.chat.cwd ?? "";
+    return { host: this.host, chatId: this.chatId, key: `${this.chat.profileDir}/${this.chatId}/open`, name: this.chat.name, cwd,
+             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir };
+  }
+
+  // In the side bar's view (VS Code), which holds one chat: openChanged
+  get inSideBar(): boolean {
+    return !this.disposed && this.surface.inSideBar === true;
   }
 
   // Its chat's read: the one of its id now (moved to a new id, started), shared with its other pane's
@@ -1235,6 +1297,7 @@ class Pane implements Disposable, ReadPlace {
       this.owner.moved(this, `${this.host}|${from}`, `${this.host}|${r.chat}`);
       this.chatId = r.chat;
       this.chat = { ...this.chat, key: r.chat, chatId: r.chat, sessionId: r.chat, profileDir: typeof r.profileDir === "string" ? r.profileDir : this.chat.profileDir };
+      this.owner.openChanged();   // (started: listed now)
       this.rejoin();
       this.owner.refresh(this.host);
       if (r.hooked === false) return { ok: true, message: unhookedText(r.hookWhy), went: true, warn: true };

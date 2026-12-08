@@ -1,5 +1,5 @@
 import { useEffect } from "preact/hooks";
-import { colorShown, pagedTitle, pageSizeOf, recentPage } from "../../../core/src/shared/model";
+import { colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
 import type { Group, RecentChat, ReopenIn } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { groupKeyOf } from "../util/chat";
@@ -21,7 +21,8 @@ import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
 // a half is greyed out where it can't work. Under the colour filter (Filter by Color: ui.colors), each lists only its
 // chats of those colours, a page at a time, of those the status lists (no more are asked for): the chats core's
 // colorLeft counts, so an account that says it has none left has none here either.
-export function RecentChats({ group }: { group: Group }) {
+// listed: the chats Talpy Chat has open that a row above lists (Not running: model.ts openRows), left out here
+export function RecentChats({ group, listed = NONE }: { group: Group; listed?: ReadonlySet<string> }) {
   const view = useView();
   const ui = useStore(uiState);
   const shownPages = useStore(pages);
@@ -31,13 +32,14 @@ export function RecentChats({ group }: { group: Group }) {
   const open = !!ui.recent[key];
   const colors = ui.colors;
   const shown = (c: RecentChat) => colorShown(view.status, c.sessionId, group.host, colors);
-  const recent = recentPage(colors.length ? { recent: (group.recent ?? []).filter(shown) } : group, colors.length || !open ? null : more[key],
+  const less = withoutListed(group, colors.length || !open ? null : more[key], listed);
+  const recent = recentPage(colors.length ? { recent: (less.group.recent ?? []).filter(shown) } : less.group, less.more,
     pagesShown(shownPages, key + "|recent"), size);
-  // (the next page: asked for as the one before it shows)
+  // (the next page: asked for as the one before it shows; as many more as it leaves out, listed above)
   useEffect(() => {
-    if (open && recent.fetch) askRecentMore(group, recent.fetch);
-  }, [open, recent.fetch, key]);
-  const starred = colors.length ? (group.starred ?? []).filter(shown) : group.starred ?? [];
+    if (open && recent.fetch) askRecentMore(group, recent.fetch + listed.size);
+  }, [open, recent.fetch, key, listed.size]);
+  const starred = colors.length ? (less.group.starred ?? []).filter(shown) : less.group.starred ?? [];
   const starredOpen = !!ui.starred[`${key}|chats`];
   const starredShown = Math.min(starred.length, size * pagesShown(shownPages, key + "|chats"));
   if (!recent.count && !starred.length) return null;
@@ -99,6 +101,8 @@ export function RecentChats({ group }: { group: Group }) {
     </>
   );
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 // Where an account's chats reopen: Talpy Chat | Terminal | Claude Code panel
 function OpenIn({ how }: { how: Reopen }) {

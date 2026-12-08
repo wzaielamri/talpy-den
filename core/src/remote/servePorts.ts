@@ -135,7 +135,7 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     }
     const served: Served = { surface, subscriptions: [] };
     surfaces.set(id, served);
-    const view = () => send("surface.view", { id, visible: surface.visible, active: surface.active });
+    const view = () => send("surface.view", { id, visible: surface.visible, active: surface.active, ...(surface.inSideBar ? { side: true } : {}) });
     served.subscriptions.push(
       surface.onDidReceive((message) => send("surface.receive", { id, message }, () => unreceived(id, message))),
       surface.onDidChangeView(view),

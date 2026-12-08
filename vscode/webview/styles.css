@@ -852,8 +852,9 @@ button.pane-ctx[aria-expanded="true"] {
   --st: var(--td-failed);
 }
 
-/* a new chat in Talpy Chat, not started yet */
-.st-new {
+/* a new chat in Talpy Chat, not started yet; one Talpy Chat has open that Claude doesn't run (Not running) */
+.st-new,
+.st-not-running {
   --st: var(--td-muted);
 }
 

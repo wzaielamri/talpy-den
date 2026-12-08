@@ -76,7 +76,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve());
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
   const panes = { open: record("panes.open"), openInTab: record("panes.openInTab"), showTile: record("panes.showTile"), rename: record("panes.rename"),
-                  showOpensInSetting: record("panes.showOpensInSetting"), tilesHere: true } as unknown as ChatPanes;
+                  showOpensInSetting: record("panes.showOpensInSetting"), close: record("panes.close"), tilesHere: true } as unknown as ChatPanes;
   const { dash } = dashOf(stateOf([account("personal", 40)]));
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab", pid: 7 } as ChatRef;
@@ -101,7 +101,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "remoteControl", on: true }, "remoteControl", [chat, true]],
     [{ act: "pickMode" }, "pickMode", [chat]],
     [{ act: "stop" }, "stop", [chat]],
-    [{ act: "hide" }, "dismiss", [chat]],
+    [{ act: "hide" }, "panes.close", [chat]], // (no row of Claude's lists it: nothing to hide, its Talpy Chat closes)
   ];
   for (const [act, name, args] of runs) {
     calls.length = 0;

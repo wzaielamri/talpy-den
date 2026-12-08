@@ -68,6 +68,8 @@ export interface ChatMenuFacts {
   // the app's: where a chat opens by default, a click on it among them (Open chats in: Open in ▸ marks it Default, and
   // has Change default…); null: a click opens the chat itself (Click opens pane off). Older facts, and VS Code's, leave it out
   opensIn?: ChatsOpenIn | null;
+  // a chat Talpy Chat has open that Claude doesn't run (its row's notRunning): Hide closes it there, and so does Delete
+  notRunning?: boolean;
 }
 
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
@@ -127,10 +129,11 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       stop: canStop(s, host) ? stopLabel(s) : null,
       working: s.state === "working",
       hide: canHide(s),
-      remove: canRemove(s),
+      remove: canRemove(s) || !!s.notRunning,   // (Delete this chat…, as its Recent line has it)
       hold: s.held ? s.held.kind : s.state === "waiting" ? "needs" : null,
       tab: view.settings.chatTabs === true,
       ...opensInFact(view),
+      ...(s.notRunning ? { notRunning: true } : {}),
     };
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where the switch above them says, when it can

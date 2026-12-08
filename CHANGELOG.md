@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Chats open in Talpy Chat are on the dashboard (VS Code and the app):** a chat open in Talpy Chat that Claude isn't running has a row of its own under its account, tagged **Not running**, and leaves **Recent chats** and **★ Starred chats** while it's open; closing it in Talpy Chat puts it back there. Your next message in its Talpy Chat continues it in the background. **Hide** on such a row closes it in Talpy Chat, and hiding or deleting any chat closes its Talpy Chat too (its windows and tiles in the app, its tabs and the side bar in VS Code).
+
 ## 1.27.1 (2026-12-08)
 
 - **Take over a chat that's open in VS Code's Claude panel:** Talpy Chat's main button for such a chat is now **Take over here** (Enter and *Send when this turn ends* too): Claude in the panel is stopped, as its Stop button stops it, and the same chat goes on here, with no copy. The panel can continue it once you stop it here. **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel** stay beside it. A folder Claude doesn't trust yet is asked about before the panel is stopped.

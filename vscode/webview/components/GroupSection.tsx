@@ -1,5 +1,5 @@
 import { useRef } from "preact/hooks";
-import { colorLeft, colorShown, fetchingUsage, hostLabel, noColorText, planUsageText, stateText } from "../../../core/src/shared/model";
+import { colorLeft, colorShown, fetchingUsage, hostLabel, machineStatus, noColorText, openListed, openRows, planUsageText, stateText } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { fiveHourOf, groupKeyOf, listKeys, sharedRef, stageChats } from "../util/chat";
@@ -42,7 +42,12 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const ui = useStore(uiState);
   const colors = ui.colors;
   const filtered = colors.length > 0;
-  const sessions = filtered ? g.sessions.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : g.sessions;
+  // (and the chats Talpy Chat has open that Claude doesn't run: a row each, Not running, after the others; out of
+  // Recent chats and ★ Starred chats meanwhile. The dashboard lists every chat that's open, model.ts openRows)
+  const machine = machineStatus(view, host)?.groups ?? [];
+  const opened = openRows(view.open, machine, g, host);
+  const rows = opened.length ? [...g.sessions, ...opened] : g.sessions;
+  const sessions = filtered ? rows.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : rows;
   const noneLeft = filtered && !colorLeft(view.status, g, colors);
   const keys = listKeys(sessions, host); // (each row's own, also when one chat is on two rows)
 
@@ -148,7 +153,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
           <SessionRow key={keys[i].key} flip={keys[i].flip} session={s} group={g} host={host} showProfile={multiProfile} />
         ))}
         {noneLeft ? <div class="no-sessions muted">{noColorText(colors)}</div>
-          : g.sessions.length === 0 && !filtered ? <div class="no-sessions muted">No running chats</div> : null}
+          : rows.length === 0 && !filtered ? <div class="no-sessions muted">No running chats</div> : null}
       </div>
 
       {/* (filtered by colour: only its chats of those colours, then its recent and starred ones of them) */}
@@ -190,7 +195,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
         </div>
       ))}
 
-      <RecentChats group={g} />
+      <RecentChats group={g} listed={openListed(view.open, machine, host)} />
       {filtered ? null : <StarredPlans group={g} />}
       {/* its CLAUDE.md: your instructions for every chat on it (read it, or edit it), a line as its folds' headings */}
       {!filtered ? (g.instructions ?? []).map((m) => <MemoryLine key={m.key} memory={m} group={g} />) : null}

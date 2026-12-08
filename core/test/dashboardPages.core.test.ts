@@ -54,6 +54,7 @@ function setup(state: ViewState = demoState(NOW), projects = demoProjects(NOW), 
       return m ? recentRef(m.chat) : findProjectChat(host ? hostProjects[host as string] : projects, key, (host as string) || undefined);
     },
     moreRecentChat: (host: unknown, key: unknown) => (host ? null : (more.find((x) => x.chat.key === key) ?? null)),
+    openChat: () => null, // (no chat open in Talpy Chat that no list has)
     setActionError: record("setActionError"),
     recentMore: (...args: unknown[]) => (calls.push({ name: "recentMore", args }), Promise.resolve({ recent: [], asked: args[2] })),
   };

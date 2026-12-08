@@ -115,11 +115,18 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
     case "stop":
       await o.actions.stop(chat);
       break;
-    case "hide":
-      await o.actions.dismiss(chat);
-      // (a chat you'd put aside, hidden: its hold goes too)
-      if (rowOf(o.dash, chat)?.held) await o.actions.hold(chat, null);
+    case "hide": {
+      // (a row of Claude's: hidden; a chat you'd put aside, hidden: its hold goes too. One listed only because Talpy Chat
+      // has it open (Not running: no row of Claude's) has nothing to hide: it goes off the list as its Talpy Chat closes)
+      const row = rowOf(o.dash, chat);
+      if (row) {
+        await o.actions.dismiss(chat);
+        if (row.held) await o.actions.hold(chat, null);
+      }
+      // (its Talpy Chat closes too: what the dashboard lists and what's open stay one)
+      o.panes?.close(chat);
       break;
+    }
     case "hold":
       return holdAct(o, chat, act.hold);
   }
