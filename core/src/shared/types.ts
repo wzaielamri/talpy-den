@@ -737,9 +737,9 @@ export interface ViewSettings {
   clickOpensPane?: boolean; // a click on a chat opens its tab (else the chat itself)
   zoom?: number; // talpyDen.zoom (none: 1): VS Code's views' text; the app's windows' zoom is the app's (windows.ts setAppZoom)
   showContainers?: boolean; // containers are in the hosts picker (talpyDen.showContainers)
-  // VS Code's window with Talpy Chat in the side bar (talpyDen.chatPlace, VS Code 1.106 or later): a chat's menu offers
-  // Open in Editor Tab too (the window's place for chats: PaneSurfaces.place.sideBar); else not there
-  chatTabs?: boolean;
+  // VS Code's window with Talpy Chat's view in the side bar (1.106 or later): where a chat opens by default
+  // (talpyDen.chatPlace): a chat's menu has Open in ▸ Side Bar and Editor Tab, that one marked Default; else not there
+  chatPlace?: "sideBar" | "tab";
   // The app's Open chats in (talpyDen.chatOpensIn): where Talpy Chat opens a chat you click; the app's alone, else not there
   chatOpensIn?: ChatsOpenIn;
 }

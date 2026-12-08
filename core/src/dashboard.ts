@@ -119,9 +119,9 @@ export class Dashboard implements Disposable {
   lookingAt: (id: string) => boolean = () => false; // (a chat's tab shows it: ChatPanes)
   // The chats Talpy Chat has open in this window (ChatPanes: setOpenChats), for the page: each is listed (model.ts openRows)
   private openChats: OpenChat[] = [];
-  // A chat can open in a tab of its own besides the window's place for chats (VS Code: Talpy Chat in the side bar; the
-  // session's, from its window's PaneSurfaces.place): the view's settings say so (ViewSettings.chatTabs)
-  chatTabs: () => boolean = () => false;
+  // Where a chat opens by default, in a window that has Talpy Chat's view in the side bar besides tabs (VS Code 1.106
+  // or later; the session's, from its window's PaneSurfaces.place): the view's settings say so (ViewSettings.chatPlace)
+  chatPlace: () => "sideBar" | "tab" | null = () => null;
   private away: AwayWatch;
   private phone: Phone; // (while you're away: phone.ts, the app's session only)
   private digest: DigestCard | null = null;
@@ -1640,9 +1640,10 @@ export class Dashboard implements Disposable {
     if (!this.disposed) this.onStateEmitter.fire(this.state());
   }
 
-  // (the settings' part of the view, and whether a chat can open in a tab of its own too: chatTabs)
+  // (the settings' part of the view, and where a chat opens by default where it can open in two places: chatPlace)
   private viewSettings(): ViewState["settings"] {
-    return { ...this.settings.viewSettings(), ...(this.chatTabs() ? { chatTabs: true } : {}) };
+    const place = this.chatPlace();
+    return { ...this.settings.viewSettings(), ...(place ? { chatPlace: place } : {}) };
   }
 }
 

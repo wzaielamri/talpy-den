@@ -309,17 +309,20 @@ for (const mode of MODES) {
     }
   });
 
-  // (VS Code's Open in Editor Tab in a chat's menu: while the window's chats open in its side bar, which the view says,
-  // and again as that changes)
-  test(`${mode}: the view says a chat can open in an editor tab too while the window's chats open in its side bar`, linuxOnly, async () => {
+  // (VS Code's Open in ▸ in a chat's menu: where the window has Talpy Chat's side bar, which the view says with where
+  // chats open by default, and again as that changes)
+  test(`${mode}: the view says where a chat opens by default while the window has Talpy Chat's side bar`, linuxOnly, async () => {
     const world = newWorld();
     world.fakes.chats.sideBar = true;
     const page = world.fakes.pages.open({ ready: true });
     started(world, sessions);
     try {
-      assert.ok(await until(() => lastState(page.posts)?.settings.chatTabs === true), "in the side bar");
+      assert.ok(await until(() => lastState(page.posts)?.settings.chatPlace === "sideBar"), "in the side bar");
+      world.fakes.chats.sideCan = true;
       world.fakes.chats.sideBar = false;
-      assert.ok(await until(() => lastState(page.posts)?.settings.chatTabs === undefined), "tabs again: told at once");
+      assert.ok(await until(() => lastState(page.posts)?.settings.chatPlace === "tab"), "tabs by default: told at once");
+      world.fakes.chats.sideCan = false;
+      assert.ok(await until(() => lastState(page.posts)?.settings.chatPlace === undefined), "no side bar: none");
     } finally {
       await done();
     }

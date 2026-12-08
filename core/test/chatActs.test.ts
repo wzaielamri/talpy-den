@@ -75,7 +75,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const calls: { name: string; args: unknown[] }[] = [];
   const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve());
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
-  const panes = { open: record("panes.open"), openInTab: record("panes.openInTab"), showTile: record("panes.showTile"), rename: record("panes.rename"),
+  const panes = { open: record("panes.open"), openInTab: record("panes.openInTab"), openInSideBar: record("panes.openInSideBar"), showTile: record("panes.showTile"), rename: record("panes.rename"),
                   showOpensInSetting: record("panes.showOpensInSetting"), close: record("panes.close"), tilesHere: true } as unknown as ChatPanes;
   const { dash } = dashOf(stateOf([account("personal", 40)]));
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
@@ -88,7 +88,8 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "keepGoing", on: true }, "keepGoing", [chat, true]],
     [{ act: "keepGoing", on: false }, "keepGoing", [chat, false]],
     [{ act: "window" }, "panes.open", [chat, "chat", false]], // (its own window, whatever Open chats in says)
-    [{ act: "tab" }, "panes.openInTab", [chat]], // (VS Code's Open in Editor Tab)
+    [{ act: "tab" }, "panes.openInTab", [chat]], // (VS Code's Open in ▸ Editor Tab)
+    [{ act: "sideBar" }, "panes.openInSideBar", [chat]], // (VS Code's Open in ▸ Side Bar)
     [{ act: "tile" }, "panes.showTile", [chat, "chat", true, false]], // (Open in ▸ Chat area, side by side: beside the others)
     [{ act: "full" }, "panes.showTile", [chat, "chat", true, true]], // (Open in ▸ Chat area: in place of the one you were in)
     [{ act: "defaultSetting" }, "panes.showOpensInSetting", []], // (Open in ▸ Change default…: Settings at Open chats in)
@@ -115,12 +116,17 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const ref = { ...chat, host: undefined, pid: null };
   await runChatAct(atLimit, ref, { act: "keepGoing", on: true });
   assert.deepEqual(calls, [{ name: "queueContinue", args: [ref, true] }]);
-  // the chat area's acts where there's none (VS Code): nothing, and it says it didn't take
+  // the chat area's acts where there's none (VS Code): nothing, and it says it didn't take; Change default… where there's
+  // neither a chat area nor Talpy Chat's side bar (an older VS Code) too
   calls.length = 0;
   const noArea: ChatActDeps = { ...deps, panes: { ...panes, tilesHere: false } as unknown as ChatPanes };
   for (const act of [{ act: "tile" }, { act: "full" }, { act: "defaultSetting" }] as ChatAct[])
     assert.deepEqual(await runChatAct(noArea, chat, act), { ok: false, message: "" }, JSON.stringify(act));
   assert.deepEqual(calls, []);
+  // VS Code with the side bar: Change default… opens Settings (ChatPanes picks Chat Place there)
+  const side: ChatActDeps = { ...deps, panes: { ...panes, tilesHere: false, sideCan: true } as unknown as ChatPanes };
+  await runChatAct(side, chat, { act: "defaultSetting" });
+  assert.deepEqual((calls as { name: string }[]).map((c) => c.name), ["panes.showOpensInSetting"]);
 });
 
 // A tile dragged out of the window closes only when its window act took (the residual's Minor 2): a made-up chat's

@@ -145,7 +145,7 @@ export class FakeSurface implements PaneSurface {
   side = false; // (in the side bar's view: FakeSurfaces.open, moveTo)
 
   // shown: on screen as it opens (a tab: yes; the side bar's view: as that is); where: as open was asked
-  constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true, readonly where?: "tab") {}
+  constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true, readonly where?: ChatWhere) {}
 
   // (moved: shown there, as VS Code's surface is once moved)
   moveTo(where: ChatWhere): void {
@@ -206,6 +206,7 @@ export class FakeSurfaces implements PaneSurfaces {
   private waiting: (() => void) | undefined;
   private later = false;
   private side = false;
+  private canSide = false; // (the side bar's view there, the default a tab: sideCan)
   private sideOn = true;
   private inSide: FakeSurface | undefined; // (the chat the side bar shows)
   // (set: the chat a new one replaces in the side bar is handed to it, to close later, as a window across the
@@ -227,7 +228,15 @@ export class FakeSurfaces implements PaneSurfaces {
   }
 
   get place(): ChatPlace {
-    return { sideBar: this.side, sideShown: this.sideOn, sideMade: !this.later };
+    return { sideBar: this.side, sideShown: this.sideOn, sideMade: !this.later, ...(this.side || this.canSide ? { sideCan: true } : {}) };
+  }
+  get sideCan(): boolean {
+    return this.side || this.canSide;
+  }
+  set sideCan(on: boolean) {
+    if (on === this.canSide) return;
+    this.canSide = on;
+    this.placeChanged.fire(undefined);
   }
   get sideBar(): boolean {
     return this.side;
@@ -249,8 +258,8 @@ export class FakeSurfaces implements PaneSurfaces {
   }
 
   // (the side bar its place but not made yet, or a tab asked: a tab of its own, as VS Code's ChatSurfaces opens)
-  open(key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface {
-    const inSide = this.side && !this.later && where !== "tab";
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
+    const inSide = !this.later && (where === "sideBar" ? this.sideCan : this.side && where !== "tab");
     const surface = new FakeSurface(key, title, page, page.tile && !this.tilesShown ? false : inSide ? this.sideOn : true, where);
     if (inSide) {
       if (this.closesSideLater) this.closesSideLater(this.inSide);
@@ -262,8 +271,8 @@ export class FakeSurfaces implements PaneSurfaces {
     return surface;
   }
 
-  openLater(run: () => void): boolean {
-    if (!this.openLaterNeeded) return false;
+  openLater(run: () => void, where?: ChatWhere): boolean {
+    if (!this.openLaterNeeded || where === "tab") return false;
     this.waiting = run;
     return true;
   }

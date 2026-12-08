@@ -74,9 +74,14 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       o.panes.open(chat, "chat", false);
       break;
     case "tab":
-      // (Open in Editor Tab, VS Code's: its pane in a tab of its own, one in the side bar moved there; a made-up chat has none)
+      // (Open in ▸ Editor Tab, VS Code's: its pane in a tab of its own, one in the side bar moved there; a made-up chat has none)
       if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
       o.panes.openInTab(chat);
+      break;
+    case "sideBar":
+      // (Open in ▸ Side Bar, VS Code's: its pane in Talpy Chat's view in the side bar, one in a tab moved there)
+      if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
+      o.panes.openInSideBar(chat);
       break;
     case "tile":
     case "full":
@@ -87,8 +92,8 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       if (!o.actions.demoOnly()) o.panes.showTile(chat, "chat", true, act.act === "full");
       break;
     case "defaultSetting":
-      // (Open in ▸ Change default…: Settings, at Open chats in, its one place; the app's alone)
-      if (!o.panes?.tilesHere) return { ok: false, message: "" };
+      // (Open in ▸ Change default…: Settings, at Open chats in (the app's) or Chat Place (VS Code's), its one place)
+      if (!o.panes?.tilesHere && !o.panes?.sideCan) return { ok: false, message: "" };
       await o.panes.showOpensInSetting();
       break;
     case "place":

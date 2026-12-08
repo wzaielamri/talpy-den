@@ -107,8 +107,8 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     for (const s of served?.subscriptions.splice(0) ?? []) s.dispose();
   };
   const chatsNow = (): WireChats => {
-    const { sideBar, sideShown, sideMade } = ports.chats.place;
-    return { openLater: ports.chats.opensLater, sideBar, sideShown, sideMade };
+    const { sideBar, sideShown, sideMade, sideCan } = ports.chats.place;
+    return { openLater: ports.chats.opensLater, sideBar, sideShown, sideMade, sideCan: sideCan === true };
   };
   let toldChats = chatsNow();
   const tellChats = () => {
@@ -128,7 +128,7 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     if (surfaces.has(id)) return;
     let surface: PaneSurface;
     try {
-      surface = ports.chats.open(key, title, page, where === "tab" ? "tab" : undefined);
+      surface = ports.chats.open(key, title, page, where === "tab" || where === "sideBar" ? where : undefined);
     } catch (err) {
       send("surface.closed", { id }); // (it didn't open: the core's is closed, not left open with nothing behind it)
       throw err;
@@ -200,12 +200,12 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
 
     // Chats
     hear(conn, "chats.open", openSurface),
-    hear(conn, "chats.openLater", ({ id }) => {
+    hear(conn, "chats.openLater", ({ id, where }) => {
       const ready = () => {
         tellChats(); // (made: the core's openLater answers false before what waited goes on)
         send("chats.ready", { id });
       };
-      if (!ports.chats.openLater(ready)) ready();
+      if (!ports.chats.openLater(ready, where === "tab" || where === "sideBar" ? where : undefined)) ready();
     }),
     ports.chats.onDidChangePlace(tellChats),
     hear(conn, "surface.post", ({ id, message }) => {

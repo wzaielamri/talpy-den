@@ -132,13 +132,14 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   };
   const dash = new Dashboard(host, editor, backend, notifier, options.lock);
   held.push(dash);
-  // (a chat's menu offers Open in Editor Tab while the window's chats open in its side bar, from the first state on:
-  // told again as that changes)
-  let chatTabs = surfaces.place.sideBar;
-  dash.chatTabs = () => surfaces.place.sideBar;
+  // (a chat's menu offers Open in ▸ Side Bar and Editor Tab where the window has Talpy Chat's side bar, the default
+  // marked: from the first state on, told again as that changes)
+  const chatPlace = () => (surfaces.place.sideCan ? (surfaces.place.sideBar ? "sideBar" : "tab") : null);
+  let placed = chatPlace();
+  dash.chatPlace = chatPlace;
   held.push(surfaces.onDidChangePlace(() => {
-    if (surfaces.place.sideBar === chatTabs) return;
-    chatTabs = surfaces.place.sideBar;
+    if (chatPlace() === placed) return;
+    placed = chatPlace();
     dash.emit();
   }));
   // (Add Account… and Claude Accounts… open the accounts, made below with this switch: found when clicked)

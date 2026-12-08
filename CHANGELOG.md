@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Open in ▸ in VS Code:** a chat's **⋯** menu (on the dashboard and in Talpy Chat's bar) has **Open in ▸ Side Bar** and **Editor Tab**, the place chats open in by default marked *Default*, and **Change default…**, which opens Settings at Chat Place, as the app's Open in has. Talpy Chat's view in the side bar stays there with tabs the default, so one chat can go there and back.
 - **Chats open in Talpy Chat are on the dashboard (VS Code and the app):** a chat open in Talpy Chat that Claude isn't running has a row of its own under its account, tagged **Not running**, and leaves **Recent chats** and **★ Starred chats** while it's open; closing it in Talpy Chat puts it back there. Your next message in its Talpy Chat continues it in the background. **Hide** on such a row closes it in Talpy Chat, and hiding or deleting any chat closes its Talpy Chat too (its windows and tiles in the app, its tabs and the side bar in VS Code).
 
 ## 1.27.1 (2026-12-08)

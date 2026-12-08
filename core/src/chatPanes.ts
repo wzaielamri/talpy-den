@@ -27,7 +27,7 @@ import type { SessionEnd } from "./session";
 import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
-import type { ChatPage, ChatPanesPort, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
+import type { ChatPage, ChatPanesPort, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
@@ -221,6 +221,19 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     this.opened(chat, "chat", false, true, "tab");
   }
 
+  // Open in ▸ Side Bar (VS Code's chat menu): its pane in Talpy Chat's view in the side bar, whatever the default place
+  // (talpyDen.chatPlace), the view made first if it isn't yet; one open already is moved there from its tab (the same
+  // pane), or, there already, brought up. A host without that view: where a click opens it
+  openInSideBar(chat: ChatRef): void {
+    if (!this.sideCan) return this.open(chat, "chat");
+    this.opened(chat, "chat", false, true, "sideBar");
+  }
+
+  // Whether the host has Talpy Chat's view in the side bar, whatever its default (VS Code 1.106 or later)
+  get sideCan(): boolean {
+    return this.surfaces.place.sideCan === true;
+  }
+
   // Open side by side and Open in the chat area (the chat menu's; leaving: its own window closes once its tile is made,
   // windowToTile), and a chat Open chats in puts there (leaving false: one with a window of its own opens there,
   // openPlace): its tile made (open's), or brought up, and shown either way: the dashboard's window in front, the area
@@ -241,7 +254,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // A chat menu's Open in ▸ Change default… (the app's): Settings, at Open chats in (its row searched for and
   // highlighted), the one place it's set
   async showOpensInSetting(): Promise<void> {
-    await this.host.openSettings("talpyDen.chatOpensIn");
+    await this.host.openSettings(this.tilesHere || !this.sideCan ? "talpyDen.chatOpensIn" : "talpyDen.chatPlace");
   }
 
   // A chat put in the chat area (Open in the chat area, Open side by side, a drop): its own window, if it has one, closes
@@ -264,19 +277,21 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false; where "tab": in
-  // a tab of its own, one there moved to it, openInTab; full: a tile made now goes in place of the one you were in last)
-  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true, where?: "tab", full = false): boolean {
+  // a tab of its own, one there moved to it, openInTab; "sideBar": in the side bar's view, one there moved to it,
+  // openInSideBar; full: a tile made now goes in place of the one you were in last)
+  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true, where?: ChatWhere, full = false): boolean {
     if (tile && !this.tilesHere) tile = false;
     const key = this.keyOf(chat);
     const place = tile ? this.tiles : this.panes;
     const pane = place.get(key);
     // (the side bar's view is made first: chatPlace; a tab of its own, a chat open already (in a tab, say), or a tile in
     // the dashboard's window, waits for nothing)
-    if (!tile && !pane && where !== "tab" && this.surfaces.openLater(() => this.open(chat, tab, false))) return false;
+    if (!tile && !pane && where !== "tab"
+        && this.surfaces.openLater(() => (where === "sideBar" ? this.openInSideBar(chat) : this.open(chat, tab, false)), where)) return false;
     // (looked at: off the focus view's Finished lines; a restore, the page asking for a tile it keeps, isn't a look)
     if (reveal) this.dash.opened(chat);
     if (pane) {
-      if (where === "tab") pane.moveTo("tab");
+      if (where) pane.moveTo(where);
       else if (reveal) pane.reveal(tab);
       return false;
     }
@@ -864,15 +879,16 @@ class Pane implements Disposable, ReadPlace {
   private readonly env: Readonly<NodeJS.ProcessEnv>;
 
   // tile: in a tile of the app's chat area (its page says so: ChatPage.tile), not its window; where "tab": in a tab of its
-  // own, whatever the place for chats is (VS Code's Open in Editor Tab); full: its tile, made now, in place of the one
-  // you were in last (ChatPage.full), else beside the others
+  // own, whatever the place for chats is (VS Code's Open in ▸ Editor Tab), "sideBar": in Talpy Chat's view in the side bar
+  // (Open in ▸ Side Bar); full: its tile, made now, in place of the one you were in last (ChatPage.full), else beside the
+  // others
   constructor(
     private owner: ChatPanes,
     chat: ChatRef,
     tab: "chat" | "review",
     private fresh: Fresh | null = null,
     readonly tile = false,
-    where?: "tab",
+    where?: ChatWhere,
     full = false,
   ) {
     this.chat = chat;

@@ -25,9 +25,10 @@ export class ChatSurfaces implements PaneSurfaces {
   // talpyDen.chatPlace "sideBar" (the default): a chat opens in Talpy Chat's view in the secondary side
   // bar, beside Claude Code's and Copilot's chats, where no file opens over it, instead of an editor tab
   // ("tab"): one chat at a time, the next one opened takes its place (chatSurface.ts: the view as the
-  // panel a chat's surface has). With the side bar its place, a chat can go to a tab of its own too, and back
-  // (Open in Editor Tab: the view's title bar, a chat's menu; Move to Side Bar: a tab's title bar): its surface
-  // moves (move), the same one, so the core's pane, its read and its queue stay as they are.
+  // panel a chat's surface has). That's the default place: the view is there either way (VS Code 1.106 or later), and a
+  // chat goes to the other place, and back (a chat's menu: Open in ▸ Side Bar, Editor Tab; the view's title bar: Open
+  // in Editor Tab; a tab's: Move to Side Bar): its surface moves (move), the same one, so the core's pane, its read and
+  // its queue stay as they are, or one not open opens there (open's where).
 
   private sideView: vscode.WebviewView | undefined; // the view, once VS Code made it
   private side: ChatSurface | undefined; // the chat it shows
@@ -46,14 +47,22 @@ export class ChatSurfaces implements PaneSurfaces {
     this.settings = settingsOf(host);
   }
 
+  // (the side bar's view the default place; hasSide: the view's there at all; sideFor: where a chat opened now, asked
+  // where, goes: the view, or a tab)
   private inSideBar(): boolean {
-    return this.settings.chatPlace() === "sideBar" && sideBarSupported();
+    return this.settings.chatPlace() === "sideBar" && this.hasSide();
+  }
+  private hasSide(): boolean {
+    return sideBarSupported();
+  }
+  private sideFor(where: ChatWhere | undefined): boolean {
+    return where === "sideBar" ? this.hasSide() : where !== "tab" && this.inSideBar();
   }
 
   // The view's provider, the context keys it and its title bar show by (package.json: their "when"), and the title bars'
   // Open in Editor Tab (the view's chat to a tab) and Move to Side Bar (the tab in front to the view)
   sideBar(): vscode.Disposable {
-    const context = () => void vscode.commands.executeCommand("setContext", CHAT_VIEW_CONTEXT, this.inSideBar());
+    const context = () => void vscode.commands.executeCommand("setContext", CHAT_VIEW_CONTEXT, this.hasSide());
     context();
     this.setSide(undefined, true);
     const made = [
@@ -79,9 +88,7 @@ export class ChatSurfaces implements PaneSurfaces {
       }, { webviewOptions: { retainContextWhenHidden: true } }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration("talpyDen.chatPlace")) return;
-        context();
-        if (!this.inSideBar()) this.side?.dispose(); // (its view goes: the chat opens in a tab the next time)
-        this.placeChanged.fire(undefined);
+        this.placeChanged.fire(undefined); // (the next chat opens in the other place; the view and its chat stay)
       }),
       // (the empty view's buttons: the folders this window has open, the account they start on)
       this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
@@ -122,22 +129,22 @@ export class ChatSurfaces implements PaneSurfaces {
   // Where a chat opened now shows: the side bar's view, as it is (a chat opened in it while the side bar is hidden
   // starts hidden, open() shows it), once VS Code has made it; else a tab of its own
   get place(): ChatPlace {
-    return { sideBar: this.inSideBar(), sideShown: !!this.sideView?.visible, sideMade: !!this.sideView };
+    return { sideBar: this.inSideBar(), sideShown: !!this.sideView?.visible, sideMade: !!this.sideView, ...(this.hasSide() ? { sideCan: true } : {}) };
   }
 
   // With the side bar its place and the view not made yet, VS Code makes the view first (its focus
   // command) and run goes once it has: true, not now. Else false
-  openLater(run: () => void): boolean {
-    if (!this.inSideBar() || this.sideView) return false;
+  openLater(run: () => void, where?: ChatWhere): boolean {
+    if (!this.sideFor(where) || this.sideView) return false;
     this.sideNext = run;
     void vscode.commands.executeCommand(`${CHAT_VIEW}.focus`);
     return true;
   }
 
-  // A chat's page: the side bar's view as its panel, with the side bar its place (the chat that was there
-  // closes: a message it held still goes); else, or with a tab asked (where), a tab of its own
-  open(_key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface {
-    const view = where !== "tab" && this.inSideBar() ? this.sideView : undefined;
+  // A chat's page: the side bar's view as its panel, with the side bar its place or asked (where) (the chat that was
+  // there closes: a message it held still goes); else, or with a tab asked, a tab of its own
+  open(_key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
+    const view = this.sideFor(where) ? this.sideView : undefined;
     const surface = new ChatSurface(view ? this.viewPanel(view) : this.tabPanel(title), page, this.extensionUri, this.host,
                                     () => !!this.side?.active, (s, to) => this.move(s, to));
     surface.title = title; // (the view's too: the chat's name after its own)
@@ -163,7 +170,7 @@ export class ChatSurfaces implements PaneSurfaces {
       was.dispose(); // (the view let go: its empty page)
       return;
     }
-    if (surface === this.side || !this.inSideBar()) return surface.reveal();
+    if (surface === this.side || !this.hasSide()) return surface.reveal();
     const view = this.sideView;
     if (!view) {
       this.sideNext = () => this.move(surface, "sideBar");

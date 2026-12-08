@@ -1070,7 +1070,7 @@
                 "Each chat in an editor tab of its own."
               ],
               "default": "sideBar",
-              "markdownDescription": "Where Talpy Chat shows a chat: in its view in the secondary **side bar**, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor **tab** of its own for each chat. You can drag that view to another place, as any view.",
+              "markdownDescription": "Where Talpy Chat shows a chat you open: in its view in the secondary **side bar**, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor **tab** of its own for each chat. A chat's **⋯** menu → **Open in** shows one chat in the other place (VS Code 1.106 or later). You can drag that view to another place, as any view.",
               "order": 3
             },
             "talpyDen.newChatModel": {

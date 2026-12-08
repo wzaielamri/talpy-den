@@ -185,6 +185,31 @@ test("opening a chat posts its first state to its surface", async () => {
   }
 });
 
+// VS Code's Open in ▸ Side Bar with tabs the default (talpyDen.chatPlace tab): the side bar's view made first, then the
+// chat there; one in a tab moves there, the same pane; Change default… opens Settings at Chat Place (the app: Open chats in)
+test("Open in Side Bar: there whatever the default, the view made first; one in a tab moves there; Change default…'s setting", async () => {
+  const { surfaces, panes, state, fake } = setup();
+  const [first, second] = state.status!.groups.flatMap((g) => g.sessions).filter((s) => s.state !== "waiting");
+  surfaces.sideCan = true; // (tabs the default)
+  try {
+    panes.open(chatRefOf(first));
+    assert.deepEqual([surfaces.opened.length, surfaces.opened[0].inSideBar], [1, false], "a click: a tab");
+    surfaces.openLaterNeeded = true; // (the side bar's view not made yet)
+    panes.openInSideBar(chatRefOf(second));
+    assert.equal(surfaces.opened.length, 1, "the view made first");
+    surfaces.ready();
+    assert.deepEqual([surfaces.opened.length, surfaces.opened[1].inSideBar], [2, true], "then there");
+    panes.openInSideBar(chatRefOf(first));
+    assert.deepEqual([surfaces.opened.length, surfaces.opened[0].moves], [2, ["sideBar"]], "the tab's moved there, the same pane");
+    await panes.showOpensInSetting();
+    surfaces.sideCan = false;
+    await panes.showOpensInSetting();
+    assert.deepEqual(fake.recorded.settingsOpened, ["talpyDen.chatPlace", "talpyDen.chatOpensIn"]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // VS Code's Open in Editor Tab (a chat's menu, with Talpy Chat in the side bar): a tab of its own at once, nothing waiting
 // for the side bar's view; a chat open already moves there (its surface's moveTo), the same pane, read once
 test("Open in Editor Tab: a tab of its own at once; one open already moves there, the same pane, nothing read again", async () => {

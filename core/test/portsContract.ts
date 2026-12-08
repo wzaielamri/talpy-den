@@ -250,7 +250,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
         f.chats.sideShown = false;
       });
       const { chats } = ports;
-      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: true }, "as the window's");
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: true, sideCan: true }, "as the window's");
       let places = 0;
       chats.onDidChangePlace(() => places++);
       const surface = chats.open("|abc", "Fix the parser", PAGE);
@@ -264,7 +264,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       fakes.chats.sideShown = true;
       await settle();
       assert.deepEqual([views, surface.visible, surface.active, places], [1, true, false, 1]);
-      assert.deepEqual(chats.place, { sideBar: true, sideShown: true, sideMade: true });
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: true, sideMade: true, sideCan: true });
       // shown: the next chat there starts shown, and takes the first one's place
       const next = chats.open("|def", "Write the docs", PAGE);
       assert.equal(next.visible, true);
@@ -287,7 +287,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
         f.chats.openLaterNeeded = true;
       });
       const { chats } = ports;
-      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: false }, "as the window's");
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: false, sideCan: true }, "as the window's");
       const surface = chats.open("|abc", "Fix the parser", PAGE);
       assert.equal(surface.visible, true, "shown as it opens");
       await settle();
@@ -296,7 +296,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       // (made now: the next chat goes to the side bar, hidden with it)
       fakes.chats.ready();
       await settle();
-      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: true });
+      assert.deepEqual(chats.place, { sideBar: true, sideShown: false, sideMade: true, sideCan: true });
       assert.equal(chats.open("|def", "Write the docs", PAGE).visible, false);
     });
 
@@ -324,6 +324,30 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       assert.deepEqual(fakes.chats.opened[1].moves, ["tab"]);
       assert.deepEqual([views, side.visible, gone], [1, true, 0], "the same surface, shown now");
       assert.equal(fakes.chats.opened.length, 2, "nothing opened for it");
+    });
+
+    // (VS Code's Open in ▸ Side Bar with tabs the default, talpyDen.chatPlace tab: the side bar's view made first, waited
+    // for, then the chat there, as the side bar's starts, whatever the default)
+    test("chats: the side bar asked with tabs the default: its view made first, then the chat there, as its own starts", async () => {
+      const { ports, fakes, settle } = make((f) => {
+        f.chats.sideCan = true;
+        f.chats.sideShown = false;
+        f.chats.openLaterNeeded = true;
+      });
+      const { chats } = ports;
+      assert.deepEqual(chats.place, { sideBar: false, sideShown: false, sideMade: false, sideCan: true }, "as the window's");
+      assert.equal(chats.openLater(() => undefined, "tab"), false, "a tab waits for nothing");
+      const ran: string[] = [];
+      assert.equal(chats.openLater(() => ran.push("side"), "sideBar"), true, "the view first");
+      await settle();
+      fakes.chats.ready();
+      await settle();
+      assert.deepEqual(ran, ["side"]);
+      const side = chats.open("|abc", "Fix the parser", PAGE, "sideBar");
+      assert.deepEqual([side.visible, side.inSideBar], [false, true], "the side bar's, hidden with it");
+      await settle();
+      assert.deepEqual([fakes.chats.opened[0].where, fakes.chats.opened[0].inSideBar, side.inSideBar], ["sideBar", true, true]);
+      assert.equal(chats.open("|def", "Write the docs", PAGE).visible, true, "the default: a tab, shown");
     });
 
     test("pages: open, receive, visible, post, close", async () => {

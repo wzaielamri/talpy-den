@@ -164,28 +164,35 @@ test("VS Code: Open in Talpy Chat in place of the app's Open in", () => {
   assert.equal(item(chatMenu(facts, "row", "vscode", NOW), "openIn"), undefined);
 });
 
-// Open in Editor Tab: VS Code's, while its chats open in Talpy Chat's side bar view (the view's settings say so: chatTabs,
-// from the window's place), on a row and a card, after Open in Talpy Chat; not in Talpy Chat's own header (its view's
-// title bar has it), nor in the app, nor with chats in tabs already
-test("Open in Editor Tab: VS Code's, with Talpy Chat in the side bar, after Open in Talpy Chat", () => {
-  const tabs = view();
-  tabs.settings = { ...tabs.settings, chatTabs: true };
-  const facts = chatMenuFacts({ session: row() }, personal, undefined, tabs);
-  assert.equal(facts.tab, true);
-  const tab = item(chatMenu(facts, "row", "vscode", NOW), "tab");
-  assert.deepEqual([tab?.label, tab?.act], ["Open in Editor Tab", { act: "tab" }]);
-  assert.match(tab!.title!, /^Open in Editor Tab\n/);
-  const opens = ids(chatMenu(facts, "row", "vscode", NOW)).find((g) => g.includes("tab"));
-  assert.deepEqual(opens?.slice(0, 2), ["window", "tab"]);
-  const has = (f: typeof facts, where: "row" | "card" | "header", client: "app" | "vscode") => !!item(chatMenu(f, where, client, NOW), "tab");
-  assert.deepEqual([has(facts, "row", "vscode"), has(facts, "card", "vscode"), has(facts, "header", "vscode"), has(facts, "row", "app")],
-                   [true, true, false, false]);
-  // chats in tabs already (talpyDen.chatPlace tab, or no side bar): none
+// Open in ▸ in VS Code (2026-12-08, the owner: "choose to open a chat in side bar or code area? With a default? … Like now
+// in Talpy Den app"): with Talpy Chat's view in the side bar (the view's settings say where chats open by default:
+// chatPlace, from the window's place), Side Bar and Editor Tab, the default marked Default, then Change default…; on a
+// row, a card and Talpy Chat's own header (where it moves the chat); an older VS Code, with tabs only: Open in Talpy Chat
+test("VS Code's Open in ▸: Side Bar and Editor Tab, the default one marked, then Change default…", () => {
+  for (const place of ["sideBar", "tab"] as const) {
+    const placed = view();
+    placed.settings = { ...placed.settings, chatPlace: place };
+    const facts = chatMenuFacts({ session: row() }, personal, undefined, placed);
+    assert.equal(facts.chatPlace, place);
+    for (const where of ["row", "card", "header"] as const) {
+      const openIn = item(chatMenu(facts, where, "vscode", NOW), "openIn");
+      assert.deepEqual(openIn?.items?.map((i) => [i.label, i.act, i.key ?? "", !!i.line]), [
+        ["Side Bar", { act: "sideBar" }, place === "sideBar" ? "Default" : "", false],
+        ["Editor Tab", { act: "tab" }, place === "tab" ? "Default" : "", false],
+        ["Change default…", { act: "defaultSetting" }, "", true],
+      ], `${place}, ${where}`);
+      assert.equal(item(chatMenu(facts, where, "vscode", NOW), "window"), undefined, "no Open in Talpy Chat beside it");
+    }
+    assert.match(item(chatMenu(facts, "row", "vscode", NOW), "openIn")!.items![2].title!, /Settings at Chat Place/);
+    // a recent chat's line too
+    assert.ok(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, placed), "row", "vscode", NOW), "openIn"));
+  }
+  // an older VS Code (tabs only): Open in Talpy Chat, not in its header
   const none = chatMenuFacts({ session: row() }, personal, undefined, view());
-  assert.deepEqual([none.tab, has(none, "row", "vscode")], [false, false]);
-  // a recent chat's line too
-  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, tabs), "row", "vscode", NOW), "tab")?.label, "Open in Editor Tab");
-  assert.equal(isChatAct({ act: "tab" }), true);
+  assert.equal(none.chatPlace, null);
+  assert.deepEqual([!!item(chatMenu(none, "row", "vscode", NOW), "window"), !!item(chatMenu(none, "header", "vscode", NOW), "window"),
+                    !!item(chatMenu(none, "row", "vscode", NOW), "openIn")], [true, false, false]);
+  assert.deepEqual([isChatAct({ act: "tab" }), isChatAct({ act: "sideBar" })], [true, true]);
 });
 
 // (2026-12-07, the owner, of five open items and Click opens in: "too much cluttered options… how about one menu", and

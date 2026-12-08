@@ -176,12 +176,19 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     panes.open(chatRefOf(rows[2]));
     assert.deepEqual([made.view.description, made.view.shown, tabs()], [rows[2].name, 3, before + 2]);
 
-    // back to tabs: the view's chat closes (its view goes), and the next one opens in a tab
+    // tabs the default: the view and its chat stay (it's still there, for Open in ▸ Side Bar), the next one opens in a tab
     overrides.set("chatPlace", "tab");
     changeSettings("talpyDen.chatPlace");
-    assert.match(made.view.webview.html, /No chat here yet/);
-    panes.open(chatRefOf(rows[2]));
+    assert.equal(made.view.description, rows[2].name);
+    panes.open(chatRefOf(rows[1]));
     assert.equal(tabs(), before + 3);
+    // Open in ▸ Side Bar: moved there, the same pane (its tab closed), the view's chat closing as when another opens there
+    const tab = recorded.panels.at(-1)!;
+    panes.openInSideBar(chatRefOf(rows[1]));
+    assert.deepEqual([made.view.description, tabs(), tab.disposed], [rows[1].name, before + 3, true]);
+    // the first one's tab (opened with tabs the default, above) too
+    panes.openInSideBar(chatRefOf(rows[0]));
+    assert.deepEqual([made.view.description, tabs()], [rows[0].name, before + 3]);
   } finally {
     overrides.delete("chatPlace");
     setVersion("1.90.0");
@@ -363,6 +370,10 @@ test("whether a chat waits for Talpy Chat's view is read without making it, and 
     changeSettings("talpyDen.chatPlace");
     assert.equal(surfaces.opensLater, false, "a tab of its own: now");
     assert.deepEqual(told, [false, true, false]);
+    // the side bar asked with tabs the default (Open in ▸ Side Bar): the view made first; a tab asked waits for nothing
+    assert.equal(surfaces.openLater(() => undefined, "tab"), false);
+    assert.equal(surfaces.openLater(() => undefined, "sideBar"), true);
+    assert.equal(focused(), before + 2, "its focus command again");
   } finally {
     telling.dispose();
     overrides.delete("chatPlace");
@@ -381,7 +392,7 @@ test("where a chat opens is read, and told as Talpy Chat's view shows, hides and
   const told: unknown[] = [];
   const telling = surfaces.onDidChangePlace(() => told.push(surfaces.place));
   try {
-    assert.deepEqual(surfaces.place, { sideBar: true, sideShown: false, sideMade: false }, "the side bar, its view not made yet");
+    assert.deepEqual(surfaces.place, { sideBar: true, sideShown: false, sideMade: false, sideCan: true }, "the side bar, its view not made yet");
     const made = fakeView();
     provider.resolveWebviewView(made.view);
     made.setVisible(false); // (the secondary side bar closed)
@@ -390,10 +401,10 @@ test("where a chat opens is read, and told as Talpy Chat's view shows, hides and
     overrides.set("chatPlace", "tab");
     changeSettings("talpyDen.chatPlace");
     assert.deepEqual(told, [
-      { sideBar: true, sideShown: true, sideMade: true }, { sideBar: true, sideShown: false, sideMade: true },
-      { sideBar: true, sideShown: true, sideMade: true }, { sideBar: true, sideShown: false, sideMade: false },
-      { sideBar: false, sideShown: false, sideMade: false },
-    ]);
+      { sideBar: true, sideShown: true, sideMade: true, sideCan: true }, { sideBar: true, sideShown: false, sideMade: true, sideCan: true },
+      { sideBar: true, sideShown: true, sideMade: true, sideCan: true }, { sideBar: true, sideShown: false, sideMade: false, sideCan: true },
+      { sideBar: false, sideShown: false, sideMade: false, sideCan: true },
+    ], "tabs the default: the view's still there (sideCan)");
   } finally {
     telling.dispose();
     overrides.delete("chatPlace");

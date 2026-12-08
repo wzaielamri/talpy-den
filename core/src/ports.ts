@@ -144,13 +144,14 @@ export type ChatWhere = "tab" | "sideBar";
 // Where Talpy Chat's chats show (VS Code: chatPane.ts ChatSurfaces; an app: its windows)
 export interface PaneSurfaces {
   // A chat's surface, its page loaded with page; key: the chat's "<host>|<chat id>" as it opens; title: its name; where:
-  // "tab", a place of its own whatever the host's place for chats is (VS Code: the chat menu's Open in Editor Tab), none:
-  // that place
-  open(key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface;
+  // "tab", a place of its own whatever the host's place for chats is (VS Code: the chat menu's Open in ▸ Editor Tab);
+  // "sideBar", the host's one place for chats whatever its default is (VS Code: Open in ▸ Side Bar; a host without one: a
+  // place of its own); none: the host's default place
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface;
   // Before a chat opens (ChatPanes' open and openNew): true when the host makes the place it shows in first
   // (VS Code: Talpy Chat's view in the side bar, made once it's shown), run going again once it has; false:
-  // open it now
-  openLater(run: () => void): boolean;
+  // open it now. where: as open's
+  openLater(run: () => void, where?: ChatWhere): boolean;
   // Whether openLater would wait now, read without making the place (VS Code: the side bar is Talpy Chat's place
   // and its view isn't made); and where a chat opened now shows (place). onDidChangePlace: each time either may
   // have changed (the view made, shown, hidden or gone, talpyDen.chatPlace changed; made: before what waited goes
@@ -170,6 +171,9 @@ export interface ChatPlace {
   sideBar: boolean;
   sideShown: boolean;
   sideMade: boolean;
+  // the host has that one place, whatever its default (VS Code 1.106 or later: talpyDen.chatPlace "tab" too), so a chat
+  // can open there (open's where "sideBar"); none: it hasn't
+  sideCan?: boolean;
 }
 
 // One page of Talpy Den's dashboard, where the host shows it (VS Code: the side bar's view, or an editor tab:

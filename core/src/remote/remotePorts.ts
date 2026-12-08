@@ -219,7 +219,7 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
       hearCore(conn, "chats.state", (state) => {
         const where = placeOf(state);
         if ((state.openLater === true) === this.later && where.sideBar === this.where.sideBar && where.sideShown === this.where.sideShown
-            && where.sideMade === this.where.sideMade) return;
+            && where.sideMade === this.where.sideMade && where.sideCan === this.where.sideCan) return;
         this.later = state.openLater === true;
         this.where = where;
         this.placeChanged.fire(undefined);
@@ -249,26 +249,29 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     return { ...this.where };
   }
 
-  open(key: string, title: string, page: ChatPage, where?: "tab"): PaneSurface {
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
     const id = this.nextId++;
     // (as the window's starts: a tab shown and in front; the side bar's view as it is, not in front)
-    // (the side bar's view not made yet, or a tab asked: the window opens a tab of its own)
-    const { sideBar, sideShown, sideMade } = this.where;
-    const inSide = sideBar && sideMade && where !== "tab";
+    // (the side bar's view not made yet, or a tab asked: the window opens a tab of its own; the side bar asked: there,
+    // whatever the default, where the window has it)
+    const { sideBar, sideShown, sideMade, sideCan } = this.where;
+    const inSide = sideMade && (where === "sideBar" ? sideCan === true : sideBar && where !== "tab");
     const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), inSide ? sideShown : true, !inSide, inSide);
     this.surfaces.set(id, surface); // (before it's told: the window's first answers may come as it is)
-    tell(this.conn, "chats.open", { id, key, title, page, ...(where === "tab" ? { where } : {}) });
+    tell(this.conn, "chats.open", { id, key, title, page, ...(where ? { where } : {}) });
     return surface;
   }
 
   // (one waits at a time, the last asked, as VS Code's ChatSurfaces keeps it: the window answers only that one, so
-  // those before it are dropped here)
-  openLater(run: () => void): boolean {
-    if (!this.later || this.placeMade) return false;
+  // those before it are dropped here. where "sideBar": the side bar's view whatever the default, waited for while the
+  // window has it and hasn't made it; "tab": nothing waits)
+  openLater(run: () => void, where?: ChatWhere): boolean {
+    const waits = where === "sideBar" ? this.where.sideCan === true && !this.where.sideMade : where !== "tab" && this.later;
+    if (!waits || this.placeMade) return false;
     const id = this.nextId++;
     this.waiting.clear();
     this.waiting.set(id, run);
-    tell(this.conn, "chats.openLater", { id });
+    tell(this.conn, "chats.openLater", { id, ...(where ? { where } : {}) });
     return true;
   }
 
@@ -288,7 +291,8 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
 
 // The place a chat opens in, as the window said it (a field it didn't say: a tab of its own)
 const placeOf = (chats: Partial<ChatPlace> | undefined): ChatPlace =>
-  ({ sideBar: chats?.sideBar === true, sideShown: chats?.sideShown === true, sideMade: chats?.sideMade === true });
+  ({ sideBar: chats?.sideBar === true, sideShown: chats?.sideShown === true, sideMade: chats?.sideMade === true,
+     ...(chats?.sideCan === true ? { sideCan: true } : {}) });
 
 class RemoteSurface implements PaneSurface {
   private name: string;

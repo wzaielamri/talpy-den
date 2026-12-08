@@ -4,6 +4,9 @@
 
 ### New
 
+- A chat's **⋯** menu has **Open in ▸ Side Bar** and **Editor Tab**, the default place marked, and
+  **Change default…** (Settings at Chat Place). With tabs the default, Talpy Chat's view stays in
+  the side bar for the chats you put there.
 - A chat open in Talpy Chat that Claude isn't running has a row of its own, tagged **Not running**,
   and leaves Recent chats and Starred chats while it's open; closing it in Talpy Chat puts it back.
   Hiding or deleting a chat closes its Talpy Chat too (its tab, or the side bar's view).
