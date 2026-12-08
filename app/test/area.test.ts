@@ -1634,10 +1634,14 @@ describe("the frame and the card", () => {
     assert.equal(await menu().getByRole("menuitem", { name: "Open in", exact: true }).count(), 0, "it's there");
     await dash.keyboard.press("Escape");
     await menu().waitFor({ state: "detached", timeout: 5000 });
-    // a recent chat's card: its dashboard line, its ⋯; its frame says when it was last active, as that line does
+    // a recent chat's card: its dashboard line, its ⋯; its frame says when it was last active, as that line does (on the
+    // dashboard, open here, it's a Not running row of its own, out of Recent chats)
     const line = tile(TURN).locator(".card-row li.recent-item");
     assert.equal((await line.locator("button.recent-name").innerText()).trim(), "Bench turn chat");
-    const ago = (await recentLine("Bench turn chat").locator(".recent-ago").innerText()).trim();
+    const ago = (await line.locator(".recent-ago").innerText()).trim();
+    assert.equal(await recentLine("Bench turn chat").count(), 0, "not in Recent chats while it's open");
+    assert.match(await dash.locator("#root div.session", { has: dash.locator("button.session-name", { hasText: "Bench turn chat" }) })
+      .locator(".state-text").innerText(), /^Not running/);
     assert.match(ago, /ago$/);
     assert.equal(await frame(TURN).locator(".area-frame-state").innerText(), `not running · ${ago}`);
     await line.hover();

@@ -1599,7 +1599,8 @@ describe("Talpy Chat's windows", skip, () => {
   // ⋯ under its button (its end at the button's), a right-click at the pointer, Shift+F10 or the ContextMenu key at
   // the row; its words, in its order. Star, Keep going after limits and Notify me switch in place, the menu left
   // open; the row follows once the status says so (jump.py --star on the made-up home)
-  const line = () => dash.locator("li.recent-item", { has: dash.locator("button.recent-name", { hasText: "Bench short chat" }) });
+  // (its Recent line; while its Talpy Chat window is open, its Not running row in its place)
+  const line = () => dash.locator("li.recent-item, div.session", { has: dash.locator("button.recent-name, button.session-name", { hasText: "Bench short chat" }) });
   const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
   const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
   // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Open in ▸, its
@@ -1877,12 +1878,12 @@ describe("Talpy Chat's windows", skip, () => {
     await theme("dark", dash, chat);
     const [fg, black] = [await themeColor(dash, "--vscode-foreground"), await themeColor(dash, "--vscode-terminal-ansiBlack")];
     const barEdge = () => chat.locator(".chat-bar").evaluate((e) => getComputedStyle(e).borderBottomColor);
-    assert.ok(await edged(dash, "li.recent-item .chat-dot"), "dark: Black's dots edged");
+    assert.ok(await edged(dash, "div.session .chat-dot"), "dark: Black's dots edged (its row while its window is open)");
     assert.equal(await barEdge(), await themeColor(chat, "--vscode-foreground"), "dark: Black's bar edged");
     assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow),
       `${fg} 1px 0px 0px 0px inset, ${black} 3px 0px 0px 0px inset, ${fg} 4px 0px 0px 0px inset`, "dark: Black's stripe edged");
     await theme("light", dash, chat);
-    assert.ok(!(await edged(dash, "li.recent-item .chat-dot")), "light: Black reads as it is");
+    assert.ok(!(await edged(dash, "div.session .chat-dot")), "light: Black reads as it is");
     assert.notEqual(await barEdge(), await themeColor(chat, "--vscode-foreground"), "light: its bar too");
     assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow), `${await themeColor(dash, "--vscode-terminal-ansiBlack")} 3px 0px 0px 0px inset`);
     await theme("system");
