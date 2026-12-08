@@ -1958,7 +1958,7 @@ class JobIdTests(unittest.TestCase):
 
     def taker(self, after=0.2, lists=True):
         """The widget (live.py --opens offers the request; it takes it with --take-open only if it lists the
-        chat): what it took, in a list."""
+        chat): what it took, in a list, read with taken()."""
         import live
         took = []
 
@@ -1970,6 +1970,13 @@ class JobIdTests(unittest.TestCase):
         t = threading.Timer(after, take)
         t.start()
         self.addCleanup(t.cancel)
+        self.taking = t
+        return took
+
+    def taken(self, took):
+        """took once the widget's take is over: jump sees the request gone as soon as take_open renames it away,
+        before take_open returns and took has it (on a busy runner the test read it before that)."""
+        self.taking.join(5)
         return took
 
     def test_job_hands_it_to_talpy_den(self):
@@ -1978,7 +1985,7 @@ class JobIdTests(unittest.TestCase):
         self.wait_for_taker(2.0)
         took = self.taker()
         self.assertEqual(self.job(job_id), (True, "Opened in Talpy Den"))
-        self.assertEqual(took, [(True, job_id)])
+        self.assertEqual(self.taken(took), [(True, job_id)])
         self.assertEqual(self.calls, [])  # (the widget does what a click on its row does: no terminal here)
 
     def test_job_goes_to_talpy_den_first_even_with_its_window_open(self):
@@ -1989,7 +1996,7 @@ class JobIdTests(unittest.TestCase):
         self.wait_for_taker(2.0)
         took = self.taker()
         self.assertEqual(self.job(job_id), (True, "Opened in Talpy Den"))
-        self.assertEqual(took, [(True, job_id)])
+        self.assertEqual(self.taken(took), [(True, job_id)])
         self.assertEqual(self.ran, [])
 
     def test_job_falls_back_when_nothing_takes_it(self):
@@ -2008,7 +2015,7 @@ class JobIdTests(unittest.TestCase):
         self.wait_for_taker(0.5)
         took = self.taker(after=0.1, lists=False)   # (offered, left: not a chat it lists)
         self.assertEqual(self.job(job_id), (True, "done"))
-        self.assertEqual(took, [])
+        self.assertEqual(self.taken(took), [])
         self.assertEqual(self.calls, [("jump", (self.home, [], self.UUID, ".claude-work"))])
         self.assertEqual(os.listdir(live.open_dir()), [])
 
