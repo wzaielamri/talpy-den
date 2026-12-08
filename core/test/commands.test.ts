@@ -73,6 +73,7 @@ test("every command VS Code's palette shows is in the app, with its title and ca
     ["talpyDen.app.switchView", "Talpy Den", "Switch Dashboard and Chat Area", { app: "switchView" }],
     ["talpyDen.app.setUpAgain", "Talpy Den", "Set Up Talpy Den Again…", { app: "setUpAgain" }],
     ["talpyDen.app.showDashboard", "Talpy Den", "Show Talpy Den", { app: "showDashboard" }],
+    ["talpyDen.app.about", "Talpy Den", "About Talpy Den", { app: "about" }],
     ["talpyDen.app.quit", "Talpy Den", "Quit Talpy Den", { app: "quit" }],
   ]);
   assert.equal(APP_COMMANDS.length, contributes.commands.length - Object.keys(VSCODE_ONLY).length + own.length);
@@ -240,14 +241,15 @@ test("a command runs its session call or its app action; the app's actions do wh
   const calls: SessionCall[] = [];
   const done: string[] = [];
   const actions = Object.fromEntries((["openSettings", "showLog", "setUpUsageBars", "removeUsageBars", "openUsagePage",
-    "setUpAgain", "showDashboard", "quit", "switchView"] as AppAction[]).map((a) => [a, () => void done.push(a)])) as Record<AppAction, () => void>;
+    "setUpAgain", "showDashboard", "quit", "switchView", "about"] as AppAction[]).map((a) => [a, () => void done.push(a)])) as Record<AppAction, () => void>;
   const run = async (c: SessionCall) => void calls.push(c);
   assert.equal(await runAppCommand("talpyDen.findChat", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.chat.find", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.app.quit", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.app.switchView", run, actions), true);
+  assert.equal(await runAppCommand("talpyDen.app.about", run, actions), true);
   assert.equal(await runAppCommand("talpyDen.openInEditor", run, actions), false, "VS Code's only");
-  assert.deepEqual([calls, done], [[{ call: "findChat" }, { call: "chatKey", key: "find" }], ["quit", "switchView"]]);
+  assert.deepEqual([calls, done], [[{ call: "findChat" }, { call: "chatKey", key: "find" }], ["quit", "switchView", "about"]]);
   // a call or an action that fails: the command fails with it, for the one who ran it to say (VS Code's words)
   await assert.rejects(runAppCommand("talpyDen.refresh", async () => {
     throw new Error("the core went");
@@ -275,8 +277,9 @@ test("a command runs its session call or its app action; the app's actions do wh
     showDashboard: () => void asked.push("dashboard"),
     quit: () => void asked.push("quit"),
     switchView: () => void asked.push("switch"),
+    about: () => void asked.push("about"),
   });
   for (const a of Object.keys(made) as AppAction[]) made[a]();
   assert.deepEqual(urls, ["https://claude.ai/settings/usage"]);
-  assert.deepEqual(asked, ["settings", "log", "bars", "remove bars", "again", "dashboard", "quit", "switch"]);
+  assert.deepEqual(asked, ["settings", "log", "bars", "remove bars", "again", "dashboard", "quit", "switch", "about"]);
 });

@@ -18,8 +18,9 @@ export interface DialogItem { label: string; description?: string; detail?: stri
 export interface DialogButton { icon: string; tooltip: string; index: number }
 
 export type Dialog =
-  // modal: a box over the page (VS Code's dialog); else a toast; actions: their titles (dialogAnswer's index)
-  | { kind: "message"; id: number; level: "info" | "warning" | "error"; text: string; detail?: string; modal: boolean; actions: string[] }
+  // modal: a box over the page (VS Code's dialog); else a toast; actions: their titles (dialogAnswer's index); close: a
+  // modal one's action that closes it (VS Code's isCloseAffordance), in place of Cancel
+  | { kind: "message"; id: number; level: "info" | "warning" | "error"; text: string; detail?: string; modal: boolean; actions: string[]; close?: number }
   // live: a quickPick (what's typed goes to the core, and it stays till the core closes it); version: of items (1 and
   // on); active and selected: indices into that version's items; ignoreFocusOut: a click outside doesn't dismiss it
   | { kind: "pick"; id: number; many: boolean; live: boolean; version: number; items: DialogItem[]; title?: string; placeHolder?: string;

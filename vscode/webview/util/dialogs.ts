@@ -285,10 +285,15 @@ export interface ModalButton { label: string; index: number | null; primary: boo
 // A modal message's buttons, left to right, as VS Code's dialog has them on Linux (and macOS): the caller's actions,
 // then Cancel (no action: OK alone, which dismisses), Cancel moved next to the first action and the row reversed, so
 // the first action is on the right, Cancel left of it; the first action is the primary one. index: the action's
-// (null: dismisses)
-export function modalButtons(actions: readonly string[]): ModalButton[] {
-  const buttons: ModalButton[] = actions.map((label, index) => ({ label, index, primary: index === 0 }));
-  buttons.push({ label: actions.length ? WORDS.cancel : WORDS.ok, index: null, primary: !actions.length });
+// (null: dismisses). close: an action that closes it (VS Code's isCloseAffordance): in Cancel's place, no Cancel, and
+// the first of the others is the primary one (alone, it is)
+export function modalButtons(actions: readonly string[], close?: number): ModalButton[] {
+  const closes = close !== undefined && close >= 0 && close < actions.length;
+  const first = closes && close === 0 ? 1 : 0;
+  const buttons: ModalButton[] = actions.map((label, index) => ({ label, index, primary: index === first }))
+    .filter((b) => !closes || b.index !== close);
+  buttons.push(closes ? { label: actions[close!], index: close!, primary: actions.length === 1 }
+    : { label: actions.length ? WORDS.cancel : WORDS.ok, index: null, primary: !actions.length });
   if (buttons.length < 2) return buttons;
   const cancel = buttons.pop()!;
   buttons.splice(1, 0, cancel);

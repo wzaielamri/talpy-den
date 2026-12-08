@@ -1018,7 +1018,7 @@ test("Switch Dashboard and Chat Area moves the view on and tells the page", asyn
     assert.deepEqual(shell.recorded.dashboardTargets, [], "the dashboard's page as it is: never made nor brought up");
     // run as the toolbar's button runs it: its command, the app's action
     const ports = { openSettings: () => undefined, showLog: () => undefined, openExternal: async () => true, setSetting: async () => undefined,
-      setUpUsageBars: () => undefined, setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined };
+      setUpUsageBars: () => undefined, setUpAgain: () => undefined, showDashboard: () => undefined, quit: () => undefined, about: () => undefined };
     const actions = appActions({ ...ports, switchView: () => host.switchView() });
     host.runCommand = (id) => runAppCommand(id, () => undefined, actions);
     shell.dashboard.say({ type: "appCommand", id: "talpyDen.app.switchView" });

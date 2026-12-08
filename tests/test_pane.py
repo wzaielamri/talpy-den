@@ -1945,6 +1945,52 @@ class SendTests(SendFixture):
             if copies:
                 copy.assert_called_once_with("hi")
 
+    def test_vscode_takeover_stops_the_panel_and_goes_on_with_the_same_chat(self):
+        # how takeover: Claude in the panel is stopped as its Stop button stops it (stop_chat: SIGINT), then the chat
+        # itself goes on here in the background (no copy: nothing holds it any more)
+        live = self.home / ".claude-work/sessions/30.json"
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat", side_effect=lambda entry: (live.unlink(), (True, "Stopped"))[1]) as stopped:
+            answer = self.send("takeover")
+        self.assertEqual(stopped.call_count, 1)
+        self.assertEqual(stopped.call_args[0][0]["entrypoint"], "claude-vscode")
+        self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"]),
+                         (True, "background", None, "Sent: Claude in its Claude Code panel was stopped, and the chat "
+                                                    "goes on here (1a2b3c4d). The panel can continue it once you stop "
+                                                    "it here."), answer)
+        self.assertEqual(self.calls(), [["--bg", "--resume", SID, "--settings", self.hook(), "and the docs"]])
+        # at work there: not stopped (its turn would be cut off); a stop that fails: nothing goes
+        self.live(entrypoint="claude-vscode", status="busy")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            answer = self.send("takeover")
+        self.assertEqual((answer["ok"], stopped.call_count), (False, 0))
+        self.assertIn("send it when this turn ends", answer["message"])
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat", return_value=(False, "It's working again, so it wasn't stopped")):
+            answer = self.send("takeover")
+        self.assertEqual((answer["ok"], answer["message"]), (False, "It's working again, so it wasn't stopped"))
+        self.assertEqual(len(self.calls()), 1)
+        # (Claude started again in the panel right after the stop, a message sent there: nothing goes, and it says so)
+        with mock.patch.object(td, "stop_chat", return_value=(True, "Stopped")):
+            answer = self.send("takeover")
+        self.assertEqual((answer["ok"], answer["message"]), (False, pane.PANEL_STARTED_AGAIN))
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_vscode_takeover_asks_about_trust_before_stopping_the_panel(self):
+        # (a folder used only in VS Code: the panel never asks Claude's trust question, and a background chat can't;
+        # asked here first, the panel goes on untouched till you said yes)
+        elsewhere = self.home / "repos/vscode_only"
+        elsewhere.mkdir(parents=True)
+        self.chat(prompt("fix it", self.now - 100, cwd=str(elsewhere)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            answer = self.send("takeover")
+        stopped.assert_not_called()
+        self.assertFalse(answer["ok"])
+        self.assertTrue(answer["message"].startswith(td.UNTRUSTED), answer["message"])
+        self.assertEqual(answer["trustAsk"]["folder"], str(elsewhere))
+        self.assertEqual(self.calls(), [])
+
     def test_vscode_goes_on_here_as_a_copy(self):
         # how background: Claude branches the chat the panel has open (claude --bg --resume while another process holds
         # it), as a resume in a terminal does; Talpy Chat goes on with the copy (answer["chat"]), the panel keeps the

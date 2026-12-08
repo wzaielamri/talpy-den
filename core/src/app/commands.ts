@@ -22,7 +22,7 @@ import { CHAT_KEYS } from "../shared/pane";
 
 // What the app does itself for a command (VS Code's extension does these through VS Code), and the app's own
 export type AppAction = "openSettings" | "showLog" | "setUpUsageBars" | "removeUsageBars" | "openUsagePage"
-  | "setUpAgain" | "showDashboard" | "quit" | "switchView";
+  | "setUpAgain" | "showDashboard" | "quit" | "switchView" | "about";
 
 export interface AppCommand {
   id: string; // VS Code's command id where VS Code has it; the app's own: "talpyDen.app.<name>"
@@ -182,6 +182,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   app("talpyDen.app.switchView", "Switch Dashboard and Chat Area", "switchView", { icon: "layout-sidebar-left", toolbar: 0 }),
   app("talpyDen.app.setUpAgain", "Set Up Talpy Den Again…", "setUpAgain"),
   app("talpyDen.app.showDashboard", "Show Talpy Den", "showDashboard"),
+  app("talpyDen.app.about", "About Talpy Den", "about"),
   app("talpyDen.app.quit", "Quit Talpy Den", "quit"),
 ];
 
@@ -380,6 +381,7 @@ export interface ActionPorts {
   showDashboard(): Running;
   quit(): Running;
   switchView(): Running; // the host's (AppHost.switchView)
+  about(): Running; // About Talpy Den (about.ts showAbout)
 }
 
 // Each action as VS Code's extension does it: Open Usage Page opens claude.ai's usage page in the browser. Each done
@@ -395,5 +397,6 @@ export function appActions(p: ActionPorts): Record<AppAction, () => Running> {
     showDashboard: () => p.showDashboard(),
     quit: () => p.quit(),
     switchView: () => p.switchView(),
+    about: () => p.about(),
   };
 }

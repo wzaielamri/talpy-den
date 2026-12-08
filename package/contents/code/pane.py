@@ -93,13 +93,14 @@ its permission prompt and its review.
         Copy's text of a reply (or a prompt of yours) the conversation shows
         cut at TEXT_CHARS: all of it, from the transcript (replies.whole_text).
         {"ok", "text"}
-  --send CHAT --profile P --text T [--session ID] [--how auto|background|copy|enter|panel] [--after-turn] [--name N]
+  --send CHAT --profile P --text T [--session ID] [--how auto|background|copy|enter|panel|takeover] [--after-turn] [--name N]
          [--if-turn-over] [--no-copy]
         your message to the chat, the way it can take one (send) (or
         --text-file F: a long one in F, a text-*.txt of the cache folder,
         removed once read); typed into its tmux pane; for one open in VS Code's Claude panel, which
         takes none, the clipboard and the chat's link ("how": "vscode", "paste"; --no-copy: the caller
-        copies it); or
+        copies it), how background: Claude goes on with a copy of it, how takeover: Claude in the panel
+        is stopped (its Stop button's way) and the chat itself goes on in the background; or
         Claude goes on with it in the background (claude --bg --resume),
         after a background session that has it stops (never one that runs
         something in the background: that would end it). A chat in a terminal
@@ -1868,7 +1869,7 @@ def answer_with_keys(entry, decision, note="", still=None):
 
 # ---------------------------------------------------------------- sending a message
 
-HOWS = ("auto", "background", "copy", "enter", "panel")
+HOWS = ("auto", "background", "copy", "enter", "panel", "takeover")
 
 
 def vscode_prompt_link(session_id, text):
@@ -1912,6 +1913,9 @@ def host_vscode_link(answer, ids, text):
     else:
         answer.pop("link", None)
     return answer
+
+
+PANEL_STARTED_AGAIN = "Claude started again in its Claude Code panel before the chat could go on here: send it again"
 
 
 def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped=True, hook=None, branch=False):
@@ -1969,7 +1973,12 @@ def send(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="aut
     "hookWhy" (chat_hook_of)}. how "ask": the chat runs in a terminal that
     takes no text from outside, and you choose (how background or copy);
     with "panel": True, one that isn't open was last open in VS Code's Claude
-    panel, and you choose (how panel: its link, or background).
+    panel, and you choose (how panel: its link, or background). One open
+    in that panel (route vscode): its link and the clipboard, or how
+    background: Claude goes on with a copy of it, or how takeover: Claude in
+    the panel is stopped (stop_chat: SIGINT, its Stop button's way) and the
+    chat itself goes on in the background, idle there only (a folder Claude
+    doesn't trust asked about first: "trustAsk").
     scoped: a chat it wakes in the background in a systemd scope of its own
     (go_on_in_background; not on an SSH host or in a container); hooked:
     with the permission hook for it (chat_hook_of; hook_source: its code,
@@ -2056,10 +2065,11 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "message": "It's asking you something: answer that first"}
         ok, message = tmux_type(entry, text)
         return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message}
-    # (open in VS Code's Claude panel, which takes no message from outside: pasted there, or with how background
-    # Claude goes on with a copy of it here, the panel keeps the original, and it's never stopped for it; only
-    # once Claude's idle, so the copy has the whole turn)
-    if route == "vscode" and how != "background":
+    # (open in VS Code's Claude panel, which takes no message from outside: pasted there; with how background
+    # Claude goes on with a copy of it here, the panel keeps the original, and it's never stopped for it; with how
+    # takeover Claude there is stopped, as its Stop button stops it, and the chat itself goes on here. Either only
+    # once Claude's idle there: the copy has the whole turn, and a turn is never cut off)
+    if route == "vscode" and how not in ("background", "takeover"):
         return {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True, "message": IN_PANEL}
     if route == "vscode" and state != "idle":
         if if_turn_over:
@@ -2115,10 +2125,34 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
+    elif entry is not None and how == "takeover":
+        # (a folder only VS Code used is one Claude was never asked to trust, where a background chat can't ask:
+        # asked here first, before the panel's Claude is stopped for nothing)
+        folder = td.chat_folder(path) if path else None
+        folder = folder if isinstance(folder, str) and os.path.isdir(folder) else str(home)
+        runs_on = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
+        why = td.untrusted(runs_on, folder, home)
+        if why:
+            ask = trust_ask(home, folder)
+            return {"ok": False, "message": why, **({"trustAsk": ask} if ask else {})}
+        ok, message = td.stop_chat(entry)
+        if not ok:
+            return {"ok": False, "message": message}
     hook = chat_hook_of(home, next((p for p in profiles if td.matches_profile(p, profile_key)), profile), hook_source,
                         predict, hooked)
     answer = go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped, hook["settings"],
-                                 branch=route == "vscode")
+                                 branch=route == "vscode" and how != "takeover")
+    if route == "vscode" and how == "takeover":
+        # (Claude started again in the panel after it was stopped, a message sent there: refused, or, once it had the
+        # chat open again, Claude's copy of it)
+        if answer.get("ok") and answer.get("chat"):
+            answer["message"] = f"Sent: Claude started again in its Claude Code panel, so it goes on here as a copy ({answer['id']})"
+        elif answer.get("ok"):
+            answer["message"] = ("Sent: Claude in its Claude Code panel was stopped, and the chat goes on here"
+                                 + (f" ({answer['id']})" if answer.get("id") else "")
+                                 + ". The panel can continue it once you stop it here.")
+        elif answer.get("message") == td.IN_VSCODE:
+            answer["message"] = PANEL_STARTED_AGAIN
     answer["how"] = "background"
     if hooked and answer.get("ok"):
         answer.update(hooked=hook["hooked"], **({"hookWhy": hook["why"]} if hook["why"] else {}))

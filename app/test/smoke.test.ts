@@ -581,7 +581,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
     "Games", "Talpy: Playful",
     "Open Usage Page on claude.ai",
     "Accounts",
-    "Command Palette...",
+    "Command Palette...", "About Talpy Den",
   ], items.join(" | "));
   assert.equal(await page.locator(".toolbar-menu [role=separator]").count(), 3, "a line between groups");
   assert.equal(await page.locator(".toolbar-menu .toolbar-menu-keybinding").allInnerTexts().then((k) => k.join()), "Ctrl+Shift+P");
@@ -605,11 +605,11 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.equal(await page.locator(".toolbar-submenu").count(), 0);
   assert.equal(await keyboardOn(), "Games");
   await page.keyboard.press("ArrowUp");
-  assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
+  assert.equal(await keyboardOn(), "About Talpy Den");
   await page.keyboard.press("ArrowDown");
   assert.equal(await keyboardOn(), "Games");
   await page.keyboard.press("End");
-  assert.equal(await keyboardOn(), "Command Palette...Ctrl+Shift+P");
+  assert.equal(await keyboardOn(), "About Talpy Den");
   await page.keyboard.press("Home");
   assert.equal(await keyboardOn(), "Games");
   for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");

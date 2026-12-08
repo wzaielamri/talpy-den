@@ -42,7 +42,7 @@ export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --k
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
 const CHAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type DictationState = Extract<PaneHostMessage, { type: "dictation" }>["state"];
-type HeldHow = "auto" | "background" | "enter"; // (how a held reply goes: the page holds no copy)
+type HeldHow = "auto" | "background" | "enter" | "takeover"; // (how a held reply goes: the page holds no copy)
 // A side question waits for its answer (pane.py: up to 240 s, an SSH host's a minute more to get there)
 const SIDE_TIMEOUT_MS = 300_000;
 const HOST_SIDE_TIMEOUT_MS = 360_000;
@@ -1525,7 +1525,8 @@ class Pane implements Disposable, ReadPlace {
           m.width === 0 ? 0 : sideWidthOf(m.width));
         break;
       case "hold":
-        if (typeof m.id === "number" && typeof m.text === "string" && (m.how === "auto" || m.how === "background" || m.how === "enter"))
+        if (typeof m.id === "number" && typeof m.text === "string"
+            && (m.how === "auto" || m.how === "background" || m.how === "enter" || m.how === "takeover"))
           this.held.set(m.id, { text: m.text, how: m.how, until: Date.now() + HOLD_MS });
         break;
       case "unhold":
@@ -1533,7 +1534,7 @@ class Pane implements Disposable, ReadPlace {
         break;
       case "send": {
         if (typeof m.id === "number") this.held.delete(m.id); // (it goes now: from the tab)
-        if (typeof m.text !== "string" || !["auto", "background", "copy", "enter", "panel"].includes(m.how)) break;
+        if (typeof m.text !== "string" || !["auto", "background", "copy", "enter", "panel", "takeover"].includes(m.how)) break;
         // (a new chat's first message starts it; one sent meanwhile waits for that, then goes to it)
         const r = this.fresh || this.starting ? await this.start(m.text) : await this.owner.send(this.chat, m.text, m.how, m.afterTurn === true);
         this.result(m.afterTurn ? "later" : "send", r, typeof m.id === "number" ? m.id : undefined);

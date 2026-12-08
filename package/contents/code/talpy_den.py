@@ -8979,6 +8979,17 @@ def task_command(profile, prompt, home=None, claude="claude", options=()):
 UNTRUSTED = "Claude doesn't trust "   # (how start_background says it: a folder Claude hasn't been told it may trust)
 
 
+def untrusted(profile, folder, home=None):
+    """Why a background chat can't run in folder on profile (Claude
+    doesn't trust it yet, and can't ask there), or None."""
+    home = home or Path.home()
+    if folder_trusted(profile, folder, home):
+        return None
+    where = "your home folder" if Path(folder) == home else short_folder(folder, home)
+    return (f"{UNTRUSTED}{where} yet, and a background chat can't ask: start a chat there "
+            "in a terminal once (Claude asks whether you trust it), or pick a project folder")
+
+
 def start_background(profile, folder, prompt, home=None, claude="claude", wait=BACKGROUND_WAIT, prefix=(),
                      resume=None, options=(), notes=None):
     """Start a background session on this profile in folder, with prompt:
@@ -8998,10 +9009,9 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
         return False, "Write what Claude should do first", None
     if not os.path.isdir(folder):
         return False, f"The folder {short_folder(folder, home)} isn't there", None
-    if not folder_trusted(profile, folder, home):
-        where = "your home folder" if Path(folder) == home else short_folder(folder, home)
-        return False, (f"{UNTRUSTED}{where} yet, and a background chat can't ask: start a chat there "
-                       "in a terminal once (Claude asks whether you trust it), or pick a project folder"), None
+    why = untrusted(profile, folder, home)
+    if why:
+        return False, why, None
     env = {k: v for k, v in os.environ.items() if k not in SESSION_ENV and k != NO_AGENT_VIEW}
     value = config_dir_value(profile, home, for_job=True)  # through the service's own name
     if value is None:
@@ -10882,6 +10892,9 @@ def lost_background(profile, job_id):
     return None
 
 
+IN_VSCODE = "It's open in VS Code's Claude: close its tab there first"
+
+
 def end_for_handover(home, profiles, chat_id, claude=None):
     """Before a chat continues on another account (say a usage limit stopped
     it here): end the session that has it open, if it's idle. A chat in a
@@ -10892,7 +10905,7 @@ def end_for_handover(home, profiles, chat_id, claude=None):
         if entry.get("sessionId") != chat_id or entry.get("kind") not in SESSION_KINDS or entry.get("spare"):
             continue
         if entry.get("entrypoint") == "claude-vscode":
-            return False, "It's open in VS Code's Claude: close its tab there first"
+            return False, IN_VSCODE
         if session_state(entry) != "idle":
             return False, "It's at work again, so it stays where it is"
         # (idle by its session file, but its job may still have tasks in flight, a shell in its fan: stopping

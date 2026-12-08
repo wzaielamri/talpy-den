@@ -487,7 +487,7 @@ function ModalBox({ d, s }: { d: Of<"message">; s: Shown }) {
           </div>
           <div class="dialog-buttons-row">
             <div class="dialog-buttons">
-              {modalButtons(d.actions).map((b) => (
+              {modalButtons(d.actions, d.close).map((b) => (
                 <button type="button" key={`${b.index}`} ref={b.primary ? primary : undefined} class={b.primary ? "btn" : "btn secondary"}
                   onClick={() => answer(b.index)}>{b.label}</button>
               ))}

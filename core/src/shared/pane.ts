@@ -16,7 +16,8 @@ import { plainOf as plainText } from "../../../package/contents/ui/find.mjs";
 // How a message goes (pane.py HOWS): auto, the way the chat takes one; background, woken there; copy, the clipboard;
 // enter, Enter in the tab (auto, but a terminal that takes no text gets the copy); panel, into VS Code's Claude panel,
 // where a chat that isn't open opens again
-export type SendHow = "auto" | "background" | "copy" | "enter" | "panel";
+// (takeover: a chat open in VS Code's Claude panel, Claude there stopped and the chat itself going on here)
+export type SendHow = "auto" | "background" | "copy" | "enter" | "panel" | "takeover";
 
 export interface SendResult {
   ok: boolean;
@@ -1189,7 +1190,7 @@ export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: s
     case "vscodeTerminal":
       return "Typed into its terminal in this window.";
     case "vscode":
-      return `Its Claude Code panel takes no text from outside: continue it here as a copy (the panel keeps the original), or copy your message and open the panel.${where}`;
+      return `Its Claude Code panel takes no text from outside: take it over here (Claude stops there and this chat goes on here), continue it as a copy (the panel keeps the original), or copy your message and open the panel.${where}`;
     case "terminal":
       return `Its terminal takes no text from outside: send it, and Claude there quits and the chat goes on in the background, or copy it and open its terminal.${where}`;
     default:

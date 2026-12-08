@@ -1895,7 +1895,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       return;
     }
     const route = chat?.route;
-    const shows = !afterTurn && how !== "copy" && (how === "background" || route === "background" || route === "tmux" || route === "vscodeTerminal");
+    const shows = !afterTurn && how !== "copy" && (how === "background" || how === "takeover" || route === "background" || route === "tmux" || route === "vscodeTerminal");
     if (!shows) {
       if (sendingNow.current) return;
       sendingNow.current = true;
@@ -2139,12 +2139,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
   const panel = askHow === "panel" && chat?.route === "background";   // (still not open: one open now goes the way it takes a message)
   const terminal = chat?.route === "terminal" || askHow === true || panel;
-  // (open in VS Code's Claude panel, which takes no text from outside: Claude continues a copy of it here, in the
-  // background, and the panel keeps the original; Enter and Copy and open its panel paste it there)
+  // (open in VS Code's Claude panel, which takes no text from outside: Take over here (Send, Enter, Send when this turn
+  // ends) stops Claude there, as its Stop button does, and the chat itself goes on here, in the background; Continue
+  // as a copy has Claude go on with a copy here, the panel keeping the original; Copy and open its panel pastes there)
   const inPanel = chat?.route === "vscode";
-  // (its Send goes on in the background, as for a terminal that takes no text. Not Send when this turn ends: the queue
-  // that sends it then can't make this tab follow a copy, so for one in the panel that pastes there, as Enter does)
-  const goesOn = terminal || inPanel;
+  const goesOn = terminal || inPanel;   // (its Send goes on in the background, as for a terminal that takes no text)
+  const goesHow: SendHow = inPanel ? "takeover" : "background";
+  // (what Enter sends with, and a suggested reply: one open in the panel is taken over, once Claude's idle there; while
+  // it works there, copied for the panel)
+  const enterHow: SendHow = inPanel && !chat?.busy ? "takeover" : "enter";
   const asks = replyAnswers(chat);
   // (a command in the box: where it runs, commandRun; its line under the box and the Send button say so)
   const ran = asks ? null : commandRun(text, offers, chat);
@@ -2207,7 +2210,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // A chip: sent as if typed (Enter); Shift+click (or Edit before sending) puts it in the box
   const takeChip = (c: ReplyChip, edit: boolean) => {
     setChipMenu(null);
-    if (!edit) return send("enter", false, c.send);
+    if (!edit) return send(enterHow, false, c.send);
     setText(c.send);
     setCursor(c.send.length);
     requestAnimationFrame(() => {
@@ -2589,15 +2592,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     switch (k) {
       case "sendNow": {   // (in an empty box: the message waiting goes now)
-        if (text.trim()) send("enter", false, undefined, true);
+        if (text.trim()) send(enterHow, false, undefined, true);
         else releaseLast();
         return;
       }
       case "sendLater":
-        if (chat?.busy && text.trim() && !sending && !elsewhere) send(terminal ? "background" : "auto", true);
+        if (chat?.busy && text.trim() && !sending && !elsewhere) send(goesOn ? goesHow : "auto", true);
         return;
       case "sendBackground":
-        if (goesOn && text.trim() && !sending && !chat?.busy && !elsewhere) send("background", false);
+        if (goesOn && text.trim() && !sending && !chat?.busy && !elsewhere) send(goesHow, false);
         return;
       case "clear":   // (as an edit: Ctrl+Z brings it back)
         if (box && box.value) {
@@ -3072,11 +3075,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         }
         // Enter sends, as in Claude's own prompt (Shift+Enter: a new line). For a
         // terminal that takes no text from outside, Enter copies it and opens its
-        // terminal: Claude there never quits on an Enter.
+        // terminal: Claude there never quits on an Enter. For a chat open in VS Code's
+        // Claude panel, Enter takes it over here (Take over here), once Claude is idle
+        // there; while it works there, Enter copies it for the panel.
         // (Ctrl+Enter, Alt+Enter, Ctrl+Shift+Enter: VS Code's commands, talpyDen.chat.*)
         if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
           e.preventDefault();
-          send("enter", false);
+          send(enterHow, false);
         }
       }}
     />
@@ -3114,10 +3119,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         Open in its Claude Code panel
       </button>
     ) : inPanel ? (
+      <>
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("panel", false)}
         title="Your message in the clipboard, and the chat's Claude Code panel opened: paste it there">
         Copy and open its panel
       </button>
+      <button type="button" class="btn secondary" disabled={!text.trim() || sending || !!chat?.busy || !!elsewhere}
+        onClick={() => send("background", false)}
+        title="Claude continues a copy of this chat here, in the background. Its Claude Code panel keeps the original.">
+        Continue as a copy
+      </button>
+      </>
     ) : terminal ? (
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("copy", false)}>
         Copy and open its terminal
@@ -3129,7 +3141,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         class="btn secondary"
         disabled={!text.trim() || sending || !!elsewhere}
         title={keyed("Kept, and sent once Claude's turn is over", "sendLater")}
-        onClick={() => send(terminal ? "background" : "auto", true)}
+        onClick={() => send(goesOn ? goesHow : "auto", true)}
       >
         <Icon name={I.later} />Send when this turn ends
       </button>
@@ -3139,19 +3151,19 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       class="btn"
       title={elsewhere ? undefined : panel && !asks ? keyed("Go on with it here, in the background: VS Code's Claude panel can "
         + "open it again once it's stopped", "sendBackground")
-        : inPanel && !asks ? keyed("Its Claude Code panel has this chat open, so Claude continues a copy of it here, in the "
-        + "background. The panel keeps the original.", "sendBackground")
+        : inPanel && !asks ? keyed("Stops Claude in its Claude Code panel, as its Stop button does, and continues this same "
+        + "chat here, in the background. The panel can continue it once you stop it here.", "sendBackground")
         : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
         : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while Claude works)` : "Enter"}
       disabled={!text.trim() || sending || elsewhere === "off" || (goesOn && !!chat?.busy && !elsewhere)
                 || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
-      onClick={() => send(goesOn && !elsewhere ? "background" : "auto", false)}
+      onClick={() => send(goesOn && !elsewhere ? goesHow : "auto", false)}
     >
       {elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
         : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
         : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
         : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{REPLY_ANSWERS[asks].send}</>
-        : <><Icon name={I.send} />{sending ? "Sending…" : panel ? "Go on in Talpy Chat" : inPanel ? "Continue here as a copy" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
+        : <><Icon name={I.send} />{sending ? "Sending…" : panel ? "Go on in Talpy Chat" : inPanel ? "Take over here" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
     </button>
     </>
   );

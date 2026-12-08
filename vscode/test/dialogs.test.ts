@@ -306,6 +306,11 @@ test("a modal message's buttons go in VS Code's order: Cancel before the first a
   assert.deepEqual(order(["Delete"]), ["Cancel", "Delete#0*"]);
   assert.deepEqual(order(["Open", "Open in a terminal"]), ["Open in a terminal#1", "Cancel", "Open#0*"]);
   assert.deepEqual(order(["A", "B", "C"]), ["C#2", "B#1", "Cancel", "A#0*"]);
+  // (an action that's the close affordance, VS Code's isCloseAffordance: in Cancel's place, and no Cancel)
+  const closing = (actions: string[], close: number) => modalButtons(actions, close).map((b) => `${b.label}${b.index === null ? "" : `#${b.index}`}${b.primary ? "*" : ""}`);
+  assert.deepEqual(closing(["Copy", "OK"], 1), ["OK#1", "Copy#0*"]);
+  assert.deepEqual(closing(["OK", "Copy", "Open"], 0), ["Open#2", "OK#0", "Copy#1*"]);
+  assert.deepEqual(closing(["OK"], 0), ["OK#0*"], "alone, the close affordance is the primary one");
 });
 
 // A modal message in a short window: its text scrolls (its buttons stay in the window, app/test/smoke.test.ts), and a

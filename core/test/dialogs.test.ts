@@ -96,6 +96,20 @@ test("message: the caller's own action comes back; dismissed: undefined", async 
   dialogs.dispose();
 });
 
+test("message: an action that's its close affordance (VS Code's isCloseAffordance) is told, and a dismiss answers it", async () => {
+  const { page, dialogs } = setup();
+  const copy = { title: "Copy" };
+  const ok = { title: "OK", isCloseAffordance: true };
+  const answer = dialogs.message("info", "Talpy Den", { modal: true, detail: "Version: 1.27.0" }, copy, ok);
+  await turns();
+  const shown = page.last("message");
+  assert.deepEqual(shown, { kind: "message", id: shown.id, level: "info", text: "Talpy Den", detail: "Version: 1.27.0", modal: true,
+    actions: ["Copy", "OK"], close: 1 });
+  page.say({ type: "dialogAnswer", id: shown.id, index: null });   // (Escape)
+  assert.equal(await answer, ok);
+  dialogs.dispose();
+});
+
 test("two actions with one title stay apart", async () => {
   const { page, dialogs } = setup();
   const same = [{ title: "Open", n: 1 }, { title: "Draft", n: 2 }, { title: "Open", n: 3 }];

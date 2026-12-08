@@ -376,7 +376,7 @@ test("the tests badge, a queued reply and how a reply goes", () => {
   assert.equal(queuedReply(status, "c1")?.id, "q1");
   assert.equal(queuedReply(status, "c1", "gpu"), null);
   assert.match(routeHint("terminal", true, "interactive", ""), /takes no text from outside/);
-  assert.match(routeHint("vscode", true, "interactive", ""), /continue it here as a copy \(the panel keeps the original\)/);
+  assert.match(routeHint("vscode", true, "interactive", ""), /take it over here \(Claude stops there and this chat goes on here\), continue it as a copy \(the panel keeps the original\)/);
   assert.match(routeHint("tmux", true, "interactive", "gpu"), /tmux pane\. \(on gpu\)/);
 });
 

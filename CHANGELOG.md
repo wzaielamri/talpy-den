@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Take over a chat that's open in VS Code's Claude panel:** Talpy Chat's main button for such a chat is now **Take over here** (Enter and *Send when this turn ends* too): Claude in the panel is stopped, as its Stop button stops it, and the same chat goes on here, with no copy. The panel can continue it once you stop it here. **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel** stay beside it. A folder Claude doesn't trust yet is asked about before the panel is stopped.
+- **About Talpy Den:** the app's **⋯** menu ends with **About Talpy Den** (also in the command menu): the installed version, its build and what it runs on, with **Copy**.
+
 ## 1.27.0 (2026-12-08)
 
 - **Continue a chat that's open in VS Code's Claude panel, from Talpy Chat:** the panel takes no message from outside, so **Continue here as a copy** has Claude go on with a copy of the chat in the background, as a resume in a terminal does, and Talpy Chat follows the copy; the panel keeps the original. **Copy and open its panel** (and Enter, and *Send when this turn ends*) still put your message in the clipboard and show the chat there. In a folder used only in VS Code, Claude's folder-trust question comes first, as for any background chat.

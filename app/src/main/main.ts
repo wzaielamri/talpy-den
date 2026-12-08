@@ -51,10 +51,12 @@
 // { session, tray, pages, chats, tiles, cancelled }.
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { format } from "node:util";
 import { app, dialog, globalShortcut, Menu, nativeTheme, session as sessions, shell } from "electron";
 import { Backend } from "../../../core/src/agents/claudeCode/backend";
+import { showAbout } from "../../../core/src/app/about";
 import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
@@ -274,6 +276,10 @@ if (!app.requestSingleInstanceLock()) {
       showDashboard: () => dashboard.show(),
       quit,
       switchView: () => host.switchView(),
+      about: () => showAbout(host, {
+        electron: process.versions.electron, chromium: process.versions.chrome, node: process.versions.node,
+        os: `${os.type()} ${os.arch()} ${os.release()}`,
+      }),
     });
     host.runCommand = (id) => runAppCommand(id, (call) => session?.run(call), actions);
     // (first start, once the dashboard has first shown: at once, or once you open it from the tray)

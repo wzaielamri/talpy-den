@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Talpy Chat takes over a chat that's open in VS Code's Claude panel: **Take over here** (Enter too)
+  stops Claude in the panel, as its Stop button does, and the same chat goes on in Talpy Chat, with
+  no copy. **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel**
+  stay beside it.
+
 ## 1.27.0
 
 ### New

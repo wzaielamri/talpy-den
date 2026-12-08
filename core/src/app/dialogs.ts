@@ -90,11 +90,15 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {
     const modal = options?.modal === true;
     const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
-    const index = await this.ask<unknown>(modal, (id) => ({ kind: "message", id, level, text, ...defined({ detail: options?.detail }), modal, actions: titles }),
+    // (a modal one's close affordance, VS Code's MessageItem.isCloseAffordance: its button in Cancel's place, and
+    // dismissed, Escape say, that's the answer, as VS Code gives it)
+    const close = modal ? actions.findIndex((a) => typeof a === "object" && (a as { isCloseAffordance?: unknown }).isCloseAffordance === true) : -1;
+    const index = await this.ask<unknown>(modal, (id) => ({ kind: "message", id, level, text, ...defined({ detail: options?.detail }), modal, actions: titles,
+      ...(close >= 0 ? { close } : {}) }),
       (m, done) => {
         if (m.type === "dialogAnswer") done(m.index);
       });
-    return at(actions, index);
+    return at(actions, typeof index === "number" ? index : close >= 0 ? close : index);
   }
 
   async pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {

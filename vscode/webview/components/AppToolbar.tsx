@@ -31,6 +31,8 @@ const SWITCH = "talpyDen.app.switchView";
 // VS Code's words: the … button's tooltip (its toolbar's), and its gear menu's way to the command palette
 const MORE_ACTIONS = "More Actions...";
 const COMMAND_PALETTE = "Command Palette...";
+// (after it, the app's About: VS Code's Help menu's About, which shows the version)
+const ABOUT = "talpyDen.app.about";
 const PALETTE_KEY = keyParts(bindingsOf("commands", "app")[0] ?? "").join("+");
 // (the toolbar's name: VS Code's for a view's actions, "{0} actions", with the view's title)
 const TOOLBAR_LABEL = "Talpy Den actions";
@@ -76,7 +78,8 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
       {open && more.current ? (
         <ContextMenu label={MORE_ACTIONS} at={{ under: more.current }} onClose={() => setOpen(false)}
           groups={[...told.menu.map((group) => group.map(entryOf)),
-            [{ id: "", label: COMMAND_PALETTE, key: PALETTE_KEY, run: openCommandMenu }]]} />
+            [{ id: "", label: COMMAND_PALETTE, key: PALETTE_KEY, run: openCommandMenu },
+             { id: ABOUT, label: "About Talpy Den", run: () => run(ABOUT) }]]} />
       ) : null}
     </div>
     {view === "dashboard" && !titleBar && told.toolbar.some((c) => c.id === SWITCH) ? <ViewSwitch /> : null}
