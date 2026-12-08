@@ -4,6 +4,14 @@
 
 ### New
 
+- A click on a chat's Talpy (or the big Talpy's *… needs you*) opens it as a click on its name
+  does: in Talpy Chat by default.
+- **Click opens** (`talpyDen.clickOpens`: Talpy Chat, Terminal or Claude Code panel) replaces
+  `talpyDen.clickOpensPane` and the **Open in** switch above Recent chats (`talpyDen.reopenIn`),
+  which is gone. Your choice carries over.
+- **Open in ▸** in a chat's ⋯ menu has, below a separator, where the chat runs (**Terminal** or
+  **Claude Code Panel**), or for a chat that isn't running both places it can reopen in. What a
+  click opens is marked *Default*.
 - Drag a chat's name from the dashboard onto the editor area to open it in Talpy Chat in a tab
   there, or in a new group beside one (drop it on an edge), as with a file. A chat open in the side
   bar or another tab moves there. These tabs come back when VS Code reloads the window.

@@ -45,7 +45,7 @@ function dashOf(state: ViewState) {
   const dash = {
     demo: false, currentHost: undefined, state: () => state, opened() {}, isVisible: () => true, setActionError: (m: string) => void errors.push(m),
     setActionInfo() {}, refresh: async () => undefined, pollHost: async () => undefined, hostCheckedAt: () => undefined,
-    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null,
+    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null, openChat: () => null,
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
   } as unknown as Dashboard;
   return { dash, errors };
@@ -92,8 +92,10 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "sideBar" }, "panes.openInSideBar", [chat]], // (VS Code's Open in ▸ Side Bar)
     [{ act: "tile" }, "panes.showTile", [chat, "chat", true, false]], // (Open in ▸ Chat area, side by side: beside the others)
     [{ act: "full" }, "panes.showTile", [chat, "chat", true, true]], // (Open in ▸ Chat area: in place of the one you were in)
-    [{ act: "defaultSetting" }, "panes.showOpensInSetting", []], // (Open in ▸ Change default…: Settings at Open chats in)
+    [{ act: "defaultSetting" }, "panes.showOpensInSetting", []], // (Open in ▸ Change default…: Settings at Click opens)
     [{ act: "place" }, "open", [chat]],
+    [{ act: "terminal" }, "open", [chat, true, true]], // (Open in ▸ Terminal: where it runs; one that isn't running, reopened in one)
+    [{ act: "claudeCode" }, "open", [chat, true, false]], // (Open in ▸ Claude Code Panel, where it runs)
     [{ act: "goOn" }, "queueContinue", [chat, false]],
     [{ act: "rename" }, "panes.rename", [chat]],
     [{ act: "share" }, "share", [chat]],
@@ -116,17 +118,22 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const ref = { ...chat, host: undefined, pid: null };
   await runChatAct(atLimit, ref, { act: "keepGoing", on: true });
   assert.deepEqual(calls, [{ name: "queueContinue", args: [ref, true] }]);
-  // the chat area's acts where there's none (VS Code): nothing, and it says it didn't take; Change default… where there's
-  // neither a chat area nor Talpy Chat's side bar (an older VS Code) too
+  // Open in ▸ Claude Code Panel for one that isn't running: reopened in a Claude Code panel
+  calls.length = 0;
+  await runChatAct(deps, { ...chat, pid: null }, { act: "claudeCode" });
+  assert.deepEqual(calls, [{ name: "openInClaudeCode", args: [{ ...chat, pid: null }] }]);
+  // the chat area's acts where there's none (VS Code): nothing, and it says it didn't take
   calls.length = 0;
   const noArea: ChatActDeps = { ...deps, panes: { ...panes, tilesHere: false } as unknown as ChatPanes };
-  for (const act of [{ act: "tile" }, { act: "full" }, { act: "defaultSetting" }] as ChatAct[])
+  for (const act of [{ act: "tile" }, { act: "full" }] as ChatAct[])
     assert.deepEqual(await runChatAct(noArea, chat, act), { ok: false, message: "" }, JSON.stringify(act));
   assert.deepEqual(calls, []);
-  // VS Code with the side bar: Change default… opens Settings (ChatPanes picks Chat Place there)
-  const side: ChatActDeps = { ...deps, panes: { ...panes, tilesHere: false, sideCan: true } as unknown as ChatPanes };
-  await runChatAct(side, chat, { act: "defaultSetting" });
-  assert.deepEqual((calls as { name: string }[]).map((c) => c.name), ["panes.showOpensInSetting"]);
+  // Change default… opens Settings wherever (ChatPanes picks Click opens, with Chat Place or Open chats in where there are)
+  for (const where of [noArea, { ...deps, panes: { ...panes, tilesHere: false, sideCan: true } as unknown as ChatPanes }]) {
+    calls.length = 0;
+    await runChatAct(where, chat, { act: "defaultSetting" });
+    assert.deepEqual((calls as { name: string }[]).map((c) => c.name), ["panes.showOpensInSetting"]);
+  }
 });
 
 // A tile dragged out of the window closes only when its window act took (the residual's Minor 2): a made-up chat's

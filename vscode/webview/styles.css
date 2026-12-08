@@ -2021,26 +2021,6 @@ button.wf-phase-line:hover {
   transform: rotate(90deg);
 }
 
-/* Where they reopen: Terminal | Claude Code panel */
-.open-in {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin: 2px 0 2px 16px;
-}
-
-.open-in-half {
-  color: inherit;
-  font-family: inherit;
-}
-
-.open-in-half[aria-pressed="true"] {
-  border-color: var(--vscode-focusBorder, #0078d4);
-  background: var(--td-hover);
-}
-
-.open-in-half.unavailable,
 .recent-item.unavailable .recent-name {
   opacity: 0.45;
   cursor: default;
@@ -2048,10 +2028,6 @@ button.wf-phase-line:hover {
 
 .recent-item.unavailable .recent-name:hover {
   text-decoration: none;
-}
-
-.open-in-why {
-  margin: 0 0 2px 16px;
 }
 
 .recent-list {

@@ -450,7 +450,7 @@ test("appSettings: to each page as it opens, and to every page after each change
     assert.deepEqual([pageTold(shell.dashboard).length, pageTold(shell.chat).length], [1, 1], "each page, as it opens");
     const first = pageTold(shell.dashboard)[0];
     assert.deepEqual([first.values.recentChats, first.set, first.broken, first.problems], [5, [], null, {}]);
-    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => (!s.clients || s.clients.includes("app")) && (!s.kdeOnly || isKde(variables)))
+    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => !s.hidden && (!s.clients || s.clients.includes("app")) && (!s.kdeOnly || isKde(variables)))
       .map((s) => s.key));
     // another program's edit
     fs.writeFileSync(settingsFile, JSON.stringify({ recentChats: 9 }));
@@ -901,7 +901,7 @@ test("a dialog answer from a page never reaches the session", () => {
   for (const m of [...Object.values(dialogKinds), ...appKinds]) assert.equal(isAppPageMessage(m), true, JSON.stringify(m));
   const webview: Record<Exclude<WebviewMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, shareCard: true, open: true, openPane: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
-    moveToClaudeCode: true, setReopenIn: true, stop: true, dismiss: true, hide: true, delete: true, deleteDescribe: true, moveDescribe: true,
+    moveToClaudeCode: true, stop: true, dismiss: true, hide: true, delete: true, deleteDescribe: true, moveDescribe: true,
     movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, openSettings: true, handOver: true,
     openPlan: true, sendPlanFeedback: true, openMemory: true, carryOutPlan: true, continuePlanChat: true, sharePlan: true, findChat: true,
     startQueued: true, openOverlap: true, unqueue: true, queueContinue: true, keepGoing: true, remoteControl: true, openRemoteControl: true,

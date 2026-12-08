@@ -98,14 +98,26 @@ test("setChatOptions writes the model, effort and mode new chats start with in y
   assert.deepEqual(settings.chatOptionArgs(), ["--model", "sonnet", "--effort", "high", "--permission-mode", "plan"]);
 });
 
-test("setReopenIn writes where reopenIn is already set", async () => {
+// Click opens: what a click on a chat opens, where it's set; else what Click opens pane and Reopen in said before it
+test("clickOpens is its own value where set, else what the two settings before it said", () => {
   const { fake, settings } = make();
-  await settings.setReopenIn("claudeCode");
-  fake.settings.inspect = () => ({ global: "terminal", workspace: "talpyChat" });
-  await settings.setReopenIn("terminal");
-  fake.settings.inspect = () => ({ global: "terminal", workspace: "talpyChat", workspaceFolder: "claudeCode" });
-  await settings.setReopenIn("talpyChat");
-  assert.deepEqual(fake.recorded.updates.map((u) => u.scope), ["global", "workspace", "workspaceFolder"]);
+  const now = () => [settings.clickOpens(), settings.clickOpensPane(), settings.reopenIn()];
+  assert.deepEqual(now(), ["talpyChat", true, "talpyChat"], "nothing set: Talpy Chat");
+  fake.set("reopenIn", "claudeCode");
+  assert.deepEqual(now(), ["talpyChat", true, "talpyChat"], "Click opens pane on (its default): Talpy Chat, whatever Reopen in says");
+  fake.set("clickOpensPane", false);
+  assert.deepEqual(now(), ["claudeCode", false, "claudeCode"], "off: the chat itself, reopening where Reopen in said");
+  fake.set("reopenIn", "talpyChat");
+  assert.deepEqual(now(), ["terminal", false, "terminal"], "off with Talpy Chat to reopen in: a terminal");
+  fake.set("reopenIn", undefined);
+  assert.deepEqual(now(), ["terminal", false, "terminal"]);
+  fake.set("clickOpens", "talpyChat");
+  assert.deepEqual(now(), ["talpyChat", true, "talpyChat"], "set: its own value, the two before it not read");
+  fake.set("clickOpens", "claudeCode");
+  assert.deepEqual(now(), ["claudeCode", false, "claudeCode"]);
+  fake.set("clickOpens", "elsewhere");
+  assert.deepEqual(now(), ["talpyChat", true, "talpyChat"], "a value it doesn't take: Talpy Chat");
+  assert.equal(settings.viewSettings().clickOpens, "talpyChat");
 });
 
 test("cacheDir follows the environment's XDG_CACHE_HOME", () => {

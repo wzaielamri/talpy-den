@@ -1049,6 +1049,27 @@
               "markdownDescription": "Where chats open when you click them.",
               "order": 1
             },
+            "talpyDen.clickOpens": {
+              "type": "string",
+              "enum": [
+                "talpyChat",
+                "terminal",
+                "claudeCode"
+              ],
+              "enumItemLabels": [
+                "Talpy Chat",
+                "Terminal",
+                "Claude Code panel"
+              ],
+              "enumDescriptions": [
+                "Open chats in Talpy Chat: their conversation, a box to reply, what they ask for and what they changed (where `#talpyDen.chatPlace#` says).",
+                "Open the chat itself: its terminal, or its Claude Code panel; a chat that isn't running reopens in a terminal (claude --resume), as `#talpyDen.openIn#` says.",
+                "Open the chat itself: its terminal, or its Claude Code panel; a chat that isn't running reopens in a Claude Code panel, in the VS Code window that has the chat's folder."
+              ],
+              "default": "talpyChat",
+              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with **Open in**.",
+              "order": 2
+            },
             "talpyDen.reopenIn": {
               "type": "string",
               "enum": [
@@ -1056,19 +1077,16 @@
                 "terminal",
                 "claudeCode"
               ],
-              "enumDescriptions": [
-                "Open chats in Talpy Chat: a chat that isn't running opens in its tab, and your next message goes on with it in the background; you answer Claude's prompts there. A background chat no terminal shows opens there too. This computer's chats only: an SSH host's or a container's open in a terminal.",
-                "Reopen chats that aren't running in a terminal (claude --resume), as `#talpyDen.openIn#` says.",
-                "Reopen chats that aren't running in a Claude Code panel, in the VS Code window that has the chat's folder (on an SSH host's chats: connected to it)."
-              ],
               "default": "terminal",
-              "markdownDescription": "Where chats open: the **Talpy Chat | Terminal | Claude Code panel** switch above Recent chats. It holds for chats that aren't running (from their row, their tab's **Open its window** and Find a Chat) and, with Talpy Chat, for a background chat no terminal shows (its pet, its row, its notifications). **New Chat…** lists **In a Talpy Chat tab** first. Without a `claude` command they reopen in Claude Code.",
+              "markdownDescription": "Replaced by `#talpyDen.clickOpens#`, which is read first; this one still counts where it isn't set.",
+              "markdownDeprecationMessage": "Replaced by `#talpyDen.clickOpens#`.",
               "order": 2
             },
             "talpyDen.clickOpensPane": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "A click on a chat opens it in Talpy Chat (its view in the side bar, or an editor tab: `#talpyDen.chatPlace#`): its conversation as it goes, a box to reply, what it asks for (Allow / Deny), and what it changed (Undo, Commit, Mark reviewed). Off: a click opens the chat itself, as `#talpyDen.openIn#` says (the tab is then a button beside it).",
+              "markdownDescription": "Replaced by `#talpyDen.clickOpens#`, which is read first; this one still counts where it isn't set.",
+              "markdownDeprecationMessage": "Replaced by `#talpyDen.clickOpens#`.",
               "order": 3
             },
             "talpyDen.chatPlace": {

@@ -68,7 +68,9 @@ export class Settings {
     return [...new Set((this.values.get<string[]>("sshHosts", []) ?? []).map((h) => String(h).trim()).filter(Boolean))];
   }
   includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
-  clickOpensPane(): boolean { return this.values.get<boolean>("clickOpensPane", true) !== false; }
+  // A click on a chat (its name, its Talpy, a notification, the tray's item, Find a Chat) opens it in Talpy Chat: Click
+  // opens' default
+  clickOpensPane(): boolean { return this.clickOpens() === "talpyChat"; }
   // The app's Open chats in: the chat area in full (the default), side by side ("area"), or a window of its own
   chatOpensIn(): ChatsOpenIn {
     const v = this.values.get<unknown>("chatOpensIn", "full");
@@ -96,9 +98,23 @@ export class Settings {
     if (this.host.environment.client === "app") return "system";
     return this.values.get<string>("openIn", "vscode") === "system" ? "system" : "vscode";
   }
+  // What a click on a chat opens: Talpy Chat (the default), or the chat itself, where it runs, one that isn't running
+  // reopening in a terminal or in a Claude Code panel. Where Click opens is set anywhere: its value (one it doesn't take:
+  // Talpy Chat); else what the two settings before it said (Click opens pane off: the chat itself, reopening where
+  // Reopen in said, a terminal for its Talpy Chat; on, its default: Talpy Chat)
+  clickOpens(): ReopenIn {
+    const set = this.values.inspect("clickOpens");
+    if (set && (set.global !== undefined || set.workspace !== undefined || set.workspaceFolder !== undefined)) {
+      const v = this.values.get<unknown>("clickOpens", "talpyChat");
+      return v === "terminal" || v === "claudeCode" ? v : "talpyChat";
+    }
+    if (this.values.get<unknown>("clickOpensPane", true) !== false) return "talpyChat";
+    return this.values.get<unknown>("reopenIn", "terminal") === "claudeCode" ? "claudeCode" : "terminal";
+  }
+  // Where a chat that isn't running opens when it's opened as itself (its row's click with Click opens on the chat
+  // itself, Find a Chat, a plan's chat): as Click opens says, Talpy Chat included (model.ts openChatsIn, opensInTalpyChat)
   reopenIn(): ReopenIn {
-    const v = this.values.get<string>("reopenIn", "terminal");
-    return v === "claudeCode" || v === "talpyChat" ? v : "terminal";
+    return this.clickOpens();
   }
   sshUsage(): SshUsage {
     const v = this.values.get<string>("sshUsage", "once");
@@ -219,6 +235,7 @@ export class Settings {
       chatPets: this.num("chatPets", 5, 0, 8),
       recentChats: this.recentChats(),
       reopenIn: this.reopenIn(),
+      clickOpens: this.clickOpens(),
       recapCurrency: this.recapCurrency(),
       recapRules: this.recapRules(),
       clickOpensPane: this.clickOpensPane(),
@@ -262,10 +279,6 @@ export class Settings {
     await this.values.update("sshHosts", hosts, "global");
   }
 
-  // Written where it's set: a workspace's own value would win over the user's
-  async setReopenIn(where: ReopenIn): Promise<void> {
-    await this.values.update("reopenIn", where, this.whereSet("reopenIn"));
-  }
 }
 
 // One Settings for each host (whoever hosts the core: VS Code's activate, a test's setup)

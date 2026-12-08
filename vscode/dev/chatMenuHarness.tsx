@@ -26,7 +26,7 @@ options.diffed = (vnode: VNode) => {
 const facts = (key: string, patch: Partial<ChatMenuFacts>): ChatMenuFacts => ({
   ref: { key, sessionId: "c1", chatId: "c1", profileDir: ".claude", name: "Fix the parser", kind: "chat", pid: null },
   fresh: false, color: null, notify: true, starred: true, keep: "none", kept: null, goOnAt: null,
-  place: "Reopen this chat in a terminal (claude --resume)", rename: true, share: false, moveAccount: false, moveToClaudeCode: false,
+  place: "Reopen this chat in a terminal (claude --resume)", go: [{ act: "terminal", title: "Reopen this chat in a terminal (claude --resume)" }], clicks: "talpyChat", rename: true, share: false, moveAccount: false, moveToClaudeCode: false,
   remote: null, remoteCan: false, stop: null, working: false, hide: false, remove: true, ...patch,
 });
 

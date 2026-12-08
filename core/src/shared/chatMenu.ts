@@ -8,9 +8,9 @@
 
 import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, type SnoozeFor } from "./model";
+         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, type SnoozeFor } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
-import { CHAT_COLORS, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type Session, type Status, type ViewState } from "./types";
+import { CHAT_COLORS, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type ReopenIn, type Session, type Status, type ViewState } from "./types";
 
 // What the menu does to its chat (the page's chatAct, for its chat; Talpy Chat's, for its own)
 export type ChatAct =
@@ -20,7 +20,9 @@ export type ChatAct =
   | { act: "sideBar" }       // Open in ▸ Side Bar (VS Code's): its pane in Talpy Chat's view in the side bar, one in a tab moved there
   | { act: "tile" }          // Open in ▸ Chat area, side by side (the app's: openPane in a tile beside the area's others, Task 19c)
   | { act: "full" }          // Open in ▸ Chat area (the app's: in a tile, in place of the chat of the one you were in last)
-  | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel)
+  | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel); older pages' (Open in ▸ has the two below)
+  | { act: "terminal" }      // Open in ▸ Terminal: a running chat's terminal; one that isn't running reopens in one (claude --resume)
+  | { act: "claudeCode" }    // Open in ▸ Claude Code Panel: a running chat's panel; one that isn't running reopens in one
   | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
   | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" }
   | { act: "pickMode" }      // its mode tag's click (a background chat's: modeSwitch): which permission mode, then that
@@ -29,7 +31,7 @@ export type ChatAct =
   | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "tab", "sideBar", "tile", "full", "place", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide", "pickMode", "defaultSetting"];
+const PLAIN: readonly string[] = ["window", "tab", "sideBar", "tile", "full", "place", "terminal", "claudeCode", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide", "pickMode", "defaultSetting"];
 const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
@@ -72,6 +74,31 @@ export interface ChatMenuFacts {
   opensIn?: ChatsOpenIn | null;
   // a chat Talpy Chat has open that Claude doesn't run (its row's notRunning): Hide closes it there, and so does Delete
   notRunning?: boolean;
+  // where it runs, or can reopen, besides Talpy Chat (Open in ▸'s second group): goOf. Older facts leave it out (their
+  // place, an item of its own, says where it runs)
+  go?: ChatGo[];
+  // what a click on it opens (Click opens): Open in ▸ marks that place Default. Older facts leave it out (Talpy Chat)
+  clicks?: ReopenIn;
+}
+
+// A place a chat runs in, or can reopen in, besides Talpy Chat: its act, what it does (openHint's words), and, where it
+// can't now, why (a chat that isn't running, on a machine with no claude command: Terminal shown greyed)
+export interface ChatGo { act: "terminal" | "claudeCode"; title: string; why?: string }
+
+// (a running chat: the one place it runs in, its terminal or its Claude Code panel; one that isn't running: a terminal,
+// greyed with why where the machine has no claude command, and for a chat, a Claude Code panel where Claude Code is)
+function goOf(c: { kind?: string; entrypoint?: string; pid?: number | null; openCommand?: string | null }, host: string | undefined,
+              cliHere: boolean, codeHere: boolean): ChatGo[] {
+  const s = { kind: c.kind ?? "chat", entrypoint: c.entrypoint ?? "", pid: c.pid ?? null, openCommand: c.openCommand };
+  if (s.pid !== null) return [{ act: s.entrypoint === "claude-vscode" ? "claudeCode" : "terminal", title: openHint(s, host) }];
+  const go: ChatGo[] = [{ act: "terminal", title: openHint(s, host), ...(cliHere ? {} : { why: terminalReopenHint(host, false) }) }];
+  if (s.kind === "chat" && codeHere) go.push({ act: "claudeCode", title: openHint(s, host, true) });
+  return go;
+}
+
+// (what a click opens: Click opens, else what an older core's two settings say)
+function clicksOf(view: ChatMenuView): ReopenIn {
+  return view.settings.clickOpens ?? (view.settings.clickOpensPane === false ? view.settings.reopenIn : "talpyChat");
 }
 
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
@@ -136,6 +163,8 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       chatPlace: view.settings.chatPlace ?? null,
       ...opensInFact(view),
       ...(s.notRunning ? { notRunning: true } : {}),
+      go: goOf(s, host, cliInstalled(status), codeHere),
+      clicks: clicksOf(view),
     };
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where the switch above them says, when it can
@@ -162,6 +191,8 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
     working: false, hide: false, remove: true,
     chatPlace: view.settings.chatPlace ?? null,
     ...opensInFact(view),
+    go: goOf({ kind: "chat", pid: null, openCommand: c.openCommand }, host, cliInstalled(status), codeHere),
+    clicks: clicksOf(view),
   };
 }
 
@@ -174,6 +205,8 @@ export function bareMenuFacts(ref: ChatRef, status: Status | null): ChatMenuFact
     place: openHint({ kind: ref.kind ?? "chat", entrypoint: ref.entrypoint ?? "", pid: ref.pid ?? null, openCommand: ref.openCommand }, ref.host),
     rename: false, share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: null,
     working: false, hide: false, remove: false,
+    // (its machine's claude command and Claude Code aren't known here: a terminal, as its place said)
+    go: goOf(ref, ref.host, true, false),
   };
 }
 
@@ -244,37 +277,58 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     { id: "notify", label: "Notify me for this chat", toggle: true, on: f.notify, act: { act: "notify", on: !f.notify },
       title: "Notify me for this chat\nWhen off, this chat sends no notifications, whatever your settings say. It still counts in the badge." },
   ];
-  // (the app's: one submenu, Open in ▸, with the places, the one a chat opens in by default marked Default at its right,
-  // then Change default…, which opens Settings at Open chats in, its one place; the chat area's in a tile of the dashboard's
-  // window, in place of the chat of the one you were in last, or beside the others; Talpy Chat's header has no Its own
-  // window, it's in it. A tile's own menu and its card's, which are in the chat area, have just Open in its own window)
-  const byDefault = (place: ChatsOpenIn) => (f.opensIn === place ? { key: "Default" } : {});
+  // Open in ▸, one submenu with three groups, a line between them: Talpy Chat's places (the app: Chat area, Chat area, side
+  // by side, Its own window, Talpy Chat's header having no Its own window, it's in it; VS Code: Side Bar and Editor Tab,
+  // also in Talpy Chat's header, where it moves the chat, or, an older VS Code with tabs only, Talpy Chat, not in its
+  // header); where the chat runs or can reopen (f.go: Terminal, Claude Code Panel); and Change default…, Settings at
+  // Click opens and where Talpy Chat shows it (the app's Open chats in, VS Code's Chat Place). What a click on the chat
+  // opens is marked Default at its right: a place of Talpy Chat's (Click opens on Talpy Chat), else its own place. A tile's
+  // own menu and its card's, which are in the chat area, have Open in its own window and where it runs, as items of their
+  // own. Older facts (no go): their place, an item of its own, as before
+  const clicks = f.clicks ?? "talpyChat";
+  const go = f.go ?? [];
+  const goReady = go.filter((g) => !g.why);
+  const clickGo = clicks === "talpyChat" ? undefined : goReady.length === 1 ? goReady[0] : goReady.find((g) => g.act === clicks) ?? goReady[0];
+  const goLabel = (g: ChatGo) => (g.act === "terminal" ? "Terminal" : client === "vscode" ? "Claude Code Panel" : "Claude Code panel");
+  const goItems = (inMenu: boolean): ChatMenuItem[] => go.map((g, i) => {
+    const label = inMenu ? goLabel(g) : g.act === "terminal" ? "Open in a terminal" : "Open in a Claude Code panel";
+    return { id: g.act, label, act: { act: g.act }, title: `${label}\n${g.why ?? g.title}`, ...(g.why ? { disabled: true } : {}),
+             ...(inMenu && g === clickGo ? { key: "Default" } : {}), ...(inMenu && i === 0 ? { line: true } : {}) };
+  });
+  const changeDefault = (where: string): ChatMenuItem => ({ id: "defaultSetting", label: CHANGE_DEFAULT, line: true, act: { act: "defaultSetting" },
+    title: `${CHANGE_DEFAULT}\nOpens Settings at Click opens${where}: what a click on a chat opens, in a list, a notification or ${client === "app" ? "the tray" : "Find a Chat"}.` });
+  // (a submenu whose first group is empty: no line above its second)
+  const submenu = (items: ChatMenuItem[]): ChatMenuItem[] => [{ id: "openIn", label: "Open in", items: items[0]?.line ? [{ ...items[0], line: false }, ...items.slice(1)] : items }];
+  const byDefault = (place: ChatsOpenIn) => (clicks === "talpyChat" && f.opensIn === place ? { key: "Default" } : {});
   const inArea = where === "tile" || where === "card";
   const appOpens: ChatMenuItem[] = client !== "app" ? [] : inArea ? [
     { id: "window", label: "Open in its own window", act: { act: "window" }, title: "Open in its own window\nOpens the chat in Talpy Chat: the conversation, a reply box and its changes." },
-  ] : [{ id: "openIn", label: "Open in", items: [
+    ...(f.go ? goItems(false) : []),
+  ] : submenu([
     { id: "full", label: OPEN_IN.full, act: { act: "full" }, ...byDefault("full"),
       title: `${OPEN_IN.full}\nShows the chat in the dashboard's window, in place of the chat you were in last there. A chat with text you haven't sent keeps its place: this one opens beside it. Its own window closes, keeping any text you typed.` },
     { id: "tile", label: OPEN_IN.area, act: { act: "tile" }, ...byDefault("area"),
       title: `${OPEN_IN.area}\nShows the chat in the dashboard's window, beside the chats already there. Its own window closes, keeping any text you typed.` },
     ...(where === "header" ? [] : [{ id: "window" as const, label: OPEN_IN.window, act: { act: "window" as const }, ...byDefault("window"),
       title: `${OPEN_IN.window}\nOpens the chat in a window of its own: the conversation, a reply box and its changes.` }]),
-    ...(f.opensIn ? [{ id: "defaultSetting" as const, label: CHANGE_DEFAULT, line: true, act: { act: "defaultSetting" as const },
-      title: `${CHANGE_DEFAULT}\nOpens Settings at Open chats in: where a chat opens when you click it in a list, a notification or the tray.` }] : []),
-  ] }];
-  // (VS Code's, with Talpy Chat's view in the side bar: Open in ▸, Side Bar and Editor Tab, the default one marked Default,
-  // then Change default…, Settings at Chat Place; in Talpy Chat's own header too, where it moves the chat. An older VS
-  // Code, with tabs only: Open in Talpy Chat, not in its header)
-  const placeDefault = (place: "sideBar" | "tab") => (f.chatPlace === place ? { key: "Default" } : {});
-  const codeOpens: ChatMenuItem[] = client !== "vscode" ? [] : f.chatPlace ? [{ id: "openIn", label: "Open in", items: [
-    { id: "sideBar", label: "Side Bar", act: { act: "sideBar" }, ...placeDefault("sideBar"),
-      title: "Side Bar\nShows the chat in Talpy Chat's view in the secondary side bar, beside Claude Code's chats, where no file opens over it: one chat at a time, the one there now closes. If it's in an editor tab, it moves there." },
-    { id: "tab", label: "Editor Tab", act: { act: "tab" }, ...placeDefault("tab"),
-      title: "Editor Tab\nShows the chat in an editor tab of its own, so you can split it, move it or keep several chats open. If it's in the side bar, it moves to the tab." },
-    { id: "defaultSetting", label: CHANGE_DEFAULT, line: true, act: { act: "defaultSetting" },
-      title: `${CHANGE_DEFAULT}\nOpens Settings at Chat Place: where a chat opens when you click it in a list or a notification.` },
-  ] }] : where !== "header" ? [{ id: "window", label: "Open in Talpy Chat", act: { act: "window" }, title: "Open in Talpy Chat\nThe conversation, a reply box and its changes." }] : [];
-  const opens: ChatMenuItem[] = [
+    ...goItems(true),
+    ...(f.opensIn !== undefined ? [changeDefault(" and Open chats in")] : []),
+  ]);
+  const placeDefault = (place: "sideBar" | "tab") => (clicks === "talpyChat" && f.chatPlace === place ? { key: "Default" } : {});
+  const codeOpens: ChatMenuItem[] = client !== "vscode" ? [] : submenu([
+    ...(f.chatPlace ? [
+      { id: "sideBar" as const, label: "Side Bar", act: { act: "sideBar" as const }, ...placeDefault("sideBar"),
+        title: "Side Bar\nShows the chat in Talpy Chat's view in the secondary side bar, beside Claude Code's chats, where no file opens over it: one chat at a time, the one there now closes. If it's in an editor tab, it moves there." },
+      { id: "tab" as const, label: "Editor Tab", act: { act: "tab" as const }, ...placeDefault("tab"),
+        title: "Editor Tab\nShows the chat in an editor tab of its own, so you can split it, move it or keep several chats open. If it's in the side bar, it moves to the tab." },
+    ] : where !== "header" ? [
+      { id: "window" as const, label: "Talpy Chat", act: { act: "window" as const }, ...(clicks === "talpyChat" ? { key: "Default" } : {}),
+        title: "Talpy Chat\nThe conversation, a reply box and its changes, in an editor tab." },
+    ] : []),
+    ...goItems(true),
+    changeDefault(f.chatPlace ? " and Chat Place" : ""),
+  ]);
+  const opens: ChatMenuItem[] = f.go ? [...appOpens, ...codeOpens] : [
     ...appOpens,
     ...codeOpens,
     ...(f.place ? [{ id: "place" as const, label: f.place, act: { act: "place" as const } }] : []),

@@ -90,6 +90,10 @@ test("search finds by title, description or key", () => {
   const sections = settingSections(SETTINGS, {}, [], "app");
   const found = sections.flatMap((s) => s.rows).filter((r) => matches(r, "talpyDen.oldChats")).map((r) => r.spec.key);
   assert.deepEqual(found, ["oldChats", "oldChatsDays"], "as VS Code's search: every id it starts");
+  // a link to some settings ("@id:" with their ids, as VS Code's): those alone, the first one's row shown
+  const ids = "@id:talpyDen.clickOpens,talpyDen.chatOpensIn";
+  assert.deepEqual(sections.flatMap((s) => s.rows).filter((r) => matches(r, ids)).map((r) => r.spec.key), ["clickOpens", "chatOpensIn"]);
+  assert.equal(queriedKey(ids), "clickOpens");
 });
 
 test("a row set to its default shows as set, with Reset", () => {

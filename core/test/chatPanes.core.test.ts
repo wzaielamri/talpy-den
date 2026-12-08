@@ -204,7 +204,7 @@ test("Open in Side Bar: there whatever the default, the view made first; one in 
     await panes.showOpensInSetting();
     surfaces.sideCan = false;
     await panes.showOpensInSetting();
-    assert.deepEqual(fake.recorded.settingsOpened, ["talpyDen.chatPlace", "talpyDen.chatOpensIn"]);
+    assert.deepEqual(fake.recorded.settingsOpened, ["@id:talpyDen.clickOpens,talpyDen.chatPlace", "@id:talpyDen.clickOpens"]);
   } finally {
     panes.dispose();
   }
@@ -1029,9 +1029,9 @@ test("Open chats in, by default: the chat area in full; the menu's Open in ▸ C
     assert.deepEqual([tileB.page.tile, tileB.page.full, windowB.disposed], [true, true, false], "Chat area");
     tileB.visible = true; // (the page put it in its layout and shows it)
     assert.equal(windowB.disposed, true, "its own window closed once its tile showed");
-    // Change default…: Settings, at Open chats in; set there to side by side, followed
+    // Change default…: Settings, at Click opens and Open chats in; set there to side by side, followed
     await panes.showOpensInSetting();
-    assert.deepEqual(fake.recorded.settingsOpened, ["talpyDen.chatOpensIn"]);
+    assert.deepEqual(fake.recorded.settingsOpened, ["@id:talpyDen.clickOpens,talpyDen.chatOpensIn"]);
     fake.set("chatOpensIn", "area");
     panes.openNew(group, { path: "/tmp/y", short: "y" });
     assert.deepEqual([surfaces.opened[5].page.tile, surfaces.opened[5].page.full], [true, undefined], "side by side now");

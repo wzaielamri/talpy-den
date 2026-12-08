@@ -251,10 +251,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return this.settings.chatOpensIn();
   }
 
-  // A chat menu's Open in ▸ Change default… (the app's): Settings, at Open chats in (its row searched for and
-  // highlighted), the one place it's set
+  // A chat menu's Open in ▸ Change default…: Settings, at Click opens and where Talpy Chat shows a chat (the app's Open
+  // chats in, VS Code's Chat Place, where there's one), found by their ids
   async showOpensInSetting(): Promise<void> {
-    await this.host.openSettings(this.tilesHere || !this.sideCan ? "talpyDen.chatOpensIn" : "talpyDen.chatPlace");
+    await this.host.openSettings(`@id:talpyDen.clickOpens${this.tilesHere ? ",talpyDen.chatOpensIn" : this.sideCan ? ",talpyDen.chatPlace" : ""}`);
   }
 
   // A chat put in the chat area (Open in the chat area, Open side by side, a drop): its own window, if it has one, closes
@@ -561,7 +561,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const copy = async (said: string) => {
       await this.host.clipboard.write(text);
-      if (session) await this.actions.open(chatRefOf(session, host || undefined));
+      if (session) await this.actions.open(chatRefOf(session, host || undefined), true); // (where it runs, to paste it there)
       return { ok: true, message: said };
     };
     if (!afterTurn && how === "copy") return copy("Your message is in the clipboard: paste it into the chat");

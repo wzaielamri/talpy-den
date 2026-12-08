@@ -294,8 +294,9 @@ test("a plan's chat reopens in a Claude Code panel only when Claude Code is on t
   const stub = vscode as unknown as typeof import("./vscode-stub");
   const getConfiguration = stub.workspace.getConfiguration;
   stub.workspace.getConfiguration = () => ({
-    get: <T>(key: string, fallback: T) => (key === "reopenIn" ? "claudeCode" : fallback) as T,
+    get: <T>(key: string, fallback: T) => (key === "clickOpens" ? "claudeCode" : fallback) as T,
     update: async () => undefined,
+    inspect: (key: string) => (key === "clickOpens" ? { globalValue: "claudeCode" } : undefined),
   });
   try {
     const work = { id: "w", title: "work", profileKeys: ["work"], sessions: [], vscodeHere: true } as unknown as Group;
@@ -447,7 +448,7 @@ test("stopping a chat that keeps going asks whether Keep going goes off too", as
   }
 });
 
-test("a chat that isn't running reopens where the switch says, from its tab or its row too", async () => {
+test("a chat that isn't running reopens where Click opens says, from its tab or its row too", async () => {
   const { overrides } = await import("./vscode-stub");
   const finished = { key: "k", sessionId: "c1", chatId: "c1", profileDir: "work", name: "c1", cwd: "/proj", kind: "chat", pid: null, openCommand: "cd /proj 2>/dev/null; claude --resume c1" };
   try {
@@ -456,11 +457,28 @@ test("a chat that isn't running reopens where the switch says, from its tab or i
     assert.deepEqual(t.runs, [finished.openCommand], "in a terminal by default");
     assert.deepEqual(t.helpers, []);
 
-    overrides.set("reopenIn", "claudeCode");
+    overrides.set("clickOpens", "claudeCode");
     t = actionsHere();
     await t.actions.open(finished);
     assert.deepEqual(t.runs, [], "not in a terminal");
     assert.deepEqual(t.helpers, [["--resume", "c1", "--profile", "work", "--vscode"]], "in a Claude Code panel");
+    // Open in ▸ Terminal: a terminal all the same
+    t = actionsHere();
+    await t.actions.open(finished, true, true);
+    assert.deepEqual([t.runs, t.helpers], [[finished.openCommand], []]);
+    // the settings before Click opens, where it isn't set: a click opening the chat itself, and where it reopened
+    overrides.clear();
+    overrides.set("clickOpensPane", false);
+    overrides.set("reopenIn", "claudeCode");
+    t = actionsHere();
+    await t.actions.open(finished);
+    assert.deepEqual(t.helpers, [["--resume", "c1", "--profile", "work", "--vscode"]], "still a Claude Code panel");
+    overrides.set("clickOpens", "terminal");
+    t = actionsHere();
+    await t.actions.open(finished);
+    assert.deepEqual([t.runs, t.helpers], [[finished.openCommand], []], "Click opens, once set, first");
+    overrides.clear();
+    overrides.set("clickOpens", "claudeCode");
 
     t = actionsHere();
     await t.actions.open({ ...finished, profileDir: "personal" });
@@ -544,13 +562,13 @@ test("a chat the Recap names that isn't running reopens: with the command its ac
       assert.deepEqual(t.runs, [listed.openCommand]);
       assert.deepEqual(t.helpers, []);
     }
-    // where the switch says: a Claude Code panel
-    overrides.set("reopenIn", "claudeCode");
+    // where Click opens says: a Claude Code panel
+    overrides.set("clickOpens", "claudeCode");
     t = actionsHere();
     await t.actions.openWeekChat(id, "work", "Ports", "/w/app");
     assert.deepEqual(t.helpers, [["--resume", id, "--profile", "work", "--vscode"]]);
     assert.deepEqual(t.runs, []);
-    overrides.delete("reopenIn");
+    overrides.delete("clickOpens");
     // talpyDen.openIn "system": the widget's way, also for one that's listed
     overrides.set("openIn", "system");
     t = actionsHere([], { claudeCode: false, recent: [listed] });

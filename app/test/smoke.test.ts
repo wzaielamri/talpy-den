@@ -283,11 +283,11 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   // left in place for the tests after this one)
   fs.writeFileSync(path.join(world!.root, "bin", "kdeconnect-cli"), ["#!/bin/sh", `printf 'kdeconnect-cli %s\\n' "$*" >> '${world!.ranLog}'`,
     'case "$1" in', "  -l) printf 'aaa Pixel 8\\nbbb Old tablet\\n' ;;", "  -a) printf 'aaa\\n' ;;", "esac"].join("\n") + "\n", { mode: 0o755 });
-  // (the states the page is sent from now on: their clickOpensPane)
+  // (the states the page is sent from now on: their showPet)
   await page.evaluate(() => {
     const w = window as unknown as { clicks: unknown[] };
     w.clicks = [];
-    window.addEventListener("message", (e: MessageEvent) => void (e.data?.type === "state" && w.clicks.push(e.data.state.settings.clickOpensPane)));
+    window.addEventListener("message", (e: MessageEvent) => void (e.data?.type === "state" && w.clicks.push(e.data.state.settings.showPet)));
   });
   const clicksSent = () => page.evaluate(() => (window as unknown as { clicks: unknown[] }).clicks);
   await gear();
@@ -298,8 +298,8 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   const search = page.locator(".settings-search-input");
   assert.equal(await search.getAttribute("placeholder"), "Search settings");
   assert.ok(await until(() => search.evaluate((e) => document.activeElement === e), 5000), "the search box has the keyboard");
-  const row = page.locator('.setting-item[data-key="clickOpensPane"]');
-  assert.equal(await row.locator(".setting-item-title").innerText(), "Chats: Click opens pane");
+  const row = page.locator('.setting-item[data-key="showPet"]');
+  assert.equal(await row.locator(".setting-item-title").innerText(), "Talpy: Show pet");
   // (VS Code's row text: the label in the headers' colour, the category and the description in the text's, at .9)
   assert.deepEqual(await row.evaluate((e) => {
     const style = (selector: string) => getComputedStyle(e.querySelector(selector)!);
@@ -317,10 +317,11 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
       description: [style(".setting-item-description").color === color("--vscode-foreground"), style(".setting-item-description").opacity],
     };
   }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
-  assert.equal(await row.locator(".setting-item-description").innerText(), "A click on a chat opens it in Talpy Chat (its view in the side bar, or an editor tab: \"Chat place\"): "
-    + "its conversation as it goes, a box to reply, what it asks for (Allow / Deny), and what it changed (Undo, Commit, Mark reviewed). Off: a click opens the "
-    + "chat itself, as \"Open in\" says (the tab is then a button beside it).");
+  assert.equal(await row.locator(".setting-item-description").innerText(), "Show Talpy, the animated pet.");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
+  // (the two Click opens replaced: not here; Click opens, a list)
+  assert.deepEqual(await Promise.all(["clickOpensPane", "reopenIn"].map((k) => page.locator(`.setting-item[data-key="${k}"]`).count())), [0, 0]);
+  assert.equal(await page.locator('.setting-item[data-key="clickOpens"] .setting-item-title').innerText(), "Chats: Click opens");
   const box = row.locator('input[type="checkbox"]');
   assert.equal(await box.isChecked(), true);
   assert.equal(await row.evaluate((e) => e.classList.contains("is-configured")), false);
@@ -329,16 +330,16 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
     const at = document.activeElement as HTMLElement | null;
     return `${at?.closest<HTMLElement>(".setting-item")?.dataset.key} ${at?.getAttribute("aria-label") ?? at?.tagName}`;
   });
-  for (const [key, control] of [["clickOpensPane", 'input[type="checkbox"]'], ["recentChats", "input"]] as const) {
+  for (const [key, control] of [["showPet", 'input[type="checkbox"]'], ["recentChats", "input"]] as const) {
     await page.locator(`.setting-item[data-key="${key}"] ${control}`).focus();
     await page.keyboard.press("Tab");
     assert.equal(await keyboardAt(), `${key} More Actions... (Shift+F9)`, `${key}: its control, then its gear`);
   }
   await box.click();
-  assert.ok(await until(() => settingsWritten().clickOpensPane === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
-  await page.locator('.setting-item.is-configured[data-key="clickOpensPane"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
+  assert.ok(await until(() => settingsWritten().showPet === false, 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
+  await page.locator('.setting-item.is-configured[data-key="showPet"]').waitFor({ timeout: 10000 }); // (VS Code's bar at its left)
   assert.equal(await row.locator(".setting-item-modified-indicator").getAttribute("title"), "The setting has been configured in the current scope.");
-  assert.ok(await until(async () => (await clicksSent()).at(-1) === false, 20000), `the states' clickOpensPane: ${JSON.stringify(await clicksSent())}`);
+  assert.ok(await until(async () => (await clicksSent()).at(-1) === false, 20000), `the states' showPet: ${JSON.stringify(await clicksSent())}`);
   // its gear's Reset Setting: back to the default, which the file no longer names. (The row hovered by its lower edge:
   // in the headless platform's 280 × 240 window, what stays at the page's top, the window's own title bar, the header
   // and the sections' strip, covers its middle)
@@ -354,7 +355,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await row.hover(await rowEdge());
   await row.getByRole("button", { name: "More Actions..." }).click();
   await page.getByRole("menuitem", { name: "Reset Setting" }).click();
-  assert.ok(await until(() => !("clickOpensPane" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
+  assert.ok(await until(() => !("showPet" in settingsWritten()), 10000), `settings.json: ${JSON.stringify(settingsWritten())}`);
   assert.ok(await until(async () => (await clicksSent()).at(-1) === true, 20000));
   assert.ok(await until(async () => (await box.isChecked()) && !(await row.evaluate((e) => e.classList.contains("is-configured"))), 10000));
   // a row the core fills in is asked for as it comes into view, once a show, through the window's session (Phone
@@ -1604,9 +1605,8 @@ describe("Talpy Chat's windows", skip, () => {
   const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
   const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
   // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Open in ▸, its
-  // places, Task 19c, and Change default…, 2026-12-07)
-  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in", "Reopen this chat in a terminal (claude --resume)", "Rename…",
-    "Delete this chat…"];
+  // places, Task 19c, Change default…, 2026-12-07, and where it reopens, 2026-12-09)
+  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in", "Rename…", "Delete this chat…"];
   const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
   // The menu at a point or at a row, as VS Code's context view places it (util/menuPlace.ts: noe and U2e): below it where
   // it fits, else above it, else pushed in from the window's bottom; its left at the anchor's where it fits, else its

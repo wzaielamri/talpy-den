@@ -496,7 +496,7 @@ test("a chat listed twice, its menu open: nothing is drawn again and again", ski
   assert.equal(later - first, 0, `the ⋯ drawn ${later - first} more times in a second`);
   // (VS Code's words: this page isn't the app's)
   assert.deepEqual(await menu().locator(".toolbar-menu-label").allInnerTexts(),
-    ["Reset to default", "Star", "Notify me for this chat", "Open in Talpy Chat", "Reopen this chat in a terminal (claude --resume)", "Rename…", "Delete this chat…"]);
+    ["Reset to default", "Star", "Notify me for this chat", "Open in", "Rename…", "Delete this chat…"]);
   await page.keyboard.press("Escape");
   await gone();
 });

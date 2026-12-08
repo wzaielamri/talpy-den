@@ -69,7 +69,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
   // (Talpy Chat's new tabs: what each was opened with)
   const opened: unknown[][] = [];
-  actions.panes = { openNew: (...args: unknown[]) => void opened.push(args) } as unknown as ChatPanesPort;
+  actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]) } as unknown as ChatPanesPort;
   return { fake, terminals, helpers, errors, watched, refreshed, actions, opened };
 };
 
@@ -94,13 +94,20 @@ test("a Delete only asks its question (the view's), deleting nothing; Keep Only 
 });
 
 // The call that reopens a chat with its own command (actions.ts: open, "A command opens it"): a terminal of
-// its own, found again by the chat's key on its machine
+// its own, found again by the chat's key on its machine (Click opens: Terminal, or the menu's Open in ▸ Terminal);
+// by default (Click opens: Talpy Chat), its Talpy Chat
 test("opening a terminal chat on this machine runs its open command in a terminal keyed host|chat", async () => {
   const chat = {
     key: ".claude-work/c1/recent", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", cwd: "/w/app",
     kind: "chat", pid: null, openCommand: "cd /w/app 2>/dev/null; claude --resume c1",
   } as ChatRef;
-  const { terminals, helpers, errors, actions } = setup();
+  const { fake, terminals, helpers, errors, actions, opened } = setup();
+  await actions.open(chat);
+  assert.deepEqual([opened, terminals.runs], [[["open", chat, "chat"]], []], "by default: its Talpy Chat");
+  await actions.open(chat, true, true);
+  assert.equal(terminals.runs.length, 1, "Open in ▸ Terminal");
+  terminals.runs.length = 0;
+  fake.values.set("clickOpens", "terminal");
   await actions.open(chat);
   assert.deepEqual(terminals.runs, [{ key: "|.claude-work/c1/recent", name: "Fix the parser", command: chat.openCommand, place: { kind: "local" },
                                      opts: { chatOn: undefined, chatOnCheckedAt: undefined } }]);
@@ -121,6 +128,7 @@ test("a terminal that doesn't open is said, as an action that failed", async () 
     kind: "chat", pid: null, openCommand: "cd /w/app 2>/dev/null; claude --resume c1",
   } as ChatRef;
   const { fake, terminals, errors, actions } = setup({ groups: [{ ...work(), loginCommand: "claude auth login" } as Group] });
+  fake.values.set("clickOpens", "terminal");
   terminals.refused = "No terminal found to run it in";
   await actions.open(chat);
   await actions.login("w");
@@ -131,7 +139,7 @@ test("a terminal that doesn't open is said, as an action that failed", async () 
   // the dashboard out of view: an error message
   const hidden = setup({ visible: false });
   hidden.terminals.refused = "No terminal found to run it in";
-  await hidden.actions.open(chat);
+  await hidden.actions.open(chat, true, true); // (Open in ▸ Terminal)
   assert.deepEqual(hidden.fake.recorded.messages.map((m) => [m.level, m.text]), [["error", "Couldn't open a terminal: No terminal found to run it in"]]);
 });
 
@@ -141,7 +149,8 @@ test("a failed double click asks for one terminal and says so once", async () =>
     key: ".claude-work/c1/recent", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", cwd: "/w/app",
     kind: "chat", pid: null, openCommand: "cd /w/app 2>/dev/null; claude --resume c1",
   } as ChatRef;
-  const { terminals, errors, actions } = setup();
+  const { fake, terminals, errors, actions } = setup();
+  fake.values.set("clickOpens", "terminal");
   terminals.refused = "No terminal found to run it in";
   await Promise.all([actions.open(chat), actions.open(chat)]);
   assert.equal(terminals.runs.length, 1);

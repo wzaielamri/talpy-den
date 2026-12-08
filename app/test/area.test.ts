@@ -2151,7 +2151,7 @@ describe("a click opens a chat in the chat area", () => {
     assert.deepEqual(await windowTitles(), ["Talpy Den"]);
   });
 
-  test("its right-click menu: Open in, its places with the default marked, and Change default… opens Settings there", skip, async () => {
+  test("its right-click menu: Open in, its places with the default marked, where it reopens, and Change default… opens Settings there", skip, async () => {
     await nameOf("Bench short chat").click({ button: "right" });
     const openIn = dash.getByRole("menuitem", { name: "Open in", exact: true });
     await openIn.waitFor({ timeout: 5000 });
@@ -2162,22 +2162,23 @@ describe("a click opens a chat in the chat area", () => {
     await sub.waitFor({ timeout: 5000 });
     const rows = await sub.locator("[data-sub-row]").evaluateAll((all) => all.map((b) => [b.querySelector(".toolbar-menu-label")?.textContent?.trim(),
       b.querySelector(".toolbar-menu-keybinding")?.textContent?.trim() ?? ""]));
-    assert.deepEqual(rows, [["Chat area", "Default"], ["Chat area, side by side", ""], ["Its own window", ""], ["Change default…", ""]]);
-    assert.equal(await sub.locator("[role=separator]").count(), 1, "a line above Change default…");
+    assert.deepEqual(rows, [["Chat area", "Default"], ["Chat area, side by side", ""], ["Its own window", ""], ["Terminal", ""], ["Change default…", ""]]);
+    assert.equal(await sub.locator("[role=separator]").count(), 2, "a line above Terminal and above Change default…");
     // (beside the menu, or, with no room beside it, under Open in: never over it, where a click on it hit Chat area)
     const [e, s] = [(await openIn.boundingBox())!, (await sub.boundingBox())!];
     assert.ok(s.x >= e.x + e.width - 1 || s.x + s.width <= e.x + 1 || s.y >= e.y + e.height - 1 || s.y + s.height <= e.y + 1, JSON.stringify([e, s]));
     await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
     assert.ok(await tilesAre([`|${LONG}`, `|${SHORT}`]), JSON.stringify(await tileKeys()));
-    // Change default…: Settings, searched to Open chats in, its row highlighted (the one place it's set); Its own window
-    // picked there, in settings.json
+    // Change default…: Settings, searched to Click opens and Open chats in (their ids), Click opens highlighted; Its own
+    // window picked there, in settings.json
     await nameOf("Bench short chat").click({ button: "right" });
     await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
     await dash.getByRole("menuitem", { name: "Change default…" }).click();
     const row = dash.locator('.setting-item[data-key="chatOpensIn"]');
     await row.waitFor({ timeout: 10000 });
-    assert.ok(await until(async () => (await dash.locator(".settings-search-input").inputValue()) === "talpyDen.chatOpensIn", 5000));
-    assert.ok(await until(() => row.evaluate((e) => e.classList.contains("focused")), 5000), "highlighted");
+    assert.ok(await until(async () => (await dash.locator(".settings-search-input").inputValue()) === "@id:talpyDen.clickOpens,talpyDen.chatOpensIn", 5000));
+    assert.deepEqual(await dash.locator(".setting-item").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.key)), ["clickOpens", "chatOpensIn"]);
+    assert.ok(await until(() => dash.locator('.setting-item[data-key="clickOpens"]').evaluate((e) => e.classList.contains("focused")), 5000), "highlighted");
     const select = row.locator("select.setting-select");
     assert.deepEqual(await select.locator("option").allInnerTexts(), ["Chat area", "Chat area, side by side", "Its own window"]);
     await select.selectOption("window");

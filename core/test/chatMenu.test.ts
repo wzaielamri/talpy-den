@@ -52,8 +52,8 @@ test("a working chat: Stop and Keep going after limits in the menu", () => {
   assert.deepEqual([keep?.label, keep?.toggle, keep?.on, keep?.act], ["Keep going after limits", true, false, { act: "keepGoing", on: true }]);
   // the palette first (VS Code's eight colours, then Reset to default), the switches, where it opens, the rest
   assert.deepEqual(menu[0].map((i) => i.label), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Reset to default"]);
-  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["openIn", "place"], ["rename"], ["stop"]]);
-  assert.equal(item(menu, "place")?.label, "Switch to the terminal running this chat");
+  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["openIn"], ["rename"], ["stop"]]);
+  assert.deepEqual([item(menu, "terminal")?.label, item(menu, "terminal")?.title], ["Terminal", "Terminal\nSwitch to the terminal running this chat"]);
   // one that keeps going: its switch is on, and a click switches it off
   const kept = view({ keep: [{ chat: "c1", profile: ".claude", name: "Fix the parser", since: NOW, wentOnAt: null, tries: 0, note: "", error: "" }] });
   const on = item(chatMenu(chatMenuFacts({ session: s }, personal, undefined, kept), "row", "app", NOW), "keepGoing");
@@ -93,7 +93,7 @@ test("a finished chat with two accounts: one item, Share or move to another acco
   const facts = chatMenuFacts({ session: s }, personal, undefined, shares);
   assert.deepEqual([facts.share, facts.moveAccount, facts.remove, facts.hide], [true, true, true, true]);
   const menu = chatMenu(facts, "row", "app", NOW);
-  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["openIn", "place"], ["rename", "moveAccount"], ["hide", "delete"]]);
+  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["openIn"], ["rename", "moveAccount"], ["hide", "delete"]]);
   assert.deepEqual(labels(menu).slice(-4), ["Rename…", "Share or move to another account…", "Hide this chat", "Delete this chat…"], "its words");
   assert.deepEqual(item(menu, "moveAccount")!.act, { act: "moveAccount" });
   assert.equal(item(menu, "moveAccount")!.title!, "Reopens the chat on another account, or shares it with all accounts");
@@ -153,15 +153,21 @@ test("Remote Control is shown disabled with why while it can't switch", () => {
   assert.equal(chatMenuFacts({ session: row() }, personal, undefined, view()).remote, null);
 });
 
-test("VS Code: Open in Talpy Chat in place of the app's Open in", () => {
+// (2026-12-09, the owner: a click on a chat, its name or its Talpy, opens Talpy Chat; "in case someone wants to open it in
+// terminal or claude code extension we add that in the ... Menu as a submenu", one submenu, "with separator within") An
+// older VS Code, with tabs only: Open in ▸ Talpy Chat (not in its header, which is it), where it runs, Change default…
+test("VS Code without the side bar's view: Open in ▸ Talpy Chat, where it runs, then Change default…", () => {
   const facts = chatMenuFacts({ session: row() }, personal, undefined, view());
-  const app = item(chatMenu(facts, "row", "app", NOW), "window");
-  const vscode = item(chatMenu(facts, "row", "vscode", NOW), "window");
-  assert.deepEqual([app?.label, app?.act], ["Its own window", { act: "window" }]);
-  assert.deepEqual([vscode?.label, vscode?.act], ["Open in Talpy Chat", { act: "window" }]);
-  assert.deepEqual(labels(chatMenu(facts, "row", "app", NOW)).filter((l) => l !== "Open in"),
-                   labels(chatMenu(facts, "row", "vscode", NOW)).filter((l) => l !== "Open in Talpy Chat"), "the rest the same (the chat area: the app's)");
-  assert.equal(item(chatMenu(facts, "row", "vscode", NOW), "openIn"), undefined);
+  const openIn = (where: "row" | "header") => item(chatMenu(facts, where, "vscode", NOW), "openIn")!.items!.map((i) => [i.label, i.act, i.key ?? "", !!i.line]);
+  assert.deepEqual(openIn("row"), [
+    ["Talpy Chat", { act: "window" }, "Default", false],
+    ["Terminal", { act: "terminal" }, "", true],
+    ["Change default…", { act: "defaultSetting" }, "", true],
+  ]);
+  assert.deepEqual(openIn("header"), [["Terminal", { act: "terminal" }, "", false], ["Change default…", { act: "defaultSetting" }, "", true]],
+                   "Talpy Chat's header: no Talpy Chat, and no line above the first group there is");
+  assert.match(item(chatMenu(facts, "row", "vscode", NOW), "defaultSetting")!.title!, /^Change default…\nOpens Settings at Click opens: what a click on a chat opens/);
+  assert.deepEqual(labels(chatMenu(facts, "row", "app", NOW)), labels(chatMenu(facts, "row", "vscode", NOW)), "the rest the same");
 });
 
 // Open in ▸ in VS Code (2026-12-08, the owner: "choose to open a chat in side bar or code area? With a default? … Like now
@@ -179,19 +185,16 @@ test("VS Code's Open in ▸: Side Bar and Editor Tab, the default one marked, th
       assert.deepEqual(openIn?.items?.map((i) => [i.label, i.act, i.key ?? "", !!i.line]), [
         ["Side Bar", { act: "sideBar" }, place === "sideBar" ? "Default" : "", false],
         ["Editor Tab", { act: "tab" }, place === "tab" ? "Default" : "", false],
+        ["Terminal", { act: "terminal" }, "", true],
         ["Change default…", { act: "defaultSetting" }, "", true],
       ], `${place}, ${where}`);
       assert.equal(item(chatMenu(facts, where, "vscode", NOW), "window"), undefined, "no Open in Talpy Chat beside it");
     }
-    assert.match(item(chatMenu(facts, "row", "vscode", NOW), "openIn")!.items![2].title!, /Settings at Chat Place/);
+    assert.match(item(chatMenu(facts, "row", "vscode", NOW), "openIn")!.items![3].title!, /Settings at Click opens and Chat Place/);
     // a recent chat's line too
     assert.ok(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, placed), "row", "vscode", NOW), "openIn"));
   }
-  // an older VS Code (tabs only): Open in Talpy Chat, not in its header
-  const none = chatMenuFacts({ session: row() }, personal, undefined, view());
-  assert.equal(none.chatPlace, null);
-  assert.deepEqual([!!item(chatMenu(none, "row", "vscode", NOW), "window"), !!item(chatMenu(none, "header", "vscode", NOW), "window"),
-                    !!item(chatMenu(none, "row", "vscode", NOW), "openIn")], [true, false, false]);
+  assert.equal(chatMenuFacts({ session: row() }, personal, undefined, view()).chatPlace, null, "an older VS Code's (above)");
   assert.deepEqual([isChatAct({ act: "tab" }), isChatAct({ act: "sideBar" })], [true, true]);
 });
 
@@ -211,34 +214,68 @@ test("the app's Open in: the places, the default one marked Default, then Change
   const menu = chatMenu(facts("area"), "row", "app", NOW);
   const open = item(menu, "openIn")!;
   assert.deepEqual([open.label, open.act, open.title], ["Open in", undefined, undefined], "a submenu, no tooltip over it");
-  assert.deepEqual(menu.find((g) => g.includes(open))!.map((i) => i.id), ["openIn", "place"], "where it runs, on its own");
+  assert.deepEqual(menu.find((g) => g.includes(open))!.map((i) => i.id), ["openIn"], "where it runs in it too");
   assert.deepEqual(open.items!.map((i) => [i.label, i.act, i.key, i.line]), [
     ["Chat area", { act: "full" }, undefined, undefined],
     ["Chat area, side by side", { act: "tile" }, "Default", undefined],
     ["Its own window", { act: "window" }, undefined, undefined],
+    ["Terminal", { act: "terminal" }, undefined, true],
     ["Change default…", { act: "defaultSetting" }, undefined, true],
   ]);
   assert.match(open.items![0].title!, /^Chat area\n.*in place of the chat you were in last there/);
   assert.match(open.items![1].title!, /^Chat area, side by side\n.*beside the chats already there/);
-  assert.match(open.items![3].title!, /^Change default…\nOpens Settings at Open chats in: where a chat opens when you click it/);
+  assert.match(open.items![4].title!, /^Change default…\nOpens Settings at Click opens and Open chats in: what a click on a chat opens/);
   const marked = (where: "full" | "area" | "window", clicks = true) =>
     item(chatMenu(facts(where, clicks), "row", "app", NOW), "openIn")!.items!.filter((i) => i.key).map((i) => [i.id, i.key]);
   assert.deepEqual([marked("full"), marked("window")], [[["full", "Default"]], [["window", "Default"]]]);
-  // a click opening the chat itself (Click opens pane off): no default to mark, nor to change
-  assert.deepEqual([marked("full", false), item(chatMenu(facts("full", false), "row", "app", NOW), "defaultSetting")], [[], undefined]);
-  // Talpy Chat's header: the chat area's two and Change default…; a tile's and a card's: Open in its own window
-  assert.deepEqual(item(chatMenu(facts("full"), "header", "app", NOW), "openIn")!.items!.map((i) => i.id), ["full", "tile", "defaultSetting"]);
-  assert.deepEqual(ids(chatMenu(facts("full"), "header", "app", NOW))[2], ["openIn", "place"]);
+  // a click opening the chat itself (an older core's Click opens pane off): where it runs is the default
+  assert.deepEqual([marked("full", false), !!item(chatMenu(facts("full", false), "row", "app", NOW), "defaultSetting")], [[["terminal", "Default"]], true]);
+  // Talpy Chat's header: the chat area's two, where it runs and Change default…; a tile's and a card's: Open in its own
+  // window and where it runs, items of their own
+  assert.deepEqual(item(chatMenu(facts("full"), "header", "app", NOW), "openIn")!.items!.map((i) => i.id), ["full", "tile", "terminal", "defaultSetting"]);
+  assert.deepEqual(ids(chatMenu(facts("full"), "header", "app", NOW))[2], ["openIn"]);
   for (const where of ["tile", "card"] as const) {
     const m = chatMenu(facts("full"), where, "app", NOW);
     assert.deepEqual([item(m, "openIn"), item(m, "window")?.label, item(m, "window")?.act], [undefined, "Open in its own window", { act: "window" }], where);
+    assert.deepEqual([item(m, "terminal")?.label, item(m, "terminal")?.key], ["Open in a terminal", undefined], where);
   }
   // a recent chat's line too
   assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, appView("full")), "row", "app", NOW), "full")?.key, "Default");
   // VS Code: no chat area, nothing of it (its facts say nothing of Open chats in)
   const code = chatMenuFacts({ session: row() }, personal, undefined, view());
   assert.equal(code.opensIn, undefined);
-  assert.deepEqual(["openIn", "full", "tile", "defaultSetting"].map((id) => item(chatMenu(code, "row", "vscode", NOW), id as ChatMenuItem["id"])), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(["full", "tile"].map((id) => item(chatMenu(code, "row", "vscode", NOW), id as ChatMenuItem["id"])), [undefined, undefined]);
+});
+
+// Open in ▸'s second group: where the chat runs (its one place), or where one that isn't running can reopen (a terminal,
+// greyed with why on a machine with no claude command; a Claude Code panel, where Claude Code is); what a click opens
+// (Click opens) marked Default; an older core's facts (no go): their place, an item of its own
+test("Open in ▸ has where a chat runs, or where it can reopen, and marks what a click opens", () => {
+  const code = { ...view(), claudeCode: { available: true, profileKey: ".claude" } };
+  const clicking = (v: ChatMenuView, clickOpens: "talpyChat" | "terminal" | "claudeCode") => ({ ...v, settings: { ...v.settings, chatPlace: "sideBar" as const, clickOpens } });
+  const second = (s: Session, v: ChatMenuView) =>
+    item(chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "vscode", NOW), "openIn")!.items!.filter((i) => i.act?.act === "terminal" || i.act?.act === "claudeCode")
+      .map((i) => [i.label, i.key ?? "", !!i.disabled]);
+  const stopped = row({ pid: null, kind: "chat", state: "done" });
+  // running: its one place; in a Claude Code panel, that
+  assert.deepEqual(second(row(), clicking(code, "talpyChat")), [["Terminal", "", false]]);
+  assert.deepEqual(second(row({ entrypoint: "claude-vscode" }), clicking(code, "terminal")), [["Claude Code Panel", "Default", false]], "a click goes where it runs");
+  // not running: a terminal and a Claude Code panel, the one Click opens names marked
+  assert.deepEqual(second(stopped, clicking(code, "talpyChat")), [["Terminal", "", false], ["Claude Code Panel", "", false]]);
+  assert.deepEqual(second(stopped, clicking(code, "claudeCode")), [["Terminal", "", false], ["Claude Code Panel", "Default", false]]);
+  assert.deepEqual(second(stopped, clicking(view(), "claudeCode")), [["Terminal", "Default", false]], "no Claude Code here: not there; a click reopens in a terminal");
+  // no claude command: Terminal greyed, with why; a click reopens in Claude Code
+  const noCli = clicking({ ...code, status: { ...code.status!, cli: { installed: false } } }, "terminal");
+  assert.deepEqual(second(stopped, noCli), [["Terminal", "", true], ["Claude Code Panel", "Default", false]]);
+  const greyed = item(chatMenu(chatMenuFacts({ session: stopped }, personal, undefined, noCli), "row", "vscode", NOW), "terminal")!;
+  assert.match(greyed.title!, /^Terminal\nClaude Code's claude command isn't installed here/);
+  // Talpy Chat's places aren't the default while a click opens the chat itself
+  const places = item(chatMenu(chatMenuFacts({ session: row() }, personal, undefined, clicking(code, "terminal")), "row", "vscode", NOW), "openIn")!.items!;
+  assert.deepEqual(places.filter((i) => i.key).map((i) => i.id), ["terminal"]);
+  // an older core's facts: their place, an item of its own
+  const older = { ...chatMenuFacts({ session: row() }, personal, undefined, view()), go: undefined, clicks: undefined };
+  assert.deepEqual(ids(chatMenu(older, "row", "vscode", NOW))[2], ["openIn", "place"]);
+  assert.deepEqual([isChatAct({ act: "terminal" }), isChatAct({ act: "claudeCode" })], [true, true]);
 });
 
 test("the header's menu has no Its own window; only the row's and the card's have Delete this chat…", () => {
@@ -256,19 +293,21 @@ test("every action the row had is in its menu", () => {
   // Continue on another account… (moveAccount), Delete
   const shares = view({ groups: [personal, work], canShare: true });
   const code = { ...shares, claudeCode: { available: true, profileKey: ".claude" } };
-  const at = (s: Session, v: ChatMenuView) => chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "vscode", NOW).flat().map((i) => i.id);
+  const every = (groups: ChatMenuItem[][]) => groups.flat().flatMap((i) => [i, ...(i.items ?? [])]).map((i) => i.id);
+  const at = (s: Session, v: ChatMenuView) => every(chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "vscode", NOW));
   const all = new Set<string>([
     ...at(row({ state: "working", kind: "bg", remoteSwitch: true }), shares),
     ...at(row(), code),
     ...at(row({ pid: null, kind: "chat", state: "done" }), shares),
     ...at(row({ pid: null, kind: "chat", state: "done", stopped: limit(NOW + 3_600_000) }), shares),
   ]);
-  for (const was of ["window", "place", "moveToClaudeCode", "star", "keepGoing", "delete", "hide", "remoteControl", "stop", "moveAccount", "goOn"])
+  // (Open its window / Reopen: Open in ▸ Terminal)
+  for (const was of ["window", "terminal", "moveToClaudeCode", "star", "keepGoing", "delete", "hide", "remoteControl", "stop", "moveAccount", "goOn"])
     assert.ok(all.has(was), was);
-  const line = new Set<string>(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "vscode", NOW).flat().map((i) => i.id));
-  for (const was of ["place", "star", "moveAccount", "delete"]) assert.ok(line.has(was), `a recent line's ${was}`);
-  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "app", NOW), "place")?.label,
-               "Reopen this chat in a terminal (claude --resume)");
+  const line = new Set<string>(every(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "vscode", NOW)));
+  for (const was of ["terminal", "star", "moveAccount", "delete"]) assert.ok(line.has(was), `a recent line's ${was}`);
+  assert.equal(item(chatMenu(chatMenuFacts({ recent: recent() }, personal, undefined, shares), "row", "app", NOW), "terminal")?.title,
+               "Terminal\nReopen this chat in a terminal (claude --resume)");
 });
 
 test("a fresh chat's menu is empty", () => {
@@ -276,7 +315,8 @@ test("a fresh chat's menu is empty", () => {
   assert.deepEqual(chatMenu({ ...bareMenuFacts(ref, view().status), fresh: true }, "header", "app", NOW), []);
   // a chat no list shows: its colour, star and Notify me, and where it opens
   const bare = chatMenu(bareMenuFacts({ ...ref, chatId: "gone", sessionId: "gone", kind: "chat", openCommand: "claude --resume gone" }, view().status), "header", "app", NOW);
-  assert.deepEqual(ids(bare).slice(1), [["star", "notify"], ["openIn", "place"]]);
+  assert.deepEqual(ids(bare).slice(1), [["star", "notify"], ["openIn"]]);
+  assert.deepEqual(item(bare, "openIn")!.items!.map((i) => i.id), ["full", "tile", "terminal"]);
 });
 
 test("two chats with one name keep their own colour, star and menu", () => {

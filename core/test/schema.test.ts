@@ -30,7 +30,7 @@ const plasmaEntries = (): { name: string; type: string; def: string }[] => {
 
 test("every VS Code setting is in the schema with its type, default, enum, bounds and order", () => {
   const mine = vscodeSettings();
-  assert.equal(mine.length, 50);
+  assert.equal(mine.length, 51);
   mine.forEach(([key, section, prop], i) => {
     const spec = SETTINGS[i];
     assert.equal(spec.key, key, `#${i} is ${key}`);
@@ -44,7 +44,7 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
     assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
     assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
   });
-  assert.deepEqual(SETTINGS.slice(50).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
+  assert.deepEqual(SETTINGS.slice(51).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
     "phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey", "keyboardAnswers"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
   assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "playfulTalpy", "includeCurrentRemote"]);
@@ -175,12 +175,13 @@ test("a system row is never read from the settings file nor written to it", asyn
 test("no setting the app shows has VS Code in the text the app shows", () => {
   let shown = 0;
   for (const spec of SETTINGS) {
-    if (spec.clients && !spec.clients.includes("app")) continue;
+    if ((spec.clients && !spec.clients.includes("app")) || spec.hidden) continue;
     shown++;
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 50 - 4 + 15);
+  assert.equal(shown, 51 - 4 - 2 + 15, "VS Code's but its own four, its two hidden ones, and the app's own fifteen");
+  assert.deepEqual(SETTINGS.filter((s) => s.hidden).map((s) => s.key), ["reopenIn", "clickOpensPane"]);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
   assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 3);

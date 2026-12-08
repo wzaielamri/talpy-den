@@ -80,7 +80,7 @@ const APP_NAME = "Talpy Den";
 
 // The settings the app's settings page shows: the app's, and those of KDE Plasma's alone only there (env: the app's)
 const shownInApp = (spec: SettingSpec, env: Readonly<NodeJS.ProcessEnv>): boolean =>
-  (!spec.clients || spec.clients.includes("app")) && (!spec.kdeOnly || isKde(env));
+  !spec.hidden && (!spec.clients || spec.clients.includes("app")) && (!spec.kdeOnly || isKde(env));
 
 // A notification's summary and body from a toast's text: its title (MessageOptions.title, which the text starts with)
 // and the rest after ` — `; with none, the app's name and all of the text (never cut where it holds a ` — `: a chat's

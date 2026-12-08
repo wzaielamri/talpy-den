@@ -63,7 +63,9 @@ export const workspace = {
       return sectionValues.has(qualified) ? (sectionValues.get(qualified) as T) : fallback;
     },
     update: async (key: string, value: unknown, target?: unknown) => void call("config.update", [section, key, value, target]),
-    inspect: (key: string) => call("config.inspect", [section, key]),
+    // (a test's answer, else what overrides set, as the user's settings)
+    inspect: (key: string) => call("config.inspect", [section, key],
+                                   section === "talpyDen" && overrides.has(key) ? { key: `talpyDen.${key}`, globalValue: overrides.get(key) } : undefined),
   }),
   // the folders a test opens (setWorkspaceFolders)
   workspaceFolders: undefined as { name: string; uri: Uri }[] | undefined,

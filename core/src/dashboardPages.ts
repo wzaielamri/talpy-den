@@ -366,9 +366,6 @@ export class DashboardPages implements Disposable {
       case "moveToClaudeCode":
         if (chat) void this.actions.moveToClaudeCode(chat);
         break;
-      case "setReopenIn":
-        if (m.where === "talpyChat" || m.where === "terminal" || m.where === "claudeCode") void this.settings.setReopenIn(m.where);
-        break;
       case "stop":
         if (chat) void this.actions.stop(chat);
         break;

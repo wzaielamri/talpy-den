@@ -62,9 +62,9 @@ const ALLOWED: Record<string, string[]> = {
     // alone; clientWords.ts's CLIENT_WORDS.vscode.claude, which a page can't import)
     "=VS Code's Claude",
   ],
-  // (a chat's menu, VS Code's branch alone (client "vscode", with Talpy Chat in the side bar): Open in ▸ Side Bar and
-  // Editor Tab; the app's chats have windows and tiles)
-  "core/src/shared/chatMenu.ts": ["Editor Tab", "an editor tab of its own, so", "If it's in an editor tab"],
+  // (a chat's menu, VS Code's branch alone (client "vscode": Open in ▸ Side Bar and Editor Tab with Talpy Chat in the
+  // side bar, else Talpy Chat, in a tab); the app's chats have windows and tiles)
+  "core/src/shared/chatMenu.ts": ["Editor Tab", "an editor tab of its own, so", "If it's in an editor tab", "its changes, in an editor tab."],
   // (a chat's name's tooltip, in VS Code's page alone (editorDrag: the app's rows drag into its chat area))
   "vscode/webview/util/chat.ts": ["Drag it to the editor area to open it in an editor tab."],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)

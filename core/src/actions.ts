@@ -273,16 +273,16 @@ export class Actions {
 
   // ---------------------------------------------------------------- open
 
-  // direct: its own window all the same (Talpy Chat's Open in a terminal: a background chat's
-  // terminal, claude attach; a chat that isn't running reopens as the switch says, but not in Talpy Chat)
-  async open(chat: ChatRef, direct = false): Promise<void> {
+  // direct: its own window all the same (Talpy Chat's Open in a terminal: a background chat's terminal, claude attach; a
+  // chat that isn't running reopens as Click opens says, but not in Talpy Chat); terminal: one that isn't running reopens
+  // in a terminal, not in a Claude Code panel (Open in ▸ Terminal), unless the machine has no claude command
+  async open(chat: ChatRef, direct = false, terminal = false): Promise<void> {
     if (this.demoOnly()) return;
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
-    // A chat no Claude has open: where the switch of Recent chats says (from
-    // its row, its tab, the search alike); with Talpy Chat picked, also a
-    // background chat no terminal shows (it has no window of its own)
+    // A chat no Claude has open: where Click opens says (from its row, its tab, the search alike); with Talpy Chat, also
+    // a background chat no terminal shows (it has no window of its own)
     if (!direct && this.panes && this.opensInTalpyChat(chat)) return this.panes.open(chat, "chat");
-    if (chat.kind === "chat" && !chat.pid && reopensInClaudeCode(this.settings.reopenIn(), this.cliOn(chat.host), this.claudeCodeFor(chat)))
+    if (chat.kind === "chat" && !chat.pid && reopensInClaudeCode(terminal ? "terminal" : this.settings.reopenIn(), this.cliOn(chat.host), this.claudeCodeFor(chat)))
       return this.openInClaudeCode(chat);
     if (this.settings.openIn() === "system") return this.openSystem(chat);
     const host = chat.host;
@@ -855,7 +855,7 @@ export class Actions {
         }
       }
       await this.host.clipboard.write(text);
-      if (chat) await this.open(chat);
+      if (chat) await this.open(chat, true); // (where it runs, to paste it there)
       void this.host.message("info", noLinks(`Your feedback is in the clipboard. ${answer.message}.`));
     } else if (answer.message) {
       this.dash.setActionInfo(answer.message);

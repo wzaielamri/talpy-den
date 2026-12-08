@@ -259,14 +259,14 @@ test("the pets are told when a usage limit has reset", () => {
   assert.notEqual(rows(false), JSON.stringify({ chats: [chat("p/1", "idle")] }, petFields));
 });
 
-test("a click on a pet goes to its chat's window; only the chat's name opens its tab", () => {
-  // (as on Plasma: the pets jump to the terminal or Claude Code panel, whatever
-  // talpyDen.clickOpensPane says about the name)
+// (2026-12-09, the owner: "when i click on the talpy figure of the chats instead of going to the chat where it is
+// originally running it opens it per default in talpy chat")
+test("a click on a pet opens its chat as a click on its name does: what Click opens says", () => {
   const { stageCallbacks, posted } = load();
   const ref = { key: "p/1", sessionId: "s-1", profileDir: "p", name: "chat 1" };
   stageCallbacks.open(ref);
   assert.equal(posted.length, 1);
-  assert.equal(posted[0].type, "openWindow");
+  assert.equal(posted[0].type, "open");
   assert.equal(posted[0].chat, ref);
 });
 

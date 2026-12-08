@@ -92,12 +92,19 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       if (!o.actions.demoOnly()) o.panes.showTile(chat, "chat", true, act.act === "full");
       break;
     case "defaultSetting":
-      // (Open in ▸ Change default…: Settings, at Open chats in (the app's) or Chat Place (VS Code's), its one place)
-      if (!o.panes?.tilesHere && !o.panes?.sideCan) return { ok: false, message: "" };
+      // (Open in ▸ Change default…: Settings, at Click opens and where Talpy Chat shows a chat)
+      if (!o.panes) return { ok: false, message: "" };
       await o.panes.showOpensInSetting();
       break;
     case "place":
       await o.actions.open(chat);
+      break;
+    case "terminal":
+    case "claudeCode":
+      // (Open in ▸ Terminal / Claude Code Panel: a running chat's own place, where it runs; one that isn't running reopens
+      // there, whatever Click opens says)
+      if (act.act === "claudeCode" && chat.pid == null) await o.actions.openInClaudeCode(chat);
+      else await o.actions.open(chat, true, act.act === "terminal");
       break;
     case "goOn":
       return outcome(await o.queueContinue(chat, false));

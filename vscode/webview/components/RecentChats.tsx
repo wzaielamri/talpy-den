@@ -1,14 +1,13 @@
 import { useEffect } from "preact/hooks";
 import { colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
-import type { Group, RecentChat, ReopenIn } from "../../../core/src/shared/types";
-import { post } from "../env";
+import type { Group, RecentChat } from "../../../core/src/shared/types";
 import { groupKeyOf } from "../util/chat";
-import { I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
+import { I, Icon } from "../util/icons";
 import { useStore } from "../util/store";
 import { askRecentMore, pages, pagesShown, recentMore, showMore, toggleRecent, toggleStarred, uiState } from "../util/ui";
 import { useView } from "./context";
 import { MoreButton } from "./MoreButton";
-import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
+import { RecentLine, reopenOf } from "./RecentLine";
 
 // The account's latest other chats, to pick one up again (Recent chats),
 // and the ones you starred, however old (★ Starred chats): each folded by
@@ -16,9 +15,8 @@ import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
 // time (as many as the Recent chats setting; "Show N more" the next page,
 // folded again the first one). The status lists a page more recent chats
 // than show, and how many there are; past those the extension runs a check
-// that lists more, once. A switch at the top says where they reopen: in Talpy
-// Chat, in a terminal, or in a Claude Code panel (kept in talpyDen.reopenIn);
-// a half is greyed out where it can't work. Under the colour filter (Filter by Color: ui.colors), each lists only its
+// that lists more, once. A click opens one as Click opens says (talpyDen.clickOpens:
+// Talpy Chat, by default); its menu's Open in has every other place. Under the colour filter (Filter by Color: ui.colors), each lists only its
 // chats of those colours, a page at a time, of those the status lists (no more are asked for): the chats core's
 // colorLeft counts, so an account that says it has none left has none here either.
 // listed: the chats Talpy Chat has open that a row above lists (Not running: model.ts openRows), left out here
@@ -55,8 +53,8 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
             class="recent-toggle small"
             aria-expanded={open}
             title={(paneFirst
-              ? "This account's latest chats that aren't listed above, newest first. Click one to open it in Talpy Chat; its reopen button (on hover) reopens it where the switch at the top of the list says."
-              : "This account's latest chats that aren't listed above, newest first. Click one to reopen it, in Talpy Chat, a terminal or a Claude Code panel (the switch at the top of the list).") +
+              ? "This account's latest chats that aren't listed above, newest first. Click one to open it in Talpy Chat; its menu (⋯, or a right-click) has Open in, to reopen it in a terminal or a Claude Code panel."
+              : "This account's latest chats that aren't listed above, newest first. Click one to reopen it, as Click opens says; its menu (⋯, or a right-click) has Open in, for every other place.") +
               " Show more lists more of them; folded again, it lists the first ones again. Every chat of a project is in the Projects tab."}
             onClick={() => toggleRecent(key)}
           >
@@ -65,7 +63,6 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
           </button>
           {open && how ? (
             <>
-              <OpenIn how={how} />
               <ul class="recent-list">
                 {recent.all.slice(0, recent.shown).map((c) => <RecentLine key={c.key} chat={c} group={group} how={how} />)}
               </ul>
@@ -88,8 +85,6 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
           </button>
           {starredOpen && how ? (
             <>
-              {/* (the switch here too while Recent chats is folded) */}
-              {open ? null : <OpenIn how={how} />}
               <ul class="recent-list">
                 {starred.slice(0, starredShown).map((c) => <RecentLine key={c.key} chat={c} group={group} how={how} />)}
               </ul>
@@ -103,34 +98,3 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
 }
 
 const NONE: ReadonlySet<string> = new Set();
-
-// Where an account's chats reopen: Talpy Chat | Terminal | Claude Code panel
-function OpenIn({ how }: { how: Reopen }) {
-  const half = (where: ReopenIn, icon: IconName | "logo", text: string, available: boolean, checked: boolean, title: string) => (
-    <button
-      type="button"
-      class={"tag with-icon open-in-half" + (available ? " clickable" : " unavailable")}
-      aria-pressed={checked}
-      aria-disabled={!available}
-      title={title}
-      onClick={() => available && post({ type: "setReopenIn", where })}
-    >
-      {icon === "logo" ? <TalpyChatLogo /> : <Icon name={icon} />}
-      {text}
-    </button>
-  );
-  const { talpyHere, cliHere, codeHere, inTalpy, inCode, talpyTitle, talpyHint, terminalHint, codeHint, cliHint, cliNote } = how;
-  const note = cliNote ? `\n${cliNote}` : ""; // (the claude found is the Claude Code extension's)
-  return (
-    <>
-      <div class="open-in small" role="group" aria-label="Where recent chats reopen">
-        <span class="muted">Open in:</span>
-        {half("talpyChat", "logo", "Talpy Chat", talpyHere, inTalpy, `${talpyTitle}\n${talpyHint}${talpyHere ? note : ""}`)}
-        {half("terminal", I.terminal, "Terminal", cliHere, cliHere && !inCode && !inTalpy,
-              (cliHere ? `Reopen chats in a terminal\n${terminalHint}${note}` : `No claude command\n${terminalHint}\n${cliHint}`))}
-        {half("claudeCode", I.openWindow, "Claude Code panel", codeHere, inCode, (codeHere ? "Reopen chats in a Claude Code panel\n" : "Not here\n") + codeHint)}
-      </div>
-      {!cliHere && !codeHere ? <div class="open-in-why small muted">{`${terminalHint} ${codeHint}`}</div> : null}
-    </>
-  );
-}

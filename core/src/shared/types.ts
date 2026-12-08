@@ -731,10 +731,11 @@ export interface ViewSettings {
   talpyLevel?: TalpyLevel; // (none: playful)
   chatPets: number;
   recentChats: number;
-  reopenIn: ReopenIn; // where recent chats reopen (the switch above them)
+  reopenIn: ReopenIn; // where a chat that isn't running opens as itself: Click opens' value (settings.ts reopenIn)
   recapCurrency?: string; // the Recap tab's amounts: "USD", "EUR", …
   recapRules?: boolean; // the Recap tab suggests rules for the permission prompts you answered
-  clickOpensPane?: boolean; // a click on a chat opens its tab (else the chat itself)
+  clickOpensPane?: boolean; // a click on a chat opens its tab (else the chat itself): Click opens is Talpy Chat
+  clickOpens?: ReopenIn; // talpyDen.clickOpens, what a click on a chat opens (none: older cores', as clickOpensPane says)
   zoom?: number; // talpyDen.zoom (none: 1): VS Code's views' text; the app's windows' zoom is the app's (windows.ts setAppZoom)
   showContainers?: boolean; // containers are in the hosts picker (talpyDen.showContainers)
   // VS Code's window with Talpy Chat's view in the side bar (1.106 or later): where a chat opens by default
@@ -1317,7 +1318,6 @@ export type WebviewMessage =
   | { type: "answerPermission"; chat: ChatRef; decision: Decision; note?: string; answers?: Answers; shown: AskShown | null } // what a waiting chat asks (shown: the prompt you answer)
   | { type: "openInClaudeCode"; chat: ChatRef }
   | { type: "moveToClaudeCode"; chat: ChatRef } // a chat in a terminal: Claude quits there, the chat reopens in a Claude Code panel
-  | { type: "setReopenIn"; where: ReopenIn }
   | { type: "stop"; chat: ChatRef }
   | { type: "dismiss"; chat: ChatRef }
   | { type: "hide"; kind: "plans" | "memories" | "projects"; groupId?: string; host?: string; id: string } // id: the plan's or memory's key, a project's folder

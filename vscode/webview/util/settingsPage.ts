@@ -119,8 +119,11 @@ export function fieldValue(spec: SettingSpec, text: string): { value?: unknown; 
 }
 
 // Whether a row is one the search finds: each of its words (any case) in the row's title (with its section, as it
-// shows), its description (VS Code's, or the app's where they differ) or its id ("talpyDen.recentChats"); no words, all
+// shows), its description (VS Code's, or the app's where they differ) or its id ("talpyDen.recentChats"); no words, all;
+// "@id:" and ids with commas (as VS Code's: "@id:talpyDen.clickOpens,talpyDen.chatOpensIn"), those settings alone
 export function matches(row: SettingRow, query: string): boolean {
+  const ids = idsOf(query);
+  if (ids) return ids.includes(PREFIX + row.spec.key);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const { category, label } = rowTitle(row);
@@ -136,9 +139,15 @@ export function foundText(count: number): string {
 
 // The setting a search names by its id ("talpyDen.oldChats": Open Settings on one setting, a link of the dashboard's),
 // else undefined
+// else undefined; "@id:" with ids, the first's
 export function queriedKey(query: string): string | undefined {
-  const named = query.trim();
+  const named = idsOf(query)?.[0] ?? query.trim();
   return named.startsWith(PREFIX) && named.length > PREFIX.length && !/\s/.test(named) ? named.slice(PREFIX.length) : undefined;
+}
+
+function idsOf(query: string): string[] | undefined {
+  const q = query.trim();
+  return q.startsWith("@id:") ? q.slice(4).split(",").map((id) => id.trim()).filter(Boolean) : undefined;
 }
 
 // The row's gear's menu (VS Code's settings editor's: Reset Setting, on while the file sets it); a system row's none

@@ -8,12 +8,11 @@ import type { AccountInput, HeroInput, PetStage, StageCallbacks } from "../pets/
 import { useStore } from "./store";
 import { hostVisible, pageVisible } from "./stores";
 
-// A pet (its name tag, the hero's headline) goes to the chat's own window, its
-// terminal or Claude Code panel; only a click on the chat's name opens its tab
-// here (as on Plasma)
+// A pet (its name tag, the hero's headline) opens its chat as a click on the chat's name does: what Click opens says
+// (Talpy Chat, by default); its menu's Open in has its terminal or Claude Code panel
 export const stageCallbacks: StageCallbacks = {
   open(chat: ChatRef) {
-    post({ type: "openWindow", chat });
+    post({ type: "open", chat });
   },
   saveBest(game, meters) {
     post({ type: "gameBest", game, best: meters });
