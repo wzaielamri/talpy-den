@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.27.0 (2026-12-08)
 
 - **Continue a chat that's open in VS Code's Claude panel, from Talpy Chat:** the panel takes no message from outside, so **Continue here as a copy** has Claude go on with a copy of the chat in the background, as a resume in a terminal does, and Talpy Chat follows the copy; the panel keeps the original. **Copy and open its panel** (and Enter, and *Send when this turn ends*) still put your message in the clipboard and show the chat there. In a folder used only in VS Code, Claude's folder-trust question comes first, as for any background chat.
 - **README:** a short Quick start: install, run, and what the dashboard shows.
