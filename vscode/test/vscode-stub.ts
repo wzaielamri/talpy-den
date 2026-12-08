@@ -15,6 +15,8 @@ export const recorded = {
   messages: [] as string[],
   panels: [] as { sent: unknown[]; receive(m: unknown): void; show(visible: boolean): void; activate(on: boolean): void; dispose(): void; readonly disposed: boolean }[],
   quickPicks: [] as StubQuickPick[],
+  // the custom editors registered (by view type: its provider)
+  customEditors: new Map<string, unknown>(),
 };
 
 // Listeners of a kind of event, each with a disposable that takes it off; size: how many listen
@@ -230,6 +232,10 @@ export const window = {
   registerWebviewViewProvider: (id: string, provider: unknown) => {
     recorded.viewProviders.set(id, provider);
     return disposable();
+  },
+  registerCustomEditorProvider: (viewType: string, provider: unknown) => {
+    recorded.customEditors.set(viewType, provider);
+    return { dispose: () => void recorded.customEditors.delete(viewType) };
   },
   registerUriHandler: (handler: unknown) => {
     recorded.uriHandlers.push(handler);

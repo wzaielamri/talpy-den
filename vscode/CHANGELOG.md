@@ -4,6 +4,9 @@
 
 ### New
 
+- Drag a chat's name from the dashboard onto the editor area to open it in Talpy Chat in a tab
+  there, or in a new group beside one (drop it on an edge), as with a file. A chat open in the side
+  bar or another tab moves there. These tabs come back when VS Code reloads the window.
 - A chat's **⋯** menu has **Open in ▸ Side Bar** and **Editor Tab**, the default place marked, and
   **Change default…** (Settings at Chat Place). With tabs the default, Talpy Chat's view stays in
   the side bar for the chats you put there.

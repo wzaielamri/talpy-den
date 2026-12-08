@@ -35,6 +35,8 @@ export class ChatSurfaces implements PaneSurfaces {
   private readonly tabs = new Set<ChatSurface>(); // (the chats in tabs of their own)
   private sideNext: (() => void) | undefined; // (what opens once the view is made)
   private placing = false; // (a chat takes the view's place: no empty view in between)
+  // (the tabs VS Code made for a chat, by its "<host>|<chat id>", for its Talpy Chat to take: chatEditor.ts)
+  private readonly adopted = new Map<string, vscode.WebviewPanel>();
   private readonly settings: Settings; // (this window's)
   private readonly placeChanged = new Emitter<void>();
   // (whether openLater would wait, or where a chat opens, may have changed: the view made, shown, hidden or gone,
@@ -143,9 +145,9 @@ export class ChatSurfaces implements PaneSurfaces {
 
   // A chat's page: the side bar's view as its panel, with the side bar its place or asked (where) (the chat that was
   // there closes: a message it held still goes); else, or with a tab asked, a tab of its own
-  open(_key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
     const view = this.sideFor(where) ? this.sideView : undefined;
-    const surface = new ChatSurface(view ? this.viewPanel(view) : this.tabPanel(title), page, this.extensionUri, this.host,
+    const surface = new ChatSurface(key, view ? this.viewPanel(view) : this.tabPanel(title, key), page, this.extensionUri, this.host,
                                     () => !!this.side?.active, (s, to) => this.move(s, to));
     surface.title = title; // (the view's too: the chat's name after its own)
     if (view) this.setSide(surface);
@@ -162,12 +164,15 @@ export class ChatSurfaces implements PaneSurfaces {
   private move(surface: ChatSurface, where: ChatWhere): void {
     if (surface.closed) return;
     if (where === "tab") {
-      if (surface !== this.side) return surface.reveal();
+      // (a tab VS Code made for it, where it was dropped: it moves there, from the side bar or from its tab)
+      const dropped = this.adopted.get(surface.key);
+      if (surface !== this.side && !dropped) return surface.reveal();
       const was = surface.panelNow;
-      this.setSide(undefined);
-      surface.moveInto(this.tabPanel(surface.title));
-      this.inTab(surface);
-      was.dispose(); // (the view let go: its empty page)
+      const fromSide = surface === this.side;
+      if (fromSide) this.setSide(undefined);
+      surface.moveInto(this.tabPanel(surface.title, surface.key));
+      if (fromSide) this.inTab(surface);
+      was.dispose(); // (the view let go: its empty page; or the tab it was in, closed)
       return;
     }
     if (surface === this.side || !this.hasSide()) return surface.reveal();
@@ -212,8 +217,13 @@ export class ChatSurfaces implements PaneSurfaces {
     return panel;
   }
 
-  // A tab of its own, in the editor group in front
-  private tabPanel(title: string): vscode.WebviewPanel {
+  // A tab of its own: the one VS Code made for the chat where it was dropped (adopt), else one in the editor group in front
+  private tabPanel(title: string, key: string): vscode.WebviewPanel {
+    const dropped = this.adopted.get(key);
+    if (dropped) {
+      this.adopted.delete(key);
+      return dropped;
+    }
     const panel = vscode.window.createWebviewPanel("talpyDen.chat", title, vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
@@ -222,6 +232,23 @@ export class ChatSurfaces implements PaneSurfaces {
     });
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, "media", "talpy-chat.svg"); // (Talpa with a speech bubble, in colour: both themes)
     return panel;
+  }
+
+  // A tab VS Code made for a chat (chatEditor.ts: dropped on the editor area, or brought back as the window reloads), for
+  // its Talpy Chat to take as it opens in a tab (open, or move: there already, it moves to it); its page may run
+  // scripts and load what a tab's may. adopted: whether it's still waiting (not taken: the window closes it)
+  adopt(key: string, panel: vscode.WebviewPanel): void {
+    panel.webview.options = chatWebviewOptions(this.extensionUri, this.host.environment.variables);
+    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, "media", "talpy-chat.svg");
+    this.adopted.set(key, panel);
+    panel.onDidDispose(() => {
+      if (this.adopted.get(key) === panel) this.adopted.delete(key);
+    });
+  }
+  adoptedWaits(key: string, panel: vscode.WebviewPanel): boolean {
+    if (this.adopted.get(key) !== panel) return false;
+    this.adopted.delete(key);
+    return true;
   }
 
   // (a chat in a tab: Move to Side Bar finds it, till it closes)
@@ -256,9 +283,11 @@ class ChatSurface implements PaneSurface {
   readonly onDidChangeView: Event<void> = this.viewChanged.event;
   readonly onDidDispose: Event<void> = this.gone.event;
 
-  // page: what its page starts with (loaded again on a move); sideFocused: the side bar's chat has the focus, so a tab's
-  // keys aren't its own though it's the editor in front; mover: its surfaces' move (moveTo)
-  constructor(panel: vscode.WebviewPanel, private page: ChatPage, private extensionUri: vscode.Uri, private host: HostServices,
+  // key: its chat's "<host>|<chat id>" as it opened (a tab VS Code made for it: ChatSurfaces.adopt); page: what its page
+  // starts with (loaded again on a move); sideFocused: the side bar's chat has the focus, so a tab's keys aren't its own
+  // though it's the editor in front; mover: its surfaces' move (moveTo)
+  constructor(readonly key: string, panel: vscode.WebviewPanel, private page: ChatPage, private extensionUri: vscode.Uri,
+              private host: HostServices,
               private sideFocused: () => boolean, private mover: (surface: ChatSurface, where: ChatWhere) => void) {
     this.bind(panel);
     this.load();

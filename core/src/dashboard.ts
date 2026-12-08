@@ -1569,6 +1569,12 @@ export class Dashboard implements Disposable {
                  ...(o.host ? { host: o.host } : {}) } : null;
   }
 
+  // ... and by its id (VS Code's chat tab, chatEditor.ts: session.ts chatById)
+  openChatById(host: string, id: string): ChatRef | null {
+    const o = this.openChats.find((x) => x.chatId === id && x.host === host);
+    return o ? this.openChat(o.host, o.key) : null;
+  }
+
   // A chat a click names that the status doesn't list: one of an account's
   // recent chats a bigger check listed, or one of the Projects tab's (this
   // computer's, or the host's shown it's on)

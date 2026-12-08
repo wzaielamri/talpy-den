@@ -2,11 +2,42 @@
 // extension does the work (open, stop, share, menus); the webview only says
 // which chat, as a ChatRef.
 
+import { chatResource } from "../../../core/src/shared/chatDrag";
 import { canEndChat, hasTurn, HIDDEN_NOUNS, type HiddenKind, petKeyOf, hostLabel } from "../../../core/src/shared/model";
 import type { ChatRef, Group, Session } from "../../../core/src/shared/types";
 import type { StageChat } from "../pets/api";
 import { shell } from "./shell";
 import { words } from "./words";
+
+// A chat's name dragged onto VS Code's editor area: its Talpy Chat in a tab where it's let go (a new group beside one,
+// on its edge), as a file's name does. The drag names the chat as a resource (core/src/shared/chatDrag.ts), which the
+// extension's editor for it opens (vscode/src/chatEditor.ts); ResourceURLs, the one kind of drag VS Code's editor area
+// opens (not text/uri-list: a text editor would take that as text). Its label: VS Code's, the name 10 px right of and
+// below the pointer. VS Code's page only (the app's rows drag into its chat area: area/drag.ts), and a chat with an id
+export function editorDrag(chat: ChatRef): { draggable?: boolean; onDragStart?: (e: DragEvent) => void } {
+  const resource = shell === "vscode" ? chatResource(chat.host ?? "", chat.chatId || chat.sessionId) : null;
+  if (!resource) return {};
+  return {
+    draggable: true,
+    onDragStart: (e) => {
+      const data = e.dataTransfer;
+      if (!data) return;
+      data.setData("ResourceURLs", JSON.stringify([resource]));
+      data.effectAllowed = "copyMove";
+      const label = document.createElement("div");
+      label.className = "area-drag-label";
+      label.textContent = chat.name;
+      document.body.appendChild(label);
+      data.setDragImage(label, -10, -10);
+      setTimeout(() => label.remove(), 0);
+    },
+  };
+}
+
+// What a draggable name's tooltip ends with (editorDrag)
+export function editorDragHint(chat: ChatRef): string {
+  return editorDrag(chat).draggable ? "\nDrag it to the editor area to open it in an editor tab." : "";
+}
 
 // An account's key: ids are only unique per machine
 export function groupKeyOf(g: Group): string {

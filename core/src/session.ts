@@ -71,6 +71,7 @@ export interface SessionOptions {
 export type SessionCall =
   | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
   | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
+  | { call: "chatTab"; host: string; id: string }
   | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
   | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
@@ -97,6 +98,8 @@ export interface StartedSession extends Session { dispose(end?: SessionEnd): Pro
 // once a week, for whichever window asks first)
 const MONDAY_FIRST_MS = 60000;
 const MONDAY_EVERY_MS = 30 * 60000;
+// (a chat tab VS Code brings back as the window starts: how long its chat's first check is waited for, chatById)
+const CHAT_TAB_WAIT_MS = 30000;
 
 export function startSession(host: HostServices, ports: SessionPorts, options: SessionOptions): StartedSession {
   // What the session made, in order, each undone in reverse by dispose; a throw as it's built undoes what was made
@@ -264,6 +267,35 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   showWindow(first);
   void dash.start();
 
+  // A chat by its id (chatTab's): its row, its Recent line, or the one Talpy Chat has open; before its machine's first
+  // check came (a tab VS Code brings back as the window starts), that check is waited for, CHAT_TAB_WAIT_MS at most (a
+  // host not listed, or one whose check failed, isn't waited for)
+  const chatById = (host: string, id: string): Promise<ChatRef | null> => {
+    const now = (): ChatRef | null => {
+      const { session, recent } = findPaneRow(dash.state(), host, id);
+      return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : dash.openChatById(host, id);
+    };
+    const checked = () => {
+      const state = dash.state();
+      if (!host) return !!state.status;
+      const h = state.hosts.find((x) => x.name === host);
+      return !h || !!h.result || !!h.error;
+    };
+    const found = now();
+    if (found || checked()) return Promise.resolve(found);
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        watch.dispose();
+        resolve(now());
+      };
+      const timer = setTimeout(done, CHAT_TAB_WAIT_MS);
+      const watch = dash.onState(() => {
+        if (checked() || now()) done();
+      });
+    });
+  };
+
   // A chat a caller names (the tray's item), as the core knows it now: by its row's key, else one of a bigger check's
   // or the Projects tab's; else by its id (its row's key changed: it ended, it moved); null when no list has it
   const chatNow = (ref: ChatRef): ChatRef | null => {
@@ -291,6 +323,15 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
             return;
           }
           return actions.open(chat);
+        }
+        case "chatTab": {
+          // A chat put in an editor tab (VS Code: its row's name dragged onto the editor area, or the tab brought back as
+          // the window reloads: chatEditor.ts): its Talpy Chat there, by its id, as the core knows it then; none, nothing
+          // (the window closes that tab). A made-up chat opens none
+          if (actions.demoOnly() || typeof call.host !== "string" || typeof call.id !== "string") return;
+          const chat = await chatById(call.host, call.id);
+          if (chat && !disposed) panes.openInTab(chat);
+          return;
         }
         case "nextChat":
           return actions.nextChat(call.needsYou === true);

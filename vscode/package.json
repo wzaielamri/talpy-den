@@ -76,6 +76,18 @@
         }
       ]
     },
+    "customEditors": [
+      {
+        "viewType": "talpyDen.chatEditor",
+        "displayName": "Talpy Chat",
+        "selector": [
+          {
+            "filenamePattern": "*.talpychat"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
     "views": {
       "talpyDenChat": [
         {

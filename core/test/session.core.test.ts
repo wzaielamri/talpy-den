@@ -366,6 +366,32 @@ for (const mode of MODES) {
     }
   });
 
+  // VS Code's chat tab (a row's name dragged onto the editor area, or the tab brought back as the window reloads:
+  // chatEditor.ts): the chat by its id, in a tab of its own; one open already moves there; an id no list has opens nothing
+  test(`${mode}: chatTab opens the chat by its id in a tab of its own`, linuxOnly, async () => {
+    const world = newWorld();
+    const page = world.fakes.pages.open({ ready: true });
+    const session = started(world, sessions);
+    try {
+      // (asked before the first check came, as a tab brought back at the window's start is: it waits for it)
+      const asked = session.run({ call: "chatTab", host: "", id: SHORT });
+      assert.ok(await until(() => world.fakes.chats.opened.length > 0), "its pane");
+      await asked;
+      const pane = world.fakes.chats.opened[0];
+      assert.deepEqual([pane.title, pane.where, pane.key], ["Bench short chat", "tab", `|${SHORT}`]);
+      await session.run({ call: "chatTab", host: "", id: SHORT });
+      assert.deepEqual([world.fakes.chats.opened.length, pane.moves], [1, ["tab"]], "open already: the same pane, moved to the tab");
+      await session.run({ call: "chatTab", host: "", id: "c0000000-0000-4000-8000-000000000009" });
+      await session.run({ call: "chatTab", host: "nowhere", id: LONG });
+      await session.run({ call: "chatTab", host: 7, id: LONG } as never);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(world.fakes.chats.opened.length, 1, "no such chat, no such host, no host: nothing opens");
+      assert.ok(listed(page.posts).length === 3);
+    } finally {
+      await done();
+    }
+  });
+
   // (release 4) the app's tray item with Open chats in the chat area: its tile (made and shown), not a window
   test(`${mode}: the app's openChat opens the chat where Open chats in says`, linuxOnly, async () => {
     const world = newWorld("app");
