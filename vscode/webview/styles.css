@@ -2205,6 +2205,23 @@ button.wf-phase-line:hover {
   padding: 4px 0;
 }
 
+/* This computer's head (App.tsx: while SSH hosts or containers show): its first account as close under it as a host's;
+   first in the list (lead), nothing above it to be set off from */
+.this-computer + .group {
+  padding-top: 6px;
+}
+
+.this-computer.lead {
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: none;
+}
+
+/* hidden (Hide This Computer): its chats that run, under its head as a host's account's rows */
+.here-running {
+  padding-bottom: 8px;
+}
+
 .spinner {
   flex: none;
   width: 10px;

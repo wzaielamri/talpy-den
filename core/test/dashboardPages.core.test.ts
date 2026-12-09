@@ -37,6 +37,7 @@ function setup(state: ViewState = demoState(NOW), projects = demoProjects(NOW), 
     ...quiet(),
     state: () => state,
     shownHosts: () => state.hosts.map((h) => h.name),
+    thisComputerHidden: () => !!state.thisComputerHidden,
     setVisible() {},
     dismissDigest: record("dismissDigest"),
     pollHost: record("pollHost"),
@@ -418,6 +419,30 @@ test("a Star from a chat window's or a tile's header reads the Projects tab agai
   panes.starred(undefined);
   await tick();
   assert.ok(page.of("projects").length > before, "the Projects tab read again");
+});
+
+// Hide This Computer: the pages get of this computer only its chats that run (the status bar, badge and
+// notifications keep the whole state: the dashboard's), its projects aren't read, and the eye's hide and show go
+// to the actions
+test("this computer hidden: a page gets its running chats alone, no projects of it; the eye hides and shows it", async () => {
+  const state: ViewState = { ...demoState(NOW), thisComputerHidden: true };
+  const all = state.status!.groups.flatMap((g) => g.sessions);
+  const running = all.filter((s) => s.pid != null || s.state === "working" || s.state === "waiting");
+  assert.ok(running.length > 0 && running.length < all.length, "the demo has chats that run and some that don't");
+  const { calls, receive, page } = setup(state);
+  receive({ type: "ready" });
+  const sent = (page.of("state")[0] as { state: ViewState }).state;
+  assert.deepEqual(sent.status!.groups.flatMap((g) => g.sessions).map((s) => s.key), running.map((s) => s.key));
+  assert.ok(sent.status!.groups.every((g) => !g.recent.length && !g.starred?.length && !g.plans?.length && !g.memories?.length));
+  assert.equal(sent.thisComputerHidden, true);
+  assert.equal(state.status!.groups.flatMap((g) => g.sessions).length, all.length, "the dashboard's own state as it was");
+  receive({ type: "projects" });
+  await new Promise((r) => setTimeout(r, 10));
+  const projects = page.of("projects") as { data: unknown }[];
+  assert.ok(projects.length > 0 && projects.every((p) => p.data === null), "this computer's projects neither read nor sent");
+  receive({ type: "hideThisComputer" });
+  receive({ type: "showThisComputer" });
+  assert.deepEqual(calls.filter((c) => /ThisComputer/.test(c.name)).map((c) => c.name), ["hideThisComputer", "showThisComputer"]);
 });
 
 test("a switch whose action failed is answered not ok", async () => {

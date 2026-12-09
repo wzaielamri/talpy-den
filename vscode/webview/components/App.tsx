@@ -31,10 +31,10 @@ import { UnseenLines } from "./UnseenLines";
 import { Header } from "./Header";
 import { HeroStage } from "./HeroStage";
 import { HostSection } from "./HostSection";
-import { I, Icon } from "../util/icons";
 import { Messages } from "./Messages";
 import { PermsView } from "./PermsView";
 import { Reading } from "./Reading";
+import { HereRunning, ThisComputerHead } from "./ThisComputer";
 import { WeekView } from "./WeekView";
 
 const appClass = "app" + (editorTab ? " tab" : "");
@@ -136,6 +136,8 @@ export function App() {
     waitingState: waiting ? stateText(waiting.session, Date.now()) : "",
   };
   const local = state.status ? state.status.groups : [];
+  // (Hide This Computer: the core sent only its accounts with a chat that runs, those chats alone, model.ts dashboardState)
+  const hereHidden = !!state.thisComputerHidden;
   const hostsInOrder = thisWindowFirst(state.hosts);
   const hostSection = (h: HostState) => (
     <Guarded key={h.name} what={h.name}>
@@ -172,7 +174,7 @@ export function App() {
           <main key="week" {...tabIn}>
             <Guarded what="the week">
               <WeekView hosts={state.hosts.filter((h) => h.ok && !!h.result).map((h) => h.name)}
-                currency={state.settings.recapCurrency ?? "EUR"} />
+                currency={state.settings.recapCurrency ?? "EUR"} hereHidden={hereHidden} />
             </Guarded>
           </main>
         ) : projectsTab ? (
@@ -199,25 +201,27 @@ export function App() {
             ) : null}
             {/* a Remote-SSH window's host first ("this window"), then this computer's accounts, then the other hosts */}
             {(focus ? [] : hostsInOrder.first).map(hostSection)}
-            {/* (then this computer's accounts get a head of their own, so they don't read as that host's) */}
-            {!focus && hostsInOrder.first.length > 0 && local.length > 0 ? (
-              <div class="host this-computer" aria-label="This computer">
-                <div class="host-head">
-                  <Icon name={I.computer} class="host-icon" />
-                  <h2 class="host-name">This computer</h2>
-                  {state.status?.host ? <span class="host-machine small muted">{state.status.host.split(".")[0]}</span> : null}
-                </div>
-              </div>
+            {/* (with SSH hosts or containers shown, this computer's accounts get a head of their own, so they don't read
+                as a host's, with the eye that hides this computer or shows it again) */}
+            {!focus && state.hosts.length > 0 ? (
+              <ThisComputerHead machine={state.status?.host?.split(".")[0] ?? ""} hidden={hereHidden} lead={hostsInOrder.first.length === 0}
+                demo={!!state.demo} />
             ) : null}
-            {(focus ? [] : local).map((g) => (
+            {/* (hidden: its chats that run alone, rows with nothing else of it) */}
+            {!focus && hereHidden ? (
+              <Guarded what="this computer's running chats">
+                <HereRunning groups={local} />
+              </Guarded>
+            ) : null}
+            {(focus || hereHidden ? [] : local).map((g) => (
               <Guarded key={groupKeyOf(g)} what={g.name}>
                 <GroupSection group={g} accounts={local.length} />
               </Guarded>
             ))}
             {/* chats that keep going and tasks queued on hosts that aren't shown: they go on all the same */}
             {!focus && state.status ? <UnseenLines shown={state.hosts.map((h) => h.name)} /> : null}
-            {/* No account here, but SSH hosts shown: one quiet line where this computer's accounts go */}
-            {!focus && state.status && local.length === 0 && state.hosts.length > 0 ? (
+            {/* No account here, but SSH hosts shown: one quiet line where this computer's accounts go (none while it's hidden) */}
+            {!focus && state.status && !hereHidden && local.length === 0 && state.hosts.length > 0 ? (
               <div class="no-sessions muted">No Claude Code config on this computer</div>
             ) : null}
             {(focus ? [] : hostsInOrder.rest).map(hostSection)}

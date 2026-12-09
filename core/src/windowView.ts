@@ -24,9 +24,11 @@ import type { GameName, ViewState } from "./shared/types";
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
 const GAMES: GameName[] = ["peekaboo", "run", "dig"]; // (the widget's menu's order)
 
-// What's hidden of each kind, here and on the hosts shown (Show Hidden … Again's count), in HIDDEN_KINDS' order
+// What's hidden of each kind, here (not while this computer is hidden) and on the hosts shown (Show Hidden … Again's
+// count), in HIDDEN_KINDS' order
 function hiddenCounts(state: ViewState): { kind: HiddenKind; count: number }[] {
-  return HIDDEN_KINDS.map((kind) => ({ kind, count: hiddenCount(state.status, kind) + state.hosts.reduce((sum, h) => sum + hiddenCount(h.result, kind), 0) }));
+  const here = state.thisComputerHidden ? null : state.status;
+  return HIDDEN_KINDS.map((kind) => ({ kind, count: hiddenCount(here, kind) + state.hosts.reduce((sum, h) => sum + hiddenCount(h.result, kind), 0) }));
 }
 
 // The status bar item; showUsage: the settings show the usage in it (talpyDen.showUsageInStatusBar)
@@ -92,6 +94,10 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   context["talpyDen.talpyLevel"] = state.settings.talpyLevel ?? "playful";
   // (Show Hidden … Again shows only when something of that kind is hidden here or on a host shown)
   for (const { kind, count } of hiddenCounts(state)) context[`talpyDen.hidden.${kind}`] = count > 0;
+  // (Hide This Computer only while an SSH host or a container shows and this computer does too; Show This Computer
+  // while it's hidden)
+  context["talpyDen.canHideThisComputer"] = !state.demo && state.hosts.length > 0 && !state.thisComputerHidden;
+  context["talpyDen.thisComputerHidden"] = !!state.thisComputerHidden;
   // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
   context["talpyDen.planFolders"] = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")),
                                                  ...[...projectPlans].map((f) => path.dirname(f))])];

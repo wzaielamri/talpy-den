@@ -9,6 +9,11 @@
   your prompts or Claude's replies opens in Talpy Chat with its find bar on the words, at that match (read in first
   when it's further back), the keyboard in the find bar: Enter goes to the next match. A first search of a long history
   that runs out of time says so, and the next one goes on from there.
+- **Hide This Computer:** while SSH hosts or containers are shown, the eye on the new *This computer*
+  heading, the view's **⋯** menu or the host picker's *This computer* line leaves this computer out
+  of the view, the Projects tab and the Recap. A chat running here still shows under the heading,
+  and still notifies and counts. **Show This Computer** brings it back, and so does taking the last
+  host or container off the view. Setting: `talpyDen.hideThisComputer`.
 
 ### Fixed
 

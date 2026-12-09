@@ -161,6 +161,7 @@ export class Dashboard implements Disposable {
   // chats that were written (a tab of one reads it at once)
   readonly onHostChanged = this.onHostChangedEmitter.event;
   private again = false; // a chat changed while a check ran: check again once it's done
+  private shownBefore = 0; // how many SSH hosts and containers showed at the last syncHosts (Hide This Computer's safety net)
   private readonly settings: Settings; // (this window's)
 
   // host: the window (its focus, settings, folders, dialogs, log); editor: Claude Code's panel in it
@@ -573,8 +574,19 @@ export class Dashboard implements Disposable {
     return list;
   }
 
+  // Hide This Computer, as the dashboard has it now: the choice made, while an SSH host or a container shows (never an
+  // empty dashboard; in a Remote-SSH window its own host counts). Its chats that run still show, notify and count (the
+  // checks read it whole: model.ts dashboardState leaves the rest out of the dashboard's pages); never in the demo
+  thisComputerHidden(): boolean {
+    return this.demoPhase === null && this.settings.hideThisComputer() && this.shownHosts().length > 0;
+  }
+
   private syncHosts(): void {
     const shown = this.shownHosts();
+    // (the last SSH host and container no longer shown while this computer is hidden: it's shown again, and so is the
+    // choice, so nothing stays hidden with no host to say why; a window that starts with none shown changes nothing)
+    if (this.shownBefore > 0 && shown.length === 0 && this.settings.hideThisComputer()) void this.settings.setHideThisComputer(false);
+    this.shownBefore = shown.length;
     for (const name of [...this.hosts.keys()]) {
       if (!shown.includes(name)) {
         const was = this.hosts.get(name);
@@ -1300,18 +1312,21 @@ export class Dashboard implements Disposable {
   // The Recap tab's recap of these days, with the SSH hosts shown whose last
   // check answered (one out of reach would hold it up); machine: one machine's
   // alone ("here", this computer, or one of those hosts; the others still read,
-  // for each account's amount), else all of them
+  // for each account's amount), else all of them: with this computer hidden,
+  // all of those hosts (week.py --not-here; its chats still count in each
+  // account's amount, as for one machine's)
   async week(back: number, account: string, span: WeekSpan = "week", machine = ""): Promise<{ recap?: WeekRecap; error?: string }> {
     if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, account, span) };
     void this.syncRecapHistory();
     const hosts = this.answeringHosts();
     const currency = this.settings.recapCurrency();
-    const one = machine === "here" || hosts.includes(machine) ? machine : "";
+    const hidden = this.thisComputerHidden();
+    const one = (machine === "here" && !hidden) || hosts.includes(machine) ? machine : "";
     return this.backend.week([
       "--span", span,
       "--back", String(back),
       ...(account ? ["--account", account] : []),
-      ...(one ? ["--machine", one] : []),
+      ...(one ? ["--machine", one] : hidden ? ["--not-here"] : []),
       ...(currency !== "USD" ? ["--currency", currency] : []),
       ...hosts.flatMap((h) => ["--host", h]),
       ...this.settings.configDirArgs(),
@@ -1631,10 +1646,13 @@ export class Dashboard implements Disposable {
       const demo = demoState(now, this.demoPhase);
       return withAgent({ ...demo, ...shareUsage(demo.status, demo.hosts, this.settings.sshUsage()), settings: this.viewSettings(), actionError: this.actionError, actionInfo: this.actionInfo });
     }
-    // (an account's plan usage once: shareUsage; the notifications see each machine's own)
+    // (an account's plan usage once: shareUsage, on a host's copy first while this computer is hidden; the
+    // notifications see each machine's own)
     const hosts = this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h);
+    const hidden = this.thisComputerHidden();
     return withAgent({
-      ...shareUsage(this.status, hosts, this.settings.sshUsage()),
+      ...shareUsage(this.status, hosts, this.settings.sshUsage(), hidden),
+      ...(hidden ? { thisComputerHidden: true } : {}),
       errorText: this.errorText,
       settings: this.viewSettings(),
       demo: false,

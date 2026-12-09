@@ -145,7 +145,7 @@ class Home(unittest.TestCase):
         return week.chats_between(cache, self.profiles(), self.now - days * week.DAY_MS, self.now + week.DAY_MS, self.home)
 
     def recap(self, account="", back=0, extra=(), days=14, usage=None, added=(), span="week", kept_since=None, readings=None,
-              machine=None):
+              machine=None, not_here=False):
         """kept_since: when the Recap's first chat began, if earlier than the ones written (ms);
         readings: the plan windows' readings kept (limit_readings)."""
         cache = self.scan()
@@ -154,7 +154,7 @@ class Home(unittest.TestCase):
         first = week.first_activity(cache)
         return week.recap([{"host": "", "chats": chats, "accounts": accounts}, *extra], back, account, self.now,
                           self.home, usage, added, span, min(first, kept_since) if first and kept_since else first, readings,
-                          machine)
+                          machine, not_here)
 
 
 class PriceTests(unittest.TestCase):
@@ -467,6 +467,30 @@ class RecapTests(Home):
         self.assertEqual([p["host"] for p in there["projects"]], ["lab"])
         self.assertEqual((both["machine"], here["machine"], there["machine"]), (None, "", "lab"))
         self.assertEqual(sorted(s["host"] for s in there["sources"]), ["", "lab"])   # (every machine still listed)
+
+    def test_every_machine_but_this_computer(self):
+        # (Hide This Computer: All machines are the hosts shown; this computer's chats count only in each account's
+        # amount, as another machine's, and an account it alone has isn't listed)
+        t0 = self.t0
+        self.write(Transcript().prompt(t0).reply(t0 + 1000, "a").duration(t0 + 2000, 2000), "chat-a", "work")
+        self.write(Transcript().prompt(t0).reply(t0 + 1000, "b").duration(t0 + 3000, 3000), "chat-b", "personal")
+        ids = week.account_ids(self.profiles())[0]
+        work, personal = ids[".claude-work"], ids[".claude-personal"]
+        key = "claude-opus-5-5"
+        host_chat = {"profiles": [".claude"], "accounts": [work], "folder": "/srv/job", "project": "/srv/job",
+                     "name": "train", "turns": [[t0, t0 + 600_000, 600_000, []]], "prompts": [t0], "limits": [],
+                     "hours": {week.hour_key(t0): dict(week.new_hour(), t={key: [0, 1_000_000, 0, 0, 0, 0, 1]})},
+                     "startTokens": None}
+        lab = [{"host": "lab", "chats": {"c1": host_chat}, "accounts": [{"id": work, "name": "work"}]}]
+        hosts, there = self.recap(extra=lab, not_here=True), self.recap(extra=lab, machine="lab")
+        self.assertEqual(hosts["sum"]["workedMs"], 600_000)
+        self.assertEqual([p["host"] for p in hosts["projects"]], ["lab"])
+        self.assertEqual([a["id"] for a in hosts["accounts"]], [work], "personal is only here")
+        self.assertEqual(hosts["accounts"][0]["hosts"], ["lab"])
+        self.assertEqual((hosts["sum"]["cost"], hosts["machine"]), (there["sum"]["cost"], None))
+        self.assertTrue(all(d["weekShare"] == [] for d in hosts["days"]), "no share of a week every machine used")
+        # (one machine asked for wins: this computer's own Recap as before)
+        self.assertEqual(self.recap(extra=lab, machine="", not_here=True)["sum"]["workedMs"], 5000)
 
     def test_limits_hit_by_several_chats_are_one_time(self):
         # (10:00; the limit resets at 19:00, as the message says: every hit before is the plan out once)

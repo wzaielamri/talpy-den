@@ -67,6 +67,8 @@ export const SESSION_COMMANDS: Record<string, SessionCall> = {
   "talpyDen.forgetRecapHistory": { call: "forgetRecapHistory" },
   "talpyDen.oldChats": { call: "oldChats" },
   "talpyDen.pickHosts": { call: "pickHosts" },
+  "talpyDen.hideThisComputer": { call: "hideThisComputer" },
+  "talpyDen.showThisComputer": { call: "showThisComputer" },
   "talpyDen.newChat": { call: "newChat" },
   "talpyDen.findChat": { call: "findChat" },
   "talpyDen.showRemoved": { call: "showHidden", kind: "chats" },
@@ -146,7 +148,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.pickHosts", "Show Claude on SSH Hosts and Containers…", { icon: "server", toolbar: 2 }),
   session("talpyDen.newChat", "New Chat…"),
   session("talpyDen.findChat", "Find a Chat…", { icon: "search", toolbar: 1 }),
-  session("talpyDen.nextChat", "Go to the Chat That Needs You", { menuWhen: "talpyDen.needsYou", menu: "1_view@6" }),
+  session("talpyDen.nextChat", "Go to the Chat That Needs You", { menuWhen: "talpyDen.needsYou", menu: "1_view@7" }),
   session("talpyDen.talpyChatNeedsYou", "Talpy Chat with the Chat That Needs You"),
   session("talpyDen.showRemoved", "Show Hidden Chats Again", { when: "talpyDen.hidden.chats", menuWhen: "talpyDen.hidden.chats", menu: "1_view@2" }),
   session("talpyDen.showHiddenPlans", "Show Hidden Plans Again", { when: "talpyDen.hidden.plans", menuWhen: "talpyDen.hidden.plans", menu: "1_view@3" }),
@@ -154,6 +156,11 @@ export const APP_COMMANDS: readonly AppCommand[] = [
     { when: "talpyDen.hidden.memories", menuWhen: "talpyDen.hidden.memories", menu: "1_view@4" }),
   session("talpyDen.showHiddenProjects", "Show Hidden Projects Again",
     { when: "talpyDen.hidden.projects", menuWhen: "talpyDen.hidden.projects", menu: "1_view@5" }),
+  // (one or the other: Hide while an SSH host or a container shows, Show while this computer is hidden)
+  session("talpyDen.hideThisComputer", "Hide This Computer",
+    { when: "talpyDen.canHideThisComputer", menuWhen: "talpyDen.canHideThisComputer", menu: "1_view@6" }),
+  session("talpyDen.showThisComputer", "Show This Computer",
+    { when: "talpyDen.thisComputerHidden", menuWhen: "talpyDen.thisComputerHidden", menu: "1_view@6" }),
   app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menuWhen: "talpyDen.usageBarsWanted", menu: "2_usage@1" }),
   app("talpyDen.removeUsageBars", "Remove the Plan Usage Status-Line Snippet…", "removeUsageBars"),
   app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menu: "2_usage@2" }),
@@ -194,7 +201,7 @@ const LEVEL_ITEMS = (["playful", "quiet", "still"] as const).map((level, i) => (
 // In package.json's order: the games (with the pets shown and Talpy playful), then Talpy's level (with the pets shown),
 // one submenu for each level, the one shown by its clause
 export const APP_SUBMENUS: readonly AppSubmenu[] = [
-  { id: "talpyDen.games", label: "Games", menuWhen: PLAYFUL, menu: "1_view@7",
+  { id: "talpyDen.games", label: "Games", menuWhen: PLAYFUL, menu: "1_view@8",
     items: [{ id: "talpyDen.playPeekaboo", menu: "1_games@1" }, { id: "talpyDen.runWithTalpy", menu: "1_games@2" },
             { id: "talpyDen.digWithTalpy", menu: "1_games@3" }] },
   // (the accounts' three under one, as Games: the owner's "why three things concerning accounts?")
@@ -203,7 +210,7 @@ export const APP_SUBMENUS: readonly AppSubmenu[] = [
             { id: "talpyDen.switchAccount", menu: "1_accounts@3" }] },
   ...(["Playful", "Quiet", "Still"] as const).map((word): AppSubmenu => ({
     id: `talpyDen.talpy.${word.toLowerCase()}`, label: `Talpy: ${word}`, menuWhen: `config.talpyDen.showPet && ${levelIs(word.toLowerCase())}`,
-    menu: "1_view@8", items: LEVEL_ITEMS,
+    menu: "1_view@9", items: LEVEL_ITEMS,
   })),
 ];
 

@@ -38,7 +38,9 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const settings = view.settings;
   const multiProfile = g.profiles.length > 1;
   const limits = g.limits;
-  const usageAge = limits ? planUsageText(limits, g.limitsFrom ?? "", now, g.usageFetchAt) : ""; // (limitsFrom: the newer numbers of the account's copy there, shareUsage)
+  // (limitsFrom: the newer numbers of the account's copy there, shareUsage; "" on a host's: this computer's, hidden)
+  const from = g.limitsFrom === "" && host ? "this computer" : g.limitsFrom ?? "";
+  const usageAge = limits ? planUsageText(limits, from, now, g.usageFetchAt) : "";
   const ui = useStore(uiState);
   const colors = ui.colors;
   const filtered = colors.length > 0;

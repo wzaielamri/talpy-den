@@ -55,6 +55,8 @@ import {
   setClock,
   shareAccounts,
   shareUsage,
+  dashboardState,
+  runsHere,
   shellQuote,
   toLocalClock,
   stateText,
@@ -178,6 +180,42 @@ test("an account on this computer and on hosts shows its plan usage once, the ne
   assert.ok(!team.limitsHidden);
   assert.ok(gpuWork.limitsHidden);
   assert.equal(status.groups[1].limits!.windows[0].pct, 40); // (the answers themselves stay as they were)
+});
+
+// Hide This Computer: an account on this computer and on a host shows its usage on the host's, this computer's
+// account (its running chats' head, if any) then names where the numbers are
+test("this computer hidden: an account it shares with a host shows its usage there", () => {
+  const status = machine([account("work", 80, NOW)]);
+  const hosts = [host("lab", [account("work", 70, NOW - 3600_000)])];
+  const shown = shareUsage(status, hosts, "once", true);
+  const labWork = shown.hosts[0].result!.groups[0];
+  assert.ok(!labWork.limitsHidden);
+  assert.deepEqual([labWork.limits!.windows[0].pct, labWork.limitsFrom], [80, ""], "this computer's newer numbers, on lab");
+  assert.equal(shown.status!.groups[0].limitsFrom, undefined);
+  assert.ok(shareUsage(status, hosts, "once").hosts[0].result!.groups[0].limitsHidden, "shown: on this computer's, as before");
+});
+
+// The chats of this computer that still show while it's hidden: open in Claude (a process), at work or waiting, or
+// finished with a turn you haven't opened; the pages get those alone, the dashboard's state stays whole
+test("this computer hidden: its pages get the chats that run alone, with nothing else of it", () => {
+  const chat = (id: string, extra: Partial<Session>) => ({ sessionId: id, chatId: id, key: id, profileDir: ".claude-work", pid: null, state: "idle", ...extra }) as Session;
+  const open = chat("open", { pid: 42 }), busy = chat("busy", { state: "working" }), asks = chat("asks", { state: "waiting" });
+  const done = chat("done", { state: "done" }), seen = chat("seen", { state: "done" }), idle = chat("idle", {});
+  const finished = new Set([".claude-work/done"]);
+  assert.deepEqual([open, busy, asks, done, seen, idle].map((s) => runsHere(s, finished)), [true, true, true, true, false, false]);
+  const recent = [{ key: "r" }] as unknown as RecentChat[];
+  const work = account("work", 50, NOW, { sessions: [open, seen, done], recent, plans: [{}] as never, memories: [{}] as never });
+  const personal = account("personal", 20, NOW, { sessions: [idle], recent });
+  const state = { ...demoState(NOW), status: { ...machine([work, personal]), dismissed: 3, hiddenPlans: 1 }, finished: [...finished] };
+  assert.equal(dashboardState(state), state, "shown: the state itself");
+  const hidden = { ...state, thisComputerHidden: true };
+  const sent = dashboardState(hidden);
+  assert.deepEqual(sent.status!.groups.map((g) => [g.id, g.sessions.map((s) => s.chatId)]), [["work", ["open", "done"]]], "personal has none that runs");
+  const [mine] = sent.status!.groups;
+  assert.deepEqual([mine.recent, mine.plans, mine.memories, mine.starred], [[], [], [], []]);
+  assert.deepEqual([sent.status!.dismissed, sent.status!.hiddenPlans], [0, 0], "nothing of it to show again");
+  assert.equal(hidden.status.groups[0].sessions.length, 3, "the dashboard's own state as it was");
+  assert.equal(sent.hosts, hidden.hosts);
 });
 
 test("an account on two hosts only shows its usage on the first, with the other's newer numbers", () => {

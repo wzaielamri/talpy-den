@@ -60,8 +60,13 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const errors: string[] = [];
   const watched: string[] = []; // (the hosts whose login is watched)
   const refreshed: string[] = []; // (the checks asked for after an action: "" this computer's, else the host polled)
+  const infos: string[] = []; // (what the dashboard's line said)
   const dash = {
-    demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m), setActionInfo() {},
+    demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m),
+    setActionInfo: (m: string) => void infos.push(m),
+    // (Hide This Computer as the dashboard has it: the setting, while a host shows; the hosts list's ~/.ssh/config)
+    thisComputerHidden: () => fake.values.get("hideThisComputer") === true && (opts.shown ?? []).length > 0,
+    sshHostList: [{ name: "lab" }], loadHosts: async () => undefined, reloadHosts: async () => undefined,
     watchLogin: (host: string) => void watched.push(host),
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => [],
@@ -73,8 +78,49 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const opened: unknown[][] = [];
   actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]),
                     openAt: (...args: unknown[]) => void opened.push(["openAt", ...args]) } as unknown as ChatPanesPort;
-  return { fake, terminals, helpers, errors, watched, refreshed, actions, opened };
+  return { fake, terminals, helpers, errors, watched, refreshed, actions, opened, infos };
 };
+
+// Hide This Computer: only while an SSH host or a container shows (else the dashboard's line says why, nothing set);
+// the hosts list has This computer first, ticked while it shows: unticked, it's hidden, ticked again, shown. Unticking
+// the last host too shows it (never an empty dashboard)
+test("Hide This Computer only with a host shown; This computer in the hosts list hides it and shows it again", async () => {
+  const alone = setup();
+  await alone.actions.hideThisComputer();
+  assert.deepEqual([alone.fake.values.get("hideThisComputer"), alone.infos],
+    [undefined, ["This computer can only be hidden while an SSH host or a container is shown."]]);
+
+  const shown = ["lab"]; // (the hosts the dashboard shows: those picked)
+  const { fake, actions, infos } = setup({ shown });
+  fake.values.set("sshHosts", ["lab"]);
+  fake.values.set("showContainers", false);
+  await actions.hideThisComputer();
+  assert.deepEqual([fake.values.get("hideThisComputer"), infos], [true, []]);
+  await actions.showThisComputer();
+  assert.equal(fake.values.has("hideThisComputer"), false, "shown: the setting's default again");
+
+  // the hosts list: This computer, then the SSH hosts
+  const pick = async (choose: (items: readonly PickItem[]) => readonly PickItem[]) => {
+    const done = actions.pickHosts();
+    await new Promise((r) => setTimeout(r, 0));
+    const qp = fake.recorded.quickPicks.at(-1)!;
+    const listed = qp.items.map((i) => [i.label, !!i.separator, qp.selectedItems.includes(i)]);
+    qp.select(choose(qp.items));
+    qp.accept();
+    await done;
+    return listed;
+  };
+  const listed = await pick((items) => items.filter((i) => i.label === "lab"));
+  assert.deepEqual(listed, [["This computer", false, true], ["SSH hosts", true, false], ["lab", false, true]]);
+  assert.equal(fake.values.get("hideThisComputer"), true, "unticked: hidden");
+  assert.deepEqual((await pick((items) => items.filter((i) => !i.separator)))[0], ["This computer", false, false]);
+  assert.equal(fake.values.has("hideThisComputer"), false, "ticked again: shown");
+  await pick((items) => items.filter((i) => i.label === "lab"));
+  assert.equal(fake.values.get("hideThisComputer"), true);
+  shown.length = 0; // (none picked: none shown)
+  await pick(() => []);
+  assert.deepEqual([fake.values.get("hideThisComputer"), fake.values.get("sshHosts"), infos], [undefined, [], []], "no host left: shown");
+});
 
 // A Delete is asked on its line, in the view: describeDelete gives it the question (the backend's
 // --describe, which deletes nothing), and only an answer there runs delete. Removing a shared chat from

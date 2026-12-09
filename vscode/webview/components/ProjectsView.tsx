@@ -44,12 +44,14 @@ export function ProjectsView() {
   // Asked when the tab is in sight, again every 10 minutes and at the view's
   // Refresh; gone, not read again after a star, a hide or a delete
   const visible = useViewVisible();
+  // (and as this computer is hidden or shown again: its projects left out, or read)
+  const hereHidden = !!view.thisComputerHidden;
   useEffect(() => {
     if (!visible) return undefined;
     post({ type: "projects" });
     const t = setInterval(() => post({ type: "projects" }), 600000);
     return () => clearInterval(t);
-  }, [visible]);
+  }, [visible, hereHidden]);
   useReadAgain(visible, () => post({ type: "projects" }));
   useEffect(() => () => post({ type: "projects", shown: false }), []);
   // A plan dragged near the view's top or bottom edge: the view scrolls
@@ -74,7 +76,8 @@ export function ProjectsView() {
     hiddenBefore.current = hidden;
   }, [hidden]);
   if (!answer) return <Reading text="Reading your chats by project…" />;
-  const projects = answer.data?.projects ?? [];
+  // (this computer hidden: none of its own, also before the core's answer without them comes)
+  const projects = hereHidden ? [] : answer.data?.projects ?? [];
   const hosts = answer.hosts ?? [];
   // (a read that failed says why, above the projects read before it, as Plasma's)
   const error = answer.error ? <div class="msg error" role="alert">Couldn't read your projects: {answer.error}</div> : null;

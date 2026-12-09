@@ -73,6 +73,7 @@ export type SessionCall =
   | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
   | { call: "chatTab"; host: string; id: string }
   | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
+  | { call: "hideThisComputer" } | { call: "showThisComputer" }
   | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
   | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
@@ -329,6 +330,10 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           return dash.showOldChats();
         case "pickHosts":
           return actions.pickHosts();
+        case "hideThisComputer":
+          return actions.hideThisComputer();
+        case "showThisComputer":
+          return actions.showThisComputer();
         case "newChat":
           return actions.newChat();
         case "newChatHere":

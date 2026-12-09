@@ -71,6 +71,9 @@ export class Settings {
     return [...new Set((this.values.get<string[]>("sshHosts", []) ?? []).map((h) => String(h).trim()).filter(Boolean))];
   }
   includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
+  // Hide This Computer: the dashboard shows the SSH hosts and containers alone, and of this computer only its chats that
+  // run (Dashboard.thisComputerHidden: only while one of those shows)
+  hideThisComputer(): boolean { return this.values.get<boolean>("hideThisComputer", false) === true; }
   // A click on a chat (its name, its Talpy, a notification, the tray's item, Find a Chat) opens it in Talpy Chat: Click
   // opens' default
   clickOpensPane(): boolean { return this.clickOpens() === "talpyChat"; }
@@ -307,6 +310,12 @@ export class Settings {
   // (an "application" setting: only your user settings hold it)
   async setSshHosts(hosts: string[]): Promise<void> {
     await this.values.update("sshHosts", hosts, "global");
+  }
+
+  // (as sshHosts: one choice for every window, your user settings'; shown again: the key taken away, its default)
+  async setHideThisComputer(hide: boolean): Promise<void> {
+    if (hide === this.hideThisComputer()) return;
+    await this.values.update("hideThisComputer", hide ? true : undefined, "global");
   }
 
 }

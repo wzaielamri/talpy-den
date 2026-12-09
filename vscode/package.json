@@ -172,6 +172,16 @@
         "category": "Talpy Den"
       },
       {
+        "command": "talpyDen.hideThisComputer",
+        "title": "Hide This Computer",
+        "category": "Talpy Den"
+      },
+      {
+        "command": "talpyDen.showThisComputer",
+        "title": "Show This Computer",
+        "category": "Talpy Den"
+      },
+      {
         "command": "talpyDen.setupUsageBars",
         "title": "Set Up Plan Usage Bars…",
         "category": "Talpy Den"
@@ -678,7 +688,7 @@
         {
           "command": "talpyDen.nextChat",
           "when": "view == talpyDen.view && talpyDen.needsYou",
-          "group": "1_view@6"
+          "group": "1_view@7"
         },
         {
           "command": "talpyDen.openInEditor",
@@ -706,6 +716,16 @@
           "group": "1_view@5"
         },
         {
+          "command": "talpyDen.hideThisComputer",
+          "when": "view == talpyDen.view && talpyDen.canHideThisComputer",
+          "group": "1_view@6"
+        },
+        {
+          "command": "talpyDen.showThisComputer",
+          "when": "view == talpyDen.view && talpyDen.thisComputerHidden",
+          "group": "1_view@6"
+        },
+        {
           "command": "talpyDen.setupUsageBars",
           "when": "view == talpyDen.view && talpyDen.usageBarsWanted",
           "group": "2_usage@1"
@@ -718,22 +738,22 @@
         {
           "submenu": "talpyDen.games",
           "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
-          "group": "1_view@7"
+          "group": "1_view@8"
         },
         {
           "submenu": "talpyDen.talpy.playful",
           "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'playful'",
-          "group": "1_view@8"
+          "group": "1_view@9"
         },
         {
           "submenu": "talpyDen.talpy.quiet",
           "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'quiet'",
-          "group": "1_view@8"
+          "group": "1_view@9"
         },
         {
           "submenu": "talpyDen.talpy.still",
           "when": "view == talpyDen.view && config.talpyDen.showPet && talpyDen.talpyLevel == 'still'",
-          "group": "1_view@8"
+          "group": "1_view@9"
         },
         {
           "submenu": "talpyDen.accountsMenu",
@@ -977,6 +997,14 @@
         {
           "command": "talpyDen.showHiddenProjects",
           "when": "talpyDen.hidden.projects"
+        },
+        {
+          "command": "talpyDen.hideThisComputer",
+          "when": "talpyDen.canHideThisComputer"
+        },
+        {
+          "command": "talpyDen.showThisComputer",
+          "when": "talpyDen.thisComputerHidden"
         }
       ]
     },
@@ -1437,11 +1465,19 @@
               "markdownDescription": "SSH hosts (names from `~/.ssh/config`) whose Claude Code chats are shown too. Use **Talpy Den: Show Claude on SSH Hosts and Containers…** to pick them (and containers: `docker:NAME`, `podman:NAME`, `nerdctl:NAME`, or `ENGINE:NAME@HOST` for one on an SSH host). Needs key-based login, or **Log in…** where the host wants a password (Talpy Den never sees it), and `python3` 3.7+ on the host; nothing is installed there.",
               "order": 1
             },
+            "talpyDen.hideThisComputer": {
+              "scope": "application",
+              "ignoreSync": true,
+              "type": "boolean",
+              "default": false,
+              "markdownDescription": "While an SSH host or a container is shown, leave this computer out of the dashboard: its accounts, recent and starred chats, plans and memories, and its part of the Projects and Recap tabs. Its running chats still show, under This computer, and still notify and count. The eye next to This computer, the dashboard's ⋯ menu and the hosts button's list change it; once no SSH host or container is shown, this computer is shown again.",
+              "order": 2
+            },
             "talpyDen.includeCurrentRemote": {
               "type": "boolean",
               "default": true,
               "markdownDescription": "In a Remote-SSH window, also show the chats of the host the window is connected to.",
-              "order": 2
+              "order": 3
             },
             "talpyDen.remotePollSeconds": {
               "type": "integer",
@@ -1449,7 +1485,7 @@
               "minimum": 10,
               "maximum": 600,
               "markdownDescription": "How often SSH hosts are checked, in seconds.",
-              "order": 3
+              "order": 4
             },
             "talpyDen.sshUsage": {
               "type": "string",
@@ -1465,13 +1501,13 @@
               ],
               "default": "once",
               "markdownDescription": "Plan usage on SSH hosts' accounts.",
-              "order": 4
+              "order": 5
             },
             "talpyDen.showContainers": {
               "type": "boolean",
               "default": true,
               "markdownDescription": "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in **Talpy Den: Show Claude on SSH Hosts and Containers…**. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs `python3` there. Off, Talpy Den never runs `docker`, `podman` or `nerdctl`.",
-              "order": 5
+              "order": 6
             },
             "talpyDen.containerDays": {
               "type": "integer",
@@ -1479,7 +1515,7 @@
               "minimum": 0,
               "maximum": 365,
               "markdownDescription": "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.",
-              "order": 6
+              "order": 7
             }
         }
       },

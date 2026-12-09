@@ -111,7 +111,8 @@ const REFRESH_MS = 10 * 60000; // while the tab is in sight
 // last, your plan's limits over time. The extension runs the
 // widget's week.py for it (only while this tab is open): read from the chats'
 // transcripts, no tokens used.
-export function WeekView({ hosts, currency }: { hosts: string[]; currency: string }) {
+// hereHidden: this computer hidden (Hide This Computer): All machines are the hosts', and it has no chip of its own
+export function WeekView({ hosts, currency, hereHidden = false }: { hosts: string[]; currency: string; hereHidden?: boolean }) {
   const visible = useViewVisible();
   const answer = useStore(weekAnswer);
   const [span, setSpan] = useState<WeekSpan>(answer?.span ?? "week");
@@ -142,10 +143,10 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
     ask();
     const timer = setInterval(again, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [visible, span, back, account, machine, hostsKey, currency]);
-  useEffect(() => {   // (a host no longer shown, or not answering: all of them again)
-    if (machine && machine !== "here" && !hosts.includes(machine)) setMachine("");
-  }, [hostsKey]);
+  }, [visible, span, back, account, machine, hostsKey, currency, hereHidden]);
+  useEffect(() => {   // (a host no longer shown, or not answering, or this computer hidden: all of them again)
+    if (machine && (machine === "here" ? hereHidden : !hosts.includes(machine))) setMachine("");
+  }, [hostsKey, hereHidden]);
   useEffect(() => {
     const read = limitsAnswer.get()?.data?.generatedAt;
     if (visible && read && Date.now() - read > REFRESH_MS) limitsRound.set(limitsRound.get() + 1);
@@ -163,7 +164,8 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
   const error = mine?.error ?? "";
   const s = recap?.sum;
   const hasData = !!s && (s.workedMs > 0 || s.prompts > 0 || s.cost > 0);
-  const whereText = machine === "here" ? "on this computer" : machine ? `on ${hostLabel(machine)}` : "here (or on the SSH hosts shown)";
+  const whereText = machine === "here" ? "on this computer" : machine ? `on ${hostLabel(machine)}`
+    : hereHidden ? "on the SSH hosts and containers shown" : "here (or on the SSH hosts shown)";
 
   // (in the order of RECAP_SECTIONS: when, what got done, your plan, then
   // the money; in Overall, your plan's limits over time last)
@@ -233,10 +235,12 @@ export function WeekView({ hosts, currency }: { hosts: string[]; currency: strin
           ))}
         </div>
       ) : null}
-      {hosts.length ? (
+      {/* (two machines or more to pick from: this computer hidden, one host alone is All machines) */}
+      {hosts.length > (hereHidden ? 1 : 0) ? (
         <div class="week-accounts" role="radiogroup" aria-label="Which machine's chats">
-          {[{ id: "", name: "All machines", tip: "Your chats on this computer and on the SSH hosts and containers shown" },
-            { id: "here", name: "This computer", tip: "Your chats on this computer alone" },
+          {[{ id: "", name: "All machines",
+              tip: hereHidden ? "Your chats on the SSH hosts and containers shown" : "Your chats on this computer and on the SSH hosts and containers shown" },
+            ...(hereHidden ? [] : [{ id: "here", name: "This computer", tip: "Your chats on this computer alone" }]),
             ...hosts.map((h) => ({ id: h, name: hostLabel(h), tip: `Your chats on ${hostLabel(h)} alone` }))].map((m) => (
             <button key={m.id || "all"} type="button" role="radio" aria-checked={machine === m.id} class={"chip" + (machine === m.id ? " on" : "")}
               title={`${m.tip}\nA share of your plan's week stays the account's, which every machine uses.`} onClick={() => setMachine(m.id)}>

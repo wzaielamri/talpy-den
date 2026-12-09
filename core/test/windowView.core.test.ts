@@ -123,7 +123,8 @@ test("needsYou and hidden.<kind> follow the state", () => {
   const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context;
   assert.deepEqual(context(withStates(demoState(NOW), ["waiting", "working"])), {
     "talpyDen.needsYou": true, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false,
-    "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": false, "talpyDen.planFolders": [],
+    "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": false, "talpyDen.canHideThisComputer": false,
+    "talpyDen.thisComputerHidden": false, "talpyDen.planFolders": [],
   });
   const hidden = withStates(demoState(NOW), ["working"]);
   hidden.status!.dismissed = 2;
@@ -132,8 +133,29 @@ test("needsYou and hidden.<kind> follow the state", () => {
   hidden.hosts = [host];
   assert.deepEqual(context(hidden), {
     "talpyDen.needsYou": false, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": true, "talpyDen.hidden.plans": false,
-    "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": true, "talpyDen.planFolders": [],
+    "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": true, "talpyDen.canHideThisComputer": false,
+    "talpyDen.thisComputerHidden": false, "talpyDen.planFolders": [],
   });
+});
+
+// Hide This Computer in the view's ⋯ menu only while an SSH host or a container shows and this computer does too (not
+// in the demo); Show This Computer while it's hidden. Hidden, what's hidden on this computer has no Show Hidden … Again
+test("canHideThisComputer and thisComputerHidden follow the state; hidden, this computer's hidden things don't count", () => {
+  const { settings } = windowSettings();
+  const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context;
+  const keys = (state: ViewState) => {
+    const c = context(state);
+    return [c["talpyDen.canHideThisComputer"], c["talpyDen.thisComputerHidden"], c["talpyDen.hidden.chats"]];
+  };
+  const real: ViewState = { ...withStates(demoState(NOW), ["working"]), demo: false };
+  real.status!.dismissed = 2;
+  assert.deepEqual(keys(real), [false, false, true], "no host shown: nothing to hide it for");
+  const host = structuredClone(demoState(NOW).hosts[0]);
+  host.result = { ...host.result!, groups: [] };
+  const withHost: ViewState = { ...real, hosts: [host] };
+  assert.deepEqual(keys(withHost), [true, false, true]);
+  assert.deepEqual(keys({ ...withHost, thisComputerHidden: true }), [false, true, false], "its 2 hidden chats aren't offered");
+  assert.deepEqual(keys({ ...withHost, demo: true }), [false, false, true], "not in the demo");
 });
 
 // Set Up Plan Usage Bars… in the view's menu (talpyDen.usageBarsWanted): said once the window's machine's status is

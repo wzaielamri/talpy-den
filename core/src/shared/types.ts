@@ -790,6 +790,9 @@ export interface ViewState {
   live?: Record<string, LiveView>; // this computer's running chats by session id (live mode), newest
   finished?: string[]; // the chats that finished a turn you haven't opened yet (petKeyOf), newest first
   open?: OpenChat[]; // the chats Talpy Chat has open in this window (its windows, tabs, side bar, tiles): each is listed
+  // Hide This Computer, while an SSH host or a container shows (Dashboard.thisComputerHidden): the dashboard's pages get
+  // only the chats of this computer that run (model.ts dashboardState); none: it shows
+  thisComputerHidden?: boolean;
 }
 
 // A chat Talpy Chat has open (ChatPanes): the dashboard lists it, a row of its own when Claude doesn't run it
@@ -1363,6 +1366,8 @@ export type WebviewMessage =
   | { type: "showHidden"; host: string } // an SSH host's eye button: which kind to show again
   | { type: "hideHost"; host: string }
   | { type: "showHost"; host: string } // (one with chats that keep going, or tasks queued, while it isn't shown)
+  | { type: "hideThisComputer" } // the This computer heading's struck-out eye (Hide This Computer)
+  | { type: "showThisComputer" } // its eye while it's hidden (Show This Computer)
   | { type: "keepOff"; chatId: string; host: string } // (a chat of a host that isn't shown: it has no row)
   | { type: "pickHosts" }
   | { type: "setupUsageBars" }

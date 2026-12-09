@@ -148,6 +148,32 @@ test("the Recap of one machine: this computer, or a host whose check answered; e
   }
 });
 
+// Hide This Computer: in force only while an SSH host or a container shows; the Recap's All machines are then the
+// hosts shown (--not-here), one machine asked for being one of them. The last host taken off the list shows this
+// computer again, the choice too; a window that starts with none shown leaves the choice as it is (another window's)
+test("this computer hidden: only with a host shown, the Recap without it; the last host gone shows it again", async () => {
+  const { fake, editor, notifier } = setup();
+  const asked: string[][] = [];
+  const backend = { week: async (args: string[]) => (asked.push(args), { error: "none" }) } as unknown as Backend;
+  fake.values.set("hideThisComputer", true);
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  try {
+    assert.deepEqual([dash.thisComputerHidden(), dash.state().thisComputerHidden], [false, undefined], "no host shown: shown");
+    assert.equal(fake.values.get("hideThisComputer"), true, "started with none shown: the choice as it was");
+    fake.set("sshHosts", ["lab"]);
+    assert.deepEqual([dash.thisComputerHidden(), dash.state().thisComputerHidden], [true, true]);
+    await dash.week(0, "", "week", "");
+    await dash.week(0, "", "week", "here");
+    const machines = asked.map((args) => args.filter((a) => a === "--not-here" || a === "--machine"));
+    assert.deepEqual(machines, [["--not-here"], ["--not-here"]], "this computer's own Recap isn't asked for while it's hidden");
+    fake.set("sshHosts", []);
+    await settle();
+    assert.deepEqual([fake.values.has("hideThisComputer"), dash.thisComputerHidden()], [false, false], "the last host gone: shown again");
+  } finally {
+    dash.dispose();
+  }
+});
+
 test("on Windows no check runs, and the platform note says why", async () => {
   const { editor, notifier } = setup();
   const ran: string[] = [];

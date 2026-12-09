@@ -102,7 +102,7 @@ test("iconText keeps a known codicon and drops an unknown one", () => {
 });
 
 // Codicons core's texts and items carry that the page has no icon for: shown as text alone
-const DROPPED = new Set(["cloud-download", "device-desktop", "home", "link", "sign-in", "sparkle"]);
+const DROPPED = new Set(["cloud-download", "home", "link", "sign-in", "sparkle"]);
 // Files of core/src whose $(…) is a shell's, never a text shown, by path: statusline.ts writes status-line scripts
 // (input=$(cat))
 const SHELL_TEXT = new Set([path.join(repo, "core", "src", "statusline.ts")]);

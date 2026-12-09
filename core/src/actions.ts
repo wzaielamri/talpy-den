@@ -579,16 +579,16 @@ export class Actions {
     return answer.ok;
   }
 
-  // Show Hidden Chats/Plans/Memories/Projects Again: on this computer or an
-  // SSH host shown (asked when there are several with some hidden; host
-  // given: that one)
+  // Show Hidden Chats/Plans/Memories/Projects Again: on this computer (not
+  // while it's hidden) or an SSH host shown (asked when there are several
+  // with some hidden; host given: that one)
   async showHidden(kind: HiddenKind, host?: string | null): Promise<void> {
     if (this.demoOnly()) return;
     const noun = HIDDEN_NOUNS[kind];
     if (host === undefined) {
       const state = this.dash.state();
       const items = [
-        { label: "This computer", n: hiddenCount(state.status, kind), host: null as string | null },
+        { label: "This computer", n: hiddenCount(state.thisComputerHidden ? null : state.status, kind), host: null as string | null },
         ...state.hosts.map((h) => ({ label: hostLabel(h.name), n: hiddenCount(h.result, kind), host: h.name as string | null })),
       ].filter((i) => i.n > 0).map((i) => ({ ...i, description: `${i.n} hidden` }));
       if (!items.length) {
@@ -2090,7 +2090,7 @@ export class Actions {
   // It shows the last lists at once; this computer's is read again as it
   // opens, and Reload reads every connected host's too.
   async pickHosts(): Promise<void> {
-    type Item = PickItem & { host?: string };
+    type Item = PickItem & { host?: string; here?: true };
     const containers = this.settings.showContainers();
     const qp = this.host.quickPick<Item>({
       many: true,
@@ -2101,9 +2101,15 @@ export class Actions {
     const reload: PickButton = { icon: "refresh", tooltip: "Reload" };
     qp.buttons = [reload];
     let chosen = new Set(this.settings.sshHosts());
+    // This computer, ticked while it shows: unticked, it's hidden (Hide This Computer) once an SSH host or a container shows
+    let here = !this.dash.thisComputerHidden();
     const build = () => {
       const current = this.dash.currentHost;
-      const items: Item[] = [{ label: "SSH hosts", separator: true }];
+      const machine = this.dash.state().status?.host?.split(".")[0] ?? "";
+      const items: Item[] = [
+        { label: "This computer", icon: "device-desktop", description: machine, here: true },
+        { label: "SSH hosts", separator: true },
+      ];
       const known = this.dash.sshHostList;
       for (const h of known) {
         const target = (h.user ? h.user + "@" : "") + (h.hostname || h.name) + (h.jump ? ` via ${h.jump}` : "");
@@ -2115,7 +2121,7 @@ export class Actions {
         });
       }
       for (const h of chosen) if (!containerOf(h) && !known.some((k) => k.name === h)) items.push({ label: h, description: "not in ~/.ssh/config", host: h });
-      if (items.length === 1) items.push({ label: "No hosts in ~/.ssh/config", description: "add a Host entry there, then pick it here" });
+      if (items.length === 2) items.push({ label: "No hosts in ~/.ssh/config", description: "add a Host entry there, then pick it here" });
       if (containers) {
         const places = containerPlaces(this.dash.containersHere, this.dash.containerNotes, this.dash.hostContainers,
           this.dash.connectedHosts(), [...chosen], this.settings.containerDays(), Date.now());
@@ -2131,13 +2137,14 @@ export class Actions {
         }
       }
       qp.items = items;
-      qp.selectedItems = items.filter((i) => i.host && chosen.has(i.host));
+      qp.selectedItems = items.filter((i) => (i.here && here) || (i.host && chosen.has(i.host)));
     };
     build();
     qp.onDidChangeSelection((sel) => {
       // (what's listed is picked or not; a picked one that isn't listed stays as it was)
       const listed = new Set(qp.items.map((i) => i.host).filter((h): h is string => !!h));
       chosen = new Set([...[...chosen].filter((h) => !listed.has(h)), ...sel.map((i) => i.host).filter((h): h is string => !!h)]);
+      here = sel.some((i) => i.here);
     });
     qp.onDidTriggerButton(async (b) => {
       if (b !== reload) return;
@@ -2162,6 +2169,27 @@ export class Actions {
     const keep = this.settings.sshHosts();
     // (in the order they were picked: the ones kept first, then the new ones)
     await this.settings.setSshHosts([...keep.filter((h) => chosen.has(h)), ...[...chosen].filter((h) => !keep.includes(h))]);
+    // (then this computer, as the hosts shown now allow: never hidden with none of them, so unticking the last one
+    // shows it again, as the dashboard does when they go another way)
+    if (here || !this.dash.shownHosts().length) await this.showThisComputer();
+    else await this.hideThisComputer();
+  }
+
+  // Hide This Computer (the This computer heading's struck-out eye, the dashboard's … menu, This computer unticked in
+  // the hosts list): the dashboard shows the SSH hosts and containers, and of this computer only its chats that run,
+  // which still notify and count (Dashboard.thisComputerHidden). Only while one of those shows: never an empty dashboard
+  async hideThisComputer(): Promise<void> {
+    if (this.dash.thisComputerHidden()) return;
+    if (!this.dash.shownHosts().length) {
+      this.dash.setActionInfo("This computer can only be hidden while an SSH host or a container is shown.");
+      return;
+    }
+    await this.settings.setHideThisComputer(true);
+  }
+
+  // Show This Computer: all of it again
+  async showThisComputer(): Promise<void> {
+    await this.settings.setHideThisComputer(false);
   }
 
   // A stopped container started (remote.py --start); it's checked once that's done

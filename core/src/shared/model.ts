@@ -734,6 +734,7 @@ export function shareUsage(
   status: Status | null,
   hosts: HostState[],
   mode: SshUsage,
+  hereHidden = false,
 ): { status: Status | null; hosts: HostState[] } {
   if (mode === "all") return { status, hosts };
   const owners = new Map<string, { host: string; limits: Limits | null; from: string }>();
@@ -745,8 +746,11 @@ export function shareUsage(
       o.from = host;
     }
   };
-  for (const g of status?.groups ?? []) note(g, "");
+  // (this computer's accounts first, as the dashboard lists them; hidden (Hide This Computer), last: a host's copy of
+  // one shows its usage)
+  if (!hereHidden) for (const g of status?.groups ?? []) note(g, "");
   for (const h of hosts) for (const g of h.result?.groups ?? []) note(g, h.name);
+  if (hereHidden) for (const g of status?.groups ?? []) note(g, "");
   // limitsHidden where it shows elsewhere (or no host's does), limitsFrom
   // when the numbers come from another machine
   const shown = (g: Group, host: string): Group => {
@@ -758,6 +762,31 @@ export function shareUsage(
     status: status && { ...status, groups: status.groups.map((g) => shown(g, "")) },
     hosts: hosts.map((h) => (h.result ? { ...h, result: { ...h.result, groups: h.result.groups.map((g) => shown(g, h.name)) } } : h)),
   };
+}
+
+// ---------------------------------------------------------------- Hide This Computer
+
+// Whether a chat of this computer still shows on the dashboard while this computer is hidden: one Claude has open (a
+// terminal, VS Code's Claude panel, a live background session: its process), a background chat at work or waiting for
+// you with none (as talpy_den.py's account_in_use), or one whose finished turn you haven't opened yet (finished: its
+// trackKey, ViewState.finished), which waits for you too
+export function runsHere(s: Session, finished: ReadonlySet<string> = new Set()): boolean {
+  return s.pid != null || s.state === "working" || s.state === "waiting" || finished.has(trackKey(s));
+}
+
+// The state the dashboard's pages get (DashboardPages): while this computer is hidden, of its accounts only those with
+// a chat that still shows (runsHere), each with those chats alone and none of its lists (recent and starred chats,
+// plans, memories, its CLAUDE.md, the pointers to chats shared with it), and nothing of it hidden to show again; what
+// isn't a chat's row (the queue, the chats that keep going, their colours, …) stays. The core keeps the whole status:
+// the notifications, the badges, the status bar, Talpy Chat and the actions go by it
+export function dashboardState(state: ViewState): ViewState {
+  if (!state.thisComputerHidden || !state.status) return state;
+  const finished = new Set(state.finished ?? []);
+  const groups = state.status.groups.flatMap((g): Group[] => {
+    const sessions = g.sessions.filter((s) => runsHere(s, finished));
+    return sessions.length ? [{ ...g, sessions, recent: [], recentCount: 0, starred: [], plans: [], starredPlans: [], memories: [], instructions: [], sharedHere: [] }] : [];
+  });
+  return { ...state, status: { ...state.status, groups, dismissed: 0, hiddenPlans: 0, hiddenMemories: 0, hiddenProjects: 0 } };
 }
 
 // Refresh's fetch of the plan usage (talpy_den.py --fetch-usage), asked for

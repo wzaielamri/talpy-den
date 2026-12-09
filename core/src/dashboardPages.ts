@@ -18,7 +18,7 @@ import { rowAsk, type SettingRows } from "./settingRows";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
-import { chatRefOf, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
+import { chatRefOf, dashboardState, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf, zoomStep } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
 import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, WebviewMessage } from "./shared/types";
@@ -82,7 +82,8 @@ export class DashboardPages implements Disposable {
     this.settings = settingsOf(host);
     this.memento = { get: (key) => host.state.get<unknown>(key, undefined), update: (key, value) => host.state.update(key, value) };
     this.disposables.push(
-      dash.onState((state) => this.broadcast({ type: "state", state })),
+      // (this computer hidden: of its chats only those that run, dashboardState)
+      dash.onState((state) => this.broadcast({ type: "state", state: dashboardState(state) })),
       dash.onPetEvent((e) => this.broadcast({ type: "petEvent", kind: e.kind, text: e.text, key: e.key })),
       // (each step between checks: only what the chats do now, not the whole state)
       dash.onLive((e) => this.broadcast({ type: "live", live: e.live })),
@@ -187,7 +188,7 @@ export class DashboardPages implements Disposable {
   // sight, the tab it shows first if one waits for it, the games' bests
   private sendAll(page: ViewPage): void {
     this.ready.add(page);
-    page.post({ type: "state", state: this.dash.state() });
+    page.post({ type: "state", state: dashboardState(this.dash.state()) });
     page.post({ type: "visible", visible: this.inSight(page.visible) });
     if (this.shownTab) page.post({ type: "showTab", tab: this.shownTab });
     page.post({ type: "gameBest", game: "run", best: this.gameBest("run") });
@@ -272,10 +273,12 @@ export class DashboardPages implements Disposable {
   // so a slow host holds up no other: what's read goes to the page as it
   // comes, once this computer's is in); read again for the pages that show it
   // after a star, a hide, a move or a delete (only the machine it was on:
-  // which, "" this computer, else that host; none: every one)
+  // which, "" this computer, else that host; none: every one). This computer
+  // hidden (Hide This Computer): its projects are neither read nor sent
   private projectsShown = new Set<ViewPage>();
   private async sendProjects(page: ViewPage, which?: string): Promise<void> {
-    let local: { data?: ProjectsData; error?: string } = { data: this.dash.projectsRead() ?? undefined };
+    const hidden = this.dash.thisComputerHidden();
+    let local: { data?: ProjectsData; error?: string } = { data: hidden ? undefined : this.dash.projectsRead() ?? undefined };
     const send = () => page.post({ type: "projects", data: local.data ?? null, error: local.error ?? "", hosts: this.dash.hostProjectsRead() });
     if (which) {
       const read = this.dash.readHostProjects(which);
@@ -285,7 +288,7 @@ export class DashboardPages implements Disposable {
       return;
     }
     const hosts = which === "" ? [] : this.dash.answeringHosts().map((h) => this.dash.readHostProjects(h));
-    const here = this.dash.projects().then((answer) => {
+    const here = hidden ? Promise.resolve().then(send) : this.dash.projects().then((answer) => {
       local = answer;
       send();
     });
@@ -586,6 +589,12 @@ export class DashboardPages implements Disposable {
         break;
       case "showHost":
         if (text(m.host)) void this.actions.showHost(m.host);
+        break;
+      case "hideThisComputer":
+        void this.actions.hideThisComputer();
+        break;
+      case "showThisComputer":
+        void this.actions.showThisComputer();
         break;
       case "keepOff": {
         // (a chat a host that isn't shown keeps going: only one this computer's status lists as kept there)
