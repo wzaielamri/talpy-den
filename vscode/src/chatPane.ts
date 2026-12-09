@@ -144,11 +144,12 @@ export class ChatSurfaces implements PaneSurfaces {
   }
 
   // A chat's page: the side bar's view as its panel, with the side bar its place or asked (where) (the chat that was
-  // there closes: a message it held still goes); else, or with a tab asked, a tab of its own
-  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
+  // there closes: a message it held still goes); else, or with a tab asked, a tab of its own (dropped: the one VS Code
+  // made for it where it was put, as that tab names the chat, maybe by an id it had before)
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere, dropped?: string): PaneSurface {
     const view = this.sideFor(where) ? this.sideView : undefined;
-    const surface = new ChatSurface(key, view ? this.viewPanel(view) : this.tabPanel(title, key), page, this.extensionUri, this.host,
-                                    () => !!this.side?.active, (s, to) => this.move(s, to));
+    const surface = new ChatSurface(key, view ? this.viewPanel(view) : this.tabPanel(title, dropped ?? key), page, this.extensionUri, this.host,
+                                    () => !!this.side?.active, (s, to, d) => this.move(s, to, d));
     surface.title = title; // (the view's too: the chat's name after its own)
     if (view) this.setSide(surface);
     else this.inTab(surface);
@@ -160,17 +161,18 @@ export class ChatSurfaces implements PaneSurfaces {
   // queue of what you send), its page loaded there again where it was (what it last said of its box, its tab and its
   // place in the conversation: ChatSurface.kept), the place it was in let go: the view to its empty page, the tab closed.
   // The side bar's chat, if another, closes as when a chat opens there. There already, or no side bar here: brought to
-  // the front. The view not made yet: VS Code makes it first, as for a chat that opens there
-  private move(surface: ChatSurface, where: ChatWhere): void {
+  // the front. The view not made yet: VS Code makes it first, as for a chat that opens there. droppedKey: as open's
+  private move(surface: ChatSurface, where: ChatWhere, droppedKey?: string): void {
     if (surface.closed) return;
     if (where === "tab") {
       // (a tab VS Code made for it, where it was dropped: it moves there, from the side bar or from its tab)
-      const dropped = this.adopted.get(surface.key);
+      const key = droppedKey ?? surface.key;
+      const dropped = this.adopted.get(key);
       if (surface !== this.side && !dropped) return surface.reveal();
       const was = surface.panelNow;
       const fromSide = surface === this.side;
       if (fromSide) this.setSide(undefined);
-      surface.moveInto(this.tabPanel(surface.title, surface.key));
+      surface.moveInto(this.tabPanel(surface.title, key));
       if (fromSide) this.inTab(surface);
       was.dispose(); // (the view let go: its empty page; or the tab it was in, closed)
       return;
@@ -288,7 +290,7 @@ class ChatSurface implements PaneSurface {
   // though it's the editor in front; mover: its surfaces' move (moveTo)
   constructor(readonly key: string, panel: vscode.WebviewPanel, private page: ChatPage, private extensionUri: vscode.Uri,
               private host: HostServices,
-              private sideFocused: () => boolean, private mover: (surface: ChatSurface, where: ChatWhere) => void) {
+              private sideFocused: () => boolean, private mover: (surface: ChatSurface, where: ChatWhere, dropped?: string) => void) {
     this.bind(panel);
     this.load();
   }
@@ -347,8 +349,8 @@ class ChatSurface implements PaneSurface {
   reveal(): void {
     if (!this.ended) this.panel.reveal();
   }
-  moveTo(where: ChatWhere): void {
-    this.mover(this, where);
+  moveTo(where: ChatWhere, dropped?: string): void {
+    this.mover(this, where, dropped);
   }
   get visible(): boolean {
     return !this.ended && this.panel.visible;

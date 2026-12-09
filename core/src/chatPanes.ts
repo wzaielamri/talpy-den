@@ -216,9 +216,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // (nothing waits for the side bar's view); one open already is moved there from the side bar (the same pane: one read
   // of its conversation, one queue of what you send; its page loads in the tab, the side bar's view left empty), or, in
   // a tab already, brought up. Where there's a chat area (the app), as Open in its own window
-  openInTab(chat: ChatRef): void {
+  // dropped: the tab the host made for it where it was put (session.ts chatTab), as that tab names it
+  openInTab(chat: ChatRef, dropped?: string): void {
     if (this.tilesHere) return this.open(chat, "chat", false);
-    this.opened(chat, "chat", false, true, "tab");
+    this.opened(chat, "chat", false, true, "tab", false, dropped);
   }
 
   // Open in ▸ Side Bar (VS Code's chat menu): its pane in Talpy Chat's view in the side bar, whatever the default place
@@ -279,7 +280,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false; where "tab": in
   // a tab of its own, one there moved to it, openInTab; "sideBar": in the side bar's view, one there moved to it,
   // openInSideBar; full: a tile made now goes in place of the one you were in last)
-  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true, where?: ChatWhere, full = false): boolean {
+  private opened(chat: ChatRef, tab: "chat" | "review", tile: boolean, reveal = true, where?: ChatWhere, full = false, dropped?: string): boolean {
     if (tile && !this.tilesHere) tile = false;
     const key = this.keyOf(chat);
     const place = tile ? this.tiles : this.panes;
@@ -291,11 +292,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // (looked at: off the focus view's Finished lines; a restore, the page asking for a tile it keeps, isn't a look)
     if (reveal) this.dash.opened(chat);
     if (pane) {
-      if (where) pane.moveTo(where);
+      if (where) pane.moveTo(where, dropped);
       else if (reveal) pane.reveal(tab);
       return false;
     }
-    const created = this.making(() => new Pane(this, chat, tab, null, tile, where, tile && full));
+    const created = this.making(() => new Pane(this, chat, tab, null, tile, where, tile && full, dropped));
     if (tab === "chat" && reveal) created.focusReply(); // (once its page is ready; a restore doesn't take the keyboard)
     place.set(key, created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
@@ -890,6 +891,7 @@ class Pane implements Disposable, ReadPlace {
     readonly tile = false,
     where?: ChatWhere,
     full = false,
+    dropped?: string,
   ) {
     this.chat = chat;
     this.host = chat.host ?? "";
@@ -905,7 +907,7 @@ class Pane implements Disposable, ReadPlace {
                              ...(this.settings.talpyLevel() === "still" ? { still: true } : {}),
                              ...(this.settings.clock() === "12h" ? { hour12: true } : {}) };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else, or asked, a tab of its own)
-    this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page, where);
+    this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page, where, dropped);
     this.shown = this.surface.visible;
     this.read = owner.readFor(this);
     this.disposables.push(
@@ -978,9 +980,9 @@ class Pane implements Disposable, ReadPlace {
 
   // Moved to its host's other place (VS Code: a tab of its own, or Talpy Chat's view in the side bar): its surface's, which
   // loads its page there again (its "ready" then: pageAgain); a host with no other place brings it up
-  moveTo(where: "tab" | "sideBar"): void {
+  moveTo(where: "tab" | "sideBar", dropped?: string): void {
     if (this.disposed) return;
-    if (this.surface.moveTo) this.surface.moveTo(where);
+    if (this.surface.moveTo) this.surface.moveTo(where, dropped);
     else this.reveal("chat");
   }
 
@@ -1185,11 +1187,11 @@ class Pane implements Disposable, ReadPlace {
   // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a
   // new chat's has nothing yet
   private menuOf(state: ViewState, session: Session | undefined, recent: RecentChat | undefined): PaneChat["menu"] {
-    if (this.fresh) return { ...bareMenuFacts(this.chat, state.status), fresh: true };
+    if (this.fresh) return { ...bareMenuFacts(this.chat, state), fresh: true };
     const group = session || recent ? paneGroup(state, this.host, this.chatId, this.chat.profileDir) : undefined;
     if (group && session) return chatMenuFacts({ session }, group, this.host || undefined, state);
     if (group && recent) return chatMenuFacts({ recent }, group, this.host || undefined, state);
-    return bareMenuFacts(this.chat, state.status);
+    return bareMenuFacts(this.chat, state);
   }
 
   // Claude moved the chat to the background under a new id (its terminal
@@ -1221,8 +1223,10 @@ class Pane implements Disposable, ReadPlace {
   get openChat(): OpenChat | null {
     if (this.fresh || this.disposed) return null;
     const cwd = this.chat.cwd ?? "";
+    // (a host's command reopens the chat it opened with: not one it moved on from)
+    const reopens = this.host && this.chat.openCommand && (this.chat.chatId || this.chat.sessionId) === this.chatId ? this.chat.openCommand : null;
     return { host: this.host, chatId: this.chatId, key: `${this.chat.profileDir}/${this.chatId}/open`, name: this.chat.name, cwd,
-             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir };
+             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir, ...(reopens ? { openCommand: reopens } : {}) };
   }
 
   // In the side bar's view (VS Code), which holds one chat: openChanged

@@ -1554,7 +1554,7 @@ export class Dashboard implements Disposable {
   // The chats Talpy Chat has open (ChatPanes, as they open, close and follow their chat to a new id): the page told, once
   // they changed
   setOpenChats(open: OpenChat[]): void {
-    const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}`;
+    const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}`;
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;
     this.emit();
@@ -1566,13 +1566,25 @@ export class Dashboard implements Disposable {
     if (typeof key !== "string" || !key || (host !== undefined && host !== null && typeof host !== "string")) return null;
     const o = this.openChats.find((x) => x.key === key && x.host === ((host as string) || ""));
     return o ? { key: o.key, sessionId: o.chatId, chatId: o.chatId, profileDir: o.profileDir, name: o.name, cwd: o.cwd, kind: "chat", pid: null,
-                 ...(o.host ? { host: o.host } : {}) } : null;
+                 openCommand: o.openCommand ?? null, ...(o.host ? { host: o.host } : {}) } : null;
   }
 
   // ... and by its id (VS Code's chat tab, chatEditor.ts: session.ts chatById)
   openChatById(host: string, id: string): ChatRef | null {
     const o = this.openChats.find((x) => x.chatId === id && x.host === host);
     return o ? this.openChat(o.host, o.key) : null;
+  }
+
+  // ... and by its id (a chat's name dragged from Show more or the Projects tab onto VS Code's editor area: session.ts
+  // chatById)
+  moreChatById(host: string, id: string): ChatRef | null {
+    for (const [where, more] of this.moreRecent) {
+      const c = where.startsWith(`${host}|`) ? more.recent.find((x) => x.sessionId === id) : undefined;
+      if (c) return recentRef(c, host || undefined);
+    }
+    for (const p of this.projectsOn(host || undefined)?.projects ?? [])
+      for (const c of p.chats ?? []) if (c.sessionId === id) return recentRef(c, host || undefined);
+    return null;
   }
 
   // A chat a click names that the status doesn't list: one of an account's

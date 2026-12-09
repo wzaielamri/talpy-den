@@ -800,6 +800,7 @@ export interface OpenChat {
   cwd: string;
   cwdShort: string;
   profileDir: string;
+  openCommand?: string | null; // an SSH host's: what reopens it there (the one its Talpy Chat opened with, while its id is that one's)
 }
 
 export type PetEventKind = "waiting" | "done" | "failed" | "stopped" | "limit" | "reset" | "oops";

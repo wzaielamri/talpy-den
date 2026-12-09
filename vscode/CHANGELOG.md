@@ -11,13 +11,16 @@
   does: in Talpy Chat by default.
 - **Click opens** (`talpyDen.clickOpens`: Talpy Chat, Terminal or Claude Code panel) replaces
   `talpyDen.clickOpensPane` and the **Open in** switch above Recent chats (`talpyDen.reopenIn`),
-  which is gone. Your choice carries over.
+  which is gone. Your choice carries over: the first time this version starts, it's written into
+  Click opens and the two old settings are removed. If clicks opened Talpy Chat and the switch said
+  *Claude Code panel*, a chat that isn't running reopens in a Claude Code panel from **Open in ▸**.
 - **Open in ▸** in a chat's ⋯ menu has, below a separator, where the chat runs (**Terminal** or
   **Claude Code Panel**), or for a chat that isn't running both places it can reopen in. What a
   click opens is marked *Default*.
 - Drag a chat's name from the dashboard onto the editor area to open it in Talpy Chat in a tab
   there, or in a new group beside one (drop it on an edge), as with a file. A chat open in the side
-  bar or another tab moves there. These tabs come back when VS Code reloads the window.
+  bar or another tab moves there. These tabs come back when VS Code reloads the window, and Talpy
+  Chat's keys and title bar buttons work in them.
 - A chat's **⋯** menu has **Open in ▸ Side Bar** and **Editor Tab**, the default place marked, and
   **Change default…** (Settings at Chat Place). With tabs the default, Talpy Chat's view stays in
   the side bar for the chats you put there.

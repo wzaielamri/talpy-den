@@ -35,6 +35,9 @@ export const CHAT_FONT_KEYS = ["terminal.integrated.fontFamily", "editor.fontFam
 
 // The app's global shortcut's key unless set (schema.ts shortcutKey's default)
 const SHORTCUT_KEY = "Ctrl+Alt+Shift+C";
+// Where a setting carried over is read and written: the user's, then the workspace's (a folder's own isn't read: the
+// talpyDen section is read for no folder)
+const SCOPES = ["global", "workspace"] as const;
 
 // The model, effort and permission mode a new chat starts with (claude's values; "": Claude's own default)
 export interface ChatStartOptions { model: string; effort: string; mode: string }
@@ -110,6 +113,27 @@ export class Settings {
     }
     if (this.values.get<unknown>("clickOpensPane", true) !== false) return "talpyChat";
     return this.values.get<unknown>("reopenIn", "terminal") === "claudeCode" ? "claudeCode" : "terminal";
+  }
+  // Click opens written where the two settings before it were set, as they read there, and those two taken away there:
+  // Settings then shows Click opens as it acts, and picking its default (which takes the key away) doesn't bring back
+  // what they said. The user's first, then the workspace's, written only where it differs from what the broader scope
+  // gives. Click opens set anywhere already: they weren't read, so only taken away. Once, as the session starts
+  async carryClickOpens(): Promise<void> {
+    const [pane, reopen, click] = (["clickOpensPane", "reopenIn", "clickOpens"] as const).map((k) => this.values.inspect(k));
+    const clickSet = SCOPES.some((s) => click?.[s] !== undefined);
+    let [paneThere, reopenThere]: unknown[] = [true, "terminal"];
+    let given: ReopenIn = "talpyChat";
+    for (const scope of SCOPES) {
+      const [p, r] = [pane?.[scope], reopen?.[scope]];
+      if (p === undefined && r === undefined) continue;
+      if (p !== undefined) paneThere = p;
+      if (r !== undefined) reopenThere = r;
+      const was: ReopenIn = paneThere !== false ? "talpyChat" : reopenThere === "claudeCode" ? "claudeCode" : "terminal";
+      if (!clickSet && was !== given) await this.values.update("clickOpens", was, scope);
+      given = was;
+      if (p !== undefined) await this.values.update("clickOpensPane", undefined, scope);
+      if (r !== undefined) await this.values.update("reopenIn", undefined, scope);
+    }
   }
   // Where a chat that isn't running opens when it's opened as itself (its row's click with Click opens on the chat
   // itself, Find a Chat, a plan's chat): as Click opens says, Talpy Chat included (model.ts openChatsIn, opensInTalpyChat)

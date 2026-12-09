@@ -1756,7 +1756,7 @@ export function openRows(open: readonly OpenChat[] | undefined, groups: readonly
     profile: c?.profile ?? "", kind: "chat", entrypoint: "", state: "idle", reason: "", waitingFor: "", detail: "",
     since: c?.lastActive ?? null, startedAt: null, context: null, model: null, costUsd: null, agents: null, shared: null,
     jobId: null, jobSessionId: null, stopped: c?.stopped ?? null, changes: c?.changes ?? null, review: c?.review ?? null,
-    openCommand: c?.openCommand ?? null, notRunning: true,
+    openCommand: c?.openCommand ?? o.openCommand ?? null, notRunning: true,
   }));
 }
 

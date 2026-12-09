@@ -280,6 +280,19 @@ test("Find a Chat: Enter on words not searched yet searches now and stays open; 
   assert.deepEqual(opened.map((o) => [o[0], (o[1] as { sessionId: string }).sessionId]), [["open", "c1"]]);
 });
 
+// A running chat Find a Chat or the Recap found opens as a click on its row does: in Talpy Chat (Click opens' default),
+// else where it runs
+test("a running chat found opens where Click opens says, as its row's click does", async () => {
+  const running = { key: "r1", sessionId: "c1", chatId: "c1", name: "Fix the parser", cwd: "/w/app", pid: 4242, state: "working", kind: "chat" };
+  const groups = [{ ...work(), sessions: [running] }] as unknown as Group[];
+  const { fake, actions, opened } = setup({ groups });
+  await actions.openWeekChat("c1", ".claude-work", "Fix the parser", "/w/app");
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).key, o[2]]), [["open", "r1", "chat"]], "Talpy Chat");
+  fake.values.set("clickOpens", "terminal");
+  await actions.openWeekChat("c1", ".claude-work", "Fix the parser", "/w/app");
+  assert.equal(opened.length, 1, "Terminal: the chat itself, not Talpy Chat");
+});
+
 // (the owner: "searching is somehow slow") This computer's answer shows as soon as it comes; each SSH host's after it,
 // as it answers, a line saying it's searching till then; the line with the cursor stays the one it's on
 test("Find a Chat shows this computer's answer at once and each host's as it comes", async (t) => {

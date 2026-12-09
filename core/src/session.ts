@@ -122,6 +122,9 @@ export function startSession(host: HostServices, ports: SessionPorts, options: S
 function buildSession(host: HostServices, ports: SessionPorts, options: SessionOptions, held: Disposable[]): StartedSession {
   const { terminals, editor, chats: surfaces, pages: viewSurfaces, window } = ports;
   const settings = settingsOf(host); // (this window's)
+  // (Click opens pane and Reopen in, set before Click opens replaced them: carried over to it; a settings file that
+  // can't be written keeps them, still read where Click opens isn't set)
+  void settings.carryClickOpens().catch(() => undefined);
   const backend = new Backend(options.codeDir, () => settings.python(), host.environment.variables, options.workers);
   // Notifications open chats through the actions, which need the dashboard
   let opener: Actions | undefined;
@@ -267,35 +270,6 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   showWindow(first);
   void dash.start();
 
-  // A chat by its id (chatTab's): its row, its Recent line, or the one Talpy Chat has open; before its machine's first
-  // check came (a tab VS Code brings back as the window starts), that check is waited for, CHAT_TAB_WAIT_MS at most (a
-  // host not listed, or one whose check failed, isn't waited for)
-  const chatById = (host: string, id: string): Promise<ChatRef | null> => {
-    const now = (): ChatRef | null => {
-      const { session, recent } = findPaneRow(dash.state(), host, id);
-      return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : dash.openChatById(host, id);
-    };
-    const checked = () => {
-      const state = dash.state();
-      if (!host) return !!state.status;
-      const h = state.hosts.find((x) => x.name === host);
-      return !h || !!h.result || !!h.error;
-    };
-    const found = now();
-    if (found || checked()) return Promise.resolve(found);
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        watch.dispose();
-        resolve(now());
-      };
-      const timer = setTimeout(done, CHAT_TAB_WAIT_MS);
-      const watch = dash.onState(() => {
-        if (checked() || now()) done();
-      });
-    });
-  };
-
   // A chat a caller names (the tray's item), as the core knows it now: by its row's key, else one of a bigger check's
   // or the Projects tab's; else by its id (its row's key changed: it ended, it moved); null when no list has it
   const chatNow = (ref: ChatRef): ChatRef | null => {
@@ -329,8 +303,8 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           // the window reloads: chatEditor.ts): its Talpy Chat there, by its id, as the core knows it then; none, nothing
           // (the window closes that tab). A made-up chat opens none
           if (actions.demoOnly() || typeof call.host !== "string" || typeof call.id !== "string") return;
-          const chat = await chatById(call.host, call.id);
-          if (chat && !disposed) panes.openInTab(chat);
+          const chat = await chatById(dash, call.host, call.id);
+          if (chat && !disposed) panes.openInTab(chat, `${call.host}|${call.id}`);
           return;
         }
         case "nextChat":
@@ -414,4 +388,36 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     },
   };
   return session;
+}
+
+// A chat by its id (chatTab's): its row, its Recent line, the one Talpy Chat has open, or one a bigger check or the
+// Projects tab listed (a name dragged from Show more or Projects). Before its machine's first check came (a tab VS Code
+// brings back as the window starts, a host's listed only once the first check found Python), that check is waited for,
+// waitMs at most; a host that isn't shown, or one whose check failed, isn't waited for
+export type ChatByIdDash = Pick<Dashboard, "state" | "onState" | "openChatById" | "moreChatById" | "shownHosts">;
+export function chatById(dash: ChatByIdDash, host: string, id: string, waitMs = CHAT_TAB_WAIT_MS): Promise<ChatRef | null> {
+  const now = (): ChatRef | null => {
+    const { session, recent } = findPaneRow(dash.state(), host, id);
+    return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined)
+      : dash.openChatById(host, id) ?? dash.moreChatById(host, id);
+  };
+  const checked = () => {
+    const state = dash.state();
+    if (!host) return !!state.status;
+    const h = state.hosts.find((x) => x.name === host);
+    return h ? !!h.result || !!h.error : !dash.shownHosts().includes(host);
+  };
+  const found = now();
+  if (found || checked()) return Promise.resolve(found);
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      watch.dispose();
+      resolve(now());
+    };
+    const timer = setTimeout(done, waitMs);
+    const watch = dash.onState(() => {
+      if (checked() || now()) done();
+    });
+  });
 }

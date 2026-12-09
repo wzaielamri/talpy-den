@@ -120,6 +120,54 @@ test("clickOpens is its own value where set, else what the two settings before i
   assert.equal(settings.viewSettings().clickOpens, "talpyChat");
 });
 
+// Carried over once, as the session starts: Settings then shows Click opens as it acts, and picking Talpy Chat there
+// (its default: VS Code takes the key away) doesn't bring back what the two before it said
+test("carryClickOpens writes Click opens where the two settings before it were, and takes them away there", async () => {
+  for (const [pane, reopen, was] of [[false, "claudeCode", "claudeCode"], [false, "talpyChat", "terminal"], [false, undefined, "terminal"],
+                                      [true, "claudeCode", undefined], [undefined, "claudeCode", undefined]] as const) {
+    const { fake, settings } = make();
+    fake.set("clickOpensPane", pane);
+    fake.set("reopenIn", reopen);
+    const before = settings.clickOpens();
+    await settings.carryClickOpens();
+    assert.equal(fake.settings.get("clickOpens", undefined), was, `${pane} ${reopen}`);
+    assert.deepEqual([fake.settings.get("clickOpensPane", undefined), fake.settings.get("reopenIn", undefined)], [undefined, undefined]);
+    assert.equal(settings.clickOpens(), before, "acts as before");
+    fake.set("clickOpens", undefined);   // (Talpy Chat picked in Settings: VS Code takes the key away)
+    assert.equal(settings.clickOpens(), "talpyChat");
+  }
+  // Click opens set already: the two before it only taken away (they weren't read)
+  const { fake, settings } = make();
+  fake.set("clickOpens", "talpyChat");
+  fake.set("clickOpensPane", false);
+  await settings.carryClickOpens();
+  assert.deepEqual(fake.recorded.updates.map((u) => [u.key, u.value]), [["clickOpensPane", undefined]]);
+  // nothing set: nothing written
+  const none = make();
+  await none.settings.carryClickOpens();
+  assert.deepEqual(none.fake.recorded.updates, []);
+
+  // the workspace's over the user's: each scope as it read there, written only where it differs from the broader one's
+  const at: Record<string, Record<string, unknown>> = { global: { clickOpensPane: false }, workspace: { clickOpensPane: true, reopenIn: "claudeCode" } };
+  const written: [string, unknown, string][] = [];
+  const scoped = new FakeHost();
+  Object.assign(scoped.settings, {
+    get: <T>(k: string, fallback: T) => (at.workspace[k] ?? at.global[k] ?? fallback) as T,
+    inspect: (k: string) => ({ global: at.global[k], workspace: at.workspace[k] }),
+    update: async (k: string, v: unknown, scope = "global") => {
+      written.push([k, v, scope]);
+      if (v === undefined) delete at[scope][k];
+      else at[scope][k] = v;
+    },
+  });
+  const s = settingsOf(scoped);
+  assert.equal(s.clickOpens(), "talpyChat");
+  await s.carryClickOpens();
+  assert.deepEqual(written, [["clickOpens", "terminal", "global"], ["clickOpensPane", undefined, "global"],
+                             ["clickOpens", "talpyChat", "workspace"], ["clickOpensPane", undefined, "workspace"], ["reopenIn", undefined, "workspace"]]);
+  assert.equal(s.clickOpens(), "talpyChat");
+});
+
 test("cacheDir follows the environment's XDG_CACHE_HOME", () => {
   assert.equal(cacheDir({ XDG_CACHE_HOME: "/x/cache" }), path.join("/x/cache", "talpy-den"));
   assert.equal(cacheDir({}), path.join(os.homedir(), ".cache", "talpy-den"));

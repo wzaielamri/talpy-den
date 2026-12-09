@@ -698,7 +698,7 @@ test("PaneChat carries its row's menu facts, bare where no list shows it", async
     panes.open(gone);
     surfaces.opened[1].say({ type: "ready" });
     await tick();
-    assert.deepEqual(menuOf(surfaces.opened[1]), bareMenuFacts(gone, state.status));
+    assert.deepEqual(menuOf(surfaces.opened[1]), bareMenuFacts(gone, state));
     // a new chat: nothing in it yet
     panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
     surfaces.opened[2].say({ type: "ready" });

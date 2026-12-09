@@ -1,0 +1,56 @@
+// session.ts chatById: the chat VS Code's chat tab names by its id (a name dropped on the editor area, or the tab
+// brought back as the window starts), from every list the dashboard has; a machine whose first check hasn't come is
+// waited for, a host's too while it isn't listed yet
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Emitter } from "../src/events";
+import { chatById, type ChatByIdDash } from "../src/session";
+import type { ChatRef, ViewState } from "../src/shared/types";
+
+const ID = "d0000000-0000-4000-8000-000000000001";
+const ref = (host?: string): ChatRef => ({ key: "k", sessionId: ID, chatId: ID, name: "More chat", kind: "chat", pid: null, ...(host ? { host } : {}) }) as ChatRef;
+
+function stub(state: Partial<ViewState>, o: { more?: (host: string, id: string) => ChatRef | null; shown?: string[] } = {}) {
+  const changed = new Emitter<void>();
+  let now = { status: null, hosts: [], ...state } as unknown as ViewState;
+  const dash: ChatByIdDash = {
+    state: () => now,
+    onState: changed.event as never,
+    openChatById: () => null,
+    moreChatById: o.more ?? (() => null),
+    shownHosts: () => o.shown ?? [],
+  };
+  return { dash, set(s: Partial<ViewState>) { now = { ...now, ...s }; changed.fire(); } };
+}
+
+test("chatById finds a chat only Show more or the Projects tab lists", async () => {
+  const asked: [string, string][] = [];
+  const { dash } = stub({ status: { groups: [] } as never }, { more: (host, id) => (asked.push([host, id]), id === ID ? ref() : null) });
+  assert.equal((await chatById(dash, "", ID))?.name, "More chat");
+  assert.equal(await chatById(dash, "", "d0000000-0000-4000-8000-000000000002"), null);
+  assert.deepEqual(asked.map((a) => a[0]), ["", ""]);
+});
+
+test("chatById waits for a shown host listed only later (its first check), not for a host that isn't shown", async () => {
+  const { dash, set } = stub({ status: { groups: [] } as never }, { shown: ["lab"], more: (host) => (host === "lab" && listed ? ref("lab") : null) });
+  let listed = false;
+  const asked = chatById(dash, "lab", ID, 5000);
+  let answer: ChatRef | null | undefined;
+  void asked.then((a) => (answer = a));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(answer, undefined, "waits: the host isn't listed yet (Python's check first)");
+  set({ hosts: [{ name: "lab" }] as never });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(answer, undefined, "listed, its check not come yet: still waits");
+  listed = true;
+  set({ hosts: [{ name: "lab", result: { groups: [] } }] as never });
+  assert.equal((await asked)?.host, "lab");
+  // a host that isn't shown: not waited for
+  const t0 = Date.now();
+  assert.equal(await chatById(dash, "elsewhere", ID, 5000), null);
+  assert.ok(Date.now() - t0 < 1000);
+  // a shown host whose check failed: not waited for
+  set({ hosts: [{ name: "lab", error: "unreachable" }] as never });
+  listed = false;
+  assert.equal(await chatById(dash, "lab", ID, 5000), null);
+});

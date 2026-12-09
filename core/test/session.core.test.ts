@@ -224,7 +224,7 @@ for (const mode of MODES) {
     const lab = labAnswers(dir);
     world.fake.values.set("pythonPath", appPython());
     world.fake.values.set("sshHosts", [LAB]);
-    world.fake.values.set("clickOpensPane", false);
+    world.fake.values.set("clickOpens", "terminal");
     const variables = world.fake.environment.variables;
     Object.assign(variables, { TALPY_ASKED: log, TALPY_HOST_STATUS: lab.status, TALPY_HOST_FIND: lab.find, XDG_CURRENT_DESKTOP: "" });
     if (opts.vscode) {
@@ -804,13 +804,13 @@ for (const mode of MODES) {
   // isn't running reopens in VS Code's Claude Code panel through jump.py, as Plasma's openChatsIn "vscode" does, never
   // in a panel of the window's; the New chat dialog's Claude Code starts one there too (jump.py --new-chat --vscode), in
   // the folder picked in it (the app has none open)
-  test(`${mode}: in the app, reopenIn claudeCode resumes the chat in VS Code through jump.py, and starts a new one there`, linuxOnly, async () => {
+  test(`${mode}: in the app, Click opens claudeCode resumes the chat in VS Code through jump.py, and starts a new one there`, linuxOnly, async () => {
     const env = testEnvironment();
     const settings = path.join(env.home, ".config", "Code", "User", "settings.json");
     fs.mkdirSync(path.dirname(settings), { recursive: true });
     fs.writeFileSync(settings, JSON.stringify({ "claudeCode.environmentVariables": [{ name: "CLAUDE_CONFIG_DIR", value: path.join(env.home, ".claude") }] }));
     const { world, asked } = appWorld({ vscode: true });
-    world.fake.values.set("reopenIn", "claudeCode");
+    world.fake.values.set("clickOpens", "claudeCode");
     world.fake.values.set("sshHosts", []); // (this computer's account alone: New Chat… asks for none)
     const page = world.fakes.pages.open({ ready: true });
     const session = started(world, sessions);

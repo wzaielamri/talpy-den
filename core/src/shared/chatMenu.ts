@@ -8,7 +8,7 @@
 
 import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, type SnoozeFor } from "./model";
+         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, type SnoozeFor } from "./model";
 import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type ReopenIn, type Session, type Status, type ViewState } from "./types";
 
@@ -86,12 +86,14 @@ export interface ChatMenuFacts {
 export interface ChatGo { act: "terminal" | "claudeCode"; title: string; why?: string }
 
 // (a running chat: the one place it runs in, its terminal or its Claude Code panel; one that isn't running: a terminal,
-// greyed with why where the machine has no claude command, and for a chat, a Claude Code panel where Claude Code is)
+// greyed with why where the machine has no claude command or an SSH host's chat has no command here to reopen it (one
+// only its Talpy Chat lists: open() can't), and for a chat, a Claude Code panel where Claude Code is)
 function goOf(c: { kind?: string; entrypoint?: string; pid?: number | null; openCommand?: string | null }, host: string | undefined,
               cliHere: boolean, codeHere: boolean): ChatGo[] {
   const s = { kind: c.kind ?? "chat", entrypoint: c.entrypoint ?? "", pid: c.pid ?? null, openCommand: c.openCommand };
   if (s.pid !== null) return [{ act: s.entrypoint === "claude-vscode" ? "claudeCode" : "terminal", title: openHint(s, host) }];
-  const go: ChatGo[] = [{ act: "terminal", title: openHint(s, host), ...(cliHere ? {} : { why: terminalReopenHint(host, false) }) }];
+  const why = !cliHere ? terminalReopenHint(host, false) : host && !s.openCommand ? `There's no command here to reopen it ${hostWhere(host)}: find it with Find a Chat.` : null;
+  const go: ChatGo[] = [{ act: "terminal", title: openHint(s, host), ...(why ? { why } : {}) }];
   if (s.kind === "chat" && codeHere) go.push({ act: "claudeCode", title: openHint(s, host, true) });
   return go;
 }
@@ -197,16 +199,22 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 }
 
 // A chat no list shows (Talpy Chat's header, for a chat that isn't listed any more): its colour, its star, Notify me,
-// and where it opens
-export function bareMenuFacts(ref: ChatRef, status: Status | null): ChatMenuFacts {
-  const mark = chatMark(status, ref.chatId || ref.sessionId, ref.host);
+// and where it opens, as its row would (what a click opens marked Default; its machine's claude command, and Claude Code
+// where its account's is)
+export function bareMenuFacts(ref: ChatRef, view: ChatMenuView): ChatMenuFacts {
+  const mark = chatMark(view.status, ref.chatId || ref.sessionId, ref.host);
+  const status = machineStatus(view, ref.host);
+  const group = ref.profileDir ? groupOfProfile(status, ref.profileDir) : undefined;
+  const codeHere = !!group && claudeCodeHere({ ...group, host: ref.host }, view.claudeCode);
   return {
     ref, fresh: false, color: mark.color, notify: mark.notify, starred: false, keep: "none", kept: null, goOnAt: null,
     place: openHint({ kind: ref.kind ?? "chat", entrypoint: ref.entrypoint ?? "", pid: ref.pid ?? null, openCommand: ref.openCommand }, ref.host),
     rename: false, share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: null,
     working: false, hide: false, remove: false,
-    // (its machine's claude command and Claude Code aren't known here: a terminal, as its place said)
-    go: goOf(ref, ref.host, true, false),
+    chatPlace: view.settings.chatPlace ?? null,
+    ...opensInFact(view),
+    go: goOf(ref, ref.host, cliInstalled(status), codeHere),
+    clicks: clicksOf(view),
   };
 }
 

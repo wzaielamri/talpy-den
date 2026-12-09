@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bareMenuFacts, chatMenu, chatMenuFacts, isChatAct, type ChatMenuItem, type ChatMenuView } from "../src/shared/chatMenu";
 import { chatRefOf, keptTitle, startText } from "../src/shared/model";
-import type { Group, KeptChat, RecentChat, Session, Status } from "../src/shared/types";
+import type { ChatRef, Group, KeptChat, RecentChat, Session, Status } from "../src/shared/types";
 
 const NOW = 1_800_000_000_000;
 
@@ -269,6 +269,15 @@ test("Open in ▸ has where a chat runs, or where it can reopen, and marks what 
   assert.deepEqual(second(stopped, noCli), [["Terminal", "", true], ["Claude Code Panel", "Default", false]]);
   const greyed = item(chatMenu(chatMenuFacts({ session: stopped }, personal, undefined, noCli), "row", "vscode", NOW), "terminal")!;
   assert.match(greyed.title!, /^Terminal\nClaude Code's claude command isn't installed here/);
+  // an SSH host's with no command here to reopen it (a chat only its Talpy Chat lists): Terminal greyed, with why
+  const hostView = { ...view(), hosts: [{ name: "lab", ok: true, result: { groups: [personal], cli: { installed: true } } }] } as unknown as ChatMenuView;
+  const onLab = (openCommand: string | null) =>
+    item(chatMenu(chatMenuFacts({ session: row({ pid: null, kind: "chat", state: "idle", openCommand, notRunning: true }) }, personal, "lab", hostView), "row", "vscode", NOW), "terminal")!;
+  assert.equal(onLab("ssh -t lab claude --resume c1").disabled ?? false, false);
+  assert.equal(onLab(null).disabled, true);
+  assert.match(onLab(null).title!, /^Terminal\nThere's no command here to reopen it on lab: find it with Find a Chat\.$/);
+  // the header's menu of a chat no list shows: the same
+  assert.equal(item(chatMenu(bareMenuFacts({ key: "k", sessionId: "c1", chatId: "c1", name: "x", kind: "chat", pid: null, host: "lab" } as ChatRef, hostView), "header", "vscode", NOW), "terminal")!.disabled, true);
   // Talpy Chat's places aren't the default while a click opens the chat itself
   const places = item(chatMenu(chatMenuFacts({ session: row() }, personal, undefined, clicking(code, "terminal")), "row", "vscode", NOW), "openIn")!.items!;
   assert.deepEqual(places.filter((i) => i.key).map((i) => i.id), ["terminal"]);
@@ -312,11 +321,22 @@ test("every action the row had is in its menu", () => {
 
 test("a fresh chat's menu is empty", () => {
   const ref = { key: "new-1", sessionId: "", chatId: "new-1", profileDir: ".claude", name: "New chat in ~/app" };
-  assert.deepEqual(chatMenu({ ...bareMenuFacts(ref, view().status), fresh: true }, "header", "app", NOW), []);
-  // a chat no list shows: its colour, star and Notify me, and where it opens
-  const bare = chatMenu(bareMenuFacts({ ...ref, chatId: "gone", sessionId: "gone", kind: "chat", openCommand: "claude --resume gone" }, view().status), "header", "app", NOW);
+  assert.deepEqual(chatMenu({ ...bareMenuFacts(ref, view()), fresh: true }, "header", "app", NOW), []);
+  // a chat no list shows: its colour, star and Notify me, and where it opens, what a click opens marked Default as on
+  // its row; its machine's claude command and Claude Code as they are
+  const gone = { ...ref, chatId: "gone", sessionId: "gone", kind: "chat", openCommand: "claude --resume gone" } as ChatRef;
+  const settled = (v: ChatMenuView, s: Partial<ChatMenuView["settings"]>) => ({ ...v, settings: { ...v.settings, ...s } });
+  const bare = chatMenu(bareMenuFacts(gone, settled(view(), { chatOpensIn: "full" })), "header", "app", NOW);
   assert.deepEqual(ids(bare).slice(1), [["star", "notify"], ["openIn"]]);
-  assert.deepEqual(item(bare, "openIn")!.items!.map((i) => i.id), ["full", "tile", "terminal"]);
+  assert.deepEqual(item(bare, "openIn")!.items!.map((i) => [i.id, i.key ?? ""]), [["full", "Default"], ["tile", ""], ["terminal", ""], ["defaultSetting", ""]]);
+  const byTerminal = chatMenu(bareMenuFacts(gone, settled(view(), { clickOpens: "terminal", chatOpensIn: "full" })), "header", "app", NOW);
+  assert.deepEqual(item(byTerminal, "openIn")!.items!.filter((i) => i.key).map((i) => i.id), ["terminal"]);
+  const code = settled({ ...view(), claudeCode: { available: true, profileKey: ".claude" } }, { chatPlace: "sideBar" });
+  const inCode = chatMenu(bareMenuFacts({ ...gone, profileDir: ".claude" }, code), "header", "vscode", NOW);
+  assert.deepEqual(item(inCode, "openIn")!.items!.filter((i) => i.id !== "defaultSetting" && i.act).map((i) => [i.id, i.key ?? ""]),
+                   [["sideBar", "Default"], ["tab", ""], ["terminal", ""], ["claudeCode", ""]]);
+  const noCli = { ...view(), status: { ...view().status!, cli: { installed: false } } };
+  assert.equal(item(chatMenu(bareMenuFacts(gone, noCli), "header", "app", NOW), "terminal")!.disabled, true);
 });
 
 test("two chats with one name keep their own colour, star and menu", () => {

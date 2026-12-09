@@ -45,12 +45,14 @@ test("a chat dropped on the editor area opens in the tab VS Code made there; one
   const panes = new ChatPanes(host, backend as never, dash as never, surfaces, { canMoveToClaudeCode: () => false } as never,
                               { find: async () => undefined } as never, new VsCodeEditor(host));
   // (the core's chatTab, as session.ts runs it: the chat by its id, in a tab of its own)
+  // (moved: a chat Claude moved to a new id since its tab named it, as the status's moved map follows it)
   const asked: SessionCall[] = [];
+  const moved = new Map<string, string>();
   const editor = chatEditor(surfaces, async (call) => {
     asked.push(call);
     if (call.call !== "chatTab") return;
-    const row = rows.find((s) => s.chatId === call.id);
-    if (row) panes.openInTab(chatRefOf(row));
+    const row = rows.find((s) => s.chatId === (moved.get(call.id) ?? call.id));
+    if (row) panes.openInTab(chatRefOf(row), `${call.host}|${call.id}`);
   });
   setVersion("1.110.0");
   const side = surfaces.sideBar();
@@ -97,12 +99,26 @@ test("a chat dropped on the editor area opens in the tab VS Code made there; one
     assert.match(third.webview.html, /chat\.js/);
     assert.match(view.webview.html, /No chat here yet/);
 
+    // a tab that names the chat by the id it had before (brought back as the window reloads, Claude having moved it to a
+    // new one since): it opens in that tab, no other made
+    third.dispose(); // (its chat closed: open nowhere now)
+    await settle();
+    const old = "d0000000-0000-4000-8000-0000000000aa";
+    moved.set(old, rows[1].chatId!);
+    const panels = recorded.panels.length;
+    const fourth = await drop(chatResource("", old));
+    assert.deepEqual([recorded.panels.length, fourth.disposed, fourth.title], [panels + 1, false, rows[1].name], "the dropped tab only, and it stays");
+    assert.match(fourth.webview.html, /chat\.js/);
+    // ... and dropped again by that old id while open: it moves to the new tab
+    const fifth = await drop(chatResource("", old));
+    assert.deepEqual([fourth.disposed, fifth.disposed, fifth.title], [true, false, rows[1].name]);
+
     // a chat the core opens nothing for, and what names no chat: their tabs close
     const none = await drop(chatResource("", "c0000000-0000-4000-8000-000000000009"));
     assert.equal(none.disposed, true);
     const bad = await drop("talpychat:/a/b/c.talpychat");
     assert.equal(bad.disposed, true);
-    assert.equal(asked.length, 4, "nothing asked for what names no chat");
+    assert.equal(asked.length, 6, "nothing asked for what names no chat");
   } finally {
     setVersion("1.90.0");
     editor.dispose();

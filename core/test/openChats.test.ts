@@ -57,6 +57,9 @@ test("a chat Talpy Chat has open that Claude doesn't run is a row of its account
   assert.equal(rows[1].starred, true);
   assert.deepEqual(openRows(open, groups, personal, undefined).map((s) => [s.chatId, s.key, s.name, s.since]), [["far", ".claude-work/far/open", "Far one", null]]);
   assert.deepEqual(openRows(open, groups, work, "lab").map((s) => s.chatId), ["lab"], "a host's, with its accounts (here, the same)");
+  // (a host's reopens with the command its Talpy Chat opened with, where no line has one)
+  const labOpen = [opened("lab", { host: "lab", openCommand: "ssh -t lab claude --resume lab" })];
+  assert.deepEqual(openRows(labOpen, groups, work, "lab").map((s) => s.openCommand), ["ssh -t lab claude --resume lab"]);
   // each listed once: out of Recent chats (its count one less each) and ★ Starred chats
   const listed = openListed(open, groups, undefined);
   assert.deepEqual([...listed].sort(), ["far", "old", "star"]);
@@ -194,7 +197,7 @@ test("the dashboard's state carries what Talpy Chat has open, told again only wh
     assert.equal(told, 1);
     assert.deepEqual(dash.state().open, open);
     assert.deepEqual(dash.openChat(undefined, ".claude-work/old/open"),
-      { key: ".claude-work/old/open", sessionId: "old", chatId: "old", profileDir: ".claude-work", name: "Chat old", cwd: "/home/me/old", kind: "chat", pid: null });
+      { key: ".claude-work/old/open", sessionId: "old", chatId: "old", profileDir: ".claude-work", name: "Chat old", cwd: "/home/me/old", kind: "chat", pid: null, openCommand: null });
     assert.equal(dash.openChat("lab", ".claude-work/old/open"), null, "another machine's isn't this one");
     dash.setOpenChats([]);
     assert.equal(dash.state().open, undefined);

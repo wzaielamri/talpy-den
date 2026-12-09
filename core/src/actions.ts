@@ -1136,7 +1136,13 @@ export class Actions {
     });
   }
 
-  // A chat the search (or the Recap) found: its row's chat when it's listed,
+  // A chat listed (running, or one Talpy Chat shows) as a click on its row opens it: where Click opens says
+  private openListed(chat: ChatRef): Promise<void> {
+    if (this.panes && this.settings.clickOpensPane()) return Promise.resolve(this.panes.open(chat, "chat"));
+    return this.open(chat);
+  }
+
+  // A chat the search (or the Recap) found: its row's chat when it's listed (opened as a click on the row opens it),
   // else reopened (in a terminal or a Claude Code panel, as the switch of Recent
   // chats says) with the command its account's recent or starred chats have
   // for it, or the one the search found, else as open() does without one
@@ -1146,10 +1152,10 @@ export class Actions {
     for (const g of machine?.groups ?? [])
       for (const s of g.sessions)
         if (s.chatId === found.sessionId || s.sessionId === found.sessionId) {
-          if ((g.profileKeys ?? []).includes(found.profileDir)) return this.open(chatRefOf(s, host));
+          if ((g.profileKeys ?? []).includes(found.profileDir)) return this.openListed(chatRefOf(s, host));
           other = other ?? { s };
         }
-    if (other) return this.open(chatRefOf(other.s, host));
+    if (other) return this.openListed(chatRefOf(other.s, host));
     // (its own account's listing first)
     const listed = (machine?.groups ?? [])
       .flatMap((g) => [...(g.recent ?? []), ...(g.starred ?? [])].filter((c) => c.sessionId === found.sessionId).map((c) => ({ c, g })))
