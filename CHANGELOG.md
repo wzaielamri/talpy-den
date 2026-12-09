@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.28.0 (2026-12-09)
+
+### Highlights
+
+- **Find a Chat in the app's title bar:** a search box in the dashboard window's title bar, as VS Code has; click it or press **Ctrl+P**. Results now show as each machine answers, and Enter no longer closes Find a Chat before it has searched.
+- **Drag a chat into VS Code's editor area** to open it in Talpy Chat in a tab there, or beside one; the tab comes back when the window reloads.
+- **One Click opens setting** (*Talpy Chat*, *Terminal* or *Claude Code panel*) for a chat's name, its Talpy, notifications, Find a Chat and the Recap. It replaces the *Open in* switch above Recent chats, and your current choice carries over.
+- **Open in ▸** in every chat's menu lists Talpy Chat's places and where the chat runs or can reopen, with the default marked and **Change default…**.
+- **Chats open in Talpy Chat are on the dashboard:** one Claude isn't running has a **Not running** row under its account while it's open.
+
+### Every change
 
 - **Find a Chat in the app's title bar:** the dashboard window's title bar has a search box, as VS Code's has: a click on it, or **Ctrl+P**, opens Find a Chat right there, over the title bar. The toolbar's search button is gone when the window has Talpy Den's own title bar.
 - **Find a Chat is faster and Enter no longer closes it by surprise:** this computer's results show as soon as they're found, and each SSH host's as it answers (*searching…* until then), instead of all at once after the slowest host; a search starts sooner after you stop typing. Enter on words not searched yet searches now, and Enter on a message line keeps Find a Chat open; Enter on a result opens it.
