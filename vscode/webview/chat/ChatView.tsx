@@ -763,6 +763,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // second Enter doesn't send it twice (the ref: two keys before a redraw)
   const [sending, setSending] = useState(false);
   const sendingNow = useRef(false);
+  const holdsSends = useRef(0); // (a copy or takeover on its way, its id: shown as yours, and none other goes meanwhile)
   const [unqueueAsk, setUnqueueAsk] = useState(""); // (Cancel on your message for when this turn ends: asked first, as the view's queued line)
   const answeredWith = useRef(""); // (your reply that answers what a background chat asks: out of the box once it has)
   // Yours on their way, shown after the conversation till it has them (send, pendingTaken)
@@ -1588,8 +1589,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             if (p && (!m.ok || m.ask)) setText((t) => p.text + (t.trim() ? "\n" + t : ""));
           }
           if (m.ask) setAskHow(m.ask);
-          // (warn: it went, but the line says what's wrong: no permission hook for it, say)
-          if (!m.ok || m.ask || !m.went || m.warn) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message } : null);
+          // (warn: it went, but the line says what's wrong: no permission hook for it, say; tell: it went, and the
+          // line says how: a copy the tab follows now, a chat taken over from its Claude Code panel)
+          if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message } : null);
+          if (holdsSends.current === id) {   // (a copy or takeover on its way: the box sends again now)
+            holdsSends.current = 0;
+            sendingNow.current = false;
+            setSending(false);
+          }
           return;
         }
         if (m.kind === "send" || m.kind === "later") {
@@ -1906,8 +1913,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     // (Claude at work: it waits a moment, queued, to be taken back, as ↑ does in Claude's terminal)
     const holds = !!chat?.atWork && !now;
+    // (one open in VS Code's Claude panel, a copy or takeover on its way: nothing else is sent till it went, as the
+    // next would go to the chat it was, not the copy the tab follows then, and Enter would take the panel over)
+    const swaps = !holds && route === "vscode" && (how === "background" || how === "takeover");
+    if (swaps && sendingNow.current) return;
     setAway(null);
     const id = ++sentCount.current;
+    if (swaps) {
+      holdsSends.current = id;
+      sendingNow.current = true;
+      setSending(true);
+    }
     setOutgoing((was) => [...was, { id, text: said, at: Date.now(), state: holds ? "held" : "sending", sentAt: 0,
                                     known: items.filter((it) => it.kind === "you").map((it) => String(it.key)),
                                     ...(holds ? { until: Date.now() + HOLD_MS, how } : {}) }]);
@@ -3120,10 +3136,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       </button>
     ) : inPanel ? (
       <>
+      {elsewhere ? null : (   // (a command: the main button copies it for the panel)
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("panel", false)}
         title="Your message in the clipboard, and the chat's Claude Code panel opened: paste it there">
         Copy and open its panel
-      </button>
+      </button>)}
       <button type="button" class="btn secondary" disabled={!text.trim() || sending || !!chat?.busy || !!elsewhere}
         onClick={() => send("background", false)}
         title="Claude continues a copy of this chat here, in the background. Its Claude Code panel keeps the original.">
@@ -3152,14 +3169,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       title={elsewhere ? undefined : panel && !asks ? keyed("Go on with it here, in the background: VS Code's Claude panel can "
         + "open it again once it's stopped", "sendBackground")
         : inPanel && !asks ? keyed("Stops Claude in its Claude Code panel, as its Stop button does, and continues this same "
-        + "chat here, in the background. The panel can continue it once you stop it here.", "sendBackground")
+        + "chat here, in the background. The panel can continue it once this background chat is stopped (its ⋯ menu: Stop this background chat…).", "sendBackground")
         : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
         : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while Claude works)` : "Enter"}
       disabled={!text.trim() || sending || elsewhere === "off" || (goesOn && !!chat?.busy && !elsewhere)
                 || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
       onClick={() => send(goesOn && !elsewhere ? goesHow : "auto", false)}
     >
-      {elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
+      {elsewhere === "terminal" && inPanel ? <>Copy and open its panel</>
+        : elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
         : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
         : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
         : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{REPLY_ANSWERS[asks].send}</>
@@ -3701,7 +3719,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           <div class="pane-hint">{(chat ? commandHint(ran, chat.route, chat.host, chatOptions) : null)
             ?? (chat?.fresh || starting ? newChatHint(chat?.fresh ?? { account: "", folder: "", plan: "", model: "", effort: "", mode: "" }, starting)
-            : chat ? routeHint(chat.route, chat.state !== "done" || !!chat.busy, chat.where === "background" ? "bg" : "", chat.host, asks) : "")}</div>
+            : chat ? routeHint(chat.route, chat.state !== "done" || !!chat.busy, chat.where === "background" ? "bg" : "", chat.host, asks, !!chat.busy) : "")}</div>
           <div class="pane-buttons">
             {/* (icons, as in the widget; what dictation is doing shows beside the microphone) */}
             <button type="button" class={"icon-btn pane-mic" + (dictating === "recording" ? " on" : "")}

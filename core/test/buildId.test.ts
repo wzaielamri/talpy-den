@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { buildId } from "../build/buildId.mjs";
+import { buildCommit, buildId } from "../build/buildId.mjs";
 import { repoPath } from "./support/repo";
 
 test("the build id changes when a core source or a Python file changes, and not otherwise", () => {
@@ -77,4 +77,16 @@ test("the build id changes when a core source or a Python file changes, and not 
   // The repository's: its version
   const version = (JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8")) as { version: string }).version;
   assert.match(buildId(repoPath()), new RegExp(`^${version.replace(/\./g, "\\.")}\\+[0-9a-f]{12}$`));
+});
+
+// About's Commit: the checkout's commit, 12 hex (it tells two builds of the app apart, its pages too, which the build id
+// leaves out); none for a tree that isn't a checkout
+test("the build's commit is the checkout's, and none outside one", () => {
+  assert.match(buildCommit(repoPath()), /^[0-9a-f]{12}$/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-commit-"));
+  try {
+    assert.equal(buildCommit(root), "");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -209,7 +209,7 @@ test("a command runs as its kind says on the chat's route (Plasma's commandRun: 
   assert.deepEqual(commandRun("/model fable", OFFERS, closed), { run: "picker", name: "/model", why: "saves it as your default model for every new chat", arg: "fable" });
   assert.equal(commandRun("/model", null, { where: "background", route: "background" })!.arg, "");
   assert.equal(commandRun("/model fable", OFFERS, tmux)!.run, "terminal");
-  assert.equal(commandRun("/model fable", OFFERS, { where: "claude", route: "vscode" })!.run, "here");
+  assert.equal(commandRun("/model fable", OFFERS, { where: "claude", route: "vscode" })!.run, "terminal");
   assert.deepEqual(commandRun("/model", OFFERS, { where: "new", route: "background" }),
                    { run: "off", name: "/model", why: "Pick its model on the ⚙ line above: it starts with it." });
   assert.equal(commandHint(commandRun("/model fable", OFFERS, closed), "background"),
@@ -246,8 +246,21 @@ test("a command runs as its kind says on the chat's route (Plasma's commandRun: 
   assert.equal(commandRun("/export", OFFERS, tmux)!.run, "terminal");
   assert.equal(commandRun("/export chat.md", OFFERS, tmux)!.run, "here");
   assert.equal(commandRun("/permissions", OFFERS, tmux)!.run, "page");
-  // in a Claude Code panel it goes into the panel's input (you press Enter in Claude's own); a new chat can't open a terminal yet
-  assert.equal(commandRun("/config", OFFERS, { where: "claude", route: "vscode" })!.run, "here");
+  // in a Claude Code panel every command goes into the panel's input (you press Enter in Claude's own), the way /config
+  // does in a terminal: never sent, so never taking the chat over (a background prompt would read ! as a message, open
+  // /config where nobody sees it); a new chat can't open a terminal yet
+  const inPanel = { where: "claude" as const, route: "vscode" as const };
+  for (const typed of ["/config", "/compact", "/model opus", "!git status", "/ship"])
+    assert.equal(commandRun(typed, OFFERS, inPanel)!.run, "terminal", typed);
+  assert.equal(commandRun("/permissions", OFFERS, inPanel)!.run, "page");
+  assert.equal(commandRun("tidy it", OFFERS, inPanel), null);   // (a message: the Send buttons' way)
+  assert.equal(commandHint(commandRun("!ls", OFFERS, inPanel), "vscode"),
+               "Its Claude Code panel takes no text from outside: Enter copies the command and opens the panel, to paste it there and press Enter.");
+  assert.equal(commandHint(commandRun("/config", OFFERS, inPanel), "vscode", "gpu"),
+               "Its Claude Code panel takes no text from outside: Enter copies /config and opens the panel, to paste it there and press Enter. (on gpu)");
+  assert.deepEqual(suggestFor("/co", OFFERS, "", inPanel).items.map((o) => [o.text, o.tag ?? "", o.tip]),
+                   [["/compact", "", "/compact goes into its Claude Code panel's input: on the clipboard, to paste there and press Enter."],
+                    ["/config", "", "/config goes into its Claude Code panel's input: on the clipboard, to paste there and press Enter."]]);
   assert.deepEqual(commandRun("/config", OFFERS, { where: "new", route: "background" }),
                    { run: "off", name: "/config", why: "/config opens Claude's settings panel: start the chat first, then it opens in its terminal." });
   // a shell command: in Claude's prompt only
@@ -377,6 +390,9 @@ test("the tests badge, a queued reply and how a reply goes", () => {
   assert.equal(queuedReply(status, "c1", "gpu"), null);
   assert.match(routeHint("terminal", true, "interactive", ""), /takes no text from outside/);
   assert.match(routeHint("vscode", true, "interactive", ""), /take it over here \(Claude stops there and this chat goes on here\), continue it as a copy \(the panel keeps the original\)/);
+  // (Claude at work there: Enter copies it for the panel, Send when this turn ends is the takeover then)
+  assert.equal(routeHint("vscode", true, "interactive", "", "", true),
+               "Claude works in its Claude Code panel, which takes no text from outside: Enter copies your message and opens the panel; Send when this turn ends takes the chat over here once Claude's idle there.");
   assert.match(routeHint("tmux", true, "interactive", "gpu"), /tmux pane\. \(on gpu\)/);
 });
 

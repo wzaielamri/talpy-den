@@ -916,7 +916,9 @@ export class Dashboard implements Disposable {
         const rows = groupsOf(t.host || "").flatMap((g) =>
           g.sessions.filter((s) => s.chatId === t.chat || s.sessionId === t.chat).map((s) => ({ s, own: (g.profileKeys ?? []).includes(t.profile) })));
         const row = (rows.find((r) => r.own) ?? rows[0])?.s;
-        if (t.error || this.starting.has(t.id) || afterTurnWaits(row)) continue;
+        // (a takeover of a chat open in VS Code's Claude panel waits for all of it, as a terminal that takes no text:
+        // Claude there is stopped only once it's idle, so what it runs in the background isn't ended for it)
+        if (t.error || this.starting.has(t.id) || afterTurnWaits(row && t.how === "takeover" ? { ...row, reply: "terminal" } : row)) continue;
         if (t.startAt > Date.now()) continue; // (it waits for a usage limit to reset, as below, or its refused try's next)
       } else if (!t.due || this.starting.has(t.id)) continue;
       // (a reply too: on an account at its usage limit it would stop at once)

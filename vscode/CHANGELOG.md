@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- For a chat open in VS Code's Claude panel, a slash command or `!` command typed in Talpy Chat is
+  copied for the panel's input again (**Copy and open its panel**), instead of taking the chat over.
+- **Take over here** and **Continue as a copy** say what happened once the message went (the panel
+  stopped, a copy Talpy Chat follows now), and nothing else is sent while one is on its way; a
+  message that waited behind a copy goes to the copy.
+- *Send when this turn ends* on such a chat waits for all of Claude's work there and goes once it's
+  idle, instead of being refused and tried again later; a folder Claude doesn't trust yet is asked
+  about before it's queued.
+- A takeover says when the panel's Claude was stopped but the chat couldn't go on here; a chat whose
+  folder is gone says so before anything is stopped.
+
 ## 1.28.0
 
 ### New
@@ -32,9 +47,10 @@
 
 ### New
 
-- Talpy Chat takes over a chat that's open in VS Code's Claude panel: **Take over here** (Enter too)
-  stops Claude in the panel, as its Stop button does, and the same chat goes on in Talpy Chat, with
-  no copy. **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel**
+- Talpy Chat takes over a chat that's open in VS Code's Claude panel: **Take over here** (Enter,
+  *Send when this turn ends* and a click on a suggested reply too) stops Claude in the panel, as its
+  Stop button does, and the same chat goes on in Talpy Chat, with no copy. The panel can continue it
+  once this background chat is stopped (its ⋯ menu: *Stop this background chat…*). **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel**
   stay beside it.
 
 ## 1.27.0

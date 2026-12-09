@@ -42,7 +42,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildId } from "../core/build/buildId.mjs";
+import { buildCommit, buildId } from "../core/build/buildId.mjs";
 
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
@@ -54,7 +54,7 @@ const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "con
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");
 const production = process.argv.includes("--production");
-const define = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")) };
+const define = { TALPY_DEN_BUILD: JSON.stringify(buildId("..")), TALPY_DEN_COMMIT: JSON.stringify(buildCommit("..")) };
 
 const node = {
   absWorkingDir: process.cwd(),   // (esbuild reads the cwd when it loads, before the chdir above)

@@ -546,26 +546,36 @@ def group_profiles(profiles):
 # ---------------------------------------------------------------- sessions
 
 
-def proc_start_time(pid):
-    """Field 22 (starttime) of /proc/<pid>/stat, as Claude stores in procStart."""
+def proc_stat(pid):
+    """(state, start time) from /proc/<pid>/stat: fields 3 and 22 (starttime,
+    as Claude stores in procStart), or None."""
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
             stat = f.read()
     except OSError:
         return None
     fields = stat[stat.rfind(")") + 2 :].split()  # comm may contain spaces
-    return fields[19] if len(fields) > 19 else None
+    return (fields[0], fields[19]) if len(fields) > 19 else None
+
+
+def proc_start_time(pid):
+    """Field 22 (starttime) of /proc/<pid>/stat, as Claude stores in procStart."""
+    found = proc_stat(pid)
+    return found[1] if found else None
 
 
 def is_alive(entry):
+    """Is the session's process running? Not once it exited, also while its
+    parent hasn't reaped it yet (a zombie: a chat just stopped is gone, not
+    held by it), nor another process with its pid."""
     pid = entry.get("pid")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    start = proc_start_time(pid)
-    if start is None:
+    found = proc_stat(pid)
+    if found is None or found[0] in ("Z", "X"):
         return False
     expected = entry.get("procStart")
-    return expected is None or str(expected) == start  # guards against PID reuse
+    return expected is None or str(expected) == found[1]  # guards against PID reuse
 
 
 def is_recurring(job):
@@ -9491,6 +9501,8 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     answer = {"ok": ok, "message": message, "id": job}
     if ok and copied_to:
         answer["chat"] = copied_to   # (the copy: Talpy Chat goes on with it, so the next message isn't copied again)
+    if ok and branch:
+        answer["branched"] = bool(in_panel or said or copied_to)   # (else the panel had let go of it: the chat itself)
     if not ok and message.startswith(UNTRUSTED):
         answer["trust"] = folder   # (the folder it'd go on in: Talpy Chat asks whether you trust it, pane.trust_ask)
     if busy is not None:
@@ -9537,15 +9549,8 @@ LEFTOVER_WAIT = 3  # seconds its leftover commands get after SIGTERM
 
 
 def process_gone(entry):
-    """Has the session's process exited (an unreaped zombie counts)?"""
-    if not is_alive(entry):
-        return True
-    try:
-        with open(f"/proc/{entry['pid']}/stat", encoding="utf-8", errors="replace") as f:
-            stat = f.read()
-    except OSError:
-        return True
-    return stat[stat.rfind(")") + 2:][:1] in ("Z", "X")
+    """Has the session's process exited (an unreaped zombie counts: is_alive)?"""
+    return not is_alive(entry)
 
 
 def process_tree(pid):

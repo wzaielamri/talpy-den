@@ -4,6 +4,7 @@
 // file's path from root (with "/") and its bytes, in the order of the paths, and nothing else (no times), so the
 // same files give the same id on any computer, and any change in them another.
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,4 +32,16 @@ export function buildId(root) {
     hash.update(bytes);
   }
   return `${version}+${hash.digest("hex").slice(0, 12)}`;
+}
+
+// The commit the files at root were checked out at, its first 12 hex (About's Commit, as VS Code's About gives its
+// own): what tells two builds of the app apart, its pages and its main process too, which buildId leaves out; "" with
+// no git there or no checkout (a build from a source archive)
+export function buildCommit(root) {
+  try {
+    const out = execFileSync("git", ["-C", root, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
+    return /^[0-9a-f]{12}$/.test(out.trim()) ? out.trim() : "";
+  } catch {
+    return "";
+  }
 }

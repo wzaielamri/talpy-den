@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+
+- **Commands for a chat open in VS Code's Claude panel go into the panel again:** `/config`, `/compact`, `!ls` and the like are copied for the panel's input instead of taking the chat over.
+- **Take over here and Continue as a copy say what happened,** and nothing else is sent while one is on its way.
+
+### Every change
+
+- **Commands for a chat open in VS Code's Claude panel go into the panel's input:** a slash command or a `!` shell command typed in Talpy Chat for such a chat is copied, and the panel opened, for you to paste and press Enter there (the main button says **Copy and open its panel**). Since 1.27.1, Enter took the chat over with it instead: a background chat would read `!ls` as a message, open `/config` where nobody sees it, and make `/model` your default for every new chat.
+- **Take over here and Continue as a copy say what happened** under the box once the message went: that Claude in the panel was stopped and the chat goes on here, that it goes on as a copy (Talpy Chat now follows the copy) and the panel keeps the original, or that the panel no longer had the chat open, so the chat itself went on here.
+- **Nothing else is sent while a takeover or copy is on its way** (the button says *Sending…*): a second message went to the chat in the panel, not the copy Talpy Chat followed by then, and Enter took the panel over. A message that waited behind a copy (a notification's **Reply…**, say) now goes to the copy.
+- **Send when this turn ends on a chat open in the panel** waits for all of Claude's work there, a command it left running in the background too, and goes once Claude's idle there: it was refused and tried again, up to 10 minutes later. A folder Claude doesn't trust yet is asked about before it's queued, not when it's sent, where nothing could ask.
+- **Take over here, when something goes wrong:** it says when Claude in the panel was stopped but the chat couldn't go on here, and why; a chat whose folder is gone says so before anything is stopped (it said Claude doesn't trust your home folder); a stopped panel that VS Code hasn't cleaned up yet is no longer taken for Claude starting again there. The line under the box for such a chat says, while Claude works there, that Enter copies your message for the panel and *Send when this turn ends* takes it over.
+- **What frees the panel after a takeover:** the panel can continue the chat once this background chat is stopped (its **⋯** menu: *Stop this background chat…*); Stop on the working line only interrupts the turn.
+- **Continue as a copy** no longer says *(None)* when Claude printed no job id.
+- **About Talpy Den** shows the commit the app was built from (*Commit*), as VS Code's About does, and the core's build as *Core build*: two builds that differ only in the app's pages or main process showed the same *Build*.
+
 ## 1.28.0 (2026-12-09)
 
 ### Highlights
@@ -23,7 +41,7 @@
 
 ## 1.27.1 (2026-12-08)
 
-- **Take over a chat that's open in VS Code's Claude panel:** Talpy Chat's main button for such a chat is now **Take over here** (Enter and *Send when this turn ends* too): Claude in the panel is stopped, as its Stop button stops it, and the same chat goes on here, with no copy. The panel can continue it once you stop it here. **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel** stay beside it. A folder Claude doesn't trust yet is asked about before the panel is stopped.
+- **Take over a chat that's open in VS Code's Claude panel:** Talpy Chat's main button for such a chat is now **Take over here** (Enter, *Send when this turn ends* and a click on a suggested reply too): Claude in the panel is stopped, as its Stop button stops it, and the same chat goes on here, with no copy. The panel can continue it once this background chat is stopped (its **⋯** menu: *Stop this background chat…*). **Continue as a copy** (was *Continue here as a copy*) and **Copy and open its panel** stay beside it. A folder Claude doesn't trust yet is asked about before the panel is stopped.
 - **About Talpy Den:** the app's **⋯** menu ends with **About Talpy Den** (also in the command menu): the installed version, its build and what it runs on, with **Copy**.
 
 ## 1.27.0 (2026-12-08)

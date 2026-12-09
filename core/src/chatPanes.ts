@@ -513,29 +513,38 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // chat at a time (its tab, a notification's Reply…), in the order sent: one
   // sent while another is still on its way goes once that one has (never
   // dropped). went: it went into the chat itself (typed in, or on in the
-  // background), not into VS Code's input or the clipboard.
+  // background), not into VS Code's input or the clipboard. One that waited
+  // behind a message that went on as a copy (Claude's new chat, which its tabs
+  // follow then) goes to the copy, not to the chat it was written for.
   async send(chat: ChatRef, text: string, how: SendHow, afterTurn: boolean): Promise<SendResult> {
     text = text.trim();
     if (!text) return { ok: false, message: "Write your message first" };
     if (text.length > TEXT_MAX) return { ok: false, message: "That message is too long" };
     const key = `${chat.host ?? ""}|${chat.chatId || chat.sessionId}`;
-    const before = this.sending.get(key) ?? Promise.resolve();
-    const now = before.then(async () => {
+    const before = this.sending.get(key) ?? Promise.resolve(undefined);
+    let result: SendResult = { ok: false, message: "" };
+    const now = before.then(async (copy) => {
+      const to = copy ? { ...chat, chatId: copy, sessionId: copy } : chat;
       try {
-        return await this.sendNow(chat, text, how, afterTurn);
+        const { copiedTo, ...r } = await this.sendNow(to, text, how, afterTurn);
+        result = r;
+        return copiedTo ?? copy;
       } catch (e) {
-        return { ok: false, message: `Couldn't send it: ${e instanceof Error ? e.message : String(e)}` };
+        result = { ok: false, message: `Couldn't send it: ${e instanceof Error ? e.message : String(e)}` };
+        return copy;
       }
     });
     this.sending.set(key, now);
     try {
-      return await now;
+      await now;
+      return result;
     } finally {
       if (this.sending.get(key) === now) this.sending.delete(key);
     }
   }
 
-  private sending = new Map<string, Promise<unknown>>(); // "<host>|<chat id>": the last message on its way to it
+  // "<host>|<chat id>": the last message on its way to it, done with the id of the copy one before it went on as, if any
+  private sending = new Map<string, Promise<string | undefined>>();
 
   // A message that couldn't go because Claude doesn't trust the folder its chat goes on (or starts) in,
   // where a background chat can't ask (pane.py trustAsk; this computer's chats): Claude's own question,
@@ -554,7 +563,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return false;
   }
 
-  private async sendNow(chat: ChatRef, text: string, how: SendHow, afterTurn: boolean): Promise<SendResult> {
+  private async sendNow(chat: ChatRef, text: string, how: SendHow, afterTurn: boolean): Promise<SendResult & { copiedTo?: string }> {
     const host = chat.host ?? "";
     // (to where the chat is now: one Claude moved to the background meanwhile
     // goes on under its new id, also for a message that waited its turn)
@@ -590,9 +599,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       return copy("Its terminal takes no text from outside, so your message is in the clipboard: paste it there");
     if (r.ok && r.how === "ask") return { ok: true, message: String(r.message ?? ""), ask: r.panel ? "panel" : true };
     // (woken in the background as a copy, Claude's new chat: its tabs go on with that one, so the next message isn't
-    // copied again from the chat it was)
-    if (r.ok && typeof r.chat === "string" && CHAT_ID.test(r.chat) && r.chat !== chatId)
-      for (const place of [this.panes, this.tiles]) place.get(`${host}|${chatId}`)?.goOnWith(r.chat);
+    // copied again from the chat it was; nor one that waited behind it, send's copiedTo)
+    const copiedTo = r.ok && typeof r.chat === "string" && CHAT_ID.test(r.chat) && r.chat !== chatId ? r.chat : undefined;
+    if (copiedTo) for (const place of [this.panes, this.tiles]) place.get(`${host}|${chatId}`)?.goOnWith(copiedTo);
     if (r.ok && r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
       // (your message in the clipboard: one open in the panel takes it only so, one it opens if a tab still had it)
       await this.host.clipboard.write(text);
@@ -604,9 +613,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       }
     }
     this.refresh(host);
-    // (woken in the background without Talpy Den's permission hook: what it asks waits in its own prompt)
-    if (r.ok && r.hooked === false) return { ok: true, message: unhookedText(r.hookWhy), went: true, warn: true };
-    return { ok: !!r.ok, message: String(r.message ?? ""), went: !!r.ok && (r.how === "typed" || r.how === "background") };
+    // (woken in the background without Talpy Den's permission hook: what it asks waits in its own prompt; after what
+    // became of it, when that's said: a copy, a chat taken over from its panel)
+    const tell = !!r.ok && r.tell === true;
+    const said = tell && typeof r.message === "string" ? r.message : "";
+    if (r.ok && r.hooked === false)
+      return { ok: true, message: (said ? said + " " : "") + unhookedText(r.hookWhy), went: true, warn: true, ...(copiedTo ? { copiedTo } : {}) };
+    return { ok: !!r.ok, message: String(r.message ?? ""), went: !!r.ok && (r.how === "typed" || r.how === "background"),
+             ...(tell ? { tell } : {}), ...(copiedTo ? { copiedTo } : {}) };
   }
 
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
@@ -1459,7 +1473,7 @@ class Pane implements Disposable, ReadPlace {
 
   private result(kind: string, r: SendResult & { how?: string }, id?: number): void {
     this.post({ type: "result", kind, ok: r.ok, message: r.message, ...(r.ask ? { ask: r.ask } : {}), ...(r.went ? { went: true } : {}),
-                ...(r.warn ? { warn: true } : {}), ...(r.how ? { how: r.how } : {}), ...(typeof id === "number" ? { id } : {}) });
+                ...(r.warn ? { warn: true } : {}), ...(r.tell ? { tell: true } : {}), ...(r.how ? { how: r.how } : {}), ...(typeof id === "number" ? { id } : {}) });
   }
 
   private async receive(raw: unknown): Promise<void> {

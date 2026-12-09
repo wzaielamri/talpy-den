@@ -1958,15 +1958,14 @@ class JobIdTests(unittest.TestCase):
 
     def taker(self, after=0.2, lists=True):
         """The widget (live.py --opens offers the request; it takes it with --take-open only if it lists the
-        chat): what it took, in a list, read with taken()."""
+        chat): what it took, in a list, read with taken(); one it doesn't list, ("seen", its id): offered, left."""
         import live
         took = []
 
         def take():
             folder = live.open_dir()
             for name, job in live.pending_opens(folder, time.time()) if folder else []:
-                if lists:
-                    took.append(live.take_open(folder, name, time.time()))
+                took.append(live.take_open(folder, name, time.time()) if lists else ("seen", job))
         t = threading.Timer(after, take)
         t.start()
         self.addCleanup(t.cancel)
@@ -2015,7 +2014,7 @@ class JobIdTests(unittest.TestCase):
         self.wait_for_taker(0.5)
         took = self.taker(after=0.1, lists=False)   # (offered, left: not a chat it lists)
         self.assertEqual(self.job(job_id), (True, "done"))
-        self.assertEqual(self.taken(took), [])
+        self.assertEqual(self.taken(took), [("seen", job_id)], "the request was offered to it, and it left it")
         self.assertEqual(self.calls, [("jump", (self.home, [], self.UUID, ".claude-work"))])
         self.assertEqual(os.listdir(live.open_dir()), [])
 

@@ -97,18 +97,23 @@ its permission prompt and its review.
          [--if-turn-over] [--no-copy]
         your message to the chat, the way it can take one (send) (or
         --text-file F: a long one in F, a text-*.txt of the cache folder,
-        removed once read); typed into its tmux pane; for one open in VS Code's Claude panel, which
-        takes none, the clipboard and the chat's link ("how": "vscode", "paste"; --no-copy: the caller
-        copies it), how background: Claude goes on with a copy of it, how takeover: Claude in the panel
-        is stopped (its Stop button's way) and the chat itself goes on in the background; or
-        Claude goes on with it in the background (claude --bg --resume),
-        after a background session that has it stops (never one that runs
-        something in the background: that would end it). A chat in a terminal
-        that takes no text from outside asks first (how background: it goes
-        on in the background; copy: the message goes to the clipboard).
+        removed once read): typed into its tmux pane, or Claude goes on with
+        it in the background (claude --bg --resume), after a background
+        session that has it stops (never one that runs something in the
+        background: that would end it). A chat in a terminal that takes no
+        text from outside asks first (how background: it goes on in the
+        background; copy: the message goes to the clipboard).
+        A chat open in VS Code's Claude panel takes none either: the
+        clipboard and the chat's link ("how": "vscode", "paste"; --no-copy:
+        the caller copies it); how background: Claude goes on with a copy of
+        it, the panel keeping the original; how takeover: Claude in the
+        panel is stopped (its Stop button's way) and the chat itself goes on
+        in the background ("tell": the answer's message says what became of
+        it, though it went).
         How enter (Enter in the pane): auto, but a terminal that takes no
         text gets the copy (Claude there never quits on an Enter).
-        --after-turn: queued, it's sent once the chat's turn ends.
+        --after-turn: queued, it's sent once the chat's turn ends (a
+        takeover: what would keep it from going is said first, trustAsk).
         --if-turn-over (that message, sent by jump.py --start-queued): only
         once Claude's own turn is over (what it runs in the background goes
         on), else {"ok": false, "turnRuns": true} (turn_runs)
@@ -1915,7 +1920,13 @@ def host_vscode_link(answer, ids, text):
     return answer
 
 
-PANEL_STARTED_AGAIN = "Claude started again in its Claude Code panel before the chat could go on here: send it again"
+PANEL_STARTED_AGAIN = ("Claude in its Claude Code panel was stopped, but Claude has the chat open in a Claude Code panel "
+                       "again (started again there, or in another VS Code window), so it didn't go on here: send it "
+                       "again to take it over")
+# (once Claude in the panel was stopped for a takeover and the chat couldn't go on here: what went wrong after it)
+PANEL_STOPPED_BUT = "Claude in its Claude Code panel was stopped, but the chat couldn't go on here: {why}"
+# (what frees a chat a takeover moved to the background for the panel: its menu's Stop, not the working line's)
+PANEL_FREED_BY = "The panel can continue it once this background chat is stopped (its ⋯ menu: Stop this background chat…)."
 
 
 def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped=True, hook=None, branch=False):
@@ -1933,13 +1944,19 @@ def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped
         prefix = jump.scope_prefix("claude")
     answer = td.continue_chat(home, extra_dirs, profile.key, chat_id, text=text, claude=claude, prefix=prefix,
                               force=True, settings=hook, branch=branch)
-    if answer.get("ok") and branch:   # (a copy, also one whose record came too late to follow: answer["chat"])
-        answer["message"] = (f"Sent: it goes on here as a copy ({answer['id']}). "
-                             "Its Claude Code panel keeps the original.")
+    shown = f" ({answer['id']})" if answer.get("id") else ""
+    if answer.get("ok") and branch and answer.get("branched"):   # (a copy, also one whose record came too late to follow)
+        answer["message"] = f"Sent: it goes on here as a copy{shown}. Its Claude Code panel keeps the original."
+        answer["tell"] = True   # (said in Talpy Chat though it went: the tab follows another chat now)
+    elif answer.get("ok") and branch:   # (the panel had let go of it meanwhile: no copy, the chat itself)
+        answer["message"] = f"Sent: the chat itself goes on here{shown}, not a copy: its Claude Code panel no longer had it open."
+        answer["tell"] = True
     elif answer.get("ok"):
-        # (as a copy: Claude's new chat, which Talpy Chat goes on with, answer["chat"])
+        # (as a copy: Claude's new chat, which Talpy Chat goes on with, answer["chat"]: said, as the tab follows it)
         answer["message"] = "Sent: the chat goes on with it in the background" + (
             f", as a copy ({answer['id']})" if answer.get("chat") else f" ({answer['id']})" if answer.get("id") else "")
+        if answer.get("chat"):
+            answer["tell"] = True
     ask = trust_ask(home, answer.pop("trust", None))
     if ask:
         answer["trustAsk"] = ask
@@ -2026,7 +2043,7 @@ def stop_would_end(why, queued=False):
                                  then="it's tried again later" if queued else "send it again in a moment")
 
 
-def turn_runs(entry, job, route, path):
+def turn_runs(entry, job, route, path, how="auto"):
     """Does a message queued for when a chat's turn ends (send's
     if_turn_over) wait on: while Claude's own turn goes on, or it asks you
     something (td.session_state with its job), but not while only what it
@@ -2035,13 +2052,55 @@ def turn_runs(entry, job, route, path):
     its prompt, as in a terminal, and that goes on). A terminal that takes
     no text waits for all of it: it goes on in the background with the
     message only once its Claude is idle, and ending it sooner would end
-    what it runs (the front ends' afterTurnWaits, the same rule)."""
+    what it runs (the front ends' afterTurnWaits, the same rule); so does a
+    takeover of a chat open in VS Code's Claude panel (how), whose Claude
+    is stopped only once it's idle there."""
     state = td.session_state(entry, job)
     if state == "waiting":
         return True
     if state != "working":
         return False
-    return route == "terminal" or not td.turn_over(entry, job, td.transcript_turn_ended(path))
+    takes_over = route == "terminal" or route == "vscode" and how == "takeover"
+    return takes_over or not td.turn_over(entry, job, td.transcript_turn_ended(path))
+
+
+def entry_route(entry):
+    """How a chat whose session is entry (None: not open) takes a message: td.reply_route of its row."""
+    return td.reply_route({"pid": entry.get("pid") if entry else None, "kind": entry.get("kind") if entry else None,
+                           "entrypoint": entry.get("entrypoint") if entry else "", "tmux": bool(entry and entry.get("tmux"))})
+
+
+def takeover_unready(home, path, profiles, profile_key, profile):
+    """Why Talpy Chat can't take over a chat open in VS Code's Claude panel,
+    said before Claude there is stopped for nothing (or before the takeover
+    is queued for the turn's end, where nothing can ask): the folder it goes
+    on in (go_on_with's: its transcript's, else your home folder) isn't
+    there, or Claude doesn't trust it yet, as a folder only VS Code used
+    never is, and a background chat can't ask ("trustAsk": Talpy Chat asks
+    Claude's question). None: it can."""
+    folder = (td.chat_folder(path) if path else None) or str(home)
+    if not os.path.isdir(folder):
+        return {"ok": False, "message": f"The folder {td.short_folder(folder, home)} isn't there"}
+    runs_on = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
+    why = td.untrusted(runs_on, folder, home)
+    if not why:
+        return None
+    ask = trust_ask(home, folder)
+    return {"ok": False, "message": why, **({"trustAsk": ask} if ask else {})}
+
+
+def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=None):
+    """takeover_unready for a takeover queued for when the turn ends
+    (send_later): asked now, of a chat open in VS Code's Claude panel; None
+    for any other (it goes as its route takes it then)."""
+    profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
+    if path is None:
+        return None
+    ids = [sid for sid in (session_id, chat_id) if td.valid_id(sid or "")]
+    entry = next((e for e in (td.find_chat_entry(home, extra_dirs, sid) for sid in ids) if e is not None), None)
+    if entry_route(entry) != "vscode":
+        return None
+    return takeover_unready(home, path, td.discover_profiles(home, extra_dirs), profile_key, profile)
 
 
 def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, claude, scoped, profiles, profile,
@@ -2053,12 +2112,10 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             entry = td.find_chat_entry(home, extra_dirs, sid)
             if entry is not None:
                 break
-    row = {"pid": entry.get("pid") if entry else None, "kind": entry.get("kind") if entry else None,
-           "entrypoint": entry.get("entrypoint") if entry else "", "tmux": bool(entry and entry.get("tmux"))}
-    route = td.reply_route(row)
+    route = entry_route(entry)
     state = td.session_state(entry) if entry else "done"
     job = td.live_job(profiles, entry) if entry is not None else None
-    if if_turn_over and entry is not None and turn_runs(entry, job, route, path):
+    if if_turn_over and entry is not None and turn_runs(entry, job, route, path, how):
         return {"ok": False, "turnRuns": True, "message": TURN_RUNS}
     if route == "tmux":
         if state == "waiting":
@@ -2126,15 +2183,9 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and how == "takeover":
-        # (a folder only VS Code used is one Claude was never asked to trust, where a background chat can't ask:
-        # asked here first, before the panel's Claude is stopped for nothing)
-        folder = td.chat_folder(path) if path else None
-        folder = folder if isinstance(folder, str) and os.path.isdir(folder) else str(home)
-        runs_on = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
-        why = td.untrusted(runs_on, folder, home)
-        if why:
-            ask = trust_ask(home, folder)
-            return {"ok": False, "message": why, **({"trustAsk": ask} if ask else {})}
+        unready = takeover_unready(home, path, profiles, profile_key, profile)
+        if unready:
+            return unready
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
@@ -2144,15 +2195,17 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
                                  branch=route == "vscode" and how != "takeover")
     if route == "vscode" and how == "takeover":
         # (Claude started again in the panel after it was stopped, a message sent there: refused, or, once it had the
-        # chat open again, Claude's copy of it)
+        # chat open again, Claude's copy of it; any other failure says the panel's Claude was stopped all the same)
+        shown = f" ({answer['id']})" if answer.get("id") else ""
         if answer.get("ok") and answer.get("chat"):
-            answer["message"] = f"Sent: Claude started again in its Claude Code panel, so it goes on here as a copy ({answer['id']})"
+            answer["message"] = f"Sent: Claude started again in its Claude Code panel, so it goes on here as a copy{shown}."
         elif answer.get("ok"):
-            answer["message"] = ("Sent: Claude in its Claude Code panel was stopped, and the chat goes on here"
-                                 + (f" ({answer['id']})" if answer.get("id") else "")
-                                 + ". The panel can continue it once you stop it here.")
+            answer["message"] = f"Sent: Claude in its Claude Code panel was stopped, and the chat goes on here{shown}. {PANEL_FREED_BY}"
         elif answer.get("message") == td.IN_VSCODE:
             answer["message"] = PANEL_STARTED_AGAIN
+        else:
+            answer["message"] = PANEL_STOPPED_BUT.format(why=answer.get("message") or "that didn't work")
+        answer["tell"] = bool(answer.get("ok"))   # (said in Talpy Chat though it went)
     answer["how"] = "background"
     if hooked and answer.get("ok"):
         answer.update(hooked=hook["hooked"], **({"hookWhy": hook["why"]} if hook["why"] else {}))
@@ -3564,7 +3617,11 @@ def main(argv=None):
             import side
             result = side.ask(home, config_dirs, profile, target, text, model or "", history, since=side_from)
         elif action == "--send":
-            if after:
+            # (a takeover for when the turn ends: what would keep it from going asked now, where Talpy Chat can ask)
+            unready = after and how == "takeover" and takeover_later_unready(home, config_dirs, profile, target, session)
+            if unready:
+                result = unready
+            elif after:
                 ok, said = send_later(home, config_dirs, profile, target, text, session, how, "", name)
                 result = {"ok": ok, "message": said}
             else:

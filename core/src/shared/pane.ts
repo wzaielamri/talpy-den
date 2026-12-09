@@ -25,6 +25,7 @@ export interface SendResult {
   ask?: boolean | "panel"; // (you choose how it goes: "panel", a chat that isn't open, last open in VS Code's Claude panel)
   went?: boolean;
   warn?: boolean;
+  tell?: boolean; // (it went, and the line under the box says how: a copy the tab follows now, a chat taken over from its panel)
 }
 
 // A chat started or woken in the background without Talpy Den's permission hook (pane.py's
@@ -476,7 +477,7 @@ export type PaneHostMessage =
   | { type: "review"; answer: ReviewAnswer | null; error: string }
   // ask: its terminal takes no text: choose; id: the message it's for (send); went: it went into the chat
   // itself (typed in, or on in the background: not VS Code's input or the clipboard)
-  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean | "panel"; id?: number; went?: boolean; how?: string; warn?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
+  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean | "panel"; id?: number; went?: boolean; how?: string; warn?: boolean; tell?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
   | { type: "textSize"; scale: number } // talpyDen.chatTextScale
   | { type: "font"; family: string } // talpyDen.chatFont, as a CSS font-family ("": VS Code's own)
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide
@@ -673,8 +674,10 @@ export interface CommandRun {
 // this chat, or null for a message (or one Talpy Chat doesn't know: sent as it is). A shell
 // command (! in Claude's prompt) runs only where Claude's prompt takes it: not in a new chat nor
 // one that isn't running (claude --resume reads it as a message), and in a terminal that takes no
-// text it's pasted there. One for Claude's own panel goes into its Claude Code panel's input as
-// any message (you press Enter there, in Claude's own)
+// text it's pasted there. On a chat open in VS Code's Claude panel, which takes no text from
+// outside, every command goes into the panel's input (on the clipboard, the panel opened: you
+// press Enter there), never taking the chat over: a background chat's prompt would read ! as a
+// message, open /config where nobody sees it, and make /model your default for every new chat
 export function commandRun(text: string, offers: Offers | null, chat: Pick<PaneChat, "where" | "route"> | null | undefined): CommandRun | null {
   const t = text.trim();
   const where = chat?.where, route = chat?.route;
@@ -683,7 +686,7 @@ export function commandRun(text: string, offers: Offers | null, chat: Pick<PaneC
       return { run: "off", name: "!", why: "A new chat starts in the background, where Claude reads ! as a message: start it first, then run the command in its terminal." };
     if (where === "closed")
       return { run: "off", name: "!", why: "A chat that isn't running reads ! as a message, not as a shell command: open it in its terminal to run it there." };
-    return { run: route === "terminal" ? "terminal" : "here", name: "!", why: "" };
+    return { run: route === "terminal" || route === "vscode" ? "terminal" : "here", name: "!", why: "" };
   }
   const m = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(t);
   if (!m) return null;
@@ -702,7 +705,7 @@ export function commandRun(text: string, offers: Offers | null, chat: Pick<PaneC
       return { run: "off", name, why: `Pick its ${m[1] === "effort" ? "effort" : "model"} on the ⚙ line above: it starts with it.` };
     if (where !== "background" && where !== "closed") run = "terminal";
   }
-  if (run === "terminal" && route === "vscode") run = "here"; // (its Claude Code panel's input: you press Enter there)
+  if (route === "vscode" && run === "here") run = "terminal"; // (its Claude Code panel's input: you press Enter there)
   if (run === "terminal" && where === "new")
     return { run: "off", name, why: `${name} ${c.why ?? ""}: start the chat first, then it opens in its terminal.` };
   return { run, name, why: c.why ?? "", ...(run === "picker" ? { arg: (m[2] ?? "").trim() } : {}) };
@@ -795,6 +798,8 @@ export function commandHint(ran: CommandRun | null, route: PaneChat["route"] | u
       : `Enter lists the ${words}s: for this chat alone`)
       + ` (in its terminal, Claude's ${ran.name} would also make it your default for every new chat).${where}`;
   }
+  if (ran.run === "terminal" && route === "vscode")
+    return `Its Claude Code panel takes no text from outside: Enter copies ${ran.name === "!" ? "the command" : ran.name} and opens the panel, to paste it there and press Enter.${where}`;
   if (ran.run === "terminal" && ran.name === "!")
     return `Its terminal takes no text from outside: Enter copies the command and opens its terminal, to paste it there.${where}`;
   if (ran.run === "terminal")
@@ -810,6 +815,8 @@ export function commandOffer(c: CommandOffer, offers: Offers, chat: Pick<PaneCha
   const ran = commandRun(c.name, offers, chat) ?? { run: "here" as const, name: c.name, why: "" };
   const about = c.about + (c.kind === "Claude" ? "" : ` · ${c.kind}`);
   if (ran.run === "off") return { tag: "", off: true, tip: ran.why, about: ran.why };
+  if (ran.run === "terminal" && chat?.route === "vscode")
+    return { tag: "", off: false, tip: `${c.name} goes into its Claude Code panel's input: on the clipboard, to paste there and press Enter.`, about };
   if (ran.run === "terminal") return { tag: "Terminal", off: false, tip: `${c.name} ${ran.why}: it opens in the chat's terminal, typed in for you there.`, about };
   if (ran.run === "page") return { tag: "Talpy Den", off: false, tip: "Opens Talpy Den's Permissions tab: what Claude may do without asking, in every chat.", about };
   if (ran.run === "picker") return { tag: "", off: false, tip: `For this chat alone: in its terminal, Claude's ${c.name} would also make it your default for every new chat.`, about: about + " · this chat" };
@@ -1180,8 +1187,9 @@ export function clipboardCode(code: string): string {
   return lines.map((line) => line.replace(/^!\s+/, "")).join("\n");
 }
 
-// How a reply reaches the chat, in a sentence
-export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: string, host: string, asks: ReplyAnswer = ""): string {
+// How a reply reaches the chat, in a sentence (busy: Claude at work there; one open in VS Code's Claude panel is taken
+// over only once it's idle there)
+export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: string, host: string, asks: ReplyAnswer = "", busy = false): string {
   const where = host ? ` (on ${hostLabel(host)})` : "";
   if (asks) return REPLY_ANSWERS[asks].hint + where;
   switch (route) {
@@ -1190,6 +1198,8 @@ export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: s
     case "vscodeTerminal":
       return "Typed into its terminal in this window.";
     case "vscode":
+      if (busy)
+        return `Claude works in its Claude Code panel, which takes no text from outside: Enter copies your message and opens the panel; Send when this turn ends takes the chat over here once Claude's idle there.${where}`;
       return `Its Claude Code panel takes no text from outside: take it over here (Claude stops there and this chat goes on here), continue it as a copy (the panel keeps the original), or copy your message and open the panel.${where}`;
     case "terminal":
       return `Its terminal takes no text from outside: send it, and Claude there quits and the chat goes on in the background, or copy it and open its terminal.${where}`;

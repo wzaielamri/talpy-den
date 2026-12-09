@@ -879,3 +879,80 @@ describe("the tags a click acts on", () => {
     assert.deepEqual(sent.filter((m) => m.type === "chatAct").map((m) => m.act), [{ act: "moveAccount" }, { act: "keepGoing", on: false }]);
   });
 });
+
+// A chat open in VS Code's Claude panel (?route=vscode), which takes no text from outside: Enter takes it over while
+// Claude's idle there, a command goes into the panel's input (never sent: a background chat's prompt would read ! as a
+// message, open /config where nobody sees it), nothing else goes while a takeover or copy is on its way (the next would
+// go to the chat it was, not the copy the tab follows then), and what became of it is said, though it went
+describe("a chat open in VS Code's Claude panel", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    const w = window as unknown as { posts: unknown[]; listening?: boolean };
+    if (!w.listening) addEventListener("harness-post", (e) => w.posts.push((e as CustomEvent).detail));
+    w.listening = true;
+  });
+  type Sent = { type: string; how?: string; afterTurn?: boolean; text?: string };
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: Sent[] }).posts.filter((p) => p.type === t), type);
+  const main = async () => (await page.locator(".pane-buttons .btn:not(.secondary)").innerText()).trim();
+  const box = () => page.locator(".pane-reply");
+  const hint = () => page.locator(".pane-hint").last().innerText();
+
+  test("a command goes into the panel's input; Enter takes it over, once, and says so; Continue as a copy too", skip, async () => {
+    await show("theme=dark&route=vscode&idle=1&sendMs=800");
+    await listen();
+    assert.equal(await main(), "Take over here");
+    for (const command of ["!ls", "/config", "/compact"]) {
+      await box().fill(command);
+      await until(async () => (await main()) === "Copy and open its panel", 3000);
+      assert.match(await hint(), /^Its Claude Code panel takes no text from outside: Enter copies/, command);
+      assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Copy and open its panel" }).count(), 0, "one button copies it");
+      await box().press("Enter");
+      if (command.startsWith("/")) {   // (the first Enter takes it from the / list, the next one runs it)
+        await awhile(300);
+        assert.deepEqual(await posted("typeIn"), [], command);
+        await box().press("Enter");
+      }
+      await until(async () => (await posted("typeIn")).length > 0, 3000);
+      assert.deepEqual(await posted("typeIn"), [{ type: "typeIn", text: command }], command);
+      assert.deepEqual(await posted("send"), [], `${command}: never sent, so never a takeover`);
+      await listen();
+    }
+    await box().fill("Go on with the tests");
+    await box().press("Enter");
+    await until(async () => (await posted("send")).length === 1, 3000);
+    assert.deepEqual((await posted("send")).map((m) => m.how), ["takeover"]);
+    assert.equal(await main(), "Sending…");
+    // (meanwhile: neither Enter nor Continue as a copy sends another)
+    await box().fill("And the docs");
+    await box().press("Enter");
+    assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a copy" }).isDisabled(), true);
+    await awhile(200);
+    assert.equal((await posted("send")).length, 1, "nothing else goes while it's on its way");
+    const info = () => page.locator(".pane-info").innerText().catch(() => "");
+    await until(async () => /^Sent:/.test(await info()), 3000);
+    assert.match(await info(), /^Sent: Claude in its Claude Code panel was stopped, and the chat goes on here/);
+    assert.equal(await main(), "Take over here", "it sends again once that went");
+    assert.equal(await box().inputValue(), "And the docs", "what you typed meanwhile is still in the box");
+    await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a copy" }).click();
+    await until(async () => (await posted("send")).length === 2, 3000);
+    assert.equal((await posted("send"))[1].how, "background");
+    await until(async () => /as a copy/.test(await info()), 3000);
+    assert.equal(await info(), "Sent: it goes on here as a copy (1a2b3c4d). Its Claude Code panel keeps the original.");
+  });
+
+  test("while Claude works in the panel: Enter copies your message for it; Send when this turn ends takes it over then", skip, async () => {
+    await show("theme=dark&route=vscode");
+    await listen();
+    assert.match(await hint(), /Enter copies your message and opens the panel; Send when this turn ends takes the chat over here/);
+    await box().fill("Then update the changelog");
+    await box().press("Enter");
+    await until(async () => (await posted("send")).length === 1, 3000);
+    assert.deepEqual((await posted("send")).map((m) => [m.how, m.afterTurn]), [["enter", false]]);
+    const later = page.locator(".pane-buttons .btn", { hasText: "Send when this turn ends" });
+    await until(async () => !(await later.isDisabled()), 3000);
+    await box().fill("Then update the changelog");
+    await later.click();
+    await until(async () => (await posted("send")).length === 2, 3000);
+    assert.deepEqual((await posted("send")).slice(1).map((m) => [m.how, m.afterTurn]), [["takeover", true]]);
+  });
+});

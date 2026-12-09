@@ -91,6 +91,38 @@ test("a message that woke its chat as a copy: the tab goes on with the copy, so 
   }
 });
 
+// (Continue as a copy on a chat open in VS Code's Claude panel, the copy's record waited for: a message sent meanwhile
+// waits its turn, then goes to the copy the tab follows by then, never to the chat in the panel, which a takeover
+// would stop; the copy's words are said, though it went)
+test("a message sent while one goes on as a copy goes to the copy; what became of the first is said", async () => {
+  let first: (v: Record<string, unknown>) => void = () => undefined;
+  const { surfaces, panes, row, sends } = sendSetup((_args, n) => n === 1
+    ? new Promise<Record<string, unknown>>((r) => (first = r)) as never
+    : { ok: true, how: "typed", message: "Sent (typed into the background chat)" });
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "send", text: "first", how: "background", afterTurn: false, id: 1 } as never);
+    await until(() => sends.length === 1, 2000);
+    surface.say({ type: "send", text: "second", how: "takeover", afterTurn: false, id: 2 } as never);
+    await tick();
+    assert.equal(sends.length, 1, "the second waits for the first");
+    first({ ok: true, how: "background", id: "0f1e2d3c", chat: COPY, tell: true,
+            message: "Sent: it goes on here as a copy (0f1e2d3c). Its Claude Code panel keeps the original." });
+    await until(() => sends.length === 2, 2000);
+    await until(() => surface.of("result").filter((m) => m.kind === "send").length === 2, 2000);
+    assert.deepEqual(sends.map((a) => a[1]), [row.chatId || row.sessionId, COPY]);
+    assert.equal(sends[1][sends[1].indexOf("--session") + 1], COPY);
+    const results = surface.of("result").filter((m) => m.kind === "send");
+    assert.deepEqual(results.map((m) => [m.id, m.ok, m.went, !!m.tell]), [[1, true, true, true], [2, true, true, false]]);
+    assert.equal(results[0].message, "Sent: it goes on here as a copy (0f1e2d3c). Its Claude Code panel keeps the original.");
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("a chat that isn't open, last open in VS Code's Claude panel: asked first, Enter copies nothing; panel puts it there", async () => {
   const { fake, surfaces, panes, row, sends, linked, say } = sendSetup((args) => {
     const how = args[args.indexOf("--how") + 1];

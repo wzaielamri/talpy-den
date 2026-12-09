@@ -12,6 +12,9 @@ import type { AgentConversation, AgentFacts } from "../../core/src/shared/pane";
 const params = new URLSearchParams(location.search);
 const now = Date.now();
 const ask = params.get("ask");
+// ?idle=1: Claude's turn over, nothing at work (with ?route=vscode: a chat open idle in VS Code's Claude panel)
+const idle = params.get("idle") === "1";
+const route = params.get("route");
 // ?ask=question: Claude's questions, answered through the hook
 const questions = [
   { question: "Which weeks should the fix cover?", header: "Weeks", multiSelect: false,
@@ -35,13 +38,14 @@ const chat: PaneChat = {
   profileDir: ".claude",
   name: "Fix the date parser",
   cwd: "/home/alice/projects/webapp",
-  state: ask ? "waiting" : "working",
-  stateText: ask ? "Needs input · 1m" : "Working · 6m",
-  stateShort: ask ? "Needs input" : "Working",
-  route: params.get("route") === "terminal" ? "terminal" : "tmux",
-  canMove: params.get("route") === "terminal",
-  busy: true,
-  atWork: !ask,
+  state: ask ? "waiting" : idle ? "idle" : "working",
+  stateText: ask ? "Needs input · 1m" : idle ? "Idle · 2m" : "Working · 6m",
+  stateShort: ask ? "Needs input" : idle ? "Idle" : "Working",
+  // ?route=terminal|vscode: a terminal outside VS Code, or VS Code's Claude panel (else tmux)
+  route: route === "terminal" ? "terminal" : route === "vscode" ? "vscode" : "tmux",
+  canMove: route === "terminal",
+  busy: !idle,
+  atWork: !ask && !idle,
   bgStop: params.get("bgStop") !== "0", // ?where=background&bgStop=0: a Claude Code version Stop doesn't know
   // ?rc=1|0: Remote Control on (its tag, its switch pressed) or off (the switch), for a background chat
   remoteControl: params.get("rc") === "1" ? "https://claude.ai/code/session_01DemoRemoteControl" : "",
@@ -69,7 +73,7 @@ const chat: PaneChat = {
   review: { editedAt: now - 60_000, tests: { command: "npm test -- parser", ok: true, at: now - 30_000 } },
   queued: params.get("queued") === "1" ? { id: "q1", prompt: "Then update the changelog.", error: "" } : null,
   // ?where=background|closed|claude|vscode|terminal: where it runs (else tmux)
-  where: (params.get("where") as PaneChat["where"] | null) ?? (params.get("route") === "terminal" ? "terminal" : "tmux"),
+  where: (params.get("where") as PaneChat["where"] | null) ?? (route === "terminal" ? "terminal" : route === "vscode" ? "claude" : "tmux"),
   terminalApp: params.get("where") === "terminal" || params.get("route") === "terminal" ? "Konsole" : "",
   attached: params.get("where") === "background" ? { in: "terminal", app: "Konsole" } : null,
   profile: "work",
@@ -526,6 +530,15 @@ window.addEventListener("harness-post", (e: Event) => {
     const s = m as unknown as { id?: number };
     setTimeout(() => send({ type: "result", kind: "send", ok: true, went: true, warn: true, id: s.id,
                             message: unhookedText("Talpy Den couldn't put its permission hook in place: others may write in /shared/data/talpy-den") }), 600);
+  } else if (m.type === "send" && route === "vscode") {
+    // (?route=vscode: a chat open in VS Code's Claude panel, answered as chatPanes.ts does, &sendMs=N later (600):
+    // Take over here and Continue as a copy went, and say how; the others are in the clipboard for the panel)
+    const s = m as unknown as { id?: number; how: string };
+    const said = s.how === "takeover" ? "Sent: Claude in its Claude Code panel was stopped, and the chat goes on here (1a2b3c4d)."
+      : s.how === "background" ? "Sent: it goes on here as a copy (1a2b3c4d). Its Claude Code panel keeps the original." : "";
+    setTimeout(() => send(said ? { type: "result", kind: "send", ok: true, went: true, tell: true, id: s.id, message: said }
+      : { type: "result", kind: "send", ok: true, id: s.id, message: "The chat is open in VS Code's Claude panel: your message is in the clipboard" }),
+      Number(params.get("sendMs") ?? 600));
   } else if (m.type === "setOptions") {   // (pane.py --set-options: an idle background chat woken again with them)
     const o = m as unknown as { model?: string; effort?: string };
     setTimeout(() => send({ type: "result", kind: "options", ok: true,

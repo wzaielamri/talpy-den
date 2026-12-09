@@ -1954,10 +1954,11 @@ class SendTests(SendFixture):
             answer = self.send("takeover")
         self.assertEqual(stopped.call_count, 1)
         self.assertEqual(stopped.call_args[0][0]["entrypoint"], "claude-vscode")
-        self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"]),
+        self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"], answer.get("tell")),
                          (True, "background", None, "Sent: Claude in its Claude Code panel was stopped, and the chat "
-                                                    "goes on here (1a2b3c4d). The panel can continue it once you stop "
-                                                    "it here."), answer)
+                                                    "goes on here (1a2b3c4d). The panel can continue it once this "
+                                                    "background chat is stopped (its ⋯ menu: Stop this background "
+                                                    "chat…).", True), answer)
         self.assertEqual(self.calls(), [["--bg", "--resume", SID, "--settings", self.hook(), "and the docs"]])
         # at work there: not stopped (its turn would be cut off); a stop that fails: nothing goes
         self.live(entrypoint="claude-vscode", status="busy")
@@ -1970,11 +1971,98 @@ class SendTests(SendFixture):
             answer = self.send("takeover")
         self.assertEqual((answer["ok"], answer["message"]), (False, "It's working again, so it wasn't stopped"))
         self.assertEqual(len(self.calls()), 1)
-        # (Claude started again in the panel right after the stop, a message sent there: nothing goes, and it says so)
-        with mock.patch.object(td, "stop_chat", return_value=(True, "Stopped")):
+        # (Claude started again in the panel right after the stop, a message sent there: another process has the chat
+        # open in a panel, so nothing goes, and it says so)
+        live = self.home / ".claude-work/sessions/30.json"
+        again = self.home / ".claude-work/sessions/31.json"
+        parent = os.getppid()
+
+        def restarted(entry):
+            live.unlink()
+            write(again, session(SID, cwd=str(self.folder), entrypoint="claude-vscode", pid=parent,
+                                 procStart=td.proc_start_time(parent)))
+            return True, "Stopped"
+        with mock.patch.object(td, "stop_chat", side_effect=restarted):
             answer = self.send("takeover")
         self.assertEqual((answer["ok"], answer["message"]), (False, pane.PANEL_STARTED_AGAIN))
+        self.assertTrue(answer["message"].startswith("Claude in its Claude Code panel was stopped, but"))
         self.assertEqual(len(self.calls()), 1)
+        again.unlink()
+
+    def test_vscode_takeover_goes_on_past_the_stopped_panel_not_yet_reaped(self):
+        # (the panel's Claude stopped, but VS Code hasn't reaped it yet, its session file still there: a zombie is
+        # gone, end_process's way, so the chat goes on here, not "started again")
+        self.live(entrypoint="claude-vscode")
+        stopped = []
+        real = td.proc_stat
+        zombie = lambda pid: ("Z", real(pid)[1]) if stopped and pid == os.getpid() else real(pid)
+        with mock.patch.object(td, "stop_chat", side_effect=lambda entry: (stopped.append(1), (True, "Stopped"))[1]), \
+                mock.patch.object(td, "proc_stat", side_effect=zombie):
+            answer = self.send("takeover")
+        self.assertEqual((answer["ok"], answer.get("tell")), (True, True), answer)
+        self.assertTrue(answer["message"].startswith("Sent: Claude in its Claude Code panel was stopped"), answer)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_vscode_takeover_says_the_panel_was_stopped_when_it_couldnt_go_on(self):
+        # (the panel's Claude stopped, then the go-on failed: said, with why, so you know it isn't running there now)
+        live = self.home / ".claude-work/sessions/30.json"
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat", side_effect=lambda entry: (live.unlink(), (True, "Stopped"))[1]), \
+                mock.patch.object(td, "start_background", return_value=(False, "claude --bg exited with 1", None)):
+            answer = self.send("takeover")
+        self.assertEqual((answer["ok"], answer["message"], answer.get("tell")),
+                         (False, "Claude in its Claude Code panel was stopped, but the chat couldn't go on here: "
+                                 "claude --bg exited with 1", False), answer)
+
+    def test_vscode_takeover_of_a_chat_whose_folder_is_gone(self):
+        # (its folder removed since, a worktree say: said as go_on_with would say it, and the panel isn't stopped)
+        gone = self.home / "repos/removed-worktree"
+        gone.mkdir(parents=True)
+        self.chat(prompt("fix it", self.now - 100, cwd=str(gone)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
+        gone.rmdir()
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            answer = self.send("takeover")
+        stopped.assert_not_called()
+        self.assertEqual((answer["ok"], answer["message"]), (False, "The folder ~/repos/removed-worktree isn't there"))
+        self.assertNotIn("trustAsk", answer)
+        self.assertEqual(self.calls(), [])
+
+    def test_vscode_takeover_for_when_the_turn_ends(self):
+        # Send when this turn ends on a chat open in the panel: what would keep it from going is asked before it's
+        # queued (nothing can ask when jump.py sends it); queued, it waits for all of Claude's work there, a
+        # background shell too (turnRuns, not refused: the stop would end it), and goes once Claude's idle there
+        elsewhere = self.home / "repos/vscode_only"
+        elsewhere.mkdir(parents=True)
+        self.chat(prompt("fix it", self.now - 100, cwd=str(elsewhere)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
+        self.live(entrypoint="claude-vscode", status="busy")
+        answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--how", "takeover", "--after-turn")
+        self.assertFalse(answer["ok"])
+        self.assertTrue(answer["message"].startswith(td.UNTRUSTED), answer["message"])
+        self.assertEqual(answer["trustAsk"]["folder"], str(elsewhere))
+        self.assertEqual(td.load_queue(td.cache_dir(self.home)), [], "not queued")
+        # (a copy for when the turn ends, or one for a chat not open in the panel: queued as before)
+        answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--how", "background", "--after-turn")
+        self.assertEqual(answer, {"ok": True, "message": "It's sent when this turn ends"})
+        # trusted: queued
+        self.chat(prompt("fix it", self.now - 100, cwd=str(self.folder)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
+        answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--how", "takeover", "--after-turn")
+        self.assertEqual(answer, {"ok": True, "message": "It's sent when this turn ends"})
+        self.assertEqual([e.get("how") for e in td.load_queue(td.cache_dir(self.home))], ["takeover"])
+        # sent by jump.py: its turn over, a background shell still at work there ("shell"): it waits on
+        for status in ("busy", "shell"):
+            self.live(entrypoint="claude-vscode", status=status)
+            with mock.patch.object(td, "stop_chat") as stopped:
+                answer = self.queued("takeover", "and the docs")
+            self.assertEqual((answer["ok"], answer.get("turnRuns"), answer.get("refused")), (False, True, None), status)
+            stopped.assert_not_called()
+        # idle there: stopped, and the chat goes on here
+        live = self.home / ".claude-work/sessions/30.json"
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(td, "stop_chat", side_effect=lambda entry: (live.unlink(), (True, "Stopped"))[1]) as stopped:
+            answer = self.queued("takeover", "and the docs")
+        self.assertEqual((answer["ok"], answer["how"], stopped.call_count), (True, "background", 1), answer)
+        self.assertEqual(self.calls()[-1][-1], "and the docs")
 
     def test_vscode_takeover_asks_about_trust_before_stopping_the_panel(self):
         # (a folder used only in VS Code: the panel never asks Claude's trust question, and a background chat can't;
@@ -2002,9 +2090,10 @@ class SendTests(SendFixture):
             began = time.time()
             answer = self.send("background")
             took = time.time() - began
-        self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"]),
+        self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"], answer.get("tell")),
                          (True, "background", copy, "Sent: it goes on here as a copy (1a2b3c4d). "
-                                                    "Its Claude Code panel keeps the original."), answer)
+                                                    "Its Claude Code panel keeps the original.", True), answer)
+        self.assertIs(answer.get("branched"), True)
         stopped.assert_not_called()
         self.assertLess(took, td.END_WAIT / 2)
         self.assertEqual(self.calls()[-1][:3], ["--bg", "--resume", SID])
@@ -2030,9 +2119,21 @@ class SendTests(SendFixture):
             self.assertIn("send it when this turn ends", answer["message"])
             queued = pane.send(self.home, [], ".claude-work", SID, "and the docs", None, "background",
                                str(self.bin / "claude"), if_turn_over=True)
-        self.assertEqual((queued["ok"], queued.get("refused") or queued.get("turnRuns")), (False, True), queued)
+        self.assertEqual((queued["ok"], queued.get("refused"), queued.get("turnRuns")), (False, True, None), queued)
         stopped.assert_not_called()
         self.assertEqual(len(self.calls()), 2)
+
+    def test_vscode_copy_words_say_what_it_went_on_as(self):
+        # (go_on_with's branched: the panel let go of it meanwhile, so the chat itself went on, no copy; a copy whose
+        # job id Claude didn't print says so without "(None)")
+        self.live(entrypoint="claude-vscode")
+        for went, said in (({"ok": True, "id": "1a2b3c4d", "branched": False},
+                            "Sent: the chat itself goes on here (1a2b3c4d), not a copy: its Claude Code panel no longer had it open."),
+                           ({"ok": True, "id": None, "branched": True},
+                            "Sent: it goes on here as a copy. Its Claude Code panel keeps the original.")):
+            with mock.patch.object(td, "continue_chat", return_value=dict(went)):
+                answer = self.send("background")
+            self.assertEqual((answer["ok"], answer["message"], answer.get("tell")), (True, said, True), went)
 
     def test_tmux(self):
         self.live(tmux="main:1.%3")
