@@ -10,7 +10,7 @@
 ### Every change
 
 - **Find a Chat in the title bar's place:** a click on the app's title-bar search box, **Ctrl+P**, or **Ctrl+F** in the dashboard opens Find a Chat with its field exactly where the box is, as high and as wide, and its results under it. It opened centred on the window, under a *Find a Chat* title row, so the field jumped down and to the side. **Fold all** / **Unfold all** are now at the end of the field.
-- **Smooth busy indicators:** the thin blue bar of a list that's still loading (Find a Chat searching, a task's notification) and every spinner (Projects, Permissions, a host being checked…) now move at every frame of the screen. The bar moved about 16 times a second and spinners 20, which looked slow. They still move only while something loads, and don't move while the window is hidden or when your system asks for less motion.
+- **Smooth busy indicators:** the thin blue bar of a list that's still loading (Find a Chat searching, a task's notification) and every spinner (Projects, Permissions, a host being checked…) now move at every frame of the screen. The bar moved about 8 times a second and spinners 20, which looked slow. They still move only while something loads, and don't move while the window is hidden or when your system asks for less motion.
 
 ## 1.28.1 (2026-12-09)
 

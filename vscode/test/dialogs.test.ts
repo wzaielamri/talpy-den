@@ -423,16 +423,19 @@ test("Alt+↓ ↑ go from group to group, as VS Code's quick pick", () => {
   assert.equal(groupStep([], 0, 1, 0), -1, "no rows");
 });
 
-// Find a Chat in the app, in place of the title bar's search box: its field exactly on the box; the list's box 4 px
-// round it, centred under it, never narrower than the narrowest quick input nor out of the window
+// Find a Chat in the app, in place of the title bar's search box: its field exactly on the box; the list's box centred
+// under it, 6 px wider each side at least, as wide as the quick input elsewhere at least, never out of the window
 test("Find a Chat's field takes the title bar box's place", () => {
   // (a wide window: the box 600 px, 22 px high, 6.5 px down a 35 px bar)
   const wide = titleBarPlace({ x: 552, y: 6.5, width: 600, height: 22 }, 1920);
-  assert.deepEqual(wide, { left: 547, top: 1.5, width: 610, pad: 4, fieldX: 4, fieldWidth: 600, fieldHeight: 22 });
+  assert.deepEqual(wide, { left: 545, top: 1.5, width: 614, pad: 4, fieldX: 6, fieldWidth: 600, fieldHeight: 22 });
   assert.equal(wide.left + 1 + wide.fieldX, 552, "the field's left: the box's");
-  // (a narrow one: the box 161 px; the list 358 + 2 px, centred under it, the field still on the box)
+  // (a box narrower than the usual list: at 1000 px, the list 600 + 2 px, centred under the 380 px box)
+  const usual = titleBarPlace({ x: 310, y: 6.5, width: 380, height: 22 }, 1000);
+  assert.deepEqual([usual.width, usual.left, usual.left + 1 + usual.fieldX, usual.fieldWidth], [602, 199, 310, 380]);
+  // (a narrow one: the box 161 px; the list 62% of the window + 2 px, in it, the field still on the box)
   const narrow = titleBarPlace({ x: 41, y: 6.5, width: 161, height: 22 }, 600);
-  assert.deepEqual([narrow.width, narrow.left, narrow.left + 1 + narrow.fieldX, narrow.fieldWidth], [360, 0, 41, 161]);
+  assert.deepEqual([narrow.width, narrow.left, narrow.left + 1 + narrow.fieldX, narrow.fieldWidth], [374, 0, 41, 161]);
   // (narrower than 376 px: the window less 18 px; at the right edge: in the window)
   assert.equal(titleBarPlace({ x: 40, y: 6.5, width: 100, height: 22 }, 300).width, 284);
   const right = titleBarPlace({ x: 700, y: 6.5, width: 90, height: 22 }, 800);

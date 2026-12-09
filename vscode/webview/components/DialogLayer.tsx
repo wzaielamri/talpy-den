@@ -230,6 +230,7 @@ function keyDown(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
       s.changed();
       return;
     case "Enter":
+      if (e.target instanceof HTMLButtonElement) return; // (a button's, Fold all in Find a Chat's field: it presses it)
       e.preventDefault();
       if (p.kind === "input") s.enter(p);
       else s.accept(p);
@@ -332,7 +333,11 @@ function useTitleBarPlace(on: boolean): TitleBarPlace | null {
   const [place, setPlace] = useState(at);
   useLayoutEffect(() => {
     if (!on) return undefined;
-    const again = (): void => setPlace(at());
+    // (a new place only when it moved: the list isn't drawn again for nothing, as the box is first observed)
+    const again = (): void => setPlace((was) => {
+      const now = at();
+      return was && now && (Object.keys(now) as (keyof TitleBarPlace)[]).every((k) => was[k] === now[k]) ? was : now;
+    });
     window.addEventListener("resize", again);
     const box = document.querySelector(".command-center");
     const sized = box && typeof ResizeObserver === "function" ? new ResizeObserver(again) : null;
@@ -376,9 +381,10 @@ function QuickInput({ p, s, under }: { p: PickOpen | InputOpen; s: Shown; under:
   const d = p.d;
   const title = d.title;
   const buttons = d.kind === "pick" ? d.buttons ?? [] : [];
-  // (Find a Chat in the app: in the title bar's search box's place, its buttons in its field, no title row)
-  const inTitle = d.kind === "pick" && !!d.inTitleBar;
-  const place = useTitleBarPlace(inTitle);
+  // (Find a Chat in the app: in the title bar's search box's place, its buttons in its field, no title row; where there's
+  // no such box, as any pick list)
+  const place = useTitleBarPlace(d.kind === "pick" && !!d.inTitleBar);
+  const inTitle = !!place;
   const buttonsShown = buttons.map((b) => {
     const icon = CODICONS[b.icon];
     return (
@@ -395,7 +401,7 @@ function QuickInput({ p, s, under }: { p: PickOpen | InputOpen; s: Shown; under:
   const allTicked = p.kind === "pick" && choices.length > 0 && choices.every((i) => p.ticked.includes(i));
   return (
     // (a press on what takes no keyboard keeps it where it is: in the box, or the list a row's press gives it to)
-    <div class={"quick-input" + (inTitle ? " in-title" : "") + (place ? " placed" : "")} role="dialog"
+    <div class={"quick-input" + (place ? " in-title" : "")} role="dialog"
       aria-label={title ?? (d.kind === "pick" ? d.placeHolder : d.prompt)} style={place ? placeStyle(place) : undefined}
       onMouseDown={(e) => {
         if (e.target instanceof Element && !e.target.closest("input, button, [tabindex]")) e.preventDefault();
@@ -623,7 +629,7 @@ function BusyBar({ busy }: { busy: boolean }) {
   );
 }
 
-// A task's spinner in the status line (VS Code's sync~spin, turned as VS Code turns it: Spinner.tsx)
+// A task's spinner in the status line (VS Code's sync~spin, turned smoothly: Spinner.tsx)
 function Spin() {
   return (
     <Spinner class="dialog-spin">

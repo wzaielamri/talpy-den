@@ -362,14 +362,16 @@ export const PROGRESS_FRAMES: Keyframe[] = [
 ];
 
 // Find a Chat in the app, in place of the title bar's search box (box: where that is, in the window's pixels): its
-// field exactly where the box is, as high and as wide, the box's room around it (pad above, 4 px at most, so the
-// list's box stays in the window; 4 px each side); the list under it as wide, centred under it, but never narrower
-// than the narrowest quick input (the window's width less 18 px, 358 px at most, and its 2 px border) nor out of the
+// field exactly where the box is, as high and as wide, the box's room above it (pad, 4 px at most, so the list's box
+// stays in the window); the list under it, centred under it, 6 px wider each side at least (its rows' inset), and at
+// least as wide as the quick input elsewhere (600 px, 62% of the window at most; the window less 18 px, 358 px at
+// most, at least; and its 2 px border: its rows as readable as VS Code's under its command centre), never out of the
 // window. left, top, width: the list's box (its 1 px border in); fieldX: the field from its inside's left edge
 export interface TitleBarPlace { left: number; top: number; width: number; pad: number; fieldX: number; fieldWidth: number; fieldHeight: number }
 export function titleBarPlace(box: { x: number; y: number; width: number; height: number }, windowWidth: number): TitleBarPlace {
   const pad = Math.max(0, Math.min(4, box.y - 1));
-  const width = Math.min(windowWidth, Math.max(box.width + 10, Math.min(windowWidth - 18, 358) + 2));
+  const usual = Math.min(600, Math.max(0.62 * windowWidth, Math.min(windowWidth - 18, 358))) + 2;
+  const width = Math.min(windowWidth, Math.max(box.width + 14, usual));
   const left = Math.max(0, Math.min(windowWidth - width, box.x + box.width / 2 - width / 2));
   return { left, top: box.y - 1 - pad, width, pad, fieldX: box.x - left - 1, fieldWidth: box.width, fieldHeight: box.height };
 }

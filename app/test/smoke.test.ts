@@ -1108,6 +1108,42 @@ test("the quick input is VS Code 1.147's: its box, its field, its rows; Ctrl+↓
     assert.equal(Math.round((await rectOf(box.locator(".quick-input-titlebar"))).height * 10) / 10, 26.2);
     await page.keyboard.press("Escape");
     await box.waitFor({ state: "detached", timeout: 5000 });
+    // Find a Chat (inTitleBar) where there's no title bar search box to take the place of (the desktop's title bar): a
+    // pick list as any, its title row and its buttons there (the 2026-12-09 review's R1)
+    const unfold = { index: 0, icon: "expand-all", tooltip: "Unfold all" };
+    const titled = await page.evaluate(() => document.documentElement.classList.contains("app-titled"));
+    await page.evaluate(() => document.documentElement.classList.remove("app-titled"));
+    try {
+      await drawDialog({ kind: "pick", id: 900004, many: false, live: true, version: 1, title: "Find a Chat", inTitleBar: true, items: [{ label: "A" }], buttons: [unfold] });
+      await box.waitFor({ timeout: 10000 });
+      assert.equal(await box.locator(".quick-input-titlebar .quick-input-title").innerText(), "Find a Chat");
+      assert.equal(await box.locator(".quick-input-titlebar .quick-input-button").count(), 1);
+      assert.equal(await box.locator(".quick-input-inline").count(), 0);
+      assert.equal((await rectOf(box)).width, 602, "as wide as any");
+      await page.keyboard.press("Escape");
+      await box.waitFor({ state: "detached", timeout: 5000 });
+    } finally {
+      if (titled) await page.evaluate(() => document.documentElement.classList.add("app-titled"));
+    }
+    // in the box's place: Enter on its button in the field presses the button, and takes no row (R4)
+    if (titled) {
+      await app.evaluate(({ ipcMain }) => {
+        const g = globalThis as unknown as { dialogPosts: unknown[] };
+        g.dialogPosts = [];
+        ipcMain.on("talpy:post", (_e, m: { type?: string }) => void (m?.type?.startsWith("dialog") && g.dialogPosts.push(m)));
+      });
+      const posts = () => app.evaluate(() => (globalThis as unknown as { dialogPosts: { type: string; id: number; index?: number | null }[] }).dialogPosts);
+      await drawDialog({ kind: "pick", id: 900005, many: false, live: true, version: 1, title: "Find a Chat", inTitleBar: true, items: [{ label: "A" }], buttons: [unfold] });
+      const inline = box.locator(".quick-input-inline .quick-input-button");
+      await inline.waitFor({ timeout: 10000 });
+      await page.keyboard.press("Tab");
+      assert.equal(await inline.evaluate((b) => document.activeElement === b), true, "Tab: from the field to its button");
+      await page.keyboard.press("Enter");
+      assert.ok(await until(async () => (await posts()).some((m) => m.type === "dialogButton" && m.id === 900005 && m.index === 0), 5000), JSON.stringify(await posts()));
+      assert.equal((await posts()).some((m) => m.type === "dialogAnswer" && m.id === 900005), false, "no row taken");
+      await page.keyboard.press("Escape");
+      await box.waitFor({ state: "detached", timeout: 5000 });
+    }
   } finally {
     if (await box.count()) await page.keyboard.press("Escape");
     await dashTo(440, 780);

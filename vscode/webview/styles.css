@@ -2212,7 +2212,7 @@ button.wf-phase-line:hover {
   border: 2px solid var(--td-track);
   border-top-color: var(--td-working);
   border-radius: 50%;
-  /* (turned on the compositor, in VS Code's steps: components/Spinner.tsx) */
+  /* (turned on the compositor, smoothly: components/Spinner.tsx) */
 }
 
 /* ---------------------------------------------------------------------------
@@ -7410,7 +7410,7 @@ button.pane-side-from:hover {
   white-space: nowrap;
 }
 
-/* VS Code's progress bar: a bit crossing it (moved on the beat: BusyBar) */
+/* VS Code's progress bar: a bit crossing it (moved on the compositor: BusyBar) */
 .dialog-progress {
   position: relative;
   height: 2px;
@@ -10260,19 +10260,20 @@ html.app-titled:has(.quick-input) .command-center {
 }
 
 /* (Find a Chat, which the box opens (Ctrl+P, Ctrl+F too): its field exactly where the box is, as high and as wide, in
-   its radius, no title row; the list's box around it, the box's room above it, 4 px each side, the list under it;
-   placed by DialogLayer's titleBarPlace, before it's first drawn: nothing shifts (the owner, 2026-12-09)) */
-.quick-input.in-title.placed .quick-input-header {
+   its radius, no title row; the list's box around it, the box's room above it, at least 6 px each side (as its rows),
+   the list under it, as wide as VS Code's quick input at least; placed by DialogLayer's titleBarPlace, before it's
+   first drawn: nothing shifts (the owner, 2026-12-09)) */
+.quick-input.in-title .quick-input-header {
   padding: var(--qi-pad) 0 4px;
 }
 
-.quick-input.in-title.placed .quick-input-and-message {
+.quick-input.in-title .quick-input-and-message {
   flex: none;
   width: var(--qi-field-w);
   margin-left: var(--qi-field-x);
 }
 
-.quick-input.in-title.placed .quick-input-box {
+.quick-input.in-title .quick-input-box {
   height: var(--qi-field-h);
   padding: 0 6px;
   border-radius: var(--vscode-cornerRadius-medium, 6px);

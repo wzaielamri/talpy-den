@@ -972,7 +972,8 @@ export class Actions {
     };
     const qp = this.host.quickPick<Item>({
       title: "Find a Chat",
-      placeHolder: "Words in a chat's name, folder or your prompts; a project folder, a plan or a memory",
+      // (short: in the app, the field is the title bar's search box, 38% of the window wide)
+      placeHolder: "Search chats, project folders, plans and memories",
       matchOnDescription: true,
       matchOnDetail: true,
       // In the order given, headings included: by default VS Code sorts the
