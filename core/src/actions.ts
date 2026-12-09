@@ -2101,8 +2101,10 @@ export class Actions {
     const reload: PickButton = { icon: "refresh", tooltip: "Reload" };
     qp.buttons = [reload];
     let chosen = new Set(this.settings.sshHosts());
-    // This computer, ticked while it shows: unticked, it's hidden (Hide This Computer) once an SSH host or a container shows
-    let here = !this.dash.thisComputerHidden();
+    // This computer, ticked while it shows: unticked, it's hidden (Hide This Computer) once an SSH host or a container
+    // shows; left as it was, the choice is left alone (another window's may be in force there)
+    const hereWas = !this.dash.thisComputerHidden();
+    let here = hereWas;
     const build = () => {
       const current = this.dash.currentHost;
       const machine = this.dash.state().status?.host?.split(".")[0] ?? "";
@@ -2167,12 +2169,21 @@ export class Actions {
     qp.dispose();
     if (!accepted) return;
     const keep = this.settings.sshHosts();
+    const shownBefore = this.dash.shownHosts().length;
     // (in the order they were picked: the ones kept first, then the new ones)
     await this.settings.setSshHosts([...keep.filter((h) => chosen.has(h)), ...[...chosen].filter((h) => !keep.includes(h))]);
-    // (then this computer, as the hosts shown now allow: never hidden with none of them, so unticking the last one
-    // shows it again, as the dashboard does when they go another way)
-    if (here || !this.dash.shownHosts().length) await this.showThisComputer();
-    else await this.hideThisComputer();
+    // (then this computer: as its line says, if you changed it, hidden only with a host shown, else said why; else, the
+    // last host taken off, shown again: lastHostOff)
+    if (here !== hereWas) await (here ? this.showThisComputer() : this.hideThisComputer());
+    else if (shownBefore > 0) await this.lastHostOff();
+  }
+
+  // Hide This Computer's choice once you took the last SSH host or container off in this window (its Disconnect, the
+  // hosts list): shown again, so a host picked later doesn't hide it. Not in a Remote-SSH or Dev Containers window,
+  // whose own host may still show it; and only by your own action, never as a check or another window's change sees
+  // the hosts go (Dashboard.thisComputerHidden)
+  private async lastHostOff(): Promise<void> {
+    if (!this.dash.shownHosts().length && !this.dash.currentHost) await this.showThisComputer();
   }
 
   // Hide This Computer (the This computer heading's struck-out eye, the dashboard's … menu, This computer unticked in
@@ -2283,7 +2294,10 @@ export class Actions {
   // have none
   async hideHost(host: string): Promise<void> {
     const picked = this.settings.sshHosts();
-    if (picked.includes(host)) await this.settings.setSshHosts(picked.filter((h) => h !== host));
+    if (picked.includes(host)) {
+      await this.settings.setSshHosts(picked.filter((h) => h !== host));
+      await this.lastHostOff(); // (the last one: this computer shown again)
+    }
     const ssh = containerOf(host) ? containerOf(host)!.host : host;
     const still = this.dash.shownHosts();
     if (!this.demoOnly() && ssh && ssh !== this.dash.currentHost && !still.includes(ssh)

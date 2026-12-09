@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoProjects, demoState } from "../src/shared/demo";
-import { CHAT_COLORS, type ChatMark, type Group, type HostState, type RecentChat, type Session, type Status } from "../src/shared/types";
+import { chatMenuFacts } from "../src/shared/chatMenu";
+import { CHAT_COLORS, type ChatMark, type Group, type HostState, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
 import {
   chatMark,
   clockText,
@@ -49,6 +50,7 @@ import {
   machineStatus,
   overallState,
   panelWindow,
+  tooltipLines,
   petKeyOf,
   planUsageText,
   resetText,
@@ -191,8 +193,17 @@ test("this computer hidden: an account it shares with a host shows its usage the
   const labWork = shown.hosts[0].result!.groups[0];
   assert.ok(!labWork.limitsHidden);
   assert.deepEqual([labWork.limits!.windows[0].pct, labWork.limitsFrom], [80, ""], "this computer's newer numbers, on lab");
-  assert.equal(shown.status!.groups[0].limitsFrom, undefined);
   assert.ok(shareUsage(status, hosts, "once").hosts[0].result!.groups[0].limitsHidden, "shown: on this computer's, as before");
+  // (review H4) once: this computer's copy has no numbers of its own then, as a host's copy; the status bar's account
+  // still finds them by its id ("work 80%")
+  const here = shown.status!.groups[0];
+  assert.deepEqual([here.limits, here.limitsHidden, here.accountLimits?.windows[0].pct], [null, true, 80]);
+  const groups = allGroups(shown.status, shown.hosts);
+  assert.deepEqual(tooltipLines(groups, countStates(groups), shown.hosts).slice(1), ["lab: work: 5h 80%"]);
+  assert.equal(panelWindow(groups, here.id)?.window.pct, 80);
+  // (no usage on hosts: this computer's copy shows it, as when shown)
+  const none = shareUsage(status, hosts, "none", true);
+  assert.deepEqual([none.status!.groups[0].limits?.windows[0].pct, none.hosts[0].result!.groups[0].limitsHidden], [80, true]);
 });
 
 // The chats of this computer that still show while it's hidden: open in Claude (a process), at work or waiting, or
@@ -201,21 +212,40 @@ test("this computer hidden: its pages get the chats that run alone, with nothing
   const chat = (id: string, extra: Partial<Session>) => ({ sessionId: id, chatId: id, key: id, profileDir: ".claude-work", pid: null, state: "idle", ...extra }) as Session;
   const open = chat("open", { pid: 42 }), busy = chat("busy", { state: "working" }), asks = chat("asks", { state: "waiting" });
   const done = chat("done", { state: "done" }), seen = chat("seen", { state: "done" }), idle = chat("idle", {});
+  // (review H2: a background chat whose turn was broken off, an expired login or a limit a Keep going chat waits out)
+  const cut = chat("cut", { state: "done", stopped: { kind: "login", text: "", at: NOW } as Session["stopped"] });
+  const kept = chat("kept", { state: "idle", stopped: { kind: "limit", window: "five_hour", text: "", at: NOW, resetsAt: NOW + 3600_000 } as Session["stopped"] });
   const finished = new Set([".claude-work/done"]);
-  assert.deepEqual([open, busy, asks, done, seen, idle].map((s) => runsHere(s, finished)), [true, true, true, true, false, false]);
+  assert.deepEqual([open, busy, asks, done, cut, kept, seen, idle].map((s) => runsHere(s, finished)), [true, true, true, true, true, true, false, false]);
   const recent = [{ key: "r" }] as unknown as RecentChat[];
-  const work = account("work", 50, NOW, { sessions: [open, seen, done], recent, plans: [{}] as never, memories: [{}] as never });
+  const work = account("work", 50, NOW, { sessions: [open, seen, done, cut], recent, plans: [{}] as never, memories: [{}] as never });
   const personal = account("personal", 20, NOW, { sessions: [idle], recent });
   const state = { ...demoState(NOW), status: { ...machine([work, personal]), dismissed: 3, hiddenPlans: 1 }, finished: [...finished] };
   assert.equal(dashboardState(state), state, "shown: the state itself");
   const hidden = { ...state, thisComputerHidden: true };
   const sent = dashboardState(hidden);
-  assert.deepEqual(sent.status!.groups.map((g) => [g.id, g.sessions.map((s) => s.chatId)]), [["work", ["open", "done"]]], "personal has none that runs");
-  const [mine] = sent.status!.groups;
-  assert.deepEqual([mine.recent, mine.plans, mine.memories, mine.starred], [[], [], [], []]);
+  // (review H1, H8: every account stays, personal with no row, so a row's menu and its account tag see both)
+  assert.deepEqual(sent.status!.groups.map((g) => [g.id, g.sessions.map((s) => s.chatId)]), [["work", ["open", "done", "cut"]], ["personal", []]]);
+  for (const g of sent.status!.groups) assert.deepEqual([g.recent, g.plans, g.memories, g.starred], [[], [], [], []]);
   assert.deepEqual([sent.status!.dismissed, sent.status!.hiddenPlans], [0, 0], "nothing of it to show again");
-  assert.equal(hidden.status.groups[0].sessions.length, 3, "the dashboard's own state as it was");
+  assert.equal(hidden.status.groups[0].sessions.length, 4, "the dashboard's own state as it was");
   assert.equal(sent.hosts, hidden.hosts);
+});
+
+// (review H1) A row that stays under This computer keeps its menu's account items: Share or move… and Move to another
+// account… go by the accounts of its machine, which the page still has
+test("this computer hidden: a row's menu still offers Share or move… and Move to another account…", () => {
+  const base = demoState(NOW);
+  const [g0] = base.status!.groups;
+  const done = { ...g0.sessions[0], sessionId: "c1", chatId: "c1", key: "k-c1", pid: null, state: "done" } as Session;
+  const state: ViewState = {
+    ...base, demo: false, thisComputerHidden: true, finished: [`${done.profileDir ?? ""}/c1`],
+    status: { ...base.status!, canShare: true, groups: [{ ...g0, shareProfile: "a", sessions: [done] }, { ...g0, id: "other", name: "other", shareProfile: "b", sessions: [] }] },
+  };
+  const page = dashboardState(state);
+  const row = page.status!.groups[0];
+  const facts = chatMenuFacts({ session: row.sessions[0] }, row, undefined, page);
+  assert.deepEqual([facts.share, facts.moveAccount], [true, true]);
 });
 
 test("an account on two hosts only shows its usage on the first, with the other's newer numbers", () => {

@@ -11,10 +11,12 @@ import { IconButton } from "./IconButton";
 // this computer's, an SSH host's tasks included): when each starts, or why
 // it didn't; start one now, or cancel it. Not a chat's go-on its row shows
 // already (Goes on at …, which cancels it: onItsRow)
-export function QueuedTasks({ group }: { group: Group }) {
+// failedFirst: those that didn't start first (under This computer while it's hidden: ThisComputer.tsx), as they wait for you
+export function QueuedTasks({ group, failedFirst = false }: { group: Group; failedFirst?: boolean }) {
   const view = useView();
   const [asking, setAsking] = useState(""); // the task whose Cancel it asks first
-  const tasks = queuedFor(view.status, group).filter((t) => !onItsRow(t, group, view.status));
+  const listed = queuedFor(view.status, group).filter((t) => !onItsRow(t, group, view.status));
+  const tasks = failedFirst ? [...listed.filter((t) => t.error), ...listed.filter((t) => !t.error)] : listed;
   if (!tasks.length) return null;
   return (
     <ul class="queued">

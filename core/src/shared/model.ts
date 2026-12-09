@@ -752,10 +752,13 @@ export function shareUsage(
   for (const h of hosts) for (const g of h.result?.groups ?? []) note(g, h.name);
   if (hereHidden) for (const g of status?.groups ?? []) note(g, "");
   // limitsHidden where it shows elsewhere (or no host's does), limitsFrom
-  // when the numbers come from another machine
+  // when the numbers come from another machine; this computer hidden, its
+  // copy of an account a host shows is hidden as a host's copy is, so each
+  // account's usage is listed once (the status bar's tooltip, Talpy's line)
   const shown = (g: Group, host: string): Group => {
     const o = owners.get(g.id);
-    if (host && (mode === "none" || (o && o.host !== host))) return { ...g, limits: null, limitsHidden: true, accountLimits: o ? o.limits : g.limits };
+    const elsewhere = !!o && o.host !== host && (host !== "" || (hereHidden && mode !== "none"));
+    if ((host && mode === "none") || elsewhere) return { ...g, limits: null, limitsHidden: true, accountLimits: o ? o.limits : g.limits };
     return !o || o.from === host ? g : { ...g, limits: o.limits, limitsFrom: o.from };
   };
   return {
@@ -768,24 +771,26 @@ export function shareUsage(
 
 // Whether a chat of this computer still shows on the dashboard while this computer is hidden: one Claude has open (a
 // terminal, VS Code's Claude panel, a live background session: its process), a background chat at work or waiting for
-// you with none (as talpy_den.py's account_in_use), or one whose finished turn you haven't opened yet (finished: its
-// trackKey, ViewState.finished), which waits for you too
+// you with none (as talpy_den.py's account_in_use), one whose turn was broken off (a usage limit, a Keep going chat
+// waiting for its reset included, an expired login, the network: stopOf), or one whose finished turn you haven't
+// opened yet (finished: its trackKey, ViewState.finished): those wait for you too
 export function runsHere(s: Session, finished: ReadonlySet<string> = new Set()): boolean {
-  return s.pid != null || s.state === "working" || s.state === "waiting" || finished.has(trackKey(s));
+  return s.pid != null || s.state === "working" || s.state === "waiting" || stopOf(s) !== "" || finished.has(trackKey(s));
 }
 
-// The state the dashboard's pages get (DashboardPages): while this computer is hidden, of its accounts only those with
-// a chat that still shows (runsHere), each with those chats alone and none of its lists (recent and starred chats,
-// plans, memories, its CLAUDE.md, the pointers to chats shared with it), and nothing of it hidden to show again; what
-// isn't a chat's row (the queue, the chats that keep going, their colours, …) stays. The core keeps the whole status:
-// the notifications, the badges, the status bar, Talpy Chat and the actions go by it
+// The state the dashboard's pages get (DashboardPages): while this computer is hidden, each of its accounts with only
+// its chats that still show (runsHere) and none of its lists (recent and starred chats, plans, memories, its
+// CLAUDE.md, the pointers to chats shared with it), and nothing of it hidden to show again. Every account stays, so a
+// row's menu still has Share or move… and Move to another account…, and a row says its account where there are two;
+// what isn't a chat's row (the queue, the chats that keep going, their colours, …) stays too. The core keeps the
+// whole status: the notifications, the badges, the status bar, Talpy Chat and the actions go by it
 export function dashboardState(state: ViewState): ViewState {
   if (!state.thisComputerHidden || !state.status) return state;
   const finished = new Set(state.finished ?? []);
-  const groups = state.status.groups.flatMap((g): Group[] => {
-    const sessions = g.sessions.filter((s) => runsHere(s, finished));
-    return sessions.length ? [{ ...g, sessions, recent: [], recentCount: 0, starred: [], plans: [], starredPlans: [], memories: [], instructions: [], sharedHere: [] }] : [];
-  });
+  const groups = state.status.groups.map((g): Group => ({
+    ...g, sessions: g.sessions.filter((s) => runsHere(s, finished)),
+    recent: [], recentCount: 0, starred: [], plans: [], starredPlans: [], memories: [], instructions: [], sharedHere: [],
+  }));
   return { ...state, status: { ...state.status, groups, dismissed: 0, hiddenPlans: 0, hiddenMemories: 0, hiddenProjects: 0 } };
 }
 

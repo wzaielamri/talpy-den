@@ -77,6 +77,7 @@ import {
   limitShareText,
   limitShareTip,
   limitShown,
+  accountListed,
   limitSizeTip,
   limitStart,
   limitTokensText,
@@ -156,6 +157,8 @@ export function WeekView({ hosts, currency, hereHidden = false }: { hosts: strin
   const mine = answer && answer.span === span && answer.back === back && answer.account === account && (answer.machine ?? "") === machine ? answer : null;
   useEffect(() => {
     if (mine) setBusy(false);
+    // (an account its answer no longer lists, one only this computer has once it's hidden: All accounts again)
+    if (mine?.recap && accountListed(account, mine.recap) !== account) setAccount("");
   }, [mine]);
   // (the days read before: dimmed while these come, under the error when a read fails)
   const kept = useRef<WeekRecap | null>(null);
@@ -179,7 +182,9 @@ export function WeekView({ hosts, currency, hereHidden = false }: { hosts: strin
     plan: () => <Plan recap={recap!} />,
     usage: () => <Usage recap={recap!} />,
     tips: () => <Tips recap={recap!} copied={copied} onCopy={copy} />,
-    limits: () => (recap!.span === "all" ? <Limits recap={recap!} account={account} /> : null),
+    // (this computer hidden: the accounts the Recap lists alone, not those only this computer has)
+    limits: () => (recap!.span === "all" ? <Limits recap={recap!} account={account}
+      only={hereHidden ? recap!.accounts.map((a) => a.id) : undefined} /> : null),
   };
 
   function copy(text: string) {
@@ -503,7 +508,7 @@ function Plan({ recap }: { recap: WeekRecap }) {
 // change of span; again on a change of account, at the view's Refresh and
 // the tab's 10-minute read (limitsRound). While its numbers come, a dim
 // line in its place (what was read before stays, dimmed).
-function Limits({ recap, account }: { recap: WeekRecap; account: string }) {
+function Limits({ recap, account, only }: { recap: WeekRecap; account: string; only?: readonly string[] }) {
   const answer = useStore(limitsAnswer);
   const round = useStore(limitsRound);
   const box = useRef<HTMLElement>(null);
@@ -524,7 +529,7 @@ function Limits({ recap, account }: { recap: WeekRecap; account: string }) {
   const mine = answer && answer.account === account ? answer : null;
   const data: LimitHistory | null = answer?.data ?? null;
   const cur = currencyOf(data ?? recap);
-  const shown = limitShown(data);
+  const shown = limitShown(data, only);
   const plans = new Set(shown.map((a) => a.plan));
   const hosts = recap.sources.filter((s) => s.host).map((s) => hostLabel(s.host));
   return (

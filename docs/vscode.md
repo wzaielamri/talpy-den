@@ -192,7 +192,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 | Setting | Default | |
 |---|---|---|
 | `talpyDen.sshHosts` | `[]` | SSH hosts to show (use the host picker) |
-| `talpyDen.hideThisComputer` | `false` | While an SSH host or a container is shown, leave this computer out of the dashboard, the Projects tab and the Recap; its running chats still show under *This computer*, and still notify and count. The eye on that heading, the view's **⋯** menu and the host picker change it; once no host or container is shown, it's off again |
+| `talpyDen.hideThisComputer` | `false` | While an SSH host or a container is shown, leave this computer out of the dashboard, the Projects tab and the Recap; its running chats and queued tasks still show under *This computer*, and still notify and count. The eye on that heading, the view's **⋯** menu and the host picker change it; with no host or container shown it has no effect (and taking the last one off in a window turns it off) |
 | `talpyDen.includeCurrentRemote` | `true` | Also show the Remote-SSH window's host |
 | `talpyDen.remotePollSeconds` | `30` | How often hosts are checked |
 | `talpyDen.sshUsage` | `once` | Plan usage on hosts' accounts: an account on this computer and a host (or two hosts) shows it once, where it's listed first, with the newest numbers; `all`: under every copy; `none`: on no host |

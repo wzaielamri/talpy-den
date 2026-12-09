@@ -38,9 +38,9 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // said); visible: the dashboard is in view (by default); client: the kind
 // of window (VS Code's, unless said); claudeCode: VS Code's Claude Code is on this computer's account (the app's Claude
 // Code chat tab); hostGroups: the accounts of the SSH host lab, which answered its last check (another than the
-// window's); shown: the hosts and containers the dashboard shows (what a check reads)
+// window's); shown: the hosts and containers the dashboard shows (what a check reads); pickedShown: those picked
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; replies?: FindAnswer; visible?: boolean;
-                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean } = {}) => {
+                       client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean; pickedShown?: boolean } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -61,16 +61,18 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const watched: string[] = []; // (the hosts whose login is watched)
   const refreshed: string[] = []; // (the checks asked for after an action: "" this computer's, else the host polled)
   const infos: string[] = []; // (what the dashboard's line said)
+  // (pickedShown: the hosts picked in the settings are the ones shown, as the dashboard has them)
+  const shownNow = () => (opts.pickedShown ? (fake.values.get("sshHosts") as string[] | undefined) ?? [] : opts.shown ?? []);
   const dash = {
     demo: false, currentHost: opts.currentHost, opened() {}, isVisible: () => opts.visible !== false, setActionError: (m: string) => void errors.push(m),
     setActionInfo: (m: string) => void infos.push(m),
     // (Hide This Computer as the dashboard has it: the setting, while a host shows; the hosts list's ~/.ssh/config)
-    thisComputerHidden: () => fake.values.get("hideThisComputer") === true && (opts.shown ?? []).length > 0,
+    thisComputerHidden: () => fake.values.get("hideThisComputer") === true && shownNow().length > 0,
     sshHostList: [{ name: "lab" }], loadHosts: async () => undefined, reloadHosts: async () => undefined,
     watchLogin: (host: string) => void watched.push(host),
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => [],
-    hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined), shownHosts: () => opts.shown ?? [],
+    hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined), shownHosts: shownNow,
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: opts.cli ?? true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
@@ -82,16 +84,15 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
 };
 
 // Hide This Computer: only while an SSH host or a container shows (else the dashboard's line says why, nothing set);
-// the hosts list has This computer first, ticked while it shows: unticked, it's hidden, ticked again, shown. Unticking
-// the last host too shows it (never an empty dashboard)
+// the hosts list has This computer first, ticked while it shows: unticked, it's hidden, ticked again, shown. Taking the
+// last host off yourself shows it again (the hosts list, its Disconnect); nothing else turns the choice off
 test("Hide This Computer only with a host shown; This computer in the hosts list hides it and shows it again", async () => {
   const alone = setup();
   await alone.actions.hideThisComputer();
   assert.deepEqual([alone.fake.values.get("hideThisComputer"), alone.infos],
     [undefined, ["This computer can only be hidden while an SSH host or a container is shown."]]);
 
-  const shown = ["lab"]; // (the hosts the dashboard shows: those picked)
-  const { fake, actions, infos } = setup({ shown });
+  const { fake, actions, infos } = setup({ pickedShown: true });
   fake.values.set("sshHosts", ["lab"]);
   fake.values.set("showContainers", false);
   await actions.hideThisComputer();
@@ -100,16 +101,7 @@ test("Hide This Computer only with a host shown; This computer in the hosts list
   assert.equal(fake.values.has("hideThisComputer"), false, "shown: the setting's default again");
 
   // the hosts list: This computer, then the SSH hosts
-  const pick = async (choose: (items: readonly PickItem[]) => readonly PickItem[]) => {
-    const done = actions.pickHosts();
-    await new Promise((r) => setTimeout(r, 0));
-    const qp = fake.recorded.quickPicks.at(-1)!;
-    const listed = qp.items.map((i) => [i.label, !!i.separator, qp.selectedItems.includes(i)]);
-    qp.select(choose(qp.items));
-    qp.accept();
-    await done;
-    return listed;
-  };
+  const pick = hostsList(fake, actions);
   const listed = await pick((items) => items.filter((i) => i.label === "lab"));
   assert.deepEqual(listed, [["This computer", false, true], ["SSH hosts", true, false], ["lab", false, true]]);
   assert.equal(fake.values.get("hideThisComputer"), true, "unticked: hidden");
@@ -117,9 +109,49 @@ test("Hide This Computer only with a host shown; This computer in the hosts list
   assert.equal(fake.values.has("hideThisComputer"), false, "ticked again: shown");
   await pick((items) => items.filter((i) => i.label === "lab"));
   assert.equal(fake.values.get("hideThisComputer"), true);
-  shown.length = 0; // (none picked: none shown)
   await pick(() => []);
-  assert.deepEqual([fake.values.get("hideThisComputer"), fake.values.get("sshHosts"), infos], [undefined, [], []], "no host left: shown");
+  assert.deepEqual([fake.values.get("hideThisComputer"), fake.values.get("sshHosts"), infos], [undefined, [], []], "the last host taken off: shown");
+});
+
+// The hosts list's pick (actions.pickHosts) as you'd make it: the lines and whether each is ticked, then your choice and OK
+const hostsList = (fake: FakeHost, actions: Actions) => async (choose: (items: readonly PickItem[]) => readonly PickItem[]) => {
+  const done = actions.pickHosts();
+  await new Promise((r) => setTimeout(r, 0));
+  const qp = fake.recorded.quickPicks.at(-1)!;
+  const listed = qp.items.map((i) => [i.label, !!i.separator, qp.selectedItems.includes(i)]);
+  qp.select(choose(qp.items));
+  qp.accept();
+  await done;
+  return listed;
+};
+
+// (review H6, H9) The choice is one for every window: only your own action takes it back, and only where it acts. OK in
+// a window with no host shown, This computer left as it was, leaves another window's choice alone; unticked there it
+// says why; a host's Disconnect taking the last one off shows it again, not in a Remote-SSH window (its own host shows)
+test("Hide This Computer: the hosts list and Disconnect turn it off only when you take the last host off", async () => {
+  const other = setup({ pickedShown: true }); // (no host picked here; another window hid this computer)
+  other.fake.values.set("showContainers", false);
+  other.fake.values.set("hideThisComputer", true);
+  await hostsList(other.fake, other.actions)((items) => items.filter((i) => i.label === "This computer"));
+  assert.deepEqual([other.fake.values.get("hideThisComputer"), other.infos], [true, []], "untouched: left as it was");
+  await hostsList(other.fake, other.actions)(() => []);
+  assert.deepEqual([other.fake.values.get("hideThisComputer"), other.infos],
+    [true, ["This computer can only be hidden while an SSH host or a container is shown."]], "unticked with none shown: said why");
+
+  const { fake, actions } = setup({ pickedShown: true });
+  fake.values.set("sshHosts", ["lab", "gpu"]);
+  fake.values.set("hideThisComputer", true);
+  await actions.hideHost("gpu");
+  assert.equal(fake.values.get("hideThisComputer"), true, "lab still shown");
+  await actions.hideHost("lab");
+  assert.equal(fake.values.has("hideThisComputer"), false, "the last one taken off: shown");
+
+  const remote = setup({ pickedShown: true, currentHost: "box" });
+  remote.fake.values.set("sshHosts", ["lab"]);
+  remote.fake.values.set("includeCurrentRemote", false);
+  remote.fake.values.set("hideThisComputer", true);
+  await remote.actions.hideHost("lab");
+  assert.equal(remote.fake.values.get("hideThisComputer"), true, "a Remote-SSH window leaves it");
 });
 
 // A Delete is asked on its line, in the view: describeDelete gives it the question (the backend's

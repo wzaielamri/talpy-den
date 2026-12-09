@@ -99,6 +99,7 @@ test("iconText keeps a known codicon and drops an unknown one", () => {
   assert.equal(CODICONS["star-full"], "starFull");
   assert.equal(CODICONS["folder-opened"], "folder");
   assert.equal(CODICONS["person-add"], "user");
+  assert.equal(CODICONS["device-desktop"], "desktop", "This computer: an icon of its own, not the SSH hosts' server (review H9)");
 });
 
 // Codicons core's texts and items carry that the page has no icon for: shown as text alone

@@ -1125,9 +1125,15 @@ export function limitKeys(a: LimitAccount): string[] {
   return keys.sort((p, q) => (order.indexOf(p) + 1 || 99) - (order.indexOf(q) + 1 || 99));
 }
 
-// The accounts the section shows: with weeks or windows measured
-export function limitShown(h: LimitHistory | null): LimitAccount[] {
-  return (h?.accounts ?? []).filter((a) => a.periods.length || a.weeks?.length);
+// The accounts the section shows: with weeks or windows measured (only: those the Recap lists, this computer hidden)
+export function limitShown(h: LimitHistory | null, only?: readonly string[]): LimitAccount[] {
+  return (h?.accounts ?? []).filter((a) => (a.periods.length || a.weeks?.length) && (!only || only.includes(a.id)));
+}
+
+// The account the Recap shows: the one picked while its answer lists it (or before one came), else All accounts ("").
+// One only this computer has isn't listed once this computer is hidden, and with one account left its chip is gone
+export function accountListed(account: string, recap: Pick<WeekRecap, "accounts"> | null | undefined): string {
+  return !account || !recap || recap.accounts.some((a) => a.id === account) ? account : "";
 }
 
 // The section's last line: what it's made from and what it can't see (the

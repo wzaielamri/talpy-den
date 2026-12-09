@@ -11,9 +11,11 @@
   that runs out of time says so, and the next one goes on from there.
 - **Hide This Computer:** while SSH hosts or containers are shown, the eye on the new *This computer*
   heading, the view's **⋯** menu or the host picker's *This computer* line leaves this computer out
-  of the view, the Projects tab and the Recap. A chat running here still shows under the heading,
-  and still notifies and counts. **Show This Computer** brings it back, and so does taking the last
-  host or container off the view. Setting: `talpyDen.hideThisComputer`.
+  of the view, the Projects tab and the Recap. A chat running or waiting for you here, and its
+  queued tasks, still show under the heading, and still notify and count; an account shared with a
+  host shows its usage once, on the host's. **Show This Computer** (also on the Projects tab) brings
+  it back, and so does taking the last host or container off the view yourself.
+  Setting: `talpyDen.hideThisComputer`.
 
 ### Fixed
 

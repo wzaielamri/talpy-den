@@ -9,7 +9,7 @@ import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../ven
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 import talpyDenSvg from "../../media/icon.svg";
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -133,6 +133,13 @@ const shapes: Record<IconName, JSX.Element> = {
       <rect x="2.25" y="2.25" width="11.5" height="5" rx="1.25" />
       <rect x="2.25" y="8.75" width="11.5" height="5" rx="1.25" />
       <path d="M4.75 4.75h.01M4.75 11.25h.01" stroke-width="1.8" />
+    </>
+  ),
+  // This computer (VS Code's device-desktop): a screen on its stand, so it stands apart from the SSH hosts' server
+  desktop: (
+    <>
+      <rect x="1.75" y="2.25" width="12.5" height="8.5" rx="1.25" />
+      <path d="M8 10.75v2.75M5.25 13.5h5.5" />
     </>
   ),
   eye: (

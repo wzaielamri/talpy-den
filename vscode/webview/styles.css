@@ -2217,9 +2217,19 @@ button.wf-phase-line:hover {
   border-top: none;
 }
 
-/* hidden (Hide This Computer): its chats that run, under its head as a host's account's rows */
+/* hidden (Hide This Computer): its chats that run or wait for you, under its head as a host's account's rows, then
+   its queued tasks */
 .here-running {
   padding-bottom: 8px;
+}
+
+/* hidden, the Projects tab's line in place of its projects, Show This Computer at its end */
+.here-hidden-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 0 8px;
 }
 
 .spinner {

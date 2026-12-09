@@ -1,9 +1,9 @@
 // Hide This Computer in the real app and its core (support/world.ts: a home of made-up chats, one of them running, and
 // the SSH host lab picked; its check fails, ssh being the world's stand-in, but its section shows all the same): with a
-// host shown, this computer gets a heading with an eye that hides it; hidden, only its running chat shows, alone under
-// that heading, and the dashboard's … menu, the eye and the hosts list's This computer show it again; the last host
-// taken off the dashboard shows it again too. The owner: "Focusing on SSH shouldn't make you miss a chat that's waiting
-// for you."
+// host shown, this computer gets a heading with an eye that hides it; hidden, only its running chat and its queued tasks
+// show, alone under that heading, and the dashboard's … menu, the eye, the Projects tab's line and the hosts list's This computer show it
+// again; taking the last host off the dashboard yourself (its Disconnect) shows it again too. The owner: "Focusing on SSH
+// shouldn't make you miss a chat that's waiting for you."
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -65,6 +65,20 @@ async function hostsList(click: string[] | null): Promise<[string, boolean][]> {
 }
 
 test("Hide This Computer: its running chat alone under its heading; the … menu, the eye and the hosts list show it again; the last host gone shows it", { ...skip, timeout: 300000 }, async () => {
+  // (review H2) two tasks queued on this computer's account (talpy_den.py queue_entry's fields): one waiting for its
+  // time, then one whose start failed, which waits for you (no due task: nothing starts)
+  const now = Date.now();
+  const task = (id: string, prompt: string, startAt: number, error: string) => ({
+    id, host: "", profile: ".claude", account: ".claude", folder: path.join(world!.root, "home", "repos", "bench-app"), prompt,
+    plan: null, planProfile: null, planTitle: "", startAt, createdAt: now - 60000, error, chat: null, name: "", scheduled: true, why: "",
+    model: null, effort: null, mode: null,
+  });
+  const state = path.join(world!.root, "home", ".local", "state", "talpy-den");
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, "queue.json"), JSON.stringify({ tasks: [
+    task("0a0a0a0a", "Tidy the README", now + 3 * 3600_000, ""),
+    task("0b0b0b0b", "Write the release notes", now - 60000, "Claude couldn't start: the folder isn't trusted"),
+  ] }));
   app = await world!.launch();
   page = await app.firstWindow();
   await page.locator("#root div.session button.session-name", { hasText: "Bench turn chat" }).waitFor({ timeout: 60000 });
@@ -82,12 +96,28 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   await eye("Hide This Computer").click();
   assert.ok(await until(hidden, 20000), "the eye hides it");
   assert.deepEqual(await runningRows(), ["Bench turn chat"]);
+  // (review H2) its queued tasks under its rows, the one that didn't start first: they wait for you
+  const queued = page.locator("#root .here-running li.queued-item");
+  assert.deepEqual(await queued.locator(".queued-what").allInnerTexts(), ["Write the release notes", "Tidy the README"]);
+  assert.deepEqual(await queued.evaluateAll((all) => all.map((e) => e.classList.contains("failed"))), [true, false]);
   assert.equal(await accounts().count(), 0, "no account's section");
   assert.equal(await page.locator("#root li.recent-item, #root button.recent-toggle").count(), 0, "no recent or starred chats");
   assert.equal(await page.locator("#root .no-sessions", { hasText: "No Claude Code config" }).count(), 0);
   // (the heading first, its row right under it, then lab's section)
   const order = await page.locator("#root .this-computer, #root .here-running, #root section.host").evaluateAll((all) => all.map((e) => e.className.split(" ")[0] + (e.classList.contains("this-computer") ? ".this-computer" : "")));
-  assert.deepEqual(order, ["host.this-computer", "sessions", "host"]);
+  assert.deepEqual(order, ["host.this-computer", "here-running", "host"]);
+  // (review H10) the Projects tab says it's hidden, with the way back, never "No projects yet" for it
+  await page.locator(".tab-btn", { hasText: "Projects" }).click();
+  const hiddenLine = page.locator(".projects .here-hidden-line");
+  await hiddenLine.waitFor({ timeout: 20000 });
+  assert.equal(await hiddenLine.locator(".muted").innerText(), "This computer is hidden, so its projects aren't listed.");
+  assert.equal(await page.locator(".empty-title", { hasText: "No projects yet" }).count(), 0);
+  await hiddenLine.getByRole("button", { name: "Show This Computer", exact: true }).click();
+  assert.ok(await until(async () => (await hiddenLine.count()) === 0, 20000), "shown again from the Projects tab");
+  await page.locator(".tab-btn", { hasText: "Talpy Den" }).click();
+  assert.ok(await until(async () => !(await hidden()) && (await accounts().count()) > 0, 20000));
+  await eye("Hide This Computer").click();
+  assert.ok(await until(hidden, 20000));
 
   // the … menu: Show This Computer while it's hidden (no Hide), Hide This Computer once it's shown (no Show)
   const whileHidden = await fromMenu("Show This Computer");
@@ -105,7 +135,7 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   assert.deepEqual(await hostsList(["This computer"]), [["This computer", false], ["lab", true]]);
   assert.ok(await until(async () => !(await hidden()) && (await accounts().count()) > 0, 20000), "ticked again: shown");
 
-  // the safety net: hidden, then lab taken off the dashboard (its section's Disconnect): this computer shows again, and
+  // the last host taken off yourself: hidden, then lab's section's Disconnect: this computer shows again, and
   // the choice is back to shown (so a host picked later doesn't hide it)
   await eye("Hide This Computer").click();
   assert.ok(await until(hidden, 20000));

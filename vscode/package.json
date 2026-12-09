@@ -1470,7 +1470,7 @@
               "ignoreSync": true,
               "type": "boolean",
               "default": false,
-              "markdownDescription": "While an SSH host or a container is shown, leave this computer out of the dashboard: its accounts, recent and starred chats, plans and memories, and its part of the Projects and Recap tabs. Its running chats still show, under This computer, and still notify and count. The eye next to This computer, the dashboard's ⋯ menu and the hosts button's list change it; once no SSH host or container is shown, this computer is shown again.",
+              "markdownDescription": "While an SSH host or a container is shown, leave this computer out of the dashboard: its accounts, recent and starred chats, plans and memories, and its part of the Projects and Recap tabs. Its chats that run or wait for you, and its queued tasks, still show under This computer, and still notify and count. The eye next to This computer, the dashboard's ⋯ menu and the hosts button's list change it; with no SSH host or container shown it has no effect, and taking the last one off the dashboard yourself shows this computer again.",
               "order": 2
             },
             "talpyDen.includeCurrentRemote": {

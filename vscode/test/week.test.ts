@@ -8,7 +8,7 @@ import { demoLimits, demoPerms, demoState, demoWeek } from "../../core/src/share
 import { clockText } from "../../core/src/shared/model";
 import type { Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
 import {
-  tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
+  accountListed, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
   weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, grantMeta, grantedIntro, ruleMeaning,
   shareText, tipMeaning, tipSource, guessedCostText, guessedModelTip, modelValue, tokensLabel,
   dateText, periodWaiting, rowDay, shortDay, stepText, weekRows, dayLanes, laneNumbers,
@@ -687,4 +687,17 @@ test("your plan's limits over time: the demo's accounts, one estimate everywhere
   assert.match(limitTokensTip(max), /\nIn Opus 5\.5 output tokens alone: ≈ [\d.]+M a 5-hour window \(or ≈ [\d.]+M cache reads\); ≈ [\d.]+M a week\.$/);
   assert.equal(limitShown({ ok: true, generatedAt: NOW, since: null, accounts }).length, 2);
   assert.equal(demoLimits(NOW, team.id).accounts.length, 1);
+  // (review H7) this computer hidden: only the accounts the Recap lists (the hosts' accounts)
+  assert.deepEqual(limitShown({ ok: true, generatedAt: NOW, since: null, accounts }, [team.id]).map((a) => a.id), [team.id]);
+});
+
+// (review H5) An account picked that the Recap's answer no longer lists (one only this computer has, once it's
+// hidden) goes back to All accounts; one listed, or no answer yet, stays
+test("the account picked stays only while the Recap lists it", () => {
+  const recap = demoWeek(NOW, 0, "");
+  const [first] = recap.accounts;
+  assert.equal(accountListed(first.id, recap), first.id);
+  assert.equal(accountListed("gone", recap), "");
+  assert.equal(accountListed("gone", null), "gone");
+  assert.equal(accountListed("", recap), "");
 });

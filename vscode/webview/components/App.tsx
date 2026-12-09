@@ -120,7 +120,12 @@ export function App() {
       </div>
     );
 
-  const groups = allGroups(state.status, state.hosts);
+  // (Hide This Computer: the core sent each of its accounts with only its chats that run or wait for you, and none of its
+  // lists, model.ts dashboardState; one with no such chat counts for nothing above, Talpy's usage line and the Focus
+  // view included)
+  const hereHidden = !!state.thisComputerHidden;
+  const shownStatus = hereHidden && state.status ? { ...state.status, groups: state.status.groups.filter((g) => g.sessions.length) } : state.status;
+  const groups = allGroups(shownStatus, state.hosts);
   const counts = countStates(groups);
   const overall = overallState(groups, counts);
   const waiting = firstWaiting(groups);
@@ -136,8 +141,6 @@ export function App() {
     waitingState: waiting ? stateText(waiting.session, Date.now()) : "",
   };
   const local = state.status ? state.status.groups : [];
-  // (Hide This Computer: the core sent only its accounts with a chat that runs, those chats alone, model.ts dashboardState)
-  const hereHidden = !!state.thisComputerHidden;
   const hostsInOrder = thisWindowFirst(state.hosts);
   const hostSection = (h: HostState) => (
     <Guarded key={h.name} what={h.name}>
@@ -207,8 +210,8 @@ export function App() {
               <ThisComputerHead machine={state.status?.host?.split(".")[0] ?? ""} hidden={hereHidden} lead={hostsInOrder.first.length === 0}
                 demo={!!state.demo} />
             ) : null}
-            {/* (hidden: its chats that run alone, rows with nothing else of it) */}
-            {!focus && hereHidden ? (
+            {/* (hidden: its chats that run or wait for you alone, rows with nothing else of it, once its status is in) */}
+            {!focus && hereHidden && state.status ? (
               <Guarded what="this computer's running chats">
                 <HereRunning groups={local} />
               </Guarded>

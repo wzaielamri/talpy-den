@@ -27,7 +27,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   clock: "clock",
   "collapse-all": "collapseAll",
   "comment-discussion": "chat",
-  "device-desktop": "server", // (This computer: the dashboard's own icon for it, icons.mjs computer)
+  "device-desktop": "desktop", // (This computer: the dashboard's own icon for it, icons.mjs computer)
   edit: "edit",
   error: "error",
   "expand-all": "expandAll",

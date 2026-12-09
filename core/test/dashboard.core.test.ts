@@ -149,9 +149,10 @@ test("the Recap of one machine: this computer, or a host whose check answered; e
 });
 
 // Hide This Computer: in force only while an SSH host or a container shows; the Recap's All machines are then the
-// hosts shown (--not-here), one machine asked for being one of them. The last host taken off the list shows this
-// computer again, the choice too; a window that starts with none shown leaves the choice as it is (another window's)
-test("this computer hidden: only with a host shown, the Recap without it; the last host gone shows it again", async () => {
+// hosts shown (--not-here), one machine asked for being one of them. The hosts going another way than by your own
+// action (a setting changed in another window, a failed listing) never turns the choice off: it's only not in force
+// (review H6); the state's flag goes by the hosts it sends, so none before the first syncHosts (review H3)
+test("this computer hidden: only with a host shown, the Recap without it; the hosts going leave the choice", async () => {
   const { fake, editor, notifier } = setup();
   const asked: string[][] = [];
   const backend = { week: async (args: string[]) => (asked.push(args), { error: "none" }) } as unknown as Backend;
@@ -159,7 +160,6 @@ test("this computer hidden: only with a host shown, the Recap without it; the la
   const dash = new Dashboard(fake, editor, backend, notifier);
   try {
     assert.deepEqual([dash.thisComputerHidden(), dash.state().thisComputerHidden], [false, undefined], "no host shown: shown");
-    assert.equal(fake.values.get("hideThisComputer"), true, "started with none shown: the choice as it was");
     fake.set("sshHosts", ["lab"]);
     assert.deepEqual([dash.thisComputerHidden(), dash.state().thisComputerHidden], [true, true]);
     await dash.week(0, "", "week", "");
@@ -168,9 +168,20 @@ test("this computer hidden: only with a host shown, the Recap without it; the la
     assert.deepEqual(machines, [["--not-here"], ["--not-here"]], "this computer's own Recap isn't asked for while it's hidden");
     fake.set("sshHosts", []);
     await settle();
-    assert.deepEqual([fake.values.has("hideThisComputer"), dash.thisComputerHidden()], [false, false], "the last host gone: shown again");
+    assert.deepEqual([fake.values.get("hideThisComputer"), dash.thisComputerHidden(), dash.state().thisComputerHidden], [true, false, undefined],
+      "the hosts gone: shown, the choice kept");
   } finally {
     dash.dispose();
+  }
+  // a window starting with a host picked: no host in its state before its first syncHosts, so no flag either
+  const early = setup();
+  early.fake.values.set("hideThisComputer", true);
+  early.fake.values.set("sshHosts", ["lab"]);
+  const starting = new Dashboard(early.fake, early.editor, backend, early.notifier);
+  try {
+    assert.deepEqual([starting.state().hosts.length, starting.state().thisComputerHidden], [0, undefined]);
+  } finally {
+    starting.dispose();
   }
 });
 

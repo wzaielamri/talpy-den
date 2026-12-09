@@ -81,7 +81,18 @@ export function ProjectsView() {
   const hosts = answer.hosts ?? [];
   // (a read that failed says why, above the projects read before it, as Plasma's)
   const error = answer.error ? <div class="msg error" role="alert">Couldn't read your projects: {answer.error}</div> : null;
-  if (!projects.length && !hosts.length) {
+  // (hidden: said, with the way back, in place of its projects; never "No projects yet" for it)
+  const hiddenLine = hereHidden ? (
+    <div class="here-hidden-line">
+      <span class="muted">This computer is hidden, so its projects aren't listed.</span>
+      <IconButton icon={I.showHidden} class="text-btn" label="Show This Computer"
+        title={"Show This Computer\nShows its accounts, chats, plans and memories again, here and in the Projects and Recap tabs."}
+        onClick={() => post({ type: "showThisComputer" })}>
+        <span class="btn-words">Show This Computer</span>
+      </IconButton>
+    </div>
+  ) : null;
+  if (!projects.length && !hosts.length && !hereHidden) {
     return error ?? (
       <div class="empty">
         <p class="empty-title">No projects yet</p>
@@ -97,6 +108,7 @@ export function ProjectsView() {
   return (
     <div class="projects">
       {error}
+      {hiddenLine}
       {projects.map((p) => (
         <Project key={p.path} p={p} groups={groups} open={!!ui.projects[p.path]} now={now} here={(p.path && open.get(p.path)) || []} />
       ))}
