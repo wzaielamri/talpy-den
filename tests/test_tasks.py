@@ -657,6 +657,114 @@ class FindTests(Fixture):
         self.assertIn("--resume bbb", answer["results"][0]["openCommand"])
 
 
+
+class FindRepliesTests(Fixture):
+    """Find a Chat's second search (find_replies): the chats the first (find_chats) doesn't find, by the words they
+    don't have in their name, folder or your prompts all in one of Claude's replies."""
+
+    def setUp(self):
+        super().setUp()
+        self.w = w = self.home / ".claude-work"
+        t = self.t = self.now - 7200
+        # ddd: "linker" and "release build" in one reply; a later reply about tests
+        write(w / "projects/-d/ddd.jsonl", lines(
+            prompt("fix the build", t, cwd="/srv/app"),
+            reply("The linker flags were wrong; I set LDFLAGS for the release build.", t + 1, cwd="/srv/app"),
+            prompt("and now?", t + 2, cwd="/srv/app"),
+            reply("Tests pass now.", t + 3, msg_id="m2", cwd="/srv/app")))
+        # eee: "linker" and "release" in two replies, never in one
+        write(w / "projects/-e/eee.jsonl", lines(
+            prompt("look at ci", t + 10, cwd="/srv/ci"),
+            reply("The linker crashed.", t + 11, cwd="/srv/ci"),
+            prompt("notes?", t + 12, cwd="/srv/ci"),
+            reply("The release notes are in docs.", t + 13, msg_id="m2", cwd="/srv/ci")))
+        # fff, newer: "build" and "release" in one reply, but not as the phrase "release build"
+        write(w / "projects/-f/fff.jsonl", lines(
+            prompt("ship it", t + 20, cwd="/srv/ship"),
+            reply("I made the build for the release, and the linker is fine.", t + 21, cwd="/srv/ship")))
+        # ggg: the word in your prompt (the first search's), and in a reply
+        write(w / "projects/-g/ggg.jsonl", lines(
+            prompt("why does the linker fail", t + 30, cwd="/srv/g"),
+            reply("The linker can't find libz.", t + 31, cwd="/srv/g")))
+        write(w / "history.jsonl", lines({"display": "why does the linker fail", "sessionId": "ggg", "timestamp": (t + 30) * 1000}))
+        for sid, at in (("ddd", 5), ("eee", 15), ("fff", 25), ("ggg", 35)):
+            path = next(w.glob(f"projects/*/{sid}.jsonl"))
+            os.utime(path, (t + at, t + at))
+
+    def find(self, query, limit=30):
+        return td.find_replies(self.home, self.cache, [], query, limit)
+
+    def ids(self, query):
+        return [c["sessionId"] for c in self.find(query)["results"]]
+
+    def test_the_words_in_one_reply(self):
+        found = self.find("linker release")
+        self.assertEqual([c["sessionId"] for c in found["results"]], ["fff", "ddd"])  # (eee: in two replies)
+        ddd = found["results"][1]
+        self.assertEqual((ddd["name"], ddd["cwd"], ddd["account"], ddd["inReplies"]), ("fix the build", "/srv/app", "work · Team", True))
+        self.assertIn("linker flags were wrong", ddd["match"])
+        self.assertEqual((found["total"], found["more"]), (2, False))
+        self.assertEqual(self.ids("nothing like this"), [])
+        self.assertEqual(self.ids("   "), [])
+
+    def test_not_what_the_first_search_finds(self):
+        # ggg has "linker" in your prompt: the first search lists it
+        self.assertEqual(self.ids("linker"), ["fff", "eee", "ddd"])
+        self.assertEqual([c["sessionId"] for c in td.find_chats(self.home, self.cache, [], "linker")["results"]], ["ggg"])
+        # a word in the chat's name, prompts or folder counts there: only the others need to be in one reply
+        self.assertEqual(self.ids("build linker"), ["fff", "ddd"])   # ("build": ddd's name; fff's reply has both)
+        self.assertEqual(self.ids("srv/ci crashed"), ["eee"])        # (its folder, and a reply)
+
+    def test_the_words_as_typed_first_then_newest(self):
+        # ddd has "release build" as typed; fff, newer, has both words apart
+        self.assertEqual(self.ids("release build"), ["ddd", "fff"])
+        self.assertEqual(self.ids("RELEASE   Build"), ["ddd", "fff"])
+
+    def test_match_from_the_newest_reply_that_has_them(self):
+        write(self.w / "projects/-d/ddd.jsonl", lines(
+            prompt("fix the build", self.t, cwd="/srv/app"),
+            reply("The linker flags were wrong.", self.t + 1, cwd="/srv/app"),
+            reply("Now the linker runs twice.", self.t + 3, msg_id="m2", cwd="/srv/app")))
+        ddd = [c for c in self.find("linker")["results"] if c["sessionId"] == "ddd"][0]
+        self.assertIn("runs twice", ddd["match"])
+
+    def test_read_once_then_only_what_was_appended(self):
+        self.assertEqual(self.ids("libz zlib"), [])
+        cached = sorted(f.name for f in (self.cache / "replies").glob("*.txt"))
+        self.assertEqual(len(cached), 4)
+        path = self.w / "projects/-d/ddd.jsonl"
+        with open(path, "a") as f:
+            f.write(lines(reply("Linked against zlib now.", self.t + 50, msg_id="m3", cwd="/srv/app")))
+        # (what it read before isn't read again: its text comes from the cache)
+        with mock.patch.object(td, "reply_texts", wraps=td.reply_texts) as read:
+            self.assertEqual(self.ids("linked zlib"), ["ddd"])
+        self.assertEqual(len(read.call_args_list), 1)
+        self.assertNotIn(b"fix the build", read.call_args_list[0].args[0])
+        # a transcript written anew (shorter): read again from its start
+        write(path, lines(prompt("fix the build", self.t, cwd="/srv/app"), reply("Only this.", self.t + 1, cwd="/srv/app")))
+        self.assertEqual(self.ids("linked zlib"), [])
+        self.assertEqual(self.ids("only this"), ["ddd"])
+
+    def test_a_gone_chats_text_goes(self):
+        self.find("nothing like this")   # (every chat's replies read)
+        self.assertEqual(len(list((self.cache / "replies").glob("*.txt"))), 4)
+        (self.w / "projects/-e/eee.jsonl").unlink()
+        self.find("nothing like this")
+        self.assertEqual(len(list((self.cache / "replies").glob("*.txt"))), 3)
+
+    def test_limit_and_total(self):
+        found = self.find("linker", limit=2)
+        self.assertEqual(([c["sessionId"] for c in found["results"]], found["more"], found["total"]), (["fff", "eee"], True, 3))
+
+    def test_command_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(td.Path, "home", return_value=self.home), \
+                mock.patch.object(td, "cache_dir", return_value=self.cache):
+            td.main(["--find-replies", "crashed", "--remote"])
+        answer = json.loads(out.getvalue().split(td.REMOTE_MARK)[1])
+        self.assertEqual([c["sessionId"] for c in answer["results"]], ["eee"])
+        self.assertIn("--resume eee", answer["results"][0]["openCommand"])
+
 FAKE_CLAUDE = """#!{python}
 import json, os, sys
 with open({log!r}, "a") as f:

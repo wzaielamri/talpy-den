@@ -31,6 +31,7 @@
                                                     and reopen it there in a terminal (or print the command)
     python3 -I remote.py --unshare HOST CHAT_ID PROFILE    keep a shared chat only on PROFILE there
     python3 -I remote.py --find HOST QUERY          the chats there with every word of QUERY
+    python3 -I remote.py --find-replies HOST QUERY  the other chats there with them in one of Claude's replies
     python3 -I remote.py --task HOST PROFILE FOLDER [--prompt TEXT] [--plan SLUG PLAN_PROFILE] [--model M] [--effort E]
                          [--permission-mode MODE] [--bg | --print-command]
                                                     a new chat there with a task: in the background there,
@@ -107,6 +108,7 @@ HERE = Path(__file__).resolve().parent
 HOST_NAME = re.compile(r"^[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*$")
 STATUS_TIMEOUT = 45
 RUN_TIMEOUT = 60
+FIND_REPLIES_TIMEOUT = 170  # (a host's first search of Claude's replies reads every transcript there; the core waits 180 s)
 LOGIN_MINUTES = 30  # a connection you logged in to stays this long after its last use
 LOGIN_SHOWN = 3  # seconds the terminal shows "Logged in" before it closes
 
@@ -1237,8 +1239,10 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
 # shell there never reads it. The permission hook's code (pane.py
 # --hook-source) goes the same way: long, and no business of the process list.
 # The chats a host's watcher looks at for Talpy Chat's windows (--chats)
-# go the same way: their ids are no business of the host's process list.
-TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--hook-source", "--history", "--chats")
+# go the same way: their ids are no business of the host's process list;
+# and so do the words you search for (--find, --find-replies).
+TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--hook-source", "--history", "--chats",
+             "--find", "--find-replies")
 
 
 def with_texts(script, args):
@@ -1559,6 +1563,15 @@ def find(host, query):
     there), each with the command that reopens it there."""
     answer = host_answer(host, ["--find", query])
     return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more"))}
+
+
+def find_replies(host, query):
+    """Find a Chat's second search on host, of Claude's replies there
+    (talpy_den.find_replies), each with the command that reopens it there;
+    its first one reads every transcript there, so it gets longer."""
+    answer = host_answer(host, ["--find-replies", query], timeout=FIND_REPLIES_TIMEOUT)
+    return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more")),
+            "total": answer.get("total") if isinstance(answer.get("total"), int) else 0}
 
 
 def plan_text(host, slug, profile=None):
@@ -1972,6 +1985,8 @@ def main(argv=None):
             out = {"ok": ok, "message": message, **({"command": command} if command and printing else {})}
         elif action == "--find" and len(args) == 2:
             out = find(*args)
+        elif action == "--find-replies" and len(args) == 2:
+            out = find_replies(*args)
         elif action == "--plan" and len([a for a in args if a != "--no-open"]) in (2, 3):
             ok, message, path = open_plan(*[a for a in args if a != "--no-open"], open_it="--no-open" not in args)
             out = {"ok": ok, "message": message, **({"file": path} if path else {})}

@@ -1210,7 +1210,21 @@ class HostTaskTests(TwoAccountHost):
         (found,) = answer["results"]
         self.assertEqual(found["sessionId"], self.CHAT)
         self.assertIn(f"--resume {self.CHAT}", found["openCommand"])
-        self.assertEqual(self.calls()[-1], ["lab", remote.PYTHON + " --remote --find /srv/x"])
+        # (the words you search for on stdin, not in the host's process list: remote.with_texts)
+        self.assertEqual(self.calls()[-1], ["lab", remote.PYTHON + " --remote"])
+
+    def test_find_in_claudes_replies_there(self):
+        with open(self.chat, "a") as f:
+            f.write(json.dumps({"type": "assistant", "cwd": "/srv/x", "sessionId": self.CHAT,
+                                "message": {"role": "assistant", "content": [{"type": "text", "text": "The flaky gizmo is fixed."}]}}) + "\n")
+        answer = remote.find_replies("lab", "gizmo flaky")
+        self.assertTrue(answer["ok"], answer)
+        (found,) = answer["results"]
+        self.assertEqual((found["sessionId"], found["inReplies"], answer["total"]), (self.CHAT, True, 1))
+        self.assertIn("flaky gizmo", found["match"])
+        self.assertIn(f"--resume {self.CHAT}", found["openCommand"])
+        self.assertNotIn("gizmo", self.calls()[-1][1])
+        self.assertEqual(remote.find_replies("lab", "nothing like this")["results"], [])
 
     def test_a_task_in_the_background_there(self):
         answer = remote.task("lab", ".claude", str(self.folder), "fix it", "calm-red-owl", ".claude", background=True)

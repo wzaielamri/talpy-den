@@ -8333,6 +8333,66 @@ def snippet(text, words):
     return ("…" if start > 0 else "") + part + ("…" if start + SNIPPET_CHARS < len(flat) else "")
 
 
+class FindContext:
+    """What both of Find a Chat's searches read (find_chats, find_replies): the profiles, the check's Context (its
+    transcripts and links.json), your prompts by chat (history_all) and when each chat was used last on each account,
+    and each account's id and name."""
+
+    def __init__(self, home, cache_root, extra_dirs):
+        self.home = home
+        self.profiles = profiles = discover_profiles(home, extra_dirs)
+        self.ctx = Context(home=home, profiles=profiles, links=LinkCache(cache_root / "links.json"),
+                           plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root, save=False))
+        self.prompts, self.used = {}, {}
+        for p in profiles:
+            for e in history_all(p):
+                sid, text = e.get("sessionId"), e.get("display")
+                if valid_id(sid) and isinstance(text, str) and text.strip():
+                    self.prompts.setdefault(sid, []).append(text)
+                    self.used[(p.real, sid)] = max(self.used.get((p.real, sid), 0), number(e.get("timestamp")) or 0)
+        self.accounts = {}
+        for gid, members in group_profiles(profiles):
+            named = next((p for p in members if not p.is_default), members[0])
+            plan = next((p.plan for p in members if p.plan), None)
+            for p in members:
+                self.accounts[p.key] = (short_id(gid), f"{named.label} · {plan}" if plan else named.label)
+
+    def chats(self):
+        """(mtime, profile, path, stat, id, name, cwd, your prompts) of each chat with messages, newest first, each
+        transcript once (a shared chat's links once)."""
+        seen = set()
+        for t, p, f, st in all_transcripts(self.ctx):
+            inode = (st.st_dev, st.st_ino)
+            if inode in seen:
+                continue
+            seen.add(inode)
+            name, cwd, messages = self.ctx.links.chat_info(f, st)
+            if messages:
+                yield t, p, f, st, f.stem, name, cwd, self.prompts.get(f.stem, [])
+
+    def row(self, t, p, st, sid, name, cwd, match):
+        """A chat found, under the account it was used on last when it's shared."""
+        home_p = p
+        if st.st_nlink > 1:  # a shared chat: under the account it was used on last
+            holders = [q for q in self.profiles if same_file(transcript_path(q, sid), st)]
+            home_p = max(holders or [p], key=lambda q: self.used.get((q.real, sid), 0))
+        gid, account = self.accounts.get(home_p.key, ("", home_p.label))
+        return {
+            "key": f"{home_p.key}/{sid}/found",
+            "sessionId": sid,
+            "name": name or sid[:8],
+            "cwd": cwd,
+            "cwdShort": short_path(cwd, self.home),
+            "lastActive": int(t * 1000),
+            "profile": home_p.label,
+            "profileDir": home_p.key,
+            "groupId": gid,
+            "account": account,
+            "shared": st.st_nlink > 1,
+            "match": match,
+        }
+
+
 def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
     """{"ok", "results": [...], "more", "projects", "plans", "memories"}: the
     chats with every word of query in their name, folder or one of your
@@ -8341,32 +8401,11 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
     words = [w.casefold() for w in query.split()]
     if not words:
         return {"ok": True, "results": [], "more": False}
-    profiles = discover_profiles(home, extra_dirs)
-    ctx = Context(home=home, profiles=profiles, links=LinkCache(cache_root / "links.json"),
-                  plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root, save=False))
-    prompts, used = {}, {}
-    for p in profiles:
-        for e in history_all(p):
-            sid, text = e.get("sessionId"), e.get("display")
-            if valid_id(sid) and isinstance(text, str) and text.strip():
-                prompts.setdefault(sid, []).append(text)
-                used[(p.real, sid)] = max(used.get((p.real, sid), 0), number(e.get("timestamp")) or 0)
-    accounts = {}
-    for gid, members in group_profiles(profiles):
-        named = next((p for p in members if not p.is_default), members[0])
-        plan = next((p.plan for p in members if p.plan), None)
-        for p in members:
-            accounts[p.key] = (short_id(gid), f"{named.label} · {plan}" if plan else named.label)
-    results, seen, firsts, more = [], set(), set(), False
-    for t, p, f, st in all_transcripts(ctx):
-        inode = (st.st_dev, st.st_ino)
-        if inode in seen:
-            continue
-        seen.add(inode)
-        sid = f.stem
-        said = prompts.get(sid, [])
-        name, cwd, messages = ctx.links.chat_info(f, st)
-        if not messages or not all(w in "\n".join([name, cwd, *said]).casefold() for w in words):
+    fc = FindContext(home, cache_root, extra_dirs)
+    ctx = fc.ctx
+    results, firsts, more = [], set(), False
+    for t, p, f, st, sid, name, cwd, said in fc.chats():
+        if not all(w in "\n".join([name, cwd, *said]).casefold() for w in words):
             continue
         # of a chat and its copies (Claude's forks start with its entries), the newest
         first = ctx.links.first_uuid(f)
@@ -8376,33 +8415,162 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
         if len(results) >= limit:
             more = True
             break
-        home_p = p
-        if st.st_nlink > 1:  # a shared chat: under the account it was used on last
-            holders = [q for q in profiles if same_file(transcript_path(q, sid), st)]
-            home_p = max(holders or [p], key=lambda q: used.get((q.real, sid), 0))
         hit = next((s for s in reversed(said) if all(w in s.casefold() for w in words)), None) \
             or next((s for s in reversed(said) if any(w in s.casefold() for w in words)), None)
-        gid, account = accounts.get(home_p.key, ("", home_p.label))
-        results.append({
-            "key": f"{home_p.key}/{sid}/found",
-            "sessionId": sid,
-            "name": name or sid[:8],
-            "cwd": cwd,
-            "cwdShort": short_path(cwd, home),
-            "lastActive": int(t * 1000),
-            "profile": home_p.label,
-            "profileDir": home_p.key,
-            "groupId": gid,
-            "account": account,
-            "shared": st.st_nlink > 1,
-            "match": snippet(hit, words) if hit and hit.strip() != name.strip() else "",
-        })
+        results.append(fc.row(t, p, st, sid, name, cwd, snippet(hit, words) if hit and hit.strip() != name.strip() else ""))
     # (generatedAt: an SSH host's times go on the asking computer's clock)
     found = {"ok": True, "results": results, "more": more, "generatedAt": int(time.time() * 1000),
-             **find_more(ctx, words, accounts)}
+             **find_more(ctx, words, fc.accounts)}
     ctx.links.save()
     ctx.plan_dirs.save()
     return found
+
+
+# Find a Chat's second search: Claude's replies. Each transcript's reply text is kept in the cache folder's replies/
+# (ReplyTexts), so only the first search reads the transcripts, and later ones only what was appended since.
+REPLIES_SEP = "\x1e"  # after each reply in a chat's reply text
+REPLY_HEAD = 21  # a reply text file's first line: how much of its transcript it has read (b"%020d\n")
+
+
+def reply_texts(chunk):
+    """The text of each of Claude's replies in chunk (whole lines of a transcript): its assistant entries' text blocks
+    (message_text), not what its tools did."""
+    texts = []
+    for line in chunk.splitlines():
+        if not ASSISTANT_LINE.search(line):
+            continue
+        try:
+            e = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(e, dict) and e.get("type") == "assistant" and not e.get("isSidechain"):
+            text = message_text(e.get("message")).strip()
+            if text:
+                texts.append(text.replace(REPLIES_SEP, " "))
+    return texts
+
+
+class ReplyTexts:
+    """The text of Claude's replies in each transcript (reply_texts, REPLIES_SEP after each), kept in
+    folder/<chat id>_<inode>.txt: its first line how much of the transcript it has read (REPLY_HEAD), then the text.
+    Only what was appended since is read (whole lines: never a half-written last one); a transcript that got shorter
+    (written anew) is read again from its start. A search that went through every transcript removes the text of those
+    that are gone (prune)."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.seen = set()
+
+    def text(self, path, st):
+        name = f"{path.stem}_{st.st_ino}.txt"
+        self.seen.add(name)
+        cache = self.folder / name
+        done, body = 0, b""
+        try:
+            with open(cache, "rb") as f:
+                head = f.read(REPLY_HEAD)
+                if len(head) == REPLY_HEAD and head.endswith(b"\n") and head[:-1].isdigit():
+                    done, body = int(head), f.read()
+        except OSError:
+            pass
+        if done > st.st_size:
+            done, body = 0, b""
+        if done < st.st_size:
+            try:
+                with open(path, "rb") as f:
+                    f.seek(done)
+                    chunk = f.read(st.st_size - done)
+            except OSError:
+                chunk = b""
+            end = chunk.rfind(b"\n")
+            if end >= 0:
+                added = "".join(t + REPLIES_SEP for t in reply_texts(chunk[:end + 1])).encode("utf-8", "replace")
+                fresh = not done
+                done += end + 1
+                body += added
+                self._save(cache, done, body if fresh else added, fresh)
+        return body.decode("utf-8", "replace")
+
+    def _save(self, cache, done, text, fresh):
+        head = b"%020d\n" % done
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            if fresh or not cache.exists():
+                part = cache.with_name(f".{cache.name}.{os.getpid()}.part")
+                with open(part, "wb") as f:
+                    f.write(head + text)
+                os.replace(part, cache)
+            else:  # (killed between the two writes: the text is read again next time, which only repeats it)
+                with open(cache, "r+b") as f:
+                    f.seek(0, os.SEEK_END)
+                    f.write(text)
+                    f.seek(0)
+                    f.write(head)
+        except OSError:
+            pass
+
+    def prune(self):
+        """The text files of transcripts that are gone (not seen by a search that saw them all), and parts left by a
+        search that was stopped mid-write, an hour old."""
+        try:
+            files = list(self.folder.iterdir())
+        except OSError:
+            return
+        old = time.time() - 3600
+        for f in files:
+            try:
+                if (f.suffix == ".txt" and f.name not in self.seen) or (f.suffix == ".part" and f.stat().st_mtime < old):
+                    f.unlink()
+            except OSError:
+                pass
+
+
+def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
+    """{"ok", "results": [...], "more", "total"}: Find a Chat's second search, of Claude's replies: the chats the first
+    (find_chats) doesn't find, whose words not in their name, folder or your prompts are all in one of Claude's replies
+    (not spread over several: in long chats, most words are somewhere); those with the words as typed in one reply
+    first, then the others, each newest first. Each one's match is from the newest reply that has them; "inReplies"
+    says where it was found. total: how many there are, of which the first limit are given."""
+    words = [w.casefold() for w in query.split()]
+    if not words:
+        return {"ok": True, "results": [], "more": False, "total": 0}
+    phrase = " ".join(words)
+    fc = FindContext(home, cache_root, extra_dirs)
+    ctx = fc.ctx
+    texts = ReplyTexts(cache_root / "replies")
+    found, firsts = [], set()
+    for t, p, f, st, sid, name, cwd, said in fc.chats():
+        known = "\n".join([name, cwd, *said]).casefold()
+        rest = [w for w in words if w not in known]
+        if not rest:  # (the first search's)
+            continue
+        text = texts.text(f, st)
+        low = text.casefold()
+        if not all(w in low for w in rest):
+            continue
+        best = None
+        for reply in reversed(text.split(REPLIES_SEP)[:-1]):  # (the newest first)
+            flat = " ".join(reply.casefold().split())
+            if all(w in flat for w in rest):
+                rank = 0 if phrase in flat else 1
+                if best is None or rank < best[0]:
+                    best = (rank, reply)
+                if rank == 0:
+                    break
+        if best is None:
+            continue
+        # of a chat and its copies (Claude's forks start with its entries), the newest
+        first = ctx.links.first_uuid(f)
+        if first and first in firsts:
+            continue
+        firsts.add(first)
+        found.append((best[0], -t, fc.row(t, p, st, sid, name, cwd, snippet(best[1], rest))))
+    texts.prune()
+    found.sort(key=lambda c: (c[0], c[1]))
+    results = [dict(row, inReplies=True) for _, _, row in found[:limit]]
+    ctx.links.save()
+    return {"ok": True, "results": results, "more": len(found) > limit, "total": len(found),
+            "generatedAt": int(time.time() * 1000)}
 
 
 FIND_MORE_LIMIT = 10
@@ -15056,7 +15224,7 @@ def add_remote_commands(result, home, extra_dirs=(), claude=None):
 
 
 def add_found_commands(result, home, extra_dirs=()):
-    """The commands reopening the chats --find found on this host."""
+    """The commands reopening the chats --find (or --find-replies) found on this host."""
     claude = find_claude(home)
     profiles = {p.key: p for p in discover_profiles(home, extra_dirs)}
     for c in result.get("results", []):
@@ -15073,7 +15241,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
        talpy_den.py --interrupt SESSION_ID [--profile PROFILE] [--config-dir DIR]...
        talpy_den.py --agent-run AGENT_ID --chat CHAT_ID [--profile PROFILE] [--config-dir DIR]...
        talpy_den.py --vscode-account CONFIG_DIR|- [--vscode-server FOLDER]
-       talpy_den.py --find QUERY [--limit N] [--remote]
+       talpy_den.py --find QUERY | --find-replies QUERY [--limit N] [--remote]
        talpy_den.py --start-task|--task-command FOLDER --profile PROFILE [--prompt TEXT]
                         [--plan SLUG [--plan-profile PROFILE]] [--model MODEL] [--effort LEVEL]
                         [--permission-mode MODE] [--remote]
@@ -15087,6 +15255,8 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
   --memories N      list each account's N latest memories (default 30, 0 = none; its CLAUDE.md always,
                     as "instructions")
   --find QUERY      the chats with every word of QUERY in their name, folder or your prompts
+  --find-replies QUERY   the other chats with them in one of Claude's replies (the words not in their name, folder
+                    or your prompts), the words as typed first, newest first; "total" says how many
   --start-task F    start a background session in folder F with the prompt (and plan)
   --task-command F  the shell command that starts a chat in folder F with the prompt (and plan)
   --plan-text SLUG  a plan's Markdown
@@ -15140,6 +15310,7 @@ def main(argv=None):
     hide_kind, hide_id, show_kind = None, None, None
     end, interrupt, profile_key, busy, instance, interval_ms = None, None, None, False, None, 2000
     agent_run_id, chat_id, plans, find, find_limit = None, None, PLANS_LISTED, None, FIND_LIMIT
+    find_in_replies = None
     memories = MEMORIES_LISTED
     task_folder, task_action, prompt, plan_slug, plan_profile, plan_text = None, None, "", None, None, None
     continue_id, continue_folder, continue_ends_at = None, None, None
@@ -15167,6 +15338,8 @@ def main(argv=None):
             chat_id = args.pop(0)
         elif arg == "--find" and args:
             find = args.pop(0)
+        elif arg == "--find-replies" and args:
+            find_in_replies = args.pop(0)
         elif arg in ("--start-task", "--task-command") and args:
             task_action, task_folder = arg, args.pop(0)
         elif arg == "--continue-chat" and args:
@@ -15292,9 +15465,12 @@ def main(argv=None):
             result = fetch_usage_now(home, cache_root, config_dirs)
         except Exception as exc:
             result = {"ok": False, "message": f"{type(exc).__name__}: {exc}"}
-    elif find is not None:
+    elif find is not None or find_in_replies is not None:
         try:
-            result = find_chats(home, cache_root, config_dirs, find, find_limit)
+            if find is not None:
+                result = find_chats(home, cache_root, config_dirs, find, find_limit)
+            else:
+                result = find_replies(home, cache_root, config_dirs, find_in_replies, find_limit)
             if remote:
                 add_found_commands(result, home, config_dirs)
         except Exception as exc:
