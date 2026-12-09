@@ -145,7 +145,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     }),
     vscode.commands.registerCommand("talpyDen.openInEditor", () => viewHost.openInEditor()),
-    // (a chat's name dragged onto the editor area: its Talpy Chat in a tab there)
+    // (a chat's resource dropped on the editor area, or its tab brought back: its Talpy Chat in a tab there)
     chatEditor(surfaces, (call) => session.run(call)),
     // (the empty Talpy Chat view's "New chat in <folder>": a folder this window has open, by its URI)
     vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown) => session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined })),

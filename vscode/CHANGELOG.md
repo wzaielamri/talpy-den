@@ -6,6 +6,12 @@
 
 - Spinners (Projects, Permissions, a host being checked…) turn smoothly instead of in steps.
 
+### Fixed
+
+- A chat's name on the dashboard is no longer draggable: dropping it on the editor area did nothing,
+  since VS Code doesn't let a drag that starts in a webview, such as the dashboard, reach the editor
+  area. Use **Open in ▸ Editor Tab** in the chat's **⋯** menu instead.
+
 ## 1.28.1
 
 ### Fixed

@@ -366,7 +366,7 @@ for (const mode of MODES) {
     }
   });
 
-  // VS Code's chat tab (a row's name dragged onto the editor area, or the tab brought back as the window reloads:
+  // VS Code's chat tab (a chat's resource dropped on the editor area, or the tab brought back as the window reloads:
   // chatEditor.ts): the chat by its id, in a tab of its own; one open already moves there; an id no list has opens nothing
   test(`${mode}: chatTab opens the chat by its id in a tab of its own`, linuxOnly, async () => {
     const world = newWorld();

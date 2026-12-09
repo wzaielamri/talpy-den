@@ -1,4 +1,4 @@
-// session.ts chatById: the chat VS Code's chat tab names by its id (a name dropped on the editor area, or the tab
+// session.ts chatById: the chat VS Code's chat tab names by its id (a resource dropped on the editor area, or the tab
 // brought back as the window starts), from every list the dashboard has; a machine whose first check hasn't come is
 // waited for, a host's too while it isn't listed yet
 import assert from "node:assert/strict";

@@ -1577,8 +1577,7 @@ export class Dashboard implements Disposable {
     return o ? this.openChat(o.host, o.key) : null;
   }
 
-  // ... and by its id (a chat's name dragged from Show more or the Projects tab onto VS Code's editor area: session.ts
-  // chatById)
+  // ... and by its id (a chat only Show more or the Projects tab lists, in VS Code's chat tab: session.ts chatById)
   moreChatById(host: string, id: string): ChatRef | null {
     for (const [where, more] of this.moreRecent) {
       const c = where.startsWith(`${host}|`) ? more.recent.find((x) => x.sessionId === id) : undefined;

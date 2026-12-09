@@ -4,7 +4,7 @@ import { reviewPending, testsText } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { dragSource } from "../area/drag";
-import { editorDrag, editorDragHint, recentRef } from "../util/chat";
+import { recentRef } from "../util/chat";
 import { useWoken } from "../util/lazy";
 import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { useView } from "./context";
@@ -101,13 +101,11 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           (paneFirst
             ? "Click to open it in Talpy Chat: its conversation, a box to reply, and what it changed." + (canOpen && !inTalpy ? `\nIts menu (⋯, or a right-click) reopens it: ${reopen}` : "")
             : reopen) +
-          editorDragHint(chat) +
           (c.cwd ? `\nFolder: ${group.host ? `${hostLabel(group.host)}:` : ""}${c.cwd}` : "") +
           (c.shared ? `\nShared between accounts; last used on ${c.profile}.` : "") +
           (c.stopped ? `\n\n${stopText(c.stopped)}` : "") +
           (c.recap?.text ? `\n\nRecap: ${c.recap.text}` : "")
         }
-        {...editorDrag(chat)}
         onClick={() => (paneFirst ? post({ type: "openPane", chat }) : canOpen && reopenIt())}
       >
         {c.name}

@@ -1,44 +1,37 @@
-// A chat's name on VS Code's dashboard drags onto the editor area (webview/util/chat.ts editorDrag): the drag names its
-// chat as the resource the extension's editor opens, in the one kind VS Code's editor area takes (ResourceURLs), with
-// VS Code's label; a chat with no id yet doesn't drag
+// No page drags anything for VS Code's workbench to take (a chat's name onto the editor area, 1.28.0): a drag that
+// starts in a webview never reaches the workbench of its window. Chromium refuses same-page cross-site drags
+// (WebContentsViewDragSecurityInfo::IsValidDragTarget, crbug.com/666858) and a webview is a frame of another site
+// (vscode-webview://) in the workbench's page, so the editor area shows no drop overlay and opens nothing, whatever
+// the drag carries: checked with a real pointer in VS Code 1.149.1 (CDP's Input.dispatchDragEvent skips that check, so
+// a check by it passes). A chat opens in an editor tab from its menu, Open in ▸ Editor Tab. Drags within one page (a
+// plan's name onto another project, the app's rows into its chat area) are the page's own and stay.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import * as path from "node:path";
 import { test } from "node:test";
-import { chatOfResource } from "../../core/src/shared/chatDrag";
-import type { ChatRef } from "../../core/src/shared/types";
-import { editorDrag, editorDragHint } from "../webview/util/chat";
 
-const ID = "b0000000-0000-4000-8000-000000000001";
+const webview = path.resolve(__dirname, "..", "..", "webview");
 
-test("a chat's name drags its chat onto the editor area, as a resource, with VS Code's label", () => {
-  const chat = { host: "build-server", key: "k", sessionId: ID, chatId: ID, profileDir: ".claude", name: "Fix the parser" } as ChatRef;
-  const drag = editorDrag(chat);
-  assert.equal(drag.draggable, true);
-  const data = new Map<string, string>();
-  const image: { label?: { className: string; textContent: string; removed: boolean }; x?: number; y?: number } = {};
-  const dataTransfer = {
-    effectAllowed: "",
-    setData: (kind: string, value: string) => void data.set(kind, value),
-    setDragImage: (label: never, x: number, y: number) => Object.assign(image, { label, x, y }),
-  };
-  const body: unknown[] = [];
-  const g = globalThis as { document?: unknown };
-  g.document = {
-    createElement: () => ({ className: "", textContent: "", removed: false, remove() { this.removed = true; } }),
-    body: { appendChild: (el: unknown) => void body.push(el) },
-  };
-  try {
-    drag.onDragStart!({ dataTransfer } as unknown as DragEvent);
-  } finally {
-    delete g.document;
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const p = path.join(dir, f);
+    return statSync(p).isDirectory() ? sources(p) : /\.tsx?$/.test(f) ? [p] : [];
+  });
+}
+
+test("no page puts in a drag what VS Code's editor area opens (a webview's drag never reaches it)", () => {
+  const files = sources(webview);
+  assert.ok(files.some((f) => f.endsWith(path.join("components", "SessionRow.tsx"))), "the pages' sources are read");
+  const workbenchKinds = /\bsetData\(\s*["'`](ResourceURLs|CodeEditors|CodeFiles|text\/uri-list|application\/vnd\.code\.[\w.-]+)["'`]/i;
+  const found = files.filter((f) => workbenchKinds.test(readFileSync(f, "utf8"))).map((f) => path.relative(webview, f));
+  assert.deepEqual(found, []);
+});
+
+test("a chat's name on the dashboard isn't a drag source (its row and its Recent line)", () => {
+  for (const file of ["components/SessionRow.tsx", "components/RecentLine.tsx"]) {
+    const src = readFileSync(path.join(webview, file), "utf8");
+    const name = /class="link (session|recent)-name"[\s\S]*?>\n/.exec(src);
+    assert.ok(name, `${file}: its name's button`);
+    assert.doesNotMatch(name[0], /draggable|onDragStart|\{\.\.\./, file);
   }
-  assert.deepEqual([...data.keys()], ["ResourceURLs"], "not text/uri-list: a text editor would take it as text");
-  const [resource] = JSON.parse(data.get("ResourceURLs")!) as string[];
-  assert.deepEqual(chatOfResource(decodeURIComponent(resource.slice("talpychat:".length))), { host: "build-server", id: ID });
-  assert.equal(dataTransfer.effectAllowed, "copyMove");
-  assert.deepEqual([image.label?.className, image.label?.textContent, image.x, image.y], ["area-drag-label", "Fix the parser", -10, -10]);
-  assert.equal(body.length, 1);
-  assert.match(editorDragHint(chat), /Drag it to the editor area/);
-
-  const fresh = { key: "new", sessionId: "", profileDir: ".claude", name: "New chat" } as ChatRef;
-  assert.deepEqual([editorDrag(fresh), editorDragHint(fresh)], [{}, ""], "a chat with no id yet");
 });

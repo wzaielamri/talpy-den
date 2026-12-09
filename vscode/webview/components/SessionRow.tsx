@@ -36,7 +36,7 @@ import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_C
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
-import { chatRefOf, editorDrag, editorDragHint, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
+import { chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
 import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
@@ -165,9 +165,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           <button
             type="button"
             class="link session-name"
-            title={(paneFirst ? (s.notRunning ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
-              : openHint(s, host, reopenInCode, inTalpy)) + editorDragHint(chat)}
-            {...editorDrag(chat)}
+            title={paneFirst ? (s.notRunning ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
+              : openHint(s, host, reopenInCode, inTalpy)}
             onClick={() => post({ type: "open", chat })}
           >
             {s.name}

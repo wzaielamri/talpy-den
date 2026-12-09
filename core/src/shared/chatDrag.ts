@@ -1,6 +1,6 @@
-// A chat as VS Code's editor area takes a drag of it: a row's name on the dashboard dragged there (VS Code opens the
-// resources a drag carries, its ResourceURLs, in the editor registered for them: vscode/src/chatEditor.ts, Talpy Chat
-// in that tab). Its address: the chat's id as the file's name, after its SSH host's or container's name, if it has one
+// A chat as VS Code's editor area opens it: a resource a drag dropped there carries, opened in the editor registered for
+// it (vscode/src/chatEditor.ts, Talpy Chat in that tab; no webview can start such a drag, see there). Its address: the
+// chat's id as the file's name, after its SSH host's or container's name, if it has one
 // (talpychat:/lab/<id>.talpychat)
 
 export const CHAT_SCHEME = "talpychat";

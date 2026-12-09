@@ -1,4 +1,4 @@
-// A chat's name dragged onto VS Code's editor area (or its tab brought back as the window reloads): VS Code makes a tab
+// A chat's resource dropped on VS Code's editor area (or its tab brought back as the window reloads): VS Code makes a tab
 // of Talpy Chat's custom editor where it was let go (chatEditor.ts), and the chat's Talpy Chat takes it, as it opens, or
 // moving there from the side bar or from its tab (the same pane: nothing read again). A chat the core doesn't open in
 // it, or what isn't a chat's resource: the tab closes. The resource is nothing on disk, and no file system serves it.

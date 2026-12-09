@@ -1,5 +1,5 @@
-// A chat's name dragged onto VS Code's editor area names its chat as a resource (core/src/shared/chatDrag.ts), which
-// the extension's custom editor reads back (vscode/src/chatEditor.ts): the same chat, and nothing else
+// A chat as a resource (core/src/shared/chatDrag.ts), as VS Code's editor area opens it, which the extension's custom
+// editor reads back (vscode/src/chatEditor.ts): the same chat, and nothing else
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHAT_SCHEME, chatOfResource, chatResource } from "../src/shared/chatDrag";

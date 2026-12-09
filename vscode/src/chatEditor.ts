@@ -1,10 +1,17 @@
-// Talpy Chat in an editor tab you put it in: a chat's name on the dashboard dragged onto the editor area. The row says
-// what it drags as a resource (core/src/shared/chatDrag.ts: talpychat:/<id>.talpychat, its host's name before it), which
-// VS Code's editor area opens (what it takes of a drag: ResourceURLs) in the editor registered for it here, a read-only
-// custom editor, where the drop put it: the editor group it was let go on, or a new one beside it (an edge). The tab VS
-// Code made is handed to the chat's Talpy Chat (ChatSurfaces.adopt), which opens in it, or moves to it from the side bar
-// or from another tab (the core's chatTab: ChatPanes.openInTab), its name the tab's (the webview's title, which VS Code
-// shows before the resource's). A chat the core doesn't know (any more), or a made-up one: the tab closes.
+// Talpy Chat in an editor tab VS Code made for a chat's resource (core/src/shared/chatDrag.ts: talpychat:/<id>.talpychat,
+// its host's name before it), in the editor registered for it here, a read-only custom editor: a resource dropped on the
+// editor area (what VS Code's editor area takes of a drag: ResourceURLs), where the drop put it (the editor group it was
+// let go on, or a new one beside it: an edge), or a tab brought back as the window reloads. The tab VS Code made is
+// handed to the chat's Talpy Chat (ChatSurfaces.adopt), which opens in it, or moves to it from the side bar or from
+// another tab (the core's chatTab: ChatPanes.openInTab), its name the tab's (the webview's title, which VS Code shows
+// before the resource's). A chat the core doesn't know (any more), or a made-up one: the tab closes.
+// - Nothing on the dashboard drags a chat here: a drag that starts in a webview never reaches the workbench of its
+//   window. Chromium refuses same-page cross-site drags (WebContentsViewDragSecurityInfo::IsValidDragTarget,
+//   crbug.com/666858), and a webview is a frame of another site (vscode-webview://) in the workbench's page, so the
+//   editor area showed no drop overlay and opened nothing (1.28.0's draggable names, with a real pointer in VS Code
+//   1.149.1; CDP's Input.dispatchDragEvent skips that check). A native tree view's item can: its drag and drop
+//   controller's handleDrag puts the resource in the drag as text/uri-list, which the editor area opens here (checked
+//   the same way; the item's resourceUri alone opens nothing).
 // - VS Code brings the tab back as the window reloads (a custom editor's, as a file's): the same, once the chat's first
 //   check came (session.ts chatById waits for it).
 // - The resource is nothing on disk, and no file system serves it: VS Code opens it in this editor all the same, and shows

@@ -299,7 +299,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           return actions.open(chat);
         }
         case "chatTab": {
-          // A chat put in an editor tab (VS Code: its row's name dragged onto the editor area, or the tab brought back as
+          // A chat put in an editor tab (VS Code: its resource dropped on the editor area, or the tab brought back as
           // the window reloads: chatEditor.ts): its Talpy Chat there, by its id, as the core knows it then; none, nothing
           // (the window closes that tab). A made-up chat opens none
           if (actions.demoOnly() || typeof call.host !== "string" || typeof call.id !== "string") return;
@@ -391,7 +391,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
 }
 
 // A chat by its id (chatTab's): its row, its Recent line, the one Talpy Chat has open, or one a bigger check or the
-// Projects tab listed (a name dragged from Show more or Projects). Before its machine's first check came (a tab VS Code
+// Projects tab listed (a chat only Show more or Projects has). Before its machine's first check came (a tab VS Code
 // brings back as the window starts, a host's listed only once the first check found Python), that check is waited for,
 // waitMs at most; a host that isn't shown, or one whose check failed, isn't waited for. None of those lists has it (an
 // older chat, or one gone off the Recent page since, its tab brought back before Show more or the Projects tab was
