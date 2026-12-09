@@ -613,7 +613,9 @@ class LimitTests(Fixture):
         limits = self.group(self.collect(with_tokens=False), "personal")["limits"]
         self.assertEqual(limits["updatedAt"], int((self.now - 3600) * 1000))
         five, seven = limits["windows"]
-        self.assertEqual((five["key"], five["pct"], five["resetsAt"]), ("five_hour", 35.0, int((self.now + 3600) * 1000)))
+        self.assertEqual((five["key"], five["pct"]), ("five_hour", 35.0))
+        # (through the cache's ISO time and back: the same to within a ms, a float's rounding)
+        self.assertAlmostEqual(five["resetsAt"], (self.now + 3600) * 1000, delta=1)
         self.assertEqual((seven["key"], seven["pct"], seven["reset"]), ("seven_day", 0.0, True))
         # a status line newer than the cache wins
         self.snapshot(".claude-personal", "new", {"rate_limits": {
