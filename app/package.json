@@ -1,7 +1,7 @@
 {
   "name": "talpy-den",
   "private": true,
-  "version": "1.28.1",
+  "version": "1.28.2",
   "description": "Talpy Den's app: Electron windows on the core, showing VS Code's pages",
   "homepage": "https://github.com/wzaielamri/talpy-den",
   "author": {
