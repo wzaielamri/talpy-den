@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Find a Chat searches Claude's replies too: after the chats found by their name, folder or your prompts, the chats
+  with the words in one of Claude's replies (three, the rest behind *N more in Claude's replies*). A chat it found by
+  your prompts or Claude's replies opens in Talpy Chat with its find bar on the words, at that match.
+
 ## 1.28.2
 
 ### Changed

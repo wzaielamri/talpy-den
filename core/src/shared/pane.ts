@@ -11,6 +11,14 @@ import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, SIDE_MIN_WIDTH, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 import { plainOf as plainText } from "../../../package/contents/ui/find.mjs";
 
+// A chat Find a Chat found, opened in Talpy Chat: its find bar (Ctrl+F) open on words, at the match in the message
+// with that key (a reply of Claude's the search found them in; read back to it if it's further back than what's
+// shown), else at the newest match (found.ts wordsToFind)
+export interface ChatFind {
+  words: string;
+  key?: string;
+}
+
 // What came of a message (or a new chat's start) sent from Talpy Chat: went, to the chat itself;
 // ask: its terminal takes no text, you choose; warn: it went, but message says what's wrong
 // How a message goes (pane.py HOWS): auto, the way the chat takes one; background, woken there; copy, the clipboard;
@@ -518,6 +526,7 @@ export type PaneHostMessage =
   | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
   | { type: "agent"; answer: AgentConversation } // the agent panel's subagent: its conversation, as it changes (pane.py --agent)
   | { type: "agentShow"; agentId: string } // open the agent panel on that subagent (the dashboard's, a card's Open its chat)
+  | ({ type: "findWords" } & ChatFind) // its find bar open on these words, at that match (a chat Find a Chat found)
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
   // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both, Task 19c;
   // never the core's, AppChats passes it on)

@@ -4,8 +4,14 @@
 // pick to fold or unfold it. Chats show at first; the rest too when no chat
 // has the words. With SSH hosts shown, each source has a heading of its own.
 // A source that hasn't answered yet (null) has a line saying it's searching.
+// Each source's second search, of Claude's replies (replies: its answer, null
+// while it searches), adds the chats it found after the ones found directly,
+// under Chats: REPLIES_SHOWN of them, the rest behind a line you pick to
+// unfold them (all of them when no chat was found directly).
 
 import type { FindAnswer } from "./backend";
+import type { ChatFind } from "../../shared/pane";
+import type { FoundChat } from "../../shared/types";
 import { hostLabel } from "../../shared/model";
 
 export type FoundKind = "projects" | "plans" | "memories" | "chats";
@@ -13,11 +19,28 @@ export type FoundKind = "projects" | "plans" | "memories" | "chats";
 export type FoundLine =
   | { fold: string; title: string; open: boolean; source: boolean } // a heading: picking it folds or unfolds what's under it
   | { kind: FoundKind; source: number; index: number } // one thing found: answers[source], its kind, index
+  | { kind: "replies"; source: number; index: number } // a chat found in Claude's replies: replies[source].results[index]
   | { note: string; warning: boolean }
   | { searching: string }; // a source not answered yet
 
-/** "<host>/<kind>" -> unfolded, as you picked it ("" is this computer, kind "source" the whole source) */
+/** "<host>/<kind>" -> unfolded, as you picked it ("" is this computer, kind "source" the whole source, "replies" the
+ * chats found in Claude's replies past the first REPLIES_SHOWN) */
 export type Folds = ReadonlyMap<string, boolean>;
+
+/** Each source's answer of the search of Claude's replies: null while it searches, undefined when it wasn't asked */
+export type RepliesAnswers = readonly (FindAnswer | null | undefined)[];
+
+// (the chats found in Claude's replies shown under the ones found directly; the rest behind a line)
+export const REPLIES_SHOWN = 3;
+const REPLIES_SEARCHING = "Searching Claude's replies…";
+const NOTHING = "Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory";
+
+// (the indices of a source's chats found in Claude's replies, but those found directly too)
+function replyChats(answer: FindAnswer, replies: FindAnswer | null | undefined): number[] {
+  if (!replies?.ok) return [];
+  const direct = new Set(answer.results.map((c) => c.sessionId));
+  return replies.results.flatMap((c, i) => (direct.has(c.sessionId) ? [] : [i]));
+}
 
 const KINDS: [FoundKind, string][] = [
   ["projects", "Folders"],
@@ -38,15 +61,16 @@ function shown(folds: Folds, host: string, kind: FoundKind | "source", answer: F
   return folds.get(`${host}/${kind}`) ?? (kind === "source" || kind === "chats" || answer.results.length === 0);
 }
 
-function summary(answer: FindAnswer): string {
-  const parts = [count(answer.results.length, "chat", "chats") + (answer.more ? "+" : "")];
+function summary(answer: FindAnswer, replies: FindAnswer | null | undefined): string {
+  const more = answer.more || (!!replies?.ok && replies.more);
+  const parts = [count(answer.results.length + replyChats(answer, replies).length, "chat", "chats") + (more ? "+" : "")];
   if (answer.projects.length) parts.push(count(answer.projects.length, "folder", "folders"));
   if (answer.plans.length) parts.push(count(answer.plans.length, "plan", "plans"));
   if (answer.memories.length) parts.push(count(answer.memories.length, "memory", "memories"));
   return parts.join(", ");
 }
 
-export function foundLines(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds): FoundLine[] {
+export function foundLines(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds, replies: RepliesAnswers = []): FoundLine[] {
   const lines: FoundLine[] = [];
   if (!answers.length) return lines;
   answers.forEach((answer, source) => {
@@ -55,45 +79,91 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
       lines.push({ searching: `${host ? hostLabel(host) : "This computer"} · searching…` });
       return;
     }
+    const inReplies = replies[source];
     if (hosts.length) {
       const open = shown(folds, host, "source", answer);
-      const title = (host ? hostLabel(host) : "This computer") + (answer.ok ? ` · ${summary(answer)}` : "");
+      const title = (host ? hostLabel(host) : "This computer") + (answer.ok ? ` · ${summary(answer, inReplies)}` : "");
       lines.push({ fold: `${host}/source`, title, open, source: true });
       if (!open) return;
     }
     if (!answer.ok) lines.push({ note: answer.message, warning: true });
     for (const [kind, label] of KINDS) {
       const things = found(answer, kind);
-      if (!things.length) continue;
+      const extra = kind === "chats" ? replyChats(answer, inReplies) : [];
+      const searching = kind === "chats" && inReplies === null;
+      if (!things.length && !extra.length) {
+        if (searching) lines.push({ searching: REPLIES_SEARCHING });
+        if (kind === "chats" && inReplies && !inReplies.ok) lines.push({ note: `Couldn't search Claude's replies: ${inReplies.message}`, warning: true });
+        continue;
+      }
       const open = shown(folds, host, kind, answer);
       const more = kind === "chats" && answer.more;
-      lines.push({ fold: `${host}/${kind}`, title: `${label} (${things.length}${more ? "+" : ""})`, open, source: false });
+      const moreInReplies = !!inReplies?.ok && inReplies.more;
+      lines.push({ fold: `${host}/${kind}`, title: `${label} (${things.length + extra.length}${more || moreInReplies ? "+" : ""})`, open, source: false });
       if (!open) continue;
       things.forEach((_, index) => lines.push({ kind, source, index }));
       if (more) lines.push({ note: "More chats have these words: add a word to narrow it down", warning: false });
+      if (kind !== "chats") continue;
+      // (Claude's replies: REPLIES_SHOWN of them after the chats found directly, the rest behind a line; all of them
+      // when none was found directly)
+      const first = things.length && extra.length > REPLIES_SHOWN ? REPLIES_SHOWN : extra.length;
+      for (const index of extra.slice(0, first)) lines.push({ kind: "replies", source, index });
+      const unfolded = folds.get(`${host}/replies`) ?? false;
+      if (first < extra.length) {
+        lines.push({ fold: `${host}/replies`, title: `${extra.length - first}${moreInReplies ? "+" : ""} more in Claude's replies`, open: unfolded, source: false });
+        if (unfolded) for (const index of extra.slice(first)) lines.push({ kind: "replies", source, index });
+      }
+      if (moreInReplies && (first === extra.length || unfolded))
+        lines.push({ note: "More chats have these words in Claude's replies: add a word to narrow it down", warning: false });
+      if (inReplies && !inReplies.ok) lines.push({ note: `Couldn't search Claude's replies: ${inReplies.message}`, warning: true });
+      if (searching) lines.push({ searching: REPLIES_SEARCHING });
     }
   });
-  if (answers.every((answer) => answer && KINDS.every(([kind]) => !found(answer, kind).length)))
-    lines.push({ note: "Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory", warning: false });
+  const none = (answer: FindAnswer | null, source: number) =>
+    !!answer && KINDS.every(([kind]) => !found(answer, kind).length) && replies[source] !== null && !replyChats(answer, replies[source]).length;
+  if (answers.every(none)) lines.push({ note: NOTHING, warning: false });
   return lines;
 }
 
-/** Is every source and every kind found unfolded? */
-export function allShown(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds): boolean {
+// (a source's chats found in Claude's replies past the first ones: behind a line to unfold, with chats found directly)
+function repliesFolded(answer: FindAnswer, replies: FindAnswer | null | undefined): boolean {
+  return answer.results.length > 0 && replyChats(answer, replies).length > REPLIES_SHOWN;
+}
+
+/** Is every source and every kind found unfolded (and every source's chats found in Claude's replies)? */
+export function allShown(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds, replies: RepliesAnswers = []): boolean {
   return answers.every((answer, source) => {
     const host = source ? hosts[source - 1] : "";
-    return !answer || shown(folds, host, "source", answer) && KINDS.every(([kind]) => !found(answer, kind).length || shown(folds, host, kind, answer));
+    const chats = (kind: FoundKind) => kind === "chats" && replyChats(answer!, replies[source]).length > 0;
+    return !answer || shown(folds, host, "source", answer)
+      && KINDS.every(([kind]) => (!found(answer, kind).length && !chats(kind)) || shown(folds, host, kind, answer))
+      && (!repliesFolded(answer, replies[source]) || folds.get(`${host}/replies`) === true);
   });
 }
 
-/** Unfold everything, or fold every kind found (the sources stay open) */
-export function showAll(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds, open: boolean): Map<string, boolean> {
+/** Unfold everything (the chats found in Claude's replies too), or fold every kind found (the sources stay open) */
+export function showAll(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds, open: boolean, replies: RepliesAnswers = []): Map<string, boolean> {
   const next = new Map(folds);
   answers.forEach((answer, source) => {
     const host = source ? hosts[source - 1] : "";
     if (!answer) return;
     if (open) next.set(`${host}/source`, true);
-    for (const [kind] of KINDS) if (found(answer, kind).length) next.set(`${host}/${kind}`, open);
+    for (const [kind] of KINDS)
+      if (found(answer, kind).length || (kind === "chats" && replyChats(answer, replies[source]).length)) next.set(`${host}/${kind}`, open);
+    if (open && repliesFolded(answer, replies[source])) next.set(`${host}/replies`, true);
   });
   return next;
+}
+
+/** What a chat Find a Chat found shows in its find bar as it opens in Talpy Chat (the find bar matches what it's given
+ * as it is, case aside): the words as typed where its match has them so, else the longest of them its match has; in
+ * Claude's replies, that reply's key, to go to it. None where its name or folder had the words (no match to show) */
+export function wordsToFind(query: string, found: FoundChat): ChatFind | undefined {
+  const match = found.match.toLowerCase().split(/\s+/).join(" ");
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const phrase = words.join(" ");
+  const text = !match.trim() || !phrase ? undefined
+    : match.includes(phrase) ? phrase : [...words].sort((a, b) => b.length - a.length).find((w) => match.includes(w));
+  if (!text) return undefined;
+  return found.replyKey ? { words: text, key: found.replyKey } : { words: text };
 }

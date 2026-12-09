@@ -46,6 +46,21 @@ export interface HostList {
   hostContainers: Record<string, HostContainers>;
 }
 
+// How long Find a Chat's search of Claude's replies may take: its first reads every transcript (remote.py gives a
+// host's 170 s)
+const FIND_REPLIES_MS = 180000;
+
+// (talpy_den.py --remote's answer: the JSON after its mark, or what went wrong)
+function afterMark(run: RunResult): Record<string, any> {
+  const mark = run.stdout.lastIndexOf("\n" + REMOTE_MARK);
+  try {
+    if (mark >= 0) return JSON.parse(run.stdout.slice(mark + 1 + REMOTE_MARK.length));
+  } catch {
+    // (below)
+  }
+  return { ok: false, message: run.timedOut ? "timed out" : run.spawnError?.message ?? (lastLine(run.stderr) || "no answer") };
+}
+
 // What the search found: chats, and the project folders, plans and memories with the words
 export interface FindAnswer {
   ok: boolean;
@@ -324,17 +339,25 @@ export class Backend {
   async find(query: string, host?: string, extra: string[] = []): Promise<FindAnswer> {
     let r: Record<string, any> | null;
     if (host) r = await this.json(["remote.py", "--find", host, query], 60000);
-    else {
-      // --remote: each with the command that reopens it, as for the status
-      const run = await this.talpyDen(["--find", query, "--remote", ...extra], 60000);
-      const mark = run.stdout.lastIndexOf("\n" + REMOTE_MARK);
-      try {
-        r = mark < 0 ? null : JSON.parse(run.stdout.slice(mark + 1 + REMOTE_MARK.length));
-      } catch {
-        r = null;
-      }
-      if (!r) r = { ok: false, message: run.spawnError?.message ?? (lastLine(run.stderr) || "no answer") };
-    }
+    // --remote: each with the command that reopens it, as for the status
+    else r = afterMark(await this.talpyDen(["--find", query, "--remote", ...extra], 60000));
+    return this.foundAnswer(r, host);
+  }
+
+  // Find a Chat's second search, of Claude's replies: the chats find doesn't find whose other words are in one of
+  // Claude's replies (talpy_den.py --find-replies; an SSH host's through remote.py), ended at once when signal aborts
+  // (words typed on, Find a Chat closed). Its first run reads every transcript (then only what they added), hence
+  // its time; never a worker's (one stopped mid-search would be lost to the checks)
+  async findReplies(query: string, host?: string, extra: string[] = [], signal?: AbortSignal): Promise<FindAnswer> {
+    let r: Record<string, any> | null;
+    if (host) r = await this.json(["remote.py", "--find-replies", host, query], FIND_REPLIES_MS, undefined, signal);
+    else r = afterMark(await runProcess(this.python(), ["-I", this.pollScript(), "--find-replies", query, "--remote", ...extra],
+                                        { timeoutMs: FIND_REPLIES_MS, env: this.env, signal }));
+    return this.foundAnswer(r, host);
+  }
+
+  // (a search's answer, an SSH host's times on this computer's clock)
+  private foundAnswer(r: Record<string, any> | null, host?: string): FindAnswer {
     if (!r || !r.ok) return { ok: false, results: [], more: false, message: String(r?.message ?? r?.error ?? "no answer"), projects: [], plans: [], memories: [] };
     // an SSH host's times on this computer's clock (as toLocalClock puts its status)
     const offset = host && typeof r.generatedAt === "number" ? Date.now() - r.generatedAt : 0;

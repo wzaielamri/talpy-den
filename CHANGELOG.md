@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+
+- **Find a Chat searches Claude's replies too:** after the chats your words are in (their name, folder or your prompts), it lists the chats one of Claude's replies has them in, and opens one at that reply.
+
+### Every change
+
+- **Claude's replies in Find a Chat:** a second search, as the first one's results show, lists the chats with all your words in one of Claude's replies (not spread over several), the words as you typed them first, then the newest, under the chats found directly, each with those words in the reply under it (*Claude: …*). With chats found directly, the first three show and the rest are behind a line, *N more in Claude's replies*; with none, all of them show. A line says *Searching Claude's replies…* until it's done, and typing on or closing Find a Chat stops it. It searches each SSH host shown there, as the first search does. The first search reads every transcript; later ones read only what was added since (the replies' text is kept in `~/.cache/talpy-den/replies`).
+- **A chat Find a Chat found opens at the match:** in Talpy Chat, a chat found by your prompts or Claude's replies opens with its find bar on the words, at the reply they're in (read in first when it's further back than what's shown) or the newest match; Enter and Shift+Enter go through the others.
+
 ## 1.28.2 (2026-12-09)
 
 ### Highlights

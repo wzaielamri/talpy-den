@@ -34,11 +34,12 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // Actions over a FakeHost, with what they ran: the backend's helpers (without the --config-dir of the machine
 // the tests run on) and the terminals. currentHost: the host a Remote-SSH window is connected to; groups: this
 // computer's accounts (work alone, by default), canShare: they can share chats; found: what this computer's
-// search finds (Find a Chat; no SSH host answers); visible: the dashboard is in view (by default); client: the kind
+// search finds (Find a Chat; no SSH host answers), replies: what its search of Claude's replies finds (nothing, unless
+// said); visible: the dashboard is in view (by default); client: the kind
 // of window (VS Code's, unless said); claudeCode: VS Code's Claude Code is on this computer's account (the app's Claude
 // Code chat tab); hostGroups: the accounts of the SSH host lab, which answered its last check (another than the
 // window's); shown: the hosts and containers the dashboard shows (what a check reads)
-const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; visible?: boolean;
+const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; replies?: FindAnswer; visible?: boolean;
                        client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
@@ -49,6 +50,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
       return { ok: true, message: "", ...opts.answers?.shift() };
     },
     find: async () => opts.found,
+    findReplies: async () => opts.replies ?? { ok: true, more: false, message: "", results: [], projects: [], plans: [], memories: [] },
   } as unknown as Backend;
   const editor = new FakeEditor(); // (no Claude Code panel)
   const hosts = [
@@ -69,7 +71,8 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
   // (Talpy Chat's new tabs: what each was opened with)
   const opened: unknown[][] = [];
-  actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]) } as unknown as ChatPanesPort;
+  actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]),
+                    openAt: (...args: unknown[]) => void opened.push(["openAt", ...args]) } as unknown as ChatPanesPort;
   return { fake, terminals, helpers, errors, watched, refreshed, actions, opened };
 };
 
@@ -273,11 +276,64 @@ test("Find a Chat: Enter on words not searched yet searches now and stays open; 
   await settle();
   assert.deepEqual([asked, qp.shown], [["zz", "parser"], true]);
   assert.deepEqual(lines(), ["$(chevron-down) Chats (1)", "Fix the parser"]);
-  // Enter on the chat: it opens (in Talpy Chat, Click opens' default), and Find a Chat closes
+  // Enter on the chat: it opens (in Talpy Chat, Click opens' default, at its match), and Find a Chat closes
   qp.accept(qp.items[1]);
   await finding;
   assert.equal(qp.shown, false);
-  assert.deepEqual(opened.map((o) => [o[0], (o[1] as { sessionId: string }).sessionId]), [["open", "c1"]]);
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as { sessionId: string }).sessionId, o[2]]), [["openAt", "c1", { words: "parser" }]]);
+});
+
+// (2026-12-09, the owner: does Find a Chat search inside chats?) Claude's replies are searched too, a second pass whose
+// chats come after the ones found directly: 3 of them, the rest behind a line; a chat picked opens in Talpy Chat with its
+// find bar on the words, at the reply they're in (its key); where Click opens a terminal, as before
+test("Find a Chat lists chats found in Claude's replies after the others, and opens one at the reply", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const now = Date.now();
+  const chat = (id: string, name: string, match: string, replyKey?: string) => ({
+    key: `.claude-work/${id}/chat`, sessionId: id, name, cwd: "/w/app", cwdShort: "~/app", lastActive: now, profile: "work",
+    profileDir: ".claude-work", groupId: "w", account: "work", shared: false, match, ...(replyKey ? { inReplies: true, replyKey } : {}) });
+  const answer = (...results: ReturnType<typeof chat>[]): FindAnswer => ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results });
+  const found = answer(chat("c1", "Fix the linker", ""), chat("c2", "Ship it", "the release build is slow"));
+  const replies = answer(...["r1", "r2", "r3", "r4", "r5"].map((id, i) => chat(id, `Chat ${i + 1}`, `…the release build broke…`, `m-${id}`)));
+  const { fake, actions, opened } = setup({ found, replies });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  const lines = () => qp.items.map((i) => i.label);
+  qp.type("release build");
+  t.mock.timers.tick(300);
+  await settle();
+  assert.deepEqual(lines(), ["$(chevron-down) Chats (7)", "Fix the linker", "Ship it", "Chat 1", "Chat 2", "Chat 3", "$(chevron-right) 2 more in Claude's replies"]);
+  assert.equal(qp.items[3].detail, "Claude: …the release build broke…");
+  assert.equal(qp.busy, false);
+  // a chat found in a reply: at that reply
+  qp.accept(qp.items[4]);
+  await finding;
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).sessionId, o[2]]), [["openAt", "r2", { words: "release build", key: "m-r2" }]]);
+  // one found by your prompt: at its newest match; by its name: as before; Click opens a terminal: no find bar
+  for (const [at, want] of [[2, ["openAt", "c2", { words: "release build" }]], [1, ["open", "c1", "chat"]]] as const) {
+    opened.length = 0;
+    const again = actions.findChat();
+    const qp2 = fake.recorded.quickPicks.at(-1)!;
+    qp2.type("release build");
+    t.mock.timers.tick(300);
+    await settle();
+    qp2.accept(qp2.items[at]);
+    await again;
+    assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).sessionId, o[2]]), [want]);
+  }
+  fake.values.set("clickOpens", "terminal");
+  opened.length = 0;
+  const last = actions.findChat();
+  const qp3 = fake.recorded.quickPicks.at(-1)!;
+  qp3.type("release build");
+  t.mock.timers.tick(300);
+  await settle();
+  qp3.accept(qp3.items[4]);
+  await last;
+  assert.deepEqual(opened, [], "not in Talpy Chat");
 });
 
 // A running chat Find a Chat or the Recap found opens as a click on its row does: in Talpy Chat (Click opens' default),

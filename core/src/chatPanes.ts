@@ -33,7 +33,7 @@ import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -210,6 +210,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const place = openPlace(undefined, this.opensIn(), this.panes.has(key), this.tilesHere);
     this.open(chat, "chat");
     (place === "window" ? this.panes : this.tiles).get(this.keyOf(chat))?.showAgent(agentId);
+  }
+
+  // A chat Find a Chat found: its Talpy Chat opens as a click on its row opens it, its find bar open on the words found,
+  // at the match (in that pane alone, as openAgent's panel; one made now, once its page is ready)
+  openAt(chat: ChatRef, find: ChatFind): void {
+    const key = this.keyOf(chat);
+    if (!this.panes.has(key) && this.surfaces.openLater(() => this.openAt(chat, find))) return;
+    const place = openPlace(undefined, this.opensIn(), this.panes.has(key), this.tilesHere);
+    this.open(chat, "chat");
+    (place === "window" ? this.panes : this.tiles).get(this.keyOf(chat))?.findWords(find);
   }
 
   // Open in Editor Tab (VS Code's chat menu, with Talpy Chat in the side bar): its pane in a tab of its own, made now
@@ -892,6 +902,7 @@ class Pane implements Disposable, ReadPlace {
   // Its agent panel's subagent, read while the panel shows (agentRead.ts); one to open once its page is ready
   private agentRead: AgentRead | null = null;
   private agentToShow = "";
+  private findToShow: ChatFind | null = null; // (the words Find a Chat found, for its find bar once its page is ready)
   // (its window's settings and environment)
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
@@ -1049,6 +1060,13 @@ class Pane implements Disposable, ReadPlace {
     if (this.disposed || this.fresh) return;
     if (this.ready) this.post({ type: "agentShow", agentId });
     else this.agentToShow = agentId;
+  }
+
+  // Its find bar open on the words Find a Chat found it by, at the match (openAt): its page does it
+  findWords(find: ChatFind): void {
+    if (this.disposed || this.fresh) return;
+    if (this.ready) this.post({ type: "findWords", ...find });
+    else this.findToShow = find;
   }
 
   // The panel's subagent, read while the panel shows (the page asked: it opened, or showed it again)
@@ -1507,6 +1525,10 @@ class Pane implements Disposable, ReadPlace {
         if (this.agentToShow) {   // (Open its chat on the dashboard, before its page was ready)
           this.post({ type: "agentShow", agentId: this.agentToShow });
           this.agentToShow = "";
+        }
+        if (this.findToShow) {   // (a chat Find a Chat found, before its page was ready)
+          this.post({ type: "findWords", ...this.findToShow });
+          this.findToShow = null;
         }
         // (a new chat's task: its first message, shown as sent at once, as one you typed)
         if (this.fresh?.task) {

@@ -1570,8 +1570,7 @@ def find_replies(host, query):
     (talpy_den.find_replies), each with the command that reopens it there;
     its first one reads every transcript there, so it gets longer."""
     answer = host_answer(host, ["--find-replies", query], timeout=FIND_REPLIES_TIMEOUT)
-    return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more")),
-            "total": answer.get("total") if isinstance(answer.get("total"), int) else 0}
+    return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more"))}
 
 
 def plan_text(host, slug, profile=None):

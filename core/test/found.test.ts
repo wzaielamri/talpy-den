@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FindAnswer } from "../src/agents/claudeCode/backend";
-import { allShown, foundLines, showAll, type FoundLine } from "../src/agents/claudeCode/found";
+import { allShown, foundLines, showAll, wordsToFind, type FoundLine } from "../src/agents/claudeCode/found";
+import type { FoundChat } from "../src/shared/types";
 
 // only how many of each kind matters here
 function answer(chats: number, rest: { projects?: number; plans?: number; memories?: number; more?: boolean; error?: string } = {}): FindAnswer {
@@ -86,8 +87,61 @@ test("a host that hasn't answered yet has a line saying it's searching", () => {
 
 test("nothing found anywhere says so; no answers yet, no lines", () => {
   const lines = foundLines([answer(0)], [], new Map()).map(text);
-  assert.deepEqual(lines, ["note: Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory"]);
+  assert.deepEqual(lines, ["note: Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory"]);
   assert.deepEqual(foundLines([], [], new Map()), []);
+});
+
+// Claude's replies (the second search: findReplies), each source's: under Chats, after the chats found directly
+function inReplies(n: number, more = false): FindAnswer {
+  const results = Array.from({ length: n }, (_, i) => ({ sessionId: `r${i}` }));
+  return { ok: true, message: "", more, results, projects: [], plans: [], memories: [] } as unknown as FindAnswer;
+}
+
+test("Claude's replies: three after the chats found directly, the rest folded behind a line that stays where it is", () => {
+  assert.deepEqual(foundLines([answer(2)], [], new Map(), [inReplies(5)]).map(text), [
+    "▾ Chats (7)", "chats 0", "chats 1", "replies 0", "replies 1", "replies 2", "▸ 2 more in Claude's replies"]);
+  assert.deepEqual(foundLines([answer(2)], [], new Map([["/replies", true]]), [inReplies(5)]).map(text), [
+    "▾ Chats (7)", "chats 0", "chats 1", "replies 0", "replies 1", "replies 2", "▾ 2 more in Claude's replies", "replies 3", "replies 4"]);
+  // three or fewer: no line
+  assert.deepEqual(foundLines([answer(1)], [], new Map(), [inReplies(3)]).map(text), ["▾ Chats (4)", "chats 0", "replies 0", "replies 1", "replies 2"]);
+  // the Chats heading folded: none of them
+  assert.deepEqual(foundLines([answer(1)], [], new Map([["/chats", false]]), [inReplies(5)]).map(text), ["▸ Chats (6)"]);
+});
+
+test("Claude's replies: all of them when no chat was found directly", () => {
+  assert.deepEqual(foundLines([answer(0, { plans: 1 })], [], new Map(), [inReplies(5)]).map(text), [
+    "▾ Plans (1)", "plans 0", "▾ Chats (5)", "replies 0", "replies 1", "replies 2", "replies 3", "replies 4"]);
+});
+
+test("Claude's replies being searched: a line at the end of the chats says so; nothing found is said once they're done", () => {
+  assert.deepEqual(foundLines([answer(1)], [], new Map(), [null]).map(text), ["▾ Chats (1)", "chats 0", "… Searching Claude's replies…"]);
+  assert.deepEqual(foundLines([answer(0, { plans: 1 })], [], new Map(), [null]).map(text), ["▾ Plans (1)", "plans 0", "… Searching Claude's replies…"]);
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [null]).map(text), ["… Searching Claude's replies…"]);
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [inReplies(0)]).map(text), ["note: Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory"]);
+});
+
+test("Claude's replies: more than listed, a chat found both ways once, a search that failed", () => {
+  assert.deepEqual(foundLines([answer(1)], [], new Map([["/replies", true]]), [inReplies(5, true)]).map(text), [
+    "▾ Chats (6+)", "chats 0", "replies 0", "replies 1", "replies 2", "▾ 2+ more in Claude's replies", "replies 3", "replies 4",
+    "note: More chats have these words in Claude's replies: add a word to narrow it down"]);
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [inReplies(2, true)]).map(text), [
+    "▾ Chats (2+)", "replies 0", "replies 1", "note: More chats have these words in Claude's replies: add a word to narrow it down"]);
+  const both = { ...answer(1), results: [{ sessionId: "r1" }] } as unknown as FindAnswer;
+  assert.deepEqual(foundLines([both], [], new Map(), [inReplies(3)]).map(text), ["▾ Chats (3)", "chats 0", "replies 0", "replies 2"]);
+  const failed = { ...inReplies(0), ok: false, message: "timed out" } as FindAnswer;
+  assert.deepEqual(foundLines([answer(1)], [], new Map(), [failed]).map(text), ["▾ Chats (1)", "chats 0", "warning: Couldn't search Claude's replies: timed out"]);
+});
+
+test("Claude's replies on each SSH host: under its own Chats, counted in its heading; unfold all unfolds them too", () => {
+  const answers = [answer(1), answer(1)];
+  const replies = [inReplies(4), inReplies(1)];
+  const lines = foundLines(answers, ["lab"], new Map(), replies).map(text);
+  assert.deepEqual(lines, ["▾ This computer · 5 chats", "▾ Chats (5)", "chats 0", "replies 0", "replies 1", "replies 2", "▸ 1 more in Claude's replies",
+                           "▾ lab · 2 chats", "▾ Chats (2)", "chats @1 0", "replies @1 0"]);
+  assert.equal(allShown(answers, ["lab"], new Map(), replies), false);
+  const open = showAll(answers, ["lab"], new Map(), true, replies);
+  assert.equal(allShown(answers, ["lab"], open, replies), true);
+  assert.ok(foundLines(answers, ["lab"], open, replies).map(text).includes("▾ 1 more in Claude's replies"));
 });
 
 test("unfold all shows every source and kind; fold all folds the kinds and leaves the sources open", () => {
@@ -109,4 +163,16 @@ test("unfold all shows every source and kind; fold all folds the kinds and leave
   ]);
   assert.equal(allShown(answers, hosts, folded), false);
   assert.equal(start.get("lab/source"), false, "the folds it was given stay as they were");
+});
+
+// A chat picked opens in Talpy Chat with its find bar on what its match has: the words as typed, else the longest one
+// there (the find bar matches what it's given as one text); a reply's key to go to it; nothing for a name's match
+test("what a chat found shows in its find bar: the words as typed in its match, else the longest one there", () => {
+  const chat = (match: string, replyKey?: string) => ({ match, ...(replyKey ? { replyKey, inReplies: true } : {}) }) as FoundChat;
+  assert.deepEqual(wordsToFind("release  Build", chat("…set LDFLAGS for the Release build.")), { words: "release build" });
+  assert.deepEqual(wordsToFind("linker release", chat("I made the build for the release, and the linker is fine.", "m1")), { words: "release", key: "m1" });
+  assert.deepEqual(wordsToFind("app linker", chat("the linker\n  crashed")), { words: "linker" }, "a word of the folder's not there");
+  assert.equal(wordsToFind("parser", chat("")), undefined, "its name or folder had them");
+  assert.equal(wordsToFind("   ", chat("the parser")), undefined);
+  assert.equal(wordsToFind("zlib", chat("the parser")), undefined, "none of them in its match");
 });

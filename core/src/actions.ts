@@ -14,7 +14,7 @@ import type { AccountSwitch } from "./accountSwitch";
 import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
 import type { Answer, Backend, FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
-import { allShown, foundLines, showAll } from "./agents/claudeCode/found";
+import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickButton, PickItem, WindowFolder } from "./host";
@@ -65,7 +65,7 @@ import {
 import {
   answerOf, NEW_CHAT_PLACES, type NewChatAccount, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
-import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL } from "./shared/pane";
+import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place } from "./terminal";
 
@@ -277,13 +277,14 @@ export class Actions {
 
   // direct: its own window all the same (Talpy Chat's Open in a terminal: a background chat's terminal, claude attach; a
   // chat that isn't running reopens as Click opens says, but not in Talpy Chat); terminal: one that isn't running reopens
-  // in a terminal, not in a Claude Code panel (Open in ▸ Terminal), unless the machine has no claude command
-  async open(chat: ChatRef, direct = false, terminal = false): Promise<void> {
+  // in a terminal, not in a Claude Code panel (Open in ▸ Terminal), unless the machine has no claude command; find: in
+  // Talpy Chat, its find bar open on those words (a chat Find a Chat found)
+  async open(chat: ChatRef, direct = false, terminal = false, find?: ChatFind): Promise<void> {
     if (this.demoOnly()) return;
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
     // A chat no Claude has open: where Click opens says (from its row, its tab, the search alike); with Talpy Chat, also
     // a background chat no terminal shows (it has no window of its own)
-    if (!direct && this.panes && this.opensInTalpyChat(chat)) return this.panes.open(chat, "chat");
+    if (!direct && this.panes && this.opensInTalpyChat(chat)) return find ? this.panes.openAt(chat, find) : this.panes.open(chat, "chat");
     if (chat.kind === "chat" && !chat.pid && reopensInClaudeCode(terminal ? "terminal" : this.settings.reopenIn(), this.cliOn(chat.host), this.claudeCodeFor(chat)))
       return this.openInClaudeCode(chat);
     if (this.settings.openIn() === "system") return this.openSystem(chat);
@@ -993,6 +994,9 @@ export class Actions {
     let closed = false;
     let timer: NodeJS.Timeout | undefined;
     let answers: (FindAnswer | null)[] = []; // (null: that host still searching)
+    // (each source's search of Claude's replies, the second: null while it searches; ended as you type on or close)
+    let replies: (FindAnswer | null | undefined)[] = [];
+    let ending: AbortController | undefined;
     let answerHosts: string[] = [];
     let folds = new Map<string, boolean>();
     let shownFor = ""; // (the words the list shows the answers for)
@@ -1005,13 +1009,19 @@ export class Actions {
     // answers come in (another host's after this computer's)
     const render = (keep?: string, held?: string) => {
       const now = Date.now();
-      const items = foundLines(answers, answerHosts, folds).map((line): Item => {
+      const items = foundLines(answers, answerHosts, folds, replies).map((line): Item => {
         if ("searching" in line) return { label: line.searching, alwaysShow: true }; // (the box's busy bar moving meanwhile)
         if ("fold" in line)
           return { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${line.title}`, alwaysShow: true, fold: line.fold, open: line.open };
         if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true };
-        const answer = answers[line.source]!;
         const host = line.source ? answerHosts[line.source - 1] : undefined;
+        if (line.kind === "replies") {
+          // (found in one of Claude's replies: its words there)
+          const c = replies[line.source]!.results[line.index];
+          return { label: (c.shared ? "$(link) " : "") + c.name, description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`,
+                   detail: `Claude: ${c.match}`, alwaysShow: true, found: c, host };
+        }
+        const answer = answers[line.source]!;
         if (line.kind === "projects") {
           const p = answer.projects[line.index];
           return {
@@ -1048,20 +1058,25 @@ export class Actions {
       const kept = held === undefined ? undefined : items.find((it) => foundId(it) === held);
       qp.keepScrollPosition = keep !== undefined || kept !== undefined;
       qp.items = items;
-      qp.buttons = items.some((it) => it.fold) ? [allShown(answers, answerHosts, folds) ? foldAll : unfoldAll] : [];
+      qp.buttons = items.some((it) => it.fold) ? [allShown(answers, answerHosts, folds, replies) ? foldAll : unfoldAll] : [];
       const heading = keep === undefined ? undefined : items.find((it) => it.fold === keep);
       placed = heading ?? kept;
       if (placed) qp.activeItems = [placed];
     };
     // Each source's answer shown as it comes: this computer's at once, each SSH host's as it answers (its line says
-    // it's searching till then), the list as it was until the first one
+    // it's searching till then), the list as it was until the first one. Each source's search of Claude's replies runs
+    // beside it and adds what it finds as it comes, after the chats found directly (a line says it's searching till
+    // then); typing on ends the searches still running, as closing does
     const search = async (query: string) => {
       if (closed) return;
       const mine = ++asked;
       clearTimeout(timer);
       timer = undefined;
+      ending?.abort();
+      ending = undefined;
       if (query.trim().length < 2) {
         answers = [];
+        replies = [];
         shownFor = query;
         askedFor = null;
         render();
@@ -1070,28 +1085,36 @@ export class Actions {
       }
       qp.busy = true;
       askedFor = query;
+      const end = (ending = new AbortController());
       // (the hosts whose last check answered: one out of reach would hold up every answer, as in the Recap)
       const hosts = this.dash.answeringHosts();
       const next: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
+      const nextReplies: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
       let first = true;
-      const land = (source: number, answer: FindAnswer) => {
+      const land = (source: number, answer: FindAnswer, inReplies: boolean) => {
         if (closed || mine !== asked) return; // closed, or you typed on meanwhile
-        next[source] = answer;
+        (inReplies ? nextReplies : next)[source] = answer;
+        if (inReplies && next[source] === null) return; // (shown with that source's own answer, after its chats)
         const on = qp.activeItems[0];
         const held = first ? undefined : foundId(on && qp.items.includes(on) ? on : placed);
         first = false;
         answers = next.slice();
+        replies = nextReplies.slice();
         answerHosts = hosts;
         shownFor = query;
         render(undefined, held);
-        if (next.every((a) => a !== null)) {
+        if (next.every((a) => a !== null) && nextReplies.every((a) => a !== null)) {
           qp.busy = false;
           askedFor = null;
+          ending = undefined;
         }
       };
+      const dirs = this.settings.configDirArgs();
       await Promise.all([
-        this.backend.find(query, undefined, this.settings.configDirArgs()).then((a) => land(0, a)),
-        ...hosts.map((h, i) => this.backend.find(query, h).then((a) => land(i + 1, a))),
+        this.backend.find(query, undefined, dirs).then((a) => land(0, a, false)),
+        ...hosts.map((h, i) => this.backend.find(query, h).then((a) => land(i + 1, a, false))),
+        this.backend.findReplies(query, undefined, dirs, end.signal).then((a) => land(0, a, true)),
+        ...hosts.map((h, i) => this.backend.findReplies(query, h, [], end.signal).then((a) => land(i + 1, a, true))),
       ]);
     };
     qp.onDidChangeValue((value) => {
@@ -1100,7 +1123,7 @@ export class Actions {
       timer = setTimeout(() => void search(value), FIND_PAUSE_MS);
     });
     qp.onDidTriggerButton((button) => {
-      folds = showAll(answers, answerHosts, folds, button === unfoldAll);
+      folds = showAll(answers, answerHosts, folds, button === unfoldAll, replies);
       render();
     });
     const pick = await new Promise<Item | undefined>((resolve) => {
@@ -1127,8 +1150,9 @@ export class Actions {
     });
     closed = true;
     clearTimeout(timer);
+    ending?.abort();
     qp.dispose();
-    if (pick?.found) await this.openFound(pick.found, pick.host);
+    if (pick?.found) await this.openFound(pick.found, pick.host, wordsToFind(shownFor, pick.found));
     else if (pick?.project)
       await this.newChat(pick.project.groupId, pick.host, undefined, undefined, { path: pick.project.folder, short: pick.project.folderShort || pick.project.folder });
     else if (pick?.plan) await this.openPlan(pick.plan, pick.host);
@@ -1144,26 +1168,28 @@ export class Actions {
     });
   }
 
-  // A chat listed (running, or one Talpy Chat shows) as a click on its row opens it: where Click opens says
-  private openListed(chat: ChatRef): Promise<void> {
-    if (this.panes && this.settings.clickOpensPane()) return Promise.resolve(this.panes.open(chat, "chat"));
-    return this.open(chat);
+  // A chat listed (running, or one Talpy Chat shows) as a click on its row opens it: where Click opens says (find: in
+  // Talpy Chat, its find bar open on those words)
+  private openListed(chat: ChatRef, find?: ChatFind): Promise<void> {
+    if (this.panes && this.settings.clickOpensPane()) return Promise.resolve(find ? this.panes.openAt(chat, find) : this.panes.open(chat, "chat"));
+    return this.open(chat, false, false, find);
   }
 
   // A chat the search (or the Recap) found: its row's chat when it's listed (opened as a click on the row opens it),
   // else reopened (where Click opens says: Talpy Chat, a terminal or a Claude
   // Code panel) with the command its account's recent or starred chats have
-  // for it, or the one the search found, else as open() does without one
-  private async openFound(found: FoundChat, host?: string): Promise<void> {
+  // for it, or the one the search found, else as open() does without one. find: where it opens in Talpy Chat, its find
+  // bar open on the words found, at the match (wordsToFind)
+  private async openFound(found: FoundChat, host?: string, find?: ChatFind): Promise<void> {
     const machine = machineStatus(this.dash.state(), host);
     let other: { s: Session } | null = null;
     for (const g of machine?.groups ?? [])
       for (const s of g.sessions)
         if (s.chatId === found.sessionId || s.sessionId === found.sessionId) {
-          if ((g.profileKeys ?? []).includes(found.profileDir)) return this.openListed(chatRefOf(s, host));
+          if ((g.profileKeys ?? []).includes(found.profileDir)) return this.openListed(chatRefOf(s, host), find);
           other = other ?? { s };
         }
-    if (other) return this.openListed(chatRefOf(other.s, host));
+    if (other) return this.openListed(chatRefOf(other.s, host), find);
     // (its own account's listing first)
     const listed = (machine?.groups ?? [])
       .flatMap((g) => [...(g.recent ?? []), ...(g.starred ?? [])].filter((c) => c.sessionId === found.sessionId).map((c) => ({ c, g })))
@@ -1184,7 +1210,7 @@ export class Actions {
     };
     if (group && reopensInClaudeCode(this.settings.reopenIn(), this.cliOn(host), claudeCodeHere({ ...group, host }, this.dash.claudeCodeInfo())))
       return this.openInClaudeCode(chat);
-    return this.open(chat);
+    return this.open(chat, false, false, find);
   }
 
   // ---------------------------------------------------------------- new chat

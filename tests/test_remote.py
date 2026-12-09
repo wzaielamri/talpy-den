@@ -1220,7 +1220,7 @@ class HostTaskTests(TwoAccountHost):
         answer = remote.find_replies("lab", "gizmo flaky")
         self.assertTrue(answer["ok"], answer)
         (found,) = answer["results"]
-        self.assertEqual((found["sessionId"], found["inReplies"], answer["total"]), (self.CHAT, True, 1))
+        self.assertEqual((found["sessionId"], found["inReplies"]), (self.CHAT, True))
         self.assertIn("flaky gizmo", found["match"])
         self.assertIn(f"--resume {self.CHAT}", found["openCommand"])
         self.assertNotIn("gizmo", self.calls()[-1][1])

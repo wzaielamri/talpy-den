@@ -898,6 +898,32 @@ test("Open its chat shows the agent's panel in the pane it brings up, not in the
   }
 });
 
+// A chat Find a Chat found opens where a click on its row opens it, its find bar on the words found there only; a pane
+// made for it gets them once its page is ready
+test("a chat Find a Chat found opens with its find bar on the words, in the pane it brings up, once that's ready", async () => {
+  const { surfaces, panes, state } = tileSetup();
+  const rows = state.status!.groups.flatMap((g) => g.sessions);
+  const [one, two] = [chatRefOf(rows[0]), chatRefOf(rows[1])];
+  try {
+    panes.open(one);
+    panes.open(one, "chat", true, true);   // (and a tile beside its window)
+    const [window, tile] = surfaces.opened;
+    for (const s of [window, tile]) s.say({ type: "ready" });
+    await tick();
+    panes.openAt(one, { words: "release build", key: "m1" });
+    assert.deepEqual([window.of("findWords"), tile.of("findWords")], [[{ type: "findWords", words: "release build", key: "m1" }], []]);
+    // a pane made now: its page told once it's ready
+    panes.openAt(two, { words: "linker" });
+    const made = surfaces.opened[2];
+    assert.deepEqual(made.of("findWords"), [], "not before its page is ready");
+    made.say({ type: "ready" });
+    await tick();
+    assert.deepEqual(made.of("findWords"), [{ type: "findWords", words: "linker" }]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("closing the tile leaves the window", async () => {
   const { surfaces, panes, state } = tileSetup();
   const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;

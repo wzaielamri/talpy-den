@@ -514,8 +514,10 @@ export interface FoundChat {
   groupId: string;
   account: string; // e.g. "work · Team"
   shared: boolean;
-  match: string; // the prompt of yours that has the words, around them ("" when the name or folder did)
+  match: string; // the prompt of yours that has the words, around them ("" when the name or folder did); inReplies: Claude's reply
   openCommand?: string | null; // an SSH host's: reopens it there
+  inReplies?: boolean; // found by the search of Claude's replies (talpy_den.py --find-replies), its match from one of them
+  replyKey?: string; // inReplies: that reply's key in Talpy Chat (pane.py's), to go to it
 }
 
 // What the search found besides chats (talpy_den.py: find_more)

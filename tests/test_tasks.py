@@ -703,7 +703,7 @@ class FindRepliesTests(Fixture):
         ddd = found["results"][1]
         self.assertEqual((ddd["name"], ddd["cwd"], ddd["account"], ddd["inReplies"]), ("fix the build", "/srv/app", "work · Team", True))
         self.assertIn("linker flags were wrong", ddd["match"])
-        self.assertEqual((found["total"], found["more"]), (2, False))
+        self.assertFalse(found["more"])
         self.assertEqual(self.ids("nothing like this"), [])
         self.assertEqual(self.ids("   "), [])
 
@@ -727,6 +727,18 @@ class FindRepliesTests(Fixture):
             reply("Now the linker runs twice.", self.t + 3, msg_id="m2", cwd="/srv/app")))
         ddd = [c for c in self.find("linker")["results"] if c["sessionId"] == "ddd"][0]
         self.assertIn("runs twice", ddd["match"])
+        self.assertEqual(ddd["replyKey"], "m2")   # (that reply's, as Talpy Chat keys it: to go to it)
+
+    def test_the_key_of_the_reply_it_matched(self):
+        self.assertEqual([(c["sessionId"], c["replyKey"]) for c in self.find("release build")["results"]], [("ddd", "m1"), ("fff", "m1")])
+        # a reply without a message id: its entry's uuid, as Talpy Chat's; one with the separators in its text is one reply
+        write(self.w / "projects/-d/ddd.jsonl", lines(
+            prompt("fix the build", self.t, cwd="/srv/app"),
+            {**reply("The zlib\x1fheaders \x1e are gone.", self.t + 1, cwd="/srv/app"), "uuid": "u-1",
+             "message": {"role": "assistant", "content": [{"type": "text", "text": "The zlib\x1fheaders \x1e are gone."}]}}))
+        ddd = self.find("zlib headers gone")["results"]
+        self.assertEqual([(c["sessionId"], c["replyKey"]) for c in ddd], [("ddd", "u-1")])
+        self.assertIn("zlib headers", ddd[0]["match"])
 
     def test_read_once_then_only_what_was_appended(self):
         self.assertEqual(self.ids("libz zlib"), [])
@@ -752,9 +764,9 @@ class FindRepliesTests(Fixture):
         self.find("nothing like this")
         self.assertEqual(len(list((self.cache / "replies").glob("*.txt"))), 3)
 
-    def test_limit_and_total(self):
+    def test_limit(self):
         found = self.find("linker", limit=2)
-        self.assertEqual(([c["sessionId"] for c in found["results"]], found["more"], found["total"]), (["fff", "eee"], True, 3))
+        self.assertEqual(([c["sessionId"] for c in found["results"]], found["more"]), (["fff", "eee"], True))
 
     def test_command_line(self):
         out = io.StringIO()

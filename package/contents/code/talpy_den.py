@@ -8429,12 +8429,14 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
 # Find a Chat's second search: Claude's replies. Each transcript's reply text is kept in the cache folder's replies/
 # (ReplyTexts), so only the first search reads the transcripts, and later ones only what was appended since.
 REPLIES_SEP = "\x1e"  # after each reply in a chat's reply text
+REPLY_KEY_SEP = "\x1f"  # between a reply's key and its text
 REPLY_HEAD = 21  # a reply text file's first line: how much of its transcript it has read (b"%020d\n")
 
 
 def reply_texts(chunk):
-    """The text of each of Claude's replies in chunk (whole lines of a transcript): its assistant entries' text blocks
-    (message_text), not what its tools did."""
+    """(key, text) of each of Claude's replies in chunk (whole lines of a transcript): its assistant entries' text
+    blocks (message_text), not what its tools did; its key Talpy Chat's for it (pane.py: its message's id, else its
+    entry's uuid), to go to it."""
     texts = []
     for line in chunk.splitlines():
         if not ASSISTANT_LINE.search(line):
@@ -8444,15 +8446,20 @@ def reply_texts(chunk):
         except (ValueError, RecursionError):
             continue
         if isinstance(e, dict) and e.get("type") == "assistant" and not e.get("isSidechain"):
-            text = message_text(e.get("message")).strip()
+            msg = e.get("message")
+            text = message_text(msg).strip()
             if text:
-                texts.append(text.replace(REPLIES_SEP, " "))
+                mid = msg.get("id") if isinstance(msg, dict) else None
+                key = mid if isinstance(mid, str) else e.get("uuid") if isinstance(e.get("uuid"), str) else ""
+                clean = str.maketrans(REPLIES_SEP + REPLY_KEY_SEP, "  ")
+                texts.append((key.translate(clean), text.translate(clean)))
     return texts
 
 
 class ReplyTexts:
-    """The text of Claude's replies in each transcript (reply_texts, REPLIES_SEP after each), kept in
-    folder/<chat id>_<inode>.txt: its first line how much of the transcript it has read (REPLY_HEAD), then the text.
+    """The text of Claude's replies in each transcript (reply_texts: each one's key, REPLY_KEY_SEP, its text,
+    REPLIES_SEP), kept in folder/<chat id>_<inode>.txt: its first line how much of the transcript it has read
+    (REPLY_HEAD), then the text.
     Only what was appended since is read (whole lines: never a half-written last one); a transcript that got shorter
     (written anew) is read again from its start. A search that went through every transcript removes the text of those
     that are gone (prune)."""
@@ -8484,7 +8491,7 @@ class ReplyTexts:
                 chunk = b""
             end = chunk.rfind(b"\n")
             if end >= 0:
-                added = "".join(t + REPLIES_SEP for t in reply_texts(chunk[:end + 1])).encode("utf-8", "replace")
+                added = "".join(k + REPLY_KEY_SEP + t + REPLIES_SEP for k, t in reply_texts(chunk[:end + 1])).encode("utf-8", "replace")
                 fresh = not done
                 done += end + 1
                 body += added
@@ -8526,14 +8533,14 @@ class ReplyTexts:
 
 
 def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
-    """{"ok", "results": [...], "more", "total"}: Find a Chat's second search, of Claude's replies: the chats the first
+    """{"ok", "results": [...], "more"}: Find a Chat's second search, of Claude's replies: the chats the first
     (find_chats) doesn't find, whose words not in their name, folder or your prompts are all in one of Claude's replies
     (not spread over several: in long chats, most words are somewhere); those with the words as typed in one reply
-    first, then the others, each newest first. Each one's match is from the newest reply that has them; "inReplies"
-    says where it was found. total: how many there are, of which the first limit are given."""
+    first, then the others, each newest first. Each one's match is from the newest reply that has them ("replyKey":
+    that reply's key in Talpy Chat, to go to it); "inReplies" says where it was found."""
     words = [w.casefold() for w in query.split()]
     if not words:
-        return {"ok": True, "results": [], "more": False, "total": 0}
+        return {"ok": True, "results": [], "more": False}
     phrase = " ".join(words)
     fc = FindContext(home, cache_root, extra_dirs)
     ctx = fc.ctx
@@ -8549,12 +8556,13 @@ def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
         if not all(w in low for w in rest):
             continue
         best = None
-        for reply in reversed(text.split(REPLIES_SEP)[:-1]):  # (the newest first)
+        for record in reversed(text.split(REPLIES_SEP)[:-1]):  # (the newest first)
+            key, _, reply = record.rpartition(REPLY_KEY_SEP)
             flat = " ".join(reply.casefold().split())
             if all(w in flat for w in rest):
                 rank = 0 if phrase in flat else 1
                 if best is None or rank < best[0]:
-                    best = (rank, reply)
+                    best = (rank, reply, key)
                 if rank == 0:
                     break
         if best is None:
@@ -8564,13 +8572,12 @@ def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
         if first and first in firsts:
             continue
         firsts.add(first)
-        found.append((best[0], -t, fc.row(t, p, st, sid, name, cwd, snippet(best[1], rest))))
+        found.append((best[0], -t, dict(fc.row(t, p, st, sid, name, cwd, snippet(best[1], rest)), replyKey=best[2])))
     texts.prune()
     found.sort(key=lambda c: (c[0], c[1]))
     results = [dict(row, inReplies=True) for _, _, row in found[:limit]]
     ctx.links.save()
-    return {"ok": True, "results": results, "more": len(found) > limit, "total": len(found),
-            "generatedAt": int(time.time() * 1000)}
+    return {"ok": True, "results": results, "more": len(found) > limit, "generatedAt": int(time.time() * 1000)}
 
 
 FIND_MORE_LIMIT = 10
@@ -15256,7 +15263,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
                     as "instructions")
   --find QUERY      the chats with every word of QUERY in their name, folder or your prompts
   --find-replies QUERY   the other chats with them in one of Claude's replies (the words not in their name, folder
-                    or your prompts), the words as typed first, newest first; "total" says how many
+                    or your prompts), the words as typed first, newest first
   --start-task F    start a background session in folder F with the prompt (and plan)
   --task-command F  the shell command that starts a chat in folder F with the prompt (and plan)
   --plan-text SLUG  a plan's Markdown

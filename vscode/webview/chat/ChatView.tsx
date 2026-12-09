@@ -25,7 +25,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { AgentPanel } from "./AgentPanel";
-import { agentOf, type AgentConversation, type AgentRelayNote, type PageKept, type SendHow } from "../../../core/src/shared/pane";
+import { agentOf, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox } from "../components/AskBox";
@@ -1419,6 +1419,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "side") sideTookNow.current(m);
       else if (m.type === "agent") agentTookNow.current(m.answer);   // (the agent panel's subagent, as it changes)
       else if (m.type === "agentShow") agentOpenNow.current(m.agentId);   // (Open its chat on the dashboard, a card)
+      else if (m.type === "findWords") findWordsNow.current({ words: m.words, key: m.key });   // (a chat Find a Chat found)
       // (what a made file shows, to the line that asked; a header ⋯ act's answer, to the menu: theirs come through the
       // view's channel too)
       else if (m.type === "made") madeTold(m);
@@ -2090,6 +2091,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     goToRow(el, row, key);
     if (close) closeMarks();
   };
+  // A chat Find a Chat found (findWords): the words for the find bar, and the message to go to (key; reached: read back
+  // to it, or that failed), till it's gone to
+  const findTo = useRef<(ChatFind & { asked?: boolean; reached?: boolean }) | null>(null);
+  const [findToAgain, setFindToAgain] = useState(0);
   // One further back than what's shown: the chat read back far enough (pane.py --reach), then gone to
   const closeAfterReach = useRef("");
   const reachMark = (key: string, close = false) => {
@@ -2100,6 +2105,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const reachedNow = useRef((_key: string, _reached: Conversation["reached"], _error?: string) => {});
   reachedNow.current = (key, reached, error) => {
     setGoing((g) => (g === key ? "" : g));
+    const f = findTo.current;
+    if (f?.key === key) {   // (Find a Chat's message: gone to once found there; not read, the newest match)
+      findTo.current = reached === "here" ? { ...f, reached: true } : { words: f.words };
+      setFindToAgain((n) => n + 1);
+      return;
+    }
     if (reached === "here") setPendingJump({ key, close: closeAfterReach.current === key });
     else if (reached === "gone") {
       setSettled((was) => ({ ...was, [key]: reached }));
@@ -2360,7 +2371,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // at once), again as the chat is read again (Show earlier: more to search), its count in the bar;
   // the list moves only when you go to a match, and a match in what's folded unfolds it first
   const [find, setFind] = useState({ open: false, query: "" });
-  const [found, setFound] = useState<{ hits: FindHit[]; done: boolean; query: string }>({ hits: [], done: true, query: "" });
+  // (of: the items searched, as shown then)
+  const [found, setFound] = useState<{ hits: FindHit[]; done: boolean; query: string; of?: PaneItem[] }>({ hits: [], done: true, query: "" });
   const [findAt, setFindAt] = useState(-1);
   const [findGo, setFindGo] = useState(0);         // (a step: the list goes to it once it's drawn)
   const [markAgain, setMarkAgain] = useState(0);   // (scrolled: the rows near the view now)
@@ -2393,7 +2405,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       const was = findHit.current;
       const at = was ? hits.findIndex((h) => h.key === was.key && h.n === was.n) : -1;
       if (at < 0) findHit.current = null;
-      setFound({ hits, done: true, query: find.query });
+      setFound({ hits, done: true, query: find.query, of: shownItems });
       setFindAt(at);
     };
     timer = window.setTimeout(slice, 0);
@@ -2413,6 +2425,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       i = k >= 0 && k < hits.length && hits[k].key === key ? k : (k + hits.length) % hits.length;
     }
+    goToHit(i);
+  };
+  // (to that match: unfolded first if it's in what's folded; the list goes there once it's drawn)
+  const goToHit = (i: number) => {
     const h = found.hits[i];
     findHit.current = h;
     setFindAt(i);
@@ -2438,6 +2454,36 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     clearFindMarks(scope.id);
     reply.current?.focus();
   };
+  // A chat Find a Chat found, opened here: the find bar open on the words found, at the match in the message they were
+  // found in (a reply of Claude's: read back to it first if it's further back than what's shown), else at the newest
+  // match, once the conversation is read and searched
+  const findWordsNow = useRef((_f: ChatFind) => {});
+  findWordsNow.current = (f) => {
+    findTo.current = { ...f };
+    if (scope.width() < SIDE_WIDE) {   // (as Ctrl+F: the find bar is under side questions or an agent's chat)
+      setSideOpen(false);
+      closeAgent(false);
+    }
+    findHit.current = null;
+    setFindAt(-1);
+    setFind({ open: true, query: f.words });
+    setFindToAgain((n) => n + 1);
+  };
+  useEffect(() => {
+    const f = findTo.current;
+    if (!f || !conversation || onSteps || !find.open || find.query !== f.words || !found.done || found.query !== f.words || found.of !== shownItems) return;
+    if (f.key && !f.reached && !shownItems.some((it) => String(it.key) === f.key)) {
+      if (!f.asked) {
+        findTo.current = { ...f, asked: true };
+        post({ type: "reach", key: f.key });
+      }
+      return;
+    }
+    findTo.current = null;
+    const i = f.key ? found.hits.findIndex((h) => h.key === f.key) : -1;
+    if (i >= 0) goToHit(i);
+    else if (found.hits.length) goToHit(found.hits.length - 1);   // (the newest)
+  }, [found, conversation, findToAgain]);
   const findKeyNow = useRef((_back: boolean) => {});
   findKeyNow.current = (back) => (find.open && conversation ? stepFind(back) : openFind());
   useEffect(() => () => clearFindMarks(scope.id), []);

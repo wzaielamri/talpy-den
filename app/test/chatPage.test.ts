@@ -551,6 +551,46 @@ describe("an agent's own chat", () => {
   });
 });
 
+// (2026-12-09, the owner: does Find a Chat search inside chats?) A chat Find a Chat found opens with its find bar on the
+// words: at the match in the reply they were found in (its key), read back to it when it's further back than what's
+// shown; else, or when that message is gone, at the newest match, with nothing said about it
+describe("a chat Find a Chat found", () => {
+  const say = (m: unknown) => page.evaluate((x) => window.postMessage(x, "*"), m);
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((m) => m.type === t), type);
+  const count = () => page.locator(".pane-find-count").innerText();
+  const newest = async () => /^(\d+) of \1$/.test(await count());
+  const inView = (key: string) => page.evaluate((k) => {
+    const l = document.querySelector(".pane-list")!.getBoundingClientRect();
+    const r = document.querySelector(`.pane-list > [data-key="${k}"]`)?.getBoundingClientRect();
+    return !!r && r.bottom > l.top && r.top < l.bottom;
+  }, key);
+
+  test("at the newest match; at the reply's, read back to it; the newest again when it's gone", skip, async () => {
+    await show("theme=light&long=30");
+    await listen();
+    await say({ type: "findWords", words: "week" });
+    assert.ok(await until(newest, 5000), `the newest match: ${await count()}`);
+    assert.equal(await page.locator(".pane-find-text").inputValue(), "week");
+    assert.deepEqual(await posted("reach"), [], "nothing to read back to");
+    // a reply further back than what's shown: read back to it, and gone to
+    await say({ type: "findWords", words: "an earlier message", key: "R7" });
+    assert.ok(await until(async () => (await posted("reach")).length === 1, 3000), "read back to it");
+    assert.deepEqual(await posted("reach"), [{ type: "reach", key: "R7" }]);
+    assert.ok(await until(async () => /^\d+ of \d+$/.test(await count()) && (await inView("R7")), 5000), `at it: ${await count()}`);
+    assert.equal(await page.locator(".pane-find-text").inputValue(), "an earlier message");
+    // one that isn't in the chat any more: the newest match, and no word about a message gone
+    await say({ type: "findWords", words: "week", key: "gone-1" });
+    assert.ok(await until(async () => (await posted("reach")).length === 2, 3000));
+    assert.ok(await until(newest, 5000), `the newest match: ${await count()}`);
+    await awhile(300);
+    assert.equal(await page.locator(".pane-info", { hasText: "isn't in the chat" }).count(), 0);
+  });
+});
+
 // The side panel's edge beside the chat (the owner's ask: the side questions and an agent's chat, wider or narrower): a
 // drag with the mouse, as you go, kept for every Talpy Chat once you let go; double-click, its usual width; the keyboard
 describe("the side panel's edge", () => {
